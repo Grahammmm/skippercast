@@ -8,6 +8,12 @@
 #
 # If fonts-unifont has no install candidate, add the Ubuntu archive for this release and
 # update again; fail with the apt sources printed if it is still missing.
+#
+# Before the first update, on a GitHub-hosted runner only, a source file that lists nothing but
+# packages.microsoft.com is renamed to <name>.disabled (apt reads only *.list and *.sources).
+# No step here installs from that host, but when it answers 403 apt-get update exits 100 and
+# the job ends before a browser starts (run 48824583367 e2e (1), 2026-12-11). A file that also
+# lists another address stays, and so does every file on a self-hosted runner or a laptop.
 # APT_ROOT (tests only) prefixes every file path; SUDO defaults to sudo.
 set -eu
 root="${APT_ROOT:-}"
@@ -25,6 +31,22 @@ fi
 has_candidate() {
   apt-cache policy "$probe" 2>/dev/null | grep -Eq 'Candidate: [^(]'
 }
+
+if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+  for file in "$root"/etc/apt/sources.list.d/*.list "$root"/etc/apt/sources.list.d/*.sources; do
+    [ -f "$file" ] || continue
+    addresses=$(grep -v '^[[:space:]]*#' "$file" | grep -oE '[a-z+]+://?[^[:space:]]+' || true)
+    [ -n "$addresses" ] || continue
+    if printf '%s\n' "$addresses" | grep -qvE '^https?://packages\.microsoft\.com(/|$)'; then
+      continue
+    fi
+    if $sudo_cmd mv -- "$file" "$file.disabled"; then
+      echo "apt source check: set aside $file (lists only packages.microsoft.com)"
+    else
+      echo "::warning::apt source check: could not set aside $file"
+    fi
+  done
+fi
 
 $sudo_cmd apt-get update -qq
 if has_candidate; then

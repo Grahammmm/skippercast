@@ -264,6 +264,12 @@ jobs:
       - name: Browser flows and accessibility (serious and critical axe violations fail)
         env:
           E2E_WIDE: '1'
+          # The share of the test list each shard takes, in shard order. Without it every shard takes a
+          # quarter by count, and the quarters are uneven in time: the third (the laptop v2-* specs) ran
+          # 812 s at the median and the fourth (the five wide sizes) 424 s. Every test still runs in
+          # exactly one shard. Playwright stops with an error unless there is one number per shard;
+          # tests/test_ci_e2e_parity.mjs fails if the installed Playwright stops reading the variable.
+          PWTEST_SHARD_WEIGHTS: '25:24:19:32'
         run: pnpm e2e --shard="$SHARD/4"
       - name: Keep per-test JSON even when the shard fails
         if: always()
@@ -363,7 +369,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The synthetic merge commit and its first parent: the deterministic-test lint diffs HEAD^1..HEAD.
+          # The synthetic merge commit and its first parent: the deterministic-test lint and the
+          # PR dependency audit selector diff HEAD^1..HEAD.
           fetch-depth: 2
       # The frozen subsystem-retirement.manifest.json source is older than this
       # shallow checkout. Fetch that exact snapshot before the offline tests;
@@ -526,6 +533,16 @@ jobs:
       - name: Every published script, style and page is fingerprinted and resolves
         run: node scripts/check_client.mjs
       - name: Production dependencies have no high or critical advisories
-        # Not on PRs: new advisories fail it for reasons unrelated to the change.
-        if: matrix.python == '3.13' && github.event_name != 'pull_request'
-        run: pnpm audit --prod --audit-level high
+        # SC-09: a pull request that changes the package manifest, lock or workspace file is
+        # audited before merge (no merge queue runs here). Other PRs skip it, because a new
+        # advisory would fail them for reasons unrelated to the change; main pushes, nightly
+        # and dispatch always audit. HEAD^1 is the PR base (fetch-depth 2). If the diff
+        # cannot be read, the audit runs.
+        if: matrix.python == '3.13'
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] \
+            && git diff --quiet HEAD^1 HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml; then
+            echo "No package manifest, lock or workspace change: audit skipped on this PR."
+            exit 0
+          fi
+          pnpm audit --prod --audit-level high

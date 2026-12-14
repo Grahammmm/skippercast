@@ -6,12 +6,14 @@
 // area's midnight the open page drops it and reads the table again, without waiting for anything else to redraw.
 // Early, unproven.
 // Wave 2 aw: for the chosen way of fishing it shows that way's own reading (the block's `modes` and the target's `ways`), so
-// a shore angler in the central boat closure is not told to double-check; no way chosen, or spearfishing, reads every
-// way's rows together and says so.
+// a shore angler in the central boat closure is not told to double-check; no way chosen reads every way's rows together
+// and says so.
+// Wave 2 sp: spearfishing reads the table's diving and spearfishing rows (a block from before sp maps it to none, which
+// still reads every way's rows together).
 import {useEffect, useState} from 'preact/hooks';
 
 type AreaDay = 'open' | 'closed' | 'double-check';
-type Way = 'shore' | 'pier' | 'boat';
+type Way = 'shore' | 'pier' | 'boat' | 'dive_spear';
 interface Reading {rows: number; checked: string | null; days: AreaDay[]}
 /** The rules block (server/advisor/fish-brain-area-rules.ts AreaRules), as far as this page reads it. */
 export interface AreaRules {
@@ -24,7 +26,7 @@ export const AREA_RULES_COPY = {
   day: {open: 'open', closed: 'closed', 'double-check': 'double-check'} as Record<string, string>,
   days: ['Today', 'Tomorrow'],
   rows: (n: number, checked: string | null) => `${n} ${n === 1 ? 'row' : 'rows'}${checked ? `, oldest checked ${checked}` : ''}`,
-  way: {shore: 'from shore', pier: 'from a pier', boat: 'from a boat'} as Record<Way, string>,
+  way: {shore: 'from shore', pier: 'from a pier', boat: 'from a boat', dive_spear: 'by diving or spearfishing'} as Record<Way, string>,
   forWay: (label: string, way: Way) => `For ${label}: the rows for fishing ${AREA_RULES_COPY.way[way]} (a row only for other ways is left out).`,
   allWays: (label: string | null) => label
     ? `For ${label}: every way's rows together (the table has no separate reading for it).`

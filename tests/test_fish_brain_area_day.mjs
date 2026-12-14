@@ -144,11 +144,15 @@ dbTest('wave 2 ad: each way of fishing reads its own rows and its own sea', asyn
   const charter = day(m, {rules, s: rough, target: 'lingcod', mode: 'charter'});
   assert.deepEqual(charter.map(r => r.decision), ['no-call', 'no-call']);
   assert.match(charter[0].reasons[1], /^The captain decides \(boat sea from the harbor: Morro Bay stay in, Port San Luis · Avila Beach stay in\)$/);
-  // Spearfishing: every row together (no way of its own) and no checked limits.
+  // Spearfishing (wave 2 sp): the diving and spearfishing rows. Cabezon has none here, so it is said; lingcod's "Mode: all"
+  // row binds a diver and is open, and the sea still cannot clear a dive (no checked limits).
   const spear = day(m, {rules, s: calm, target: 'cabezon', mode: 'spear'});
   assert.deepEqual(spear.map(r => r.decision), ['cannot-recommend', 'cannot-recommend']);
-  assert.equal(spear[0].reasons[0], 'Cabezon is unconfirmed in the rules table (a row in review or rows that disagree): check the current CDFW rules');
+  assert.equal(spear[0].reasons[0], 'The Morro Bay & Avila rules table has no Cabezon row for fishing by diving or spearfishing: check the current CDFW rules');
   assert.equal(spear[0].reasons[1], sea.SPEAR_NOT_CLEARED[0].toUpperCase() + sea.SPEAR_NOT_CLEARED.slice(1));
+  const dive = day(m, {rules, s: calm, target: 'lingcod', mode: 'spear'});
+  assert.deepEqual(dive.map(r => r.decision), ['cannot-recommend', 'cannot-recommend']);
+  assert.deepEqual(dive[0].reasons, [sea.SPEAR_NOT_CLEARED[0].toUpperCase() + sea.SPEAR_NOT_CLEARED.slice(1), 'Lingcod by diving or spearfishing is open in the rules table']);
   // A boat-only fish from a pier: no row of its own.
   assert.match(day(m, {rules, s: calm, target: 'halibut', mode: 'pier'})[0].reasons[0],
     /^The Morro Bay & Avila rules table has no California halibut row for fishing from a pier: check the current CDFW rules$/);
