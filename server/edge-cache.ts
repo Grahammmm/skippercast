@@ -119,9 +119,9 @@ function ipv6Network(ip: string): string | null {
   const split = (half: string | undefined): string[] => !half ? [] : half.split(':');
   const head = split(halves[0]), tail = split(halves[1]), last = halves.length === 1 ? head : tail;
   const low = last.at(-1) ?? '';
-  if (low.includes('.')) {   // embedded IPv4: the low 32 bits, as four decimal octets
+  if (low.includes('.')) {   // embedded IPv4: the low 32 bits, as four decimal octets without leading zeroes (RFC 3986 dec-octet)
     const octets = low.split('.');
-    if (octets.length !== 4 || !octets.every(o => o.length >= 1 && o.length <= 3 && [...o].every(ch => ch >= '0' && ch <= '9') && Number(o) <= 255)) return null;
+    if (octets.length !== 4 || !octets.every(o => o.length >= 1 && o.length <= 3 && (o.length === 1 || o[0] !== '0') && [...o].every(ch => ch >= '0' && ch <= '9') && Number(o) <= 255)) return null;
     last.splice(-1, 1, '0', '0');
   }
   const given = [...head, ...tail];

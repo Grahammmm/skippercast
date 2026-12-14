@@ -23,7 +23,8 @@ test('IPv4 addresses and a missing header keep their per-address key', () => {
 
 test('every address in one IPv6 /64 shares one key, in any spelling', () => {
   const same = ['2001:db8:0:1::1', '2001:db8:0:1::2', '2001:db8:0:1:ffff:ffff:ffff:ffff', '2001:0DB8:0000:0001:0000:0000:0000:0009',
-    '2001:db8::1:aaaa:0:0:7', '2001:db8:0:1:1:2:203.0.113.9', '2001:db8:0:1::203.0.113.9'];
+    '2001:db8::1:aaaa:0:0:7', '2001:db8:0:1:1:2:203.0.113.9', '2001:db8:0:1::203.0.113.9',
+    '2001:db8:0:1::0.0.0.0', '2001:db8:0:1::255.255.255.255', '2001:db8:0:1::10.0.200.0'];
   for (const ip of same) assert.equal(clientIP(from(ip)), '2001:db8:0:1::/64', ip);
   assert.equal(clientIP(from('2001:db8:0:2::1')), '2001:db8:0:2::/64', 'the next /64 is another client');
   assert.equal(clientIP(from('2001:db8::')), '2001:db8:0:0::/64');
@@ -35,7 +36,8 @@ test('every address in one IPv6 /64 shares one key, in any spelling', () => {
 test('text that is not a plain IPv6 address is used as given', () => {
   for (const ip of ['2001:db8::1::2', '2001:db8:0:1:2:3:4:5:6', '2001:db8:0:1:2:3:4', '2001:db8:0:1::g', 'fe80::1%eth0', '2001:db8:00001::1', ':',
     '2001:db8:0:1::1.2.3.999', '2001:db8:0:1::not.ip', '2001:db8:0:1::1.2.3', '2001:db8:0:1::1.2.3.4.5', '2001:db8:0:1::1..3.4', '2001:db8:0:1::1.2.3.0004', '2001:db8:0:1::1e2.2.3.4', '2001:db8:0:1::0x1.2.3.4',
-    '2001:db8:0:1:1:2:3:1.2.3.4', '2001:db8:0:1::1.2.3.4:5'])
+    '2001:db8:0:1:1:2:3:1.2.3.4', '2001:db8:0:1::1.2.3.4:5',
+    '2001:db8:0:1::001.2.3.4', '2001:db8:0:1::1.2.3.04', '2001:db8:0:1::1.00.3.4', '2001:db8:0:1::1.2.3.00', '2001:db8:0:1::256.1.1.1'])
     assert.equal(clientIP(from(ip)), ip, ip);
 });
 
