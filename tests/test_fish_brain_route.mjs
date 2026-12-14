@@ -493,8 +493,9 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
   // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2 ln: its
-  // rows include the rockfish groundfish rows whose label names cabezon.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon' OR (species_key = 'rockfish' AND species_label LIKE '%cabezon%');");
+  // rows include the rockfish groundfish rows whose label names cabezon. Checked before the Dec 10 replay (#4545: a row checked after
+  // the replay day is no evidence for it).
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL, reviewed_at='2026-12-03T00:00:00.000Z' WHERE species_key = 'cabezon' OR (species_key = 'rockfish' AND species_label LIKE '%cabezon%');");
   const shut = await answer({place: 'morro-bay-north-jetty', target: 'cabezon'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /cabezon closed on/);
@@ -534,8 +535,8 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
   // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2
-  // ln: its rows include the rockfish groundfish rows whose label names greenlings.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling' OR (species_key = 'rockfish' AND species_label LIKE '%greenling%');");
+  // ln: its rows include the rockfish groundfish rows whose label names greenlings. Checked before the Dec 10 replay (#4545).
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL, reviewed_at='2026-12-03T00:00:00.000Z' WHERE species_key = 'kelp-greenling' OR (species_key = 'rockfish' AND species_label LIKE '%greenling%');");
   const shut = await answer({place: 'port-san-luis-breakwater', target: 'kelp greenling'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /kelp-greenling closed on|kelp greenling closed on/);
@@ -948,9 +949,10 @@ test('Fish Brain wave 2 lb: leopard shark and bat ray from a sand beach or a pie
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
   sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
-  // Every committed dataset row (not only the pinned replay's): none has either key yet (asked of AGE-915).
+  // Every committed dataset row (not only the pinned replay's): the rows for either key (AGE-915 623b8edb) were checked after
+  // the replayed day, so this replay seeds none; they are read in the 'committed rows' test below.
   const rows = importer.datasetRows(Date.parse('2026-12-12T12:00:00Z'));
-  assert.equal(rows.filter(r => ['leopard-shark', 'bat-ray'].includes(r.species_key)).length, 0, 'no committed row for either key');
+  assert.ok(rows.filter(r => ['leopard-shark', 'bat-ray'].includes(r.species_key)).every(r => r.reviewed_at.slice(0, 10) > '2026-12-10'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   const PATH = '/api/admin/fish-brain/spot';
@@ -1022,9 +1024,10 @@ test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a break
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
   sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
-  // Every committed dataset row (not only the pinned replay's): none has the key yet.
+  // Every committed dataset row (not only the pinned replay's): the key's rows (AGE-915 8c318a9d) were checked after the
+  // replayed day, so this replay seeds none; they are read in the 'committed rows' test below.
   const rows = importer.datasetRows(Date.parse('2026-12-12T12:00:00Z'));
-  assert.equal(rows.filter(r => r.species_key === 'monkeyface-prickleback').length, 0, 'no committed row for the key');
+  assert.ok(rows.filter(r => r.species_key === 'monkeyface-prickleback').every(r => r.reviewed_at.slice(0, 10) > '2026-12-10'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   const PATH = '/api/admin/fish-brain/spot', target = 'monkeyface prickleback', key = 'monkeyface-prickleback';
@@ -1089,6 +1092,60 @@ test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a break
   assert.notEqual(other.result.decision, 'go');
   assert.equal(other.result.data.rules_checked, null, 'no other area\'s row is borrowed');
   sql.exec('ROLLBACK TO open; RELEASE open');
+});
+
+test('AGE-915 623b8edb + 8c318a9d: the committed leopard shark, bat ray and monkeyface prickleback rows arrive in review; once G approves them each answer reads its own area\'s row', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-14T12:00:00Z'))));
+  const rows = importer.datasetRows(Date.parse('2026-12-14T12:00:00Z'));
+  const asks = [['cayucos-pier', 'leopard shark', 'leopard-shark', 3], ['cayucos-beach', 'bat ray', 'bat-ray', 10],
+    ['port-san-luis-breakwater', 'monkeyface prickleback', 'monkeyface-prickleback', 10]];
+  for (const [, , key, bag] of asks) {
+    const own = rows.filter(r => r.species_key === key);
+    assert.deepEqual(own.map(r => r.jurisdiction).sort(), ['california-central', 'california-mendocino', 'california-northern', 'california-san-francisco', 'california-southern'], key);
+    assert.ok(own.every(r => r.status === 'review' && r.bag_limit === bag && r.season_open === null && r.season_close === null), key);
+  }
+  sql.exec(importer.rulesSql(rows, {origin: importer.DATASET_ORIGIN}));
+  const answer = async (place, target) => {
+    const r = await post(db, '/api/admin/fish-brain/spot', target ? {place, target} : {place}, {owner: ADMIN});
+    assert.equal(r.status, 200, `${place} ${target}: ${r.text}`);
+    return JSON.parse(r.text).answers[0];
+  };
+  // In review (not yet approved by G): every way of fishing reads double-check on the day (never open), so never a go.
+  const {spotRules} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const NOW = Date.parse('2026-12-10T18:00:00Z');
+  const legal = async () => (await spotRules(db, NOW)).filter(r => asks.some(a => a[2] === r.species));
+  for (const r of await legal()) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, ['2026-12-10']], `${r.species} ${r.mode}`);
+  for (const [place, target] of asks) assert.notEqual((await answer(place, target)).result.decision, 'go', target);
+  // Approved in the Central area only. #4545 RETURN: the rows were checked on Dec 14, after the pinned Dec 10 replay, so on
+  // that replay they are still no evidence: double-check for every way, never a go.
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const before = await legal();
+  assert.equal(before.length, asks.length * new Set(before.map(r => r.mode)).size);
+  for (const r of before) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, ['2026-12-10']], `${r.species} ${r.mode}`);
+  for (const [place, target] of asks) assert.notEqual((await answer(place, target)).result.decision, 'go', target);
+  // On the served replay (the morning re-freeze, dated on or after the check): open for every way while it is a 2026 day
+  // (the rows are "2026 only."; a 2027 day reads double-check), each fish reads its own row and gets the same gates as the
+  // place's surfperch answer.
+  const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
+  const {replay1210} = await import('./_fish_brain_replay.mjs');
+  const served = Object.fromEntries(['day', 'week', 'surf', 'beach-alerts', 'tides'].map(n => [n.replace('-', '_'), read(`../catalog/advisor/fish-brain-${n}.json`)]));
+  const day = served.day.date;
+  assert.ok(day >= '2026-12-14', `the served replay ${day} is on or after the check`);
+  useReplay(served);
+  try {
+    const now = await legal();
+    assert.equal(now.length, asks.length * new Set(now.map(r => r.mode)).size);
+    const open = day.startsWith('2026-');
+    for (const r of now) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, open ? undefined : [day]], `${r.species} ${r.mode}`);
+    for (const [place, target] of asks) {
+      const [a, perch] = [await answer(place, target), await answer(place)];
+      assert.equal(a.result.data.rules_checked, '2026-12-14', `${target}: its own committed row`);
+      if (open) assert.deepEqual([a.result.decision, a.result.reasons], [perch.result.decision, perch.result.reasons], `${target}: the surfperch gates`);
+      else assert.notEqual(a.result.decision, 'go', target);
+    }
+  } finally { useReplay(replay1210()); }
 });
 
 // Wave 2 cp (AGE-2378; DESIGN-BRAIN "Compare beaches I can reach"): the compare answers a POST from the signed-in admin only,
