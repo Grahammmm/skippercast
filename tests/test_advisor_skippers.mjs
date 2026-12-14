@@ -97,6 +97,27 @@ test('parsers: name, landing, instagram, booking, skip and start phrases (02 col
   for (const no of ['the captain said lings were good', 'what boat should I register for?', 'is the Sea Example running?']) assert.equal(sk.startPhrase(no), null, no);
 });
 
+test('boat name and landing: bidi, zero-width, BOM and tag characters go; C1 controls become spaces; emoji and accents stay', () => {
+  assert.equal(sk.parseName('Sea \u202EelpmaxE\u202C'), 'Sea elpmaxE', 'the override goes, so the stored name reads as typed');
+  assert.equal(sk.parseName('\u2067Sea\u2069 Ex\u200Bam\u200Dple\uFEFF\u2060'), 'Sea Example');
+  assert.equal(sk.parseName('Sea Example\u{E0020}\u{E0069}\u{E0067}\u{E006E}'), 'Sea Example', 'tag characters (hidden ASCII) go');
+  assert.equal(sk.parseName('Sea\u0085Example\u009B'), 'Sea Example', 'U+0085 is not \\s in JS');
+  assert.equal(sk.parseName('\u200B\u202E\u00AD'), null, 'nothing visible is no name');
+  assert.equal(sk.parseName('\u202E"skip"'), null, 'a hidden character does not dodge the skip words');
+  assert.equal(sk.parseName('Señora 🎣 Ñ'), 'Señora 🎣 Ñ');
+  assert.equal(sk.parseLanding('Gull\u2066s\u2069 \u200DLanding\u0085'), 'Gulls Landing');
+  assert.equal(sk.parseLanding('\u200B\u2066'), null);
+  assert.deepEqual(sk.startPhrase("I'm the captain of the Sea \u202EelpmaxE"), {language: null, name: 'Sea elpmaxE'});
+});
+
+dbTest('registration by text stores the boat name and landing without hidden characters (consumer to advisor_boats)', async () => {
+  const {sql, env} = setup(), ch = recorder();
+  const bodies = ['register my boat', 'Sea \u202EelpmaxE\u202C\u200B\u0085', 'Morro Bay', 'Gull\u2066s\u2069 \u200DLanding', 'skip', 'skip'];
+  for (const [i, body] of bodies.entries()) await consume(env, sql, body, {at: T0 + i * 60000, ch});
+  const boat = sql.prepare("SELECT name,landing,slug,status FROM advisor_boats WHERE owner_contact_id='c1'").get();
+  assert.deepEqual({...boat}, {name: 'Sea elpmaxE', landing: 'Gulls Landing', slug: 'sea-elpmaxe', status: 'pending'});
+});
+
 test('ports: catalog names and the 05 aliases match; anything else gets the three nearest ports, numbered', () => {
   const table = {'MB': 'morro-bay', 'Morro': 'morro-bay', 'morro bay': 'morro-bay', 'Cayucos': 'morro-bay', 'Avila': 'port-san-luis', 'Avila Beach': 'port-san-luis',
     'Port San Luis': 'port-san-luis', 'PSL': 'port-san-luis', 'port-san-luis': 'port-san-luis', 'Santa Barbara': 'santa-barbara', 'Fort Bragg': 'noyo-harbor'};
