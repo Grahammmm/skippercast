@@ -20,7 +20,7 @@
 // Phone numbers never leave the server: contacts are shown by id, channel,
 // language, display name, role and status (queue.ts ContactView).
 import {advisorSettings} from '../settings.ts';
-import {deriveKeys, e164, encryptPhone, phoneHash, reviewId} from '../contacts.ts';
+import {deriveKeys, e164, encryptPhone, phoneHash, reviewId, textableNumber} from '../contacts.ts';
 import {outboundId, randomId, sha256} from '../ids.ts';
 import {advisorLog} from '../log.ts';
 import {t} from '../strings.ts';
@@ -287,7 +287,7 @@ export interface InviteInput {phone?: unknown; boat_name?: unknown; language?: u
  */
 export async function inviteSkipper(env: Env, input: InviteInput, deps: {send: TeamSend; sendsEnabled: boolean}): Promise<AdminOutcome<{contact_id: string; sends: number; created: boolean}>> {
   const db = env.DB!, settings = advisorSettings(env);
-  const phone = e164(input.phone);
+  const phone = textableNumber(input.phone);
   if (!phone) return {status: 'invalid', error: 'phone must be a US mobile number'};
   const boatName = input.boat_name === undefined || input.boat_name === null || input.boat_name === '' ? null : parseName(String(input.boat_name));
   if (input.boat_name && !boatName) return {status: 'invalid', error: 'boat_name must be 1-60 characters'};
