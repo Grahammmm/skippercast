@@ -156,22 +156,31 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
   return rules.some(o => o !== row && o.applies_as === row.applies_as && !closedOn(o, date) && seasonOpen(o, date) === true) ? 'limited' : 'full';
 }
 
-/** The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). */
+/**
+ * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Each day is
+ * read against the row that holds on that day alone (pickRule on that date), so a sub-rule quoted for the trip (the
+ * stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
+ * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is.
+ */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
   const rules = await lookupRules(db, {region, speciesKey, now});
   const row = pickRule(rules, dates);
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => {
-    const closure = closureOn(rules, row, d);
-    return closure === 'full' ? false : closure === 'limited' ? 'limited' : seasonOpen(row, d);
+    const own = pickRule(rules, [d]) ?? row;
+    const closure = closureOn(rules, own, d);
+    return {own, value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : seasonOpen(own, d)};
   });
-  const status: SeasonStatus = days.includes(false) ? 'closed' : days.includes('limited') ? 'limited' : 'open';
-  const key = status === 'closed' ? (row.stale ? 'planning_season_closed_stale' : 'planning_season_closed')
-    : status === 'limited' ? (row.stale ? 'planning_season_limited_stale' : 'planning_season_limited')
-    : (row.stale ? 'planning_season_open_stale' : 'planning_season_open');
-  const closure = status === 'limited' ? closureWords(closedWindow(row)!, row.species_label, language) : '';
-  return {status, stale: row.stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
+  const values = days.map(d => d.value);
+  const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
+  const stale = row.stale || days.some(d => d.own.stale);
+  const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
+    : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
+    : (stale ? 'planning_season_open_stale' : 'planning_season_open');
+  const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
+  const closure = limited ? closureWords(closedWindow(limited)!, limited.species_label, language) : '';
+  return {status, stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */

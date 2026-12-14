@@ -19,7 +19,7 @@ globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const {isSubRule} = await import('../server/advisor/score/legal.ts');
 const {answerFor, pickRule, limitRow} = await import('../server/advisor/answers/fishid.ts');
-const {seasonFor} = await import('../server/advisor/answers/planning.ts');
+const {seasonFor, planningBrief} = await import('../server/advisor/answers/planning.ts');
 const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -41,6 +41,7 @@ function table(order) {
   return [...rest.slice(0, at), ...(order === 'before' ? [SOUTH, SUB] : [SUB, SOUTH]), ...rest.slice(at)];
 }
 const OUTSIDE = ['2026-12-20', '2027-03-14', '2027-06-16'], INSIDE = ['2027-03-15', '2027-04-15', '2027-06-15'];
+const CROSSING = [['2027-03-14', '2027-03-15'], ['2027-06-15', '2027-06-16'], ['2027-03-15', '2027-03-14'], ['2027-06-16', '2027-06-15']];
 
 test('pickRule and limitRow: a sub-rule is quoted only inside its window, in either order; alone, it is still quoted', () => {
   assert.ok(SUB && CENTRAL && isSubRule(SUB) && !isSubRule(CENTRAL));
@@ -83,6 +84,37 @@ for (const order of ['committed', 'before', 'after']) {
       assert.doesNotMatch(text, /bag 3/, `${day}: ${text}`);
       assert.equal(await season([day]), 'open', day);
       assert.deepEqual(await daily(day), {species_key: 'white-seabass', open: true, stale: false}, day);
+    }
+    // #4544 RETURN: a trip across either edge of the window quotes the sub-rule (pickRule) but is still open: each day is
+    // read against its own row, so the days outside the window are not closed by the sub-rule's dates.
+    for (const dates of CROSSING) assert.equal(await season(dates), 'open', dates.join(' '));
+    // Nearest allowed result: a day whose own row really reads closed still closes the trip (the statewide row cut to
+    // Jan 1-Jun 15 here, so Jun 16 is out of season while Jun 15 keeps the sub-rule).
+    sql.prepare("UPDATE advisor_rules SET season_close='06-15' WHERE species_key='white-seabass' AND bag_limit=3").run();
+    for (const dates of [['2027-06-15', '2027-06-16'], ['2027-06-16', '2027-06-15']]) assert.equal(await season(dates), 'closed', dates.join(' '));
+    assert.equal(await season(['2027-06-14', '2027-06-15']), 'open');
+  });
+}
+
+// Two-day trips across each edge of the spring window, and the planning brief's real weekends across them (Sat Mar 14 +
+// Sun Mar 15 2026, Sat Jun 15 + Sun Jun 16 2030), asked on the Thursday before.
+const WEEKENDS = [['2026-03-12', ['2026-03-14', '2026-03-15']], ['2030-06-13', ['2030-06-15', '2030-06-16']]];
+for (const order of ['committed', 'before', 'after']) {
+  dbTest(`Southern white seabass planning brief (${order === 'committed' ? 'the ordinary import' : `statewide copy ${order} the sub-rule`}): a weekend across either edge of the spring limit reads open`, async t => {
+    const {sql, db} = advisorDatabase();
+    t.after(() => sql.close());
+    sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-12T18:00:00Z'), table(order)), {origin: importer.DATASET_ORIGIN}));
+    sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+    for (const [asked, weekend] of WEEKENDS) {
+      for (const language of ['en', 'es']) {
+        const out = await planningBrief({DB: db}, {port: PORT, date: 'this weekend', species: 'white seabass'}, {now: noon(asked), language, deps: {feeds: async () => null}});
+        assert.equal(out.error, undefined, asked);
+        assert.deepEqual(out.dates, weekend, asked);
+        const {season} = out.planning;
+        assert.equal(season.status, 'open', `${weekend.join(' ')} ${language}: ${season.line}`);
+        assert.equal(season.stale, false);
+        assert.doesNotMatch(season.line, /closed|cerrad/i, `${weekend.join(' ')} ${language}: ${season.line}`);
+      }
     }
   });
 }
