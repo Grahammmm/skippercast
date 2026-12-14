@@ -24,4 +24,14 @@ test('a failed SQL call is named by kind, never by its text', () => {
   assert.equal(sqlFailureKind(secret), 'other (string)');
   const odd = Error(secret); odd.name = secret;
   assert.equal(sqlFailureKind(odd), 'other (unnamed)');
+  // A name made only of letters is still data: the name of a person or a boat must not reach the log.
+  const named = Error('row 7 rejected'); named.name = 'Alice';
+  assert.equal(sqlFailureKind(named), 'other (unnamed)');
+  class SkipperMoreno extends Error { get name() { return 'SkipperMoreno'; } }
+  assert.equal(sqlFailureKind(new SkipperMoreno('x')), 'other (unnamed)');
+  assert.equal(sqlFailureKind(null), 'other (object)');
+  // The endpoint calls this before it sends its 500, so a value that cannot be turned into text must not throw here.
+  const symbolic = Error('x'); symbolic.name = Symbol('name');
+  assert.equal(sqlFailureKind(symbolic), 'other (unnamed)');
+  assert.equal(sqlFailureKind(Object.create(null)), 'other (unnamed)');
 });
