@@ -86,8 +86,7 @@ test('review uses the exact public stage, pinned candidate and incident camera',
 });
 
 test('regions whose default camera shows no metre line get a fixed view with a line in both charts', () => {
-  for (const [name, view] of [['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
-    ['trinidad-klamath', '41.02411,-124.19778,16']]) {
+  for (const [name, view] of [['santa-monica-palos-verdes', '33.88014,-118.61823,16']]) {
     const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
     assert.equal(target([name, stage, head, pointer]).view, view);
     assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
@@ -100,7 +99,9 @@ test('regions whose default camera shows no metre line get a fixed view with a l
 test('regions whose default Layers band draws no live line get a view with a line in that band', () => {
   for (const [name, view] of [['channel-islands-north', '34.13433,-119.34843,15'],
     ['point-reyes-pigeon', '37.81585,-122.50542,16'], ['crescent-city', '41.74947,-124.29348,15'],
-    ['humboldt-bay-cape-mendocino', '40.17163,-124.28568,15']]) {
+    ['humboldt-bay-cape-mendocino', '40.17163,-124.28568,15'], ['trinidad-klamath', '41.01063,-124.14063,15'],
+    ['san-diego', '33.00643,-117.32345,16'], ['santa-barbara-channel', '34.29475,-119.61937,15'],
+    ['san-pedro-orange-county', '33.59219,-118.04443,15'], ['bodega-point-reyes', '37.99403,-122.93941,17.63']]) {
     const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
     assert.equal(target([name, stage, head, pointer]).view, view);
     assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
