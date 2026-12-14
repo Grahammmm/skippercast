@@ -224,6 +224,7 @@ def main_commit():
 
 COLLECTOR = 'scripts/relief/review-chart.mjs'
 SETUP = 'SETUP (not a finding)'
+SETUP_LINE = f'REFUSED: {SETUP}:'  # how main() prints a ready_checkout() refusal; the R8 body names this exact prefix
 
 
 def ready_checkout(path):
@@ -325,9 +326,10 @@ def chain_lines(args, origin, envelope, tag, reference):
     if getattr(args, 'chart_views', None):
         rerun += ['--chart-views', args.chart_views, '--checkout', args.checkout]
         ready = (f' Its --verify runs {COLLECTOR} from the operator\'s ready checkout {args.checkout}, which had '
-                 f'hosted main\'s {COLLECTOR} and installed @playwright/test when filed; use it read-only. A REFUSED '
-                 f'line that starts with "{SETUP}" names a checkout problem: it is neither a chain finding nor a '
-                 'verified chain, so report it as a limitation and ask the operator for a ready checkout.')
+                 f'hosted main\'s {COLLECTOR} and installed @playwright/test when filed; use it read-only. A line that '
+                 f'starts with "{SETUP_LINE}" names a checkout problem, however often it repeats: it is neither a '
+                 'chain finding nor a verified chain, so report it as a limitation and ask the operator for a ready '
+                 'checkout.')
     return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
             f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
             f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '

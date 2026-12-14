@@ -5,6 +5,7 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
@@ -428,7 +429,8 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
             in with_views)
     # AGE-3460 30ceab41 / AGE-3464 547d7377: the body names the ready checkout, and a SETUP refusal is no finding.
     assert "operator's ready checkout /srv/ready-checkout" in with_views and 'use it read-only' in with_views
-    assert f'starts with "{op.SETUP}" names a checkout problem: it is neither a chain finding' in with_views
+    assert f'starts with "{op.SETUP_LINE}" names a checkout problem, however often it repeats' in with_views
+    assert op.SETUP_LINE == 'REFUSED: SETUP (not a finding):'
     del args.chart_views, args.checkout
     assert 'SETUP' not in chain
     pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
@@ -507,6 +509,19 @@ def test_verify_needs_a_ready_checkout_and_names_any_other_as_setup(tmp_path, mo
     (root / op.COLLECTOR).write_bytes(b'// review-chart before #4537\n')
     with pytest.raises(op.Refusal, match=r"^SETUP .*not hosted main cccccccccccc's; .*git checkout --detach cccc"):
         op.ready_checkout(str(root))
+    # #4550 RETURN: the body must name the prefix main() really prints for this refusal, not the bare message.
+    monkeypatch.setattr(op, 'run', lambda args: op.ready_checkout(args.checkout))
+    argv = ['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2', '--out', str(tmp_path),
+            '--chart-views', '/tmp/review-chart-Ab3x90', '--checkout', str(root)]
+    assert op.main(argv) == 1
+    emitted = capsys.readouterr().err
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{}')
+    args = SimpleNamespace(pr=1, head='a' * 40, region='test-region', preview_run=2, out=tmp_path,
+                           chart_views='/tmp/review-chart-Ab3x90', checkout=str(root))
+    named = re.search(r'A line that starts with "([^"]+)" names a checkout problem, however often it repeats',
+                      op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1', set()))
+    assert named and emitted.startswith(named.group(1)) and 'not hosted main' in emitted
     (root / op.COLLECTOR).write_bytes(hosted)
     with pytest.raises(op.Refusal, match=r'^SETUP .*no frozen node_modules \(@playwright/test missing\)'):
         op.ready_checkout(str(root))
