@@ -66,8 +66,8 @@ export interface V2 {
    * supplied readiness selectors are visible. A capped sample retains its candidates for diagnosis.
    */
   lcpSettled(page: V2Page, params?: Record<string, string>, options?: {ready?: string[]; capMs?: number}): Promise<LcpMeasurement>;
-  /** axe on the page as it is now (serious and critical fail; the rest are reported). */
-  a11y(name: string): Promise<void>;
+  /** axe on the page as it is now (serious and critical fail; the rest are reported). `include` focuses the scan on one part of the page. */
+  a11y(name: string, include?: string): Promise<void>;
 }
 
 /** Tests started in this worker process; with the worker index it names one test's client address. */
@@ -208,7 +208,7 @@ export const test = base.extend<{pageErrors: string[]; v2: V2}>({
           await cdp.detach();
         }
       },
-      a11y: name => checkA11y(page, name, info.project.name),
+      a11y: (name, include) => checkA11y(page, name, info.project.name, include),
     };
     await use(v2);
   },
@@ -228,9 +228,10 @@ export async function chartCentre(page: Page): Promise<{x: number; y: number}> {
   return {x: box.x + box.width / 2, y: box.y + top + (box.height - top - bottom) / 2};
 }
 
-/** Run axe on the page as it is now; fail on serious or critical violations only (for now). */
-export async function checkA11y(page: Page, name: string, project: string): Promise<void> {
-  const results = await new AxeBuilder({page}).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+/** Run axe on the page as it is now, or only on `include`; fail on serious or critical violations only (for now). */
+export async function checkA11y(page: Page, name: string, project: string, include?: string): Promise<void> {
+  const builder = new AxeBuilder({page}).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']);
+  const results = await (include ? builder.include(include) : builder).analyze();
   const brief = (list: typeof results.violations) => list.map(v => ({id: v.id, impact: v.impact ?? null, nodes: v.nodes.length, help: v.help}));
   const summary = brief(results.violations);
   mkdirSync(AXE_DIR, {recursive: true});

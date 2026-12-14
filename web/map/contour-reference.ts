@@ -101,7 +101,8 @@ export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean 
 }
 
 type Rect = [[number, number], [number, number]];
-const covers = '.app-top, .app-sheet, .ui-sheet, .app-dock, .app-rail';
+// A desktop legend and dock are inset from the map's edges. Each still closes that side of the opening.
+const covers = '.app-top, .app-sheet, .ui-sheet, .app-dock, .app-rail, .app-legend';
 
 function contains(outer: Rect, [[l, t], [r, b]]: Rect): boolean {
   return outer[0][0] <= l && outer[0][1] <= t && outer[1][0] >= r && outer[1][1] >= b;
@@ -134,12 +135,12 @@ function destination(host: HTMLElement, area: Rect): Rect | null {
 }
 
 /** The presentation switch and notices cover only part of the opening.
- * Keep the gaps between them and the water outside their rounded corners. */
+ * Keep the gaps between them and the water outside their rounded corners.
+ * A desktop Layers rail that does not reach an edge of the opening covers part of it the same way. */
 export function chartPanels(host: HTMLElement): ScreenCover[] {
   const doc = host.ownerDocument, stack = doc.querySelector('.app-presentation');
-  if (!stack) return [];
   const rect = host.getBoundingClientRect(), panels: ScreenCover[] = [];
-  for (const child of stack.children) {
+  for (const child of [...stack?.children ?? [], ...doc.querySelectorAll('.app-stage > .app-rail')]) {
     const box = child.getBoundingClientRect();
     if (!box.width || !box.height) continue;
     const style = doc.defaultView?.getComputedStyle(child);
@@ -161,10 +162,10 @@ export function chartOpening(host: HTMLElement): Rect | null {
     if (!c.width || !c.height || c.left >= rect.right || c.right <= rect.left || c.bottom <= rect.top || c.top >= rect.bottom) continue;
     if (Math.min(c.right, rect.right) - Math.max(c.left, rect.left) >= rect.width / 2) {
       if (el.matches('.app-top')) t = Math.max(t, c.bottom);
-      else if (el.matches('.app-sheet, .ui-sheet')) b = Math.min(b, c.top);
+      else if (el.matches('.app-sheet, .ui-sheet, .app-dock')) b = Math.min(b, c.top);
     } else if (c.height >= rect.height / 2) {
-      if (c.left <= rect.left) l = Math.max(l, c.right);
-      else if (c.right >= rect.right) r = Math.min(r, c.left);
+      if (c.left - rect.left <= rect.right - c.right) l = Math.max(l, c.right);
+      else r = Math.min(r, c.left);
     }
   }
   // Query only complete, exposed CSS pixels. A half-covered row can intersect
