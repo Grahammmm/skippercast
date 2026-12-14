@@ -130,7 +130,7 @@ const cleanText = (v: unknown): string => typeof v === 'string' ? v.replace(/\r\
 function imageMedia(attachment: MetaAttachment): InboundMedia | null {
   const url = attachment?.type === 'image' && typeof attachment.payload?.url === 'string' ? attachment.payload.url : null;
   if (!url || url.length > 2048 || !isMetaMediaUrl(url)) return null;
-  return {providerRef: url, mime: null, bytes: null, name: null, fetch: () => fetch(url, {signal: AbortSignal.timeout(60000)})};
+  return {providerRef: url, mime: null, bytes: null, name: null};
 }
 
 /**

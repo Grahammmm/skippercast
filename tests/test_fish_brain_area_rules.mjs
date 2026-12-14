@@ -139,9 +139,9 @@ dbTest('wave 2 ar: the trip controls show the producer\'s reading for the chosen
   const block = await areaRules(db, 'morro-bay', Date.parse('2026-12-31T20:00:00Z'));
   const line = (rules, target) => text(m.render(m.h(m.AreaRulesLine, {rules, target, targetName: {cabezon: 'Cabezon', bonito: 'Pacific bonito', halibut: 'California halibut'}[target]})));
   const cab = line(block, 'cabezon');
-  assert.match(cab, /Rules table, whole area Cabezon , Morro Bay & Avila \(2 rows, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check/);
+  assert.match(cab, /Rules table, whole area Every way of fishing together \(choose a way of fishing to read its own rows\)\. Cabezon , Morro Bay & Avila \(2 rows, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check/);
   assert.match(cab, /Double-check: a row is in review or past its review day, or the rows disagree/);
-  assert.match(cab, /The whole area's rules table, every way of fishing together: not a place's own rules, a protected area, a size, bag or depth limit, or a trip call\. Early, unproven\./);
+  assert.match(cab, /The whole area's rules table for one way of fishing \(every way together when none is chosen\): not a place's own rules, a protected area, a size, bag or depth limit, or a trip call\. Early, unproven\./);
   const bon = line(block, 'bonito');
   assert.match(bon, /Pacific bonito , Morro Bay & Avila \(1 row, oldest checked 2026-12-01\): Today, Thu, Dec 31: closed Tomorrow, Fri, Jan 1: closed/);
   assert.doesNotMatch(bon, /Double-check:/);
@@ -152,5 +152,6 @@ dbTest('wave 2 ar: the trip controls show the producer\'s reading for the chosen
   assert.doesNotMatch(none, /: open|: closed|Today/);
   // The trip controls mount it for a chosen fish, except on the FB01 card's separate call (that card carries its own reading).
   const trip = readFileSync(new URL('../web/admin/fish-brain-trip.tsx', import.meta.url), 'utf8');
-  assert.match(trip, /\{t && choice\?\.support !== 'pilot-call' \? <AreaRulesToday region=\{region\} target=\{t\.id\} targetName=\{t\.name\} \/> : null\}/);
+  assert.match(trip, /\{t && !general \? <AreaRulesToday read=\{rulesRead\} target=\{t\.id\} targetName=\{t\.name\} mode=\{mode\} modeLabel=\{m\?\.label\} \/> : null\}/);
+  assert.match(trip, /const general = choice\?\.support === 'pilot-call';/);
 });

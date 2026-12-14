@@ -307,6 +307,29 @@ test('visible span follows a single clipped run, without adding loops or hidden 
   assert.equal(engine.strokeSpan(['missing'], [[0, 0], [40, 30]], 20), undefined);
 });
 
+test('visible length adds every exposed piece once, outside overlapping panels and the opening', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const box = {left: 10, right: 30, top: 0, bottom: 50, radius: 0};
+  const inner = {left: 15, right: 25, top: 0, bottom: 50, radius: 0};
+  const length = (parts, masks = [], limit = 500) => {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    return engine.strokeLength([id], [[0, 0], [80, 50]], limit, masks);
+  };
+  assert.equal(length([[[-10, 20], [90, 20]]]), 80, 'clipped at both sides of the opening');
+  assert.equal(length([[[0, 20], [80, 20]]], [box]), 60, 'a panel hides its stretch');
+  assert.equal(length([[[0, 20], [80, 20]]], [box, inner]), 60, 'a nested panel hides nothing more');
+  assert.equal(length([[[0, 20], [80, 20]]], [inner, box]), 60, 'either order');
+  assert.equal(length([[[0, 10], [80, 10]], [[0, 40], [30, 40]]]), 110, 'a loop and a line are both counted');
+  assert.equal(length([[[0, 10], [0, 40], [30, 40]]]), 60, 'every segment of one line');
+  assert.equal(length([[[0, 10], [80, 10]], [[0, 40], [80, 40]]], [], 100), 100, 'capped at the limit');
+  assert.equal(length([[[0, 1], [0, 2]], Array(50_000).fill([0, 1])]), undefined, 'partial is unknown');
+  assert.equal(engine.strokeLength(['missing'], [[0, 0], [40, 30]], 20), undefined);
+});
+
 test('the MapLibre fake filters layers for both point and options-only rendered queries', () => {
   const fake = library();
   const map = new fake.module.lib.Map({center: [0, 0], zoom: 1});
