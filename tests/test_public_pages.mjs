@@ -13,7 +13,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.ADVISOR_ASSETS = {'advisor/chat.js': '/assets/chat.0123abcdef.js'};
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
-const {portPageKey} = await import('../server/advisor/pages/port.ts');
+const {portPageKey, nearbyPorts, activePortIds} = await import('../server/advisor/pages/port.ts');
 const {publicPagesSettings} = await import('../server/pages-settings.ts');
 const now = Date.parse('2026-09-28T19:00:00Z');
 const daily = read('./fixtures/feeds/daily-latest.json');
@@ -125,6 +125,27 @@ test('search metadata, map and server HTML are localized without stronger claims
       }
     }
   } finally { pagesDeps.feeds = fresh; sql.close(); }
+});
+
+test('every port page links its nearest active ports, in the page language, and never itself', async () => {
+  const {db} = advisorDatabase();
+  const {planningWeather} = await import('./_port_weather.mjs');
+  pagesDeps.feeds = planningWeather(now).deps.feeds;
+  try {
+    const active = new Set(activePortIds());
+    assert.ok(active.has('morro-bay') && active.has('port-san-luis'));
+    for (const id of active) {
+      const near = nearbyPorts(id);
+      assert.ok(near.length > 0 && near.length <= 3, id);
+      assert.ok(near.every(n => n.id !== id && active.has(n.id)), `${id} links only other active ports`);
+    }
+    assert.deepEqual(nearbyPorts('nowhere'), []);
+    const es = await (await get('/ports/morro-bay?lang=es', {...pub, DB: db})).text();
+    assert.ok(es.includes('Puertos cercanos') && es.includes('href="/ports/port-san-luis?lang=es"'));
+    const en = await (await get('/ports/port-san-luis', {...pub, DB: db})).text();
+    assert.ok(en.includes('Nearby ports') && en.includes('href="/ports/morro-bay"'));
+    assert.ok(!en.includes('href="/ports/port-san-luis"'), 'no self link');
+  } finally { pagesDeps.feeds = fresh; }
 });
 
 test('canonical aliases redirect safely, unknowns do not echo, duplicates are rejected', async () => {
