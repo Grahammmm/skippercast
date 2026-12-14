@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {camera, chartLines, checkPair, depthPairs, depthSize, gateArgs, lineHits, OFF_STATES, offFile, projector,
-  sheetBox, sheetSegments, sheetSize, target, verifyViews} from '../scripts/relief/review-chart.mjs';
+import {camera, chartLines, checkPair, coverFile, coverMask, coverShare, depthPairs, depthSize, gateArgs, lineHits,
+  OFF_STATES, offFile, projector, sheetBox, sheetSegments, sheetSize, target, verifyViews} from '../scripts/relief/review-chart.mjs';
 
 const region = 'morro-bay', head = 'a'.repeat(40), pointer = 'b'.repeat(64);
 const origin = 'https://skippercast-morro-stage.g4651.workers.dev';
@@ -282,10 +282,16 @@ test('views with Depth off images bind each off image and one Depth sheet per sh
     return bytes;
   };
   const images = [], off = [];
-  const row = (file, width, height, ui, site, desktop) => {
-    const bytes = png(width, height, file);
+  const row = (file, width, height, ui, site, desktop, withCover = false) => {
+    const bytes = png(width, height, file), item = {file, sha256: hash(bytes), ui,
+      verified: site === 'preview' && !desktop ? [full, ref] : [full]};
     writeFileSync(join(folder, file), bytes, {mode: 0o600});
-    return {file, sha256: hash(bytes), ui, verified: site === 'preview' && !desktop ? [full, ref] : [full]};
+    if (withCover) {
+      const cover = png(width, height, 'cover ' + file);
+      writeFileSync(join(folder, coverFile(file)), cover, {mode: 0o600});
+      item.cover = hash(cover);
+    }
+    return item;
   };
   for (const [profile, width, height] of [['first', 390, 844], ['boat', 390, 844], ['boat', 412, 915],
     ['boat', 360, 740], ['desktop', 1600, 1050]]) {
@@ -296,7 +302,7 @@ test('views with Depth off images bind each off image and one Depth sheet per sh
         detent: raised ? 'half' : 'peek', depth, host: [0, 0, width, height], pad: desktop ? '0,0' : '150,234'});
       for (const state of desktop ? ['chart'] : ['chart', 'layers', 'return'])
         images.push(row(`${profile}-${width}-${state}-${site}.png`, width, height, ui(state === 'layers', 'true'), site,
-          desktop));
+          desktop, true));
       for (const state of OFF_STATES[desktop ? 'desktop' : 'phone'])
         off.push(row(offFile(profile, width, state, site), width, height,
           ui(state === 'layers', desktop || state === 'layers' ? 'false' : undefined), site, desktop));
@@ -333,6 +339,9 @@ test('views with Depth off images bind each off image and one Depth sheet per sh
     d => { d.depth[2].off = d.depth[3].off; }, d => { d.depth[4].ink = -1; },
     // A different opening in the off image means the pixels do not line up: that pair has no sheet.
     d => { d.off[1].ui.pad = '150,233'; },
+    // Every view has its cover photograph, bound by hash; Depth sheets need them.
+    d => { d.images[3].cover = hash('other'); }, d => { delete d.images[3].cover; },
+    d => { for (const item of d.images) delete item.cover; },
   ]) {
     const changed = structuredClone(good);
     change(changed);
@@ -347,6 +356,34 @@ test('views with Depth off images bind each off image and one Depth sheet per sh
   assert.equal(verify(), digest);
   writeFileSync(join(folder, off[2].file), 'changed');
   assert.throws(verify, /Depth off view changed/);
+  writeFileSync(join(folder, off[2].file), png(390, 844, off[2].file));
+  assert.equal(verify(), digest);
+  writeFileSync(join(folder, coverFile(images[4].file)), 'changed');
+  assert.throws(verify, /cover photograph changed/);
+});
+
+// R8 RETURNed sheets whose lines ran over panels with no ink under them (AGE-3460 fe97ad57: 84% of the Santa Cruz
+// desktop metre line lay on the banner, sidebar, legend and Layers panel). A pixel still magenta in the cover photograph
+// shows the chart; any other is covered. Brightness cannot decide it: deep contour ink is near white.
+test('the cover photograph marks covered pixels, and hit shares count uncovered chart pixels only', () => {
+  const rgba = Uint8Array.from([255, 0, 255, 255, 252, 3, 251, 255, 230, 239, 244, 255, 255, 0, 200, 255]);
+  assert.deepEqual([...coverMask(rgba)], [0, 0, 1, 1]);
+  // A 20 x 10 box at (100, 50); one changed column at box x = 5; a panel covers box x >= 10.
+  const box = [100, 50, 120, 60], mask = new Uint8Array(200), cover = new Uint8Array(200);
+  for (let y = 0; y < 10; y++) {
+    mask[y * 20 + 5] = 1;
+    for (let x = 10; x < 20; x++) cover[y * 20 + x] = 1;
+  }
+  // Across the box: x 0..9 are chart (hits at x 3..7), x 10..19 under the panel.
+  assert.equal(lineHits(mask, box, [[100, 55, 120, 55]], box, 2, cover), 0.5);
+  assert.equal(coverShare(cover, box, [[100, 55, 120, 55]]), 0.5);
+  // A line wholly under the panel is not checkable: no hit share, all of it covered.
+  assert.equal(lineHits(mask, box, [[115.5, 50, 115.5, 59]], box, 2, cover), null);
+  assert.equal(coverShare(cover, box, [[115.5, 50, 115.5, 59]]), 1);
+  // Missing ink on uncovered chart pixels still counts as a miss.
+  assert.equal(lineHits(mask, box, [[109.5, 50, 109.5, 59]], box, 2, cover), 0);
+  assert.equal(coverShare(cover, box, [[109.5, 50, 109.5, 59]]), 0);
+  assert.equal(coverShare(cover, box, [[109.5, 50, 109.5, 59]], [0, 0, 100, 50]), null);
 });
 
 test('Depth sheet hit shares count line px with a changed pixel within 2 px, inside the chart host only', () => {

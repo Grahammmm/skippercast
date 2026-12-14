@@ -151,6 +151,22 @@ function checkOpenings(width, openings) {
 export const SHEET_COLORS = {metre: '#ff00ff', feet: '#00e5ff', live: '#ffd400'};
 const SHEET_GAP = 6;
 
+// What covers the chart (R8 t_e6ec83f1 / t_8d608cb7 / t_076caf00 sheets drew most lines over panels; AGE-3460 fe97ad57,
+// AGE-3462 a546a8b7). After each screenshot the collector stacks a magenta layer right above the map canvas and takes
+// a cover photograph: a pixel still magenta there shows the chart in the screenshot; any other pixel is covered by a
+// control, notice, card, marker or panel (opaque or translucent), where a depth line cannot be checked. A pixel's
+// brightness cannot tell this apart: deep contour ink is near white (--map-contour-deep) and shallow water is pale.
+export const COVER_COLOR = '#ff00ff';
+export const coverFile = file => file.replace(/\.png$/, '-cover.png');
+
+// 1 = covered, from the cover photograph's RGBA pixels (a few levels of tolerance for colour conversion).
+export function coverMask(rgba) {
+  const cover = new Uint8Array(rgba.length / 4);
+  for (let i = 0; i < cover.length; i++)
+    cover[i] = rgba[4 * i] >= 250 && rgba[4 * i + 1] <= 5 && rgba[4 * i + 2] >= 250 ? 0 : 1;
+  return cover;
+}
+
 // The opening the sheet shows, in screenshot px: phones between the top bar and the sheet, desktop the whole page.
 export function sheetBox(ui, width, height, desktop) {
   if (desktop) return [0, 0, width, height];
@@ -215,24 +231,31 @@ export function sheetSegments(lines, project, box) {
 
 // Draw one sheet offline in its own page: the opening as captured | contrast-stretched | stretched with the lines.
 // The stretch maps the 1st..99.5th luma percentile of the map pixels (luma < 128, so controls and the sheet do not
-// count) to 0..255 on every channel; it only makes faint ink easier to see and draws nothing new.
-async function drawSheet(browser, png, box, desktop, groups) {
+// count) to 0..255 on every channel; it only makes faint ink easier to see and draws nothing new. Lines are drawn only
+// on the chart's uncovered pixels (coverMask()); also returns the box's cover mask.
+async function drawSheet(browser, png, coverPng, box, desktop, groups) {
   const [width, height, scale] = sheetSize(box, desktop);
   const ctx = await browser.newContext({viewport: {width: 64, height: 64}, deviceScaleFactor: 1, offline: true,
     serviceWorkers: 'block', permissions: []});
   try {
     await ctx.route('**/*', route => route.abort());
     const page = await ctx.newPage();
-    const url = await page.evaluate(async ({src, box, scale, width, height, gap, groups}) => {
-      const img = new Image();
-      img.src = src;
-      await img.decode();
+    const {url, mask} = await page.evaluate(async ({srcs, coverSrc, linesSrc, box, scale, width, height, gap,
+      groups}) => {
       const [x0, y0, x1, y1] = box, w = (x1 - x0) * scale, h = (y1 - y0) * scale;
-      const crop = document.createElement('canvas');
-      crop.width = x1 - x0;
-      crop.height = y1 - y0;
-      const k = crop.getContext('2d');
-      k.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+      const crops = [];
+      for (const src of srcs) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = x1 - x0;
+        canvas.height = y1 - y0;
+        canvas.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+        crops.push(canvas);
+      }
+      const cover = new Function('return ' + coverSrc)()(crops[1].getContext('2d').getImageData(0, 0, x1 - x0, y1 - y0).data);
+      const k = crops[0].getContext('2d');
       const raw = k.getImageData(0, 0, x1 - x0, y1 - y0), data = raw.data, luma = [];
       for (let i = 0; i < data.length; i += 4) {
         const v = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
@@ -254,23 +277,45 @@ async function drawSheet(browser, png, box, desktop, groups) {
       g.imageSmoothingEnabled = false;
       g.fillStyle = '#fff';
       g.fillRect(0, 0, width, height);
-      g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, w, h);
+      g.drawImage(crops[0], 0, 0, w, h);
       for (const x of [w + gap, 2 * (w + gap)]) g.drawImage(stretched, x, 0, w, h);
-      const left = 2 * (w + gap);
-      g.lineWidth = 1;
-      for (const {color, segments} of groups) {
-        g.strokeStyle = color;
-        g.beginPath();
-        for (const [ax, ay, bx, by] of segments) {
-          g.moveTo(left + (ax - x0) * scale, (ay - y0) * scale);
-          g.lineTo(left + (bx - x0) * scale, (by - y0) * scale);
-        }
-        g.stroke();
-      }
-      return c.toDataURL('image/png');
-    }, {src: 'data:image/png;base64,' + png.toString('base64'), box, scale, width, height, gap: SHEET_GAP, groups});
-    return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+      g.drawImage(new Function('return ' + linesSrc)()(groups, box, scale, cover), 2 * (w + gap), 0);
+      let bits = '';
+      for (let i = 0; i < cover.length; i += 8192) bits += String.fromCharCode(...cover.subarray(i, i + 8192));
+      return {url: c.toDataURL('image/png'), mask: btoa(bits)};
+    }, {srcs: [png, coverPng].map(bytes => 'data:image/png;base64,' + bytes.toString('base64')),
+      coverSrc: coverMask.toString(), linesSrc: coveredLines.toString(), box, scale, width, height, gap: SHEET_GAP,
+      groups});
+    return {bytes: Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'), cover: Buffer.from(mask, 'base64')};
   } finally { await ctx.close(); }
+}
+
+// In the drawing page: the groups' lines on a transparent canvas the size of the opening at `scale`, erased again on
+// every covered pixel, so no line is drawn over a control, notice or panel.
+function coveredLines(groups, box, scale, cover) {
+  const [x0, y0, x1, y1] = box, w = x1 - x0;
+  const canvas = document.createElement('canvas');
+  canvas.width = w * scale;
+  canvas.height = (y1 - y0) * scale;
+  const g = canvas.getContext('2d');
+  g.lineWidth = 1;
+  for (const {color, segments} of groups) {
+    g.strokeStyle = color;
+    g.beginPath();
+    for (const [ax, ay, bx, by] of segments) {
+      g.moveTo((ax - x0) * scale, (ay - y0) * scale);
+      g.lineTo((bx - x0) * scale, (by - y0) * scale);
+    }
+    g.stroke();
+  }
+  const lines = g.getImageData(0, 0, canvas.width, canvas.height);
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if (cover[Math.floor(y / scale) * w + Math.floor(x / scale)]) lines.data[(y * canvas.width + x) * 4 + 3] = 0;
+    }
+  }
+  g.putImageData(lines, 0, 0);
+  return canvas;
 }
 
 // One sheet per screenshot with a visible opening. Live draws the served feet chart; the preview draws the metre chart
@@ -293,10 +338,13 @@ async function sheets(browser, folder, images, view, before, after, primary, ref
       groups.push({color: SHEET_COLORS[kind], segments: drawn.segments});
       px[kind] = drawn.px;
     }
-    const bytes = await drawSheet(browser, png, box, desktop, groups);
+    const {bytes, cover} = await drawSheet(browser, png, readFileSync(join(folder, coverFile(image.file))), box, desktop,
+      groups);
+    // Per chart, the share of its projected line in the opening that runs under a cover (not drawn on the sheet).
+    const under = Object.fromEntries(kinds.map((kind, i) => [kind, coverShare(cover, box, groups[i].segments)]));
     const file = image.file.replace(/\.png$/, '-geo.png');
     writeFileSync(join(folder, file), bytes, {flag: 'wx', mode: 0o600});
-    rows.push({file, of: image.file, sha256: sha(bytes), box, px});
+    rows.push({file, of: image.file, sha256: sha(bytes), box, px, under});
   }
   return rows;
 }
@@ -337,16 +385,18 @@ export function depthPairs(images, off) {
 
 // Left: every pixel that changed when Depth lines went off, dark grey to black (darker for a larger change); every
 // unchanged pixel is a faint grey ghost of the photograph (204..255), so controls and notices drawn over the chart
-// stay recognisable. Right: the same with the shipped lines drawn half-transparent on top, so a line over ink reads
-// dark and a line over unchanged pixels reads pale. Also returns the changed-pixel mask of the box.
-async function drawDepth(browser, onPng, offPng, box, desktop, groups) {
+// stay recognisable. Right: the same with the shipped lines drawn half-transparent on top, on uncovered pixels only
+// (coverMask()), so a line over ink reads dark and a line over unchanged chart pixels reads pale. Also returns the
+// changed-pixel mask and the cover mask of the box.
+async function drawDepth(browser, onPng, offPng, coverPng, box, desktop, groups) {
   const [width, height, scale] = depthSize(box, desktop);
   const ctx = await browser.newContext({viewport: {width: 64, height: 64}, deviceScaleFactor: 1, offline: true,
     serviceWorkers: 'block', permissions: []});
   try {
     await ctx.route('**/*', route => route.abort());
     const page = await ctx.newPage();
-    const {url, mask} = await page.evaluate(async ({srcs, box, scale, width, height, gap, groups}) => {
+    const {url, mask, covered} = await page.evaluate(async ({srcs, coverSrc, linesSrc, box, scale, width, height, gap,
+      groups}) => {
       const [x0, y0, x1, y1] = box, w = (x1 - x0) * scale, h = (y1 - y0) * scale;
       const crops = [];
       for (const src of srcs) {
@@ -360,7 +410,8 @@ async function drawDepth(browser, onPng, offPng, box, desktop, groups) {
         k.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
         crops.push(k.getImageData(0, 0, x1 - x0, y1 - y0));
       }
-      const [on, off] = crops.map(c => c.data), out = crops[0], changed = new Uint8Array(on.length / 4);
+      const [on, off, onCover] = crops.map(c => c.data), out = crops[0], changed = new Uint8Array(on.length / 4);
+      const cover = new Function('return ' + coverSrc)()(onCover);
       for (let i = 0; i < on.length; i += 4) {
         const d = Math.max(Math.abs(on[i] - off[i]), Math.abs(on[i + 1] - off[i + 1]), Math.abs(on[i + 2] - off[i + 2]));
         changed[i / 4] = d ? 1 : 0;
@@ -381,46 +432,62 @@ async function drawDepth(browser, onPng, offPng, box, desktop, groups) {
       g.fillStyle = '#fff';
       g.fillRect(0, 0, width, height);
       for (const x of [0, w + gap]) g.drawImage(diff, x, 0, w, h);
-      g.lineWidth = 1;
       g.globalAlpha = 0.5;
-      for (const {color, segments} of groups) {
-        g.strokeStyle = color;
-        g.beginPath();
-        for (const [ax, ay, bx, by] of segments) {
-          g.moveTo(w + gap + (ax - x0) * scale, (ay - y0) * scale);
-          g.lineTo(w + gap + (bx - x0) * scale, (by - y0) * scale);
-        }
-        g.stroke();
-      }
-      let bits = '';
-      for (let i = 0; i < changed.length; i += 8192) bits += String.fromCharCode(...changed.subarray(i, i + 8192));
-      return {url: c.toDataURL('image/png'), mask: btoa(bits)};
-    }, {srcs: [onPng, offPng].map(png => 'data:image/png;base64,' + png.toString('base64')), box, scale, width,
-      height, gap: SHEET_GAP, groups});
-    return {bytes: Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'), mask: Buffer.from(mask, 'base64')};
+      g.drawImage(new Function('return ' + linesSrc)()(groups, box, scale, cover), w + gap, 0);
+      const bits = mask => {
+        let text = '';
+        for (let i = 0; i < mask.length; i += 8192) text += String.fromCharCode(...mask.subarray(i, i + 8192));
+        return btoa(text);
+      };
+      return {url: c.toDataURL('image/png'), mask: bits(changed), covered: bits(cover)};
+    }, {srcs: [onPng, offPng, coverPng].map(png => 'data:image/png;base64,' + png.toString('base64')),
+      coverSrc: coverMask.toString(), linesSrc: coveredLines.toString(), box, scale, width, height, gap: SHEET_GAP,
+      groups});
+    return {bytes: Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'), mask: Buffer.from(mask, 'base64'),
+      cover: Buffer.from(covered, 'base64')};
   } finally { await ctx.close(); }
 }
 
-// Share of a level's projected line (sampled every px inside the box and the chart host `area`, both in screenshot
-// px) with a changed pixel within `radius` px; null when none of it lies there.
-export function lineHits(mask, box, segments, area = box, radius = 2) {
+// Every px step along the segments inside the box and the chart host `area` (both in screenshot px), as a pixel
+// index into the box.
+function* lineSamples(box, segments, area) {
   const [x0, y0, x1, y1] = box, w = x1 - x0, h = y1 - y0;
-  let checked = 0, hit = 0;
   for (const [ax, ay, bx, by] of segments) {
     const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
     for (let s = 0; s <= steps; s++) {
       const px = ax + (bx - ax) * s / steps, py = ay + (by - ay) * s / steps;
       if (px < area[0] || px >= area[2] || py < area[1] || py >= area[3]) continue;
-      const x = Math.min(w - 1, Math.floor(px - x0)), y = Math.min(h - 1, Math.floor(py - y0));
-      checked++;
-      search: for (let j = Math.max(0, y - radius); j <= Math.min(h - 1, y + radius); j++) {
-        for (let i = Math.max(0, x - radius); i <= Math.min(w - 1, x + radius); i++) {
-          if (mask[j * w + i]) { hit++; break search; }
-        }
+      yield [Math.min(w - 1, Math.floor(px - x0)), Math.min(h - 1, Math.floor(py - y0))];
+    }
+  }
+}
+
+// Share of a level's projected line on uncovered chart pixels (cover, when given, from coverMask()) with a changed
+// pixel within `radius` px; null when none of it lies on uncovered chart pixels.
+export function lineHits(mask, box, segments, area = box, radius = 2, cover = null) {
+  const w = box[2] - box[0], h = box[3] - box[1];
+  let checked = 0, hit = 0;
+  for (const [x, y] of lineSamples(box, segments, area)) {
+    if (cover?.[y * w + x]) continue;
+    checked++;
+    search: for (let j = Math.max(0, y - radius); j <= Math.min(h - 1, y + radius); j++) {
+      for (let i = Math.max(0, x - radius); i <= Math.min(w - 1, x + radius); i++) {
+        if (mask[j * w + i]) { hit++; break search; }
       }
     }
   }
   return checked ? Math.round(hit / checked * 100) / 100 : null;
+}
+
+// Share of the projected line inside the box and `area` that runs under a cover; null when none of it lies there.
+export function coverShare(cover, box, segments, area = box) {
+  const w = box[2] - box[0];
+  let all = 0, under = 0;
+  for (const [x, y] of lineSamples(box, segments, area)) {
+    all++;
+    under += cover[y * w + x] ? 1 : 0;
+  }
+  return all ? Math.round(under / all * 100) / 100 : null;
 }
 
 async function depthSheets(browser, folder, images, off, view, before, after, primary, reference) {
@@ -440,10 +507,13 @@ async function depthSheets(browser, folder, images, off, view, before, after, pr
       levels[kind] = Object.keys(drawn.px).map(label =>
         [label, sheetSegments(charts[kind].filter(line => line.label === label), project, pair.box).segments]);
     }
-    const {bytes, mask} = await drawDepth(browser, readFileSync(join(folder, pair.on)),
-      readFileSync(join(folder, pair.off)), pair.box, pair.desktop, groups);
-    const hits = Object.fromEntries(Object.entries(levels).map(([kind, rows]) =>
-      [kind, Object.fromEntries(rows.map(([label, segments]) => [label, lineHits(mask, pair.box, segments, area)]))]));
+    const {bytes, mask, cover} = await drawDepth(browser, readFileSync(join(folder, pair.on)),
+      readFileSync(join(folder, pair.off)), readFileSync(join(folder, coverFile(pair.on))), pair.box, pair.desktop,
+      groups);
+    // Per level: the hit share on uncovered chart pixels, and the share of its line in the chart host under a cover.
+    const hits = Object.fromEntries(Object.entries(levels).map(([kind, rows]) => [kind, Object.fromEntries(rows.map(
+      ([label, segments]) => [label, {map: lineHits(mask, pair.box, segments, area, 2, cover),
+        under: coverShare(cover, pair.box, segments, area)}]))]));
     writeFileSync(join(folder, pair.file), bytes, {flag: 'wx', mode: 0o600});
     rows.push({file: pair.file, on: pair.on, off: pair.off, sha256: sha(bytes), box: pair.box,
       ink: mask.reduce((sum, bit) => sum + bit, 0), px, hits});
@@ -525,7 +595,22 @@ async function capture(browser, folder, site, origin, files, region, view, profi
       const file = off ? offFile(profile, width, state, site) : `${profile}-${width}-${state}-${site}.png`;
       const bytes = await page.screenshot({animations: 'disabled'});
       writeFileSync(join(folder, file), bytes, {flag: 'wx', mode: 0o600});
-      (off ? offRows : rows).push({file, sha256: sha(bytes), ui, verified: [...seen].sort()});
+      const row = {file, sha256: sha(bytes), ui, verified: [...seen].sort()};
+      if (!off) {
+        // The cover photograph (coverMask()): a magenta layer stacked right above the map canvas, under markers,
+        // controls, notices and panels; the chart is not redrawn, so every other pixel is as in the screenshot.
+        await page.evaluate(color => {
+          const layer = document.createElement('div');
+          layer.id = 'review-chart-cover';
+          layer.style.cssText = `position:absolute;inset:0;background:${color};pointer-events:none`;
+          document.querySelector('.app-chart canvas.maplibregl-canvas').after(layer);
+        }, COVER_COLOR);
+        const cover = await page.screenshot({animations: 'disabled'});
+        await page.evaluate(() => document.getElementById('review-chart-cover').remove());
+        writeFileSync(join(folder, coverFile(file)), cover, {flag: 'wx', mode: 0o600});
+        row.cover = sha(cover);
+      }
+      (off ? offRows : rows).push(row);
     };
     await shot('chart');
     const layers = page.getByRole('button', {name: 'Layers', exact: true});
@@ -580,7 +665,8 @@ export function verifyViews(folder, expected) {
   // Views collected before the Depth on-minus-off sheets carry neither the off images nor those sheets.
   assert.ok(off === undefined && depth === undefined || Array.isArray(off) && Array.isArray(depth),
     'Depth off images and sheets');
-  const names = ['views.json'];
+  const names = ['views.json'], covers = images[0]?.cover !== undefined;
+  assert.ok(depth === undefined || covers, 'Depth sheets without cover photographs');
   let image = 0, sheet = 0;
   for (const [profile, width, height] of profiles) {
     const desktop = profile === 'desktop', openings = [];
@@ -598,6 +684,15 @@ export function verifyViews(folder, expected) {
         assert.equal(sha(bytes), row.sha256, 'screenshot changed');
         assert.equal(bytes.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
         assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
+        // Views collected before the cover photographs carry none; otherwise every view has one (coverMask()).
+        assert.equal(row.cover !== undefined, covers, 'cover photographs');
+        if (covers) {
+          names.push(coverFile(file));
+          const cover = privateBytes(folder, coverFile(file), 12 * 1024 * 1024);
+          assert.equal(sha(cover), row.cover, 'cover photograph changed');
+          assert.equal(cover.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
+          assert.deepEqual([cover.readUInt32BE(16), cover.readUInt32BE(20)], [width, height]);
+        }
         rows.push(row);
         const box = sheets && sheetBox(row.ui, width, height, desktop);
         if (box) {

@@ -450,6 +450,7 @@ def geometry_sheets(folder, digest):
     require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
     manifest = json.loads(raw)
     sheets, depth = manifest.get('sheets'), manifest.get('depth')
+    covers = bool(manifest.get('images')) and 'cover' in manifest['images'][0]
     if sheets is None:
         return ''  # views collected before the sheets existed
     return (f'Line-to-geometry sheets: {len(sheets)} files *-geo.png in that directory, each listed with its SHA-256 '
@@ -464,6 +465,15 @@ def geometry_sheets(folder, digest):
             'line, and a magenta line in open chart (not under a control) with no ink along it is a loss, unless that '
             'image drew the retained feet chart (ft labels), which is judged on the cyan lines by the feet rule. The '
             'sheets are an aid for reading faint, unlabelled metre lines; the screenshots stay the evidence.\n') + (
+        '' if not covers else
+        f'Cover photographs: right after each of the {len(manifest["images"])} views the collector stacked a magenta '
+        'layer directly above the map canvas and photographed the page again (files *-cover.png, each SHA-256 in '
+        'views.json images cover, verified with the images). Where that photograph is still magenta the screenshot '
+        'shows the chart; every other pixel is covered by a control, notice, card, marker or panel. The geo and depth '
+        'sheets draw the shipped lines on uncovered chart pixels only, so a line that stops at a panel edge runs on '
+        'under the panel and is not missing there. views.json sheets under gives, per chart, the share of its line in '
+        'the opening that runs under a cover. A level whose line lies wholly under covers cannot be checked at this '
+        'camera, which is not a loss.\n') + (
         '' if depth is None else
         f'Depth on-minus-off sheets: {len(depth)} files *-depth.png, each listed with its SHA-256 in views.json depth '
         f'(verified with the images). For each, the collector photographed the same page again after switching the '
@@ -473,10 +483,12 @@ def geometry_sheets(folder, digest):
         'pixels of a depth sheet are exactly what the depth lines drew (lines and any labels), however faint they '
         'are on the screenshot. Unchanged pixels are a pale grey ghost of the photograph, so controls and notices '
         'over the chart stay recognisable; under them no line can show. The right panel draws the same shipped '
-        'lines as the geo sheets, half-transparent: over ink they read dark, over unchanged pixels pale. views.json '
-        'depth hits gives per level the share of the projected line inside the chart host with ink within 2 px. '
+        'lines as the geo sheets, half-transparent and on uncovered chart pixels only: over ink they read dark, over '
+        'unchanged chart pixels pale. views.json depth hits gives per level map, the share of its projected line on '
+        'uncovered chart pixels inside the chart host with ink within 2 px (null when none of it is uncovered), and '
+        'under, the share of that line under a cover. '
         'Check the fit on the live depth sheets first, then read each magenta line: dark along it is a drawn metre '
-        'line, and a magenta line in open chart (not under a control or notice) that stays pale is a loss, unless '
+        'line, and a magenta line that stays pale is a loss, unless '
         'that image drew the retained feet chart (ft labels), judged on the cyan lines by the feet rule. The depth '
         'sheets are an aid; the screenshots stay the evidence.\n')
 

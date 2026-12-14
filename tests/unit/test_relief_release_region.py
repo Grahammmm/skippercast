@@ -522,6 +522,21 @@ def test_r8_body_names_the_depth_on_minus_off_sheets_only_when_collected(tmp_pat
                  'Check the fit on the live depth sheets first', 'that stays pale is a loss',
                  'drew the retained feet chart (ft labels)', 'the screenshots stay the evidence'):
         assert part in rest
+    assert 'Cover photographs' not in text
+    # R8 RETURNed sheets whose lines ran over panels (AGE-3460 fe97ad57): with cover photographs the body says the
+    # sheets draw lines on uncovered chart pixels only and what views.json under and map mean.
+    images = [{'file': 'first-390-chart-live.png', 'cover': '0' * 64}, {'file': 'first-390-chart-preview.png',
+                                                                       'cover': '1' * 64}]
+    text = op.geometry_sheets(tmp_path, views({'images': images, 'sheets': sheets, 'off': off, 'depth': depth}))
+    geo, _, rest = text.partition('Cover photographs: ')
+    cover, _, rest = rest.partition('Depth on-minus-off sheets: ')
+    assert geo.startswith('Line-to-geometry sheets: 1 files') and cover.endswith('\n') and rest.endswith('\n')
+    for part in ('each of the 2 views', 'magenta layer directly above the map canvas', 'files *-cover.png',
+                 'on uncovered chart pixels only', 'is not missing there', 'views.json sheets under',
+                 'cannot be checked at this camera, which is not a loss'):
+        assert part in cover
+    for part in ('per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
+        assert part in rest
 
 
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
