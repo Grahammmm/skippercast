@@ -189,6 +189,7 @@ dbTest('parse: echoes, reads, reactions, deletions, other accounts and non-Meta 
   assert.deepEqual(events.dms.map(m => [m.providerId, m.from, m.text, m.media.map(x => x.providerRef)]),
     [['aWdfPLACEHOLDER-dm-0002', '5550000000000002', '', ['https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1000000000000001&signature=PLACEHOLDER']]]);
   assert.equal(events.skipped, 6);
+  assert.ok(!('fetch' in events.dms[0].media[0]), 'no download function: the consumer downloads by providerRef (fetchMediaByRef)');
   assert.deepEqual(inbox.parseMetaWebhook({object: 'page', entry: []}, IG), {dms: [], comments: [], skipped: 0});
   const s = setup();
   await post(s.env, fixture('webhook-dm-mixed'));

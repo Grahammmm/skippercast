@@ -161,3 +161,38 @@ test('wave 2 w (#4249 RETURN): a date the forecast covers only in part keeps "th
   // A fully covered skip gets no qualifier.
   assert.doesNotMatch(m.weekLines({days: [{...part, why: part.result.reasons[0]}]})[0], /covers only/);
 });
+
+test('wave 2 wk: a day line keeps the week\'s "the rest is unknown" qualifier for a local surf check that ends inside the free time', async () => {
+  const m = await loadUi();
+  const tail = ' (the checks issued so far do not reach part of your free time on this date: the rest of your free time is unknown)';
+  const day = {date: '2026-12-15', state: 'call', decision: 'cannot-recommend', why: `Cannot recommend surfperch from Cayucos Beach on 2026-12-15: x.${tail}`,
+    result: {decision: 'cannot-recommend', reasons: ['the local surf check does not cover your whole free time']}};
+  const [line] = m.weekLines({days: [day]});
+  assert.ok(line.endsWith(`the local surf check does not cover your whole free time${tail}`), line);
+  assert.doesNotMatch(m.weekLines({days: [{...day, why: 'x'}]})[0], /the rest of your free time is unknown/);
+});
+
+test('wave 2 wk: a hazard on the checked hours outranks the unreached ones, and the week line from the producer says the rest is unknown', async () => {
+  const m = await loadUi();
+  const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+  const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
+  const d2 = WEEK.dates[2].date, pts = WEEK.dates[2].points, hours = pts[Object.keys(pts)[0]].hours.map(h => h.t);
+  const seven = hours.find(t => t.slice(11, 13) === '07');
+  // Test-only check: 60 ft on d2 up to 07:00-08:00 only; 30 min windows never straddle its end.
+  const check = {'cayucos-beach': {source: 'test surf check', issued_at: WEEK.issued_at, hours: hours.filter(t => t <= seven).map(t => ({t, max_ft: 60})), through: seven}};
+  const shore = {mode: 'shore', place: 'cayucos-beach', available: {start: '06:00', end: '12:00'}, fish_min: 30, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 50};
+  const r = wk.weekWindow(shore, [d2], {week: WEEK, index: read('../catalog/advisor/fish-brain-spots.json'), rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: check});
+  const day = r.days.find(d => d.date === d2);
+  assert.deepEqual([day.state, day.decision], ['call', 'skip'], day.why);
+  assert.ok(day.result.search.uncovered > 0, JSON.stringify(day.result.search));
+  assert.match(r.headline, new RegExp(`^The forecast covers only part of your free time on ${d2} \\(the rest is unknown, not ruled out\\); no compatible window in its covered hours: the local surf check reaches 60 ft`));
+  const [line] = m.weekLines({days: [day]});
+  assert.ok(line.includes('Skip: the local surf check reaches 60 ft, above your 50 ft limit'), line);
+  assert.ok(line.endsWith(' (the checks issued so far do not reach part of your free time on this date: the rest of your free time is unknown)'), line);
+  // The same check without its end: the unreached hours are a missing check, which outranks the hazard (cannot recommend).
+  const {through: _t, ...blind} = check['cayucos-beach'];
+  const b = wk.weekWindow(shore, [d2], {week: WEEK, index: read('../catalog/advisor/fish-brain-spots.json'), rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: {'cayucos-beach': blind}});
+  const bd = b.days.find(d => d.date === d2);
+  assert.deepEqual([bd.decision, bd.result.search.uncovered], ['cannot-recommend', undefined]);
+  assert.doesNotMatch(m.weekLines({days: [bd]})[0], /the rest of your free time is unknown/);
+});

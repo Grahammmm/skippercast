@@ -20,6 +20,9 @@ const now = '2030-05-10T18:15:00Z';
 // blobs and working-tree bytes. Changed inputs must fail before browser launch.
 export const marksManifest = {
   base: 'ca695254b65dc0c1313f09c7427f98a78ab09c74',
+  // #4469 adds only two reference files to chart_files and their contour_reference pins.
+  // Qualify the exact replacement as well as the existing index for rollback.
+  pairedRegion: ['6b5391ea99e4246e5d4100bffb5774752293980c', 'bac385dcbff97bf729056b867111c3ce3e36777e5443388af8519c41833870fa'],
   files: {
     [`dist${region}`]: ['7aa807d9f5b9d13bf4f3ceb8b82acdae9f223ac1', '6bcac86a827ca62a805c1c61bda1f6f1973a1551d5ede42f522c232b978ea466'],
     [`dist${startup}`]: ['ded9d01953b483b50b1c4330660169efb1864fd0', '6677776dec9044c55ae3bed983e4d66a246a5af362963083751d9a86cd8a9e2a'],
@@ -32,10 +35,10 @@ export const marksManifest = {
 
 export type MarksArm = 'startup' | '4a-i' | '4a-ii' | '4b';
 
-export async function qualifyMarksInputs(manifest: {files: Record<string, readonly [string, string]>} = marksManifest) {
+type Pin = readonly [string, string];
+export async function qualifyMarksInputs(manifest: {files: Record<string, Pin>; pairedRegion: Pin} = marksManifest) {
   const bytes = new Map<string, Buffer>();
   for (const path of Object.keys(marksManifest.files)) {
-    const pin = manifest.files[path];
     const file = await readFile(new URL(path, root)).catch(() => undefined);
     let blob: string;
     try {
@@ -45,6 +48,7 @@ export async function qualifyMarksInputs(manifest: {files: Record<string, readon
     } catch {
       throw new Error(`Marks fixture not qualified: ${path} has no HEAD blob`);
     }
+    const pin = path === `dist${region}` && blob === marksManifest.pairedRegion[0] ? manifest.pairedRegion : manifest.files[path];
     if (!pin || !file || blob !== pin[0] || createHash('sha256').update(file).digest('hex') !== pin[1]) {
       throw new Error(`Marks fixture not qualified: ${path} drift`);
     }

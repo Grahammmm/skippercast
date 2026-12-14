@@ -13,7 +13,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.ADVISOR_ASSETS = {'advisor/chat.js': '/assets/chat.0123abcdef.js'};
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
-const {portPageKey} = await import('../server/advisor/pages/port.ts');
+const {portPageKey, nearbyPorts, activePortIds} = await import('../server/advisor/pages/port.ts');
 const {publicPagesSettings} = await import('../server/pages-settings.ts');
 const now = Date.parse('2026-09-28T19:00:00Z');
 const daily = read('./fixtures/feeds/daily-latest.json');
@@ -115,10 +115,57 @@ test('search metadata, map and server HTML are localized without stronger claims
         assert.ok(desc.includes(name));
         assert.equal(/wind and swell|viento y oleaje/i.test(desc), hasWeather);
         assert.equal(desc.includes('NOAA'), !hasWeather);
+        if (hasWeather) assert.equal(desc, lang === 'en'
+          ? `Wind and swell forecast for ${name} with an hourly comfort outlook for a midsize boat. Check marine advisories and local fishing rules.`
+          : `Pronóstico de viento y oleaje para ${name} y comodidad por hora en lancha mediana. Revisa los avisos marítimos y las reglas de pesca.`);
+        assert.ok(desc.length <= 155, desc);
+        if (hasWeather) assert.match(page, /<ul class="adv-port-hours">/, 'the hourly outlook the description names is on the page');
+        assert.ok(page.includes(`<link rel="alternate" hreflang="x-default" href="${origin}/ports/${id}">`));
         assert.doesNotMatch(desc, /Updated through|fishing seasons|temporadas de pesca|durante el día/);
       }
     }
   } finally { pagesDeps.feeds = fresh; sql.close(); }
+});
+
+test('every port page links its nearest active ports, in the page language, and never itself', async () => {
+  const {db} = advisorDatabase();
+  const {planningWeather} = await import('./_port_weather.mjs');
+  pagesDeps.feeds = planningWeather(now).deps.feeds;
+  try {
+    const active = new Set(activePortIds());
+    assert.ok(active.has('morro-bay') && active.has('port-san-luis'));
+    for (const id of active) {
+      const near = nearbyPorts(id);
+      assert.ok(near.length > 0 && near.length <= 3, id);
+      assert.ok(near.every(n => n.id !== id && active.has(n.id)), `${id} links only other active ports`);
+    }
+    assert.deepEqual(nearbyPorts('nowhere'), []);
+    const es = await (await get('/ports/morro-bay?lang=es', {...pub, DB: db})).text();
+    assert.ok(es.includes('Puertos cercanos') && es.includes('href="/ports/port-san-luis?lang=es"'));
+    const en = await (await get('/ports/port-san-luis', {...pub, DB: db})).text();
+    assert.ok(en.includes('Nearby ports') && en.includes('href="/ports/morro-bay"'));
+    assert.ok(!en.includes('href="/ports/port-san-luis"'), 'no self link');
+  } finally { pagesDeps.feeds = fresh; }
+});
+
+test('nearbyPorts returns the three nearest active ports in distance order', async () => {
+  const {nearbyPorts} = await import('../server/advisor/pages/port.ts');
+  const homePorts = read('../catalog/home-ports.json').ports;
+  const was = globalThis.REGIONS;
+  const base = read('../regions/morro-bay/region.json');
+  const regions = Object.fromEntries([...new Set(homePorts.map(p => p.region))].map(id => [id, {...base, id, status: 'active'}]));
+  const ids = id => nearbyPorts(id).map(n => n.id);
+  try {
+    globalThis.REGIONS = regions;
+    // Straight-line order; farther active ports (port-san-luis, bodega-bay, oceanside, ventura) are left out.
+    assert.deepEqual(ids('monterey'), ['santa-cruz', 'pillar-point', 'morro-bay']);
+    assert.deepEqual(ids('long-beach'), ['marina-del-rey', 'newport-beach', 'dana-point']);
+    assert.deepEqual(ids('san-diego'), ['oceanside', 'dana-point', 'newport-beach']);
+    assert.deepEqual(nearbyPorts('long-beach', 1).map(n => n.id), ['marina-del-rey']);
+    // A nearer port in a non-active region is skipped, and the next-nearest active one takes its place.
+    globalThis.REGIONS = {...regions, 'point-reyes-pigeon': {...base, id: 'point-reyes-pigeon', status: 'preview'}};
+    assert.deepEqual(ids('monterey'), ['santa-cruz', 'morro-bay', 'port-san-luis']);
+  } finally { globalThis.REGIONS = was; }
 });
 
 test('canonical aliases redirect safely, unknowns do not echo, duplicates are rejected', async () => {
@@ -567,4 +614,12 @@ test('missing D1 and rate limiting retain their failure responses', async () => 
     const limited = await get('/ports/morro-bay', {...pub, DB: db, PUBLIC_LIMITER: {limit: async () => ({success: false})}});
     assert.equal(limited.status, 429); assert.equal(limited.headers.get('cache-control'), 'no-store');
   } finally { sql.close(); }
+});
+
+test('Pacific halibut range text matches NOAA: Nome, Alaska to Santa Barbara, California', () => {
+  const page = read('../catalog/advisor/species-pages.json').species['pacific-halibut'];
+  assert.ok(page, 'pacific-halibut entry exists');
+  assert.match(page.description.en, /Nome, Alaska, south to Santa Barbara, California/);
+  assert.match(page.description.es, /Nome, Alaska, hasta Santa Bárbara, California/);
+  assert.doesNotMatch(JSON.stringify(page.description), /northern California|norte de California/);
 });

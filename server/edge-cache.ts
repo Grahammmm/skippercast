@@ -28,9 +28,22 @@ export function cacheKey(url: URL | string, {params, build = 'dev', headers}: Ca
   return new Request(key.href, headers ? {headers} : undefined);
 }
 
-/** A copy of the response marked X-SC-Cache: hit|miss. */
+/**
+ * Internal header holding a stored copy's own Cache-Control ('' when it had none).
+ * cache.match() returns a copy whose browser max-age the zone's Browser Cache TTL
+ * (4 hours by default) has raised, so tagged() puts the Worker's policy back on a
+ * hit and drops this header. Edge lifetime still comes from the stored Cache-Control.
+ */
+export const STORED_CACHE_CONTROL = 'X-SC-Stored-Cache-Control';
+
+/** A copy of the response marked X-SC-Cache: hit|miss, with a stored copy's own Cache-Control restored. */
 export function tagged(response: Response, state: 'hit' | 'miss'): Response {
   const out = new Response(response.body, response);
+  const policy = out.headers.get(STORED_CACHE_CONTROL);
+  if (policy !== null) {
+    if (policy) out.headers.set('Cache-Control', policy); else out.headers.delete('Cache-Control');
+    out.headers.delete(STORED_CACHE_CONTROL);
+  }
   out.headers.set('X-SC-Cache', state);
   return out;
 }
@@ -45,7 +58,11 @@ export async function store(cache: Cache | null, key: Request, response: Respons
   // The write is optional: a put() that throws before returning a promise is
   // as harmless as one that rejects, and so is a context that cannot register it.
   let write: Promise<void>;
-  try { write = Promise.resolve(cache.put(key, response)).catch(warn); } catch { warn(); return; }
+  try {
+    const copy = new Response(response.body, response);
+    copy.headers.set(STORED_CACHE_CONTROL, response.headers.get('Cache-Control') ?? '');
+    write = Promise.resolve(cache.put(key, copy)).catch(warn);
+  } catch { warn(); return; }
   try { if (ctx?.waitUntil) { ctx.waitUntil(write); return; } } catch { warn(); }
   await write;
 }
@@ -85,8 +102,33 @@ export async function overLimit(limiter: RateLimit | undefined, key: string): Pr
   catch { return false; }
 }
 
+/**
+ * The client's identity for per-address limits: the IPv4 address, or the IPv6
+ * /64 network. One subscriber or host holds a whole /64 and can send from any
+ * address in it, so a per-address IPv6 key would give one client 2^64 budgets.
+ */
 export function clientIP(request: Request): string {
-  return request.headers.get('cf-connecting-ip') || 'unknown';
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  return ip.includes(':') ? ipv6Network(ip) ?? ip : ip;
+}
+
+/** `2001:db8:0:1::/64` for any address in that /64, or null when `ip` is not a plain IPv6 address. */
+function ipv6Network(ip: string): string | null {
+  const halves = ip.toLowerCase().split('::');
+  if (halves.length > 2) return null;
+  const split = (half: string | undefined): string[] => !half ? [] : half.split(':');
+  const head = split(halves[0]), tail = split(halves[1]), last = halves.length === 1 ? head : tail;
+  const low = last.at(-1) ?? '';
+  if (low.includes('.')) {   // embedded IPv4: the low 32 bits, as four decimal octets without leading zeroes (RFC 3986 dec-octet)
+    const octets = low.split('.');
+    if (octets.length !== 4 || !octets.every(o => o.length >= 1 && o.length <= 3 && (o.length === 1 || o[0] !== '0') && [...o].every(ch => ch >= '0' && ch <= '9') && Number(o) <= 255)) return null;
+    last.splice(-1, 1, '0', '0');
+  }
+  const given = [...head, ...tail];
+  if (!given.every(g => g.length >= 1 && g.length <= 4 && [...g].every(ch => '0123456789abcdef'.includes(ch)))) return null;
+  if (halves.length === 1 ? given.length !== 8 : given.length > 7) return null;
+  const full = halves.length === 1 ? given : [...head, ...Array<string>(8 - given.length).fill('0'), ...tail];
+  return full.slice(0, 4).map(g => parseInt(g, 16).toString(16)).join(':') + '::/64';
 }
 
 export function tooManyRequests(): Response {

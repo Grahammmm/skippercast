@@ -116,6 +116,8 @@ export interface Flow {name: string; run(ctx: FlowContext): Promise<EngineResult
 export const STAGE_TWO_FLOWS: Flow[] = [...SKIPPER_FLOWS, ...REPORT_FLOWS, ...ANGLER_FLOWS, ...DAILY_FLOWS];   // TA-I1: registration, consent (intake/skippers.ts); TA-I2: reports (intake/reports.ts); TA-I3: angler photos (intake/anglers.ts); TA-A1: what's biting (answers/reports.ts)
 
 const ADMIN = /^(ok|no)\s+([0-9a-f]{6})$/i;
+/** The text admin answers only a text from the admin's phone (08: a reply to the admin notification text), never the web chat a linked cookie carries. */
+const TEXT_ADMIN_CHANNELS: ReadonlySet<string> = new Set(['sms', 'imessage']);
 const SIX_DIGITS = /^\d{6}$/;
 
 /** A JSON array of ids from a media_json column, or []. */
@@ -689,11 +691,13 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
 /**
  * The text admin fallback (08 § text-based admin): only the contact whose id
  * is ADVISOR_ADMIN_CONTACT_ID and whose role is admin-test, only "ok <code>" /
- * "no <code>", only open skipper and media reviews whose id starts with code.
+ * "no <code>", only open skipper and media reviews whose id starts with code,
+ * and only by text (sms or imessage): a web chat linked to the admin's phone is
+ * an ordinary message here.
  */
 async function adminFlow(f: FlowContext): Promise<EngineResult | null> {
   const match = ADMIN.exec(f.text);
-  if (!match || !f.settings.adminContactId || f.contact.id !== f.settings.adminContactId || f.contact.role !== 'admin-test') return null;
+  if (!match || !TEXT_ADMIN_CHANNELS.has(f.message.channel) || !f.settings.adminContactId || f.contact.id !== f.settings.adminContactId || f.contact.role !== 'admin-test') return null;
   const decision = match[1]!.toLowerCase() === 'ok' ? 'approved' : 'rejected', code = match[2]!.toLowerCase();
   const rows = (await f.db.prepare("SELECT id,kind FROM advisor_reviews WHERE id LIKE ? AND status='open' AND kind IN ('skipper','media') LIMIT 2").bind(`${code}%`).all<{id: string; kind: string}>()).results;
   const say = (key: StringKey, vars: Record<string, string>) => textAction(f.settings, t(f.language, key, vars));

@@ -512,14 +512,20 @@ test('the night map draws only the shoreline form region.json lists, and none wh
   const base = nightStyle(palette, archive, page, 'morro-bay');
   assert.deepEqual(nightStyle(palette, archive, page, 'morro-bay', null), base, 'null draws exactly as before');
   assert.equal(base.sources.coastline.data, 'https://s.test/regions/morro-bay/shoreline-overview.geojson');
-  const morro = JSON.parse(readFileSync(join(ROOT, 'dist/regions/morro-bay/region.json'), 'utf8')).chart_files;
-  assert.equal(morro.length, 7);
-  assert.deepEqual(nightStyle(palette, archive, page, 'morro-bay', morro), base, 'all listed: as before');
+  const morro = JSON.parse(readFileSync(join(ROOT, 'dist/regions/morro-bay/region.json'), 'utf8'));
+  const charts = ['depth-contours-overview.geojson', 'depth-contours.geojson', 'land-water-lines.json',
+    'land-water.json', 'poster.svg', 'shoreline-overview.geojson', 'shoreline.geojson'];
+  const references = ['depth-reference-overview.geojson', 'depth-reference.geojson'];
+  const paired = [...charts, ...references].sort();
+  assert.deepEqual([...morro.chart_files].sort(), Object.hasOwn(morro, 'contour_reference') ? paired : charts);
+  for (const files of [morro.chart_files, charts, paired]) {
+    assert.deepEqual(nightStyle(palette, archive, page, 'morro-bay', files), base, 'prefer the overview with or without retained contours');
+  }
   const full = nightStyle(palette, archive, page, 'morro-bay', ['shoreline.geojson']);
   assert.equal(full.sources.coastline.data, 'https://s.test/regions/morro-bay/shoreline.geojson', 'only the full shoreline listed');
   assert.deepEqual(full.layers, base.layers);
   assert.deepEqual(full.layers.slice(-2).map(l => l.id), ['coastline-glow', 'coastline']);
-  for (const listed of [[], ['poster.svg', 'land-water.json']]) {
+  for (const listed of [[], ['poster.svg', 'land-water.json'], references]) {
     const none = nightStyle(palette, archive, page, 'morro-bay', listed);
     assert.equal(none.sources.coastline, undefined, `no coastline source for ${JSON.stringify(listed)}`);
     assert.ok(none.layers.every(l => l.source !== 'coastline'));

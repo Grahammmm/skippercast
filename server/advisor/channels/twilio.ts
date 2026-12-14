@@ -265,7 +265,7 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
 
   return {
     name: 'twilio',
-    normalize: (request, env) => normalize(request, env, doFetch),
+    normalize: (request, env) => normalize(request, env),
     send, health, mediaUrls,
     fetchMediaByRef: (ref, env) => downloadMedia(ref, env, doFetch),
     capabilities: {media: true, maxMediaBytes: MAX_MEDIA_BYTES, typing: false, read: false, segments: SEGMENTS},
@@ -281,7 +281,7 @@ function drop(reason: string): 'ignore' { advisorLog('info', 'advisor_twilio_dro
  * keyword arrive as plain text: whatever Twilio forwards reaches the engine,
  * which owns the STOP/START/HELP paths (OptOutType is not needed for that).
  */
-export function inboundFromParams(params: URLSearchParams, env: Env, fetcher: Fetcher = (url, init) => fetch(url, init)): InboundMessage[] | 'ignore' {
+export function inboundFromParams(params: URLSearchParams, env: Env): InboundMessage[] | 'ignore' {
   // A status callback posted to the inbound URL, or anything that is not a received message.
   if (params.has('MessageStatus')) return drop('status');
   const smsStatus = params.get('SmsStatus');
@@ -297,17 +297,17 @@ export function inboundFromParams(params: URLSearchParams, env: Env, fetcher: Fe
     const url = params.get(`MediaUrl${i}`) ?? '';
     if (!isTwilioMediaUrl(url)) continue;
     const mime = params.get(`MediaContentType${i}`);
-    media.push({providerRef: url, mime: mime && mime.length <= 100 ? mime : null, bytes: null, name: null, fetch: (e: Env) => downloadMedia(url, e, fetcher)});
+    media.push({providerRef: url, mime: mime && mime.length <= 100 ? mime : null, bytes: null, name: null});
   }
   if (!text && !media.length) return drop('empty');
   return [{channel: 'sms', providerId, from, to: e164(params.get('To')) ?? advisorSettings(env).number ?? '', text, media, receivedAt: new Date().toISOString(), isGroup: false}];
 }
 
 /** The inbound webhook (already token-checked by the route): body capped at 64 KB, signature, then inboundFromParams. */
-async function normalize(request: Request, env: Env, fetcher: Fetcher): Promise<InboundMessage[] | 'ignore' | 'unauthorized'> {
+async function normalize(request: Request, env: Env): Promise<InboundMessage[] | 'ignore' | 'unauthorized'> {
   const params = await verifiedParams(request, env);
   if (params === 'unauthorized') return 'unauthorized';
-  return inboundFromParams(params, env, fetcher);
+  return inboundFromParams(params, env);
 }
 
 /**

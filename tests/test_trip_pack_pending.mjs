@@ -3,7 +3,8 @@
 // (no network, no timers), and any request the test did not plan throws.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {v2Pack} from '../web/trip-runtime.ts';
+import {createTripRuntime, v2Pack} from '../web/trip-runtime.ts';
+import {region} from '../web/state.ts';
 import {publishedChartFiles} from '../web/chart-files.ts';
 import {getRegion} from '../dist/region.js';
 import {savePack} from '../dist/offline-pack.js';
@@ -23,6 +24,7 @@ class FakeCache {
   constructor() { this.map = new Map(); this.headers = new Map(); }
   async put(k, r) {
     const key = String(k?.url ?? k);
+    if (this.failCommit && key === PACK_META) throw new Error('quota at commit');
     this.map.set(key, Buffer.from(await r.arrayBuffer()));
     this.headers.set(key, new Headers(r.headers));
   }
@@ -34,14 +36,17 @@ class FakeCache {
 }
 class FakeCaches {
   constructor() { this.map = new Map(); }
-  async open(name) { if (!this.map.has(name)) this.map.set(name, new FakeCache()); return this.map.get(name); }
+  async open(name) {
+    if (!this.map.has(name)) this.map.set(name, Object.assign(new FakeCache(), {failCommit: this.failCommit}));
+    return this.map.get(name);
+  }
   async keys() { return [...this.map.keys()]; }
   async has(name) { return this.map.has(name); }
   async delete(name) { return this.map.delete(name); }
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = [], oldV2, cold = false} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = [], oldV2, cold = false, runtime = false, failCommit} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
@@ -59,20 +64,24 @@ async function start({initial, hold = false, answers = {}, config = {id: ID}, pr
     schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: {chart_generation: prior.generation, chart_pair: prior},
   }));
   publish(...initial);
+  caches.failCommit = failCommit;
   Object.assign(globalThis, {caches, location: new URL(PAGE), document: {getElementById: () => null}});
   globalThis.fetch = async input => {
     const url = new URL(String(input?.url ?? input), ORIGIN + '/').href, path = new URL(url).pathname;
     if (inMore) seen.push(url);
     if (url === ORIGIN + '/regions/index.json') return Response.json({regions: [{id: ID, config: `regions/${ID}/region.json`}]});
     if (url === `${ORIGIN}/regions/${ID}/region.json`) return Response.json(config);
-    if (path === '/precache.json') { if (hold) await gate; return Response.json(PRE); }
+    if (path === '/precache.json') { if (runtime) begin(); if (hold) await gate; return Response.json(PRE); }
     if (url === POINTER) return answers.pointer === 404 ? new Response('no', {status: 404}) : Response.json(answers.pointer ?? {id: ID});
     if (sideOf(url)) { const a = answers[sideOf(url)]; if (a === 404) return new Response('no', {status: 404}); if (a === 'throw') throw new TypeError('transport'); if (a) return Response.json(a); return new Response('body of ' + sideOf(url)); }
     if (['/map', '/assets/app.js'].includes(path)) return new Response('shell ' + path);
     throw new TypeError('unplanned request ' + url);
   };
-  const outcome = savePack({signal: controller.signal, sessionStart: 0,
-    more: extras => { inMore = true; begin(); return v2Pack(extras, ID, getRegion().bounds, {id: ID, center: [35.37, -120.86]}); }}).then(meta => ({meta}), error => ({error}));
+  const save = runtime
+    ? createTripRuntime({v1Region: async () => ({getRegion}), registerOffline() {}, sessionStart: 0}).savePack(ID, controller.signal, () => {})
+    : savePack({signal: controller.signal, sessionStart: 0,
+      more: extras => { inMore = true; begin(); return v2Pack(extras, ID, getRegion().bounds, {id: ID, center: [35.37, -120.86]}); }});
+  const outcome = save.then(meta => ({meta}), error => ({error}));
   const finish = async () => { const r = await outcome; for (const k of Object.keys(saved)) if (had[k]) globalThis[k] = saved[k]; else Reflect.deleteProperty(globalThis, k); return r; };
   const stored = () => { const [name] = [...caches.map.keys()].filter(n => n.startsWith('sc-pack-') && n !== OLD_PACK); return name ? [...caches.map.get(name).map.keys()] : []; };
   return {started, controller, seen, release, finish, caches, stored, sides: () => seen.map(sideOf).filter(Boolean)};
@@ -115,13 +124,55 @@ function publication() {
     [REFERENCES[0]]: ft, [REFERENCES[1]]: {...ft, features: []}}};
 }
 
+// A genuine retirement carries the earlier chart's generation and style.
+function retirement(generation) {
+  const ptr = pointer('v1-no-contours');
+  ptr.previous = {...pointer('v1_1-prev-v1').previous, generation};
+  return ptr;
+}
+
+for (const scenario of ['old list', 'failed read', 'unknown', 'failed commit', 'changed visit', 'newer list']) {
+  test(`only a committed chart can refresh the open visit: ${scenario}`, async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+    const before = region.peek();
+    region.value = ID;
+    t.after(() => { region.value = before; });
+    const {pins, answers} = publication(), old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
+    const initial = scenario === 'failed read' ? [ID, pair, false, pins] : [ID, scenario === 'unknown' ? null : old];
+    const config = {id: ID, chart_files: pair, contour_reference: pins};
+    const run = await start({initial, config, answers, hold: true, runtime: true, failCommit: scenario === 'failed commit'});
+    await run.started;
+    if (scenario === 'changed visit') { publish('other', []); publish(ID, old); }
+    if (scenario === 'newer list') publish(ID, null, true);
+    const announced = publishedChartFiles.peek();
+    run.release();
+    const {meta, error} = await run.finish();
+    if (scenario === 'failed commit') {
+      assert.match(error.message, /quota at commit/);
+      assert.ok(oldKept(run));
+    } else {
+      assert.equal(error, undefined);
+      assert.equal(meta.v2.chart_generation, pins.generation);
+    }
+    const current = publishedChartFiles.peek();
+    if (['failed commit', 'changed visit', 'newer list'].includes(scenario)) return assert.equal(current, announced);
+    const {saved, ...list} = current;
+    assert.deepEqual(list, {region: ID, files: pair, reference: pins});
+    assert.notEqual(current.reference, announced.reference, 'retry a rejected read even when the pins match');
+    assert.deepEqual(saved.pins, pins);
+    for (const leaf of pair) assert.deepEqual(await (await saved.read(leaf)).json(), answers[leaf]);
+    for (const leaf of ['region.json', 'other', '../depth-contours.geojson']) assert.equal(await saved.read(leaf), undefined);
+  });
+}
+
 test('the saved region.json controls the offer across both release and rollback in the same tab', async t => {
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
   const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
   const {pins, answers} = publication();
   for (const [initial, files] of [[old, pair], [pair, []]]) {
     const config = {id: ID, chart_files: files, ...files === pair ? {contour_reference: pins} : {}};
-    const run = await start({initial: [ID, initial, false, initial === pair ? pins : undefined], config, answers});
+    const run = await start({initial: [ID, initial, false, initial === pair ? pins : undefined], config,
+      answers: files === pair ? answers : {pointer: retirement(pins.generation)}});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     assert.equal(r.meta.v2.chart_generation, files === pair ? pins.generation : undefined);
@@ -277,11 +328,62 @@ test('a rollback and an explicit empty list do not inherit unlisted files from t
   const recent = [...pair.map(sideUrl), POINTER, sideUrl(REFERENCES[0]) + '?v=stale'];
   for (const files of [[], old]) {
     const config = {id: ID, chart_files: files};
-    const run = await start({initial: [ID, pair, false, pins], config, answers, recent});
+    const run = await start({initial: [ID, pair, false, pins], config, recent,
+      answers: files.length ? answers : {pointer: retirement(pins.generation)}});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     const wanted = files.length ? [...old.map(sideUrl), POINTER] : [];
     assert.deepEqual(recent.filter(url => run.stored().includes(url)), wanted);
+  }
+});
+
+test('a first save cannot turn a listed chart into an empty pack on a stale 200', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {pins} = paired(), old = SIDE.slice(-2);
+  const pair = [...old, ...REFERENCES];
+  for (const opened of [old, pair, []]) for (const files of [[], ['shoreline.geojson']]) {
+    for (const withdrawn of [false, true]) {
+      const config = {id: ID, chart_files: files};
+      const ptr = withdrawn ? retirement(opened === pair ? pins.generation : pins.previous_generation) : pointer('v1');
+      const run = await start({initial: [ID, opened, false, opened === pair ? pins : undefined], config, cold: true, answers: {pointer: ptr}});
+      const result = await run.finish();
+      if (opened.length && !withdrawn) {
+        assert.ok(result.error, 'do not report success with zero depth files');
+        assert.equal(run.caches.map.has(OLD_PACK), false);
+        assert.deepEqual(run.stored(), []);
+      } else assert.equal(result.error, undefined);
+      assert.equal(run.seen.includes(POINTER), !!opened.length);
+      assert.equal(run.stored().includes(POINTER), false);
+      assert.deepEqual(run.sides(), files, 'never fetch unlisted charts');
+    }
+  }
+});
+
+test('a historical empty or shoreline-only list cannot silently remove a checked offline chart', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {pins} = paired(), old = {chart_generation: pins.generation};
+  for (const meta of [{...old, chart_pair: pins}, {...old, chart_set: 'ft-v3'}]) {
+    for (const files of [[], ['shoreline.geojson']]) {
+      const config = {id: ID, chart_files: files};
+      for (const fault of ['stale list', 'missing', 'unrelated', 'held', 'wrong region', 'private', null]) {
+        const ptr = fault === 'stale list' ? pointer('v1_1-prev-v1')
+          : retirement(fault === 'unrelated' ? pins.previous_generation : old.chart_generation);
+        if (fault === 'held') ptr.publication_held = true;
+        if (fault === 'wrong region') ptr.region = 'elsewhere';
+        if (fault === 'private') ptr.private = true;
+        const run = await start({initial: [ID, files], config, oldV2: meta, answers: {pointer: fault === 'missing' ? 404 : ptr}});
+        const result = await run.finish();
+        if (fault) {
+          assert.ok(result.error && oldKept(run), fault);
+          assert.deepEqual(run.stored(), []);
+        } else {
+          assert.equal(result.error, undefined);
+          assert.equal(result.meta.v2.chart_generation, undefined);
+          assert.deepEqual(run.sides(), files);
+          assert.equal(run.stored().includes(POINTER), false);
+        }
+      }
+    }
   }
 });
 

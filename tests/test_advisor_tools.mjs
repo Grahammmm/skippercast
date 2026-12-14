@@ -845,13 +845,19 @@ dbTest('planning brief: advisory first, then the season, the recent reports, one
 
 dbTest('planning brief: a closed season comes first in the note; a stale row says double-check; no row sends to CDFW', async () => {
   const {sql, db} = advisorDatabase();
-  addRule(sql, 'lingcod', {season_open: '2026-04-01', season_close: '2026-09-15'});
+  // A recurring season (every Apr 1-Sep 15) closes the day outright. The same dates written as 2026 bounds have expired
+  // by then: a dated row says nothing past its end, so it reads closed only with a double-check (#4544).
+  addRule(sql, 'lingcod', {season_open: '04-01', season_close: '09-15'});
   addRule(sql, 'halibut', {status: 'review'});
   addRule(sql, 'rockfish', {season_open: '2026-04-01', season_close: '2026-09-15', review_due: '2026-09-01'});
   const ling = (await plan({port: 'morro-bay', date: 'today', species: 'lings'}, {db})).planning;
   assert.deepEqual([ling.species_key, ling.season.status, ling.season.stale], ['lingcod', 'closed', false]);
   assert.equal(ling.season.line, 'The lingcod season is closed for that day: {{link:rules:lingcod}}');
   assert.match(ling.note, /advisory_line first.*then a closed season/);
+  sql.prepare("UPDATE advisor_rules SET season_open='2026-04-01', season_close='2026-09-15' WHERE species_key='lingcod'").run();
+  const dated = (await plan({port: 'morro-bay', date: 'today', species: 'lings'}, {db})).planning;
+  assert.deepEqual([dated.season.status, dated.season.stale], ['closed', true]);
+  assert.match(dated.season.line, /shows closed for that day, but that rule is due for review, so double-check/);
   const hali = (await plan({port: 'morro-bay', date: 'today', species: 'halibut'}, {db})).planning;
   assert.deepEqual([hali.season.status, hali.season.stale], ['open', true]);
   assert.match(hali.season.line, /due for review, so double-check before you go/);

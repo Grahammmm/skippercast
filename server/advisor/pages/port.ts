@@ -23,7 +23,7 @@ import {rulesFor, type RuleRow} from '../data/records.ts';
 import {isStale, ruleKeys} from '../answers/rules.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
-import {html, layout, copyFor, nextPageHour} from './render.ts';
+import {html, layout, copyFor, nextPageHour, brandTitle} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
@@ -39,6 +39,21 @@ const COASTS = coasts.regions as {id: string; name: string; packages: string[]; 
 export const portExists = (id: string): boolean => PORT_IDS.has(id) && Boolean(regionConfig(portRegion(id)));
 /** Ports of active regions (the sitemap's list). */
 export const activePortIds = (): string[] => ports.ports.filter(p => regionConfig(p.region)?.status === 'active').map(p => p.id);
+
+/** The three nearest other ports (straight-line, by catalog match point) so every port page is linked from its neighbours. */
+export function nearbyPorts(id: string, count = 3): {id: string; name: string}[] {
+  const here = ports.ports.find(p => p.id === id);
+  if (!here) return [];
+  const km = (a: number[], b: number[]) => {
+    const rad = Math.PI / 180, dLat = (b[0]! - a[0]!) * rad, dLon = (b[1]! - a[1]!) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0]! * rad) * Math.cos(b[0]! * rad) * Math.sin(dLon / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(h));
+  };
+  const active = new Set(activePortIds());
+  return ports.ports.filter(p => p.id !== id && active.has(p.id))
+    .map(p => ({id: p.id, name: p.name, d: km(here.match, p.match)})).sort((a, b) => a.d - b.d || a.id.localeCompare(b.id))
+    .slice(0, count).map(({id: other, name}) => ({id: other, name}));
+}
 
 /** Only whole aliases identifying exactly one existing port are redirectable. */
 export function portPageKey(segment: string): string | null {
@@ -142,6 +157,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const {blocks, warnings, feels, low, water, next, airF, airAt, coming, stations} = weather;
   const lang = language === 'es' ? '?lang=es' : '';
   const port = ports.ports.find(p => p.id === id)!;
+  const nearby = nearbyPorts(id);
   const advisor = 'enabled' in settings && settings.enabled === true;
   const locale = language === 'es' ? 'es-US' : 'en-US', timeZone = region.timezone;
   const time = new Intl.DateTimeFormat(locale, {hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
@@ -294,6 +310,10 @@ ${scores.caption}
 </section>
 ${plan?.cautions}
 ${plan?.access}
+${nearby.length ? html`<nav class="adv-card" aria-labelledby="nearby-ports-title">
+<h2 id="nearby-ports-title">${copy.nearbyPortsHeading}</h2>
+<ul>${nearby.map(n => html`<li><a href="/ports/${n.id}${lang}">${n.name}</a></li>`)}</ul>
+</nav>` : ''}
 <section class="adv-card" aria-labelledby="plan-title">
 <h2 id="plan-title">${copy.portPlanHeading}</h2>
 ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
@@ -306,7 +326,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 </div>
 </section>`;
   const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
-  const page = layout({language, kind: 'port', path: `/ports/${id}`, title: `${title} · SkipperCast`, description: copy.portDescription(name, !!rideDetail),
+  const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
     about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);

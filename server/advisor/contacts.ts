@@ -80,6 +80,27 @@ export function e164(input: unknown, defaultCountry: 'US' = 'US'): string | null
 }
 
 /**
+ * Area codes that parse like a US number under e164() but are not one we start a text to: the 18 Caribbean and
+ * Atlantic countries and territories that share +1 (NANPA country/territory map; a text there is an international
+ * message, and these routes are where SMS pumping fraud concentrates), and the non-geographic 456, 500, 600, 700
+ * and 900 service codes. US territories (340, 670, 671, 684, 787, 939) and Canada stay textable.
+ */
+export const NOT_TEXTABLE_NPA: ReadonlySet<string> = new Set([
+  '242', '246', '264', '268', '284', '345', '441', '473', '649', '658', '664', '721', '758', '767', '784', '809', '829',
+  '849', '868', '869', '876',
+  '456', '500', '600', '700', '900',
+]);
+
+/**
+ * A number someone typed for us to text first (web link code, crew invite, admin invite), or null: e164() minus
+ * NOT_TEXTABLE_NPA. Inbound senders keep using e164(), so a reply still reaches whoever texted us.
+ */
+export function textableNumber(input: unknown): string | null {
+  const number = e164(input);
+  return number && !NOT_TEXTABLE_NPA.has(number.slice(2, 5)) ? number : null;
+}
+
+/**
  * Who a message is from: a phone number (E.164), a web visitor's sc_adv cookie
  * value (hashed here) or, TA-S6, an Instagram-scoped user id (IGSID, stored as
  * advisor_contacts.ig_sid: Meta's id for the person on our account only, not
@@ -166,7 +187,9 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
  * owner_contact_id, and the admin queue gets a 'skipper' review 'owner_forgotten'.
  * TA-S1: social posts of its photos that never went out are deleted with their
  * reviews and cached caption lines (a posted one stays: the record of what was
- * published). The contact row goes last. The caller sends the confirmation text before this.
+ * published). The contact row goes last. The job_state keys named by its id (flow, web phone link, block,
+ * share, crew invitation) and any web visitor's pending link to its number go in the same batch. The
+ * caller sends the confirmation text before this.
  */
 export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined, contactId: string, now: Date = new Date()): Promise<ForgetResult> {
   const id = requireId(contactId), at = now.toISOString();
@@ -212,9 +235,31 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     db.prepare("DELETE FROM job_state WHERE key LIKE 'advisor.crewdecline.%' AND substr(key, -length(?))=?").bind(`.${id}`, `.${id}`));
   // Slice 8: the person's trips and how'd-it-go answers (last, so the counts above keep their positions).
   statements.push(db.prepare('DELETE FROM advisor_trip_outcomes WHERE contact_id=?').bind(id));
+  // The other job_state keys named by the contact's id, which the 30-day age rule would otherwise keep: a pending
+  // skipper flow and what it has typed so far (intake/skippers.ts flowKey), its own pending web phone link
+  // (tools/offer_text_link.ts linkKey) and an admin block's saved status (admin/skippers.ts BLOCK_PREFIX). Then any
+  // web visitor's pending link to this contact's number: that row holds the number's hash and this contact's id.
+  statements.push(db.prepare('DELETE FROM job_state WHERE key IN (?,?,?)').bind(`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.block.${id}`),
+    db.prepare(`DELETE FROM job_state WHERE key LIKE 'advisor.link.%'
+      AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
   const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0);
   const n = (i: number) => changes[i] ?? 0;
   return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8), posts: postIds.length ? n(12) : 0, r2Objects};
+}
+
+/**
+ * The job_state upsert for a key forgetContact erases, written only while every
+ * named contact still exists. A writer that read its contact before a "forget
+ * me" committed cannot put the key (and the id or number hash in it) back
+ * afterwards: the check and the write are one statement. meta.changes is 0 when
+ * a contact is gone.
+ */
+export function contactStateWrite(db: D1Database, key: string, value: string, at: string, contactIds: string[]): D1PreparedStatement {
+  const ids = contactIds.map(requireId);
+  if (!ids.length) throw Error('contactStateWrite needs a contact id');
+  const live = ids.map(() => 'EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?)').join(' AND ');
+  return db.prepare(`INSERT INTO job_state(key,value,updated_at) SELECT ?,?,? WHERE ${live}
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(key, value, at, ...ids);
 }
 
 /**

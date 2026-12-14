@@ -10,7 +10,7 @@
 // number, a recent NO to this boat, another boat's owner): it never says
 // whether the number is known to us.
 import type {AdvisorTool} from './tool.ts';
-import {deriveKeys, e164, encryptPhone, phoneHash} from '../contacts.ts';
+import {deriveKeys, encryptPhone, phoneHash, textableNumber} from '../contacts.ts';
 import {isVerified, ownedBoat} from '../intake/skippers.ts';
 
 export const MAX_CREW = 20;
@@ -27,7 +27,7 @@ export const addCrew: AdvisorTool = {
     const boat = await ownedBoat(ctx.db, ctx.contact);
     if (!boat) return {result: {added: false, reason: "only the boat's owner can add crew"}};
     if (!isVerified(boat.status)) return {result: {added: false, reason: 'crew can be added once the SkipperCast team has verified the boat'}};
-    const number = e164(input.phone);
+    const number = textableNumber(input.phone);
     if (!number) return {result: {added: false, reason: 'not a US mobile number'}};
     if (!ctx.env.ADVISOR_PHONE_KEY) return {result: {added: false, reason: 'texting is not set up yet'}};
     const keys = await deriveKeys(ctx.env.ADVISOR_PHONE_KEY);

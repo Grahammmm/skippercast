@@ -84,7 +84,7 @@ test('webhook fixtures normalize as 03 specifies', async () => {
         const a = f.data.attachments[i];
         assert.deepEqual({providerRef: media.providerRef, mime: media.mime, bytes: media.bytes, name: media.name, width: media.width, height: media.height},
           {providerRef: a.guid, mime: a.mimeType, bytes: a.totalBytes, name: a.transferName, width: a.width, height: a.height}, name);
-        assert.equal(typeof media.fetch, 'function');
+        assert.ok(!('fetch' in media), 'no download function: the consumer downloads by providerRef (fetchMediaByRef)');
       }
     } else {
       assert.equal(result, 'ignore', name);
@@ -119,7 +119,7 @@ test('attachment fetch is authenticated: password query and Access headers, thro
   const env = {...ON, ...RELAY};
   const request = new Request('https://skippercast.com/x', {method: 'POST', body: JSON.stringify(fixture('photo.json'))});
   const [m] = await bb.normalize(request, env);
-  const response = await m.media[0].fetch(env);
+  const response = await bb.fetchMediaByRef(m.media[0].providerRef, env);
   assert.equal(await response.text(), 'bytes');
   const call = r.calls[0];
   assert.equal(call.url.pathname, `/api/v1/attachment/${encodeURIComponent(m.media[0].providerRef)}/download`);
