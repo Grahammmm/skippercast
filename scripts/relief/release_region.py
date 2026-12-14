@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -269,14 +270,26 @@ def chain_lines(args, origin, envelope, tag, reference):
     """R8 lines with the chain facts this script verified read-only; the reviewer is read-only too."""
     draft = tag.replace('relief-', 'relief-preview-', 1)
     rows = '\n'.join('\t'.join(map(str, row)) for row in sorted(reference))
+    rerun = ['python', '-B', 'scripts/relief/release_region.py', '--region', args.region, '--pr', str(args.pr),
+             '--head', args.head, '--preview-run', str(args.preview_run), '--out', str(args.out)]
+    if getattr(args, 'chart_views', None):
+        rerun += ['--chart-views', args.chart_views]
     return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
             f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
             f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '
             f'release {draft}: {len(reference)} assets, SHA-256 {hashlib.sha256(rows.encode()).hexdigest()} of the '
-            f'sorted name<TAB>size<TAB>digest lines (gh release view {draft} -R {REPO} --json assets). '
+            f'name<TAB>size<TAB>digest lines (gh release view {draft} -R {REPO} --json assets; digest exactly as gh '
+            'prints it, "sha256:<hex>"; lines sorted, joined by one newline, no trailing newline). '
             f'{origin}/deploy.json named commit {args.head} before and after the served pointer, region.json and '
             'chart files were read, and each equals its dist/ blob at the candidate. Re-derive any of these read-only; '
-            'a mismatch is a finding.\n')
+            'a mismatch is a finding. All of them in one read-only step: git fetch origin, then from a SkipperCast '
+            'checkout at hosted main that contains the candidate, with its frozen node_modules already installed '
+            '(installing them is the operator\'s step, not the reviewer\'s), run '
+            f'{shlex.join(rerun)} (no --apply: it writes nothing and ends "Preview readback, local release and draft '
+            'inventory match. No writes."; the review-chart.mjs --verify it runs for --chart-views starts no browser '
+            'and writes no file, so it is allowed). Any REFUSED line is a finding if a second run repeats it; one '
+            'that clears on that rerun was a network or transport error (for example SSLError or a timeout), not a '
+            'chain finding.\n')
 
 
 def chart_instructions(args, pointer, origin, pin):
@@ -302,15 +315,32 @@ def chart_instructions(args, pointer, origin, pin):
     except Refusal:
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
-    return chart_levels(args) + (
+    return chart_levels(args) + layers_bands(folder, digest) + (
         f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
         f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
         'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
-        'offline before, during and after Layers, plus desktop without onboarding. A covered control cannot '
-        'demonstrate lines. Report losses and any difference in reader hashes. Do not start a browser, run the '
+        'offline before, during and after Layers, plus desktop without onboarding. Report losses and any '
+        'difference in reader hashes. Do not start a browser, run the '
         'collector or create files. Report inaccessible or insufficient evidence as a finding. The images and '
         'hashes are inputs only. Make your own decision.\n'
     )
+
+
+def layers_bands(folder, digest):
+    """R8 line with each Layers image's visible chart band, so a covered image is not read as missing evidence."""
+    raw = (Path(folder) / 'views.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
+    bands = [f'{row["file"].removesuffix(".png")} {format(row["ui"]["bottom"] - row["ui"]["top"], "g")}'
+             for row in json.loads(raw)['images'] if '-layers-' in row['file']]
+    require(bands, 'chart manifest has no Layers images')
+    return ('Layers band (CSS px of chart visible between the top bar and the raised sheet, views.json '
+            f'ui.bottom - ui.top): {"; ".join(bands)}. A band of 0 px or less is fully covered and cannot show a '
+            'loss by itself (judge that camera on its chart and return images). In a visible band, judge the '
+            'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band '
+            'that the preview band does not draw is a loss, including a partial loss and one with no live feet line '
+            'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
+            'a loss. Report insufficient Layers evidence only if no visible Layers band has a shipped metre line '
+            'in view.\n')
 
 
 def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
