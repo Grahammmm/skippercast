@@ -9,7 +9,7 @@ import test from 'node:test';
 import {signal} from '@preact/signals';
 import {v2Fixture, v3Fixture, metreFixture, pointer, pin, textBytes, paired, refFiles} from './helpers/paired-contours.mjs';
 import {contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from '../web/chart-files.ts';
-import {currentPair, pinnedContours} from '../web/map/contour-reference.ts';
+import {chartOpening, chartPanels, currentPair, pinnedContours} from '../web/map/contour-reference.ts';
 import {lineSpan} from '../web/map/contour-label-points.ts';
 import {prepareCatalogue} from '../web/i18n.ts';
 import {resolveMarkCopy} from '../web/mark-copy.ts';
@@ -2090,4 +2090,43 @@ test('MSK-2: contour ink, widths, opacities and index labels follow the generate
   const [dark, light] = ['dark', 'light'].map(theme => layersOf(readPalette(name => tokens[theme][name] ?? '1')));
   for (const id of [DEPTH_LINE, DEPTH_LINE_INDEX, DEPTH_LABEL]) assert.deepEqual(by(light, id).paint, by(dark, id).paint, `${id}: one kit look in both themes`);
   assert.match(by(dark, DEPTH_LINE).paint['line-color'], /^#[0-9a-f]{6}$/i);
+});
+
+// Point Arena desktop (#4453 RETURN camera 38.78299,-123.65524,16.79), measured on a 1600x1050 page: the map host is
+// 300,344-1600,1050. The legend (316-622 x 360-958) and the dock (316-1584 x 962-1034) are inset by 16 px, and the
+// Layers rail (1304-1584 x 360-712) is shorter than half the map. The opening used to be the whole 1300x706 host.
+function screen(width, height, host, elements, stack = []) {
+  const box = ([left, top, right, bottom]) => ({left, top, right, bottom, width: right - left, height: bottom - top});
+  const make = ([name, edges, radius = 10]) => ({name, radius, matches: q => q.split(',').some(s => s.trim() === '.' + name),
+    getBoundingClientRect: () => box(edges)});
+  const all = elements.map(make), notices = stack.map(make);
+  const doc = {
+    documentElement: {clientWidth: width, clientHeight: height},
+    defaultView: {getComputedStyle: el => ({visibility: 'visible', opacity: '1', borderTopLeftRadius: el.radius + 'px'})},
+    querySelector: q => q === '.app-presentation' && notices.length ? {children: notices} : null,
+    querySelectorAll: q => q === '.app-stage > .app-rail' ? all.filter(el => el.name === 'app-rail' && el.desktop)
+      : all.filter(el => q.split(',').some(s => s.trim() === '.' + el.name)),
+  };
+  for (const el of all) el.desktop = !!elements.find(e => e[0] === el.name)?.[3];
+  return {ownerDocument: doc, getBoundingClientRect: () => box(host)};
+}
+
+test('a desktop opening ends at the inset legend and dock, and the Layers rail is a panel', () => {
+  const host = screen(1600, 1050, [300, 344, 1600, 1050],
+    [['app-legend', [316, 360, 622, 958]], ['app-rail', [1304, 360, 1584, 712], 10, true], ['app-dock', [316, 962, 1584, 1034]]],
+    [['app-stage-note', [1304, 766, 1584, 823]]]);
+  assert.deepEqual(chartOpening(host), [[322, 0], [1300, 618]]);
+  assert.deepEqual(chartPanels(host), [
+    {left: 1004, top: 422, right: 1284, bottom: 479, radius: 10},
+    {left: 1004, top: 16, right: 1284, bottom: 368, radius: 10},
+  ]);
+});
+
+test('a phone opening keeps the sheet edge when its Layers rail and legend are inside the sheet', () => {
+  // Layers raised on a 390x844 phone: the sheet starts at 365, and its rail and legend lie inside it.
+  const host = screen(390, 844, [0, 0, 390, 844],
+    [['app-top', [0, 0, 390, 281.5]], ['app-sheet', [0, 365, 390, 1070]], ['app-rail', [0, 410, 390, 700]],
+     ['app-legend', [16, 720, 374, 840]]]);
+  assert.deepEqual(chartOpening(host), [[0, 282], [390, 365]]);
+  assert.deepEqual(chartPanels(host), []);
 });
