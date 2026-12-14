@@ -163,7 +163,8 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
  * (the stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
  * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is,
  * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
- * expired dated row never reads as a plain closure.
+ * expired dated row never reads as a plain closure. Such a day reads closed, never open: an expired closure-only row (no
+ * bounds, no bag) would otherwise read as year-round (AGE-915).
  */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
@@ -172,8 +173,8 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => {
     const own = pickRule(rules, [d]) ?? row;
-    const closure = closureOn(rules, own, d);
-    return {own, stale: own.stale || expired(own, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : seasonOpen(own, d)};
+    const closure = closureOn(rules, own, d), gone = expired(own, d);
+    return {own, stale: own.stale || gone, value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : seasonOpen(own, d)};
   });
   const values = days.map(d => d.value);
   const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
