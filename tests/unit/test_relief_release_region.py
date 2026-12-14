@@ -4,6 +4,8 @@ import fcntl
 import hashlib
 from io import BytesIO
 import json
+from pathlib import Path
+import re
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
@@ -284,9 +286,12 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
                     op.review_request(args, data, pointer, origin)
             args.chart_views = '/tmp/review-chart-Ab3x90'
             digest = '9' * 64
+            ready = Path('/srv/ready-checkout')
+            monkeypatch.setattr(op, 'ready_checkout', lambda path: ready)
 
             def checked(*argv):
-                assert argv == ('node', 'scripts/relief/review-chart.mjs', '--verify', args.chart_views,
+                # --verify runs the ready checkout's verifier, never whichever copy the caller's cwd holds.
+                assert argv == ('node', str(ready / op.COLLECTOR), '--verify', args.chart_views,
                                 args.region, origin, args.head, hashlib.sha256(data).hexdigest())
                 return (digest + '\n').encode()
 
@@ -420,9 +425,16 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
                  'network or transport error (for example SSLError or a timeout), not a chain finding'):
         assert part in chain
     args.chart_views = '/tmp/review-chart-Ab3x90'
-    assert f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 (no --apply' in op.chain_lines(
-        args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
-    del args.chart_views
+    args.checkout = '/srv/ready-checkout'
+    with_views = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    assert (f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 --checkout /srv/ready-checkout (no --apply'
+            in with_views)
+    # AGE-3460 30ceab41 / AGE-3464 547d7377: the body names the ready checkout, and a SETUP refusal is no finding.
+    assert "operator's ready checkout /srv/ready-checkout" in with_views and 'use it read-only' in with_views
+    assert f'starts with "{op.SETUP_LINE}" names a checkout problem, however often it repeats' in with_views
+    assert op.SETUP_LINE == 'REFUSED: SETUP (not a finding):'
+    del args.chart_views, args.checkout
+    assert 'SETUP' not in chain
     pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
     body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', chain)[1]
     assert body.index('Contours: x.') < body.index(chain) < body.index('Verify the chain')
@@ -499,6 +511,57 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     (tmp_path / 'views.json').write_bytes(raw)
     with pytest.raises(op.Refusal, match='no Layers images'):
         op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+
+
+def test_verify_needs_a_ready_checkout_and_names_any_other_as_setup(tmp_path, monkeypatch, capsys):
+    # AGE-3460 30ceab41: Santa Cruz t_6ef17876 RETURNed on a reviewer checkout without #4537 (other camera);
+    # AGE-3464 547d7377: Fort Bragg t_a9b7d9ba's checkout had no @playwright/test. Both are setup, not findings.
+    main = 'c' * 40
+    hosted = b'// review-chart at hosted main, with #4537\n'
+    monkeypatch.setattr(op, 'main_commit', lambda: main)
+    monkeypatch.setattr(op, 'blob', lambda commit, path: {(main, op.COLLECTOR): hosted}[commit, path])
+    root = tmp_path / 'checkout'
+    for path in (None, '', 'relative/checkout'):
+        with pytest.raises(op.Refusal, match=r'^SETUP \(not a finding\): '):
+            op.ready_checkout(path)
+    stale = r"^SETUP \(not a finding\): .*review-chart.mjs is not hosted main cccccccccccc's"
+    with pytest.raises(op.Refusal, match=stale):
+        op.ready_checkout(str(root))  # no verifier at all
+    (root / 'scripts/relief').mkdir(parents=True)
+    (root / op.COLLECTOR).write_bytes(b'// review-chart before #4537\n')
+    with pytest.raises(op.Refusal, match=r"^SETUP .*not hosted main cccccccccccc's; .*git checkout --detach cccc"):
+        op.ready_checkout(str(root))
+    # #4550 RETURN: the body must name the prefix main() really prints for this refusal, not the bare message.
+    monkeypatch.setattr(op, 'run', lambda args: op.ready_checkout(args.checkout))
+    argv = ['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2', '--out', str(tmp_path),
+            '--chart-views', '/tmp/review-chart-Ab3x90', '--checkout', str(root)]
+    assert op.main(argv) == 1
+    emitted = capsys.readouterr().err
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{}')
+    args = SimpleNamespace(pr=1, head='a' * 40, region='test-region', preview_run=2, out=tmp_path,
+                           chart_views='/tmp/review-chart-Ab3x90', checkout=str(root))
+    named = re.search(r'A line that starts with "([^"]+)" names a checkout problem, however often it repeats',
+                      op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1', set()))
+    assert named and emitted.startswith(named.group(1)) and 'not hosted main' in emitted
+    (root / op.COLLECTOR).write_bytes(hosted)
+    with pytest.raises(op.Refusal, match=r'^SETUP .*no frozen node_modules \(@playwright/test missing\)'):
+        op.ready_checkout(str(root))
+    assert op.main(argv) == 1  # the Fort Bragg variant prints the same named prefix
+    emitted = capsys.readouterr().err
+    assert emitted.startswith(named.group(1)) and '@playwright/test missing' in emitted
+    (root / 'node_modules/@playwright/test').mkdir(parents=True)
+    (root / 'node_modules/@playwright/test/package.json').write_text('{}')
+    link = tmp_path / 'link'
+    link.symlink_to(root)
+    assert op.ready_checkout(str(link)) == root.resolve()
+    # The command line pairs the two flags before any network read, with the same SETUP prefix.
+    monkeypatch.setattr(op, 'run', lambda args: pytest.fail('read inputs with an unpaired flag'))
+    for extra in (['--chart-views', '/tmp/review-chart-Ab3x90'], ['--checkout', str(root)]):
+        assert op.main(['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2',
+                        '--out', str(tmp_path), *extra]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith(op.SETUP_LINE + ' --chart-views and --checkout go together')
 
 
 def test_views_from_two_depth_readers_are_never_filed(tmp_path):
@@ -666,6 +729,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     origin = 'https://skippercast-central-test-region-stage.fixture.workers.dev'
     if refusal == 'views changed':
         args.chart_views = '/tmp/review-chart-Ab3x90'
+        args.checkout = '/srv/ready-checkout'
         monkeypatch.setattr(op, 'chart_instructions', lambda *_: 'changed' if final else 'original')
     final = {}
     tag = op.transport.release_tag(reviewed.pointer)
