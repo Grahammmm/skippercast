@@ -504,7 +504,9 @@ a posted one stays as the record of what was published. The `job_state` keys
 named by the contact's id go in the same batch (`advisor.flow.`, `advisor.link.`,
 `advisor.block.`, `advisor.share.`, `advisor.crewinvite.`, the crew declines and
 the home-port once-marker), and so does any web visitor's pending
-`advisor.link.*` whose `phone_contact_id` is this contact. The contact row itself is deleted; a later
+`advisor.link.*` whose `phone_contact_id` is this contact. Writers of those keys go
+through `contactStateWrite` (one statement that writes only while the named
+contacts still exist), so a turn already in flight cannot put one back. The contact row itself is deleted; a later
 text from the same number starts fresh. Reply with one confirmation text
 before deleting the contact (the send needs the number).
 
