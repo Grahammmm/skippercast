@@ -34,7 +34,7 @@ import type {Confidence, LandingReport} from './confidence.ts';
 import {closedOn, closedWindow, lookupRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
-import {closureWords, pickRule, speciesLabel} from './fishid.ts';
+import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 import {t} from '../strings.ts';
@@ -160,7 +160,9 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
  * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Each day is
  * read against the row that holds on that day alone (pickRule on that date), so a sub-rule quoted for the trip (the
  * stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
- * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is.
+ * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is,
+ * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
+ * expired dated row never reads as a plain closure.
  */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
@@ -170,11 +172,11 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const days = dates.map(d => {
     const own = pickRule(rules, [d]) ?? row;
     const closure = closureOn(rules, own, d);
-    return {own, value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : seasonOpen(own, d)};
+    return {own, stale: own.stale || expired(own, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : seasonOpen(own, d)};
   });
   const values = days.map(d => d.value);
   const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
-  const stale = row.stale || days.some(d => d.own.stale);
+  const stale = row.stale || days.some(d => d.stale);
   const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');

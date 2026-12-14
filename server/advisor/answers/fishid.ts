@@ -22,7 +22,7 @@ import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/s
 import type {ProtectedSpecies} from '../vision/species.ts';
 import {closedOn, closedWindow, lookupRules} from './rules.ts';
 import type {Rule} from './rules.ts';
-import {inSeason, isSubRule} from '../score/legal.ts';
+import {inSeason, isDate, isSubRule} from '../score/legal.ts';
 import {localDate} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
@@ -144,12 +144,31 @@ export function pickRule(rules: readonly Rule[], dates: readonly string[] = []):
 
 /**
  * Of rows of one level, the one whose bag and season hold on these dates, before any named closed window (pickRule): a
- * sub-rule row (isSubRule) inside its window, in either table order; else the first other row; else the first row.
+ * sub-rule row (isSubRule) inside its window, in either table order; else the first other row. When that row's dated
+ * bounds ended before a date (expired: the published feed's rows dated to 2026, or to Mar 31 2027, on a later day; #4544),
+ * the first other row that itself states a season for every date (statesSeason) is read instead; with none, still the
+ * first (the callers then read it as stale). Else the first row.
  */
 export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): Rule | null {
   const within = (r: Rule) => isSubRule(r) && dates.some(d => inSeason(r.season_open, r.season_close, d) === true);
-  return rows.find(within) ?? rows.find(r => !isSubRule(r)) ?? rows[0] ?? null;
+  const others = rows.filter(r => !isSubRule(r)), first = others[0];
+  const later = first && dates.some(d => expired(first, d)) ? others.find(r => dates.every(d => statesSeason(r, d))) : undefined;
+  return rows.find(within) ?? later ?? first ?? rows[0] ?? null;
 }
+
+/**
+ * Whether a row's dated bounds (YYYY-MM-DD) ended before this day: the published feed's white seabass row is dated
+ * 2026-01-01 to 2026-12-31, so on a 2027 day it has expired and says nothing about that day's season (#4544). Such a row
+ * is read only when no row states a season for the day, and then as due for a double-check (stale), never as a plain
+ * closure. A dated row whose season has not opened yet still reads closed; recurring (MM-DD) and unbounded rows never expire.
+ */
+export function expired(r: Pick<Rule, 'season_open' | 'season_close'>, date: string): boolean {
+  return isDate(r.season_open) && isDate(r.season_close) && isDate(date) && date > r.season_close;
+}
+/** A row that states the season for this day by itself: recurring bounds, dated bounds that have not expired, or no bounds
+ * with a stated bag. A row with neither bounds nor bag (a gear or notes row, the salmon area rows) does not. */
+const statesSeason = (r: Rule, d: string): boolean => !expired(r, d) && inSeason(r.season_open, r.season_close, d) !== null &&
+  (r.season_open !== null || r.bag_limit !== null);
 const summary = (r: Rule): RuleSummary => {
   const closed = closedWindow(r);
   return {species_key: r.species_key, label: r.species_label, applies_as: r.applies_as, stale: r.stale,
@@ -226,11 +245,12 @@ function protectedLine(hits: readonly ProtectedSpecies[], language: Language): s
 
 export interface AnswerDeps {db: D1Database; region: string; now: number; language: Language}
 
-/** The rules for a candidate's key: the quoted row, or null (no key, no row). */
+/** The rules for a candidate's key: the quoted row, or null (no key, no row). A dated row that ended before today (expired) is stale. */
 async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSummary | null> {
   if (!key) return null;
-  const row = pickRule(await lookupRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [localDate(deps.now)]);
-  return row ? summary(row) : null;
+  const today = localDate(deps.now);
+  const row = pickRule(await lookupRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [today]);
+  return row ? {...summary(row), stale: row.stale || expired(row, today)} : null;
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */
