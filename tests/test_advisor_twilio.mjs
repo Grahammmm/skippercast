@@ -135,6 +135,7 @@ test('form parsing: a text, an MMS with NumMedia=2, STOP and HELP as plain text'
     assert.deepEqual({channel: m.channel, providerId: m.providerId, from: m.from, to: m.to, text: m.text, isGroup: m.isGroup, media: m.media.length},
       {channel: 'sms', providerId: f.params.MessageSid, from: f._expect.from, to: '+15555550100', text: f._expect.text, isGroup: false, media: f._expect.media}, name);
     assert.ok(!('raw' in m));
+    assert.ok(m.media.every(x => !('fetch' in x)), `${name}: no download function, the consumer downloads by providerRef`);
   }
   const [mms] = inboundFromParams(new URLSearchParams(fixture('inbound-mms.json').params), env);
   assert.deepEqual(mms.media.map(m => [m.providerRef, m.mime]), [[fixture('inbound-mms.json').params.MediaUrl0, 'image/jpeg'], [fixture('inbound-mms.json').params.MediaUrl1, 'image/png']]);
@@ -312,9 +313,6 @@ test('fetchMediaByRef: Basic auth to api.twilio.com only; the CDN redirect is fo
   assert.equal(t.calls.length, 2);
   assert.equal(isTwilioMediaUrl(mediaUrl), true);
   assert.equal(adapterForMedia('sms', mediaUrl).name, 'twilio');
-  // The direct InboundMedia.fetch takes the same path.
-  const [m] = inboundFromParams(new URLSearchParams(fixture('inbound-mms.json').params), {...ON}, t.fetch);
-  assert.equal(await (await m.media[0].fetch(env)).text(), 'jpeg-bytes');
 });
 
 test('health: GET the account; 200 is ok', async () => {
