@@ -21,12 +21,18 @@ const regression = new Map([
   ['bodega-point-reyes', '37.98190,-122.95548,17.63'],
   ['morro-bay', '35.61823,-121.23001,18'],
   ['point-arena-bodega', '38.78299,-123.65524,16.79'],
-  ['humboldt-bay-cape-mendocino', '40.74205,-124.44626,18'],
   ['monterey-point-sur', '36.43123,-121.91940,16.44'],
   // The default camera() view has no metre line in the phone map area for these two regions.
   // These views show a line in both charts: 280 ft / 85 m and 110 ft / 35 m.
   ['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
   ['trinidad-klamath', '41.02411,-124.19778,16'],
+  // With Layers raised, a 390 px phone shows only the band 298..365 px, and Chart/2D/3D covers its right part.
+  // At these views both charts draw lines in the left part of that band and in the peek chart:
+  // 230-280 ft / 70-85 m, 155-175 ft / 40-60 m, 140-150 ft / 40-50 m, 140-180 ft / 45-55 m.
+  ['channel-islands-north', '34.13433,-119.34843,15'],
+  ['point-reyes-pigeon', '37.81585,-122.50542,16'],
+  ['crescent-city', '41.74947,-124.29348,15'],
+  ['humboldt-bay-cape-mendocino', '40.17163,-124.28568,15'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {

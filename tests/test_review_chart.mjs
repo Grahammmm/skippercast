@@ -93,8 +93,18 @@ test('regions whose default camera shows no metre line get a fixed view with a l
     assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
   }
   // Regions without an entry still fall back to camera() on the prior chart.
-  const crescent = 'https://skippercast-central-crescent-city-stage.g4651.workers.dev';
-  assert.equal(target(['crescent-city', crescent, head, pointer]).view, undefined);
+  const bigSur = 'https://skippercast-central-big-sur-coast-stage.g4651.workers.dev';
+  assert.equal(target(['big-sur-coast', bigSur, head, pointer]).view, undefined);
+});
+
+test('regions whose default Layers band draws no live line get a view with a line in that band', () => {
+  for (const [name, view] of [['channel-islands-north', '34.13433,-119.34843,15'],
+    ['point-reyes-pigeon', '37.81585,-122.50542,16'], ['crescent-city', '41.74947,-124.29348,15'],
+    ['humboldt-bay-cape-mendocino', '40.17163,-124.28568,15']]) {
+    const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
+    assert.equal(target([name, stage, head, pointer]).view, view);
+    assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
+  }
 });
 
 test('a default comparison starts at a real depth line eligible for the requested zoom', () => {

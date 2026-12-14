@@ -289,9 +289,11 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
                 return (digest + '\n').encode()
 
             monkeypatch.setattr(op, 'command', checked)
+            monkeypatch.setattr(op, 'layers_bands', lambda folder, sha: f'Layers band: {folder} {sha}.\n')
             title, body, verdict = op.review_request(args, data, pointer, origin)
             assert command not in body and 'START' not in body and 'Chart browser:' not in body
             assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
+            assert f'Layers band: {args.chart_views} {digest}.' in body
             assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
             assert 'compare staged public objects to the draft' in body
             # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
@@ -378,8 +380,24 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
                  'hosted draft release relief-preview-test-region-1234: 2 assets',
                  f'SHA-256 {hashlib.sha256(rows.encode()).hexdigest()}',
                  f'gh release view relief-preview-test-region-1234 -R {op.REPO} --json assets',
-                 f'https://stage.fixture/deploy.json named commit {args.head} before and after'):
+                 # Santa Monica R8 t_746ae121 hashed bare hex lines with a trailing newline: name the exact form.
+                 'digest exactly as gh prints it, "sha256:<hex>"; lines sorted, joined by one newline, no trailing',
+                 f'https://stage.fixture/deploy.json named commit {args.head} before and after',
+                 # All seven 12-13 fine-release R8s RETURNed the chain as not re-derived: give the read-only command.
+                 f'python -B scripts/relief/release_region.py --region test-region --pr 42 --head {args.head} '
+                 f'--preview-run 321 --out {tmp_path} (no --apply'):
         assert part in chain
+    # AGE-3460 91a6e8a6 / AGE-3459 7f92c74f: the rerun needs a fresh main, the frozen node_modules for --verify
+    # (which starts no browser and writes nothing), and a transport refusal is a rerun, not a finding.
+    for part in ('git fetch origin, then from a SkipperCast checkout at hosted main',
+                 'frozen node_modules already installed', '--verify it runs for --chart-views starts no browser '
+                 'and writes no file, so it is allowed', 'finding if a second run repeats it',
+                 'network or transport error (for example SSLError or a timeout), not a chain finding'):
+        assert part in chain
+    args.chart_views = '/tmp/review-chart-Ab3x90'
+    assert f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 (no --apply' in op.chain_lines(
+        args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    del args.chart_views
     pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
     body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', chain)[1]
     assert body.index('Contours: x.') < body.index(chain) < body.index('Verify the chain')
@@ -387,6 +405,36 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
     moved = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference | {
         ('c' * 64 + '.json', 1, 'sha256:' + 'c' * 64)})
     assert op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', moved)[1] != body
+
+
+def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
+    # Monterey t_4ea62263 / Santa Monica t_746ae121 RETURNed a fully covered 360 px Layers image (band -24 px)
+    # as missing line evidence: state every Layers band and that a covered or line-free live band is no loss.
+    ui = dict(top=337, bottom=313)
+    images = [dict(file='boat-360-chart-live.png', ui=dict(top=60, bottom=600)),
+              dict(file='boat-360-layers-live.png', ui=ui), dict(file='boat-360-layers-preview.png', ui=ui),
+              dict(file='boat-390-layers-live.png', ui=dict(top=60.5, bottom=127.5)),
+              dict(file='desktop-1600-chart-live.png', ui={})]
+    raw = json.dumps({'images': images}).encode()
+    (tmp_path / 'views.json').write_bytes(raw)
+    line = op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+    assert 'boat-360-layers-live -24; boat-360-layers-preview -24; boat-390-layers-live 67.' in line
+    assert 'chart-live' not in line and '0 px or less is fully covered' in line
+    assert 'fully covered and cannot show a loss by itself' in line
+    # #4514 RETURN d339d0e3: judge a visible band against the shipped metre data, as chart_levels does. A shipped
+    # metre line missing from the preview is a loss even where live draws no feet line (partial loss included);
+    # a feet-only live line is the level-set difference, not a loss.
+    assert 'judge the preview against the shipped metre data, as in the line-levels rule' in line
+    assert ('any shipped metre line in the band that the preview band does not draw is a loss, including a partial '
+            'loss and one with no live feet line at that place') in line
+    assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
+    assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.layers_bands(tmp_path, '0' * 64)
+    raw = json.dumps({'images': images[:1]}).encode()
+    (tmp_path / 'views.json').write_bytes(raw)
+    with pytest.raises(op.Refusal, match='no Layers images'):
+        op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
 
 
 def test_denied_stage_read_reports_status_and_stops(monkeypatch):
