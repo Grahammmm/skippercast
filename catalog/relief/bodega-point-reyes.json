@@ -5,7 +5,7 @@
     -122.7,
     38.5
   ],
-  "bytes": 15569613,
+  "bytes": 71091007,
   "detail_summary": {
     "depth_bands": [
       {
@@ -21,14 +21,21 @@
         "resolution_m": 16.0,
         "source_id": "noaa-bluetopo",
         "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-9181",
+        "support_class": 2
       }
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "b4698dba1208647e66ea994e6d19994665cab10e0f4aa342a3634f1ae3e353c3",
-  "envelope_sha256": "7c17ab1c8ade35d99bdef35d2c3fe76d0254a67c462475ccadb5d48e1f1ba290",
-  "generation": "267e6d0ad743888db16b0b992cb89edc98dc6a629b07e3569f6fd951abeb8e72",
-  "maxzoom": 13,
+  "digest_root_sha256": "51330ffdb8e2ac757bbc04a4232d35f07902864648f40f2b8020243ea78deabe",
+  "envelope_sha256": "f812bc9a3974c0d5b657d027052b13f9d527de3129fd469ff982c8ef3d339326",
+  "generation": "7f9920accc331b3b74759312bf42c2b0d6444b50d0e5b77744322195702153bc",
+  "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
     "10": {
@@ -44,12 +51,34 @@
     "12": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 87
+      "tiles": 89
     },
     "13": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 300
+      "tiles": 315
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 15
+        }
+      ],
+      "tiles": 331
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 33
+        }
+      ],
+      "tiles": 1110
     },
     "8": {
       "limit_m": 91.44,
@@ -62,12 +91,23 @@
       "tiles": 4
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "7c17ab1c8ade35d99bdef35d2c3fe76d0254a67c462475ccadb5d48e1f1ba290",
+    "generation": "267e6d0ad743888db16b0b992cb89edc98dc6a629b07e3569f6fd951abeb8e72",
+    "release_sha256": "723c563e4b35d674dc89c3c7df851f716b21df213be3c764466638711b0fa228",
+    "sha256": "a9cab2500936754936c914117e5e6d011426a8caf577a6112c46f2b28cadca2f",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "bodega-point-reyes",
-  "release_sha256": "723c563e4b35d674dc89c3c7df851f716b21df213be3c764466638711b0fa228",
+  "release_sha256": "8f93d84bb39ef0f331d38fb5592efab1eae02975a41dc1ded20642d6590fbf39",
   "schema": "sc-relief-pointer/1",
-  "sha256": "a9cab2500936754936c914117e5e6d011426a8caf577a6112c46f2b28cadca2f",
+  "sha256": "dc66ef9924bf757760de96175294830b857c5161b5b06cc6d0a6ffd35f9c77af",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
@@ -89,6 +129,27 @@
         "unstated"
       ],
       "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+      "estimated": true,
+      "id": "usgs-coned-ca-9181",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/62987"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/62987",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
     }
   ],
   "status": "reviewed",
