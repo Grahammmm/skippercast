@@ -20,7 +20,7 @@
 // Phone numbers never leave the server: contacts are shown by id, channel,
 // language, display name, role and status (queue.ts ContactView).
 import {advisorSettings} from '../settings.ts';
-import {deriveKeys, e164, encryptPhone, phoneHash, reviewId, textableNumber} from '../contacts.ts';
+import {contactStateWrite, deriveKeys, e164, encryptPhone, phoneHash, reviewId, textableNumber} from '../contacts.ts';
 import {outboundId, randomId, sha256} from '../ids.ts';
 import {advisorLog} from '../log.ts';
 import {t} from '../strings.ts';
@@ -318,8 +318,8 @@ export async function inviteSkipper(env: Env, input: InviteInput, deps: {send: T
   const start = await startRegistration({db, settings, contact, messageId: inId, language: l, now: input.now, draft: boatName ? {name: boatName} : {}});
   const ask = start.actions.find(a => a.type === 'send_text');
   const flow = start.actions.find(a => a.type === 'flow_set');
-  if (flow?.type === 'flow_set' && flow.state) await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-    .bind(flowKey(contact.id), JSON.stringify(flow.state), at).run();
+  if (flow?.type === 'flow_set' && flow.state && !(await contactStateWrite(db, flowKey(contact.id), JSON.stringify(flow.state), at, [contact.id]).run()).meta.changes)
+    return {status: 'conflict', error: 'the contact was just forgotten'};
   const intro = boatName ? t(l, 'skipper_invite_boat', {boat: boatName}) : t(l, 'skipper_invite');
   const text = ask?.type === 'send_text' ? `${intro} ${ask.text}` : intro;
   if (outbound?.ok && !await outbound.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'admin_invite', reason: 'race'}); return {status: 'conflict', error: OUTBOUND_REFUSED.race}; }
@@ -373,7 +373,7 @@ export async function setBlocked(db: D1Database, id: string, blocked: boolean, n
   const at = iso(now);
   if (blocked && c.status !== 'blocked') {
     await db.batch([
-      db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind(BLOCK_PREFIX + id, c.status, at),
+      contactStateWrite(db, BLOCK_PREFIX + id, c.status, at, [id]),
       db.prepare("UPDATE advisor_contacts SET status='blocked',updated_at=? WHERE id=?").bind(at, id),
     ]);
     advisorLog('info', 'advisor_admin_block', {blocked: true});
@@ -386,5 +386,6 @@ export async function setBlocked(db: D1Database, id: string, blocked: boolean, n
     ]);
     advisorLog('info', 'advisor_admin_block', {blocked: false});
   }
-  return {status: 'ok', value: {status: (await db.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(id).first<{status: string}>())!.status}};
+  const after = await db.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(id).first<{status: string}>();
+  return after ? {status: 'ok', value: {status: after.status}} : {status: 'not-found'};   // forgotten meanwhile
 }

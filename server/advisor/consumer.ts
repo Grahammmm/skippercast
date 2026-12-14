@@ -85,7 +85,7 @@
 // post_draft drafts a photo already queued (propose_post); post_revoke rejects
 // the boat's draft and approved posts.
 import {advisorSettings} from './settings.ts';
-import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKeys} from './contacts.ts';
+import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKeys, contactStateWrite} from './contacts.ts';
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
 import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
@@ -404,8 +404,10 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         break;
       case 'mark_once':
         if (/^[a-z]{1,20}\.[\w-]{1,64}$/.test(String(action.key)))
-          // A re-said line (the weekly no-consent line) moves its time; the others are only marked when not yet said.
-          await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at').bind(ONCE_PREFIX + action.key, '1', iso(deps)).run();
+          // A re-said line (the weekly no-consent line) moves its time; the others are only marked when not yet said. Only
+          // while the contact still exists: forgetContact erases its home-port marker (contactStateWrite).
+          await db.prepare(`INSERT INTO job_state(key,value,updated_at) SELECT ?,'1',? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?)
+            ON CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at`).bind(ONCE_PREFIX + action.key, iso(deps), contact.id).run();
         break;
       case 'trip_record':
         if (!await recordTrip(db, contact.id, action, iso(deps))) advisorLog('info', 'advisor_trip_known', {count: 1});
@@ -482,13 +484,17 @@ async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactR
     ON CONFLICT(phone_hash) DO UPDATE SET updated_at=advisor_contacts.updated_at RETURNING *`)
     .bind(randomId(), action.phoneHash, action.phoneEnc, web.language, at, at, at).first<AdvisorContactRow>();
   if (!phone || phone.status !== 'active') return 0;
-  await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-    .bind(linkKey(web.id), JSON.stringify({code_hash: action.codeHash, expires_at: action.expiresAt, phone_contact_hash: action.phoneHash, phone_contact_id: phone.id}), at).run();
+  // Written only while both contacts still exist (contactStateWrite): a "forget me" of either that committed after the
+  // read above leaves no pending link naming them, and no code goes out.
+  const linked = await contactStateWrite(db, linkKey(web.id), JSON.stringify({code_hash: action.codeHash, expires_at: action.expiresAt, phone_contact_hash: action.phoneHash, phone_contact_id: phone.id}), at, [web.id, phone.id]).run();
+  if (!linked.meta.changes) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'forgotten'}); return 0; }
   const adapter = (deps.channelFor ?? defaultChannelFor)(env, phone);
   if (await relayHold(env, adapter)) return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
   if (!await verdict.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'race'}); return 0; }
-  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) VALUES(?,?,'out',?,?,'sending',?,?) ON CONFLICT(id) DO NOTHING`)
-    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at).run();
+  // The code's row, too, only while the phone contact exists: a "forget me" after the link write leaves no row naming it.
+  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at)
+    SELECT ?,?,'out',?,?,'sending',?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
+    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at, phone.id).run();
   if (!inserted.meta.changes) return 0;
   const result = await deliver(env, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})});
   if (await recordResult(db, deps, id, result)) return 1;
@@ -594,8 +600,7 @@ async function applyFlowSet(env: Env, deps: ConsumerDeps, contact: AdvisorContac
   if (!state || !['register', 'consent'].includes(state.flow)) return;
   const value = JSON.stringify(state);
   if (value.length > 4000) return;
-  await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-    .bind(flowKey(contact.id), value, iso(deps)).run();
+  await contactStateWrite(db, flowKey(contact.id), value, iso(deps), [contact.id]).run();
 }
 
 /**
@@ -650,8 +655,7 @@ async function applyCrewAdd(env: Env, deps: ConsumerDeps, skipper: AdvisorContac
   if (verdict?.ok) {
     if (!await verdict.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'crew_invite', reason: 'race'}); return 0; }
     const pending: CrewInvite = {boat_id: action.boatId, added_by: skipper.id, invited_at: at, expires_at: now + CREW_INVITE_TTL_MS};
-    await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-      .bind(crewInviteKey(crew.id), JSON.stringify(pending), at).run();
+    if (!(await contactStateWrite(db, crewInviteKey(crew.id), JSON.stringify(pending), at, [crew.id]).run()).meta.changes) return 0;   // forgotten meanwhile
   }
   const l = lang(crew.language);
   const text = t(l, 'crew_invite', {skipper: skipper.display_name || t(l, 'crew_invite_skipper'), boat: boat.name});
@@ -701,8 +705,7 @@ async function applyCrewDecline(env: Env, deps: ConsumerDeps, contact: AdvisorCo
   const boat = await db.prepare('SELECT name FROM advisor_boats WHERE id=?').bind(action.boatId).first<{name: string}>();
   await db.batch([
     db.prepare('DELETE FROM job_state WHERE key=?').bind(crewInviteKey(contact.id)),
-    db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-      .bind(crewDeclineKey(action.boatId, contact.id), '1', at),
+    contactStateWrite(db, crewDeclineKey(action.boatId, contact.id), '1', at, [contact.id]),
   ]);
   advisorLog('info', 'advisor_crew_declined', {count: 1});
   return sendText(env, deps, contact, inId, index, t(lang(action.language ?? contact.language), 'crew_declined', {boat: boat?.name ?? ''}));
@@ -774,8 +777,7 @@ async function applyShareState(env: Env, deps: ConsumerDeps, contact: AdvisorCon
   if (!state || (state.step !== 'offered' && state.step !== 'credit') || !ID.test(String(state.media_id))) return;
   if (!await db.prepare('SELECT 1 AS x FROM advisor_media WHERE id=? AND contact_id=?').bind(state.media_id, contact.id).first()) return;
   const value = JSON.stringify({step: state.step, media_id: state.media_id, asked_at: String(state.asked_at), ...(state.id_offered ? {id_offered: true} : {})});
-  await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
-    .bind(shareKey(contact.id), value, iso(deps)).run();
+  await contactStateWrite(db, shareKey(contact.id), value, iso(deps), [contact.id]).run();
 }
 
 /**
