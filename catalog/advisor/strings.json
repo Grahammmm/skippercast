@@ -443,12 +443,12 @@
       "es": "abierta todo el año"
     },
     "rule_closed": {
-      "en": "closed {from} to {to}",
-      "es": "cerrada del {from} al {to}"
+      "en": "{scope}: closed {from} to {to}",
+      "es": "{scope}: cerrada del {from} al {to}"
     },
     "rule_closed_boat": {
-      "en": "closed from a boat {from} to {to}",
-      "es": "cerrada desde embarcación del {from} al {to}"
+      "en": "{scope}: closed from a boat {from} to {to}",
+      "es": "{scope}: cerrada desde embarcación del {from} al {to}"
     },
     "rule_season_opens": {
       "en": "opens {open}; closing date not listed",
@@ -645,6 +645,14 @@
     "planning_season_closed_stale": {
       "en": "The {species} season shows closed for that day, but that rule is due for review, so double-check: {link}",
       "es": "La temporada de {species} aparece cerrada para ese día, pero esa regla está en revisión, así que vuelve a revisarla: {link}"
+    },
+    "planning_season_limited": {
+      "en": "The {species} season has a limited closure that day ({closure}); other fish, depths or ways of fishing may be open, so double-check before you go: {link}",
+      "es": "La temporada de {species} tiene un cierre parcial ese día ({closure}); otros peces, profundidades o modos de pesca pueden estar abiertos, así que vuelve a revisarla antes de salir: {link}"
+    },
+    "planning_season_limited_stale": {
+      "en": "The {species} season shows a limited closure that day ({closure}), but that rule is due for review, so double-check: {link}",
+      "es": "La temporada de {species} aparece con un cierre parcial ese día ({closure}), pero esa regla está en revisión, así que vuelve a revisarla: {link}"
     },
     "planning_season_none": {
       "en": "I have no reviewed rule for {species}, so check the current CDFW rules: {link}",

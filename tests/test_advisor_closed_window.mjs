@@ -1,8 +1,10 @@
 // AGE-915: a rules row that names a closed window only in words (area_notes "Closed window: ...", from
-// scripts/advisor/ca-rules-catalog.mjs) never reads open. End to end on the committed table, seeded as the deploy
-// seeds it and with every row approved: the photo ID reply (answerFor -> lookupRules -> pickRule -> ruleParts) and the
-// planning season (seasonFor) for Southern boat rockfish say closed in January (Jan 1-Mar 31 boat closure) and in
-// October (Oct 1-Dec 31 nearshore closure), and do not say closed on open dates in April and August.
+// scripts/advisor/ca-rules-catalog.mjs) never reads open, and a reply never widens it past the fish and the mode it
+// covers. End to end on the committed table, seeded as the deploy seeds it and with every row approved: the photo ID
+// reply (answerFor -> lookupRules -> pickRule -> ruleParts) names the closure's fish and says "from a boat"; the planning
+// season (seasonFor) calls the Jan 1-Mar 31 boat closure (shore and dive/spear exempt) and the Oct 1-Dec 31 nearshore
+// closure (the offshore boat season stays open) limited, not closed; a closure of every mode with no open row is closed;
+// April and August are not closed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -16,7 +18,8 @@ globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const {closedWindow, closedOn} = await import('../server/advisor/answers/rules.ts');
 const {answerFor, pickRule} = await import('../server/advisor/answers/fishid.ts');
-const {seasonFor} = await import('../server/advisor/answers/planning.ts');
+const planning = await import('../server/advisor/answers/planning.ts');
+const {seasonFor} = planning;
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const REGION = 'southern-california';
@@ -53,24 +56,56 @@ test('every committed row that names a closed window parses; pickRule quotes a c
   assert.equal(pickRule([open, group], ['2027-01-15']), open, 'a group closure never replaces the species\' own row');
 });
 
-dbTest('Southern boat rockfish: the photo ID reply and the planning season say closed in January and October, not on open dates', async t => {
+test('closureOn: boat-only or beside a row that reads open is limited; a closure of every mode with none open is full', () => {
+  const {closureOn} = planning;
+  assert.equal(typeof closureOn, 'function', 'planning.ts exports closureOn');
+  const row = (notes, extra = {}) => ({applies_as: 'group', area_notes: notes, season_open: null, season_close: null, bag_limit: null, ...extra});
+  const nearshore = row('Mode: shore, boat. Closed window: 10-01 to 12-31.');
+  const offshore = row('Mode: boat.', {season_open: '10-01', season_close: '12-31'});
+  const boat = row('Mode: boat. Closed window: 01-01 to 03-31.');
+  for (const rules of [[nearshore, offshore], [offshore, nearshore]]) {
+    assert.equal(closureOn(rules, nearshore, '2027-10-15'), 'limited', 'the offshore season reads open beside it, in either order');
+    assert.equal(closureOn(rules, nearshore, '2027-09-15'), null, 'outside its window');
+  }
+  assert.equal(closureOn([nearshore], nearshore, '2027-10-15'), 'full', 'no other row reads open');
+  assert.equal(closureOn([nearshore, {...offshore, applies_as: 'species'}], nearshore, '2027-10-15'), 'full', 'only a row of the same level counts');
+  assert.equal(closureOn([nearshore, {...offshore, area_notes: 'Mode: boat. Closed window: 10-01 to 12-31.'}], nearshore, '2027-10-15'), 'full',
+    'a row closed that day does not count as open');
+  assert.equal(closureOn([boat], boat, '2027-01-15'), 'limited', 'a boat-only closure leaves shore and dive/spear');
+});
+
+dbTest('Southern rockfish: photo ID and planning keep the closure\'s fish and mode; a full closure still reads closed', async t => {
   const {sql, db} = approved();
   t.after(() => sql.close());
   const reply = async (day, language = 'en') => (await answerFor(fishId('rockfish'), {db, region: REGION, now: noon(day), language})).text;
-  const season = async dates => (await seasonFor(db, REGION, 'rockfish', 'rockfish', dates, noon(dates[0]), 'en')).status;
+  const season = async (dates, key = 'rockfish', language = 'en') => seasonFor(db, REGION, key, key, dates, noon(dates[0]), language);
 
   const jan = await reply('2027-01-15');
-  assert.match(jan, /closed from a boat Jan 1 to Mar 31/, jan);
+  assert.match(jan, /Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31/, jan);
   assert.doesNotMatch(jan, /\bopen\b/i, jan);
   const oct = await reply('2027-10-15');
-  assert.match(oct, /closed from a boat Oct 1 to Dec 31/, oct);
+  assert.match(oct, /Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31/, oct);
   assert.doesNotMatch(oct, /\bopen\b/i, oct);
   for (const day of ['2027-04-15', '2027-08-15']) assert.doesNotMatch(await reply(day), /closed/i, day);
-  assert.match(await reply('2027-01-15', 'es'), /cerrada desde embarcación del 1 ene al 31 mar/);
+  assert.match(await reply('2027-01-15', 'es'), /Rockfish, lingcod, cabezon, greenlings: cerrada desde embarcación del 1 ene al 31 mar/);
 
-  assert.equal(await season(['2027-01-15']), 'closed');
-  assert.equal(await season(['2027-10-15']), 'closed');
-  assert.equal(await season(['2027-09-30', '2027-10-01']), 'closed', 'a trip that runs into the closure');
-  assert.equal(await season(['2027-04-15']), 'open');
-  assert.equal(await season(['2027-08-15']), 'open');
+  // Boat versus shore/dive (January) and nearshore versus offshore (October): planning knows neither the mode nor the
+  // depth, so it says limited, names the closure, and never says the whole season is closed.
+  const janSeason = await season(['2027-01-15']);
+  assert.equal(janSeason.status, 'limited', janSeason.line);
+  assert.match(janSeason.line, /limited closure that day \(Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31\)/, janSeason.line);
+  assert.doesNotMatch(janSeason.line, /season is closed/, janSeason.line);
+  const octSeason = await season(['2027-10-15']);
+  assert.equal(octSeason.status, 'limited', octSeason.line);
+  assert.match(octSeason.line, /\(Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31\)/, octSeason.line);
+  assert.equal((await season(['2027-09-30', '2027-10-01'])).status, 'limited', 'a trip that runs into the nearshore closure');
+  const esLine = (await season(['2027-10-15'], 'rockfish', 'es')).line;
+  assert.match(esLine, /cierre parcial ese día \(Nearshore rockfish, cabezon, greenlings: cerrada desde embarcación del 1 oct al 31 dic\)/, esLine);
+  assert.equal((await season(['2027-04-15'])).status, 'open');
+  assert.equal((await season(['2027-08-15'])).status, 'open');
+
+  // A closure of boat, shore and pier with no row reading open that day (the statewide winter salmon closure) is closed.
+  const salmon = await season(['2026-12-20'], 'salmon');
+  assert.equal(salmon.status, 'closed', salmon.line);
+  assert.match(salmon.line, /season is closed for that day/);
 });
