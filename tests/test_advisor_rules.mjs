@@ -125,7 +125,7 @@ dbTest('lingcod, cabezon and greenlings read the boat season by their own key in
   const {db, sql} = advisorDatabase();
   t.after(() => sql.close());
   sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
-  sql.exec("UPDATE advisor_rules SET status='active'");
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2099-01-01'");  // approved and in date; trip days on or after the check day (#4545)
   const {everyRowLegal} = await import('../server/advisor/score/legal.ts');
   const word = r => r.closed?.length ? 'closed' : r.double_check?.length ? 'double-check' : 'open';
   // Central has no such row: there get_rules carries the dated central-groundfish-season-2026 rule, and a third row would not fit.
@@ -135,11 +135,15 @@ dbTest('lingcod, cabezon and greenlings read the boat season by their own key in
       const rows = await lookupRules(db, {region, speciesKey: key, now});
       assert.ok(rows.every(r => r.species_key === key), `${key} ${region}`);
       const on = (date, mode) => word(everyRowLegal(rows, key, [date], mode));
+      // #4545 RETURN: a "2026 only." row (rock greenling's statewide row) is no evidence for a 2027 day, so a 2027 day that
+      // would read open reads double-check instead, never open on 2026 evidence; the closure is still never open.
+      const opens = rows.some(r => /2026 only\./.test(r.area_notes ?? '')) ? 'double-check' : 'open';
+      assert.equal(key === 'rock-greenling', opens === 'double-check', key);
       assert.notEqual(on('2027-01-15', 'boat'), 'open', `${key} ${region}: boat in the Jan 1 - Mar 31 closure`);
-      assert.equal(on('2027-01-15', 'shore'), 'open', `${key} ${region}: shore-based anglers are exempt`);
-      assert.equal(on('2026-05-15', 'boat'), 'open', `${key} ${region}: boat in April-June`);
+      assert.equal(on('2027-01-15', 'shore'), opens, `${key} ${region}: shore-based anglers are exempt`);
+      assert.equal(on('2027-05-15', 'boat'), opens, `${key} ${region}: boat in April-June`);
       // Southern Oct 1 - Dec 31: lingcod outside 50 fathoms only (the label says so); cabezon and greenlings closed.
-      if (region === 'southern-california') assert.equal(on('2026-11-15', 'boat') === 'open', key === 'lingcod', `${key} ${region} in November`);
+      if (region === 'southern-california') assert.equal(on('2027-11-15', 'boat') === 'open', key === 'lingcod', `${key} ${region} in November`);
     }
   }
   // With the published feed too, get_rules shows the season row uncut; the statewide rows still sort first, so the row that

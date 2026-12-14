@@ -763,7 +763,7 @@ const rule = (over = {}) => ({species_key: 'lingcod', applies_as: 'species', spe
 test('legal: a day is open or closed only on a reviewed row before its review date; anything else is double-check', () => {
   assert.equal(dayStatus(rule(), '2026-12-31'), 'open');
   assert.equal(dayStatus(rule(), '2027-01-01'), 'closed', 'the day after the season ends');
-  assert.equal(dayStatus(rule(), '2026-03-31'), 'closed');
+  assert.equal(dayStatus(rule({reviewed_at: '2026-01-02T18:00:00Z'}), '2026-03-31'), 'closed');
   assert.equal(dayStatus(rule({stale: true}), '2026-12-01'), 'double_check', 'a row in review or past its review date');
   assert.equal(dayStatus(rule({review_due: '2026-12-01'}), '2026-12-02'), 'double_check', 'a trip day after the row\'s review date');
   // Checker RETURN 1 at 172c5de0 item 1: a stale row or a day past review is never a definitive closure (the source may have
@@ -776,7 +776,7 @@ test('legal: a day is open or closed only on a reviewed row before its review da
     assert.equal(seasonShut(rule(over), date), why !== 'unreadable review date', `${why}: best-bets exclusion`);
   }
   // Fresh controls: the same out-of-season and zero-bag days on a reviewed, in-date row are closed (and excluded).
-  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{}, '2026-03-31'], [zero, '2026-12-01']]) {
+  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{reviewed_at: '2026-01-02T18:00:00Z'}, '2026-03-31'], [zero, '2026-12-01']]) {
     assert.equal(dayStatus(rule(over), date), 'closed', JSON.stringify([over, date]));
     assert.equal(seasonShut(rule(over), date), true);
   }

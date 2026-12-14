@@ -493,8 +493,9 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
   // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2 ln: its
-  // rows include the rockfish groundfish rows whose label names cabezon.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon' OR (species_key = 'rockfish' AND species_label LIKE '%cabezon%');");
+  // rows include the rockfish groundfish rows whose label names cabezon. Checked before the Dec 10 replay (#4545: a row checked after
+  // the replay day is no evidence for it).
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL, reviewed_at='2026-12-03T00:00:00.000Z' WHERE species_key = 'cabezon' OR (species_key = 'rockfish' AND species_label LIKE '%cabezon%');");
   const shut = await answer({place: 'morro-bay-north-jetty', target: 'cabezon'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /cabezon closed on/);
@@ -534,8 +535,8 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
   // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2
-  // ln: its rows include the rockfish groundfish rows whose label names greenlings.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling' OR (species_key = 'rockfish' AND species_label LIKE '%greenling%');");
+  // ln: its rows include the rockfish groundfish rows whose label names greenlings. Checked before the Dec 10 replay (#4545).
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL, reviewed_at='2026-12-03T00:00:00.000Z' WHERE species_key = 'kelp-greenling' OR (species_key = 'rockfish' AND species_label LIKE '%greenling%');");
   const shut = await answer({place: 'port-san-luis-breakwater', target: 'kelp greenling'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /kelp-greenling closed on|kelp greenling closed on/);
@@ -1117,17 +1118,34 @@ test('AGE-915 623b8edb + 8c318a9d: the committed leopard shark, bat ray and monk
   const legal = async () => (await spotRules(db, NOW)).filter(r => asks.some(a => a[2] === r.species));
   for (const r of await legal()) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, ['2026-12-10']], `${r.species} ${r.mode}`);
   for (const [place, target] of asks) assert.notEqual((await answer(place, target)).result.decision, 'go', target);
-  // Approved in the Central area only: open for every way, each fish reads its own row and gets the same gates as the place's
-  // surfperch answer.
+  // Approved in the Central area only. #4545 RETURN: the rows were checked on Dec 14, after the pinned Dec 10 replay, so on
+  // that replay they are still no evidence: double-check for every way, never a go.
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
-  const now = await legal();
-  assert.equal(now.length, asks.length * new Set(now.map(r => r.mode)).size);
-  for (const r of now) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, undefined], `${r.species} ${r.mode}`);
-  for (const [place, target] of asks) {
-    const [a, perch] = [await answer(place, target), await answer(place)];
-    assert.equal(a.result.data.rules_checked, '2026-12-14', `${target}: its own committed row`);
-    assert.deepEqual([a.result.decision, a.result.reasons], [perch.result.decision, perch.result.reasons], `${target}: the surfperch gates`);
-  }
+  const before = await legal();
+  assert.equal(before.length, asks.length * new Set(before.map(r => r.mode)).size);
+  for (const r of before) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, ['2026-12-10']], `${r.species} ${r.mode}`);
+  for (const [place, target] of asks) assert.notEqual((await answer(place, target)).result.decision, 'go', target);
+  // On the served replay (the morning re-freeze, dated on or after the check): open for every way while it is a 2026 day
+  // (the rows are "2026 only."; a 2027 day reads double-check), each fish reads its own row and gets the same gates as the
+  // place's surfperch answer.
+  const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
+  const {replay1210} = await import('./_fish_brain_replay.mjs');
+  const served = Object.fromEntries(['day', 'week', 'surf', 'beach-alerts', 'tides'].map(n => [n.replace('-', '_'), read(`../catalog/advisor/fish-brain-${n}.json`)]));
+  const day = served.day.date;
+  assert.ok(day >= '2026-12-14', `the served replay ${day} is on or after the check`);
+  useReplay(served);
+  try {
+    const now = await legal();
+    assert.equal(now.length, asks.length * new Set(now.map(r => r.mode)).size);
+    const open = day.startsWith('2026-');
+    for (const r of now) assert.deepEqual([r.checked, r.closed, r.double_check], ['2026-12-14', undefined, open ? undefined : [day]], `${r.species} ${r.mode}`);
+    for (const [place, target] of asks) {
+      const [a, perch] = [await answer(place, target), await answer(place)];
+      assert.equal(a.result.data.rules_checked, '2026-12-14', `${target}: its own committed row`);
+      if (open) assert.deepEqual([a.result.decision, a.result.reasons], [perch.result.decision, perch.result.reasons], `${target}: the surfperch gates`);
+      else assert.notEqual(a.result.decision, 'go', target);
+    }
+  } finally { useReplay(replay1210()); }
 });
 
 // Wave 2 cp (AGE-2378; DESIGN-BRAIN "Compare beaches I can reach"): the compare answers a POST from the signed-in admin only,
