@@ -359,7 +359,7 @@ def chart_instructions(args, pointer, origin, pin):
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
     same_reader(folder, digest)
-    return chart_levels(args) + layers_bands(folder, digest) + (
+    return chart_levels(args) + layers_bands(folder, digest) + geometry_sheets(folder, digest) + (
         f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
         f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
         'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
@@ -402,6 +402,27 @@ def layers_bands(folder, digest):
             'a loss. A band whose lines carry ft labels drew the retained feet chart (see the line-levels rule): '
             'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
             'visible Layers band has a shipped metre line in view.\n')
+
+
+def geometry_sheets(folder, digest):
+    """R8 line naming the line-to-geometry sheets review-chart.mjs adds (R8 t_082d4067 / t_b9735861 asked for them)."""
+    raw = (Path(folder) / 'views.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
+    sheets = json.loads(raw).get('sheets')
+    if sheets is None:
+        return ''  # views collected before the sheets existed
+    return (f'Line-to-geometry sheets: {len(sheets)} files *-geo.png in that directory, each listed with its SHA-256 '
+            'in views.json sheets (verified with the images). A sheet shows one image\'s chart opening three times: '
+            'as captured (left), contrast-stretched so faint ink shows (middle; the stretch draws nothing new), and '
+            'stretched with the shipped lines the reader keeps at that zoom drawn 1 px on top (right). On '
+            'preview sheets magenta is the metre chart (lines in their zoom range only) and cyan the retained feet '
+            'chart; on live sheets yellow is the served feet chart. views.json gives the px of line per level inside '
+            'the opening. A camera model places the lines (Web Mercator, 512 px tiles at the app zoom minus 1, centre '
+            'from the chart host\'s open-band padding), so first check the fit on the live sheets: yellow should lie '
+            'on the live feet ink. Then compare each magenta line with the middle panel: ink along it is a drawn metre '
+            'line, and a magenta line in open chart (not under a control) with no ink along it is a loss, unless that '
+            'image drew the retained feet chart (ft labels), which is judged on the cyan lines by the feet rule. The '
+            'sheets are an aid for reading faint, unlabelled metre lines; the screenshots stay the evidence.\n')
 
 
 def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
