@@ -345,7 +345,9 @@ and the web chat route). Where the code differs from the text above:
   reports `linked: true`), the web contact and the `job_state` row are
   deleted.
 - **Text admin.** `ok|no <6 hex>` from the contact whose id is
-  `ADVISOR_ADMIN_CONTACT_ID` and whose role is `admin-test`, for exactly one
+  `ADVISOR_ADMIN_CONTACT_ID` and whose role is `admin-test`, sent by text
+  (inbound channel `sms` or `imessage`; from a web chat linked to that phone
+  it is an ordinary message), for exactly one
   open `skipper` or `media` review. `skipper`/`new_skipper` sets
   `advisor_boats.status` `verified` (with `verified_at`) or `rejected`; other
   skipper reasons only decide the review. `media` sets `publish_state`
