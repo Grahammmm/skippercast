@@ -22,6 +22,7 @@ import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/s
 import type {ProtectedSpecies} from '../vision/species.ts';
 import {closedOn, closedWindow, lookupRules} from './rules.ts';
 import type {Rule} from './rules.ts';
+import {inSeason, isSubRule} from '../score/legal.ts';
 import {localDate} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
@@ -130,11 +131,24 @@ export function monthDay(date: string | null, language: Language): string | null
  * The row a reply quotes for a species: its own row first, else its group's (rockfish for a vermilion). On these dates
  * (YYYY-MM-DD), a row of that same level whose named closed window covers one of them comes first (AGE-915: a closure is
  * never hidden behind a row that reads open).
+ * A sub-rule row (isSubRule: the Southern white seabass spring 1-fish limit, 03-15 to 06-15) is a different limit inside
+ * its window, not a season. It comes first, in either table order, only when one of the dates is inside that window; on
+ * other dates the row it limits is quoted, and the sub-rule only when the level has no other row.
  */
 export function pickRule(rules: readonly Rule[], dates: readonly string[] = []): Rule | null {
-  const first = rules.find(r => r.applies_as === 'species') ?? rules.find(r => r.applies_as === 'group') ?? null;
-  if (!first) return null;
-  return rules.find(r => r.applies_as === first.applies_as && dates.some(d => closedOn(r, d))) ?? first;
+  const level = rules.find(r => r.applies_as === 'species') ? 'species' : rules.find(r => r.applies_as === 'group') ? 'group' : null;
+  if (!level) return null;
+  const rows = rules.filter(r => r.applies_as === level);
+  return rows.find(r => dates.some(d => closedOn(r, d))) ?? limitRow(rows, dates);
+}
+
+/**
+ * Of rows of one level, the one whose bag and season hold on these dates, before any named closed window (pickRule): a
+ * sub-rule row (isSubRule) inside its window, in either table order; else the first other row; else the first row.
+ */
+export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): Rule | null {
+  const within = (r: Rule) => isSubRule(r) && dates.some(d => inSeason(r.season_open, r.season_close, d) === true);
+  return rows.find(within) ?? rows.find(r => !isSubRule(r)) ?? rows[0] ?? null;
 }
 const summary = (r: Rule): RuleSummary => {
   const closed = closedWindow(r);
