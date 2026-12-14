@@ -1702,6 +1702,29 @@ for (const [metres, feet, choice] of [
   assert.equal(requests.length, 4, 'phones prepare the prior chart once either way');
 });
 
+// Point Arena desktop (#4453 RETURN): 559 px of metre line where the prior chart draws 2,050 px, a 3.7x gain
+// (here scaled to the 289 px test opening). Santa Barbara Channel peek: about 110 px of metre line against a
+// 335 px labelled 300 ft line, 3x. A sparse opening also gives way when the prior line at least spans the
+// opening's shorter side and is twice as long. Moss Landing keeps 3-4 metre levels (175-272 px) against one
+// 306-332 px feet line.
+for (const [metres, feet, choice, opening] of [
+  [180, 660, 'ft-v3', 'desktop'], [150, 300, 'ft-v3', 'desktop'], [150, 299.9, 'm-v1', 'desktop'],
+  [100, 289, 'ft-v3', 'desktop'], [100, 288.9, 'm-v1', 'desktop'],
+  [110, 335, 'ft-v3', 'phone'], [200, 332, 'm-v1', 'phone'], [272, 544, 'ft-v3', 'phone'],
+  [100, 305, 'ft-v3', 'phone'], [100, 304.9, 'm-v1', 'phone'],
+]) test(`a sparse ${opening} opening with ${metres} px of metre line takes a twofold prior line that spans it (${feet} px)`, async t => {
+  const phone = opening === 'phone';
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, phone ? {mobile: true, top: 282, covers: () => true} : {covers: () => true});
+  engine.strokeSpan = (ids, area, limit) => limit;
+  engine.strokeLength = (ids, area, limit) => Math.min(limit, ids[0].startsWith('depth-reference-strokes-') ? feet : metres);
+  if (phone) detent(587);
+  event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, choice);
+  assert.equal(requests.length, 4);
+});
+
 test('raising Layers over sparse metre lines switches inside the band and lowering restores metres', async t => {
   const {event, detent, engine, overlays, requests, settle} =
     await pairedChart(t, {mobile: true, top: 282, covers: () => true});
