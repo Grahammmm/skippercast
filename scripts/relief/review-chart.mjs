@@ -42,6 +42,9 @@ const regression = new Map([
   // camera() 33.35141,-119.01884,16 is blank in all three Layers bands in both charts. Here both
   // 390 px bands show 280-300 ft live lines with a 290 ft label; the 412 px band is blank in both.
   ['outer-islands-borderland', '33.34961,-119.01884,16'],
+  // camera() 36.89997,-122.16189,16 shows no line in Chart or in the 412 px Layers band on either side. At the head
+  // of Monterey Canyon both charts draw lines in Chart and in the 390 and 412 px Layers bands: 210-230 ft / 65-70 m.
+  ['santa-cruz-monterey-bay', '36.86636,-122.00068,15'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
