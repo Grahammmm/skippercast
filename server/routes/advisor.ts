@@ -22,6 +22,8 @@ import {firstFile} from '../advisor/multipart.ts';
 import {shellResponse} from './assets.ts';
 import {waitUntil} from './util.ts';
 import {overLimit, clientIP, tooManyRequests} from '../edge-cache.ts';
+// The cost ceiling (docs/operations/cost-ceiling.md) counts R2 reads of the media bucket on public routes too.
+import {meter, degradedUnavailable} from '../cost-ceiling.ts';
 import {json} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import type {AppEnv, Env} from '../env.ts';
@@ -330,6 +332,11 @@ advisorPublic.post('/api/advisor/upload', async c => {
 });
 
 const MEDIA_FILE = /^([\w-]{1,64})(\.story)?\.(jpg|png|mp4)$/;
+/**
+ * ADVISOR_MEDIA for an anonymous read: every get and head counted under the cost ceiling with the FEEDS
+ * reads, or null once the day is past it (the route then answers the degraded 503, never an R2 read).
+ */
+const publicMedia = (c: Context<AppEnv>, bucket: R2Bucket): R2Bucket | null => c.var.degraded ? null : meter(bucket);
 const EXT_MIME: Record<string, string> = {jpg: 'image/jpeg', png: 'image/png'};
 // Approval can be withdrawn, so every request must reach the current permission check.
 const MEDIA_HEADERS = {'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff'};
@@ -373,6 +380,8 @@ export function byteRange(header: string | null | undefined, size: number): {off
 advisorPublic.get('/media/:file', async c => {
   const env = c.env, match = MEDIA_FILE.exec(c.req.param('file'));
   if (!match || !env.DB || !env.ADVISOR_MEDIA) return NOT_FOUND();
+  const media = publicMedia(c, env.ADVISOR_MEDIA);
+  if (!media) return degradedUnavailable();
   const [, id, story, ext] = match as unknown as [string, string, string | undefined, string];
   if (story && ext !== 'jpg') return NOT_FOUND();
   const row = await env.DB.prepare('SELECT kind,mime,r2_key,exif_stripped,publish_state,orientation,derived_at,derived_error FROM advisor_media WHERE id=?').bind(id)
@@ -381,11 +390,11 @@ advisorPublic.get('/media/:file', async c => {
   if (ext === 'mp4') {
     if (row.kind !== 'video' || !row.r2_key || !row.derived_at || row.derived_error) return NOT_FOUND();
     const key = derivedVideoKey(id);
-    const head = await env.ADVISOR_MEDIA.head(key);
+    const head = await media.head(key);
     if (!head) return NOT_FOUND();
     const range = byteRange(c.req.header('range'), head.size);
     if (range === 'unsatisfiable') return new Response(null, {status: 416, headers: {...MEDIA_HEADERS, 'Content-Range': `bytes */${head.size}`, 'Accept-Ranges': 'bytes'}});
-    const object = await env.ADVISOR_MEDIA.get(key, range ? {range} : {});
+    const object = await media.get(key, range ? {range} : {});
     if (!object) return NOT_FOUND();
     const headers: Record<string, string> = {...MEDIA_HEADERS, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(range ? range.length : head.size)};
     if (range) headers['Content-Range'] = `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`;
@@ -393,11 +402,11 @@ advisorPublic.get('/media/:file', async c => {
   }
   if (row.kind !== 'image') return NOT_FOUND();
   let object: R2ObjectBody | null = null, type = row.mime;
-  if (story) { object = await env.ADVISOR_MEDIA.get(derivedKeys(id).story); if (object) type = 'image/jpeg'; }
+  if (story) { object = await media.get(derivedKeys(id).story); if (object) type = 'image/jpeg'; }
   else {
-    if (ext === 'jpg') { object = await env.ADVISOR_MEDIA.get(derivedKey(id)); if (object) type = 'image/jpeg'; }
+    if (ext === 'jpg') { object = await media.get(derivedKey(id)); if (object) type = 'image/jpeg'; }
     const upright = (row.orientation ?? 1) === 1;
-    if (!object && upright && row.r2_key && row.exif_stripped === 1 && row.mime === EXT_MIME[ext]) object = await env.ADVISOR_MEDIA.get(row.r2_key);
+    if (!object && upright && row.r2_key && row.exif_stripped === 1 && row.mime === EXT_MIME[ext]) object = await media.get(row.r2_key);
   }
   if (!object) return NOT_FOUND();
   return new Response(object.body, {status: 200, headers: {...MEDIA_HEADERS, 'Content-Type': type, 'Content-Length': String(object.size)}});
@@ -413,10 +422,12 @@ advisorPublic.get('/media/:file', async c => {
 advisorPublic.get('/media/post/:post/:name', async c => {
   const env = c.env, id = c.req.param('post'), name = c.req.param('name');
   if (!/^[\w-]{1,64}$/.test(id) || !GRAPHIC_NAME.test(name) || !env.DB || !env.ADVISOR_MEDIA) return NOT_FOUND();
+  const media = publicMedia(c, env.ADVISOR_MEDIA);
+  if (!media) return degradedUnavailable();
   const post = await env.DB.prepare('SELECT status FROM advisor_posts WHERE id=?').bind(id).first<{status: string}>();
   if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
-  const object = key ? await env.ADVISOR_MEDIA.get(key) : null;
+  const object = key ? await media.get(key) : null;
   if (!object) return NOT_FOUND();
   return new Response(object.body, {status: 200, headers: {...MEDIA_HEADERS, 'Content-Type': 'image/jpeg', 'Content-Length': String(object.size)}});
 });
@@ -640,7 +651,7 @@ advisorPublic.post('/api/advisor/export', async c => {
     if (!valid) return NOT_FOUND();
     const contact = await env.DB.prepare('SELECT id FROM advisor_contacts WHERE id=?').bind(valid.contactId).first<{id: string}>();
     if (!contact) return NOT_FOUND();
-    const object = await env.ADVISOR_MEDIA.get(valid.key);
+    const object = await meter(env.ADVISOR_MEDIA).get(valid.key);   // counted, never withheld: a person's own data
     if (!object) return NOT_FOUND();
     return new Response(object.body, {status: 200, headers: {'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(object.size),
       'Content-Disposition': 'attachment; filename="skippercast-data.json"', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff'}});
