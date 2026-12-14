@@ -198,5 +198,9 @@ test('wave 2 rs: the trip controls show the sea for the chosen way of fishing, w
   assert.match(old, /The NWS alert check is missing or old, so nothing here is a go\./);
   // The trip controls mount the block with the door row's sea and the chosen way of fishing.
   const trip = readFileSync(new URL('../web/admin/fish-brain-trip.tsx', import.meta.url), 'utf8');
-  assert.match(trip, /\{row\?\.sea \? <SeaToday sea=\{row\.sea\} mode=\{mode\} modeLabel=\{m\?\.label\} \/> : null\}/);
+  assert.match(trip, /\{row\?\.sea \? <SeaToday sea=\{row\.sea\} old=\{!door\.seaFresh\} mode=\{mode\} modeLabel=\{m\?\.label\} \/> : null\}/);
+  // A door read out of date (wave 2 ad review RETURN at c88dac66): no call and no Today or Tomorrow.
+  const stale = text(m.render(m.h(m.SeaToday, {sea: seaOf('big-sur-coast', feeds('big-sur-coast')), old: true, mode: ''})));
+  assert.match(stale, /The sea reading is out of date \(a fishing block ended, or it is over 15 minutes old\), so it is not shown: reading the sea again/);
+  assert.doesNotMatch(stale, /Today|Tomorrow|Sea open|Stay in/);
 });
