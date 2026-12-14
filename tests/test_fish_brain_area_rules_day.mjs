@@ -3,8 +3,9 @@
 // incomplete or misread, and must not show a reading after the area's today is over. Contracts: (1) on the real dataset
 // seeded as the deploy seeds it, every row approved, a January day in the central boat closure never reads lingcod, cabezon
 // or kelp greenling open (their season rows are the rockfish rows whose label names them) and December stays open; (2) the
-// southern white seabass row, the spring 1-fish sub-rule with no statewide row beside it, reads double-check all year, not
-// closed outside spring, and with a statewide row beside it the day reads as that row does; (3) a sub-rule never decides a
+// southern white seabass rows, the spring 1-fish sub-rule beside the statewide 3-fish row (AGE-915), read open all year;
+// the sub-rule alone reads double-check, not closed outside spring, and with a statewide row beside it the day reads as
+// that row does; (3) a sub-rule never decides a
 // day alone, in either row order; (4) a mounted line drops yesterday's Today at the area's own midnight (clock-change days
 // too) with nothing else redrawing it, re-reads the table and shows the new day; a background tab whose timers ran late
 // does the same as soon as it is back; a block with no time zone is never shown. PR #4489 RETURN at 6266b13e. Wave 2 aw:
@@ -56,20 +57,28 @@ dbTest('the real table, every row approved: no January boat-closure open for lin
   for (const target of fish) assert.deepEqual(one(dec, target).days, ['open', 'open'], `${target}: December is open`);
 });
 
-dbTest('the real table, every row approved: southern white seabass is double-check outside spring, not closed', async t => {
+dbTest('the real table, every row approved: southern white seabass is open all year, in and out of spring', async t => {
   const {db, sql} = seeded(t);
   const at = async (region, iso) => one(await areaRules(db, region, Date.parse(iso), ['white-seabass']), 'white-seabass');
-  const south = await at('san-diego', '2026-12-13T18:00:00Z');
-  assert.deepEqual([south.rows, ...south.days], [1, 'double-check', 'double-check'], 'the spring sub-rule alone never reads closed');
+  // AGE-915 (99baf72a): the statewide 3-fish row now covers the south too, beside the spring 1-fish sub-rule, so no day
+  // reads closed or double-check: CDFW 14 CCR 28.35 "(b) Season: Open all year", only the bag drops Mar 15-Jun 15. The
+  // rows fall due for review 90 days after their check (2027-03-06), so the spring days are read as if re-confirmed.
+  sql.exec("UPDATE advisor_rules SET review_due = '2027-12-31' WHERE species_key = 'white-seabass'");
+  for (const iso of ['2026-12-13T18:00:00Z', '2027-03-14T18:00:00Z', '2027-04-15T18:00:00Z', '2027-06-15T18:00:00Z']) {
+    const south = await at('san-diego', iso);
+    assert.deepEqual([south.rows, ...south.days], [2, 'open', 'open'], `${iso}: the 3-fish row and the spring sub-rule`);
+  }
   assert.deepEqual((await at('morro-bay', '2026-12-13T18:00:00Z')).days, ['open', 'open'], 'the central 3-fish row is a season');
-  // Once the rules owner adds the statewide row for the south, a December day reads as that row does.
-  sql.exec(`INSERT INTO advisor_rules(id, region, jurisdiction, species_key, species_label, size_min_in, size_max_in, bag_limit, bag_notes,
-    depth_limit_ft, gear_notes, season_open, season_close, area_notes, source_name, source_url, reviewed_at, review_due, status, updated_by, updated_at)
-    SELECT 'ws-south-statewide', region, 'california-southern', species_key, species_label, size_min_in, size_max_in, bag_limit, bag_notes,
-    depth_limit_ft, gear_notes, season_open, season_close, area_notes, source_name, source_url, reviewed_at, review_due, status, updated_by, updated_at
-    FROM advisor_rules WHERE species_key = 'white-seabass' AND jurisdiction = 'california-central'`);
-  const both = await at('san-diego', '2026-12-13T18:00:00Z');
-  assert.deepEqual([both.rows, ...both.days], [2, 'open', 'open']);
+  // The southern copy is the statewide row itself: the same fields as the central copy but the jurisdiction (the importer
+  // gives each table row its own id).
+  const copies = sql.prepare(`SELECT jurisdiction, species_label, size_min_in, bag_limit, bag_notes, season_open, season_close, area_notes,
+    source_url FROM advisor_rules WHERE species_key = 'white-seabass' AND bag_limit = 3 ORDER BY jurisdiction`).all();
+  assert.deepEqual(copies.map(r => r.jurisdiction), ['california-central', 'california-mendocino', 'california-northern', 'california-san-francisco', 'california-southern']);
+  for (const r of copies) assert.deepEqual({...r, jurisdiction: null}, {...copies[0], jurisdiction: null}, r.jurisdiction);
+  // Without that row the spring sub-rule alone never reads closed outside its window (wave 2 ar).
+  sql.exec(`DELETE FROM advisor_rules WHERE species_key = 'white-seabass' AND bag_limit = 3 AND jurisdiction = 'california-southern'`);
+  const alone = await at('san-diego', '2026-12-13T18:00:00Z');
+  assert.deepEqual([alone.rows, ...alone.days], [1, 'double-check', 'double-check'], 'the spring sub-rule alone never reads closed');
 });
 
 test('a sub-rule never decides a day alone, in either row order', () => {
