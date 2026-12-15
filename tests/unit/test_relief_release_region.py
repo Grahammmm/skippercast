@@ -335,11 +335,12 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             # with ft labels is judged against the live feet chart, not the metre data.
             assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
             # R8 t_a8784534 (Morro first-390 z18): the reader swapped a short 45 m line for unlabelled feet lines;
-            # with no ft label in view, depth hits with feet ink and no metre ink show it drew the feet chart.
+            # with no ft label in view, continuous feet ink and no metre ink in the depth hits show the feet chart.
             assert ('Where no ft label is in view, the depth sheet decides: the reader draws one chart at a time'
                     in op.FEET_FALLBACK)
-            assert ('show ink along a feet level (map above 0) and none along any metre level (map 0 or null) drew '
-                    'the retained feet chart too.') in op.FEET_FALLBACK
+            assert ('so an image the depth-hits feet list names (continuous ink along the feet lines, none along any '
+                    'metre line) drew the retained feet chart too. Scattered feet hits do not show which chart was '
+                    'drawn.') in op.FEET_FALLBACK
             previous = body.replace(digest, '7' * 64)
             stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
             with pytest.raises(op.Refusal, match='does not bind'):
@@ -534,6 +535,41 @@ def test_r8_body_names_the_cover_and_depth_on_minus_off_sheets(tmp_path):
                  op.FEET_DRAWN, 'the screenshots stay the evidence',
                  'per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
         assert part in rest
+    assert 'Depth-hits feet list (preview images that drew the retained feet chart): none.' in rest
+
+
+def depth_row(name, feet, metre):
+    """views.json depth row: per level (map, under, px), as review-chart.mjs depthSheets writes it."""
+    return {'file': name + '-depth.png',
+            'hits': {kind: {label: {'map': hit, 'under': under} for label, (hit, under, _) in levels.items()}
+                     for kind, levels in (('feet', feet), ('metre', metre))},
+            'px': {kind: {label: px for label, (_, _, px) in levels.items()}
+                   for kind, levels in (('feet', feet), ('metre', metre))}}
+
+
+def test_depth_hits_name_the_feet_chart_only_with_continuous_feet_ink(tmp_path):
+    # R8 t_a8784534 (Morro #4469 first-390 z18, views a24HRA): the reader swapped the 45 m line for the 130/140 ft
+    # lines and no ft label was in view. Terra RETURN on #4574: a few changed pixels near a long feet line must not
+    # read as that swap, or R8 would excuse a missing metre line on a chart the reader never switched.
+    morro = depth_row('first-390-chart-preview', {'130 ft': (1, 0.33, 457), '140 ft': (1, 0.06, 439),
+                                                   '150 ft': (None, 1, 2)}, {'45 m': (0, 0.37, 329)})
+    incidental = depth_row('boat-360-chart-preview', {'130 ft': (0.01, 0.16, 1783), '140 ft': (0, 0.39, 1527)},
+                           {'45 m': (0, 0.39, 1525)})
+    one_long_hit = depth_row('boat-390-chart-preview', {'130 ft': (1, 0.35, 457), '140 ft': (0.2, 0.05, 475)},
+                             {'45 m': (None, 1, 394)})
+    metre_ink = depth_row('boat-412-chart-preview', {'130 ft': (1, 0.39, 485)}, {'45 m': (0.05, 0.06, 485)})
+    short = depth_row('first-412-chart-preview', {'130 ft': (1, 0.5, 150)}, {'45 m': (0, 0.2, 300)})
+    before_4556 = {'file': 'desktop-1600-chart-preview-depth.png'}
+    assert op.feet_chart_views([morro, incidental, one_long_hit, metre_ink, short, before_4556]) == [
+        'first-390-chart-preview']
+    views = dict(FULL_VIEWS, depth=[morro, incidental])
+    text = op.geometry_sheets(tmp_path, sheet_views(tmp_path)(views))
+    assert 'Depth-hits feet list (preview images that drew the retained feet chart): first-390-chart-preview.' in text
+    assert ('An image is named only when every feet level with at least 20 px of uncovered line in the opening has '
+            'map 0.9 or more, one of them over at least 100 px, and no metre level has map above 0.') in text
+    assert ('do not show which chart was drawn: there only ft labels show the feet chart, and otherwise a magenta '
+            'line in open chart with no ink stays a loss.') in text
+    assert 'boat-360-chart-preview' not in text
 
 
 @pytest.mark.parametrize('drop, named', [
@@ -582,7 +618,7 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
             '(a missing label is not), including a partial loss and one with no live feet line at that place') in line
     assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
     assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
-    assert ('A band whose lines carry ft labels, or whose depth hits show feet ink and no metre ink, drew the '
+    assert ('A band whose lines carry ft labels, or that the depth-hits feet list names, drew the '
             'retained feet chart') in line
     with pytest.raises(op.Refusal, match='changed after verification'):
         op.layers_bands(tmp_path, '0' * 64)

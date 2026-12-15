@@ -48,10 +48,14 @@ FEET_FALLBACK = ('The installed reader may draw the retained feet chart (depth-r
                  'not against the metre data. Where no ft label is in view, the '
                  'depth sheet decides: the reader draws one chart at a time (web/map/contour-reference.ts '
                  'watchReference switches the one data source; a fourfold longer feet line, or a twofold longer one '
-                 'that spans the opening, replaces sparse metre lines), so an image whose views.json depth hits '
-                 'show ink along a feet level (map above 0) and none along any metre level (map 0 or null) drew the '
-                 'retained feet chart too.')
-FEET_DRAWN = 'drew the retained feet chart (ft labels, or depth hits with feet ink and no metre ink)'
+                 'that spans the opening, replaces sparse metre lines), so an image the depth-hits feet list names '
+                 '(continuous ink along the feet lines, none along any metre line) drew the retained feet chart too. '
+                 'Scattered feet hits do not show which chart was drawn.')
+FEET_DRAWN = ('drew the retained feet chart (ft labels, or named in the depth-hits feet list: continuous feet ink, '
+              'no metre ink)')
+# Terra RETURN on #4574: a changed pixel within 2 px of a long feet line gives that level a small map above 0, so the
+# hits name the feet chart only when every feet line in view is inked along nearly all of its uncovered length.
+FEET_INK, FEET_SEEN_PX, FEET_LONG_PX = 0.9, 20, 100
 # Captain ruling (a), AGE-3459 4724472b: the reviewed metre style (#4238) has no labels, and the reader draws a line
 # only inside its zoom range (web/map/depth-contours.ts visibleAt at floor(zoom)); neither is a loss.
 METRE_DRAWN = ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss; a '
@@ -446,7 +450,7 @@ def layers_bands(folder, digest):
             'in its zoom range, that the preview band does not draw is a loss (a missing label is not), including a '
             'partial loss and one with no live feet line '
             'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
-            'a loss. A band whose lines carry ft labels, or whose depth hits show feet ink and no metre ink, drew the '
+            'a loss. A band whose lines carry ft labels, or that the depth-hits feet list names, drew the '
             'retained feet chart (see the line-levels rule): '
             'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
             'visible Layers band has a shipped metre line in view.\n')
@@ -503,8 +507,35 @@ def geometry_sheets(folder, digest):
         'under, the share of that line under a cover. '
         'Check the fit on the live depth sheets first, then read each magenta line: dark along it is a drawn metre '
         'line, and a magenta line that stays pale is a loss, unless '
-        f'that image {FEET_DRAWN}, judged on the cyan lines by the feet rule. The depth '
+        f'that image {FEET_DRAWN}, judged on the cyan lines by the feet rule. '
+        f'Depth-hits feet list (preview images that drew the retained feet chart): '
+        f'{"; ".join(feet_chart_views(depth)) or "none"}. An image is named only when every feet level with at least '
+        f'{FEET_SEEN_PX} px of uncovered line in the opening has map {FEET_INK} or more, one of them over at least '
+        f'{FEET_LONG_PX} px, and no metre level has map above 0. Feet hits short of that, such as a few changed '
+        'pixels near a long feet line, do not show which chart was drawn: there only ft labels show the feet chart, '
+        'and otherwise a magenta line in open chart with no ink stays a loss. The depth '
         'sheets are an aid; the screenshots stay the evidence.\n')
+
+
+def feet_chart_views(depth):
+    """Preview depth sheets whose hits show the retained feet chart: continuous ink along every feet line in view
+    (map >= FEET_INK on each with FEET_SEEN_PX uncovered px, one over FEET_LONG_PX) and no ink on any metre line.
+
+    R8 t_a8784534 (Morro first-390 z18): 130/140 ft map 1, 45 m map 0, no ft label in view. Rows without hits
+    (views before #4556) name nothing."""
+    shown = []
+    for row in depth:
+        hits, px = row.get('hits') or {}, (row.get('px') or {}).get('feet') or {}
+        seen = {}
+        for label, hit in (hits.get('feet') or {}).items():
+            uncovered = (px.get(label) or 0) * (1 - (hit.get('under') or 0))
+            if hit.get('map') is not None and uncovered >= FEET_SEEN_PX:
+                seen[label] = (hit['map'], uncovered)
+        metre = [hit.get('map') or 0 for hit in (hits.get('metre') or {}).values()]
+        if (seen and all(share >= FEET_INK for share, _ in seen.values())
+                and any(uncovered >= FEET_LONG_PX for _, uncovered in seen.values()) and not any(metre)):
+            shown.append(row['file'].removesuffix('-depth.png'))
+    return shown
 
 
 def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
