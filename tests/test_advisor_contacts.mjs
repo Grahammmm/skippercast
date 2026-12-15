@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac, hkdfSync} from 'node:crypto';
-import {deriveKeys, phoneHash, encryptPhone, decryptPhone, e164, findOrCreateContact, applyStop, applyStart, forgetContact, exportContact, reviewId} from '../server/advisor/contacts.ts';
+import {deriveKeys, phoneHash, encryptPhone, decryptPhone, e164, textableNumber, NOT_TEXTABLE_NPA, findOrCreateContact, applyStop, applyStart, forgetContact, exportContact, reviewId} from '../server/advisor/contacts.ts';
 import {advisorDatabase, fakeBucket, sqliteUnavailable, journal, migrationSql} from './_advisor_d1.mjs';
 
 const MASTER = Buffer.alloc(32, 7).toString('base64'), OTHER = Buffer.alloc(32, 9).toString('base64');
@@ -58,6 +58,26 @@ test('e164 normalises US formats and rejects everything else', () => {
     '805-555-01OO', '805-555-0100 x12', 'call 8055550100', '(055) 555-0100', '(805) 155-0100', '', '+', null, undefined, 8055550100, '1'.repeat(40)])
     assert.equal(e164(input), null, String(input));
   assert.equal(e164('805-555-0100', 'MX'), null, 'only US is supported');
+});
+
+test('textableNumber: a typed number we text first is never a Caribbean or Atlantic +1 country or a service code', () => {
+  // NANPA country/territory map: the 18 non-US, non-Canada +1 countries and territories and their 21 area codes.
+  const abroad = {Bahamas: '242', Barbados: '246', Anguilla: '264', Antigua: '268', BVI: '284', Cayman: '345', Bermuda: '441',
+    Grenada: '473', TurksCaicos: '649', Jamaica: ['658', '876'], Montserrat: '664', SintMaarten: '721', StLucia: '758',
+    Dominica: '767', StVincent: '784', Dominican: ['809', '829', '849'], Trinidad: '868', StKitts: '869'};
+  const codes = Object.values(abroad).flat();
+  assert.equal(Object.keys(abroad).length, 18);
+  for (const npa of [...codes, '456', '500', '600', '700', '900']) {
+    for (const typed of [`+1 ${npa} 555 0100`, `(${npa}) 555-0100`, `1${npa}5550100`]) {
+      assert.equal(e164(typed), `+1${npa}5550100`, `${typed} still parses as NANP`);
+      assert.equal(textableNumber(typed), null, typed);
+    }
+  }
+  assert.deepEqual([...NOT_TEXTABLE_NPA].sort(), [...codes, '456', '500', '600', '700', '900'].sort(), 'exactly these codes');
+  // US states, US territories (USVI, CNMI, Guam, American Samoa, Puerto Rico) and Canada stay textable.
+  for (const npa of ['805', '213', '340', '670', '671', '684', '787', '939', '416', '604'])
+    assert.equal(textableNumber(`(${npa}) 555-0100`), `+1${npa}5550100`, npa);
+  for (const bad of ['call me', '+44 20 7946 0958', '', null, 8055550100]) assert.equal(textableNumber(bad), null, String(bad));
 });
 
 dbTest('findOrCreateContact upserts by phone hash, never stores the number and refreshes last_seen_at', async () => {

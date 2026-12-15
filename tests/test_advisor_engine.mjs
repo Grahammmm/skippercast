@@ -327,6 +327,23 @@ dbTest('text admin fallback: only the configured admin-test contact, only ok/no 
   seen(wrongRole.sql);
   assert.notEqual((await quiet(() => run(wrongRole.env, contactRow(wrongRole.sql, ADMIN_ID), inbound(wrongRole.sql, `ok ${skipper.slice(0, 6)}`, {contact: ADMIN_ID})))).value.intent, 'admin.approved');
 
+  // A web chat linked to the admin's phone (the merged row keeps its 90-day sc_adv session) is not a text from that phone:
+  // its ok/no is an ordinary message, in the engine and through the consumer, and decides nothing.
+  sql.prepare('UPDATE advisor_contacts SET web_session=? WHERE id=?').run('a'.repeat(64), ADMIN_ID);
+  for (const text of [`ok ${skipper.slice(0, 6)}`, `NO ${skipper.slice(0, 6)}`]) {
+    const web = (await quiet(() => run(env, contactRow(sql, ADMIN_ID), inbound(sql, text, {contact: ADMIN_ID, channel: 'web'})))).value;
+    assert.ok(!web.intent.startsWith('admin.') && !web.actions.some(a => a.type === 'admin_review'), `${text} from the web chat: ${web.intent}`);
+  }
+  const webCh = recorder();
+  const fromWeb = inbound(sql, `ok ${skipper.slice(0, 6)}`, {contact: ADMIN_ID, status: 'queued', channel: 'web'});
+  await quiet(() => consumeAdvisor(batchOf(fromWeb.id), env, {channel: webCh, handler: engineHandler, now: () => T0}));
+  assert.deepEqual({...sql.prepare("SELECT status,verified_at FROM advisor_boats WHERE id='b1'").get()}, {status: 'pending', verified_at: null});
+  assert.equal(sql.prepare('SELECT status FROM advisor_reviews WHERE id=?').get(skipper).status, 'open');
+  assert.ok(!webCh.sent.some(m => /^Done:/.test(m.text ?? '')), 'no admin confirmation in the web chat');
+  // The same contact by text still decides (sms as well as imessage).
+  const bySms = await run(env, contactRow(sql, ADMIN_ID), inbound(sql, `no ${skipper.slice(0, 6)}`, {contact: ADMIN_ID, channel: 'sms'}));
+  assert.deepEqual(bySms.actions[0], {type: 'admin_review', reviewId: skipper, decision: 'rejected'});
+
   // The consumer applies it: the boat is verified, the review decided.
   const ch = recorder();
   const msg = inbound(sql, `ok ${skipper.slice(0, 6)}`, {contact: ADMIN_ID, status: 'queued'});

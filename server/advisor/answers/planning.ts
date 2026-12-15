@@ -8,7 +8,7 @@
 //                                     the window's wind, gusts, seas, swell and comfort word, the NWS
 //                                     advisories per day and `advisory_line`, already written in the reply
 //                                     language ("SMALL CRAFT ADVISORY posted for Sat.")
-//   planningBrief(env, args, opts)    those, plus the season status from the rules table (lookupRules: a
+//   planningBrief(env, args, opts)    those, plus the season status from the rules table (lookupGateRules: a
 //                                     closed season comes first, a stale row says "double-check", never a
 //                                     number), the port's recent activity from the daily answer's inputs
 //                                     (dailyInputs), exactly one confidence phrase from the ladder ("recent
@@ -31,9 +31,10 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {lookupRules} from './rules.ts';
+import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
+import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
-import {pickRule, speciesLabel} from './fishid.ts';
+import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 import {t} from '../strings.ts';
@@ -140,18 +141,50 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
 
 // ---- season, activity, confidence -----------------------------------------------------------
 
-export type SeasonStatus = 'open' | 'closed' | 'no_rule';
+export type SeasonStatus = 'open' | 'limited' | 'closed' | 'no_rule';
 export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; checked: string | null; line: string; link: string}
 
-/** The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). */
+/**
+ * How a row's named closed window (rules.ts closedWindow) binds on `date`: null outside it; 'limited' when it is boat-only or
+ * another row of the same level reads open that day (the Southern Oct-Dec nearshore closure beside the offshore-only season,
+ * AGE-915), so shore, dive or other fish may still be legal; 'full' otherwise. A limited closure is never reported as closed
+ * nor as open.
+ */
+export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'full' | 'limited' | null {
+  if (!closedOn(row, date)) return null;
+  if (closedWindow(row)!.boat) return 'limited';
+  return rules.some(o => o !== row && o.applies_as === row.applies_as && !closedOn(o, date) && seasonOpen(o, date) === true) ? 'limited' : 'full';
+}
+
+/**
+ * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Like the photo
+ * ID reply, it reads the host rows whose label names the fish (lookupGateRules): the central lingcod closure (AGE-915).
+ * Each day is read against the row that holds on that day alone (pickRule on that date), so a sub-rule quoted for the trip
+ * (the stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
+ * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is,
+ * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
+ * expired dated row never reads as a plain closure. Such a day reads closed, never open: an expired closure-only row (no
+ * bounds, no bag) would otherwise read as year-round (AGE-915).
+ */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
-  const row = pickRule(await lookupRules(db, {region, speciesKey, now}));
+  const rules = await lookupGateRules(db, {region, speciesKey, now});
+  const row = pickRule(rules, dates);
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
-  const open = dates.map(d => seasonOpen(row, d));
-  const status: SeasonStatus = open.some(o => o === false) ? 'closed' : 'open';
-  const key = status === 'closed' ? (row.stale ? 'planning_season_closed_stale' : 'planning_season_closed') : (row.stale ? 'planning_season_open_stale' : 'planning_season_open');
-  return {status, stale: row.stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link}), link};
+  const days = dates.map(d => {
+    const own = pickRule(rules, [d]) ?? row;
+    const closure = closureOn(rules, own, d), gone = expired(own, d);
+    return {own, stale: own.stale || gone, value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : seasonOpen(own, d)};
+  });
+  const values = days.map(d => d.value);
+  const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
+  const stale = row.stale || days.some(d => d.stale);
+  const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
+    : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
+    : (stale ? 'planning_season_open_stale' : 'planning_season_open');
+  const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
+  const closure = limited ? closureWords(closedWindow(limited)!, limited.species_label, language) : '';
+  return {status, stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */
@@ -166,7 +199,7 @@ export interface PlanningExtras {
   confidence: Confidence; confidence_phrase: string; closer: string; note: string;
 }
 
-const PLANNING_NOTE = 'Compose the reply in this order: advisory_line first when there is one; then a closed season (season.line); then the day\'s conditions with the comfort word; '
+const PLANNING_NOTE = 'Compose the reply in this order: advisory_line first when there is one; then a closed season or a limited one (season.line, word for word: a limited closure names the fish and the mode it covers); then the day\'s conditions with the comfort word; '
   + 'then the season line otherwise (say "double-check" when it does); then the recent reports, each with its date and boat; then confidence_phrase, exactly once and word for word; '
   + 'end with closer. No other confidence word. Never a percentage or a catch number. For a size, bag or date, call get_rules.';
 

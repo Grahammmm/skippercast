@@ -59,8 +59,23 @@ export function inSeason(open: string | null, close: string | null, date: string
 /** The importer writes a species closed all year as no bounds and a 0 bag ("Closed: ..."); no bounds with a bag is year-round. */
 const closedAllYear = (row: Rule) => row.season_open === null && row.season_close === null && row.bag_limit === 0;
 
-/** Whether the row was reviewed and is still in date for this trip day: only then can the friend say open or closed. */
-const current = (row: Rule, date: string) => !row.stale && isDate(row.review_due) && date <= row.review_due;
+/**
+ * Whether the row was reviewed and is still in date for this trip day: only then can the friend say open or closed.
+ * AGE-915 (#4545 RETURN): also only from the day it was checked (reviewed_at's date, the `checked` day the answer shows), so
+ * a replay of an earlier day never reads open or closed on evidence checked after that day; and a row the table marks
+ * "<year> only." (the 2026 rules dataset's rows with no season bounds) only for trip days in that year, even after an
+ * approval moves its review_due on.
+ */
+const current = (row: Rule, date: string) => !row.stale && isDate(row.review_due) && date <= row.review_due &&
+  checkedBy(row, date) && inEvidenceYear(row, date);
+const checkedBy = (row: Pick<Rule, 'reviewed_at'>, date: string) => {
+  const day = String(row.reviewed_at ?? '').slice(0, 10);
+  return isDate(day) && date >= day;
+};
+const inEvidenceYear = (row: Pick<Rule, 'area_notes'>, date: string) => {
+  const year = /\b(\d{4}) only\./.exec(row.area_notes ?? '')?.[1];
+  return !year || date.slice(0, 4) === year;
+};
 
 /** One trip day for one rule row (or none), as the friend says it. */
 export function dayStatus(row: Rule | null, date: string): DayStatus {

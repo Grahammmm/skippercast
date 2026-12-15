@@ -4,6 +4,8 @@ import fcntl
 import hashlib
 from io import BytesIO
 import json
+from pathlib import Path
+import re
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
@@ -284,19 +286,24 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
                     op.review_request(args, data, pointer, origin)
             args.chart_views = '/tmp/review-chart-Ab3x90'
             digest = '9' * 64
+            ready = Path('/srv/ready-checkout')
+            monkeypatch.setattr(op, 'ready_checkout', lambda path: ready)
 
             def checked(*argv):
-                assert argv == ('node', 'scripts/relief/review-chart.mjs', '--verify', args.chart_views,
+                # --verify runs the ready checkout's verifier, never whichever copy the caller's cwd holds.
+                assert argv == ('node', str(ready / op.COLLECTOR), '--verify', args.chart_views,
                                 args.region, origin, args.head, hashlib.sha256(data).hexdigest())
                 return (digest + '\n').encode()
 
             monkeypatch.setattr(op, 'command', checked)
             monkeypatch.setattr(op, 'layers_bands', lambda folder, sha: f'Layers band: {folder} {sha}.\n')
             monkeypatch.setattr(op, 'same_reader', lambda folder, sha: None)
+            monkeypatch.setattr(op, 'geometry_sheets', lambda folder, sha: f'Sheets: {folder} {sha}.\n')
             title, body, verdict = op.review_request(args, data, pointer, origin)
             assert command not in body and 'START' not in body and 'Chart browser:' not in body
             assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
             assert f'Layers band: {args.chart_views} {digest}.' in body
+            assert body.index(f'Layers band: {args.chart_views}') < body.index(f'Sheets: {args.chart_views} {digest}.')
             assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
             assert 'compare staged public objects to the draft' in body
             # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
@@ -304,9 +311,26 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             assert 'not a loss' in body and body.index('Line levels') < body.index('Verify the chain')
             # #4506 RETURN: a partially drawn view (3 shipped metre lines in view, 1 drawn) must stay a loss.
             levels = body[body.index('Line levels'):body.index('Verify the chain')]
-            assert 'any metre line the shipped data has in view that the preview image does not draw' in levels
+            assert ('any metre line the shipped data has in view, in its zoom range, that the preview image does '
+                    'not draw') in levels
             assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
             assert 'draws none' not in levels
+            # Captain ruling (a) AGE-3459 4724472b: metre lines are unlabelled by design (#4238), so a missing label
+            # is no loss; a shipped line outside its zoom range (visibleAt at floor(zoom)) is not drawn, no loss
+            # (AGE-3463 f6a53d8e: Trinidad/SPOC/PRP R8 cameras hold minzoom-above-camera metre lines).
+            assert op.METRE_DRAWN in levels
+            assert ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss'
+                    in op.METRE_DRAWN)
+            assert 'properties.minzoom <= floor(camera zoom)' in op.METRE_DRAWN and 'visibleAt' in op.METRE_DRAWN
+            # #4546 RETURN: a blank view is a metre loss only where a shipped metre line is in view and in its zoom
+            # range; with every one out of range the reader's metre miss draws the retained feet chart instead.
+            assert 'inked live and blank in the preview' not in levels
+            assert ('or a blank preview where the shipped data has a metre line in view and in its zoom range.'
+                    in levels)
+            assert op.BLANK_VIEW in levels and levels.index(op.BLANK_VIEW) < levels.index(op.FEET_FALLBACK)
+            assert 'outside its zoom range, a blank metre chart is by design, not a metre loss' in op.BLANK_VIEW
+            assert ('a preview left blank there while live draws feet lines is a loss of those feet lines'
+                    in op.BLANK_VIEW)
             # AGE-3460 641ff488: the installed reader (#4488) can draw the retained feet chart on phones; an image
             # with ft labels is judged against the live feet chart, not the metre data.
             assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
@@ -401,9 +425,16 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
                  'network or transport error (for example SSLError or a timeout), not a chain finding'):
         assert part in chain
     args.chart_views = '/tmp/review-chart-Ab3x90'
-    assert f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 (no --apply' in op.chain_lines(
-        args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
-    del args.chart_views
+    args.checkout = '/srv/ready-checkout'
+    with_views = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    assert (f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 --checkout /srv/ready-checkout (no --apply'
+            in with_views)
+    # AGE-3460 30ceab41 / AGE-3464 547d7377: the body names the ready checkout, and a SETUP refusal is no finding.
+    assert "operator's ready checkout /srv/ready-checkout" in with_views and 'use it read-only' in with_views
+    assert f'starts with "{op.SETUP_LINE}" names a checkout problem, however often it repeats' in with_views
+    assert op.SETUP_LINE == 'REFUSED: SETUP (not a finding):'
+    del args.chart_views, args.checkout
+    assert 'SETUP' not in chain
     pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
     body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', chain)[1]
     assert body.index('Contours: x.') < body.index(chain) < body.index('Verify the chain')
@@ -431,6 +462,98 @@ def test_filing_runs_the_chain_receipt_and_names_its_last_line(chain, monkeypatc
         op.chain_receipt(args)
 
 
+def test_a_failed_chain_receipt_prints_each_fail_line_with_its_detail(chain, monkeypatch, capsys):
+    # AGE-3459 41349798: a real filing refused 'FAIL: preview' and passed 34 s later. Without the receipt's detail
+    # the operator cannot tell a transport error (rerun once, the R8 body rule) from a broken chain.
+    argv, _, _ = chain
+    args = SimpleNamespace(region=argv[1], head=argv[3], out=argv[5], preview_run=321)
+
+    def timed_out(*_):
+        raise OSError('<urlopen error [Errno 110] Connection timed out>')
+
+    monkeypatch.setattr(op, 'preview', timed_out)
+    assert receipt.main([*argv, '--preview-run', '321']) == 1
+    fails = [line for line in capsys.readouterr().out.splitlines() if line.startswith('FAIL ')]
+    assert fails == ['FAIL preview: OSError: <urlopen error [Errno 110] Connection timed out>']
+    with pytest.raises(op.Refusal) as refused:
+        op.chain_receipt(args)
+    message = str(refused.value)
+    assert message.startswith('R8 chain receipt does not pass (FAIL: preview); run ')
+    assert message.endswith('\n  ' + fails[0])
+
+
+def sheet_views(tmp_path):
+    def views(doc):
+        raw = json.dumps(doc).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+    return views
+
+
+FULL_VIEWS = {'images': [{'file': 'first-390-chart-live.png', 'cover': '0' * 64},
+                         {'file': 'first-390-chart-preview.png', 'cover': '1' * 64}],
+              'sheets': [{'file': 'first-390-chart-live-geo.png'}],
+              'off': [{'file': 'first-390-layers-off-live.png'}, {'file': 'first-390-return-off-live.png'}],
+              'depth': [{'file': 'first-390-chart-live-depth.png'}]}
+
+
+def test_r8_body_names_the_line_to_geometry_sheets(tmp_path):
+    # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
+    views = sheet_views(tmp_path)
+    line = op.geometry_sheets(tmp_path, views(FULL_VIEWS))
+    assert line.startswith('Line-to-geometry sheets: 1 files *-geo.png') and line.endswith('\n')
+    for part in ('magenta is the metre chart (lines in their zoom range only)', 'cyan the retained feet chart',
+                 'yellow is the served feet chart', 'first check the fit on the live sheets',
+                 'with no ink along it is a loss', 'drew the retained feet chart (ft labels)',
+                 'the stretch draws nothing new', 'the screenshots stay the evidence'):
+        assert part in line
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.geometry_sheets(tmp_path, '0' * 64)
+
+
+def test_r8_body_names_the_cover_and_depth_on_minus_off_sheets(tmp_path):
+    # R8 t_e6ec83f1 / t_8d608cb7 / t_076caf00 could not tell faint preview strokes from the relief shading
+    # (AGE-3460 80a713cf), and RETURNed sheets whose lines ran over panels (AGE-3460 fe97ad57).
+    text = op.geometry_sheets(tmp_path, sheet_views(tmp_path)(FULL_VIEWS))
+    geo, _, rest = text.partition('Cover photographs: ')
+    cover, _, rest = rest.partition('Depth on-minus-off sheets: ')
+    assert geo.startswith('Line-to-geometry sheets: 1 files') and cover.endswith('\n') and rest.endswith('\n')
+    for part in ('each of the 2 views', 'magenta layer directly above the map canvas', 'files *-cover.png',
+                 'on uncovered chart pixels only', 'is not missing there', 'views.json sheets under',
+                 'cannot be checked at this camera, which is not a loss'):
+        assert part in cover
+    for part in ('1 files *-depth.png', '2 files *-off-*.png', 'the chart image pairs with the return image',
+                 'exactly what the depth lines drew', 'under them no line can show', 'ink within 2 px',
+                 'Check the fit on the live depth sheets first', 'that stays pale is a loss',
+                 'drew the retained feet chart (ft labels)', 'the screenshots stay the evidence',
+                 'per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
+        assert part in rest
+
+
+@pytest.mark.parametrize('drop, named', [
+    (('sheets', 'off', 'depth', 'cover'), '*-geo.png line-to-geometry sheets, *-cover.png cover photographs, '
+                                          '*-off-*.png Depth-off images, *-depth.png Depth on-minus-off sheets'),
+    (('off', 'depth', 'cover'), '*-cover.png cover photographs, *-off-*.png Depth-off images, *-depth.png'),
+    (('cover',), '*-cover.png cover photographs;'),
+    (('depth',), '*-depth.png Depth on-minus-off sheets;'),
+])
+def test_views_collected_before_the_sheets_are_refused_as_setup(tmp_path, drop, named):
+    # AGE-3460 8508ebc4: Monterey views from 13 Dec 23:07 (27 files, no sheets) passed --verify and a read-only run,
+    # so --apply would have filed an R8 card without the sheet evidence R8 RETURNed cards for lacking.
+    doc = json.loads(json.dumps(FULL_VIEWS))
+    for key in drop:
+        if key == 'cover':
+            del doc['images'][1]['cover']
+        else:
+            del doc[key]
+    with pytest.raises(op.Refusal) as refused:
+        op.geometry_sheets(tmp_path, sheet_views(tmp_path)(doc))
+    message = f'REFUSED: {refused.value}'
+    assert message.startswith(op.SETUP_LINE) and named in message
+    assert message.endswith('collect again from the --checkout (hosted main) with no view argument and pass the new '
+                            'directory')
+
+
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     # Monterey t_4ea62263 / Santa Monica t_746ae121 RETURNed a fully covered 360 px Layers image (band -24 px)
     # as missing line evidence: state every Layers band and that a covered or line-free live band is no loss.
@@ -449,8 +572,8 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     # metre line missing from the preview is a loss even where live draws no feet line (partial loss included);
     # a feet-only live line is the level-set difference, not a loss.
     assert 'judge the preview against the shipped metre data, as in the line-levels rule' in line
-    assert ('any shipped metre line in the band that the preview band does not draw is a loss, including a partial '
-            'loss and one with no live feet line at that place') in line
+    assert ('any shipped metre line in the band, in its zoom range, that the preview band does not draw is a loss '
+            '(a missing label is not), including a partial loss and one with no live feet line at that place') in line
     assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
     assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
     assert 'A band whose lines carry ft labels drew the retained feet chart' in line
@@ -460,6 +583,57 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     (tmp_path / 'views.json').write_bytes(raw)
     with pytest.raises(op.Refusal, match='no Layers images'):
         op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+
+
+def test_verify_needs_a_ready_checkout_and_names_any_other_as_setup(tmp_path, monkeypatch, capsys):
+    # AGE-3460 30ceab41: Santa Cruz t_6ef17876 RETURNed on a reviewer checkout without #4537 (other camera);
+    # AGE-3464 547d7377: Fort Bragg t_a9b7d9ba's checkout had no @playwright/test. Both are setup, not findings.
+    main = 'c' * 40
+    hosted = b'// review-chart at hosted main, with #4537\n'
+    monkeypatch.setattr(op, 'main_commit', lambda: main)
+    monkeypatch.setattr(op, 'blob', lambda commit, path: {(main, op.COLLECTOR): hosted}[commit, path])
+    root = tmp_path / 'checkout'
+    for path in (None, '', 'relative/checkout'):
+        with pytest.raises(op.Refusal, match=r'^SETUP \(not a finding\): '):
+            op.ready_checkout(path)
+    stale = r"^SETUP \(not a finding\): .*review-chart.mjs is not hosted main cccccccccccc's"
+    with pytest.raises(op.Refusal, match=stale):
+        op.ready_checkout(str(root))  # no verifier at all
+    (root / 'scripts/relief').mkdir(parents=True)
+    (root / op.COLLECTOR).write_bytes(b'// review-chart before #4537\n')
+    with pytest.raises(op.Refusal, match=r"^SETUP .*not hosted main cccccccccccc's; .*git checkout --detach cccc"):
+        op.ready_checkout(str(root))
+    # #4550 RETURN: the body must name the prefix main() really prints for this refusal, not the bare message.
+    monkeypatch.setattr(op, 'run', lambda args: op.ready_checkout(args.checkout))
+    argv = ['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2', '--out', str(tmp_path),
+            '--chart-views', '/tmp/review-chart-Ab3x90', '--checkout', str(root)]
+    assert op.main(argv) == 1
+    emitted = capsys.readouterr().err
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{}')
+    args = SimpleNamespace(pr=1, head='a' * 40, region='test-region', preview_run=2, out=tmp_path,
+                           chart_views='/tmp/review-chart-Ab3x90', checkout=str(root))
+    named = re.search(r'A line that starts with "([^"]+)" names a checkout problem, however often it repeats',
+                      op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1', set()))
+    assert named and emitted.startswith(named.group(1)) and 'not hosted main' in emitted
+    (root / op.COLLECTOR).write_bytes(hosted)
+    with pytest.raises(op.Refusal, match=r'^SETUP .*no frozen node_modules \(@playwright/test missing\)'):
+        op.ready_checkout(str(root))
+    assert op.main(argv) == 1  # the Fort Bragg variant prints the same named prefix
+    emitted = capsys.readouterr().err
+    assert emitted.startswith(named.group(1)) and '@playwright/test missing' in emitted
+    (root / 'node_modules/@playwright/test').mkdir(parents=True)
+    (root / 'node_modules/@playwright/test/package.json').write_text('{}')
+    link = tmp_path / 'link'
+    link.symlink_to(root)
+    assert op.ready_checkout(str(link)) == root.resolve()
+    # The command line pairs the two flags before any network read, with the same SETUP prefix.
+    monkeypatch.setattr(op, 'run', lambda args: pytest.fail('read inputs with an unpaired flag'))
+    for extra in (['--chart-views', '/tmp/review-chart-Ab3x90'], ['--checkout', str(root)]):
+        assert op.main(['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2',
+                        '--out', str(tmp_path), *extra]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith(op.SETUP_LINE + ' --chart-views and --checkout go together')
 
 
 def test_views_from_two_depth_readers_are_never_filed(tmp_path):
@@ -627,6 +801,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     origin = 'https://skippercast-central-test-region-stage.fixture.workers.dev'
     if refusal == 'views changed':
         args.chart_views = '/tmp/review-chart-Ab3x90'
+        args.checkout = '/srv/ready-checkout'
         monkeypatch.setattr(op, 'chart_instructions', lambda *_: 'changed' if final else 'original')
     final = {}
     tag = op.transport.release_tag(reviewed.pointer)

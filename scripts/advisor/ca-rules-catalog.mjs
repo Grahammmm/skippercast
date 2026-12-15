@@ -27,7 +27,9 @@ const AREA_SCOPE = new Map([
   ['Fishing Zones 1-5: California/Oregon border to Point Conception', NORTH_OF_CONCEPTION],
   ['South of Point Conception', ['southern']],
   ['North of Point Arena', ['northern', 'mendocino']],
-  ['Statewide (except south of Point Conception from March 15 to June 15)', NORTH_OF_CONCEPTION],
+  // White seabass: open all year statewide with 3/day; south of Point Conception only the bag drops to 1 from March 15
+  // to June 15, and that window is its own sub-rule row. So the 3-fish row covers the southern area too (AGE-915).
+  ['Statewide (except south of Point Conception from March 15 to June 15)', AREAS],
   ['California Klamath Management Zone (KMZ)', ['northern']],
   ['Fort Bragg', ['mendocino']],
   ['San Francisco', ['san-francisco']],
