@@ -23,6 +23,8 @@ else:
     from run_region import STAGES, SURVEY_STAGES
 
 HEAVY = {'mosaic', 'tiles'}
+# The checkout whose stages the next run executes (run_region and region_fine run from here too).
+CHECKOUT = Path(__file__).resolve().parents[2]
 
 
 def _stage_digests():
@@ -55,14 +57,33 @@ def _stage_digests():
     return current
 
 
-def _input_hasher(location, memo):
+def _checkout_of(path):
+    """The skippercast checkout (a parent with .git and the receipts module) holding ``path``, or None."""
+    for parent in path.parents:
+        if (parent / '.git').exists() and (parent / 'src/skippercast/relief/receipts.py').is_file():
+            return parent
+    return None
+
+
+def _input_hasher(location, memo, checkout=None):
     """Read-only sha256 of a recorded input, ``None`` when it is no file; memoised by real path.
 
     Only a genuinely absent path (or a non-file) is ``None``. Path.is_file() would also turn a
     PermissionError into False, so stat directly and let access errors reach the CLI.
+
+    Stages read repository files (catalog/sources.json, regions/<region>/region.json, the catalogue
+    chart, the pointer schema) from the checkout that runs them and record them by absolute path.
+    A receipt written from another checkout names that checkout's copy, which still hashes as
+    recorded, while the next run reads ``checkout``'s copy (default CHECKOUT). So hash the same
+    relative path in ``checkout`` when it has that file; an input only in the other checkout keeps its path.
     """
+    checkout = CHECKOUT if checkout is None else checkout
+
     def hasher(recorded):
         path = location.resolve(recorded)
+        other = _checkout_of(path) if Path(recorded).is_absolute() else None
+        if other is not None and other != checkout and (checkout / path.relative_to(other)).is_file():
+            path = checkout / path.relative_to(other)
         if path not in memo:
             try:
                 is_file = stat.S_ISREG(os.stat(path).st_mode)

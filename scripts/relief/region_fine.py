@@ -434,6 +434,10 @@ def main(argv=None):
             print('runner stages: ' + ' -> '.join(stage if not attest else f'status:{attest}'
                   for stage, attest in steps_through('envelope', stage_extras(args, Path(out)))))
             print('runner invocations: tiles -> contours -> package -> envelope (native queue jobs)')
+            if not a.fresh:
+                # Which stages the queued chain will rerun, from OUT's receipts and this checkout's code and
+                # repository inputs (a registry change reruns select, mosaic and tiles even for a later phase).
+                rr.show_rebuild_plan(Config(), Path(out), a.region, stage_extras(args, Path(out)))
             print('Prepared normalized sources and reviewed spacing required; no handoff or release.')
         else:
             if rr.terrain_only(a.region):
