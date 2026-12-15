@@ -450,9 +450,16 @@ def geometry_sheets(folder, digest):
     require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
     manifest = json.loads(raw)
     sheets, depth = manifest.get('sheets'), manifest.get('depth')
-    covers = bool(manifest.get('images')) and 'cover' in manifest['images'][0]
-    if sheets is None:
-        return ''  # views collected before the sheets existed
+    # Views collected before #4552/#4556 have none of these, and --verify still accepts them; a card filed on them
+    # carries no sheet evidence, whose absence R8 RETURNed (t_e6ec83f1, t_8d608cb7; AGE-3460 8508ebc4).
+    missing = [name for name, absent in (
+        ('*-geo.png line-to-geometry sheets', sheets is None),
+        ('*-cover.png cover photographs', not all('cover' in row for row in manifest.get('images') or [{}])),
+        ('*-off-*.png Depth-off images', manifest.get('off') is None),
+        ('*-depth.png Depth on-minus-off sheets', depth is None)) if absent]
+    require(not missing, f'{SETUP}: {folder} was collected by an older review-chart.mjs and has no '
+                         f'{", ".join(missing)}; collect again from the --checkout (hosted main) with no view '
+                         'argument and pass the new directory')
     return (f'Line-to-geometry sheets: {len(sheets)} files *-geo.png in that directory, each listed with its SHA-256 '
             'in views.json sheets (verified with the images). A sheet shows one image\'s chart opening three times: '
             'as captured (left), contrast-stretched so faint ink shows (middle; the stretch draws nothing new), and '
@@ -465,7 +472,6 @@ def geometry_sheets(folder, digest):
             'line, and a magenta line in open chart (not under a control) with no ink along it is a loss, unless that '
             'image drew the retained feet chart (ft labels), which is judged on the cyan lines by the feet rule. The '
             'sheets are an aid for reading faint, unlabelled metre lines; the screenshots stay the evidence.\n') + (
-        '' if not covers else
         f'Cover photographs: right after each of the {len(manifest["images"])} views the collector stacked a magenta '
         'layer directly above the map canvas and photographed the page again (files *-cover.png, each SHA-256 in '
         'views.json images cover, verified with the images). Where that photograph is still magenta the screenshot '
@@ -474,7 +480,6 @@ def geometry_sheets(folder, digest):
         'under the panel and is not missing there. views.json sheets under gives, per chart, the share of its line in '
         'the opening that runs under a cover. A level whose line lies wholly under covers cannot be checked at this '
         'camera, which is not a loss.\n') + (
-        '' if depth is None else
         f'Depth on-minus-off sheets: {len(depth)} files *-depth.png, each listed with its SHA-256 in views.json depth '
         f'(verified with the images). For each, the collector photographed the same page again after switching the '
         f'rail\'s Depth lines off ({len(manifest["off"])} files *-off-*.png in views.json off, verified the same way; '

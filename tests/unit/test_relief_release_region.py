@@ -482,17 +482,26 @@ def test_a_failed_chain_receipt_prints_each_fail_line_with_its_detail(chain, mon
     assert message.endswith('\n  ' + fails[0])
 
 
-def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path):
-    # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
+def sheet_views(tmp_path):
     def views(doc):
         raw = json.dumps(doc).encode()
         (tmp_path / 'views.json').write_bytes(raw)
         return hashlib.sha256(raw).hexdigest()
+    return views
 
-    assert op.geometry_sheets(tmp_path, views({'images': []})) == ''  # collected before the sheets existed
-    sheets = [{'file': 'first-390-chart-live-geo.png'}, {'file': 'first-390-chart-preview-geo.png'}]
-    line = op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets}))
-    assert line.startswith('Line-to-geometry sheets: 2 files *-geo.png') and line.endswith('\n')
+
+FULL_VIEWS = {'images': [{'file': 'first-390-chart-live.png', 'cover': '0' * 64},
+                         {'file': 'first-390-chart-preview.png', 'cover': '1' * 64}],
+              'sheets': [{'file': 'first-390-chart-live-geo.png'}],
+              'off': [{'file': 'first-390-layers-off-live.png'}, {'file': 'first-390-return-off-live.png'}],
+              'depth': [{'file': 'first-390-chart-live-depth.png'}]}
+
+
+def test_r8_body_names_the_line_to_geometry_sheets(tmp_path):
+    # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
+    views = sheet_views(tmp_path)
+    line = op.geometry_sheets(tmp_path, views(FULL_VIEWS))
+    assert line.startswith('Line-to-geometry sheets: 1 files *-geo.png') and line.endswith('\n')
     for part in ('magenta is the metre chart (lines in their zoom range only)', 'cyan the retained feet chart',
                  'yellow is the served feet chart', 'first check the fit on the live sheets',
                  'with no ink along it is a loss', 'drew the retained feet chart (ft labels)',
@@ -502,32 +511,10 @@ def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path)
         op.geometry_sheets(tmp_path, '0' * 64)
 
 
-def test_r8_body_names_the_depth_on_minus_off_sheets_only_when_collected(tmp_path):
+def test_r8_body_names_the_cover_and_depth_on_minus_off_sheets(tmp_path):
     # R8 t_e6ec83f1 / t_8d608cb7 / t_076caf00 could not tell faint preview strokes from the relief shading
-    # (AGE-3460 80a713cf): the body explains the Depth on-minus-off sheets when the collector made them.
-    def views(doc):
-        raw = json.dumps(doc).encode()
-        (tmp_path / 'views.json').write_bytes(raw)
-        return hashlib.sha256(raw).hexdigest()
-
-    sheets = [{'file': 'first-390-chart-live-geo.png'}]
-    assert 'Depth on-minus-off' not in op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets}))
-    off = [{'file': 'first-390-layers-off-live.png'}, {'file': 'first-390-return-off-live.png'}]
-    depth = [{'file': 'first-390-chart-live-depth.png'}]
-    text = op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets, 'off': off, 'depth': depth}))
-    geo, _, rest = text.partition('Depth on-minus-off sheets: ')
-    assert geo.startswith('Line-to-geometry sheets: 1 files') and geo.endswith('\n') and rest.endswith('\n')
-    for part in ('1 files *-depth.png', '2 files *-off-*.png', 'the chart image pairs with the return image',
-                 'exactly what the depth lines drew', 'under them no line can show', 'ink within 2 px',
-                 'Check the fit on the live depth sheets first', 'that stays pale is a loss',
-                 'drew the retained feet chart (ft labels)', 'the screenshots stay the evidence'):
-        assert part in rest
-    assert 'Cover photographs' not in text
-    # R8 RETURNed sheets whose lines ran over panels (AGE-3460 fe97ad57): with cover photographs the body says the
-    # sheets draw lines on uncovered chart pixels only and what views.json under and map mean.
-    images = [{'file': 'first-390-chart-live.png', 'cover': '0' * 64}, {'file': 'first-390-chart-preview.png',
-                                                                       'cover': '1' * 64}]
-    text = op.geometry_sheets(tmp_path, views({'images': images, 'sheets': sheets, 'off': off, 'depth': depth}))
+    # (AGE-3460 80a713cf), and RETURNed sheets whose lines ran over panels (AGE-3460 fe97ad57).
+    text = op.geometry_sheets(tmp_path, sheet_views(tmp_path)(FULL_VIEWS))
     geo, _, rest = text.partition('Cover photographs: ')
     cover, _, rest = rest.partition('Depth on-minus-off sheets: ')
     assert geo.startswith('Line-to-geometry sheets: 1 files') and cover.endswith('\n') and rest.endswith('\n')
@@ -535,8 +522,36 @@ def test_r8_body_names_the_depth_on_minus_off_sheets_only_when_collected(tmp_pat
                  'on uncovered chart pixels only', 'is not missing there', 'views.json sheets under',
                  'cannot be checked at this camera, which is not a loss'):
         assert part in cover
-    for part in ('per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
+    for part in ('1 files *-depth.png', '2 files *-off-*.png', 'the chart image pairs with the return image',
+                 'exactly what the depth lines drew', 'under them no line can show', 'ink within 2 px',
+                 'Check the fit on the live depth sheets first', 'that stays pale is a loss',
+                 'drew the retained feet chart (ft labels)', 'the screenshots stay the evidence',
+                 'per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
         assert part in rest
+
+
+@pytest.mark.parametrize('drop, named', [
+    (('sheets', 'off', 'depth', 'cover'), '*-geo.png line-to-geometry sheets, *-cover.png cover photographs, '
+                                          '*-off-*.png Depth-off images, *-depth.png Depth on-minus-off sheets'),
+    (('off', 'depth', 'cover'), '*-cover.png cover photographs, *-off-*.png Depth-off images, *-depth.png'),
+    (('cover',), '*-cover.png cover photographs;'),
+    (('depth',), '*-depth.png Depth on-minus-off sheets;'),
+])
+def test_views_collected_before_the_sheets_are_refused_as_setup(tmp_path, drop, named):
+    # AGE-3460 8508ebc4: Monterey views from 13 Dec 23:07 (27 files, no sheets) passed --verify and a read-only run,
+    # so --apply would have filed an R8 card without the sheet evidence R8 RETURNed cards for lacking.
+    doc = json.loads(json.dumps(FULL_VIEWS))
+    for key in drop:
+        if key == 'cover':
+            del doc['images'][1]['cover']
+        else:
+            del doc[key]
+    with pytest.raises(op.Refusal) as refused:
+        op.geometry_sheets(tmp_path, sheet_views(tmp_path)(doc))
+    message = f'REFUSED: {refused.value}'
+    assert message.startswith(op.SETUP_LINE) and named in message
+    assert message.endswith('collect again from the --checkout (hosted main) with no view argument and pass the new '
+                            'directory')
 
 
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
