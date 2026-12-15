@@ -875,6 +875,32 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
         changed = receipts.check(r, 'contours').receipt
         assert changed['generation'] != pinned['generation']
         assert {'path': str(old), 'role': 'previous-contours', 'sha256': digest(old)} in changed['inputs']
+        # Once released, the catalogue holds this stage's own metre output, so it fits against the feet chart the
+        # release was fitted against, saved with the release. A rebuild then binds the same prior bytes as before.
+        generation = 'e' * 64
+        saved = root / 'catalog/depth-reference/morro-bay' / f'{generation}.geojson'
+        saved.parent.mkdir(parents=True)
+        saved.write_bytes(receipts.canonical(v3))
+        (root / 'catalog/relief').mkdir()
+        (root / 'catalog/relief/morro-bay.json').write_bytes(receipts.canonical(dict(
+            schema='sc-relief-pointer/1', region='morro-bay', private=False, status='reviewed', sources=[],
+            previous={'generation': generation})))
+        assert cli.main(metre_args) == 0
+        released = receipts.check(r, 'contours').receipt
+        assert {'path': str(saved), 'role': 'previous-contours', 'sha256': digest(saved)} in released['inputs']
+        assert [row for row in released['inputs'] if row['path'] == str(old)] == []
+        assert released['outputs'] == pinned['outputs']
+        ctx.args = argparse.Namespace(set='m-v1')
+        extra = saved.with_name('f' * 64 + '.geojson')
+        extra.write_bytes(receipts.canonical(v3))
+        with pytest.raises(receipts.ReceiptError, match='released metre contours: expected just the immediately'):
+            contours.plan(ctx)
+        extra.unlink()
+        saved.write_bytes(receipts.canonical(metre))
+        with pytest.raises(receipts.ReceiptError, match='saved previous chart is not a feet chart'):
+            contours.plan(ctx)
+        shutil.rmtree(root / 'catalog/depth-reference')
+        shutil.rmtree(root / 'catalog/relief')
         v3['provenance']['region_id'] = 'wrong'
         old.write_bytes(receipts.canonical(v3))
         ctx.args = argparse.Namespace(set='m-v1')
