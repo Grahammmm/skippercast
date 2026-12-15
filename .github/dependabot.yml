@@ -15,6 +15,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # laspy[lazrs] 2.7.0 requires lazrs < 0.9; revisit when laspy changes.
+      - dependency-name: lazrs
+        versions: [">= 0.9"]
     groups:
       # laspy[lazrs] constrains the decoder version. Keep the groups disjoint
       # so refreshing the general group cannot pull the decoder back in.
