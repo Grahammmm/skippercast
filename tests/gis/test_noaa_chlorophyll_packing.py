@@ -8,7 +8,8 @@ import numpy as np
 from scipy.io import netcdf_file
 
 from skippercast.pipeline.noaa_chlorophyll import fetch, read_subset
-from tests.gis.test_noaa_chlorophyll import BOUNDS, FULL, SMALL_BOUNDS, SMALL_DAY, MaskedClient, NoaaChlorophyllTests, at
+from tests.gis import test_noaa_chlorophyll as chl_fixture  # module import: no re-collected tests
+from tests.gis.test_noaa_chlorophyll import BOUNDS, FULL, SMALL_BOUNDS, SMALL_DAY, MaskedClient, at
 
 REFUSAL = r"^NOAA chlorophyll packed variables unsupported$"
 
@@ -48,7 +49,7 @@ class NoaaChlorophyllPackingTests(unittest.TestCase):
                 decode(build(attrs))
 
     def test_unpacked_control_is_unchanged(self):
-        data = read_subset(NoaaChlorophyllTests().fixture(), SMALL_BOUNDS, "r.nc", SMALL_DAY)
+        data = read_subset(chl_fixture.NoaaChlorophyllTests().fixture(), SMALL_BOUNDS, "r.nc", SMALL_DAY)
         self.assertEqual([s["chlorophyll"] for s in data["samples"]], [.75, None])
         self.assertEqual((data["valid_cells"], data["total_cells"], data["sample_at"]), (1, 2, "2026-09-22T12:00:00Z"))
         same = decode(build())

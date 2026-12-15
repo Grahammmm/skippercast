@@ -7,7 +7,7 @@ from rasterio.transform import from_origin
 
 from skippercast.relief import normalize as norm, support_adapters as sa
 from tests.gis.test_coastal_vr_refinements import make_vr_bag
-from tests.gis.test_regular_bag_native_window import OriginalBagWindowTests
+from tests.gis import test_regular_bag_native_window as bag_fixture  # module import: no re-collected tests
 from tests.gis.test_relief_normalize import result_files, values
 
 pytestmark = pytest.mark.gis
@@ -120,9 +120,9 @@ def add_georef_layer(path, keys, records, vr_keys=None, layer_name='Elevation', 
 # key treated as a record, or a BAG without the layer certified.
 def test_regular_bag_georef_metadata_keys_through_normalize(tmp_path):
     plain = tmp_path / 'plain.bag'
-    OriginalBagWindowTests._make_original_bag(plain)
+    bag_fixture.OriginalBagWindowTests._make_original_bag(plain)
     src = tmp_path / 'layered.bag'
-    OriginalBagWindowTests._make_original_bag(src)
+    bag_fixture.OriginalBagWindowTests._make_original_bag(src)
     north_up = np.array([[1] * 6, [1] * 6, [2] * 6, [2] * 6, [0] * 6, [7] * 6])
     add_georef_layer(src, north_up[::-1], [(1, 1, 'H13001'), (1, 0, 'H13002')])
     family = 'NOAA NOS BAG survey'
@@ -155,7 +155,7 @@ def test_regular_bag_georef_metadata_keys_through_normalize(tmp_path):
 ])
 def test_bag_support_reads_only_the_elevation_layers_documented_profile(tmp_path, layer_name, profile, certified):
     src = tmp_path / 'layered.bag'
-    OriginalBagWindowTests._make_original_bag(src)
+    bag_fixture.OriginalBagWindowTests._make_original_bag(src)
     add_georef_layer(src, np.ones((6, 6)), [(1, 1, 'H13001')], layer_name=layer_name, profile=profile)
     target, _ = result_files(norm.normalize(src, tmp_path / 'cache', family='NOAA NOS BAG survey'))
     got = set(values(target / 'support.tif').compressed())
@@ -167,7 +167,7 @@ def test_bag_support_reads_only_the_elevation_layers_documented_profile(tmp_path
 # between layers resolved by order, or by dropping the Elevation evidence.
 def test_bag_with_both_layers_uses_elevation_metadata(tmp_path):
     src = tmp_path / 'both.bag'
-    OriginalBagWindowTests._make_original_bag(src)
+    bag_fixture.OriginalBagWindowTests._make_original_bag(src)
     add_georef_layer(src, np.ones((6, 6)), [(1, 0, 'H13002')], layer_name='Elevation')
     add_georef_layer(src, np.ones((6, 6)), [(1, 1, 'H13001')], layer_name='Uncertainty')
     target, _ = result_files(norm.normalize(src, tmp_path / 'cache', family='NOAA NOS BAG survey'))
