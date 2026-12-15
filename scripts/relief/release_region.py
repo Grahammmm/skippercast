@@ -40,10 +40,18 @@ REVIEWER = 'codex-reviewer'
 HERMES_ROOT = Path.home() / '.hermes'
 R8_DB_PATH = Path('kanban/boards/skippercast/kanban.db')
 # The installed reader (#4488) keeps the live feet chart when the metre chart reads too sparse at a camera.
+# R8 t_a8784534 (Morro first-390, z18): the reader swapped a short 45 m line for longer unlabelled feet lines; with no
+# ft label in view, the depth sheet hits are what show which chart it drew (one source: watchReference switches it).
 FEET_FALLBACK = ('The installed reader may draw the retained feet chart (depth-reference.geojson, byte-equal to the '
                  'live chart) instead of the metre chart: a preview image whose lines carry ft labels drew that '
                  'chart, so judge it against the live feet chart (any live feet line it does not draw is a loss), '
-                 'not against the metre data.')
+                 'not against the metre data. Where no ft label is in view, the '
+                 'depth sheet decides: the reader draws one chart at a time (web/map/contour-reference.ts '
+                 'watchReference switches the one data source; a fourfold longer feet line, or a twofold longer one '
+                 'that spans the opening, replaces sparse metre lines), so an image whose views.json depth hits '
+                 'show ink along a feet level (map above 0) and none along any metre level (map 0 or null) drew the '
+                 'retained feet chart too.')
+FEET_DRAWN = 'drew the retained feet chart (ft labels, or depth hits with feet ink and no metre ink)'
 # Captain ruling (a), AGE-3459 4724472b: the reviewed metre style (#4238) has no labels, and the reader draws a line
 # only inside its zoom range (web/map/depth-contours.ts visibleAt at floor(zoom)); neither is a loss.
 METRE_DRAWN = ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss; a '
@@ -438,7 +446,8 @@ def layers_bands(folder, digest):
             'in its zoom range, that the preview band does not draw is a loss (a missing label is not), including a '
             'partial loss and one with no live feet line '
             'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
-            'a loss. A band whose lines carry ft labels drew the retained feet chart (see the line-levels rule): '
+            'a loss. A band whose lines carry ft labels, or whose depth hits show feet ink and no metre ink, drew the '
+            'retained feet chart (see the line-levels rule): '
             'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
             'visible Layers band has a shipped metre line in view.\n')
 
@@ -470,7 +479,7 @@ def geometry_sheets(folder, digest):
             'from the chart host\'s open-band padding), so first check the fit on the live sheets: yellow should lie '
             'on the live feet ink. Then compare each magenta line with the middle panel: ink along it is a drawn metre '
             'line, and a magenta line in open chart (not under a control) with no ink along it is a loss, unless that '
-            'image drew the retained feet chart (ft labels), which is judged on the cyan lines by the feet rule. The '
+            f'image {FEET_DRAWN}, which is judged on the cyan lines by the feet rule. The '
             'sheets are an aid for reading faint, unlabelled metre lines; the screenshots stay the evidence.\n') + (
         f'Cover photographs: right after each of the {len(manifest["images"])} views the collector stacked a magenta '
         'layer directly above the map canvas and photographed the page again (files *-cover.png, each SHA-256 in '
@@ -494,7 +503,7 @@ def geometry_sheets(folder, digest):
         'under, the share of that line under a cover. '
         'Check the fit on the live depth sheets first, then read each magenta line: dark along it is a drawn metre '
         'line, and a magenta line that stays pale is a loss, unless '
-        'that image drew the retained feet chart (ft labels), judged on the cyan lines by the feet rule. The depth '
+        f'that image {FEET_DRAWN}, judged on the cyan lines by the feet rule. The depth '
         'sheets are an aid; the screenshots stay the evidence.\n')
 
 
