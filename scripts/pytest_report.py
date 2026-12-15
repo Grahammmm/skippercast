@@ -30,11 +30,9 @@ ALLOWED_SKIPS = frozenset({
     'Original archives or fresh official snapshots unavailable locally',
     'Original bathymetry metadata not fetched in this environment',
     'Original character metadata not fetched in this environment',
-    # TA-M1: CI's survey-science job does not install the advisor extra; the stdlib half of
-    # tests/unit/test_advisor_media_job.py (SigV4, R2 client, job loop) runs everywhere.
-    'Pillow and pillow-heif are not installed (pip install -e ".[advisor]")',
     # Video privacy: the strip itself runs ffmpeg; the atom walk and the tag check on crafted MP4 bytes
-    # in the same file run everywhere. GitHub's Ubuntu images ship ffmpeg, so CI normally runs it too.
+    # in the same file run everywhere. The hosted image has no ffmpeg, so in CI the three strip tests
+    # skip; they run only on a machine that has it.
     'ffmpeg and ffprobe are not installed (the advisor media runner needs them; docs/operations/runners.md)',
     'Pinned NOAA PDFs are cached in var/review (gitignored); run the audit with --fetch locally',
     'Pinned NOAA scheme not cached',
@@ -140,6 +138,9 @@ NO_GIS_REASONS = frozenset({
     'numpy not installed',
     'Optional GRIB decoder not installed',
     'worker imports numpy via authenticated_v1.supplement; no-GIS lane lacks it',
+    # TA-M1: the check job does not install the advisor extra; survey-tests does, so there the image
+    # half of tests/unit/test_advisor_media_job.py must run and this reason is an unexpected skip.
+    'Pillow and pillow-heif are not installed (pip install -e ".[advisor]")',
 })
 
 
@@ -247,7 +248,7 @@ def main(argv=None):
                              '(expected failures, counted as xfailed, are not skips)')
     parser.add_argument('--no-gis', action='store_true',
                         help='with --strict-skips, also allow importorskip skips for the survey/GIS '
-                             'packages (the check job installs none of them)')
+                             'packages and the advisor-extra skip (the check job installs none of them)')
     args = parser.parse_args(argv)
     if args.no_gis and not args.strict_skips:
         parser.error('--no-gis requires --strict-skips')

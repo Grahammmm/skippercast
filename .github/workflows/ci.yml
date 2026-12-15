@@ -152,9 +152,11 @@ jobs:
             requirements-ocean.txt
             requirements-publish.txt
             requirements-test.txt
-      # Everything the suite imports, so the full run can require zero unexpected skips.
-      - name: Install the package, pinned native survey tools, ocean decoders and test tools
-        run: python -m pip install -e . -r requirements-survey.txt -r requirements-ocean.txt -r requirements-publish.txt -r requirements-test.txt
+      # Everything the suite imports, so the full run can require zero unexpected skips. The advisor
+      # extra (Pillow, pillow-heif) is part of that: without it the image tests of
+      # tests/unit/test_advisor_media_job.py ran in no job (scripts/pytest_report.py fails this job if they skip).
+      - name: Install the package with the advisor extra, pinned native survey tools, ocean decoders and test tools
+        run: python -m pip install -e ".[advisor]" -r requirements-survey.txt -r requirements-ocean.txt -r requirements-publish.txt -r requirements-test.txt
       - name: Rebuild and validate species search footprints
         # Geometry tests already belong to the selected GIS suite below.
         if: matrix.part == 'rest'
