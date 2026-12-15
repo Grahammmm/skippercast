@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 import unittest
 
 from skippercast.pipeline.noaa_chlorophyll import fetch, read_subset
-from tests.gis.test_noaa_chlorophyll import BOUNDS, FakeClient, NoaaChlorophyllTests
+from tests.gis import test_noaa_chlorophyll as chl_fixture  # module import: no re-collected tests
+from tests.gis.test_noaa_chlorophyll import BOUNDS, FakeClient
 
 MSG = "Invalid regional chlorophyll bounds"
 DAY = datetime(2026, 9, 22, tzinfo=timezone.utc)
@@ -45,7 +46,7 @@ class ChlorophyllBoundsTests(unittest.TestCase):
                 self.assertEqual(client.urls, [])
 
     def test_direct_subset_has_same_bounds_contract(self):
-        body = NoaaChlorophyllTests().fixture()
+        body = chl_fixture.NoaaChlorophyllTests().fixture()
         for name, bounds in BAD.items():
             with self.subTest(name):
                 with self.assertRaisesRegex(ValueError, MSG):
@@ -54,7 +55,7 @@ class ChlorophyllBoundsTests(unittest.TestCase):
                     read_subset(b"garbage", bounds, "x.nc", DAY)
 
     def test_valid_numeric_bounds_preserve_result(self):
-        body = NoaaChlorophyllTests().fixture()
+        body = chl_fixture.NoaaChlorophyllTests().fixture()
         base = {"latitude": [34.95, 35.05], "longitude": [-121.05, -120.95]}
         for bounds in (base, {"latitude": (34.95, 35.05), "longitude": (-121.05, -120.95)},
                        {"latitude": [34.95, 35.05], "longitude": [-121.05, -120.95], "extra": 1}):
@@ -72,7 +73,7 @@ class ChlorophyllBoundsTests(unittest.TestCase):
         self.assertIn("north=35.85&south=34.95&west=-121.95&east=-120.55&accept=netcdf", data["query_url"])
 
     def test_boolean_latitude_no_longer_qualifies_but_numeric_zero_does(self):
-        body = NoaaChlorophyllTests().fixture()
+        body = chl_fixture.NoaaChlorophyllTests().fixture()
         with self.assertRaisesRegex(ValueError, MSG):
             read_subset(body, {"latitude": [False, 36], "longitude": [-122, -120]}, "x.nc", DAY)
         self.assertEqual(read_subset(body, {"latitude": [0, 36], "longitude": [-122, -120]}, "x.nc", DAY)["total_cells"], 2)
