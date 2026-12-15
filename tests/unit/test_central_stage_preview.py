@@ -20,6 +20,7 @@ from scripts.relief import morro_stage_controller as controller
 from scripts.relief import morro_stage_preview as preview
 from scripts.relief import stage_region_facts
 from scripts import build_sources_register as register
+from skippercast.platform import contour_reference
 from skippercast.relief import package
 from tests._stage_policy import declare_stage_region
 from tests._support import ROOT
@@ -357,13 +358,15 @@ def test_scope_accepts_an_unchanged_chart_index_that_already_lists_both_contour_
 
 
 # A region whose shipped region.json already lists Chart side files (Cambria-San Simeon ships these five). The
-# fixture is that index without the contour pair, i.e. the base a first contour candidate starts from; it stays
-# the same after Cambria's own contours land on main.
+# fixture is that index without the contour pair and without the retained previous chart (the
+# contour_reference.REFERENCE pair and its contour_reference pins), i.e. the base a first contour candidate
+# starts from; it stays the same after Cambria's own contours land on main with the feet chart retained.
 CAMBRIA = 'cambria-san-simeon'
 CAMBRIA_JSON = f'dist/regions/{CAMBRIA}/region.json'
 _CAMBRIA_ON_MAIN = json.loads((ROOT / CAMBRIA_JSON).read_text())
-CAMBRIA_SHIPPED = {**_CAMBRIA_ON_MAIN,
-                   'chart_files': [n for n in _CAMBRIA_ON_MAIN['chart_files'] if n not in BOTH_CONTOURS]}
+CAMBRIA_SHIPPED = {**{k: v for k, v in _CAMBRIA_ON_MAIN.items() if k != 'contour_reference'},
+                   'chart_files': [n for n in _CAMBRIA_ON_MAIN['chart_files']
+                                   if n not in BOTH_CONTOURS and n not in contour_reference.REFERENCE]}
 
 
 def cambria_candidate(repo, chart_files):

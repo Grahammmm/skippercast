@@ -82,7 +82,8 @@ def test_status_next_equals_what_step_returns(parts, label, arrange, expected):
 
 
 def test_negative_control_unfenced_fresh_job_is_ready_acquire_in_both(parts):
-    """Without a hold/fence the old answer (ready/acquire) is right, so the fix is not a blanket refusal."""
+    """Without a hold/fence the old answer (ready/acquire) is right, so the fix is not a blanket refusal.
+    Also the positive control for the preparation holds below: nothing held, status says ready."""
     ctl, adapter, holder = parts
     _arrange(holder)
     assert ctl.status(adapter)["next"] == dict(state="ready", stage="acquire", index=0)
@@ -129,10 +130,3 @@ def test_unbound_clock_hold_does_not_mask_stop_or_drain_nothing(parts):
     assert ctl.status(adapter)["next"] == _step(ctl, adapter) == {"state": "stopped", "reason": "common_hold"}
     _arrange(holder, fenced=True)
     assert ctl.status(adapter)["next"] == _step(ctl, adapter) == {"state": "native_fenced"}
-
-
-def test_bound_clock_without_reuse_contract_stays_ready(parts):
-    """Positive control for the holds above: nothing held, so status and step both proceed."""
-    ctl, adapter, holder = parts
-    _arrange(holder)
-    assert ctl.status(adapter)["next"] == dict(state="ready", stage="acquire", index=0)
