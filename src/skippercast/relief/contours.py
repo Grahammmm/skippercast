@@ -11,7 +11,7 @@ import os
 
 from skippercast.relief import contour_detail, stage_regions
 from skippercast.paths import repo_root
-from skippercast.platform import depth_contours as dc
+from skippercast.platform import contour_reference, depth_contours as dc
 from skippercast.platform.contracts import atomic_json, load_catalogs, load_region, owner_display_cleared
 from skippercast.relief import package, receipts, render_config
 
@@ -21,7 +21,7 @@ SCRIPT = 'scripts/build_depth_contours.py'
 CODE_FILES = (SCRIPT, 'scripts/preflight_native_grid.py', 'skippercast.platform.depth_contours',
               'skippercast.platform.contracts', 'skippercast.relief.package', 'skippercast.style',
               'skippercast.relief.render_config', 'skippercast.relief.stage_regions',
-              'skippercast.relief.contour_detail')
+              'skippercast.relief.contour_detail', 'skippercast.platform.contour_reference')
 MOSAIC = 'mosaic/public'
 
 # Morro Bay's measured 10 m lattice is 130,452,268 cells. Larger regions that
@@ -196,8 +196,19 @@ def plan(ctx):
         if prior.is_symlink() or prior.resolve() != prior:
             raise receipts.ReceiptError('expected a local contour catalogue file')
         if prior.is_file():
-            inputs.append(receipts.Input(prior, 'previous-contours'))
             previous = read(prior)
+            if previous['provenance'].get('set') == dc.M_V1:
+                # A released metre chart is this stage's own output, so refitting against it does not reproduce
+                # it. Fit against the feet chart the release was fitted against, saved when it was released.
+                try:
+                    saved = contour_reference.previous_source(root, ctx.region.id)
+                except ValueError as exc:
+                    raise receipts.ReceiptError(f'released metre contours: {exc}') from exc
+                if saved is not None:
+                    prior, previous = saved, read(saved)
+                    if previous['provenance'].get('set') != dc.FT_V3:
+                        raise receipts.ReceiptError('the saved previous chart is not a feet chart')
+            inputs.append(receipts.Input(prior, 'previous-contours'))
             meta = previous['provenance']
             if meta.get('set') in (dc.FT_V3, dc.M_V1):
                 if meta.get('region_id') != region['id'] or meta.get('bounds') != region['bounds']:
