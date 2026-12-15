@@ -167,6 +167,21 @@ class PytestReportTest(unittest.TestCase):
         path = self.write('q.xml', suite(case('d', bad)))
         self.assertEqual(len(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True)), 1)
 
+    def test_a_skipped_advisor_image_test_fails_the_full_run_and_only_the_check_job_may_skip_it(self):
+        # survey-tests installs the advisor extra, so its image tests must run there; the check job does not.
+        # The reason is XML-escaped here exactly as pytest writes it; the ffmpeg reason stays allowed in both.
+        pillow = skipped('Pillow and pillow-heif are not installed (pip install -e &quot;.[advisor]&quot;)')
+        ffmpeg = skipped('ffmpeg and ffprobe are not installed (the advisor media runner needs them; '
+                         'docs/operations/runners.md)')
+        path = self.write('p.xml', suite(case('image', pillow), case('video', ffmpeg)))
+        code, out, err = self.strict(path)
+        self.assertEqual(code, 1)
+        self.assertIn('::error::Unexpected skip in the full run: tests.unit.test_x.X::image', err)
+        self.assertNotIn('X::video', err)
+        self.assertIn('**1 unexpected skip(s)**', out)
+        self.assertEqual(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True), [])
+        self.assertEqual(self.strict(self.write('v.xml', suite(case('video', ffmpeg))))[0], 0)
+
     def test_unknown_skip_among_xfails_still_fails_and_names_only_the_skip(self):
         path = self.write('m.xml', suite(case('good', skipped('r', 'pytest.xfail')),
                                          case('bad', skipped('Optional GRIB decoder not installed')),
