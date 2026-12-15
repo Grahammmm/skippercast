@@ -499,7 +499,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-728: Dry-park clipping adds map-only dependencies, lazy-loaded by the basemap tile protocol.
   // BODY09 never mounts MapStage; its reports renderer, CSS, tokens, fonts and contrast assertions are unchanged.
   // #4581: Rebind the dependency refresh and regenerated pnpm lock; catch markup source, styles and contrast assertions are untouched.
-  "package.json": "478eb36a0e6b45fcde343185d2ade6035bc825004921faa9b0c4ba1b213bcf8d",
+  // AGE-5035 (#4584 lost the override): package.json only drops its "pnpm" overrides block, moved verbatim to
+  // pnpm-workspace.yaml; no dependency pin changes and pnpm-lock.yaml is untouched. Rebind package.json only.
+  "package.json": "42a7b68a37f339a65a754584d28eddd160d36fa511f91125cf45c252f7350f5e",
   "pnpm-lock.yaml": "fc64f8af24d6c0d93406a01171e748815216ad84b1de5bcef0ce355a265169b1",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"
 };

@@ -43,10 +43,5 @@
     "preact-render-to-string": "6.8.4",
     "typescript": "7.0.2",
     "vite": "8.4.2"
-  },
-  "pnpm": {
-    "overrides": {
-      "@esbuild-kit/core-utils@3.3.2>esbuild": "0.25.12"
-    }
   }
 }

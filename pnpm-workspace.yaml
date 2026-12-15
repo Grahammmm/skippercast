@@ -1,2 +1,6 @@
 allowBuilds:
   esbuild: true
+# pnpm 11 (Dependabot's resolver) ignores the package.json "pnpm" field, so
+# overrides live here, where pnpm 10 (CI) and pnpm 11 both read them.
+overrides:
+  '@esbuild-kit/core-utils@3.3.2>esbuild': 0.25.12
