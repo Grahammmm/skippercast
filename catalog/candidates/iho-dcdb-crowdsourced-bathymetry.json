@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "iho-dcdb-crowdsourced-bathymetry",
+  "name": "IHO DCDB crowdsourced bathymetry (CSB) vessel tracks",
+  "sector_ids": ["del-norte", "crescent-city-humboldt", "humboldt-cape", "north-mendocino", "fort-bragg-arena", "arena-bodega", "bodega-reyes", "reyes-pigeon", "pigeon-monterey", "monterey-sur", "big-sur", "sur-san-simeon", "cambria-morro", "morro-conception", "conception-ventura", "ventura-los-angeles", "los-angeles-orange", "orange-san-diego", "san-diego-border"],
+  "need_ids": ["bathymetry"],
+  "producer": {
+    "name": "IHO Data Centre for Digital Bathymetry, hosted by NOAA NCEI; data from IHO CSB Trusted Nodes",
+    "url": "https://www.ncei.noaa.gov/iho-data-centre-digital-bathymetry"
+  },
+  "documentation_url": "https://noaa-dcdb-bathymetry-pds.s3.amazonaws.com/docs/readme.html",
+  "access_url": "https://noaa-dcdb-bathymetry-pds.s3.amazonaws.com/",
+  "access_status": "not-tested",
+  "variables": ["depth", "time"],
+  "units": {"depth": "metres below the logging transducer as contributed; no tide, draft or datum correction stated", "time": "ISO 8601 timestamp"},
+  "rights": {
+    "license": "CC0-1.0 (IHO DCDB release of Trusted Node CSB data); NOAA NODD terms request attribution and forbid implying NOAA endorsement",
+    "terms_url": "https://www.ncei.noaa.gov/iho-data-centre-digital-bathymetry",
+    "redistribution_reviewed": false
+  },
+  "spatial": {
+    "bounds": null,
+    "resolution_m": null,
+    "horizontal_crs": "WGS84 longitude/latitude per sounding",
+    "vertical_datum": null,
+    "footprint_kind": "unknown",
+    "resolution_basis": "unknown"
+  },
+  "temporal": {
+    "source_time": null,
+    "checked_at": null,
+    "update_cadence": "AWS Open Data Registry says new data are added weekly",
+    "coverage_start": null,
+    "coverage_end": null
+  },
+  "provenance": {
+    "access_service": "NOAA Open Data Dissemination S3 bucket noaa-dcdb-bathymetry-pds (csb/csv/<year>/<month>/<day>/) and the CSB point-store API",
+    "raw_sha256": null,
+    "transformations": [
+      "Documentation review only (orchestrator lead on AGE-3459, 2026-12-15); no file listed, downloaded or hashed"
+    ]
+  },
+  "evidence": [
+    {
+      "url": "https://www.ncei.noaa.gov/iho-data-centre-digital-bathymetry",
+      "supports": "IHO DCDB at NCEI archives and shares depth data freely and without restrictions, and intends to release Trusted Node CSB data in original form under the CC0 public domain dedication. CSB is collected with standard navigation instruments during routine operations and supplements hydrographic surveys."
+    },
+    {
+      "url": "https://noaa-dcdb-bathymetry-pds.s3.amazonaws.com/docs/readme.html",
+      "supports": "Public S3 bucket noaa-dcdb-bathymetry-pds holds CSV files by collection date with columns UNIQUE_ID, FILE_UUID, LON, LAT, DEPTH (m), TIME (ISO 8601), PLATFORM_NAME (ship name) and PROVIDER."
+    },
+    {
+      "url": "https://noaa-dcdb-bathymetry-pds.s3.amazonaws.com/docs/FAQ.html",
+      "supports": "Only data in international waters or from coastal states that agreed to public sharing are online; files with invalid coordinates or timestamps are excluded. The point-store API can filter by area, platform, node and date."
+    },
+    {
+      "url": "https://registry.opendata.aws/noaa-dcdb-bathymetry-pds/",
+      "supports": "NODD licence text: open to the public and usable as desired; attribution requested; no implied NOAA endorsement; modified data may not be presented as original NOAA data. New data added weekly."
+    }
+  ],
+  "limitations": [
+    "QA and gap check only: sparse, uncorrected single-beam vessel tracks. Never a primary depth layer, relief input, contour source or per-cell measured support.",
+    "Depths are as logged by the contributing vessel. No tide, draft, sound-speed or vertical datum correction is documented per sounding, so differences against served relief are flags for review, not errors.",
+    "Rows carry vessel identifiers (UNIQUE_ID, PLATFORM_NAME, PROVIDER). Drop them at ingest; never store, print or display vessel names or IDs.",
+    "California coverage, density and dates are untested: no file was listed or downloaded for this record. US-waters availability depends on the coastal-state sharing position.",
+    "No source redistribution or public display is authorized by this record."
+  ]
+}
