@@ -1667,6 +1667,35 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
                             for row in stages], '')
 
 
+@pytest.mark.parametrize('there_after, select', [
+    pytest.param('{"id":"test-bay","v":2}', 'select rebuild (input:region)', id='explicit old config changed'),
+    pytest.param(None, 'select reuse (-)', id='explicit old config unchanged'),
+])
+def test_dry_run_plan_with_explicit_region_config_in_another_checkout(box, capsys, monkeypatch, there_after, select):
+    """RETURN 9066b83f: select recorded producer/regions/<region>/region.json at hash A; the next run passes
+    that same path with --region-config after it changed to B, while this checkout still has A. select.py
+    reads B, so the plan must not say reuse."""
+    from tests.unit.test_rebuild_plan_cli import fake_checkout
+
+    region, rel = 'test-bay', 'regions/test-bay/region.json'
+    recorded = fake_checkout(box.root / 'producer-old', '{"id":"test-bay"}', rel)
+    fake_checkout(box.root / 'controller-new', '{"id":"test-bay"}', rel)
+    monkeypatch.setattr(report_cli, 'CHECKOUT', box.root / 'controller-new')
+    location = receipts.Region(box.out, region)
+    location.stages_dir.mkdir(parents=True)
+    location.receipt_path('select', None).write_bytes(receipts.canonical(dict(
+        schema=receipts.SCHEMA, region=region, stage='select', scope=None, status='ok', attempt=1,
+        generation=GEN, code={'stage_digest': report_cli._stage_digests()['select']}, params={},
+        upstream=[], outputs=[], inputs=[{'path': str(recorded), 'role': 'region',
+                                          'sha256': receipts.sha256_file(recorded)}])))
+    if there_after is not None:
+        recorded.write_text(there_after, encoding='utf-8')
+    assert box.run('--dry-run', '--region-config', str(recorded), region=region, through='mosaic') == 0
+    out, err = capsys.readouterr()
+    rows = [line.strip() for line in out.splitlines() if re.fullmatch(r'  \S+ (reuse|rebuild) \(.*\)', line)]
+    assert (rows[0], err, box.calls()) == (select, '', [])
+
+
 def test_contour_set_dry_run_invalidates_only_contours_and_later_stages(box, capsys):
     region = 'morro-bay'
     location = receipts.Region(box.out, region)

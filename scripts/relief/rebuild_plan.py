@@ -74,16 +74,17 @@ def _input_hasher(location, memo, checkout=None):
     Stages read repository files (catalog/sources.json, regions/<region>/region.json, the catalogue
     chart, the pointer schema) from the checkout that runs them and record them by absolute path.
     A receipt written from another checkout names that checkout's copy, which still hashes as
-    recorded, while the next run reads ``checkout``'s copy (default CHECKOUT). So hash the same
-    relative path in ``checkout`` when it has that file; an input only in the other checkout keeps its path.
+    recorded, while the next run reads ``checkout``'s copy (default CHECKOUT) by default. A caller
+    can instead pass that old path explicitly (run_region --region-config / --provenance), and the
+    planner does not know which the next run reads. So when ``checkout`` has the same relative path
+    and its content differs from the recorded copy, the input is reported as changed (a value no
+    receipt records): one of the two copies the run may read no longer matches. Equal copies give
+    their common hash; a recorded copy that is gone gives this checkout's (an explicit missing path
+    fails the run, it cannot be reused); an input only in the other checkout keeps its path.
     """
     checkout = CHECKOUT if checkout is None else checkout
 
-    def hasher(recorded):
-        path = location.resolve(recorded)
-        other = _checkout_of(path) if Path(recorded).is_absolute() else None
-        if other is not None and other != checkout and (checkout / path.relative_to(other)).is_file():
-            path = checkout / path.relative_to(other)
+    def file_hash(path):
         if path not in memo:
             try:
                 is_file = stat.S_ISREG(os.stat(path).st_mode)
@@ -91,6 +92,16 @@ def _input_hasher(location, memo, checkout=None):
                 is_file = False
             memo[path] = receipts.sha256_file(path) if is_file else None
         return memo[path]
+
+    def hasher(recorded):
+        path = location.resolve(recorded)
+        other = _checkout_of(path) if Path(recorded).is_absolute() else None
+        if other is None or other == checkout or not (checkout / path.relative_to(other)).is_file():
+            return file_hash(path)
+        here, there = file_hash(checkout / path.relative_to(other)), file_hash(path)
+        if there is None or here == there:
+            return here
+        return f'differs:{there}:{here}'  # the copies differ, so at most one still has the recorded hash
     return hasher
 
 
