@@ -5,7 +5,8 @@ import {linesOf, yardsFromShore} from '../web/shore-distance.ts';
 
 const YD = 111_320 / 0.9144;
 const fc = (...coords) => ({type: 'FeatureCollection', features: coords.map(c => ({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: c}}))});
-const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
+// "No distance" is null, and null - 0 is 0: without the number check a lost answer passes for zero yards.
+const near = (a, b, tol, msg) => assert.ok(typeof a === 'number' && Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 const at = (lines, longitude, latitude = 0) => yardsFromShore({latitude, longitude}, lines);
 
 test('seam_same_position_is_zero', () => {

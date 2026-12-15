@@ -5,7 +5,8 @@ import {yardsFromShore} from '../web/shore-distance.ts';
 
 const YD = 111_320 / 0.9144;
 const at = (lines, longitude, latitude = 0) => yardsFromShore({latitude, longitude}, lines);
-const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
+// "No distance" is null, and null - 0 is 0: without the number check a skipped segment passes for zero yards.
+const near = (a, b, tol, msg) => assert.ok(typeof a === 'number' && Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 
 test('unsplit_seam_edge_cannot_claim_greenwich_shore', () => {
   for (const line of [[[179, 0], [-179, 0]], [[-179, 0], [179, 0]]]) {
