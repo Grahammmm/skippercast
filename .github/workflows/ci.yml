@@ -129,8 +129,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
-    # Every event uses the same parallel parts: the two dedicated coast modules
-    # together, everything else in `rest`. The gate
+    # Every event uses the same parallel parts: the three slowest coast modules
+    # together (about half of the suite's test seconds), everything else in `rest`. The gate
     # reads the aggregate result, which is success only when every leg passes.
     strategy:
       fail-fast: false
@@ -181,10 +181,12 @@ jobs:
           PART: ${{ matrix.part }}
         # JUnit goes outside the checkout, so no report file can end up in a repository scan.
         # `rest` ignores exactly the files the other parts run, so a new test file lands in it.
+        # One list for both parts: a file cannot be dropped from `coast` and stay ignored in `rest`.
         run: |
+          coast_files="tests/gis/test_coast_close_safety.py tests/gis/test_coast_segment_close.py tests/gis/test_coast_sign_off_graph.py"
           case "$PART" in
-            coast) args="tests/gis/test_coast_close_safety.py tests/gis/test_coast_segment_close.py" ;;
-            rest) args="--ignore=tests/gis/test_coast_close_safety.py --ignore=tests/gis/test_coast_segment_close.py" ;;
+            coast) args="$coast_files" ;;
+            rest) args=""; for file in $coast_files; do args="$args --ignore=$file"; done ;;
             *) echo "::error::Unknown full-suite part '$PART'"; exit 1 ;;
           esac
           python -m pytest -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/$REPORT.xml" $args
