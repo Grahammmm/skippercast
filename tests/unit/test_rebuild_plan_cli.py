@@ -452,6 +452,60 @@ def test_c2_inaccessible_parent_is_an_error_not_a_missing_file(tmp_path, monkeyp
                  f"[Errno 13] Permission denied: '{target}'", capsys)
 
 
+def fake_checkout(root, registry, rel='catalog/sources.json'):
+    """A directory the planner treats as a skippercast checkout, with one repository file at ``rel``."""
+    (root / 'src/skippercast/relief').mkdir(parents=True)
+    (root / '.git').write_text('gitdir: elsewhere\n', encoding='utf-8')
+    (root / 'src/skippercast/relief/receipts.py').write_text('', encoding='utf-8')
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text(registry, encoding='utf-8')
+    return root / rel
+
+
+@pytest.mark.parametrize('here_registry, there_after, reasons', [
+    pytest.param('{"rows":2}', None, ('input:registry',), id='this checkout registry changed -> select rebuilds'),
+    pytest.param('{"rows":1}', None, (), id='same registry content -> reuse'),
+    pytest.param(None, None, (), id='no such file here -> recorded path kept'),
+    # RETURN 9066b83f: the caller may pass the old checkout's path explicitly (run_region --region-config,
+    # --provenance); when only that copy changed, the planner must not say reuse.
+    pytest.param('{"rows":1}', '{"rows":3}', ('input:registry',),
+                 id='recorded copy changed, this checkout unchanged -> rebuild'),
+    pytest.param(None, '{"rows":3}', ('input:registry',), id='no file here, recorded copy changed -> rebuild'),
+    pytest.param('{"rows":1}', 'gone', (), id='recorded copy removed, this checkout unchanged -> reuse'),
+])
+def test_c2_repository_input_recorded_in_another_checkout_is_read_from_this_one(
+        tmp_path, capsys, monkeypatch, here_registry, there_after, reasons):
+    """A receipt names the producer checkout's catalog/sources.json; the next run reads this checkout's
+    by default, or the recorded path when the caller passes it explicitly.
+
+    Bug (AGE-3459 Cambria, 12-14): the planner hashed the old checkout's unchanged copy and said
+    select reuse, while the run from the new checkout reran select, mosaic and tiles.
+    """
+    recorded = fake_checkout(tmp_path / 'producer-old', '{"rows":1}')
+    here = tmp_path / 'controller-new'
+    if here_registry is None:
+        fake_checkout(here, '{}').unlink()
+    else:
+        fake_checkout(here, here_registry)
+    monkeypatch.setattr(cli, 'CHECKOUT', here)
+    out = tmp_path / 'out'
+    current = cli._stage_digests()
+    for key in RECORDED_STAGES:
+        record(out, 'west-test', key, current[key], upstream=LINKS[key], inputs=(
+            [(recorded, 'registry', receipts.sha256_file(recorded))] if key == 'select' else ()))
+    if there_after == 'gone':
+        recorded.unlink()
+    elif there_after is not None:
+        recorded.write_text(there_after, encoding='utf-8')
+    before = snapshot(tmp_path)
+    rows = region_rows()
+    if reasons:
+        rows = region_rows(select=reasons, mosaic=('upstream:select',),
+                           tiles=('upstream:mosaic.public', 'upstream:select'), digests=('upstream:tiles.public',))
+    assert run_json(out, capsys, 'west-test') == report([('west-test', rows)], 2 if reasons else 0)
+    assert snapshot(tmp_path) == before
+
+
 @pytest.mark.parametrize('script, args', [
     pytest.param('rebuild_plan.py', ['--json', 'east-test'], id='planner hashes this checkout'),
     pytest.param('rebuild_scope_check.py', ['--help'], id='scope check imports this checkout'),

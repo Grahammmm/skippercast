@@ -67,6 +67,33 @@ def test_dry_run_prints_exact_job_and_order_without_writes(prepared, capsys):
     assert 'census-bind -> select -> mosaic -> tiles -> zone' in text[remainder:]
     assert 'contours -> nearshore_vectors -> package -> status:package -> shots -> status:shots -> qa -> envelope' in text
     assert 'native queue jobs' in text and 'no handoff or release' in text
+    # The receipt-based rebuild plan for OUT (empty here: every stage is missing) comes with the jobs.
+    assert "rebuild plan (from receipts and this run's upstream links):\n  select rebuild (missing)" in text
+    assert sorted(str(p) for p in out.rglob('*')) == before
+
+
+@pytest.mark.parametrize('here_registry, select', [
+    pytest.param('{"rows":2}', 'select rebuild (input:registry)', id='registry changed in this checkout'),
+    pytest.param('{"rows":1}', 'select reuse (-)', id='same registry content'),
+])
+def test_dry_run_plan_reads_repository_inputs_from_this_checkout(prepared, tmp_path, monkeypatch, capsys,
+                                                                 here_registry, select):
+    """A select receipt written from an older producer checkout: the dry run's plan hashes this checkout's
+    registry, which the queued run reads (Cambria 12-14: planned contours only, select/mosaic/tiles reran)."""
+    from scripts.relief import rebuild_plan as plan_cli
+    from skippercast.relief import receipts
+    from tests.unit.test_rebuild_plan_cli import fake_checkout, record
+
+    out, record_path, _, _, _ = prepared
+    recorded = fake_checkout(tmp_path / 'producer-old', '{"rows":1}')
+    monkeypatch.setattr(plan_cli, 'CHECKOUT', tmp_path / 'controller-new')
+    fake_checkout(tmp_path / 'controller-new', here_registry)
+    record(out, 'morro-bay', 'select', plan_cli._stage_digests()['select'],
+           inputs=[(recorded, 'registry', receipts.sha256_file(recorded))])
+    before = sorted(str(p) for p in out.rglob('*'))
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record_path), '--dry-run']) == 0
+    text = capsys.readouterr().out
+    assert f"rebuild plan (from receipts and this run's upstream links):\n  {select}\n" in text
     assert sorted(str(p) for p in out.rglob('*')) == before
 
 
