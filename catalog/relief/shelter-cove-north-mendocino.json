@@ -5,7 +5,7 @@
     -123.6,
     40.166666666666664
   ],
-  "bytes": 81745739,
+  "bytes": 81772538,
   "detail_summary": {
     "depth_bands": [
       {
@@ -32,9 +32,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "d7f4c9df6fb58fef73296ee04398f19f0a49bf971e0e4fcb3f98c161556fb039",
-  "envelope_sha256": "83fbe70857ec92869f95eff392425b753ddcb72ba26ac17261d329b4470261aa",
-  "generation": "208d5cea90396900d9e9f50402872e9fad03eab58e605ea50d19ab4540e06401",
+  "digest_root_sha256": "eb8c7260e3d9b054f4d804032238894a408d2051f6846a9f5a8336ba3d9accff",
+  "envelope_sha256": "8558f99e605d04c12ccba36ce4d06875c1022aea4888bc0eef89ccb643685842",
+  "generation": "56d29fdd92cced072b4e7d329c8b586f529012e8277dbdd65f374eee383af2bd",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -92,10 +92,10 @@
     }
   },
   "previous": {
-    "envelope_sha256": "75f7457dda3c4a9bff65d5dc104512474e27b9d73216cef0ac5bf87f1a926c26",
-    "generation": "95055f0ae790855bd89122b06e8f60cb5a42373e88b83e760ec30a90e2f51dfe",
-    "release_sha256": "4a90f257fb992926050d3d26ecacf3915e36d29871987128c1ae4d5053321cb5",
-    "sha256": "2e62aa1a9f64f5665e456343728a429ef527fb6e505dd5cb3c7c4ef2a37bb948",
+    "envelope_sha256": "83fbe70857ec92869f95eff392425b753ddcb72ba26ac17261d329b4470261aa",
+    "generation": "208d5cea90396900d9e9f50402872e9fad03eab58e605ea50d19ab4540e06401",
+    "release_sha256": "21bd2a80cb426ec7eaad4f64f445b97f610217b7e15466ac6b2edf3aa117153b",
+    "sha256": "00d33183e2542003dc0bceff943256acefe5ae9008f249126d9e825b82be4b1d",
     "style": {
       "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
       "built_with": "nearshore-v1.0.0",
@@ -105,9 +105,9 @@
   },
   "private": false,
   "region": "shelter-cove-north-mendocino",
-  "release_sha256": "21bd2a80cb426ec7eaad4f64f445b97f610217b7e15466ac6b2edf3aa117153b",
+  "release_sha256": "567a40b419ecb6fac7375484d32c261d881e1a4677e994d95293dc18e5beb06c",
   "schema": "sc-relief-pointer/1",
-  "sha256": "00d33183e2542003dc0bceff943256acefe5ae9008f249126d9e825b82be4b1d",
+  "sha256": "24029ee7314f54530c40a508457a9bf10ec018fc3dbb43609023b1f8375f2383",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",

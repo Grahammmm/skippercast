@@ -1,1 +1,172 @@
-{"bounds": [-122.0, 35.66, -121.2, 35.9], "bytes": 5067430, "detail_summary": {"depth_bands": [{"max_depth_m": 91.44, "min_depth_m": 0, "resolution_m": 4.0, "source_id": "noaa-bluetopo", "support_class": 2}, {"max_depth_m": 91.44, "min_depth_m": 0, "resolution_m": 16.0, "source_id": "noaa-bluetopo", "support_class": 2}], "mask": "transparent-nodata"}, "digest_root_sha256": "1e8ec0f49dbc8de5dba882b04de4b86dad748819a8f298e487be10b3ca9e4c3a", "envelope_sha256": "9f0833e1518ae58ef9a521fe1de9ab3a941cc97d403ce5e4da00973138099194", "generation": "59df16aa9154b46b70b82f626f3e28f2d312191afd9675bd387d143d94e462cb", "maxzoom": 13, "minzoom": 8, "native_support_by_zoom": {"10": {"limit_m": 91.44, "sources": [], "tiles": 7}, "11": {"limit_m": 91.44, "sources": [], "tiles": 16}, "12": {"limit_m": 91.44, "sources": [], "tiles": 45}, "13": {"limit_m": 91.44, "sources": [], "tiles": 130}, "8": {"limit_m": 91.44, "sources": [], "tiles": 1}, "9": {"limit_m": 91.44, "sources": [], "tiles": 2}}, "previous": {"envelope_sha256": "32cc28bddbb5ad3ad50f92e329606abfabce90329f1250a7bf74f06a3b532df1", "generation": "389271785fc2027eb68e99d898244662c033423c0f63077030c41cce05065911", "release_sha256": "4c34cc202d6bdd3fa794360ffa3907ffe3ecc5780a7ed964c81dddf6d1454929", "sha256": "cfda7325665c1159735cc28328c4121c9dad8a7c87355cdba8a622319c8b2f93", "style": {"baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b", "built_with": "nearshore-v1.0.0", "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572", "habitat": null}}, "private": false, "region": "south-big-sur-san-simeon", "release_sha256": "26cb9ebc6ff372291f32aa3cc1ca227ee1b5d121cbe35ebbab426c55a1e1e32a", "schema": "sc-relief-pointer/1", "sha256": "5f04f6b0e5b19c09255e977c8375c27eaa63b3f00075205671edf42c38a25f2e", "sources": [{"attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors", "estimated": true, "id": "noaa-bluetopo", "label": "estimated", "provider": "NOAA National Ocean Service, Office of Coast Survey", "rights": {"attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors", "attribution_required": false, "commercial_use": "unknown", "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions", "public_display": "allowed", "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"}, "rights_class": "public", "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html", "survey_dates": ["unstated"], "vertical_datum": "NAVD88"}], "status": "reviewed", "style": {"baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b", "built_with": "nearshore-v1.0.0", "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572", "habitat": null}, "survey_detail": {"decoded": {"bytes": 622362, "sha256": "2cbc0b5bcf2d62f39b65a49195f64609dbb6dc18326476c13c8e9e9332d1263d"}, "wire": {"bytes": 99827, "sha256": "e76587cb604c195cd770238a447ccf2d6133a37cb2b8da9714a793a44c785b65"}}}
+{
+  "bounds": [
+    -122.0,
+    35.66,
+    -121.2,
+    35.9
+  ],
+  "bytes": 33363917,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8657",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "44f706ae562fd70380ed4a05a0dfdadf4c2de42148f182488188138d505ac325",
+  "envelope_sha256": "6f8b756b8e1628eccf68fef6c0e87e68f1e0109767e1cb754849421c96064bf8",
+  "generation": "6bd52e7174a082f006a77ba616c7cf40f8368e9dfdfd8b8905221393c5c8e4e7",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 7
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 16
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 45
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 131
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 40
+        }
+      ],
+      "tiles": 210
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 137
+        }
+      ],
+      "tiles": 790
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 1
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    }
+  },
+  "previous": {
+    "envelope_sha256": "9f0833e1518ae58ef9a521fe1de9ab3a941cc97d403ce5e4da00973138099194",
+    "generation": "59df16aa9154b46b70b82f626f3e28f2d312191afd9675bd387d143d94e462cb",
+    "release_sha256": "26cb9ebc6ff372291f32aa3cc1ca227ee1b5d121cbe35ebbab426c55a1e1e32a",
+    "sha256": "5f04f6b0e5b19c09255e977c8375c27eaa63b3f00075205671edf42c38a25f2e",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
+  "private": false,
+  "region": "south-big-sur-san-simeon",
+  "release_sha256": "f6d522ed32c0aef7f4e2777cb1618bc014622711d7cbe445c9854cff39b44bbc",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "f9fa54afca01ca4a4880f3c62755e67c9a661690e5f3f59db95fa6b4d4e05ec3",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+      "estimated": true,
+      "id": "usgs-coned-ca-8657",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55319"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55319",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  },
+  "survey_detail": {
+    "decoded": {
+      "bytes": 718996,
+      "sha256": "c95b0cae9eb32291e4800da4a7f9f372d287b82a7b2b0fb2e25528317ae816fc"
+    },
+    "wire": {
+      "bytes": 115407,
+      "sha256": "b443f06ed43ff9b772d5d92467501e63b73707ae1a5c7c483e609d4b34d4d1ea"
+    }
+  }
+}
