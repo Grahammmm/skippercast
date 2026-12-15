@@ -5,7 +5,7 @@
     -123.25,
     39.45
   ],
-  "bytes": 12571112,
+  "bytes": 43977829,
   "detail_summary": {
     "depth_bands": [
       {
@@ -32,41 +32,53 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "a5b7f9a091cb009535160114558104ec1066fdb67871c7c7c47e9bfee1279880",
-  "envelope_sha256": "a19f853fbf22ac49807247c6bc937ec5e7a724954019b48b6e5f8a79ee88d44a",
-  "generation": "1bf439338969e2953b7f5a94b67a9a60a85af81b96fa0669ce7db30e0ce4d2f3",
-  "maxzoom": 13,
+  "digest_root_sha256": "73542cf7d0552ef00b3541a30483210f3767d1d81c50b98c81786c8e164e35b3",
+  "envelope_sha256": "d84eb9d299abf9114dd2feda47d75fe59fd44da30e0b834ef0519262815d983a",
+  "generation": "efe2d2bf1726c0e5c231aef81449127447e9f252fc3ec083150aa9d9cea30fcc",
+  "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
     "10": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 8
+      "tiles": 9
     },
     "11": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 23
+      "tiles": 24
     },
     "12": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 77
+      "tiles": 80
     },
     "13": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 250
+      "tiles": 258
     },
     "14": {
       "limit_m": 91.44,
-      "sources": [],
-      "tiles": 0
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 14
+        }
+      ],
+      "tiles": 173
     },
     "15": {
       "limit_m": 91.44,
-      "sources": [],
-      "tiles": 0
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 33
+        }
+      ],
+      "tiles": 617
     },
     "8": {
       "limit_m": 91.44,
@@ -80,9 +92,9 @@
     }
   },
   "previous": {
-    "envelope_sha256": "8d140b468a2c54d5c99b6c1c074c74fdb49f6f7ee2435341dcf869e5e2d76e0c",
-    "generation": "e0c4df189a3adb3e02d2cfa5528f02ca8e57cf08b800a202c8e20444abd2df4e",
-    "release_sha256": "91ff37ff9735d995905d30f7e76074275c19bcc64bab1bb1a75a4f35aa025178",
+    "envelope_sha256": "a19f853fbf22ac49807247c6bc937ec5e7a724954019b48b6e5f8a79ee88d44a",
+    "generation": "1bf439338969e2953b7f5a94b67a9a60a85af81b96fa0669ce7db30e0ce4d2f3",
+    "release_sha256": "2d95c790226414ec59107c1b1d1b078ebedb5126a7357d7d834a03a45d9f4f60",
     "sha256": "ff6312571156550e4cf367258c0c6db5b261979665f607ab76d3ef053b7e924a",
     "style": {
       "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
@@ -93,9 +105,9 @@
   },
   "private": false,
   "region": "fort-bragg-point-arena",
-  "release_sha256": "2d95c790226414ec59107c1b1d1b078ebedb5126a7357d7d834a03a45d9f4f60",
+  "release_sha256": "4a335f0922c387ff8ff72dde32cbc9464555b5cecbfd00bb09b7a48d862d98fd",
   "schema": "sc-relief-pointer/1",
-  "sha256": "ff6312571156550e4cf367258c0c6db5b261979665f607ab76d3ef053b7e924a",
+  "sha256": "e11c93042a09a1a4760b21db8023f0f17116924ab6ab649111bd4a6d6307367d",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
@@ -137,7 +149,7 @@
       "survey_dates": [
         "unstated"
       ],
-      "vertical_datum": "NAVD88"
+      "vertical_datum": "NAVD88; unstated"
     }
   ],
   "status": "reviewed",
@@ -149,12 +161,12 @@
   },
   "survey_detail": {
     "decoded": {
-      "bytes": 2593061,
-      "sha256": "510eff1012f288afcf0f9b99ca07b44e59f105fb3569f16c420076a051150558"
+      "bytes": 2761021,
+      "sha256": "b0a53da02c335349f75958533bab2fa2a0871f7c772c98c934b1e127428bcda2"
     },
     "wire": {
-      "bytes": 374806,
-      "sha256": "e419fa28f66943fa1fb272449c666fe3b789137c0fbad51d9e0b8aecf2c7036a"
+      "bytes": 403513,
+      "sha256": "489dd5718d57ca14e256436b1fe25b3219e21de83f9addfe3cf44518a42bffb4"
     }
   }
 }
