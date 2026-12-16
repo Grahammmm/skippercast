@@ -5,7 +5,7 @@
   // variable, the skippercast.com custom domains; see docs/cloudflare.md.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "skippercast",
-  "main": "dist/server/bridge.mjs",
+  "main": "dist/server/candidate.mjs",
   "compatibility_date": "2026-09-01",
   // The workers.dev address stays on as staging, also once custom domains exist.
   "workers_dev": true,
