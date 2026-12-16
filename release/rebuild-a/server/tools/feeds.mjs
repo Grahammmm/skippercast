@@ -1,0 +1,268 @@
+// Whitelist projections only. Forecast rows are keyed by exact UTC seconds, never by list position across models.
+const positive = (n, upper) => Number.isFinite(n) && n >= 0 && n <= upper ? n : null;
+export const stamp = x => typeof x === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(x) && Number.isFinite(Date.parse(x))
+  ? Date.parse(x) / 1000 : null;
+
+function point(feed, name, place, specs, now) {
+  const { point: id, xy: [lon, lat] } = place;
+  const rows = feed?.requested_points;
+  const model = feed?.models?.[name];
+  if (!Array.isArray(rows) || model?.error || !Array.isArray(model?.data) || rows.length !== model.data.length) return;
+  const index = rows.findIndex(p => p?.[0] === id);
+  if (index < 0 || !Array.isArray(rows[index]) || rows.filter(p => p?.[0] === id).length !== 1) return;
+  const [, y, x] = rows[index];
+  const data = model.data[index];
+  const issue = model.meta?.last_run_initialisation_time;
+  if (x !== lon || y !== lat || !data || !Number.isFinite(data.latitude) || !Number.isFinite(data.longitude)
+      || Math.abs(data.latitude - y) > .35 || Math.abs(data.longitude - x) > .35
+      || !Number.isInteger(issue) || issue <= 0 || issue > now || stamp(model.meta.cycle_iso) !== issue
+      || (data.utc_offset_seconds!==undefined && data.utc_offset_seconds!==0)
+      || data.hourly_units?.time !== 'unixtime' || !Array.isArray(data.hourly?.time)) return;
+  const times = data.hourly.time;
+  const values = new Map();
+  for (const [i, time] of times.entries()) {
+    if (!Number.isInteger(time) || time % 3600 || (i && time <= times[i - 1])) return;
+    if (time < now - 86400 || time > now + 7 * 86400 || time < issue) continue;
+    values.set(time, specs.map(([field, unit, cap]) => {
+      const vector = data.hourly[field];
+      return data.hourly_units[field] === unit && Array.isArray(vector) && vector.length === times.length
+        ? positive(vector[i], cap) : null;
+    }));
+  }
+  return { issue, values };
+}
+
+const windFields=[['wind_speed_10m','kn',200], ['wind_gusts_10m','kn',250], ['wind_direction_10m','°',360], ['visibility','m',300000]];
+const seaFields=[['wave_height','ft',125], ['wave_period','s',60], ['swell_wave_height','ft',125], ['swell_wave_period','s',60]];
+const limits=[...windFields.slice(0,3),...seaFields,windFields[3]].map(field=>field[2]);
+
+// Availability order only. A future measured policy can rank each candidate
+// for this region, variable and lead without changing readers or trip scores.
+export function selectSeries(region,variable,candidates,now,rank=option=>option.priority){
+  const chosen=new Map();
+  for(const [priority,{name,run}] of candidates.entries()){
+    if(!run || now-run.issue>18*3600)continue;
+    for(const [time,[value]] of run.values){
+      if(value==null)continue;
+      const order=rank({region,variable,model:name,leadHours:(time-run.issue)/3600,priority});
+      if(!Number.isFinite(order) || order>=(chosen.get(time)?.order??Infinity))continue;
+      chosen.set(time,{order,priority,issued:run.issue,name,value});
+    }
+  }
+  return chosen;
+}
+
+// Wind speed and combined seas are useful when full hourly inputs fail.
+// Never put a borrowed value into the rows used for ratings or watches.
+function backup(feed,place,now,wind,sea){
+  const fields=[
+    ['wind',windFields[0],'NOAA GFS',wind,'ECMWF IFS','ecmwf_ifs025'],
+    ['seas',seaFields[0],'NOAA GFS-Wave',sea,'ECMWF WAM','ecmwf_wam']
+  ];
+  const series=new Map();
+  let needed=false;
+  for(const [key,spec,primary,run,alternate,id] of fields){
+    const other=point(feed,id,place,[spec],now);
+    const chosen=selectSeries(place.region,spec[0],[{name:primary,run},{name:alternate,run:other}],now);
+    for(const [t,{priority,issued,name,value}] of chosen){
+      if(priority)needed=true;
+      if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,values:[]});
+      series.get(name).values.push([t,value]);
+    }
+  }
+  return needed?[...series.values()]:undefined;
+}
+
+function models(feed, place, now) {
+  const wind = point(feed, 'gfs_global', place, windFields, now);
+  const sea = point(feed, 'ncep_gfswave016', place, seaFields, now);
+  const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
+  const hours = Array.from(times).sort((a, b) => a - b).map(t => {
+    const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
+    return [t,speed,gust,direction,...sea?.values.get(t) || [null,null,null,null],visibility];
+  });
+  return { windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+}
+
+export function advisories(source, zone, now) {
+  const checked = stamp(source?.checked_at);
+  const empty = { zone, checked: null, events: [] };
+  if (source?.status !== 'ok' || source.kind !== 'advisory' || source.id !== 'alerts-' + zone
+      || !checked || checked > now || !Array.isArray(source.data?.alerts)) return empty;
+  const events = [];
+  for (const a of source.data.alerts) {
+    const from = stamp(a?.onset || a?.effective), until = stamp(a?.ends || a?.expires), expires = stamp(a?.expires);
+    if (!from || !until || until <= from || !expires || typeof a.event !== 'string'
+        || !/^[A-Za-z -]{1,80}$/.test(a.event)) return empty;
+    events.push({ name: a.event, from, until, expires });
+  }
+  return { zone, checked, events };
+}
+
+function tideStation(source, now) {
+  const data = source?.data;
+  const checked = stamp(source?.checked_at);
+  if (source?.id !== 'tides' || !checked || checked > now || source.kind !== 'prediction'
+      || typeof source.name !== 'string' || !/^NOAA [A-Za-z ,·-]{2,90}$/.test(source.name)
+      || data?.datum !== 'MLLW' || data.units !== 'ft' || data.timezone !== 'UTC'
+      || typeof data.station!=='string' || !/^\d{7}$/.test(data.station)) return null;
+  return {checked,station:data.station,name:source.name};
+}
+
+function tides(source, now) {
+  const ref=tideStation(source,now), data=source?.data;
+  if (!ref || source.status!=='ok' || !Array.isArray(data.predictions)) return null;
+  const turns = data.predictions.flatMap(t => {
+    const time = stamp(t?.time);
+    return time && ['H','L'].includes(t.type) && Number.isFinite(t.height_ft) && Math.abs(t.height_ft) < 30
+      ? [[time, t.type, +t.height_ft.toFixed(1)]] : [];
+  });
+  if (turns.length!==data.predictions.length || turns.some((t,i)=>i && t[0]<=turns[i-1][0])) return null;
+  return turns.length ? { ...ref, turns } : null;
+}
+
+function buoys(sources, now) {
+  return Object.entries(sources).flatMap(([id, src]) => {
+    const d = src?.data, obs = d?.observations?.[0], time = stamp(obs?.time);
+    if (!/^buoy-\d{5}$/.test(id) || src?.status !== 'ok' || id !== 'buoy-' + d?.station
+        || !time || time > now || stamp(d?.sample_at) !== time) return [];
+    const h = d.units?.WVHT === 'm' ? positive(obs.WVHT, 40) : null;
+    const w = d.units?.WSPD === 'm/s' ? positive(obs.WSPD, 120) : null;
+    const c = d.units?.WTMP === 'degC' && obs.WTMP >= -3 && obs.WTMP < 45 && Number.isFinite(obs.WTMP) ? obs.WTMP : null;
+    return h === null && w === null && c === null ? [] : [{
+      station: d.station, time, feet: h === null ? null : +(h / .3048).toFixed(1),
+      knots: w === null ? null : Math.round(w * 3600 / 1852), fahrenheit: c === null ? null : Math.round(c * 1.8 + 32),
+    }];
+  });
+}
+
+// A transport failure may leave a useful hourly reference. Keep it out of
+// current model rows, including for readers that predate this field.
+function previousHours(pack, id, now, retained=false) {
+  const p=pack?.points?.[id];
+  if(!p || !Array.isArray(p.hours))return;
+  const measured=!retained && p.hours.some(r=>Array.isArray(r) && r[1]!=null && r[4]!=null)
+    && [p.windAt,p.seaAt].every(t=>Number.isInteger(t) && t>=pack.saved-64800);
+  const old=measured?p:p.previous;
+  const saved=measured?pack.saved:old?.saved;
+  if(!Number.isInteger(saved) || saved>pack.saved || !Number.isInteger(pack.saved) || pack.saved>now ||
+      ![old?.windAt,old?.seaAt].every(t=>Number.isInteger(t) && t<=saved && t>=now-36*3600))return;
+  const {hours,windAt,seaAt}=old;
+  if(!Array.isArray(hours) || !hours.length || hours.length>8*24+1 ||
+      !hours.every((row,i)=>Array.isArray(row) && row.length===9 &&
+        Number.isInteger(row[0]) && row[0]%3600===0 && (!i || row[0]>hours[i-1][0]) &&
+        row[0]>=Math.max(saved-86400,Math.min(windAt,seaAt)) && row[0]<=saved+7*86400 &&
+        row.slice(1).every((x,j)=>positive(x,limits[j])===x)))return;
+  return {saved,windAt,seaAt,hours};
+}
+
+// Only the typed, dated numeric series can survive a later outage. Local
+// exports may also supply a prior, so reconstruct the allowlisted fields.
+function previousBackup(pack,id,now,retained=false){
+  const p=pack?.points?.[id];
+  const old=!retained && p?.backup?{saved:pack.saved,backup:p.backup}:p?.lastBackup;
+  if(!old || !Number.isInteger(old.saved) || old.saved>pack.saved ||
+     !Number.isInteger(pack.saved) || pack.saved>now || now-old.saved>129600 ||
+     !Array.isArray(old.backup) || !old.backup.length || old.backup.length>4)return;
+  const backup=[];
+  for(const entry of old.backup){
+    const {name,key,issued,values}=entry??{};
+    if(!(key==='wind'?['NOAA GFS','ECMWF IFS']:key==='seas'?['NOAA GFS-Wave','ECMWF WAM']:[]).includes(name) ||
+       !Number.isInteger(issued) || issued>old.saved || old.saved-issued>64800 || now-issued>129600 ||
+       !Array.isArray(values) || !values.length || values.length>193 ||
+       !values.every((pair,i)=>Array.isArray(pair) && pair.length===2 && Number.isInteger(pair[0]) &&
+         pair[0]%3600===0 && pair[0]>=issued && pair[0]<=old.saved+7*86400 &&
+         (!i || values[i-1][0]<pair[0]) && positive(pair[1],key==='wind'?200:125)!=null))return;
+    backup.push({key,name,issued,alternate:name.startsWith('ECMWF'),values});
+  }
+  return {saved:old.saved,backup};
+}
+
+// A forecast can have good hours on either side of a gap. Keep one
+// original edition for the missing pairs. Never mix its clocks or values
+// with the current series, or send a duplicate on a complete refresh.
+function pairs(p){
+  if(!p.backup)return new Set(p.hours.filter(h=>h[1]!=null && h[4]!=null).map(h=>h[0]));
+  const wind=new Set(),sea=new Set();
+  for(const r of p.backup)for(const [t] of r.values)(r.key==='wind'?wind:sea).add(t);
+  return new Set([...wind].filter(t=>sea.has(t)));
+}
+
+export function currentPairs(p,now){
+  if(!p.backup && (p.windAt<now-64800 || p.seaAt<now-64800))return new Set();
+  return pairs(p);
+}
+
+// True when every point pairs wind with seas for every upcoming hour from
+// its first listed hour to its last. An hour both models omit is a hole too.
+// Overlapping writers may keep only such an edition aside.
+export function completeEdition(pack,now){
+  const start=Math.floor(now/3600)*3600,points=Object.values(pack?.points||{});
+  return points.length>0 && points.every(p=>{
+    const listed=[...p.hours.map(h=>h[0]),...(p.backup||[]).flatMap(r=>r.values.map(v=>v[0]))]
+      .filter(t=>t>=start);
+    const paired=[...currentPairs(p,now)].filter(t=>t>=start);
+    if(!paired.length)return false;
+    const span=(Math.max(...listed)-Math.min(...listed))/3600+1;
+    return paired.length===span;
+  });
+}
+
+// A shorter edition with no gap also looks complete when every model drops
+// its first or last hour. True when `held` pairs an upcoming hour at any
+// point that `pack` lacks, so an overlapping writer must not replace it.
+export function pairsMore(held,pack,now){
+  const start=Math.floor(now/3600)*3600;
+  return Object.entries(held?.points||{}).some(([id,h])=>{
+    const p=pack?.points?.[id];
+    if(!h || !Array.isArray(h.hours))return false;
+    const mine=p && Array.isArray(p.hours)?currentPairs(p,now):new Set();
+    return [...currentPairs(h,now)].some(t=>t>=start && !mine.has(t));
+  });
+}
+
+// One point's upcoming hours that pair wind with seas, in order. In a
+// complete edition they run without a gap from the first to the last.
+export function upcomingPairs(p,now){
+  const start=Math.floor(now/3600)*3600;
+  if(!p || !Array.isArray(p.hours))return [];
+  return [...currentPairs(p,now)].filter(t=>t>=start).sort((a,b)=>a-b);
+}
+
+// More upcoming hours win, then more hours overall, then the edition that
+// reaches the nearer hour; a full tie keeps the recent one.
+function fillGaps(current,now,recent,held){
+  const start=current.size?Math.floor(now/3600)*3600:0,hour=Math.floor(now/3600)*3600;
+  const missing=p=>p?[...pairs(p)].filter(t=>t>=start && !current.has(t)).sort((a,b)=>a-b):[];
+  const r=missing(recent),h=missing(held),ahead=x=>x.filter(t=>t>=hour);
+  const rank=ahead(h).length-ahead(r).length || h.length-r.length || (h.length && r[0]-h[0]);
+  return rank>0?held:r.length?recent:undefined;
+}
+
+/** @param {import('../types/model.js').Pack} [prior] */
+export function project(area, places, forecast, brief, now, prior=undefined) {
+  if ((forecast && forecast.region_id !== area.region) || (brief && (brief.region_id !== area.region
+      || brief.schema_version !== 1 || brief.part !== 'brief'))) throw Error('Wrong feed for ' + area.region);
+  const sources = brief?.sources || {};
+  const points=Object.fromEntries(places.map(p=>[p.point,models(forecast,p,now)]));
+  if(prior?.id===area.region){
+    for(const id of Object.keys(points)){
+      const p=points[id];
+      const current=currentPairs(p,now);
+      const previous=fillGaps(current,now,previousHours(prior,id,now),previousHours(prior,id,now,true));
+      if(previous)points[id].previous=previous;
+      const lastBackup=fillGaps(current,now,previousBackup(prior,id,now),previousBackup(prior,id,now,true));
+      if(lastBackup)points[id].lastBackup=lastBackup;
+    }
+  }
+  return {
+    id: area.region, saved: now,
+    points,
+    zones: area.zones.map(z => advisories(sources['alerts-' + z], z, now)),
+    tides: tides(sources.tides, now),
+    // A retained source failed its last check. Keep the station reference
+    // for a direct lookup, never the old predictions or provider error.
+    tideGap: sources.tides?.status==='retained'?tideStation(sources.tides,now):undefined,
+    buoys: buoys(sources, now),
+  };
+}

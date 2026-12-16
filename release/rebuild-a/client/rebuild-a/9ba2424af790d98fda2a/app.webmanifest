@@ -1,0 +1,17 @@
+{
+  "id": "/rebuild-a/9ba2424af790d98fda2a/",
+  "name": "SkipperCast California",
+  "short_name": "SkipperCast",
+  "description": "California fishing windows and coastal maps.",
+  "start_url": "/rebuild-a/9ba2424af790d98fda2a/",
+  "scope": "/rebuild-a/9ba2424af790d98fda2a/",
+  "lang": "en-US",
+  "display": "standalone",
+  "background_color": "#f4f6f1",
+  "theme_color": "#062f39",
+  "icons": [
+    {"src":"/rebuild-a/9ba2424af790d98fda2a/art/icon-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"/rebuild-a/9ba2424af790d98fda2a/art/icon-512.png","type":"image/png","sizes":"512x512"},
+    {"src":"/rebuild-a/9ba2424af790d98fda2a/art/mask-512.png","type":"image/png","sizes":"512x512","purpose":"maskable"}
+  ]
+}

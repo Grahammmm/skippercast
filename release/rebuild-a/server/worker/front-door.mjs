@@ -1,0 +1,305 @@
+// One front door. Both immutable releases carry the same two clients.
+// No flag in a request, cookie, account, database or live control plane can switch the entry.
+import {regionalReads,preserveWarnings} from './regions.mjs';
+import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
+const origin='https://skippercast.com';
+const namespace='/rebuild-a/';
+
+function navigation(request){
+  const mode=request.headers.get('Sec-Fetch-Mode');
+  // Chromium changes a navigation to same-origin when a service worker sets
+  // cache: no-store. It keeps the HTML Accept header. A precache requests */*.
+  return mode==='navigate' || (!mode || mode==='same-origin') && /\btext\/html\b/i.test(request.headers.get('Accept')||'');
+}
+
+function reply(request,edition,body,status,headers={}){
+  return new Response(request.method==='HEAD'?null:body,{status,headers:{
+    ...edition.security,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    ...(status===302?{}:{'X-Robots-Tag':'noindex, nofollow, noarchive'}),...headers
+  }});
+}
+
+export function frontDoor(legacy,edition,entry='bridge'){
+  const {scope,directory,staticFiles}=edition;
+  if(!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(scope)||!['bridge','candidate'].includes(entry))
+    throw Error('Unknown release');
+  const regions=new Set(directory.areas.map(a=>a.region));
+  const allowed=new Set(staticFiles);
+  const primary=entry==='candidate';
+  return {...legacy,async fetch(request,env,ctx){
+    const url=new URL(request.url),path=url.pathname;
+    const get=request.method==='GET'||request.method==='HEAD';
+    const send=(...args)=>reply(request,edition,...args);
+    const redirect=Location=>send(null,302,{Location});
+    // Preserve the legacy cache warmer, accounts, writes, secondary host, area parameters
+    // and every existing map and document handler. Never pick a replacement port.
+    if(!path.startsWith(namespace)){
+      if(get && url.origin===origin){
+        if(path==='/' && !url.search && primary && navigation(request))return redirect(scope);
+        if(path==='/terms'||path==='/licenses')return redirect(path+'.html');
+      }
+      return legacy.fetch(request,env,ctx);
+    }
+    if(url.origin!==origin || !path.startsWith(scope))return send(null,404);
+    if(!get)return send(null,405,{Allow:'GET, HEAD'});
+    const key=path.slice(scope.length);
+    if(!key){
+      // A connected launch of an installed guest client must honor an undo.
+      // The service worker's own cache fill is not a navigation.
+      if(!primary && navigation(request))return redirect('/');
+      return send(edition.html,200,{'Content-Type':'text/html; charset=utf-8'});
+    }
+    if(key==='sw.js' && !url.search)return send(edition.sw,200,{
+      'Content-Type':'text/javascript; charset=utf-8','Service-Worker-Allowed':scope
+    });
+    const id=key.match(/^data\/([a-z-]+)\.json$/)?.[1];
+    if(regions.has(id)){
+      if(url.search)return send(null,404);
+      const pack=await regionPack(id,edition,req=>legacy.fetch(req,env,ctx)).catch(()=>null);
+      return pack?send(JSON.stringify(pack),200,{'Content-Type':'application/json'}):send(null,503);
+    }
+    if(!allowed.has(key))return send(null,404);
+    const guide=!key.includes('.');
+    if(!primary && guide && navigation(request))return redirect('/');
+    const asset=await env.ASSETS.fetch(new Request(origin+path));
+    if(asset.status!==200)return send(null,404);
+    return send(asset.body,200,{'Content-Type':asset.headers.get('Content-Type'),
+      'Cache-Control':guide?'no-store':'public, max-age=31536000, immutable'});
+  }};
+}
+
+// Fixed NWS reads only. Cache per edge for one minute, including failed
+// reads. Keep coastal text separate from the alert feed and preserve dates.
+async function nws(request,cache){
+  const url=new URL(request.url);
+  const text=!url.search && /^\/zones\/coastal\/PZZ\d{3}\/forecast$/.test(url.pathname);
+  if(url.origin!=='https://api.weather.gov'||(!text && url.pathname!=='/alerts/active'))throw Error('Unsupported source');
+  const key=origin+namespace+(text?url.pathname.slice(1):'alerts'+url.search);
+  const missed=key+'&unavailable';
+  let held=await cache.match(key) || await cache.match(missed);
+  if(!held){
+    const raw=await fetch(request).catch(()=>null);
+    const ok=raw?.status===200 && raw.headers.has('Date');
+    held=new Response(ok?raw.body:null,{headers:{'Cache-Control':'public, max-age=60',
+      'Content-Type':raw?.headers.get('Content-Type')||'text/plain',
+      'X-Source-Date':ok?raw.headers.get('Date'):''}});
+    await cache.put(ok?key:missed,held.clone());
+  }
+  const date=held.headers.get('X-Source-Date');
+  if(!date)throw Error('Alert check unavailable');
+  return new Response(held.body,{headers:{Date:date,'Content-Type':held.headers.get('Content-Type')}});
+}
+
+// Cache.put cannot compare timestamps. A shortcut holds the merged history
+// through a numbered position. A late shortcut write can move that pointer
+// back, but a reader still sees every successor. Only public readings go
+// into this edge-local cache. Eviction or a different edge remains a miss.
+const kept=(age=129600)=>({headers:{'Cache-Control':'public, max-age='+age}});
+async function history(cache,base,clock,combine,update,age=129600,cursor=undefined){
+  const read=async k=>(await cache.match(base+k))?.json();
+  const put=(k,v)=>cache.put(base+k,Response.json(v,kept(age)));
+  const head=cursor??await read('confirmed');
+  let state=head?.state,next=head?.next??0,gap=head?.gap??false;
+  for(let step=0;step<64;step++,next++){
+    const slot=next+'/',closed=slot+'closed',body=slot+'body';
+    // A weather read can resume at the open position it just observed.
+    // The check *after* the ticket write is still mandatory.
+    let at=cursor && !step?null:await read(closed);
+    if(!at){
+      if(!update)return {state,next,gap};
+      const merged=combine(state,update);
+      if(merged===state)return {state,next,gap};
+      // A writer must see the gate open after leaving its ticket, then
+      // see its own ticket after closing it. At most one writer succeeds.
+      const ticket=crypto.randomUUID();
+      await put(slot+'writer',ticket);
+      at=await read(closed);
+      if(!at){
+        at=clock();
+        await put(closed,at);
+        const last=await read(slot+'writer');
+        if(!last)return {state:merged,next,gap}; // non-storing cache
+        if(last===ticket){
+          await put(body,update);
+          if(await read(slot+'skipped'))continue; // reapply after a very late write
+          state=merged;
+          if(!gap)await put('confirmed',{next:next+1,state});
+          if(cursor)return; // a weather save needs no readback for this response
+          update=undefined;
+          continue;
+        }
+      }
+    }
+    let delta=await read(body);
+    // An unfinished position cannot hold up another region. Keep it in
+    // the visible tail. After 30s a writer may seal an abandoned position:
+    // either its second read sees the update or the paused writer retries.
+    if(!delta && update && at<=clock()-30){
+      await put(slot+'skipped',true);
+      delta=await read(body);
+    }else if(!delta)gap=true;
+    if(delta)state=combine(state,delta);
+  }
+  throw Error('Too many overlapping regional updates');
+}
+
+// At the same source second, neither reply can cancel the other's active
+// warnings. Dropping an ended event and adding its replacement can leave
+// the count unchanged. Keep the old object only for an unchanged set.
+function sameSecond(held,incoming,now){
+  const live=held.events.filter(e=>e.until>now);
+  const {events}=preserveWarnings({...held,checked:null,events:live},incoming,now);
+  if(events.length===held.events.length && events.every((e,i)=>e===held.events[i]))return held;
+  return {...held,events};
+}
+
+// One NWS response covers all regions. Merge each verified zone independently.
+// An incomplete feed may keep warnings but can never clear another zone.
+function zoneHistory(cache,scope,clock){
+  let writing;
+  return async (zone,previous,now,active)=>{
+    if(!writing){
+      const rows=active?[...active.values()].filter(z=>z.checked):[];
+      const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
+      const combine=(state,changes)=>{
+        const merged={...state};
+        let changed=false;
+        for(const z of changes){
+          const held=merged[z.zone];
+          if(!held || z.checked>held.checked){
+            merged[z.zone]=z;
+            changed=true;
+          }else if(z.checked===held.checked){
+            const both=sameSecond(held,z,now);
+            if(both!==held){
+              merged[z.zone]=both;
+              changed=true;
+            }
+          }
+        }
+        return changed?merged:state;
+      };
+      writing=history(cache,origin+scope+'verified/all/',clock,combine,rows.length?rows:undefined,age);
+    }
+    const cached=(await writing).state?.[zone.zone];
+    // Either the regional copy or the shared history can be evicted first.
+    let known=cached;
+    if(!cached || previous?.checked>cached.checked)known=previous;
+    else if(previous?.checked===cached.checked)known=sameSecond(cached,previous,now);
+    if(!zone.checked)return preserveWarnings(zone,known,now);
+    if(known?.checked>zone.checked)
+      return preserveWarnings({zone:zone.zone,checked:null,events:[]},known,now);
+    if(known?.checked===zone.checked){
+      const merged=sameSecond(zone,known,now);
+      if(merged!==zone)return {...merged,checked:null};
+    }
+    return zone;
+  };
+}
+
+export async function regionPack(id,{scope,directory},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
+  const cache=await storage.open('sc-regions-v1');
+  const key=origin+scope+'data/'+id+'.json';
+  const held=await (await cache.match(key))?.json();
+  const prior=held?.id===id && held.saved<=now() ? held : undefined;
+  const resolveZone=zoneHistory(cache,scope,now);
+  if(prior && now()-prior.saved<60){
+    // Another supported region may already have observed a later bulletin.
+    const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
+    return {...prior,zones};
+  }
+  // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
+  // through the public host, no visitor credentials, no shared pending requests.
+  const modelKey=key+'/weather',fullKey=modelKey+'/full/';
+  const cursor=await history(cache,fullKey,now,saveEdition);
+  const saved=cursor.state;
+  const read=regionalReads(directory,req=>new URL(req.url).origin===origin?readLocal(req):nws(req,cache),
+    now,resolveZone,async()=>saved?.coastal);
+  const weather=await (await cache.match(modelKey))?.json();
+  const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
+  const base=recent?{...weather,zones:prior?.zones}:prior;
+  const full=fullEdition(saved,id,now());
+  const pack=await read(id,full?keepEdition(base,full):base);
+  if(!pack)return null;
+  const text=pack.coastal;
+  const fresh=text && !text.heldAt && text.issued<=pack.saved;
+  const complete=completeEdition(pack,pack.saved);
+  try{
+    if(fresh || complete)await history(cache,fullKey,now,saveEdition,{
+      saved:pack.saved,coastal:fresh?text:undefined,points:complete?pack.points:undefined
+    },129600,cursor);
+    // An unchecked result can supply saved weather but never a verified response.
+    if(pack.zones.every(z=>z.checked))
+      await cache.put(key,Response.json(pack,kept()));
+    else if(fresh || Object.values(pack.points).some(p=>p.backup || p.hours.some(h=>h[1]!=null && h[4]!=null)))
+      await cache.put(modelKey,Response.json({id,saved:pack.saved,points:pack.points,coastal:pack.coastal},kept()));
+  }catch{
+    // Saving a reference for a later visit must not hide today's warning.
+    // Alert verification above still fails closed.
+    console.warn('Could not cache the regional forecast');
+  }
+  return pack;
+}
+
+// Retain a complete point per first paired hour, choosing the longest
+// uninterrupted run. Equal lengths at different starts are not interchangeable.
+// Only a new *complete* forecast advances the one-hour comparison window.
+// Saving coastal text alone must not discard any of those forecasts.
+function saveEdition(state,pack){
+  let {coastal,editions=[]}=state??{};
+  if(pack.coastal && (!coastal || pack.coastal.issued>coastal.issued))
+    coastal={...pack.coastal,heldAt:pack.saved};
+  if(pack.points){
+    const newest=Math.max(pack.saved,...editions.map(e=>e.saved));
+    const choices=new Map();
+    const current=Object.entries(pack.points).map(([name,point])=>{
+      const pairs=upcomingPairs(point,pack.saved);
+      const {windAt,seaAt,hours,backup}=point;
+      return {name,saved:pack.saved,point:{windAt,seaAt,hours,backup},first:pairs[0],count:pairs.length};
+    });
+    for(const e of [...editions,...current]){
+      if(newest-e.saved>=3600)continue;
+      const key=e.name+'/'+e.first,held=choices.get(key);
+      if(!held || e.count>held.count || e.count===held.count && e.saved>held.saved)choices.set(key,e);
+    }
+    editions=[...choices.values()];
+  }
+  return {editions,coastal};
+}
+
+// More upcoming paired hours win; at equal counts the one that reaches the
+// nearer hour, then the newer save.
+function better(a,b,now){
+  const x=upcomingPairs(a.point,now),y=upcomingPairs(b.point,now);
+  return x.length-y.length || (x.length && y[0]-x[0]) || a.saved-b.saved;
+}
+
+function fullEdition(state,id,now){
+  const pick={};
+  for(const e of state?.editions??[]){
+    if(e.saved<=now && now-e.saved<=129600 && (!pick[e.name] || better(e,pick[e.name],now)>0))pick[e.name]=e;
+  }
+  const chosen=Object.values(pick);
+  if(!chosen.length)return;
+  return {id,saved:Math.min(...chosen.map(e=>e.saved)),
+    points:Object.fromEntries(chosen.map(e=>[e.name,e.point])),
+    at:Object.fromEntries(chosen.map(e=>[e.name,e.saved]))};
+}
+
+// Offer the saved complete edition as each point's retained reference when
+// it is newer than the one the base pack carries. The feed layer validates
+// and dates it again, and still prefers fuller current hours. A point's
+// edition may be up to an hour older than another's; the pack keeps the older.
+function keepEdition(base,{at,...full}){
+  if(!base || full.saved>base.saved)return {...full,zones:base?.zones};
+  const points=Object.fromEntries(Object.entries(base.points||{}).map(([n,p])=>{
+    const f=full.points?.[n],saved=at[n];
+    if(!f)return [n,p];
+    const q={...p};
+    if(f.hours?.length && saved>(p.previous?.saved??0))
+      q.previous={saved,windAt:f.windAt,seaAt:f.seaAt,hours:f.hours};
+    if(f.backup && saved>(p.lastBackup?.saved??0))q.lastBackup={saved,backup:f.backup};
+    return [n,q];
+  }));
+  return {...base,points};
+}
