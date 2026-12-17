@@ -16,16 +16,16 @@ class HabitatDynamicsTests(unittest.TestCase):
         from skippercast.platform.contracts import load_catalogs
         _, catalog = load_catalogs()
         cfg = catalog["noaa-viirs-merged-chlorophyll"]
-        self.assertEqual(cfg["adapter"], "noaa-ncss-chlorophyll")
+        self.assertEqual(cfg["adapter"], "noaa-s3-chlorophyll")
         self.assertEqual(cfg["max_age_hours"], 96)
         self.assertEqual(cfg["request"]["max_age_hours"], 96)
-        dataset = cfg["request"]["dataset"] + "/V2026290_D1_NPP-N20_WW00_chloci.nc"
-        layer = _satellite_layer({(35, -121): {"chlorophyll": .5}}, [.0375, .0375],
+        dataset = cfg["request"]["dataset"] + "/2026/12/15/example.nc"
+        layer = _satellite_layer({(35, -121): {"chlorophyll": .5}}, [.006, .0075],
                                  {"2026-10-17T12:00:00Z"}, cfg["documentation_url"], dataset,
                                  {"attrs": {"NC_GLOBAL": {"license": "fixture"}}},
                                  "chlorophyll", [-121.1, 34.9, -120.8, 35.1])
-        self.assertIn("NOAA NPP/NOAA-20 merged VIIRS OCI", layer["limitations"])
-        self.assertIn("0.0375° latitude by 0.0375° longitude grid spacing", layer["limitations"])
+        self.assertIn("NOAA-21 VIIRS West Coast", layer["limitations"])
+        self.assertIn("Nominal 750 m projected grid; latitude spacing varies", layer["limitations"])
         self.assertIn("clouds and failed retrievals remain gaps", layer["limitations"])
         self.assertIn("not bait biomass or immediate feeding activity", layer["limitations"])
         self.assertNotIn("MODIS", layer["limitations"])

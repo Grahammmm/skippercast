@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- West Coast chlorophyll uses NOAA-21 VIIRS 750 m observations. The map keeps the actual observation time and leaves cloud and quality gaps blank. The feed freshness check reports frozen data even when the provider still answers.
+
 - The guest trip planner ships alongside the existing site. It compares three-hour windows, shows tide predictions and buoy readings, and keeps marine warnings visible when the forecast is incomplete. Saved map links still open the original map.
 
 - Text advisor rules (G-only preview, AGE-915): a trip plan for salmon after the statewide closure ends (from 2027-04-03) no longer says the season "shows open" in the Northern, Mendocino, San Francisco and Southern areas. The 2026 table files those areas' salmon closures as rows with only a dated closed window (no season dates, no bag), and once the window had passed the plan read such a row as open all year. It now reads it as expired, like a dated 2026 season row: "shows closed for that day, but that rule is due for review, so double-check", and the photo ID no longer quotes last year's window ("closed May 1 to May 15") as this year's. The 2027 salmon dates come from CDFW in March and April 2027. Fish Brain answers are unchanged.

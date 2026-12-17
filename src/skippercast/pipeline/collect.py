@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .. import http
 
-from . import parsers
+from . import noaa21_chlorophyll, parsers
 from ..forecast import local as forecast_local
 from .regulations import regulatory_snapshot, watch_jobs
 from .settings import settings, previous_for_region
@@ -219,6 +220,14 @@ def publication(environ=None):
     return {"published_at": stamp(), "run_id": run_id(environ)}
 
 
+@lru_cache(maxsize=noaa21_chlorophyll.MAX_GRANULES + 1)
+def _noaa21_response(session, now, url, limit):
+    # The regional publisher shares one run clock. Reuse the bounded bytes and
+    # original HTTP receipt across regions, never across cycles or for other hosts.
+    return session.get(url, timeout=25, max_bytes=limit, attempts=2, retry_statuses=RETRY_STATUSES,
+                       allowed_hosts=(noaa21_chlorophyll.HOST,), follow_redirects=False)
+
+
 class Client:
     """Bounded source reads for one collected source; `requests` holds one receipt per attempt.
 
@@ -268,15 +277,21 @@ class Client:
 
     def get(self, url, as_json=False, as_pdf=False, as_binary=False):
         public_url(url)
-        coastwatch = urlsplit(url).hostname == 'coastwatch.pfeg.noaa.gov'
+        endpoint = urlsplit(url)
+        coastwatch = endpoint.hostname == 'coastwatch.pfeg.noaa.gov'
         limit = 35_000_000 if as_pdf else 5_000_000
         # Server errors and throttling are retried; CoastWatch also answers bursts with 403.
         retry = RETRY_STATUSES | ({403} if coastwatch else set())
         options = {} if self.cache is ... else {"cache": self.cache}
         try:
-            response = self.session.get(
-                url, headers={"Accept": "application/json" if as_json else "*/*", "Accept-Encoding": "gzip"},
-                timeout=25, max_bytes=limit, attempts=3 if coastwatch else 2, retry_statuses=retry, **options)
+            if endpoint.netloc == noaa21_chlorophyll.HOST and self.cache is ...:
+                if as_binary and noaa21_chlorophyll.KEY.fullmatch(endpoint.path.removeprefix('/')):
+                    limit = noaa21_chlorophyll.MAX_FILE_BYTES
+                response = _noaa21_response(self.session, self.now, url, limit)
+            else:
+                response = self.session.get(
+                    url, headers={"Accept": "application/json" if as_json else "*/*", "Accept-Encoding": "gzip"},
+                    timeout=25, max_bytes=limit, attempts=3 if coastwatch else 2, retry_statuses=retry, **options)
         except http.SourceError as error:
             self._record(url, error.receipt or http.Receipt(url=url), error)
             raise
@@ -387,6 +402,11 @@ def grid_loader(kind, bounds=None, config=None):
     if config and config.get("adapter") == "noaa-ncss-chlorophyll":
         if kind != "chlorophyll": raise ValueError("NOAA NCSS chlorophyll adapter only supports chlorophyll")
         return legacy_chlorophyll_access_hold
+    if config and config.get("adapter") == "noaa-s3-chlorophyll":
+        if kind != "chlorophyll" or config.get("base_url") != noaa21_chlorophyll.BASE:
+            raise ValueError("NOAA-21 S3 chlorophyll binding changed")
+        # Keep the daily history envelope small; the live habitat tiles use native resolution.
+        return lambda client: noaa21_chlorophyll.fetch(client, bounds, stride=3)
     if config and config.get("adapter") == "noaa-ncss-hfr":
         if kind != "currents": raise ValueError("NOAA NCSS HFR adapter only supports currents")
         from .noaa_hfr import fetch

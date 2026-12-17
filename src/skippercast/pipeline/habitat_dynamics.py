@@ -13,6 +13,7 @@ import re
 import shutil
 from urllib.parse import quote, urlparse
 
+from . import noaa21_chlorophyll
 from .collect import Client, legacy_chlorophyll_access_hold, source, stamp
 from .parsers import erddap_metadata, erddap_query, erddap_grid
 from .ocean import dap, bounds_indices
@@ -152,18 +153,24 @@ def _resolution(meta):
 def satellite(client, region, request, kind):
     """Use the reviewed ERDDAP adapter without its historical display stride."""
     native_axes = None
-    if request.get("adapter") == "noaa-ncss-sst":
-        from .noaa_sst import fetch
+    adapter = request.get("adapter")
+    if adapter in {"noaa-ncss-sst", "noaa-s3-chlorophyll"}:
+        if adapter == "noaa-ncss-sst":
+            from .noaa_sst import fetch
+        else:
+            if kind != "chlorophyll" or request.get("base_url") != noaa21_chlorophyll.BASE:
+                raise ValueError("NOAA-21 S3 chlorophyll binding changed")
+            fetch = noaa21_chlorophyll.fetch
         west, south, east, north = _bounds(region)
         grid = fetch(client, {"latitude": [south, north], "longitude": [west, east]})
         samples = {(r["latitude"], r["longitude"]): r for r in grid["samples"]}
-        resolution = [.05, .05]
+        resolution = grid["native_resolution_degrees"] if adapter == "noaa-s3-chlorophyll" else [.05, .05]
         times = {grid["sample_at"]}
-        metadata_url = grid["catalog_url"]
+        metadata_url = grid["query_url"] if adapter == "noaa-s3-chlorophyll" else grid["catalog_url"]
         dataset = grid["dataset"]
         meta = {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}
         native_axes = grid.get("native_axes")
-    elif request.get("adapter") == "noaa-ncss-chlorophyll":
+    elif adapter == "noaa-ncss-chlorophyll":
         return legacy_chlorophyll_access_hold(client)
     else:
         samples, resolution, times, metadata_url, dataset, meta = _erddap_satellite(client, region, request, kind)
@@ -244,7 +251,11 @@ def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, ki
     else:
         fields = ["latitude", "longitude", "chlorophyll_mg_m3"]
         product = "NOAA NPP/NOAA-20 merged VIIRS OCI" if dataset.startswith("chlociVIIRSnpp-n20GlobalDailyWW00/") else "satellite"
-        limitations = f"Daily {product} ocean-color observation; clouds and failed retrievals remain gaps. Native {resolution[0]:g}° latitude by {resolution[1]:g}° longitude grid spacing; chlorophyll is not bait biomass or immediate feeding activity."
+        spacing = f"Native {resolution[0]:g}° latitude by {resolution[1]:g}° longitude grid spacing"
+        if dataset.startswith(noaa21_chlorophyll.PREFIX):
+            product = "NOAA-21 VIIRS West Coast"
+            spacing = "Nominal 750 m projected grid; latitude spacing varies"
+        limitations = f"Daily {product} ocean-color observation; clouds and failed retrievals remain gaps. {spacing}; chlorophyll is not bait biomass or immediate feeding activity."
     when = times.pop()
     return {"kind": "analysis" if kind == "sst" else "observation", "sample_at": when,
             "resolution_degrees": resolution, "horizontal_datum": "WGS84", "fields": fields,
@@ -397,7 +408,7 @@ def run(region_id, output, previous_root=None, now=None):
     for kind, ident in (("sst", "sst-analysis"), ("chlorophyll", "chlorophyll-observation")):
         source_id = region["pipeline_sources"].get(kind); cfg = catalog[source_id]
         need = "sea-temperature" if kind == "sst" else "chlorophyll"
-        compatible = {"sst": {"erddap-grid", "noaa-ncss-sst"}, "chlorophyll": {"erddap-grid", "noaa-ncss-chlorophyll"}}
+        compatible = {"sst": {"erddap-grid", "noaa-ncss-sst"}, "chlorophyll": {"erddap-grid", "noaa-ncss-chlorophyll", "noaa-s3-chlorophyll"}}
         if cfg["review_status"] != "approved" or cfg["adapter"] not in compatible[kind] or source_id not in region["source_bindings"][need]:
             raise ValueError("Habitat collection requires reviewed regional satellite bindings")
         request = cfg["request"]
