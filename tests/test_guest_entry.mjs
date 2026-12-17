@@ -109,3 +109,75 @@ test('the guest client withholds the three-hour rating on an overlap, outage, ga
   pack.saved = now - 18 * 3600 - 1;
   assert.equal(read().comfort, null);
 });
+
+test('guest data keeps the forecast but withholds a clear when regional storage fails', async t => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'caches', prior);
+    else delete globalThis.caches;
+  });
+  const now = Date.parse('2026-12-17T16:00:00Z') / 1000;
+  const iso = t => new Date(t * 1000).toISOString();
+  t.mock.method(Date, 'now', () => now * 1000);
+  const area = directory.areas.find(a => a.region === 'morro-bay');
+  const {point, xy, region} = directory.ports.find(p => p.id === 'morro-bay');
+  const key = 'alerts-' + area.zones[0];
+  const model = (field, units, value) => ({
+    meta:{last_run_initialisation_time:now,cycle_iso:iso(now)},
+    data:[{latitude:xy[1], longitude:xy[0], hourly_units:{time:'unixtime',[field]:units},
+      hourly:{time:[now,now+3600,now+7200],[field]:[value,value,value]}}]
+  });
+  const forecast = {region_id:region,requested_points:[[point,xy[1],xy[0]]],
+    models:{gfs_global:model('wind_speed_10m','kn',4),ncep_gfswave016:model('wave_height','ft',2)}};
+  const brief = {schema_version:1,part:'brief',region_id:region,generated_at:iso(now),sources:{
+    [key]:{id:key,status:'ok',kind:'advisory',checked_at:iso(now),
+      data:{alerts:[{event:'Gale Warning',onset:iso(now),ends:iso(now+3600),expires:iso(now+600)}]}}
+  }};
+  let available = true, calls = 0;
+  const local = [];
+  const worker = frontDoor({fetch:async req => {
+    assert.equal(req.credentials,'omit');
+    const {pathname} = new URL(req.url);
+    local.push(pathname);
+    if (available && pathname === '/api/forecast') return Response.json(forecast);
+    if (available && pathname === '/api/daily') return Response.json(brief);
+    return new Response(null,{status:503});
+  }},edition,'candidate');
+  t.mock.method(globalThis,'fetch',async () => {
+    calls++;
+    return new Response(null,{status:503});
+  });
+  const read = () => worker.fetch(request(scope+'data/morro-bay.json'));
+  for (const failure of ['open','regional','full','verified','long tail','healthy']) {
+    local.length = calls = 0;
+    const writes = [];
+    globalThis.caches = {open:async () => {
+      if (failure === 'open') throw Error('cache unavailable');
+      return {
+        match:async k => {
+          calls++;
+          if ((failure === 'regional' && k.endsWith('/data/morro-bay.json')) ||
+              (failure === 'full' && k.includes('/weather/full/')) ||
+              (failure === 'verified' && k.includes('/verified/'))) throw Error('cache read failed');
+          if (failure === 'long tail' && k.endsWith('/closed')) return Response.json(now-10);
+        },
+        put:async k => { calls++; writes.push(k); }
+      };
+    }};
+    const response = await read();
+    assert.equal(response.status,200,failure);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    const data = await response.json();
+    assert.equal(data.saved,now);
+    assert.deepEqual(data.points[point].hours.map(h=>[h[0],h[1],h[4]]),
+      [[now,4,2],[now+3600,4,2],[now+7200,4,2]]);
+    assert.equal(data.zones[0].events[0].name,'Gale Warning');
+    assert.ok(data.zones.every(z=>z.checked===null));
+    assert.equal(writes.includes(origin+scope+'data/morro-bay.json'),false);
+    assert.equal(local.length,3);
+    assert.ok(calls<=32,failure+' used '+calls+' cache or external calls');
+    if (failure==='open') assert.equal(calls,0);
+  }
+  available=false;
+  assert.equal((await read()).status,503);
+});

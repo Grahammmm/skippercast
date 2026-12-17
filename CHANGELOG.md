@@ -6,6 +6,8 @@
 
 - Guest trips now explain a marine alert in one sentence and show poor boat comfort as a number. Fishing uses a 1–10 scale. Open either score for the method and sources.
 
+- A failed cache read no longer hides the whole guest forecast. Active warnings remain visible and an incomplete check cannot certify clear conditions.
+
 - West Coast chlorophyll uses NOAA-21 VIIRS 750 m observations. The map keeps the actual observation time and leaves cloud and quality gaps blank. The feed freshness check reports frozen data even when the provider still answers.
 
 - The guest trip planner ships alongside the existing site. It compares three-hour windows, shows tide predictions and buoy readings, and keeps marine warnings visible when the forecast is incomplete. Saved map links still open the original map.

@@ -144,7 +144,7 @@ function observations(body,id,now) {
 }
 
 // A daily audit or previous observation can supply a warning but never a current all-clear.
-export function preserveWarnings(zone,earlier,now,_active=undefined){
+export function preserveWarnings(zone,earlier,now,_active=undefined,_daily=undefined){
   if(zone.checked)return zone;
   const active=earlier?.zone===zone.zone?earlier.events.filter(e=>e.until>now &&
     !zone.events.some(a=>a.name===e.name && a.from===e.from && a.until===e.until)):[];
@@ -178,7 +178,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     pack.zones=await Promise.all(pack.zones.map(z=>{
       const current=active?.get(z.zone);
       const earlier=previous?.zones?.find(old=>old.zone===z.zone);
-      return resolveZone(current?.checked?current:{...z,checked:null},earlier,now,active);
+      return resolveZone(current?.checked?current:{...z,checked:null},earlier,now,active,z);
     }));
     const fallback=text && (await text || await kept(area.zones[0],previous,held(id),clock()));
     const weather=fallback || Object.values(pack.points).some(p=>p.previous || p.lastBackup || p.backup ||

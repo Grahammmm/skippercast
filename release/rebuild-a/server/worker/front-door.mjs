@@ -72,6 +72,19 @@ export function frontDoor(legacy,edition,entry='bridge'){
   }};
 }
 
+// Keep the rest of the Worker's allowance available to the three local
+// endpoints. A missing shortcut can otherwise cost two reads per old slot.
+function requestCache(raw){
+  let left=32;
+  const use=()=>{if(left<=0)throw Error('Regional read budget exhausted');left--;};
+  return {
+    match(key){use();return raw.match(key);},
+    put(key,value){use();return raw.put(key,value);},
+    request(req){use();return fetch(req);},
+    remaining(){return left;}
+  };
+}
+
 // Fixed NWS reads only. Cache per edge for one minute, including failed
 // reads. Keep coastal text separate from the alert feed and preserve dates.
 async function nws(request,cache){
@@ -82,7 +95,7 @@ async function nws(request,cache){
   const missed=key+'&unavailable';
   let held=await cache.match(key) || await cache.match(missed);
   if(!held){
-    const raw=await fetch(request).catch(()=>null);
+    const raw=await cache.request(request).catch(()=>null);
     const ok=raw?.status===200 && raw.headers.has('Date');
     held=new Response(ok?raw.body:null,{headers:{'Cache-Control':'public, max-age=60',
       'Content-Type':raw?.headers.get('Content-Type')||'text/plain',
@@ -99,12 +112,21 @@ async function nws(request,cache){
 // back, but a reader still sees every successor. Only public readings go
 // into this edge-local cache. Eviction or a different edge remains a miss.
 const kept=(age=129600)=>({headers:{'Cache-Control':'public, max-age='+age}});
-async function history(cache,base,clock,combine,update,age=129600,cursor=undefined){
+async function history(cache,base,clock,combine,{update,age=129600,cursor,progress={}}){
   const read=async k=>(await cache.match(base+k))?.json();
   const put=(k,v)=>cache.put(base+k,Response.json(v,kept(age)));
   const head=cursor??await read('confirmed');
   let state=head?.state,next=head?.next??0,gap=head?.gap??false;
   for(let step=0;step<64;step++,next++){
+    // A later read can fail. The prefix may retain a warning, never confirm a clear.
+    progress.state=state;
+    // Repair a lost shortcut in bounded pieces. Never advance past an
+    // unfinished writer. Leave room for fresh weather and the shared alert
+    // check even when the optional saved weather has a long backlog.
+    if(step && step%4===0){
+      if(!gap && state)await put('confirmed',{next,state});
+      if(combine===saveEdition && !update)break;
+    }
     const slot=next+'/',closed=slot+'closed',body=slot+'body';
     // A weather read can resume at the open position it just observed.
     // The check *after* the ticket write is still mandatory.
@@ -113,6 +135,7 @@ async function history(cache,base,clock,combine,update,age=129600,cursor=undefin
       if(!update)return {state,next,gap};
       const merged=combine(state,update);
       if(merged===state)return {state,next,gap};
+      if(cache.remaining()<7)throw Error('Regional history write deferred');
       // A writer must see the gate open after leaving its ticket, then
       // see its own ticket after closing it. At most one writer succeeds.
       const ticket=crypto.randomUUID();
@@ -144,6 +167,7 @@ async function history(cache,base,clock,combine,update,age=129600,cursor=undefin
     }else if(!delta)gap=true;
     if(delta)state=combine(state,delta);
   }
+  progress.state=state;
   throw Error('Too many overlapping regional updates');
 }
 
@@ -159,11 +183,11 @@ function sameSecond(held,incoming,now){
 
 // One NWS response covers all regions. Merge each verified zone independently.
 // An incomplete feed may keep warnings but can never clear another zone.
-function zoneHistory(cache,scope,clock){
+function zoneHistory(cache,scope,clock,regionalRead){
   let writing;
-  return async (zone,previous,now,active)=>{
+  return async (zone,previous,now,active,daily)=>{
     if(!writing){
-      const rows=active?[...active.values()].filter(z=>z.checked):[];
+      const rows=regionalRead && active?[...active.values()].filter(z=>z.checked):[];
       const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
       const combine=(state,changes)=>{
         const merged={...state};
@@ -183,9 +207,18 @@ function zoneHistory(cache,scope,clock){
         }
         return changed?merged:state;
       };
-      writing=history(cache,origin+scope+'verified/all/',clock,combine,rows.length?rows:undefined,age);
+      const progress={};
+      writing=cache?history(cache,origin+scope+'verified/all/',clock,combine,{update:rows.length?rows:undefined,age,progress})
+        .catch(()=>({state:progress.state,incomplete:true})):Promise.resolve({incomplete:true});
     }
-    const cached=(await writing).state?.[zone.zone];
+    const result=await writing,cached=result.state?.[zone.zone];
+    if(!regionalRead || result.incomplete){
+      // Keep every available positive warning. A partial history cannot certify
+      // an all-clear, replace the verified pack, or enable a watch.
+      let pending={...zone,checked:null};
+      for(const known of [cached,previous,daily])pending=preserveWarnings(pending,known,now);
+      return pending;
+    }
     // Either the regional copy or the shared history can be evicted first.
     let known=cached;
     if(!cached || previous?.checked>cached.checked)known=previous;
@@ -202,11 +235,15 @@ function zoneHistory(cache,scope,clock){
 }
 
 export async function regionPack(id,{scope,directory},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
-  const cache=await storage.open('sc-regions-v1');
   const key=origin+scope+'data/'+id+'.json';
-  const held=await (await cache.match(key))?.json();
+  let cache,held,regionalRead=false;
+  try{
+    cache=requestCache(await storage.open('sc-regions-v1'));
+    held=await (await cache.match(key))?.json();
+    regionalRead=true;
+  }catch{ /* The public local feeds can still provide dated weather. */ }
   const prior=held?.id===id && held.saved<=now() ? held : undefined;
-  const resolveZone=zoneHistory(cache,scope,now);
+  const resolveZone=zoneHistory(cache,scope,now,regionalRead);
   if(prior && now()-prior.saved<60){
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
@@ -215,24 +252,28 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
   // through the public host, no visitor credentials, no shared pending requests.
   const modelKey=key+'/weather',fullKey=modelKey+'/full/';
-  const cursor=await history(cache,fullKey,now,saveEdition);
-  const saved=cursor.state;
-  const read=regionalReads(directory,req=>new URL(req.url).origin===origin?readLocal(req):nws(req,cache),
+  const progress={};
+  const cursor=cache && await history(cache,fullKey,now,saveEdition,{progress}).catch(()=>null);
+  const saved=cursor?.state??progress.state;
+  // Without the shared cache, do not send one external request per visitor.
+  const read=regionalReads(directory,req=>new URL(req.url).origin===origin?readLocal(req):cache && nws(req,cache),
     now,resolveZone,async()=>saved?.coastal);
-  const weather=await (await cache.match(modelKey))?.json();
+  let weather;
+  try{weather=await (await cache?.match(modelKey))?.json();}catch{ /* Optional reference only. */ }
   const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
   const base=recent?{...weather,zones:prior?.zones}:prior;
   const full=fullEdition(saved,id,now());
   const pack=await read(id,full?keepEdition(base,full):base);
-  if(!pack)return null;
+  if(!pack || !cache)return pack;
   const text=pack.coastal;
   const fresh=text && !text.heldAt && text.issued<=pack.saved;
   const complete=completeEdition(pack,pack.saved);
   try{
-    if(fresh || complete)await history(cache,fullKey,now,saveEdition,{
-      saved:pack.saved,coastal:fresh?text:undefined,points:complete?pack.points:undefined
-    },129600,cursor);
+    if(cursor && cache.remaining()>=8 && (fresh || complete))await history(cache,fullKey,now,saveEdition,{
+      cursor,update:{saved:pack.saved,coastal:fresh?text:undefined,points:complete?pack.points:undefined}
+    });
     // An unchecked result can supply saved weather but never a verified response.
+    if(!cache.remaining())return pack;
     if(pack.zones.every(z=>z.checked))
       await cache.put(key,Response.json(pack,kept()));
     else if(fresh || Object.values(pack.points).some(p=>p.backup || p.hours.some(h=>h[1]!=null && h[4]!=null)))
