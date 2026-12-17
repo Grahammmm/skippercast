@@ -59,7 +59,7 @@ export const SOURCE_NAMES = Object.freeze({
   "noaa-h11891": "NOAA H11891: Vicinity of Dume Point",
   "noaa-cpc-enso": "NOAA CPC ENSO Diagnostic Discussion",
   "noaa-blended-sst": "NOAA Geo-Polar Blended night SST, 5 km",
-  "noaa-viirs-merged-chlorophyll": "NOAA NPP/NOAA-20 merged OCI chlorophyll, near real time",
+  "noaa-viirs-merged-chlorophyll": "NOAA-21 VIIRS West Coast 750 m chlorophyll-a",
   "noaa-ndbc-hfr-uswc-6km": "NOAA NDBC HFRNet US West Coast hourly 6 km surface currents",
   "usgs-cape-mendocino": "Offshore Cape Mendocino bathymetry and seafloor character",
   "usgs-csmp-seafloor-character": "California State Waters Map Series seafloor character (DS 781)",

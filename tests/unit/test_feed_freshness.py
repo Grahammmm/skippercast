@@ -219,6 +219,25 @@ class RunAllTests(unittest.TestCase):
         self.assertIn("Public conditions feed", message)
         self.assertIn("Public data feed", message)
 
+    def test_fresh_http_response_does_not_make_frozen_satellite_data_current(self):
+        # A successful fetch republishes a frozen dataset with new retrieval clocks.
+        frozen = source("chlorophyll", "grid", "ok", "2026-09-01T12:00:00Z", RECENT)
+        frozen["max_age_hours"] = 96
+        feeds = self.feeds(feed_of(), feed_of(*feed_of()["sources"].values(), frozen))
+        bits, message = self.run_all(feeds)
+        self.assertEqual(bits, 0)  # chlorophyll stays advisory, not a critical-kind outage
+        self.assertIn("warn chlorophyll (grid): stale, data 631.6 h old", message)
+        self.assertEqual(frozen["status"], "ok")  # monitor does not rewrite the published record
+
+        frozen["data"] = {}
+        self.assertIn("warn chlorophyll (grid): unknown, no data time", self.run_all(feeds)[1])
+        # A recent issue time must not mask a frozen observation clock.
+        frozen["data"] = {"sample_at": "2026-09-01T12:00:00Z", "issued_at": RECENT}
+        self.assertIn("warn chlorophyll (grid): stale, data 631.6 h old", self.run_all(feeds)[1])
+        # Control: an issued-only record (a forecast run) is judged by its issue time.
+        frozen["data"] = {"issued_at": RECENT}
+        self.assertNotIn("warn chlorophyll", self.run_all(feeds)[1])
+
     def test_daily_feed_uses_its_declared_delay_then_the_36_hour_default(self):
         # 31 h old: within the 36 h the daily job declares (the old hard-coded 30 h would have failed it).
         data = feed_of(published="2026-09-26T13:00:00Z", schedule={"max_delay_hours": 36})

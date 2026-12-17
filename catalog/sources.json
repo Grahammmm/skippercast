@@ -2721,19 +2721,19 @@
     },
     {
       "id": "noaa-viirs-merged-chlorophyll",
-      "name": "NOAA NPP/NOAA-20 merged OCI chlorophyll, near real time",
+      "name": "NOAA-21 VIIRS West Coast 750 m chlorophyll-a",
       "provider": "NOAA NESDIS STAR / CoastWatch",
       "needs": [
         "chlorophyll"
       ],
-      "documentation_url": "https://coastwatch.noaa.gov/cwn/products/noaa-msl12-ocean-color-near-real-time-viirs-single-sensor-snpp-and-noaa-20.html",
-      "adapter": "noaa-ncss-chlorophyll",
+      "documentation_url": "https://registry.opendata.aws/noaa-jpss/",
+      "adapter": "noaa-s3-chlorophyll",
       "review_status": "approved",
-      "reviewed_at": "2026-09-24",
+      "reviewed_at": "2026-12-17",
       "rights": {
         "license": "public-domain",
         "attribution": "NOAA NESDIS STAR / CoastWatch",
-        "terms_url": "https://coastwatch.noaa.gov/cwn/products/noaa-msl12-ocean-color-near-real-time-viirs-single-sensor-snpp-and-noaa-20.html",
+        "terms_url": "https://registry.opendata.aws/noaa-jpss/#license",
         "commercial_use": "allowed",
         "attribution_required": false,
         "commercial_note": "U.S. government work; public domain. Credit is requested, not legally required."
@@ -2742,19 +2742,19 @@
         "basis": "Primary publisher or official dataset documentation",
         "transport": "HTTPS; exact provider hosts only"
       },
-      "coverage_note": "Near-real-time daily two-sensor merged Level 3 global OCI chlorophyll at 0.0375 degree (~4 km); cloud and quality gaps stay missing.",
+      "coverage_note": "Near-real-time NOAA-21 West Coast Level 3 granules on a nominal 750 m grid; cloud and quality gaps stay missing.",
       "limitations": [
         "Surface chlorophyll proxy, not bait abundance or fish presence.",
         "Cloud, algorithm and quality gaps remain unfilled; valid-cell density varies by region and date."
       ],
-      "dataset_id": "chlociVIIRSnpp-n20GlobalDailyWW00",
+      "dataset_id": "VR2UCW_WC05_chlora_nc",
       "allowed_hosts": [
-        "coastwatch.noaa.gov"
+        "noaa-nesdis-n21-pds.s3.amazonaws.com"
       ],
       "max_age_hours": 96,
       "request": {
-        "base_url": "https://coastwatch.noaa.gov/thredds",
-        "dataset": "chlociVIIRSnpp-n20GlobalDailyWW00",
+        "base_url": "https://noaa-nesdis-n21-pds.s3.amazonaws.com",
+        "dataset": "VR2UCW_WC05_chlora_nc",
         "max_age_hours": 96
       }
     },

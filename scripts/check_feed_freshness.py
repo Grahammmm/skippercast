@@ -7,10 +7,11 @@ either stops (failing tests, a broken source, an expired or revoked token), the
 app keeps serving the last generation and nothing looks wrong. This check turns
 that silence into a visible failure and a GitHub issue.
 
-A feed can also look fresh while its sources are not: a source that failed is
-published as `retained` (last good data) or `stale`. Each source's status is
-read, and every degraded one is reported by name with the age of its data when
-the feed was built. A critical kind (buoys including their spectra, alerts,
+A feed can also look fresh while its sources are not: even a status-ok source
+can repeatedly return frozen observations. Compare the newest data timestamp
+with the source's own age limit, not its retrieval time. Every degraded source
+is reported by name with the age of its data when the feed was built.
+A critical kind (buoys including their spectra, alerts,
 tides, forecast models; see catalog/feed-health.json) fails the check only when
 every source of that kind in one feed is degraded past the feed's limit: one
 buoy out while another reports is a partial outage, reported but not failed.
@@ -116,18 +117,27 @@ def verdict(feed, now, max_age, label="Live conditions feed"):
     return True, f"{label} is fresh: published {hours:.1f} h ago{run}."
 
 
-def data_age_hours(source, feed):
+def data_time(source):
+    data = source.get("data")
+    if not isinstance(data, dict):
+        return None
+    # The observation clock wins, as in collect.source(): a recent issue time must not
+    # make a frozen sample look current. issued_at stands in only when no sample time exists.
+    return parse_time(data.get("sample_at")) or parse_time(data.get("issued_at"))
+
+
+def data_age_hours(source, feed, *, require_data_time=False):
     """How old a source's data was when the feed was built, in hours; None when it has no data time.
 
     The data's own clock (sample_at, issued_at) comes first, then when it was last
     retrieved; the feed's build clock is the source's checked_at, else the feed's.
     """
-    data = source.get("data") if isinstance(source.get("data"), dict) else {}
     built = parse_time(source.get("checked_at")) or parse_time(feed.get("generated_at")) or parse_time(feed_time(feed))
-    for stamp in (data.get("sample_at"), data.get("issued_at"), source.get("data_retrieved_at"), source.get("last_success_at")):
-        value = parse_time(stamp)
-        if value and built:
-            return max(0.0, (built - value).total_seconds() / 3600)
+    sampled = data_time(source)
+    if sampled is None and not require_data_time:
+        sampled = parse_time(source.get("data_retrieved_at")) or parse_time(source.get("last_success_at"))
+    if sampled and built and sampled - built <= FUTURE_TOLERANCE:
+        return max(0.0, (built - sampled).total_seconds() / 3600)
     return None
 
 
@@ -140,15 +150,28 @@ def feed_sources(feed):
 
 
 def degraded_sources(feed, critical_kinds=None):
-    """Every source whose status is not ok: [{id, status, kind, critical, age_hours}], critical first."""
+    """Report producer outages and timestamp failures, critical first."""
     critical_kinds = set(HEALTH["critical_kinds"] if critical_kinds is None else critical_kinds)
     rows = []
     for key, source in feed_sources(feed):
-        if source.get("status") == "ok" and not source.get("fallback_for"):
+        status = source.get("status") or "unknown"
+        kind = source.get("kind") or "unknown"
+        max_age = source.get("max_age_hours")
+        if not isinstance(max_age, (int, float)) or isinstance(max_age, bool) or not 0 < max_age <= 8760:
+            max_age = None
+        data = source.get("data")
+        clocked = kind in {"grid", "observation", "forecast", "analysis"} or (
+            isinstance(data, dict) and ("sample_at" in data or "issued_at" in data))
+        age = data_age_hours(source, feed, require_data_time=max_age is not None and clocked)
+        if status == "ok" and max_age is not None and clocked:
+            if age is None:
+                status = "unknown"
+            elif age > max_age:
+                status = "stale"
+        if status == "ok" and not source.get("fallback_for"):
             continue
-        rows.append({"id": source.get("id") or key, "status": source.get("status") or "unknown",
-                     "kind": source.get("kind") or "unknown", "critical": source.get("kind") in critical_kinds,
-                     "age_hours": data_age_hours(source, feed),
+        rows.append({"id": source.get("id") or key, "status": status, "kind": kind,
+                     "critical": kind in critical_kinds, "age_hours": age,
                      **({"station": source.get("station"), "fallback_for": source["fallback_for"]}
                         if source.get("fallback_for") else {})})
     return sorted(rows, key=lambda row: (not row["critical"], row["id"]))

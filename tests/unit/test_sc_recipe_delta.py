@@ -59,7 +59,8 @@ SOURCE_PINS = {
     # 2026-12-11: rebind after 99 Point Arena-Bodega + 73 Bodega-Point Reyes CoNED spacings (catalog pin only).
     # Rebind after the Morro Bay product-grid spacing update.
     # Rebind after the Point Arguello–Conception product-grid spacing update.
-    'tests/unit/test_coast_recipe.py': 'be281f48b931b105b5eac817b9a70f932d53ab2489fdf76da81b25b03e9aa536',
+    # 2026-12-16: rebind after the NOAA-21 chlorophyll catalog row (catalog pin only).
+    'tests/unit/test_coast_recipe.py': '6c8038d37828e61a431e8714727b625d85d96b3f7e5fbc51b492a49dd9d3a569',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',

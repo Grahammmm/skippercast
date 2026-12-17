@@ -3,9 +3,9 @@
 
     python scripts/build_chlorophyll_layer.py --sector central-coast
 
-Fetches the newest NOAA CoastWatch VIIRS SNPP/NOAA-20 merged OCI chlorophyll daily file
+Fetches the newest usable NOAA-21 West Coast VIIRS 750 m chlorophyll granule
 (the same official source and reader the app pipeline uses, src/skippercast/pipeline/
-noaa_chlorophyll.py) for one sector box and writes, under `var/chlorophyll/<sector>/`
+noaa21_chlorophyll.py) for one sector box and writes, under `var/chlorophyll/<sector>/`
 (gitignored, never part of a public build):
 
     chlorophyll.png    web-mercator RGBA image of the box, "NASA ocean-colour rainbow" (style 4)
@@ -15,7 +15,7 @@ noaa_chlorophyll.py) for one sector box and writes, under `var/chlorophyll/<sect
 Style 4 of the map style study (layers.py chlr(4), G pick 2026-11-06): matplotlib `turbo` on a log
 scale 0.05 to 15 mg/m3, overlay opacity 0.85, bilinear. Cells with no retrieval (cloud, glint, land)
 are left fully transparent: a gap is never filled with a made-up value. Smoothing is only between
-neighbouring valid cells (normalised convolution), so the picture shows the real ~4 km grid, not a
+neighbouring valid cells (normalised convolution), so the picture shows the native grid, not a
 finer one. Other sectors plug in by adding a box to SECTORS. NOT FOR NAVIGATION: research preview.
 """
 import argparse
@@ -29,7 +29,6 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-import urllib.request
 
 import numpy as np
 from scipy import ndimage
@@ -39,6 +38,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'src'))
 
 from scripts.build_bathy_tiles import encode_png  # noqa: E402
+from skippercast.pipeline.collect import Client  # noqa: E402
 
 DEFAULT_OUTPUT = ROOT / 'var' / 'chlorophyll'
 # sector id -> (west, south, east, north) in degrees. The first one is the pilot.
@@ -49,7 +49,6 @@ VMIN, VMAX = 0.05, 15.0     # mg/m3, the study's LogNorm(.05, 15)
 OPACITY = 0.85              # the study's alpha
 EARTH = 6378137.0
 MAX_RENDER_PIXELS = 4_000_000   # width * height ceiling for one rendered image
-LABEL = 'NOAA VIIRS (SNPP + NOAA-20) merged OCI chlorophyll-a, near real time. Satellite estimate, clouds leave gaps. NOT FOR NAVIGATION.'
 
 # matplotlib `turbo` (Apache-2.0, Google) sampled every 8th of 256 steps, linear in between.
 TURBO = np.array([
@@ -85,7 +84,7 @@ def inverse_mercator_lat(y):
 
 
 def grid_from_result(result):
-    """(lats, lons, values) from a noaa_chlorophyll.fetch() result; values are NaN where no retrieval."""
+    """(lats, lons, values) from a chlorophyll result; values are NaN where no retrieval."""
     lats = np.array(sorted({s['latitude'] for s in result['samples']}))
     lons = np.array(sorted({s['longitude'] for s in result['samples']}))
     values = np.full((len(lats), len(lons)), np.nan)
@@ -158,19 +157,6 @@ def render(lats, lons, values, bounds, px_m=400.0):
     return rgba
 
 
-class Client:
-    """The two things pipeline.noaa_chlorophyll needs: get(url, as_binary) and now."""
-
-    def __init__(self):
-        self.now = datetime.now(timezone.utc)
-
-    def get(self, url, as_binary=False):
-        req = urllib.request.Request(url, headers={'User-Agent': 'SkipperCast map-style test (research preview)'})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = resp.read()
-        return body if as_binary else body.decode('utf-8')
-
-
 def _install_build(out, files):
     """Stage on the same filesystem and roll back replacements on install failure."""
     out.mkdir(parents=True, exist_ok=True)
@@ -215,8 +201,9 @@ def build(sector, output=DEFAULT_OUTPUT, receipt=None, px_m=400.0, log=print):
     if receipt:
         result = json.loads(Path(receipt).read_text())
     else:
-        from skippercast.pipeline import noaa_chlorophyll
-        result = noaa_chlorophyll.fetch(Client(), {'longitude': [bounds[0], bounds[2]], 'latitude': [bounds[1], bounds[3]]})
+        from skippercast.pipeline import noaa21_chlorophyll
+        result = noaa21_chlorophyll.fetch(Client(datetime.now(timezone.utc)),
+                                          {'longitude': [bounds[0], bounds[2]], 'latitude': [bounds[1], bounds[3]]})
     sample_at = result.get('sample_at') if isinstance(result, dict) else None
     if not isinstance(sample_at, str):
         raise ValueError('sample_at must be an ISO timestamp with a UTC offset')
@@ -241,7 +228,8 @@ def build(sector, output=DEFAULT_OUTPUT, receipt=None, px_m=400.0, log=print):
                   'projection': 'web-mercator', 'sha256': hashlib.sha256(png).hexdigest()},
         'style': {'id': 'chlorophyll-4', 'ramp': 'turbo', 'scale': 'log10', 'vmin': VMIN, 'vmax': VMAX, 'opacity': OPACITY,
                   'legend': legend_stops()},
-        'label': LABEL, 'query_url': result.get('query_url'),
+        'label': 'Satellite chlorophyll-a estimate; clouds leave gaps. NOT FOR NAVIGATION.',
+        'query_url': result.get('query_url'),
     }
     files = {}
     if not receipt:

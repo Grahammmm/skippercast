@@ -45,7 +45,8 @@ PINS = {
     # 2026-12-11: 99 Point Arena-Bodega + 73 Bodega-Point Reyes CoNED 9181 grid spacings; recipe inputs unchanged.
     # 15 Morro Bay CoNED 8657 product-grid spacings. Recipe inputs unchanged.
     # Two Point Arguello–Conception CoNED 8657 originals have measured 1 m grid spacing.
-    'catalog/sources.json': '17dbee1bcdc4f438b38a33077497ec925c60f1730e15b0f20edbb7d0222be20d',
+    # 2026-12-17: chlorophyll row moved to NOAA-21 VIIRS West Coast (AGE-5533); recipe inputs unchanged.
+    'catalog/sources.json': '39dd33a0ba52cd404a9488c6eaa3d94844b297f84af7e1f61f8293759d5db499',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
