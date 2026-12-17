@@ -47,6 +47,12 @@ test('every committed row that names a closed window parses; pickRule quotes a c
   assert.equal(closedOn({area_notes: 'Closed window: 2026-11-01 to 2027-04-02.'}, '2027-04-03'), false, 'a dated window ends');
   assert.equal(closedWindow({area_notes: 'Closed window: 2026-11-01 to 04-02.'}), null, 'mixed forms are not read');
   assert.equal(closedWindow({area_notes: null}), null, 'no notes');
+  // AGE-915: 14 CCR 27.80(e) closes ocean salmon statewide until the 2027 openers in (f): May 1 north of 40°10′ (the KMZ,
+  // (f)(1)(A)), April 3 everywhere south of it ((f)(2)-(4)). CDFW 2026 booklet, DocumentID 239985, re-read 2026-12-17.
+  const winter = rows.filter(r => r.id === 'ca-salmon-chinook-statewide-winter-closed-2026');
+  assert.deepEqual(Object.fromEntries(winter.map(r => [r.jurisdiction, closedWindow(r).to])), {'california-northern': '2027-04-30',
+    'california-mendocino': '2027-04-02', 'california-san-francisco': '2027-04-02', 'california-central': '2027-04-02',
+    'california-southern': '2027-04-02'});
   const open = {applies_as: 'species', area_notes: 'Mode: boat.', season_open: null, season_close: null};
   const closure = {...jan, applies_as: 'species'}, group = {...jan, applies_as: 'group'};
   for (const rows of [[open, closure], [closure, open]]) {
