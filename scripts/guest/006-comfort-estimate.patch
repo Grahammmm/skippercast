@@ -1,0 +1,213 @@
+--- a/app.js
++++ b/app.js
+@@ -341,3 +341,3 @@
+ // Opening a sheet can call current() without repainting the underlying trip.
+-let paintedForecast='';
++let paintedForecast='',paintedAt=0;
+ function render(reset=false) {
+@@ -354,3 +354,3 @@
+   root.innerHTML=String(c.view==='places' ? welcome(c) : shell(c));
+-  if(c.view!=='places')paintedForecast=forecastClock(c.r,c.now);
++  if(c.view!=='places'){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;}
+   if(recheckText)showForecastResult(recheckText,false);
+@@ -455,2 +455,22 @@
+ }
++async function recovery(place,signal=AbortSignal.timeout(9000)){
++  if(!guestOnly || signal.aborted || !navigator.onLine)return null;
++  const end=AbortSignal.timeout(9000);
++  const back=await load('/rebuild-a/9ba2424af790d98fda2a/data/backup/'+place.region+'.json',undefined,
++    AbortSignal.any?.([signal,end])??end,true).catch(()=>null);
++  const area=c.places?.areas.find(a=>a.region===place.region);
++  if(!back?.recovery || back.id!==place.region || !Number.isSafeInteger(back.saved) ||
++     !back.points?.[place.point] || !Array.isArray(back.zones) || !area ||
++     back.zones.length!==area.zones.length || area.zones.some(code=>
++       !back.zones.some(z=>z?.zone===code && z.checked===null && Array.isArray(z.events))))return null;
++  // A recovered pack cannot displace an earlier known warning in this tab.
++  const prior=c.pack;
++  if(prior && prior.id===place.region)for(const zone of back.zones){
++    const known=prior.zones.find(z=>z.zone===zone.zone);
++    for(const e of known?.events||[])if(e.until>nowSec() && !zone.events.some(
++      a=>a.name===e.name && a.from===e.from && a.until===e.until))zone.events.push(e);
++  }
++  return back;
++}
++
+ async function choose(place,view='trip',back=false,forSpecies='') {
+@@ -483,4 +503,5 @@
+   });
+-  const data=await Promise.all([guideRead,
+-    load(regionURL(place.region),()=>{cached=true;},signal).catch(()=>null),planner])
++  const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
++    .catch(()=>recovery(place,choice.signal));
++  const data=await Promise.all([guideRead,forecast,planner])
+     .catch(error=>{if (!choice.signal.aborted) throw error;});
+@@ -578,3 +599,3 @@
+ function storeRegion(region) {
+-  if (!('serviceWorker' in navigator) || document.documentElement.hasAttribute('data-preview')) return;
++  if (c.pack?.recovery || !('serviceWorker' in navigator) || document.documentElement.hasAttribute('data-preview')) return;
+   const saved=c.pack?.saved;
+@@ -770,3 +791,5 @@
+   // arrive while a favorable chart is covered. Refresh both views.
+-  const crossed=t=>(before<t)!==(c.now<t);
++  // A sheet can call current() independently. Expiry must be measured
++  // against the last paint, including other windows in the open picker.
++  const crossed=t=>(paintedAt<t)!==(c.now<t);
+   const changed=newStamp || old.title!==c.r.title || old.comfort!==c.r.comfort || old.checked!==c.r.checked ||
+@@ -778,3 +801,4 @@
+     Math.floor(before/3600)!==Math.floor(c.now/3600) || Math.ceil(before/3600)!==Math.ceil(c.now/3600) ||
+-    (activePanel==='warnings' && c.pack?.zones.some(z=>z.events.some(e=>crossed(e.expires)))) ||
++    old.estimate?.score!==c.r.estimate?.score ||
++    c.pack?.zones.some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||
+     !!root.querySelector('.offline')!==c.offline;
+@@ -817,3 +841,4 @@
+   const active=()=>request===connection && place===c.place;
+-  const pack=await freshForecast(place.region,previous,saved=>load(regionURL(place.region),saved,undefined,true),active);
++  let pack=await freshForecast(place.region,previous,saved=>load(regionURL(place.region),saved,undefined,true),active);
++  if(!pack && active() && action!=='save')pack=await recovery(place);
+   if (!active()) return;
+@@ -833,3 +858,3 @@
+   if(action==='refresh'||recheckText)showForecastResult(
+-    c.r?.forecastGap?'Forecast update failed. Check again later.':!c.r?.recent?'Still out of date.':'',
++    pack.recovery?'Backup forecast only.':c.r?.forecastGap?'Forecast update failed. Check again later.':!c.r?.recent?'Still out of date.':'',
+     action==='refresh');
+--- a/day.js
++++ b/day.js
+@@ -168,4 +168,4 @@
+
+-// Only summarize exactly the requested hours. The full NOAA rows above
+-// remain the only source of model inputs for Comfort, Fishing and watches.
++// Only summarize exactly the requested hours. Backup estimates remain
++// separate from verified Comfort, Fishing and watch inputs.
+ function referenceWindow(pack,point,start,now,limit=18){
+@@ -198,2 +198,28 @@
+
++// Screen-only estimate. Never feed this into a watch, ranking, best-day
++// highlight or hourly line. Missing, expired and duplicate hours stay missing.
++function estimateRide(ctx,r,backup,numeric){
++  const {now,offline,mode}=ctx;
++  if(mode!=='Boat' || offline || r.comfortScore!==null || now>=r.start+10800 ||
++     r.warnings.some(w=>w.expires<=now || w.until<=now))return null;
++  const rows=r.rows;
++  const label=(name,distances)=>{
++    const km=distances?.[ctx.place.id];
++    return name+(Number.isFinite(km)?' · '+km+' km':'');
++  };
++  let wind,sea,source;
++  if(numeric && rows.every((h,i)=>h[0]===r.start+3600*i)){
++    wind=Math.max(...rows.map(h=>h[1]));
++    sea=Math.max(...rows.map(h=>h[4]));
++    source=label('NOAA GFS',r.point.windKm)+' · '+label('GFS-Wave',r.point.seaKm);
++  }else if(backup){
++    wind=backup.wind;sea=backup.seas;
++    source=backup.runs.map(b=>label(b.name,b.km)).join(' · ');
++  }else return null;
++  const rough=wind>10 || sea>4 || rows.some(h=>h[2]>15 || h[6]>4 ||
++    (valid(h[8]) && h[8]<weights.visibilityM[1]) || (h[4]>=2.5 && h[5]>=15) || (h[6]>=2.5 && h[7]>=15));
++  const score=r.warnings.length?1:rough?2:!r.checked?3:wind>7 || sea>2.5?4:5;
++  return {score,source,wind,sea};
++}
++
+ /** @param {import('../types/model.js').Selection} context */
+@@ -235,3 +261,4 @@
+   }
+-  return {day,slot,...r,forecastGap:forecastGap || !!previous,previous,backup,backupSaved:last?.saved,coastal,period,turns,
++  const estimate=estimateRide(context,r,current,numeric);
++  return {day,slot,...r,estimate,forecastGap:forecastGap || !!previous,previous,backup,backupSaved:last?.saved,coastal,period,turns,
+     buoys:matching?.buoys?.filter(b => fresh(b.time,now,6)) || []};
+--- a/views.js
++++ b/views.js
+@@ -4,6 +4,6 @@
+   clock, format, outlook, matchingDays, defaultRule, timeline, mapChoices, habitats } from './day.js';
+-import { ruleText, ruleURL, topics, tideReference } from './friend.js';
+-import {originalMap} from './source-links.js';
++import {originalMap,ruleText,ruleURL,tideReference} from './source-links.js';
+ import {highlights,spotlight} from './highlights.js';
+
++const topics = [];
+ const nws = 'https://www.weather.gov/marine/';
+@@ -67,2 +67,3 @@
+   if (!pack) return 'No saved forecast';
++  if(pack.recovery && !offline)return 'Backup forecast';
+   if (r.backup) return offline || r.backupSaved?'Saved backup forecast':'Backup forecast';
+@@ -88,3 +89,3 @@
+         ${showIssue && html`<strong>${issue}</strong>`}
+-        ${r.forecastGap?'Checked':held?'Saved':'Forecast ·'} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
++        ${pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':held?'Saved':'Forecast ·'} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+         ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS · oldest run ${age(oldest,ctx.now)}`}
+@@ -116,3 +117,3 @@
+   const issue = forecastIssue(ctx);
+-  const fish=r.fishing.score, comfort=r.comfortScore;
++  const fish=r.fishing.score, comfort=r.comfortScore??r.estimate?.score;
+   return html`<section class="decision">${postcard(ctx.place.id,false,false)}
+@@ -123,4 +124,4 @@
+     <div class="scores">
+-      ${score('Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
+-      ${score('Comfort',comfort,comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
++      ${score('Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
++      ${score('Comfort',comfort,r.estimate?'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+     </div></section>`;
+@@ -158,3 +159,3 @@
+     </svg>
+-    <div class="chart-note"><span>${windowLabel(r.slot)} PT</span><span>${noRating?'Comfort unavailable':day.some(h=>h.comfort===null)?'Comfort gaps · see Hourly':'Each score out of 10'}</span></div>
++    <div class="chart-note"><span>${windowLabel(r.slot)} PT</span><span>${noRating?(r.estimate?'Estimated for window only':'Comfort unavailable'):day.some(h=>h.comfort===null)?'Comfort gaps · see Hourly':'Each score out of 10'}</span></div>
+     <h2 class="station">${ctx.place.station}</h2>
+@@ -236,2 +237,9 @@
+ }
++function estimateNote(r){
++  const e=r.estimate;
++  return e?html`<p><b>Estimated comfort · ${e.score}/10</b><br>
++    Peak wind ${decimal(e.wind)} kt · Seas up to ${decimal(e.sea)} ft</p>
++    <p class="caption">${e.source}${e.source.includes(' km')?' · model distance from selected location':''}</p>
++    <p>Some checks are missing. Confirm current marine alerts, the entrance and your return.</p>`:'';
++}
+ export function forecastReference({r,now,offline=false}){
+@@ -262,3 +270,3 @@
+   const b=r.backup;
+-  if(!b)return '';
++  if(!b)return r.estimate?html`<section class="card inset">${estimateNote(r)}</section>`:'';
+   return html`<section class="card inset">
+@@ -269,3 +277,3 @@
+     ${b.runs.map(run=>html`<p class="caption">${run.name} · ${stamp(run.issued)} · ${age(run.issued,now)}</p>`)}
+-    <p>For reference only. Backup values don’t count toward either score. Check current marine bulletins.</p>
++    ${r.estimate?estimateNote(r):html`<p>For reference only. Check current marine bulletins.</p>`}
+     <details><summary>ECMWF credit and limits</summary>
+@@ -635,3 +643,3 @@
+         const w = outlook({...ctx,slot:h});
+-        return [h,windowLabel(h),windowSummary(w,ctx.now)+(ctx.offline?' · Offline guide':w.fishing.partial?' · Limited data':'')+' · Fishing '+w.fishing.score+'/10'+(w.comfortScore===null?'':' · Comfort '+w.comfortScore+'/10')];
++        return [h,windowLabel(h),windowSummary(w,ctx.now)+(ctx.offline?' · Offline guide':w.fishing.partial || !w.checked?' · Limited data':'')+' · Fishing '+w.fishing.score+'/10'+(w.estimate?' · Estimated comfort '+w.estimate.score+'/10':w.comfortScore===null?'':' · Comfort '+w.comfortScore+'/10')];
+       }),'slot',ctx.slot)}
+@@ -655,3 +663,3 @@
+     case 'scores': return sheet('Reading the scores',html`${fishingDetails(ctx)}
+-      <h3>Comfort /10</h3><p>Three hours at ${place.station} for a reference boat. Up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell scores 10. A bumpier spell within 10 kt, 15 kt and 4 ft scores 5. These are planning preferences.</p>
++      <h3>Comfort /10</h3>${estimateNote(r)}<p>Three hours at ${place.station} for a reference boat. Up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell scores 10. A bumpier spell within 10 kt, 15 kt and 4 ft scores 5. These are planning preferences.</p>
+       <p>A current marine alert scores 1. Rougher conditions, seas or swell of at least 2.5 ft with a period of 15 seconds or more, or visibility under 3 km score 2. Neither qualifies for a suggested departure. Missing or old checks can leave a gap. Check the route, launch, bar and return separately.</p>
+--- a/connect.js
++++ b/connect.js
+@@ -1,2 +1 @@
+-import {answer} from './friend.js';
+ import {guestOnly} from './ui.js';
+@@ -106,3 +105,3 @@
+     const text=(typed?question.value:question).trim().slice(0,320);
+-    if(!text || !ctx?.place)return;
++    if(guestOnly || !text || !ctx?.place)return;
+     const list=state.messages;
+@@ -119,5 +118,12 @@
+     // Remember where this local answer belongs without sending or saving it.
++    const port=ctx.place.id;
++    const engine=await import('./friend.js').catch(()=>null);
++    if(state.messages!==list || state.place?.id!==port)return;
++    if(!engine){
++      if(typed && !question.value)question.value=text;
++      return feedback('Reconnect to open Fishing Friend.');
++    }
+     const remote=state.member?.messages;
+     const after=remote && {at:remote.at(-1)?.at,count:remote.length};
+-    list.push({side:'me',text,after},{side:'them',...answer(text,ctx),after});
++    list.push({side:'me',text,after},{side:'them',...engine.answer(text,ctx),after});
+     if(list.length>24)list.splice(0,2);
+--- a/how-we-score.html
++++ b/how-we-score.html
+@@ -24,2 +24,3 @@
+     <section class="card inset"><h2>Comfort · boat only</h2>
++      <p>Estimated comfort uses wind and wave forecasts for the selected three hours when the full checks are unavailable. Estimates stop at 5, or 3 if the alert check is incomplete. They cannot trigger a watch or mark the best day. Distances refer to model cells, not conditions inside the harbor.</p>
+       <p>A current marine alert scores 1. Rough conditions or visibility below 3 km score 2. A bumpy ride scores 5 and calmer conditions score 10. Old or missing checks can leave a gap. Check your arrival, access, return and local notices separately.</p>

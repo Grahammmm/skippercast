@@ -64,6 +64,18 @@ export function frontDoor(legacy,edition,entry='bridge'){
     if(key==='sw.js' && !url.search)return send(edition.sw,200,{
       'Content-Type':'text/javascript; charset=utf-8','Service-Worker-Allowed':scope
     });
+    // A separate request has its own allowance if the main forecast was
+    // interrupted. Allow only the three local public inputs. The backup
+    // never updates the verified cache or claims a complete alert check.
+    const recovery=key.match(/^data\/backup\/([a-z-]+)\.json$/)?.[1];
+    if(primary && regions.has(recovery) && !url.search){
+      const read=regionalReads(directory,req=>new URL(req.url).origin===origin?
+        legacy.fetch(req,env,ctx):Promise.resolve(new Response(null,{status:503})));
+      const pack=await read(recovery).catch(()=>null);
+      if(!pack)return send(null,503);
+      return send(JSON.stringify({...pack,recovery:true,zones:pack.zones.map(z=>({...z,checked:null}))}),
+        200,{'Content-Type':'application/json'});
+    }
     const id=key.match(/^data\/([a-z-]+)\.json$/)?.[1];
     if(regions.has(id)){
       if(url.search)return send(null,404);

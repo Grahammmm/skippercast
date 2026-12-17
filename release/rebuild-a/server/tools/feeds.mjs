@@ -3,6 +3,13 @@ const positive = (n, upper) => Number.isFinite(n) && n >= 0 && n <= upper ? n : 
 export const stamp = x => typeof x === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(x) && Number.isFinite(Date.parse(x))
   ? Date.parse(x) / 1000 : null;
 
+// Kilometres from the selected public port to the returned model grid cell.
+// Regional selections use their named reference point, never a device location.
+function km([x,y],lon,lat) {
+  const d=Math.PI/180;
+  const a=Math.sin((y-lat)*d/2)**2+Math.cos(y*d)*Math.cos(lat*d)*Math.sin((x-lon)*d/2)**2;
+  return Math.round(12742*Math.asin(Math.sqrt(Math.min(1,a))));
+}
 function point(feed, name, place, specs, now) {
   const { point: id, xy: [lon, lat] } = place;
   const rows = feed?.requested_points;
@@ -29,7 +36,9 @@ function point(feed, name, place, specs, now) {
         ? positive(vector[i], cap) : null;
     }));
   }
-  return { issue, values };
+  const distances=Object.fromEntries(place.locations.map(p=>
+    [p.id,km(p.center||p.xy,data.longitude,data.latitude)]));
+  return { issue, values,km:distances };
 }
 
 const windFields=[['wind_speed_10m','kn',200], ['wind_gusts_10m','kn',250], ['wind_direction_10m','°',360], ['visibility','m',300000]];
@@ -66,7 +75,7 @@ function backup(feed,place,now,wind,sea){
     const chosen=selectSeries(place.region,spec[0],[{name:primary,run},{name:alternate,run:other}],now);
     for(const [t,{priority,issued,name,value}] of chosen){
       if(priority)needed=true;
-      if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,values:[]});
+      if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,km:(priority?other:run).km,values:[]});
       series.get(name).values.push([t,value]);
     }
   }
@@ -81,7 +90,7 @@ function models(feed, place, now) {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
     return [t,speed,gust,direction,...sea?.values.get(t) || [null,null,null,null],visibility];
   });
-  return { windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+  return { windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
 }
 
 export function advisories(source, zone, now) {
@@ -244,7 +253,15 @@ export function project(area, places, forecast, brief, now, prior=undefined) {
   if ((forecast && forecast.region_id !== area.region) || (brief && (brief.region_id !== area.region
       || brief.schema_version !== 1 || brief.part !== 'brief'))) throw Error('Wrong feed for ' + area.region);
   const sources = brief?.sources || {};
-  const points=Object.fromEntries(places.map(p=>[p.point,models(forecast,p,now)]));
+  // Multiple selections can use the same public series. Group the data
+  // by model point once and keep distances indexed by the chosen place.
+  const groups=new Map();
+  for(const place of places){
+    if(!groups.has(place.point))groups.set(place.point,{...place,locations:[]});
+    const group=groups.get(place.point);
+    if(place.xy[0]===group.xy[0] && place.xy[1]===group.xy[1])group.locations.push(place);
+  }
+  const points=Object.fromEntries(Array.from(groups,([key,p])=>[key,models(forecast,p,now)]));
   if(prior?.id===area.region){
     for(const id of Object.keys(points)){
       const p=points[id];

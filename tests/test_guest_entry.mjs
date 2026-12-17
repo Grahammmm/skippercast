@@ -178,6 +178,21 @@ test('guest data keeps the forecast but withholds a clear when regional storage 
     assert.ok(calls<=32,failure+' used '+calls+' cache or external calls');
     if (failure==='open') assert.equal(calls,0);
   }
+  local.length = calls = 0;
+  const again = (path='morro-bay.json') => worker.fetch(request(scope+'data/backup/'+path));
+  const second = await again();
+  assert.equal(second.status,200);
+  assert.equal(second.headers.get('cache-control'),'no-store');
+  const recovery = await second.json();
+  assert.equal(recovery.recovery,true);
+  // The model uses the selected offshore point, seven km from the port centre.
+  assert.deepEqual([recovery.points[point].windKm['morro-bay'],recovery.points[point].seaKm['morro-bay']],[7,7]);
+  assert.equal(recovery.zones[0].events[0].name,'Gale Warning');
+  assert.ok(recovery.zones.every(z=>z.checked===null));
+  for (const path of ['morro-bay.json?other=1','unknown.json']) assert.equal((await again(path)).status,404);
+  assert.equal(local.length,3);
+  assert.equal(calls,0);
   available=false;
+  assert.equal((await again()).status,503);
   assert.equal((await read()).status,503);
 });

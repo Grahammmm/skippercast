@@ -158,6 +158,36 @@ test('a current alert rates poorly without triggering a watch and expiry removes
   }
 });
 
+test('an interrupted check displays the distance and estimate without rating or watching the trip', async () => {
+  const {outlook,windowStart,matches} = await load('day');
+  const {trip} = await load('views');
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  const place = places.ports.find(p=>p.id==='monterey');
+  const area = places.areas.find(a=>a.region===place.region);
+  const day='2026-12-17', slot=7, start=windowStart(day,slot), now=start-3600;
+  const hours = [0,1,2].map(i => [start+3600*i,6,9,220,2,9,1,10,8000]);
+  const point = {windAt:now,seaAt:now,hours,windKm:{[area.id]:6,[place.id]:0},seaKm:{[place.id]:8}};
+  const pack = {id:place.region,saved:now,recovery:true,points:{[place.point]:point},
+    zones:area.zones.map(zone=>({zone,checked:null,events:[]})),buoys:[]};
+  const ctx = {places,place,guide,area,day,slot,mode:'Boat',pack,now,target:'lingcod'};
+  const alert = {name:'Gale Warning',from:start,until:start+3600,expires:start+3600};
+  for (const events of [[],[alert],[]]) {
+    pack.zones[0].events=events;
+    const r=outlook(ctx);
+    assert.equal(r.comfortScore,null);
+    assert.equal(matches(r,{target:ctx.target,wind:12,wave:4,comfort:1,fishing:1},ctx.mode),false);
+    assert.equal(r.estimate?.score,events.length?1:3);
+    const html=String(trip({...ctx,r}));
+    assert.match(html,/Estimated/);
+    assert.match(html,/GFS · 0 km.*GFS-Wave · 8 km/);
+    assert.doesNotMatch(html,/GFS · 6 km/);
+  }
+  assert.equal(outlook({...ctx,offline:true}).estimate,null);
+  assert.equal(outlook({...ctx,now:start+10800}).estimate,null);
+  hours.pop();
+  assert.equal(outlook(ctx).estimate,null);
+});
+
 test('offline second tab can fall back to the earlier cached chart with its own pins', async () => {
   const app = await read(join(root, file('app')));
   const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0];
