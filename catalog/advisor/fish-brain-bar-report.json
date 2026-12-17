@@ -10,16 +10,16 @@
   "licence": "US Government work, public domain"
  },
  "method": "The latest Coast Guard report for each regulated bar a Fish Brain launch crosses, as NWS Portland publishes it (scripts/advisor/freeze-fish-brain-bar-report.mjs). Report times are Pacific local time. An observation at its time, not a forecast: the spot evaluator lets a same-day closed or restricted report stop a crossing after it, and never lets a report clear the bar.",
- "fetched_at": "2026-12-15T03:17:05Z",
- "response_sha256": "3218764020c2ef242deca2280934ef738bc2ebc8e367a15250463500cf89fab2",
+ "fetched_at": "2026-12-17T03:43:09Z",
+ "response_sha256": "81166f217a89eaa37846303abe929b9601450ceb6ce1a4dbcded967e625a2908",
  "reports": {
   "morro-bay-public-launch": {
    "bar": "Morro Bay",
-   "observed_local": "2026-12-14T17:04:41",
-   "observed_at": "2026-12-15T01:04:41Z",
+   "observed_local": "2026-12-16T14:00:22",
+   "observed_at": "2026-12-16T22:00:22Z",
    "status": "No Restrictions",
    "restrictions": "No Restrictions",
-   "conditions": "ALL AREAS 2-4 FT ROLLING SWELLS. WINDS 10-15KTS NW. VISABILITY 10 NM."
+   "conditions": "A/A 2-4FT ROLLING SWELLSWinds 10-15 KNOTS NE.Visibility UNLIMITED."
   }
  }
 }
