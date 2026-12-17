@@ -1,0 +1,155 @@
+--- a/ui.js
++++ b/ui.js
+@@ -101,8 +101,6 @@
+
+-// Descriptive copy remains if an optional illustration is missing offline. The coast pictures are artist
+-// impressions of real places, so every large one carries a visible "Illustration" tag (AGE-5042); the picker
+-// labels its tiles once in a note below the grid.
+-export function postcard(id,thumb=false) {
++// The picker identifies the artwork. A decorative background needs no badge.
++export function postcard(id,thumb=false,badge=!thumb) {
+   return html`<img class="scene" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${thumb?'small/':''}${id}.webp" width="${thumb?162:648}"
+-    height="${thumb?72:288}" alt="" decoding="async" loading="${thumb?'lazy':'eager'}" fetchpriority="${thumb?'low':'auto'}">${!thumb && html`<span class="art-tag">Illustration</span>`}`;
++    height="${thumb?72:288}" alt="" decoding="async" loading="${thumb?'lazy':'eager'}" fetchpriority="${thumb?'low':'auto'}">${badge && html`<span class="art-tag">Illustration</span>`}`;
+ }
+--- a/outlook.js
++++ b/outlook.js
+@@ -1,3 +1,3 @@
+ import {calendar,districts,weights as w} from './catalog/fishing-v1.js';
+-import {profileFor} from './catalog/fishing-score.js';
++import {profileFor,fishingHour as factors} from './catalog/fishing-score.js';
+ import {seasons} from './catalog/seasons.js';
+@@ -53,3 +53,13 @@
+ // The shared module calculates an hour. Coverage and trip policies live here.
+-export {fishingHour,tideCue,reportBonus} from './catalog/fishing-score.js';
++export {tideCue,reportBonus} from './catalog/fishing-score.js';
++
++// Keep the V1 inputs and hard caps. Scale the weather deduction to the
++// opportunity so rough days still differ by season, tide and light.
++export function fishingHour(input,state,t) {
++  const h=factors(input,state,t);
++  const potential=bound(h.base+h.tide+h.light+h.reports,10);
++  const deduction=Math.min(h.cost,Math.max(0,potential-1)*.8);
++  const score=round(Math.min(h.cap,Math.max(1,potential-deduction)));
++  return {...h,score,deduction};
++}
+
+@@ -75,3 +85,3 @@
+     score:Math.min(cap,avg('score')),base:input.base,source:input.source,kind:input.kind,
+-    tide:avg('tide'),light:avg('light'),reports:avg('reports'),cost:avg('cost'),cap,sun:input.sun,
++    tide:avg('tide'),light:avg('light'),reports:avg('reports'),cost:avg('cost'),deduction:avg('deduction'),cap,sun:input.sun,
+     hasTide:hours.every(h=>h.hasTide),missingSurf:hours.some(h=>h.missingSurf),
+--- a/day.js
++++ b/day.js
+@@ -4,3 +4,2 @@
+ // All times in the wire format are UTC seconds. Windows belong to the California day, even on DST changes.
+-export {modes,nearest} from './places.js';
+ export const slots = [7, 10, 13];
+@@ -114,2 +113,3 @@
+   const {warnings} = bulletin, checked = !offline && bulletin.checked;
++  const verified = checked && !warnings.some(w => w.stale);
+   const rows = (point?.hours || []).filter(r => r[0] >= start && r[0] < start+duration*3600);
+@@ -127,4 +127,7 @@
+   if (warnings.length) {
+-    title = !checked || warnings.some(w => w.stale) ? 'Recheck the warning' : 'Marine alert';
+-    reason = [...new Set(warnings.map(w => w.name))].join(' · ') + '. Check for updates.';
++    title = verified ? 'Marine alert' : 'Recheck the warning';
++    const names=[...new Set(warnings.map(w => w.name))].join(' · ');
++    reason = title==='Recheck the warning' ? 'Check for updates on the '+names+' before leaving.' :
++      mode==='Boat' ? 'The '+names+' makes this a poor time to head out by boat.' :
++      mode==='Charter' ? 'Ask your captain about the '+names+' before leaving.' : 'Check the '+names+' for these waters.';
+   } else if (mode !== 'Boat') {
+@@ -157,3 +160,8 @@
+   }
+-  return {start,warnings,checked,metrics,comfort,title,reason,recent,point,rows:usable?rows:[],matching};
++  // Only the original in-limit comfort value can qualify for a watch or
++  // suggested departure. A fresh bulletin alone can establish a poor outlook.
++  const score=mode==='Boat' && verified && start+duration*3600>now
++    ? warnings.length ? 1 : recent && metrics && (rough || swell || lowVisibility) ? 2 : comfort
++    : null;
++  return {start,warnings,checked,metrics,comfort,comfortScore:score,title,reason,recent,point,rows:usable?rows:[],matching};
+ }
+@@ -248,3 +256,3 @@
+     const {state,fish}=atHour(context,reference,t);
+-    day.push({t,h:hour(t),comfort:state.comfort,title:state.title,row:state.rows[0],fishing:fish.score});
++    day.push({t,h:hour(t),comfort:state.comfortScore,title:state.title,row:state.rows[0],fishing:fish.score});
+   }
+--- a/spots.js
++++ b/spots.js
+@@ -22,3 +22,3 @@
+   const factors={};
+-  for(const name of ['base','tide','light','reports','cost'])factors[name]=mean(members.map(m=>m.fishing[name]));
++  for(const name of ['base','tide','light','reports','deduction'])factors[name]=mean(members.map(m=>m.fishing[name]));
+   return {score,members,factors,cap:Math.min(...members.map(m=>m.fishing.cap)),station:context.place.station};
+@@ -166,3 +166,3 @@
+       <p>Average of ${cards.map((c,i)=>mapName(c)+' '+members[i].fishing.score).join(', ')}. Each hour is capped before we average it.</p>
+-      <dl class="factors">${[['Season',f.base],['Tide',f.tide],['Light',f.light],['Recent reports',f.reports],['Conditions',-f.cost]].map(([label,n])=>
++      <dl class="factors">${[['Season',f.base],['Tide',f.tide],['Light',f.light],['Recent reports',f.reports],['Conditions',-f.deduction]].map(([label,n])=>
+         html`<div><dt>${label}</dt><dd>${n>0?'+':''}${n}</dd></div>`)}</dl>
+--- a/views.js
++++ b/views.js
+@@ -1,3 +1,4 @@
+ import { html, screens, guestOnly, icon, button, external, nice, fishName, mapName, postcard, fishArt, decimal, row } from './ui.js';
+-import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots, modes,
++import {modes} from './places.js';
++import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+   clock, format, outlook, matchingDays, defaultRule, timeline, mapChoices, habitats } from './day.js';
+@@ -47,3 +48,3 @@
+   return html`<button class="score" data-do="scores"><span>${label} ${icon('info',14)}</span>
+-    <span class="number">${n ?? '—'}<em>/10</em></span><small>${detail}</small></button>`;
++    <span class="number">${n==null?html`<em>Unavailable</em>`:html`${n}<em>/10</em>`}</span><small>${detail}</small></button>`;
+ }
+@@ -100,3 +101,4 @@
+   const issue = forecastIssue(ctx);
+-  return html`<section class="decision">${postcard(ctx.place.id)}
++  const fish=r.fishing.score, comfort=r.comfortScore;
++  return html`<section class="decision">${postcard(ctx.place.id,false,false)}
+     <div class="hero-top">${issue && issue!==r.title ? html`<strong class="data-warning">${issue}</strong>` : html`<span class="eyebrow">Should I go?</span>`}
+@@ -106,4 +108,4 @@
+     <div class="scores">
+-      ${score('Fishing outlook',r.fishing.score,ctx.offline?'Offline guide':r.fishing.partial?'Limited data':'Guide only')}
+-      ${score('Comfort',r.comfort,r.comfort ? 'Offshore only' : r.warnings.length ? 'Alert on file' : ctx.mode!=='Boat'?'Boat only':'No rating')}
++      ${score('Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
++      ${score('Comfort',comfort,comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+     </div></section>`;
+@@ -268,4 +270,3 @@
+     <div class="stack">${forecastReference(ctx)}${chart(ctx)}${tides(ctx)}${catchNote(ctx)}${rules(ctx)}
+-    <div class="card">${row('view:chat','chat','Ask Fishing Friend')}
+-      ${row('sources','info','Sources & limits')}</div></div>`;
++    ${!guestOnly && html`<div class="card">${row('view:chat','chat','Ask Fishing Friend')}</div>`}</div>`;
+ }
+@@ -539,6 +540,6 @@
+       ${factor('Recent reports',change(f.reports),f.reports?'Local trend over 10 days':'No recent adjustment')}
+-      ${factor('Conditions',change(-f.cost),[f.missingSurf?'Local surf unknown':mode==='Pier'||mode==='Shore'?'Wind and surf':'Wind and seas',
++      ${factor('Conditions',change(-f.deduction),[f.missingSurf?'Local surf unknown':mode==='Pier'||mode==='Shore'?'Wind and surf':'Wind and seas',
+         f.fog?'low visibility':f.visibility?'visibility':'visibility unknown'].join(' · '))}
+     </dl>
+-    <p>We average three hourly scores. Each hour stays between 0 and 10. The lowest alert limit applies to the whole trip.</p>
++    <p>We average three hourly scores from 1 to 10. The lowest alert limit applies to the whole trip.</p>
+     <p>${f.kind==='survey'?'Regional catch patterns include effort and closures. ':''}Timing bonuses are rules of thumb. Tide heights can’t tell you the current.</p>
+@@ -619,3 +620,3 @@
+         const w = outlook({...ctx,slot:h});
+-        return [h,windowLabel(h),windowSummary(w,ctx.now)+' · Fishing '+w.fishing.score+'/10'+(w.comfort===null?'':' · Comfort '+w.comfort+'/10')];
++        return [h,windowLabel(h),windowSummary(w,ctx.now)+' · Fishing '+w.fishing.score+'/10'+(w.comfortScore===null?'':' · Comfort '+w.comfortScore+'/10')];
+       }),'slot',ctx.slot)}
+@@ -640,3 +641,3 @@
+       <h3>Comfort /10</h3><p>Three hours at ${place.station} for a reference boat. Up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell scores 10. A bumpier spell within 10 kt, 15 kt and 4 ft scores 5. These are planning preferences.</p>
+-      <p>We skip a rating if seas or swell reach 2.5 ft with a period of 15 seconds or longer in any hour. We also skip periods with visibility under 3 km, missing readings, older data, unresolved marine alerts or readings above the limits. A point score cannot clear the route, launch, bar or return. Check current notices and local rules.</p>
++      <p>A current marine alert scores 1. Rougher conditions, seas or swell of at least 2.5 ft with a period of 15 seconds or more, or visibility under 3 km score 2. Neither qualifies for a suggested departure. Missing or old checks can leave a gap. Check the route, launch, bar and return separately.</p>
+       ${row('warnings','warning','Marine bulletins')}${row('sources','book','Sources & limits')}`);
+--- a/how-we-score.html
++++ b/how-we-score.html
+@@ -8,3 +8,3 @@
+     <p>Fishing describes a possible opportunity for one species. Comfort describes the wind and sea at one offshore point. Neither can tell you it’s safe or legal to go.</p>
+-    <section class="card inset"><h2>Fishing outlook · 0 to 10</h2>
++    <section class="card inset"><h2>Fishing outlook · 1 to 10</h2>
+       <p>Start with the season. Add small changes for tide timing, daylight and recent reports. Subtract for difficult conditions.</p>
+@@ -21,6 +21,6 @@
+       <p>Wind matters more for a kayak. For boats we also use seas and swell. A shore or pier trip needs a local surf reading. An offshore wave height can’t replace it. Low visibility lowers the score.</p>
+-      <p>A marine advisory caps Fishing at 3. A warning caps it at 1. Missing key readings or unchecked bulletins cap it at 4. Each hourly value stays within 0 to 10. A trip shows the average of its three hours under the strictest limit.</p>
++      <p>On the 1 to 10 scale, conditions can take away up to 80% of the points above 1. A marine advisory caps Fishing at 3 and a warning at 1. Missing key readings or unchecked bulletins cap it at 4. A trip shows the average of its three hours under the strictest limit.</p>
+     </section>
+     <section class="card inset"><h2>Comfort · boat only</h2>
+-      <p>All three hours must pass wind, gust, sea, swell, period and marine alert checks. We also require 3 km or more of forecast visibility. Gaps can mean conditions are too rough, a check is missing or the window has passed. Check your arrival, access, return and local notices separately.</p>
++      <p>A current marine alert scores 1. Rough conditions or visibility below 3 km score 2. A bumpy ride scores 5 and calmer conditions score 10. Old or missing checks can leave a gap. Check your arrival, access, return and local notices separately.</p>
+       <a class="external" href="https://www.weather.gov/marine/" target="_blank" rel="noopener noreferrer">Current marine forecasts <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h7v7m-1-6L9 15M10 5H4v15h15v-6"/></svg></a> · <a class="external" href="https://wildlife.ca.gov/Fishing/Ocean" target="_blank" rel="noopener noreferrer">Current California rules <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h7v7m-1-6L9 15M10 5H4v15h15v-6"/></svg></a>
