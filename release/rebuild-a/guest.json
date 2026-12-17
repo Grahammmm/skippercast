@@ -11,7 +11,7 @@
   "files": {
     "server/bridge.mjs": "b811fe5baa6f9bd89f1a331c829a48a879f4490c83ff32f202bac807827a6044",
     "server/candidate.mjs": "c37037630faa889bd83fed1ffc774a987aa83e108aaa1677fad9980a6ee41d93",
-    "server/edition.mjs": "491cb9d43c785a1912d6ba02af5d6d0419cedd79bd6ff197be984828b80d510f",
+    "server/edition.mjs": "c658346553ce9c9397459930fad9f65ce04aaa0a1e1bee72af37dfec2be8a5cb",
     "server/worker/front-door.mjs": "50cce72b00e5d395841f6e8ea394cbf8eaf2b4f6c80d3107eb349c9ae102bfa4",
     "server/worker/regions.mjs": "696daef6d374298d9dc398297d6e838df3b3a976b2d8731f1a09c262b90c1c6b",
     "server/tools/feeds.mjs": "f5f527bdfdbe4d4e6c63caac579d5d0ff6d54ed5781e2cc098af6641cd9adb52",
