@@ -239,6 +239,8 @@
   "tests/fixtures/hrrr/morro-20261209t18z-f03.grib2": "8d65f2da7b779eddd1191449ae9a1d6182565a2a0aeb0c134e34d6f2e57a3875",
   "tests/fixtures/noaa-chlorophyll/morro-bay-V2026300.nc": "1605fe31b5b4578c796f75dba1ee6b4d170bb3dba88216df72ff546ffc06c686",
   "tests/fixtures/noaa-chlorophyll/morro-bay-V2026301.nc": "8a6d88097bad755b01531033681e8eb10e1e7f7d6af4d5f7f4bd7c957e54a233",
+  "tests/fixtures/noaa-chlorophyll/noaa21-california-crop.nc": "963cb007ada200a6099d08749a67004e3c96cee933d59cdaefd8fe90e64b5649",
+  "tests/fixtures/noaa-chlorophyll/noaa21-newest-crop.nc": "5c5c0b6d482fc9079cfc99e82550b7f094f1912f6b4dfbdfec5942ef37a8afa2",
   "tests/fixtures/seafloor/chart.pmtiles": "bac60140560c5bb3e4783c6ebb6d409831eecb62fe43948a2d8603238383bae2",
   "tests/fixtures/seafloor/classified-point-contact.pmtiles": "b9c703bf0048c78d489beff5af20bafbc39f0766cebd11ae8a8ab462bdd82416",
   "tests/fixtures/showcase/cambria-c69a97e48-capture-1.png": "c74d61524c92c9a059bf15ac8682dd9d290f9aa2e6134c3922cc353d80f76330",

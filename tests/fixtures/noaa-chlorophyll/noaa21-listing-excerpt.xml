@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Name>noaa-nesdis-n21-pds</Name>
+  <Prefix>VR2UCW_WC05_chlora_nc/</Prefix>
+  <StartAfter>VR2UCW_WC05_chlora_nc/2026/12/13/</StartAfter>
+  <KeyCount>2</KeyCount>
+  <MaxKeys>1000</MaxKeys>
+  <IsTruncated>false</IsTruncated>
+  <Contents>
+    <Key>VR2UCW_WC05_chlora_nc/2026/12/15/OC-WC05-VU750-CHLORA-GRN_v1r61_n21_s202612152122429_e202612152124076_c202612160705300.nc</Key>
+    <LastModified>2026-12-16T07:36:03.000Z</LastModified>
+    <ETag>"4503a1d9a35e0bf53ca04f6b544db05a"</ETag>
+    <ChecksumAlgorithm>CRC32</ChecksumAlgorithm>
+    <ChecksumType>FULL_OBJECT</ChecksumType>
+    <Size>17576327</Size>
+    <StorageClass>STANDARD</StorageClass>
+  </Contents>
+  <Contents>
+    <Key>VR2UCW_WC05_chlora_nc/2026/12/15/OC-WC05-VU750-CHLORA-GRN_v1r61_n21_s202612152306330_e202612152307576_c202612160846160.nc</Key>
+    <LastModified>2026-12-16T09:10:16.000Z</LastModified>
+    <ETag>"c944560996d9dad135cc3e21a8d363a6"</ETag>
+    <ChecksumAlgorithm>CRC32</ChecksumAlgorithm>
+    <ChecksumType>FULL_OBJECT</ChecksumType>
+    <Size>4788639</Size>
+    <StorageClass>STANDARD</StorageClass>
+  </Contents>
+</ListBucketResult>
