@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a full check fails, the boat forecast can use a fresh backup for all three hours. Estimated comfort shows the model distances, keeps known warnings visible and never starts a watch.
+
 - Every date now shows its fishing score for the selected departure. A tilde marks limited data, and a single highest score is highlighted only with complete checks.
 
 - Port highlights give the year for fleet totals and link to 33 illustrated charter boats. Check the dock, compare example fares where available and bring questions to the operator.
