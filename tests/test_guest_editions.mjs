@@ -118,6 +118,31 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   }
 });
 
+test('compiled guest combines the reef target and keeps lobster in the Southern picker only', async () => {
+  const {panel} = await load('views');
+  const {outlook,windowStart} = await load('day');
+  const {tripCatalog} = await load('places');
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  guide.species=tripCatalog(guide.species,true);
+  for (const port of ['morro-bay','santa-barbara','morro-bay']) {
+    const place=places.ports.find(p=>p.id===port), area=places.areas.find(a=>a.region===place.region);
+    const day='2026-12-18',slot=7,now=windowStart(day,slot)-3600;
+    const ctx={mode:'Boat',target:'reef-fish',place,places,guide,area,pack:null,day,slot,now};
+    const content=String(panel('target',ctx));
+    assert.equal((content.match(/setTarget:reef-fish"/g)||[]).length,1);
+    assert.match(content,/Rockfish, lingcod, cabezon/i);
+    assert.doesNotMatch(content,/setTarget:(rockfish|lingcod|cabezon)"/);
+    assert.equal(content.includes('setTarget:lobster"'),port==='santa-barbara');
+    const originals=['rockfish','lingcod','cabezon'].map(target=>{
+      const r=outlook({...ctx,target});
+      assert.equal(r.card.id,target);
+      return r.fishing.base;
+    });
+    assert.equal(outlook(ctx).fishing.base,Math.round(originals.reduce((a,b)=>a+b,0)*10/3)/10);
+    assert.equal(!!outlook({...ctx,target:'lobster'}).card,port==='santa-barbara');
+  }
+});
+
 test('the guest port labels the reporting year and links to its own boats without moving counts into a profile', async () => {
   const {highlights} = await load('highlights');
   const [{ports},guide] = await Promise.all(['places','guide'].map(data));
