@@ -167,6 +167,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     ]);
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
     const sources=observations(conditions,id,now);
+    sources.chlorophyll=daily.chlorophyll;
     if(stations.get(id)?.includes(daily.tides?.data?.station))sources.tides=daily.tides;
     for(const z of area.zones)sources['alerts-'+z]=daily['alerts-'+z];
     const brief={schema_version:1,part:'brief',region_id:id,sources};

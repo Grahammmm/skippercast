@@ -5,9 +5,10 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'highlights', 'spots', 'views', 'map', 'app'];
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'spots', 'views', 'map', 'app'];
+const additions = new Set(['conditions']);
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
@@ -57,6 +58,9 @@ async function originals(root, edition) {
   // for app and map, which addChartNames had wired to those corrected files.
   const source = {[guide]: await read(join(root, guide)), [sheet]: await read(join(root, sheet))};
   for (const id of modules) {
+    // Each new module starts as one empty line. Only an exact diff against
+    // that allowlisted slot can activate it in this or a later edition.
+    if (additions.has(id)) { source[id + '.js'] = '\n'; continue; }
     const name = ['views','spots'].includes(id) ? active(edition,id) : id + '.js';
     source[id + '.js'] = await read(join(root, name));
   }
@@ -99,6 +103,7 @@ export async function addGuestEditions(dist) {
     for (const id of modules) {
       const previous = active(edition,id);
       let body = id === 'app' ? app : source[id + '.js'];
+      if (!previous && additions.has(id) && body === '\n') continue;
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
       }
@@ -106,6 +111,12 @@ export async function addGuestEditions(dist) {
       if (name === previous) continue;
       await writeFile(join(root,name), body, {flag:'wx'});
       edition.staticFiles.push(name);
+      if (!previous && additions.has(id)) {
+        // Cache it with the shell, without adding a startup preload.
+        const pin = "'/how-we-score', '/style.css',";
+        edition.sw = replace(edition.sw, pin, pin + " '/" + name + "',");
+        continue;
+      }
       edition.sw = replace(edition.sw, "'/" + previous + "'", "'/" + name + "'");
       edition.html = edition.html.replaceAll('/' + previous + '"', '/' + name + '"');
     }

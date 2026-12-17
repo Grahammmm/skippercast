@@ -5,10 +5,11 @@ export const stamp = x => typeof x === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(x
 
 // Kilometres from the selected public port to the returned model grid cell.
 // Regional selections use their named reference point, never a device location.
-function km([x,y],lon,lat) {
+function km([x,y],lon,lat,round=true) {
   const d=Math.PI/180;
   const a=Math.sin((y-lat)*d/2)**2+Math.cos(y*d)*Math.cos(lat*d)*Math.sin((x-lon)*d/2)**2;
-  return Math.round(12742*Math.asin(Math.sqrt(Math.min(1,a))));
+  const distance=12742*Math.asin(Math.sqrt(Math.min(1,a)));
+  return round?Math.round(distance):distance;
 }
 function point(feed, name, place, specs, now) {
   const { point: id, xy: [lon, lat] } = place;
@@ -82,15 +83,43 @@ function backup(feed,place,now,wind,sea){
   return needed?[...series.values()]:undefined;
 }
 
+// A small, dated cue for dive planning. Do not send the grid, interpolate
+// missing coastal cells or infer underwater visibility from water color.
+function nearestColor(src,place,area,now){
+  const grid=src?.data,at=stamp(grid?.sample_at),checked=stamp(src?.checked_at);
+  if(src?.id!=='chlorophyll' || src.status!=='ok' || src.kind!=='grid' || !at || !checked ||
+    at>checked || checked>now || now-at>48*3600 || grid.kind!=='chlorophyll' ||
+    grid.units?.chlorophyll!=='mg m-3' || !Array.isArray(grid.samples) || grid.samples.length>20000 ||
+    !Array.isArray(area.bounds) || !place.center)return;
+  const [w,s,e,n]=area.bounds;
+  let best=5,result;
+  for(const cell of grid.samples){
+    if(!cell || cell.time!==grid.sample_at)continue;
+    const {longitude:x,latitude:y,chlorophyll:chl}=cell;
+    if(![x,y,chl].every(Number.isFinite) || x<w || x>e || y<s || y>n || chl<=0 || chl>200)continue;
+    const distance=km(place.center,x,y,false);
+    if(distance>best || distance===best && result)continue;
+    best=distance;
+    result={at,km:Math.round(distance),chl};
+  }
+  return result;
+}
+
 function models(feed, place, now) {
-  const wind = point(feed, 'gfs_global', place, windFields, now);
+  const wind = point(feed, 'gfs_global', place, [...windFields,['precipitation','mm',250]], now);
   const sea = point(feed, 'ncep_gfswave016', place, seaFields, now);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
     return [t,speed,gust,direction,...sea?.values.get(t) || [null,null,null,null],visibility];
   });
-  return { windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+  // Precipitation and peak gust at the *end* cover the preceding hour.
+  // https://open-meteo.com/en/docs (hourly variable definitions)
+  const coast=wind && Array.from(wind.values).flatMap(([t,[speed]])=>{
+    const end=wind.values.get(t+3600);
+    return end && speed!==null ? [[t,speed,end[1],end[4]]]:[];
+  });
+  return { coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
 }
 
 export function advisories(source, zone, now) {
@@ -261,7 +290,16 @@ export function project(area, places, forecast, brief, now, prior=undefined) {
     const group=groups.get(place.point);
     if(place.xy[0]===group.xy[0] && place.xy[1]===group.xy[1])group.locations.push(place);
   }
-  const points=Object.fromEntries(Array.from(groups,([key,p])=>[key,models(forecast,p,now)]));
+  const points=Object.fromEntries(Array.from(groups,([key,p])=>{
+    const point=models(forecast,p,now);
+    const colors={};
+    for(const place of p.locations){
+      const cell=nearestColor(sources.chlorophyll,place,area,now);
+      if(cell)colors[place.id]=cell;
+    }
+    if(Object.keys(colors).length)point.colors=colors;
+    return [key,point];
+  }));
   if(prior?.id===area.region){
     for(const id of Object.keys(points)){
       const p=points[id];
