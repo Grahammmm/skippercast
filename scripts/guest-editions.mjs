@@ -1,0 +1,116 @@
+// Start from the verified release and the accessible chart. Each reviewed
+// guest update adds a small text diff. Keep every published module available
+// for tabs that have not yet activated the next service worker.
+import {createHash} from 'node:crypto';
+import {readFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+const editions = ['001-trip-outlook.patch'];
+// Dependencies before importers. No map data, private features or worker code.
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'highlights', 'spots', 'views', 'map', 'app'];
+const guide = 'how-we-score.html';
+const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
+const read = file => readFile(file, 'utf8');
+const active = (edition, id) => edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
+
+function replace(text, old, next) {
+  if (text.split(old).length !== 2) throw Error('Recheck guest entry for ' + old);
+  return text.replace(old, () => next);
+}
+
+// Only exact unified hunks against the in-memory allowlist. No fuzzy matches,
+// added files, filesystem paths from the patch or dependency on a git checkout.
+export function applyGuestDiff(source, diff) {
+  const lines = diff.replace(/\n$/, '').split('\n');
+  const fail = () => { throw Error('Guest source does not match the reviewed diff'); };
+  while (lines.length) {
+    const file = lines.shift().match(/^--- a\/(.+)$/)?.[1];
+    if (!Object.hasOwn(source, file) || lines.shift() !== '+++ b/' + file) fail();
+    const text = source[file].split('\n');
+    let offset = 0, end = 0;
+    do {
+      const header = lines.shift()?.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@$/);
+      if (!header) fail();
+      const [, from, removed = 1, to, added = 1] = header;
+      const start = Number(to) - 1;
+      if (start < end || start !== Number(from) - 1 + offset) fail();
+      const before = [], after = [];
+      while (before.length < +removed || after.length < +added) {
+        const line = lines.shift();
+        if (line === undefined || !/^(?:[ +\-]|$)/.test(line)) fail();
+        if (!line.startsWith('+')) before.push(line.slice(1));
+        if (!line.startsWith('-')) after.push(line.slice(1));
+      }
+      if (before.length !== +removed || after.length !== +added ||
+          before.some((line, i) => text[start + i] !== line)) fail();
+      text.splice(start, before.length, ...after);
+      offset += after.length - before.length;
+      end = start + after.length;
+    } while (lines[0]?.startsWith('@@ '));
+    source[file] = text.join('\n');
+  }
+}
+
+async function originals(root, edition) {
+  // Chart labels are already corrected. Start with logical relative imports
+  // for app and map, which addChartNames had wired to those corrected files.
+  const source = {[guide]: await read(join(root, guide))};
+  for (const id of modules) {
+    const name = ['views','spots'].includes(id) ? active(edition,id) : id + '.js';
+    source[id + '.js'] = await read(join(root, name));
+  }
+  return source;
+}
+
+function chartLoader(app, edition) {
+  // A new tab may go offline while an older worker is still in control.
+  // Try the current chart first. Only fall back to a previously shipped
+  // chart already on the device. Each chart imports its own matching pins.
+  const prior = edition.staticFiles.filter(f => /^map(?:\.[a-f0-9]{16})?\.js$/.test(f)).reverse();
+  const loader = `async function loadChart() {
+  try { return (await Promise.all([import('./map.js'),import('./spots.js')]))[0]; }
+  catch (error) {
+    if (navigator.serviceWorker?.controller) {
+      for (const file of ${JSON.stringify(prior)}) {
+        const url = new URL(file,import.meta.url);
+        if (await caches.match(url.href)) return import(url.href);
+      }
+    }
+    throw error;
+  }
+}`;
+  const open = replace(app, "import('./map.js').then", 'loadChart().then');
+  const preload = replace(open, "import('./map.js'),import('./spots.js')", 'loadChart()');
+  return replace(preload, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
+}
+
+export async function addGuestEditions(dist) {
+  const entry = join(dist,'server/edition.mjs');
+  const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
+  if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
+  const root = join(dist,'client',edition.scope);
+  const source = await originals(root, edition);
+  for (const delta of editions) {
+    applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
+    const names = {}, app = chartLoader(source['app.js'], edition);
+    for (const id of modules) {
+      const previous = active(edition,id);
+      let body = id === 'app' ? app : source[id + '.js'];
+      for (const [dep, name] of Object.entries(names)) {
+        body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
+      }
+      const name = names[id] = id + '.' + hash(body) + '.js';
+      if (name === previous) continue;
+      await writeFile(join(root,name), body, {flag:'wx'});
+      edition.staticFiles.push(name);
+      edition.sw = replace(edition.sw, "'/" + previous + "'", "'/" + name + "'");
+      edition.html = edition.html.replaceAll('/' + previous + '"', '/' + name + '"');
+    }
+    const version = hash(app + names.app + source[guide]);
+    const old = edition.sw.match(/const name = prefix \+ '[a-f0-9]{16}';/)[0];
+    edition.sw = replace(edition.sw, old, "const name = prefix + '" + version + "';");
+  }
+  // Guides are no-store documents, also included in the versioned shell.
+  await writeFile(join(root,guide), source[guide]);
+  await writeFile(entry, 'export default ' + JSON.stringify(edition) + ';\n');
+}

@@ -1,0 +1,108 @@
+import test, {after, before} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {extname, join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {addChartNames} from '../scripts/guest-chart-names.mjs';
+import {addGuestEditions, applyGuestDiff} from '../scripts/guest-editions.mjs';
+import original from '../release/rebuild-a/server/edition.mjs';
+
+const kit = new URL('../release/rebuild-a/', import.meta.url);
+const {scope} = original;
+const read = file => readFile(file, 'utf8');
+const data = async id => JSON.parse(await read(new URL('client' + scope + 'data/' + id + '.json', kit)));
+let dist, root, previous, edition;
+const file = (id, release = edition) => release.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
+const load = (id, release) => import(pathToFileURL(join(root, file(id, release))));
+
+before(async () => {
+  dist = await mkdtemp(join(tmpdir(), 'guest-edition-'));
+  root = join(dist, 'client', scope);
+  const entry = join(dist, 'server/edition.mjs');
+  await mkdir(join(dist, 'server'));
+  await cp(new URL('server/edition.mjs', kit), entry);
+  await cp(new URL('client' + scope, kit), root, {
+    recursive: true,
+    filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/how-we-score.html')
+  });
+  await addChartNames(dist);
+  previous = (await import(pathToFileURL(entry) + '?previous')).default;
+  await addGuestEditions(dist);
+  edition = (await import(pathToFileURL(entry))).default;
+});
+after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('the build rejects drift, out-of-scope files and truncated hunks', () => {
+  const valid = '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-one\n+two\n';
+  for (const bad of [valid.replace('-one','-wrong'), valid.replaceAll('a.js','../x'), valid.slice(0,-5)]) {
+    assert.throws(() => applyGuestDiff({'a.js':'one'}, bad), /does not match/);
+  }
+});
+
+test('old modules survive and every active import is in the same offline shell', async () => {
+  assert.equal(edition.scope, scope);
+  assert.deepEqual(edition.directory, original.directory);
+  assert.deepEqual(edition.staticFiles.slice(0,previous.staticFiles.length), previous.staticFiles);
+  assert.equal(new Set(edition.staticFiles).size, edition.staticFiles.length);
+  assert.equal(edition.sw.match(/const regions = .*;/)[0], previous.sw.match(/const regions = .*;/)[0]);
+  assert.notEqual(edition.sw.match(/const name = .*;/)[0], previous.sw.match(/const name = .*;/)[0]);
+  for (const entry of edition.staticFiles.filter(f => /\.[a-f0-9]{16}\.js$/.test(f))) {
+    const body = await read(join(root,entry)), [id, hash] = entry.split('.');
+    assert.equal(hash, createHash('sha256').update(body).digest('hex').slice(0,16));
+    if (file(id) !== entry) continue;
+    assert.ok(edition.sw.includes("'/" + entry + "'"), entry);
+    for (const [, dep] of body.matchAll(/'\.\/([\w./-]+\.js)'/g)) {
+      if (['dock.js','member.js'].includes(dep)) continue;
+      assert.ok(edition.staticFiles.includes(dep), dep);
+      assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
+    }
+    if (!['map','spots'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+  }
+  assert.equal(edition.staticFiles.includes('member.js'), false);
+  assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
+});
+
+test('a current alert rates poorly without triggering a watch and expiry removes the number', async () => {
+  const {outlook,windowStart,matches} = await load('day');
+  const {trip} = await load('views');
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  const place = places.ports.find(p => p.id === 'morro-bay');
+  const area = places.areas.find(a => a.region === place.region);
+  const day = '2026-12-17', slot = 7, t = windowStart(day,slot), saved = t-3600;
+  const hours = [0,1,2].map(i => [t+3600*i,19,24,220,8,9,4,10,8000]);
+  const pack = {id:place.region,saved,points:{[place.point]:{windAt:saved,seaAt:saved,hours}},
+    zones:area.zones.map(zone => ({zone,checked:saved,events:[]})),buoys:[]};
+  const expired = {name:'Small Craft Advisory',from:t,until:t+3600,expires:t+4200};
+  const current = {...expired,until:t+7200,expires:t+7200};
+  const c = {places,place,guide,area,day,slot,mode:'Boat',pack,now:t+5400,target:'lingcod'};
+  for (const events of [[current],[current,expired],[expired,current],[expired],[current]]) {
+    pack.zones[0].events = events;
+    const r = outlook(c), card = String(trip({...c,r}));
+    const fresh = events.every(e => e.expires > c.now);
+    assert.equal(r.comfortScore, fresh ? 1 : null);
+    assert.ok(r.fishing.score >= 1 && r.fishing.score <= 3);
+    assert.equal(matches(r,{target:c.target,wind:10,wave:4,comfort:1,fishing:1},c.mode), false);
+    assert.ok(card.includes(fresh ? '1<em>/10</em></span><small>Marine alert' : '<em>Unavailable</em></span><small>Check conditions'));
+    assert.doesNotMatch(card, /Guide only|Illustration|Sources &amp; limits/);
+  }
+});
+
+test('offline second tab can fall back to the earlier cached chart with its own pins', async () => {
+  const app = await read(join(root, file('app')));
+  const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0];
+  const fixture = join(root, 'test-loader.mjs');
+  await writeFile(fixture, 'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
+  const online = (await import(pathToFileURL(fixture))).load;
+  const controller = {serviceWorker:{controller:{}}};
+  const cache = {match: async url => url.endsWith('/' + file('map',previous))};
+  assert.equal(await online(controller, cache), await load('map'));
+  // A sibling tab has the new entry but cannot reach its lazy chunk.
+  const offline = join(root, 'test-offline.mjs');
+  await writeFile(offline, (await read(fixture)).replace(file('map'),'missing.js'));
+  const open = (await import(pathToFileURL(offline))).load;
+  assert.equal(await open(controller, cache), await load('map',previous));
+  await assert.rejects(open({},cache), /missing.js/);
+  await assert.rejects(open(controller,{match:async () => false}), /missing.js/);
+});
