@@ -26,6 +26,7 @@ from skippercast.fleet.ais.listener import Geofence, Listener, Settings, backoff
 from skippercast.fleet.ais.sources.aisstream import AisstreamError, AisstreamSource
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic, NotConfigured
 from skippercast.fleet.ais.sources.datalastic import DatalasticSource
+from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition
 from skippercast.fleet.ais.store import AisStore, RetentionLimits
 from skippercast.fleet.ais.watch import WatchFile, WatchFileError, parse_watch, read_watch, write_watch
 from tests._support import FIXTURES
@@ -1046,6 +1047,95 @@ class MultiSourceConfigTest(unittest.TestCase):
 
 
 class MultiSourceRunTest(unittest.TestCase):
+    def test_open_waters_v1_keeps_native_provenance_without_counting_relays(self):
+        from skippercast.fleet import config
+
+        def opt_in(doc):
+            doc['ais'].update(sources=['aisstream', 'open-waters'], mmsi_filter=True,
+                              open_waters={'url': 'wss://example.test/v1/stream', 'token_env': 'OPEN_WATERS_TEST_TOKEN'})
+
+        event = {
+            'type': 'event', 'time': '2026-07-04T18:22:55.123456789Z', 'mmsi': WATCHED,
+            'msg_type': 'PositionReport', 'lat': 35.36, 'lon': -120.9,
+            'message': {'Sog': 4.2}, 'station': 'example-receiver', 'attribution': 'Synthetic credit',
+        }
+        independent = dict(event, source='peer:example-hub', mmsi=OTHER, time='2026-07-04T18:22:57Z',
+                           station='example-peer-receiver', attribution='Synthetic peer credit')
+        socket = FakeSocket([json.dumps(frame) for frame in [
+            {'type': 'welcome', 'role': 'viewer', 'limits': {'publish': True}},
+            dict(event, source='aisstream'),
+            dict(event, source='aisstream:example-hub'),
+            event,  # A missing source must not be credited as independent coverage.
+            independent,
+            dict(independent, lon=-100, time='2026-07-04T18:22:58Z'),  # Outside the configured box.
+            dict(independent, msg_type='ShipStaticData'),
+        ]])
+
+        async def after_disconnect(_):
+            raise Stop()
+
+        def token_free_env(name, default=None):
+            if name == 'OPEN_WATERS_TEST_TOKEN':
+                raise AssertionError('the offline fixture must not read a token')
+            return default
+
+        async def exercise(built):
+            source = built.sources[1]
+            self.assertEqual(source.url, 'wss://example.test/v1/stream')
+            self.assertEqual(source.token_env, 'OPEN_WATERS_TEST_TOKEN')
+            # A listening transport supplies fixture frames only; use the real reader and writer.
+            with mock.patch.object(source, '_open', new=mock.AsyncMock(return_value=socket)):
+                source.on_malformed = built.on_malformed
+                with self.assertRaises(Stop):
+                    await built.read_forever(source)
+                self.assertEqual(await built.flush(), 3)
+            self.assertTrue(socket.closed)
+            (south, west), (north, east) = built.bbox
+            self.assertEqual([json.loads(frame) for frame in socket.sent], [
+                {'type': 'subscribe', 'bbox': [[south, west, north, east]]}
+            ])
+
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as var:
+            root = region_root(tmp, opt_in)
+            real = config.load_region
+            env = mock.Mock()
+            env.get.side_effect = token_free_env
+            with mock.patch.object(config, 'load_region', lambda ident: real(ident, root)):
+                built = build_listener('CA', var=Path(var), environ=env, clock=FakeClock(), sleep=after_disconnect)
+            write_watch(built.watch.path, 'CA', [WATCHED, OTHER])
+            built.reload_watch()
+            incumbent = position(ts=ms(NOW) - 4877)
+            built.store.write(positions=[incumbent])
+            asyncio.run(exercise(built))
+
+            from skippercast.fleet.ais.__main__ import main
+            start, end = ms(NOW) - 10_000, ms(NOW) + 1
+            self.assertEqual(list(built.store.read_positions(start, end)), [incumbent])
+            assert built.open_waters_store is not None
+            candidate = list(built.open_waters_store.read_positions(start, end))
+            provenance = set()
+            for record in candidate:
+                assert isinstance(record, OpenWatersPosition)
+                provenance.add((record.source, record.station, record.attribution))
+            self.assertEqual(provenance, {
+                ('aisstream', 'example-receiver', 'Synthetic credit'),
+                ('aisstream:example-hub', 'example-receiver', 'Synthetic credit'),
+                ('peer:example-hub', 'example-peer-receiver', 'Synthetic peer credit'),
+            })
+            self.assertEqual(candidate[0].ts, incumbent.ts)
+            self.assertEqual(built.counters.malformed, 1)
+            with mock.patch('builtins.print') as output:
+                self.assertEqual(main(['compare-sources', '--region', 'CA', '--var', var,
+                                       '--start-ms', str(start), '--end-ms', str(end)]), 0)
+            self.assertEqual(json.loads(output.call_args.args[0]), {
+                'aisstream': {'positions': 1, 'vessels': 1},
+                'open-waters': {'positions': 1, 'vessels': 1},
+            })
+            with mock.patch('builtins.print') as output:
+                self.assertEqual(main(['compare-sources', '--region', 'CA', '--var', var,
+                                       '--start-ms', str(start), '--end-ms', str(ms(NOW) - 4_000)]), 0)
+            self.assertEqual(json.loads(output.call_args.args[0])['open-waters'], {'positions': 0, 'vessels': 0})
+
     def _listener(self, tmp, primary, secondary, **kw):
         base = make_listener(tmp, **{**dict(settings=Settings(batch_seconds=0.01, idle_seconds=5),
                                             clock=FakeClock(NOW + 60)), **kw})

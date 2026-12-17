@@ -93,6 +93,7 @@ class Ais:
     message_types: tuple[str, ...]
     mmsi_filter: bool
     sources: tuple[str, ...] = ()     # all configured source ids, primary first; ``(source,)`` when absent
+    open_waters: Mapping[str, str] | None = None
 
     def __post_init__(self):
         if not self.sources:
@@ -365,6 +366,12 @@ def _region_problems(doc, catalogs, root: Path) -> list[str]:
     ais_sources = doc["ais"].get("sources")
     if ais_sources is not None and doc["ais"]["source"] != ais_sources[0]:
         problems.append(f"ais.source {doc['ais']['source']!r} must equal ais.sources[0] {ais_sources[0]!r} (the primary)")
+    if "open-waters" in (ais_sources or [doc["ais"]["source"]]):
+        from .ais.sources.open_waters import valid_endpoint
+
+        settings = doc["ais"].get("open_waters")
+        if settings is None or not valid_endpoint(settings["url"]):
+            problems.append("ais.open_waters requires a wss:// /v1/stream endpoint without credentials and a token_env")
     (south, west), (north, east) = doc["ais"]["bbox"]
     if not (south < north and west < east):
         problems.append("ais.bbox: expected [[south, west], [north, east]] with south < north and west < east")
@@ -425,6 +432,7 @@ def _build(doc, catalogs, path: Path) -> FleetRegion:
         resolver[key] = ResolverRule(tuple(merged["priority"]), float(merged["min_confidence"]))
     (south, west), (north, east) = doc["ais"]["bbox"]
     ais = doc["ais"]
+    open_waters = ais.get("open_waters")
     return FleetRegion(
         id=doc["id"], name=doc["name"], timezone=doc["timezone"], status=doc["status"],
         ports=tuple(Port(p["id"], p["name"], tuple(p["point"]), p["home_port"], p["region"], tuple(p["waters"]),
@@ -432,7 +440,7 @@ def _build(doc, catalogs, path: Path) -> FleetRegion:
                     for p in doc["ports"]),
         landings=tuple(Landing(x["id"], x["name"], x["port"], tuple(x["point"]), x["website"]) for x in doc["landings"]),
         ais=Ais(ais["source"], south, west, north, east, tuple(ais["message_types"]), ais["mmsi_filter"],
-                tuple(ais.get("sources") or (ais["source"],))),
+                tuple(ais.get("sources") or (ais["source"],)), MappingProxyType(open_waters) if open_waters else None),
         agencies=tuple(Agency(a["id"], a["name"], a["kind"], a["notes"], a["records_request_url"]) for a in doc["agencies"]),
         sources=tuple(Binding(b["id"], b["adapter"], b["enabled"], _freeze(b["params"]), b["rights"], b.get("note"))
                       for b in doc["sources"]),

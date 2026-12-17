@@ -20,11 +20,19 @@
       "additionalProperties": false,
       "required": ["source", "bbox", "message_types", "mmsi_filter"],
       "properties": {
-        "source": {"enum": ["aisstream", "datalastic", "local-nmea"]},
+        "source": {"enum": ["aisstream", "datalastic", "local-nmea", "open-waters"]},
         "sources": {
           "description": "Optional: every AIS source to read, primary first (1-3 unique ids). Absent means just `source`. When present, `source` must equal sources[0] (checked by skippercast.fleet.config.load_region).",
           "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
-          "items": {"enum": ["aisstream", "datalastic", "local-nmea"]}
+          "items": {"enum": ["aisstream", "datalastic", "local-nmea", "open-waters"]}
+        },
+        "open_waters": {
+          "description": "Connection settings only. Open Waters is disabled unless selected in source/sources.",
+          "type": "object", "additionalProperties": false, "required": ["url", "token_env"],
+          "properties": {
+            "url": {"type": "string", "description": "wss:// endpoint at /v1/stream (no in-URL credentials)"},
+            "token_env": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}
+          }
         },
         "bbox": {
           "description": "[[lat_south, lon_west], [lat_north, lon_east]] (aisstream order, not the west,south,east,north bbox in common.schema.json).",

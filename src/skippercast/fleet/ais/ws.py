@@ -192,15 +192,21 @@ async def _resolve_public(host: str, port: int) -> list[tuple]:
 
 
 async def connect(url: str, *, open_timeout: float = 15.0, max_size: int = MAX_MESSAGE_BYTES,
-                  ssl_context=None) -> WebSocket:
+                  ssl_context=None, bearer_token: str | None = None) -> WebSocket:
     """Open ``url`` (``wss://`` only) and complete the opening handshake."""
     from ...http import tls_context
+    import re
 
     parts = urlsplit(url)
     if parts.scheme != "wss" or not parts.hostname:
         raise ValueError("the AIS listener connects to wss:// URLs only")
     host, port = parts.hostname, parts.port or 443
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    auth = ""
+    if bearer_token is not None:
+        if not re.fullmatch(r"[A-Za-z0-9._~+/\-]+=*", bearer_token):
+            raise ProtocolError("invalid bearer header value")
+        auth = f"Authorization: Bearer {bearer_token}\r\n"
 
     async def opening() -> WebSocket:
         infos = await _resolve_public(host, port)
@@ -219,7 +225,7 @@ async def connect(url: str, *, open_timeout: float = 15.0, max_size: int = MAX_M
             key = base64.b64encode(os.urandom(16)).decode("ascii")
             writer.write((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-                          f"User-Agent: SkipperCast fleet AIS listener\r\n\r\n").encode("ascii"))
+                          f"User-Agent: SkipperCast fleet AIS listener\r\n{auth}\r\n").encode("ascii"))
             await writer.drain()
             await handshake_response(reader, key)
         except BaseException:

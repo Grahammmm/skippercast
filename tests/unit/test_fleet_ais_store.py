@@ -244,9 +244,11 @@ class SubscriptionTest(unittest.TestCase):
 
 class SourceInterfaceTest(unittest.TestCase):
     def test_registry_and_protocol(self):
-        self.assertEqual(set(SOURCES), {'aisstream', 'datalastic', 'marinecadastre', 'local-nmea'})
+        self.assertEqual(set(SOURCES), {'aisstream', 'datalastic', 'marinecadastre', 'local-nmea', 'open-waters'})
         for ident in SOURCES:
-            source = get_source(ident)
+            options = {'url': 'wss://example.test/v1/stream', 'token_env': 'OPEN_WATERS_TEST_TOKEN',
+                       'environ': {}} if ident == 'open-waters' else {}
+            source = get_source(ident, **options)
             self.assertIsInstance(source, AisSource)
             self.assertEqual(source.id, ident)
         with self.assertRaises(KeyError):
