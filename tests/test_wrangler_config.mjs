@@ -90,7 +90,7 @@ test('the committed wrangler.jsonc becomes a valid deploy config', () => {
   const config = deployConfig(text, '12345678-1234-1234-1234-123456789abc', 'skippercast-feeds');
   assert.equal(config.d1_databases[0].database_id, '12345678-1234-1234-1234-123456789abc');
   assert.equal(config.r2_buckets[0].bucket_name, 'skippercast-feeds');
-  assert.equal(config.main, 'dist/server/bridge.mjs');
+  assert.equal(config.main, 'dist/server/candidate.mjs');
   assert.deepEqual(config.assets.run_worker_first, ['/rebuild-a/*']);
   assert.equal(config.assets.directory, 'dist/client');
   assert.equal(config.assets.binding, 'ASSETS');
