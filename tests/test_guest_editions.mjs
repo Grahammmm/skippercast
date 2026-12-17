@@ -26,7 +26,7 @@ before(async () => {
   await cp(new URL('server/edition.mjs', kit), entry);
   await cp(new URL('client' + scope, kit), root, {
     recursive: true,
-    filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/how-we-score.html')
+    filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/style.css') || path.endsWith('/how-we-score.html')
   });
   await addChartNames(dist);
   previous = (await import(pathToFileURL(entry) + '?previous')).default;
@@ -77,6 +77,45 @@ test('old modules survive and every active import is in the same offline shell',
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
+});
+
+test('the new app loads its own stylesheet online and offline while guides keep their original CSS',async()=>{
+  const style = edition.staticFiles.findLast(name=>/^style\.[a-f0-9]{16}\.css$/.test(name));
+  assert.ok(style);
+  assert.ok(edition.html.includes('href="' + scope + style + '"'));
+  assert.ok(edition.sw.includes("'/" + style + "'"));
+  assert.ok(edition.sw.includes("'/style.css'"));
+  const css = await read(join(root,style));
+  assert.equal(style,'style.' + createHash('sha256').update(css).digest('hex').slice(0,16) + '.css');
+  assert.match(css,/\.days \[data-limited\] strong::before/);
+  assert.equal(await read(join(root,'style.css')),await read(new URL('client'+scope+'style.css',kit)));
+});
+
+test('both date strips compare the chosen hours and mark a missing day before a tap', async () => {
+  const {trip,panel} = await load('views');
+  const {outlook,windowStart,shift} = await load('day');
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  const place = places.ports.find(p=>p.id==='morro-bay');
+  const area = places.areas.find(a=>a.region===place.region);
+  const day = '2026-12-17', slot = 10, now = windowStart(day,7);
+  const days = Array.from({length:7},(_,i)=>shift(day,i));
+  const hours = days.flatMap((date,i)=>i===2?[]:[0,1,2].map(h=>
+    [windowStart(date,slot)+h*3600,5,9,220,2,10,2,11,9000]));
+  const pack = {id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,hours}},
+    zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[]};
+  const selection = {place,places,area,guide,pack,day,slot,mode:'Boat',target:'lingcod',now};
+  const ctx = {...selection,r:outlook(selection)};
+  for(const page of [trip(ctx),panel('window',ctx)]){
+    const buttons = [...String(page).matchAll(/<button data-do="day:(.*?)"([^>]*)>(.*?)<\/button>/gs)];
+    assert.deepEqual(buttons.map(match=>match[1]),days);
+    for(const [i,[,date,attrs,body]] of buttons.entries()){
+      const score = outlook({...selection,day:date}).fishing.score;
+      assert.ok(attrs.includes('Fishing '+score+' out of 10'));
+      assert.ok(body.includes('>'+score+'</strong>'));
+      assert.equal(attrs.includes('data-limited'),i===2);
+      assert.equal(attrs.includes('Limited data'),i===2);
+    }
+  }
 });
 
 test('the guest port labels the reporting year and links to its own boats without moving counts into a profile', async () => {

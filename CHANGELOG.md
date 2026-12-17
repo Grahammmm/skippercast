@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Every date now shows its fishing score for the selected departure. A tilde marks limited data, and a single highest score is highlighted only with complete checks.
+
 - Port highlights give the year for fleet totals and link to 33 illustrated charter boats. Check the dock, compare example fares where available and bring questions to the operator.
 
 - SkipperCast now uses the Cast Eye mark on the web, installed shortcuts and shared links. The home page introduces fishing forecasts, tides and maps without limiting the site to one coast.

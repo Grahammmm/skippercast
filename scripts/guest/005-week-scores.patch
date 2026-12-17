@@ -1,0 +1,59 @@
+--- a/views.js
++++ b/views.js
+@@ -32,7 +32,22 @@
+ function dates(ctx) {
+-  const start = dateKey(ctx.now);
+-  return html`<div class="days" role="group" aria-label="Departure date">${Array.from({length:7},(_,i) => {
+-    const day = shift(start,i), t=dayStamp(day);
+-    const name = i===0 ? 'Today' : weekday(t);
+-    return html`<button data-do="day:${day}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})}" aria-pressed="${String(day===ctx.day)}"><span>${name}</span> <b>${Number(day.slice(-2))}</b></button>`;
++  // A date tap keeps the chosen departure. Compare that same window, never
++  // a different hour with a higher score.
++  const start=dateKey(ctx.now), window=windowLabel(ctx.slot);
++  const week=Array.from({length:7},(_,i)=>{
++    const day=shift(start,i);
++    return day===ctx.day?ctx.r:outlook({...ctx,day});
++  });
++  const high=Math.max(...week.map(r=>r.start>=ctx.now?r.fishing.score:0));
++  const top=week.filter(r=>r.start>=ctx.now && r.fishing.score===high);
++  const best=high>=4 && top.length===1 && top[0].checked && top[0].recent &&
++    !top[0].warnings.length && !top[0].fishing.partial && (ctx.mode!=='Boat'||top[0].comfort) ? top[0] : null;
++  const note=r=>(r.fishing.partial?' · Limited data':'')+(r.checked?'':' · Check alerts');
++  return html`<div class="week-label">${ctx.offline?'Offline guide · ':''}Fishing /10 · ${window} PT
++    ${!ctx.offline && week.some(note) && '~ Limited data'}${best && html`<b>Highest · ${weekday(best.start)}</b>`}</div>
++  <div class="days" role="group" aria-label="Departure date">${week.map((r,i)=>{
++    const day=r.day,t=dayStamp(day),score=r.fishing.score;
++    const name=i===0?'Today':weekday(t),limit=ctx.offline?' · Offline':note(r);
++    return html`<button data-do="day:${day}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT · Fishing ${score} out of 10${r===best?' · highest':limit}"
++      aria-pressed="${String(day===ctx.day)}" ${r===best&&html`data-top`}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
++      <strong aria-hidden="true">${score}</strong></button>`;
+   })}</div>`;
+@@ -620,3 +635,3 @@
+         const w = outlook({...ctx,slot:h});
+-        return [h,windowLabel(h),windowSummary(w,ctx.now)+' · Fishing '+w.fishing.score+'/10'+(w.comfortScore===null?'':' · Comfort '+w.comfortScore+'/10')];
++        return [h,windowLabel(h),windowSummary(w,ctx.now)+(ctx.offline?' · Offline guide':w.fishing.partial?' · Limited data':'')+' · Fishing '+w.fishing.score+'/10'+(w.comfortScore===null?'':' · Comfort '+w.comfortScore+'/10')];
+       }),'slot',ctx.slot)}
+--- a/style.css
++++ b/style.css
+@@ -165,3 +165,10 @@
+ .days{display:grid;grid-template-columns:repeat(7,minmax(max-content,1fr));gap:4px;margin:1px -3px 7px;padding-block:5px;overflow-x:auto}
+-.days button{display:grid;gap:3px;padding-inline:1px;min-height:56px;align-content:center;border-radius:13px;font-size:13px;letter-spacing:-.01em}
++.days button{display:grid;gap:2px;padding:5px 1px;min-height:68px;align-content:center;justify-items:center;border-radius:13px;font-size:14px;letter-spacing:-.01em}
++.week-label{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;align-items:center;font-weight:650;font-size:12px;color:var(--muted)}
++.week-label b{color:var(--sea)}
++.days [data-limited] strong::before{content:'~'}
++.days strong{font-size:13px;line-height:1.5;border-radius:7px;background:#dfece6;color:#164f49;min-width:32px;font-variant-numeric:tabular-nums}
++.days [data-top] strong{background:var(--mint);color:var(--ink)}
++.days [data-top]:not([aria-pressed=true]){box-shadow:inset 0 0 0 1.5px var(--sea)}
++.days [aria-pressed=true] strong{background:var(--mint);color:var(--ink)}
+ .days span{font-weight:600;letter-spacing:-.02em;color:var(--muted);font-size:12px}
+@@ -372,2 +379,4 @@
+ .depth-key i{flex:1;height:9px;background:linear-gradient(90deg,#bbeadd,#65c0bb,#347389,#183a67,#0f152d);border-radius:10px}
++.hd-key{min-width:0;flex:1}
++.hd-key .depth-key i{background:linear-gradient(90deg,#fbce8d,#d2c293,#6fa99f,#296f9a,#162951)}
+ .heat-key{display:grid;gap:2px;line-height:1.3;letter-spacing:-.01em}
+@@ -503,3 +512,3 @@
+   .trip-head,.screen-trip .stack,.port-stack,.port-lead,.alert-page,.friend,#main>.snapshot{max-width:680px;margin-inline:auto}
+-  .trip-head .days{margin-top:12px}
++  .trip-head .week-label{padding-top:10px}
+   .map-page,.friend{height:calc(100dvh - var(--top))}
