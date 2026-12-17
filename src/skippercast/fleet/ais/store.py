@@ -50,6 +50,7 @@ from typing import Callable, Iterable, Iterator, Mapping
 
 from ...paths import repo_root
 from .sources.base import AisPosition, AisStatic, valid_mmsi
+from .sources.open_waters import OpenWatersPosition
 
 __all__ = ["SCHEMA_VERSION", "POSITION_TABLES", "TABLES", "AisStore", "RetentionLimits", "RetentionResult",
            "WriteCounts", "fleet_var", "ais_root", "day_of", "retention_limits"]
@@ -66,7 +67,7 @@ _STATIC_COLUMNS = ("mmsi", "ts", "name", "call_sign", "imo", "ship_type", "dim_b
 _POSITION_DDL = """CREATE TABLE IF NOT EXISTS {table} (
   mmsi INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
   sog REAL, cog REAL, heading INTEGER, nav_status INTEGER, msg_type TEXT NOT NULL, source TEXT NOT NULL,
-  received_at INTEGER NOT NULL,
+  received_at INTEGER NOT NULL,{provenance}
   PRIMARY KEY (mmsi, ts, source)) WITHOUT ROWID"""
 _STATIC_FILL_COLUMNS = ("name", "call_sign", "imo", "ship_type", "dim_bow", "dim_stern", "dim_port", "dim_starboard")
 _STATIC_DDL = """CREATE TABLE IF NOT EXISTS statics (
@@ -76,14 +77,14 @@ _STATIC_DDL = """CREATE TABLE IF NOT EXISTS statics (
   PRIMARY KEY (mmsi, ts, source)) WITHOUT ROWID"""
 
 
-def _insert_sql(table: str) -> str:
+def _insert_sql(table: str, position_columns: tuple[str, ...] = _POSITION_COLUMNS) -> str:
     """Statics fill NULL fields of a compatible repeated key; positions keep the earliest receipt.
 
     A repeated static key keeps every known value of the first row. It is updated (one SQLite change) only
     when ``ais_class`` and every field known on both rows agree and the new row supplies at least one field
     that is NULL in the stored row; anything else (exact duplicate, subset, conflict) changes nothing.
     """
-    columns = _STATIC_COLUMNS if table == "statics" else _POSITION_COLUMNS
+    columns = _STATIC_COLUMNS if table == "statics" else position_columns
     sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))}) "
     if table == "statics":
         compatible = " AND ".join(["statics.ais_class = excluded.ais_class"] + [
@@ -92,7 +93,7 @@ def _insert_sql(table: str) -> str:
         fills = " OR ".join(f"(statics.{c} IS NULL AND excluded.{c} IS NOT NULL)" for c in _STATIC_FILL_COLUMNS)
         sets = ", ".join(f"{c} = COALESCE(statics.{c}, excluded.{c})" for c in _STATIC_FILL_COLUMNS)
         return sql + f"ON CONFLICT (mmsi, ts, source) DO UPDATE SET {sets} WHERE ({compatible}) AND ({fills})"
-    updates = ", ".join(f"{c} = excluded.{c}" for c in _POSITION_COLUMNS[2:])
+    updates = ", ".join(f"{c} = excluded.{c}" for c in position_columns[2:])
     return sql + (f"ON CONFLICT (mmsi, ts, source) DO UPDATE SET {updates} "
                   f"WHERE excluded.received_at < {table}.received_at")
 
@@ -166,6 +167,10 @@ class RetentionResult:
 class AisStore:
     """Day-file store rooted at ``<FLEET_VAR>/<region>/ais``."""
 
+    _position_columns = _POSITION_COLUMNS
+    _position_record = AisPosition
+    _provenance_ddl = ""
+
     def __init__(self, root: Path):
         self.root = Path(root)
         self.raw_dir = self.root / "raw"
@@ -191,7 +196,7 @@ class AisStore:
             if version < SCHEMA_VERSION:
                 with conn:
                     for table in POSITION_TABLES:
-                        conn.execute(_POSITION_DDL.format(table=table))
+                        conn.execute(_POSITION_DDL.format(table=table, provenance=self._provenance_ddl))
                     conn.execute(_STATIC_DDL)
                     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         except BaseException:
@@ -216,7 +221,8 @@ class AisStore:
         A repeated static key is enriched in the same transaction, as described at ``_insert_sql``.
         """
         by_day: dict[date, dict[str, list[tuple]]] = defaultdict(lambda: defaultdict(list))
-        for table, records, kind in (("positions", positions, AisPosition), ("discovery", discovery, AisPosition),
+        for table, records, kind in (("positions", positions, self._position_record),
+                                     ("discovery", discovery, self._position_record),
                                      ("statics", statics, AisStatic)):
             for record in records:
                 if not isinstance(record, kind):
@@ -229,7 +235,7 @@ class AisStore:
             with closing(self.connect(day)) as conn, conn:
                 for table, rows in by_day[day].items():
                     before = conn.total_changes
-                    conn.executemany(_insert_sql(table), rows)
+                    conn.executemany(_insert_sql(table, self._position_columns), rows)
                     setattr(counts, table, getattr(counts, table) + conn.total_changes - before)
         return counts
 
@@ -238,8 +244,8 @@ class AisStore:
         """Positions with ``start_ms <= ts < end_ms``, by MMSI then time, from ``positions`` or ``discovery``."""
         if table not in POSITION_TABLES:
             raise ValueError(f"table must be one of {POSITION_TABLES}")
-        for row in self._read(table, _POSITION_COLUMNS, start_ms, end_ms, mmsis):
-            yield AisPosition(*row)
+        for row in self._read(table, self._position_columns, start_ms, end_ms, mmsis):
+            yield self._position_record(*row)
 
     def read_statics(self, start_ms: int, end_ms: int, mmsis: Iterable[int] | None = None) -> Iterator[AisStatic]:
         for row in self._read("statics", _STATIC_COLUMNS, start_ms, end_ms, mmsis):
@@ -317,6 +323,17 @@ class AisStore:
                     conn.execute("VACUUM")
                     result.emptied[entry.name] = emptied
         return result
+
+
+class OpenWatersStore(AisStore):
+    """Separate raw files: a relay can have the same native key as a direct aisstream report."""
+
+    _position_columns = _POSITION_COLUMNS + ("station", "attribution")
+    _position_record = OpenWatersPosition
+    _provenance_ddl = "\n  station TEXT NOT NULL, attribution TEXT NOT NULL,"
+
+    def __init__(self, incumbent: AisStore):
+        super().__init__(incumbent.root / "open-waters")
 
 
 def _parse_day(name: str) -> date | None:

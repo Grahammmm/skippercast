@@ -20,7 +20,8 @@ systemd unit (CF-42). Four asyncio tasks share one ``Listener``:
   ``ais-reader``), each with its own backoff and attempt counter, all feeding the same
   queue. ``NotConfigured`` from the primary (first) source is fatal; from a
   secondary it is logged and that source stays idle while the primary keeps
-  running. Rows from different sources are all kept: the store's key is
+  running. Open Waters positions go to a separate comparison store so a
+  relayed position never replaces the incumbent's copy. The store's key is
   ``(mmsi, ts, source)``, so the same fix from two sources is two rows and the same
   fix twice from one source is one; no extra de-duplication is done here.
 - **writer**: commits the queue every ``BATCH_SECONDS`` (1 s) or
@@ -86,13 +87,14 @@ from pathlib import Path
 import random
 import signal
 import time
-from typing import Awaitable, Callable, Iterable, Sequence
+from typing import Awaitable, Callable, Iterable, Sequence, cast
 
 from ..config import point_in_polygon
 from . import ws
 from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER, AisstreamError
 from .sources.base import AisMessage, AisPosition, AisSource, AisStatic, Bbox, NotConfigured, bbox_contains
-from .store import AisStore, RetentionLimits, day_of
+from .sources.open_waters import OpenWatersPosition, OpenWatersSource
+from .store import AisStore, OpenWatersStore, RetentionLimits, day_of
 from .watch import RELOAD_SECONDS, WatchFile, atomic_write_json
 
 __all__ = ["QUEUE_MAX", "SHED_DISCOVERY", "SHED_STATICS", "BATCH_ROWS", "BATCH_SECONDS", "BACKOFF_INITIAL",
@@ -278,6 +280,7 @@ class Listener:
         if len(self.states) != len(sources):
             raise ValueError("duplicate AIS source ids")
         self.store = store
+        self.open_waters_store = OpenWatersStore(store) if OpenWatersSource.id in self.states else None
         self.bbox = bbox
         self.retention = retention
         self.router = Router(bbox, list(geofences), retention)
@@ -309,9 +312,10 @@ class Listener:
 
     def paused(self) -> bool:
         """Pause the configured aisstream feed, including after a listener restart."""
-        if self.resume_live or self.source.id != "aisstream":
-            return False
-        return self.clock() >= AISSTREAM_PAUSE_AT or self.pause_marker.exists()
+        return self.source.id == "aisstream" and self._aisstream_paused()
+
+    def _aisstream_paused(self) -> bool:
+        return not self.resume_live and (self.clock() >= AISSTREAM_PAUSE_AT or self.pause_marker.exists())
 
     # ----- reader -----
 
@@ -357,13 +361,13 @@ class Listener:
             self._batch_ready.set()
         return table
 
-    async def _next(self, stream, resubscribe: asyncio.Event | None = None):
+    async def _next(self, stream, resubscribe: asyncio.Event, *, aisstream_cutoff: bool):
         """The next record, or ``asyncio.TimeoutError`` after ``idle_seconds``; ``_Resubscribe`` on a watch change."""
         step = asyncio.ensure_future(anext(stream))
-        change = asyncio.ensure_future((resubscribe or self._resubscribe).wait())
+        change = asyncio.ensure_future(resubscribe.wait())
         try:
             timeout = self.settings.idle_seconds
-            if self.source.id == "aisstream" and not self.resume_live:
+            if aisstream_cutoff and not self.resume_live:
                 timeout = min(timeout, max(0, AISSTREAM_PAUSE_AT - self.clock()))
             done, _ = await asyncio.wait({step, change}, timeout=timeout,
                                          return_when=asyncio.FIRST_COMPLETED)
@@ -391,9 +395,13 @@ class Listener:
         """
         source = source or self.source
         state = self.states[source.id]
+        aisstream_cutoff = self.source.id == "aisstream"
+        if self.open_waters_store is not None:
+            # Opting into a comparison never resumes aisstream, nor does its pause stop the new reader.
+            aisstream_cutoff = source.id == "aisstream" or (aisstream_cutoff and source.id != OpenWatersSource.id)
         attempt = 0
         while True:
-            if self.paused():
+            if aisstream_cutoff and self._aisstream_paused():
                 await self.sleep(self.settings.heartbeat_seconds)
                 continue
             mmsis = self.subscription_mmsis()
@@ -408,10 +416,10 @@ class Listener:
             first_at, delivered = None, 0
             try:
                 while True:
-                    if self.paused():
+                    if aisstream_cutoff and self._aisstream_paused():
                         break
-                    record = await self._next(stream, state.resubscribe)
-                    if self.paused():
+                    record = await self._next(stream, state.resubscribe, aisstream_cutoff=aisstream_cutoff)
+                    if aisstream_cutoff and self._aisstream_paused():
                         break
                     if not state.connected:
                         state.connected = True
@@ -433,7 +441,7 @@ class Listener:
             except StopAsyncIteration:
                 reason = "stream ended"
             except asyncio.TimeoutError:
-                if self.paused():
+                if aisstream_cutoff and self._aisstream_paused():
                     continue
                 self.counters.idle_reconnects += 1
                 reason = f"no message for {self.settings.idle_seconds:g} s"
@@ -447,7 +455,7 @@ class Listener:
                     await stream.aclose()
                 except Exception:
                     pass
-            if self.paused():
+            if aisstream_cutoff and self._aisstream_paused():
                 continue
             if reason is None:
                 log.info("watch list changed; resubscribing", extra={"region": self.region})
@@ -510,17 +518,32 @@ class Listener:
             if not rows:
                 continue
             handed += rows
-            write = asyncio.ensure_future(asyncio.to_thread(self.store.write, batch["positions"],
-                                                            batch["discovery"], batch["statics"]))
+            jobs = [(self.store, batch)]
+            if self.open_waters_store is not None:
+                jobs.append((self.open_waters_store, {
+                    t: [r for r in batch[t] if isinstance(r, OpenWatersPosition)] for t in TABLES
+                }))
+                for t in TABLES:
+                    batch[t] = [r for r in batch[t] if not isinstance(r, OpenWatersPosition)]
+            writes = {
+                asyncio.ensure_future(asyncio.to_thread(store.write,
+                    cast(list[AisPosition], records["positions"]), cast(list[AisPosition], records["discovery"]),
+                    cast(list[AisStatic], records["statics"]))): records
+                for store, records in jobs if any(records.values())
+            }
             try:
-                await asyncio.wait([write])
+                await asyncio.wait(writes)
             except asyncio.CancelledError:
-                # A stop cancelled the writer mid-batch; the thread still writes these rows, so wait and count them.
-                await asyncio.wait([write])
-                self._record_write(write, rows, batch["statics"])
+                # The threads still write on shutdown; settle both stores before the final flush.
+                await asyncio.wait(writes)
+                self._record_batch_writes(writes)
                 raise
-            self._record_write(write, rows, batch["statics"])
+            self._record_batch_writes(writes)
         return handed
+
+    def _record_batch_writes(self, writes) -> None:
+        for write, batch in writes.items():
+            self._record_write(write, sum(len(v) for v in batch.values()), batch["statics"])
 
     def _record_write(self, write: asyncio.Future, rows: int, statics: Sequence[AisMessage]) -> None:
         try:
@@ -538,21 +561,31 @@ class Listener:
     async def retain(self) -> None:
         now = self.clock()
         today = datetime.fromtimestamp(now, timezone.utc).date()
+        stores: list[tuple[AisStore, Callable[[], bool] | None]] = [(self.store, self.paused)]
+        if self.open_waters_store is not None:
+            # Candidate-only mode must not touch incumbent history. Comparison respects the incumbent cutoff.
+            stores = [(self.open_waters_store, None)]
+            if len(self.sources) > 1:
+                stop = self._aisstream_paused if "aisstream" in self.states else self.paused
+                if not stop():
+                    stores.append((self.store, stop))
         try:
-            # self.paused before each expired day: the cutoff or an early stop can arrive mid-pass
-            result = await asyncio.to_thread(self.store.apply_retention, self.retention, today, stop=self.paused)
+            for store, stop in stores:
+                # Check the incumbent pause before each day: it can arrive mid-pass.
+                result = await asyncio.to_thread(store.apply_retention, self.retention, today, stop=stop)
+                if result.deleted_files or result.emptied:
+                    log.info("AIS retention deleted %d day files, emptied %d", len(result.deleted_files),
+                             len(result.emptied), extra={"region": self.region})
         except Exception as error:
             self.last_error = f"retention failed: {type(error).__name__}: {str(error)[:200]}"
             log.error("AIS retention failed: %s", error, extra={"region": self.region})
-        else:
-            if result.deleted_files or result.emptied:
-                log.info("AIS retention deleted %d day files, emptied %d", len(result.deleted_files),
-                         len(result.emptied), extra={"region": self.region})
+
         self.last_retention_at = now
 
     async def write_forever(self) -> None:
         while True:
-            if not self.paused() and (self.last_retention_at is None or self.clock() - self.last_retention_at >= self.settings.retention_seconds):
+            if (not self.paused() or self.open_waters_store is not None) and (
+                    self.last_retention_at is None or self.clock() - self.last_retention_at >= self.settings.retention_seconds):
                 await self.retain()
             try:
                 await asyncio.wait_for(self._batch_ready.wait(), self.settings.batch_seconds)
@@ -666,7 +699,7 @@ def geofences_of(region) -> list[Geofence]:
 
 
 def build_listener(region_id: str, var: Path | None = None, environ=None, **overrides) -> Listener:
-    """A listener for ``regions/<region_id>/fleet.json`` with the aisstream key from ``AISSTREAM_API_KEY``."""
+    """A listener for the sources selected in ``regions/<region_id>/fleet.json``."""
     from ..config import load_region
     from .sources import get_source
     from .sources.base import bbox_of
@@ -679,6 +712,10 @@ def build_listener(region_id: str, var: Path | None = None, environ=None, **over
         source_options = {"message_types": region.ais.message_types}
         if source_id == "aisstream":
             source_options["api_key"] = environ.get("AISSTREAM_API_KEY", "").strip() or None
+        elif source_id == OpenWatersSource.id:
+            if region.ais.open_waters is None:
+                raise NotConfigured("missing Open Waters connection settings")
+            source_options = {**source_options, **region.ais.open_waters, "environ": environ}
         sources.append(get_source(source_id, **source_options))
     store = AisStore.for_region(region.id, var)
     return Listener(region=region.id, sources=sources, store=store, bbox=bbox_of(region.ais),

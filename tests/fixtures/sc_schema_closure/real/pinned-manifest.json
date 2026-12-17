@@ -42,7 +42,7 @@
     },
     {
       "path": "schemas/fleet-region.schema.json",
-      "sha256": "a35d25ad0da12987b5294d5d8195a4256b82bd66bbaedac457fef79980cd746f"
+      "sha256": "b2bf70fe855eff92d11f7839bddcf38a75ba2f5ea7f8f09645b0561809aecb56"
     },
     {
       "path": "schemas/forecast-index.schema.json",
