@@ -84,7 +84,7 @@ test('dataset seed is a separate origin, safe to rerun at a different time', {sk
   const input = JSON.parse(readFileSync(new URL('../catalog/advisor/ca-rules-2026.json', import.meta.url)));
   assert.ok(added.every(r => r.status === 'review'));
   assert.deepEqual(added.map(r => r.reviewed_at.slice(0, 10)).sort(), input.map(r => r.checked).sort());
-  assert.deepEqual([...new Set(input.map(r => r.checked))].sort(), ['2026-12-06', '2026-12-09', '2026-12-11', '2026-12-14']);
+  assert.deepEqual([...new Set(input.map(r => r.checked))].sort(), ['2026-12-06', '2026-12-09', '2026-12-11', '2026-12-14', '2026-12-17']);
   assert.deepEqual(first.filter(r => r.import_origin !== importer.DATASET_ORIGIN), published);
   const version = () => sql.prepare("SELECT * FROM job_state WHERE key='advisor.pages.version'").get();
   const before = version();

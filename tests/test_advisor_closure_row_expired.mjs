@@ -1,6 +1,6 @@
 // AGE-915 (follow-up to 6bbff11c, run 184 (a)): the 2026 rules table files several salmon closures as rows with no season
 // bounds and no bag, only a dated closed window ("Closed window: 2026-05-01 to 2026-05-15."; the statewide row runs
-// 2026-11-01 to 2027-04-02). When no row states a 2027 season, the planning season read the first such row after its
+// 2026-11-01 to 2027-04-02, and to 2027-04-30 in the KMZ). When no row states a 2027 season, the planning season read the first such row after its
 // window had ended as a year-round row (no bounds, no bag) and said the season "shows open" from 2027-04-03 in the
 // Northern, Mendocino, San Francisco and Southern areas, and the photo ID reply quoted last year's window ("closed May 1
 // to May 15") as if it were this year's. Such a row is now read as expired once its dated window has ended, as a dated
@@ -54,17 +54,21 @@ for (const feed of [false, true]) {
     const {sql, db} = approved(feed);
     t.after(() => sql.close());
     for (const region of REGIONS) {
-      // Inside the statewide window the closure is read as it is: closed, not a double-check.
-      const inside = await seasonFor(db, region, 'salmon', 'salmon', ['2027-04-02'], noon('2027-04-02'), 'en');
-      assert.equal(inside.status, 'closed', `${region} 2027-04-02: ${inside.line}`);
-      assert.equal(inside.stale, false, `${region} 2027-04-02: ${inside.line}`);
+      // Inside the statewide window the closure is read as it is: closed, not a double-check. The window ends 2027-04-02
+      // except in the KMZ (Northern, trinidad-klamath), where the 2027 opener is May 1 (14 CCR 27.80(f)(1)(A)).
+      const end = region === 'trinidad-klamath' ? '2027-04-30' : '2027-04-02';
+      for (const day of [...new Set(['2027-04-02', end])]) {
+        const inside = await seasonFor(db, region, 'salmon', 'salmon', [day], noon(day), 'en');
+        assert.equal(inside.status, 'closed', `${region} ${day}: ${inside.line}`);
+        assert.equal(inside.stale, false, `${region} ${day}: ${inside.line}`);
+      }
       for (const day of ['2027-04-03', '2027-05-15', '2027-08-01']) {
         const s = await seasonFor(db, region, 'salmon', 'salmon', [day], noon(day), 'en');
         assert.equal(s.status, 'closed', `${region} ${day}: ${s.line}`);
         assert.doesNotMatch(s.line, /\bopen\b/, `${region} ${day}: ${s.line}`);
         const reply = (await answerFor(fishId('salmon'), {db, region, now: noon(day), language: 'en'})).text;
         assert.doesNotMatch(reply, /\bopen\b/i, `${region} ${day}: ${reply}`);
-        if (!feed) {
+        if (!feed && day > end) {
           // No 2027 row states the season yet, so the answer is a double-check, not last year's dates.
           assert.equal(s.stale, true, `${region} ${day}: ${s.line}`);
           assert.match(s.line, /due for review, so double-check/, `${region} ${day}: ${s.line}`);
