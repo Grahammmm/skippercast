@@ -620,7 +620,7 @@
       "source_path": "skills/coast-campaign-shared/schemas/coast-tier2-check-v1.schema.json"
     }
   ],
-  "manifest_sha256": "534ce99ef8c8f4c1ebd62168af50b00768ec3c3b1caed0e34fa3132d0f17e02a",
+  "manifest_sha256": "70d5c117d341b96eb4a788bc1e9ca1247704cac074719269d26f258e52272db6",
   "oracle": "referencing.jsonschema.DRAFT202012 id_of + subresources_of; exact-string duplicate ids",
   "schema": "sc-schema-closure-oracle-ids-v1"
 }
