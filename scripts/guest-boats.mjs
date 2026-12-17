@@ -37,7 +37,7 @@ export async function addGuestBoats(dist){
   // Preserve the exact calculator referenced by a profile opened before
   // the update. Reconstruct only known editions and check every digest.
   let script=await readFile(new URL('./guest-boats/day.js',import.meta.url),'utf8');
-  for(const id of ['f875782734a3d9db']){
+  for(const id of ['6521150abbcbbcc3','f875782734a3d9db']){
     const previous={'day.js':script};
     const reverse=await readFile(new URL('./guest-boats/day-'+id+'.patch',import.meta.url),'utf8');
     applyGuestDiff(previous,reverse);

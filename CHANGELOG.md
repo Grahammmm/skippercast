@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the boat, trip length and party together when comparing charter prices. Show whether an entered quote covers the group or one adult.
+
 - Choose Shore, Spearfishing, Boat or Charter. Reopen old Pier and Kayak links and keep your departure when returning from a boat.
 
 - Keep the selected trip, port or map through Back and reload, and share a named departure while its window is still open.

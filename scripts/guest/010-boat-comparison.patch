@@ -1,0 +1,7 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -64,3 +64,3 @@
+         <div><strong>${boat[1]}</strong><small>See a fishing day</small></div>${icon('next',17)}</a>`}
+-      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}${trip}">${boat?'Explore boats in this area':'Explore charter boats by port'} ${icon('arrow',18)}</a></div>`}
++      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}${trip}">${boat?'Explore boats in this area':'No local profiles yet · Browse other ports'} ${icon('arrow',18)}</a></div>`}
+   </section>`;

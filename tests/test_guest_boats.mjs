@@ -25,10 +25,11 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,110);
+  assert.equal(keys.length,111);
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,2);
+  assert.equal(calculators.length,3);
   assert.ok(calculators.includes('boats/day-f875782734a3d9db.js'));
+  assert.ok(calculators.includes('boats/day-6521150abbcbbcc3.js'));
   for(const key of calculators){
     const hash=createHash('sha256').update(await read(join(root,key))).digest('hex').slice(0,16);
     assert.equal(key,'boats/day-'+hash+'.js');
@@ -40,7 +41,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   const all=await read(join(root,'boats/all.html'));
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
-    assert.doesNotMatch(html,/day-f875782734a3d9db\.js/);
+    assert.doesNotMatch(html,/day-(?:f875782734a3d9db|6521150abbcbbcc3)\.js/);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);
     assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);
@@ -53,6 +54,22 @@ test('only reviewed charter pages use the scoped guest router and survive shared
     if(key==='boats/all'||key.startsWith('boats/near-'))continue;
     assert.ok(all.includes('href="'+scope+key+'"'));
     assert.match(html,/Check trips with the operator/);
+    assert.match(html,/Confirm your group size with the operator/);
+    if(key==='boats/endeavor'){
+      assert.match(html,/id="party"[^>]*max="40"/);
+      assert.match(html,/How much time is left to fish\?/);
+      assert.match(html,/data-duration="600" data-cents="14532"/);
+    }
+    if(key==='boats/sunny-day'){
+      assert.match(html,/id="party"[^>]*max="4"/);
+      assert.match(html,/id="length">8 hours/);
+      assert.match(html,/id="ride"/);
+    }
+    if(key==='boats/bent-rod'){
+      assert.match(html,/id="party"[^>]*max="6"/);
+      assert.match(html,/id="unit"/);
+      assert.doesNotMatch(html,/id="ride"/);
+    }
     assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
   }
   const worker=frontDoor({fetch:()=>assert.fail('legacy')},edition,'candidate');
