@@ -27,6 +27,25 @@ async function copy(text,manual){
   }
 }
 
+// Same-port returns keep the visitor's public trip selection through
+// the directory and local edits. The boat share is independent of it.
+const args=new URLSearchParams(location.hash.slice(1));
+function returnTrip(){
+  const from=args.get('from');
+  if(args.getAll('from').length!==1 ||
+     !/^[a-z-]{1,48}:(Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(7|10|13):[a-z-]{1,48}$/.test(from))return;
+  const [port,...choice]=from.split(':');
+  const folder=new URL('.',location.href).pathname;
+  for(const a of all('a[href]')){
+    const url=new URL(a.href);
+    if(url.origin!==location.origin)continue;
+    if(url.pathname.startsWith(folder))a.hash='from='+from;
+    else if(url.searchParams.get('view')==='port' && url.searchParams.get('place')===port)
+      a.hash='seeDay:port:'+choice.join(':');
+  }
+  return from;
+}
+const from=returnTrip();
 let publicLink=location.origin+location.pathname;
 byId('share').hidden=false;
 byId('share').onclick=async()=>{
@@ -43,7 +62,6 @@ const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):
 function planner(){
   const party=byId('party'),rod=byId('rod'),tackle=byId('tackle'),price=byId('price'),unit=byId('unit');
   const offers=all('[data-day]');
-  const args=new URLSearchParams(location.hash.slice(1));
   const integer=(key,max)=>{
     const text=args.get(key);
     return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
@@ -87,7 +105,9 @@ function planner(){
     byId('total').textContent=!valid?'Check adults':cost?money.format((subtotal+extras)/100):'Ask for fare';
     const hash=state.toString();
     publicLink=location.origin+location.pathname+(hash?'#'+hash:'');
-    if(location.hash.slice(1)!==hash)history.replaceState(null,'',location.pathname+(hash?'#'+hash:''));
+    if(from)state.set('from',from);
+    const local=state.toString();
+    if(location.hash.slice(1)!==local)history.replaceState(null,'',location.pathname+(local?'#'+local:''));
   }
   offers.forEach((item,i)=>item.onclick=()=>{choice=i;update();});
   for(const [id,delta] of [['less',-1],['more',1]]){
