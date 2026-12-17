@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cp,mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import original from '../release/rebuild-a/server/edition.mjs';
+import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {addGuestBrand} from '../scripts/guest-brand.mjs';
+import {addGuestBoats} from '../scripts/guest-boats.mjs';
+
+const kit=new URL('../release/rebuild-a/',import.meta.url);
+const scope=original.scope;
+const read=path=>readFile(path,'utf8');
+const origin='https://skippercast.com';
+
+test('only reviewed charter pages use the scoped guest router and survive shared links from older releases',async t=>{
+  const dist=await mkdtemp(join(tmpdir(),'guest-boats-'));
+  t.after(()=>rm(dist,{recursive:true,force:true}));
+  const root=join(dist,'client',scope);
+  await mkdir(join(dist,'server'));
+  await cp(new URL('server/edition.mjs',kit),join(dist,'server/edition.mjs'));
+  await cp(new URL('client'+scope,kit),root,{recursive:true,filter:p=>!p.split('/').at(-1).includes('.')||p.endsWith('.html')||p.endsWith('/app.webmanifest')});
+  await addGuestBrand(dist);
+  await addGuestBoats(dist);
+  const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
+  const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
+  assert.equal(keys.length,109);
+  assert.equal(new Set(keys).size,keys.length);
+  const pages=keys.filter(k=>!k.includes('.'));
+  assert.equal(pages.length,41);
+  assert.doesNotMatch(edition.sw,/\/boats\//);
+  const all=await read(join(root,'boats/all.html'));
+  for(const key of pages){
+    const html=await read(join(root,key+'.html'));
+    assert.match(html,/cast-eye-touch\.png/);
+    assert.match(html,/cast-eye-reverse\.svg/);
+    assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);
+    const picture=html.match(/property="og:image" content="([^"]+)"/)[1];
+    assert.ok(picture.startsWith(origin+scope+'boats/'));
+    assert.ok(html.includes('name="twitter:image" content="'+picture+'"'));
+    assert.ok(keys.includes(picture.slice((origin+scope).length)));
+    for(const [,path] of html.matchAll(/(?:href|src)="([^"]+)"/g))
+      assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye') || path.startsWith('#'),path);
+    if(key==='boats/all'||key.startsWith('boats/near-'))continue;
+    assert.ok(all.includes('href="'+scope+key+'"'));
+    assert.match(html,/Check trips with the operator/);
+    assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
+  }
+  const worker=frontDoor({fetch:()=>assert.fail('legacy')},edition,'candidate');
+  const env={ASSETS:{fetch:r=>read(join(root,new URL(r.url).pathname.slice(scope.length)+'.html')).then(html=>new Response(html,{headers:{'Content-Type':'text/html'}}))}};
+  const visit=path=>worker.fetch(new Request(origin+path,{headers:{Accept:'text/html'}}),env,{});
+  const old='/rebuild-a/0123456789abcdef0123/boats/';
+  const saved=await visit(old+'endeavor');
+  assert.equal(saved.status,302);
+  assert.equal(saved.headers.get('Location'),scope+'boats/endeavor');
+  assert.equal((await visit(old+'endeavor?quote=1')).status,404);
+  assert.equal((await visit(old+'unlisted')).status,404);
+  const page=await visit(saved.headers.get('Location'));
+  assert.equal(page.status,200);
+  assert.equal(page.headers.get('Cache-Control'),'no-store, no-transform');
+  assert.match(await page.text(),/\$93\.42 per adult/);
+});

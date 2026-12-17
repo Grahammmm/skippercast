@@ -1,0 +1,46 @@
+--- a/views.js
++++ b/views.js
+@@ -302,6 +302,6 @@
+   const boats=charterExamples(ctx);
+-  return html`<section class="port-lead">${postcard(ctx.place.id)}<h1>${ctx.place.name}</h1>
+-    <div class="port-links"><p>${ctx.place.group} Coast · California</p>
++  return html`<section class="port-lead">${postcard(ctx.place.id,false,false)}<h1>${ctx.place.name}</h1>
++    <p>${ctx.place.group} Coast · California</p><div class="port-links">
+       <button class="jump" data-do="access" aria-controls="access">Access ${icon('down',15)}</button>
+-      ${boats && html`<button class="jump" data-do="charters">Charter boats ${icon('down',14)}</button>`}</div></section>
++      ${(boats || ctx.guide.access[ctx.place.id]) && html`<button class="jump" data-do="charters">Boats ${icon('down',14)}</button>`}</div></section>
+     <div class="stack port-stack">
+--- a/highlights.js
++++ b/highlights.js
+@@ -39,2 +39,7 @@
+   if (!refs) return '';
++  const boat={
++    'morro-bay':['endeavor','Endeavor'],'port-san-luis':['patriot','Patriot'],'long-beach':['enterprise','Enterprise'],
++    'marina-del-rey':['marsea','Marsea'],'newport-beach':['patriot-newport','Patriot'],
++    'dana-point':['reel-fun','Reel Fun'],oceanside:['effishency','Effishency']
++  }[place.id];
+   const origin=annual?.url || local?.url;
+@@ -43,6 +48,6 @@
+       ${origin && external(origin,annual?'CDFW '+annual.year:'RecFIN '+local.year)}</div>
+-    ${annual ? html`<p class="fleet-area">${annual.group} area</p>
+-      <div class="annual"><span><strong>≈${round(annual.kept)}</strong> kept on charters</span>
++    ${annual ? html`<p class="fleet-area">${annual.group} area · Full year ${annual.year}</p>
++      <div class="annual"><span><strong>≈${round(annual.kept)}</strong> fish kept on charters</span>
+         <span><strong>${annual.boats}</strong> boats reported</span></div>` :
+-      local ? html`<p>About <b>${round(local.estimate)} cabezon</b> caught across the ${local.district} district, including releases.</p>
++      local ? html`<p>About <b>${round(local.estimate)} cabezon</b> caught across the ${local.district} district, including releases, in ${local.year}.</p>
+         <small>All fishing styles · no port fleet count</small>` : html`<p>No annual estimate for this port.</p>`}
+@@ -55,9 +60,6 @@
+     ${refs.ground && html`<p class="port-fact">${icon('clock',16)}<span>Example · ${runExample(refs.ground)}</span></p>`}
+-    <details><summary>What’s included</summary>
+-      ${annual ? html`<p>${annual.year} · ${annual.group}. CDFW counts kept landings by charter and party boat groups. The total covers all reported categories and can include trips into Mexico. Boats reported that year. Check with the operator for trips now.</p>
+-        <p>We show leaders among the species we cover, using only published categories. Some totals are withheld. ${annual.year<2025?'This area has no public 2025 total in our table.':''}</p>` :
+-        html`<p>The survey estimates catches across a district. We don’t have a separate charter total for this port.</p>`}
+-      <p>Peak months are the highest seasonal bands in 2021–25 ocean surveys. Fishing effort and closures affect them. Check current rules. <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">How we score</a></p>
+-      <p>Access counts cover the listings below. ${refs.ground?html`The time assumes ${refs.ground.nauticalMiles.join('–')} nautical miles at 12 kt after the breakwater. Allow for the harbor, weather and actual route separately.`:'We have no verified run distance here.'}</p>
+-    </details>
++    ${interactive && !guide.examples && html`<div id="boats" class="boat-list">
++      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
++        <div><strong>${boat[1]}</strong><small>See a fishing day</small></div>${icon('next',17)}</a>`}
++      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}">${boat?'Explore boats in this area':'Explore charter boats by port'} ${icon('arrow',18)}</a></div>`}
+   </section>`;
