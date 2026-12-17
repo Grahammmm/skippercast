@@ -1,0 +1,126 @@
+--- a/ui.js
++++ b/ui.js
+@@ -92,2 +92,3 @@
+ export const nice = place => place.name.split(/ · | \/ /)[0];
++export const reef=['rockfish','lingcod','cabezon'];
+ export const fishName = card => card?.name.split(' (')[0] || 'Select a species';
+@@ -107,2 +108,3 @@
+ export function fishArt(id,large=false) {
++  if(id==='reef-fish')id='rockfish';
+   if(id && Object.hasOwn(studio,id))return html`<img class="fish-art" src="/rebuild-a/9ba2424af790d98fda2a/art/fish/${large?'studio':'mini'}/${id}.webp"
+--- a/places.js
++++ b/places.js
+@@ -1,3 +1,3 @@
+ // The first visit needs the directory before it needs any forecasts.
+-import {html,brand,icon,symbol,emptyArt,button,nice,postcard,fishName,guestOnly} from './ui.js';
++import {reef,html,brand,icon,symbol,emptyArt,button,nice,postcard,fishName,guestOnly} from './ui.js';
+
+@@ -6,2 +6,21 @@
+
++export {reef};
++// The saved directory and guide may predate this picker. Preserve named fish
++// for old links and guide pages, narrow ranges before any selection, and
++// offer a combined trip only where every member has a regional reference.
++export function tripCatalog(items,combine=guestOnly) {
++  const list=items.map(s=>s.id==='lobster'?{...s,region_groups:s.region_groups.filter(g=>g==='South')}:s);
++  if(!combine || list.some(s=>s.id==='reef-fish'))return list;
++  const members=reef.map(id=>list.find(s=>s.id===id));
++  const region_groups=coasts.filter(g=>members.every(s=>s?.region_groups.includes(g)));
++  if(!region_groups.length)return list;
++  const habitat=members[0].habitat;
++  return [{id:'reef-fish',name:'Reef fish (rockfish, lingcod, cabezon)',region_groups,
++    ...habitat && {habitat:{...habitat,value:'Rock and kelp along the coast.'}}},...list];
++}
++export function targetOptions(list,place) {
++  const local=list.filter(s=>s.region_groups.includes(place.group));
++  return local.some(s=>s.id==='reef-fish')?local.filter(s=>!reef.includes(s.id)):local;
++}
++
+ // One position, on demand. Return the public directory entry and nothing else.
+--- a/outlook.js
++++ b/outlook.js
+@@ -2,2 +2,3 @@
+ import {profileFor,fishingHour as factors} from './catalog/fishing-score.js';
++import {reef} from './ui.js';
+ import {seasons} from './catalog/seasons.js';
+@@ -38,2 +39,7 @@
+ function season(place,target,day,local) {
++  if(target==='reef-fish'){
++    const values=reef.map(id=>season(place,id,day,null).base);
++    return {base:round(values.reduce((n,x)=>n+x,0)/values.length),
++      source:'Mean of rockfish, lingcod, cabezon · seasonal guides',kind:'reef'};
++  }
+   const index=Number(day.slice(5,7))-1;
+@@ -70,3 +76,3 @@
+     ...season(place,target,day,local),mode,now,offline:ctx.offline,
+-    sun:daylight(day,place.center || place.xy),profile:profileFor(target),
++    sun:daylight(day,place.center || place.xy),profile:profileFor(target==='reef-fish'?'rockfish':target),
+     turns:recent(data?.tides?.checked,now,36)?data.tides.turns:[],
+--- a/day.js
++++ b/day.js
+@@ -1,2 +1,3 @@
+ import {fishingHour, fishingWindow, prepareFishing} from './outlook.js';
++import {reef} from './ui.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -38,3 +39,3 @@
+     if (day < rule.valid_from || day < (rule.say_from || rule.valid_from)
+-        || (rule.species && !rule.species.includes(target))
++        || (rule.species && !(target==='reef-fish'?reef:[target]).some(id=>rule.species.includes(id)))
+         || south >= rule.south_of_lat || north <= (rule.north_of_lat ?? -90)) return [];
+@@ -358,3 +359,3 @@
+ export function mapChoices({guide,place,day,mode,target,mapGroup=''}) {
+-  const cards=[...guide.species,...(guide.mapSpecies||[])].filter(s=>s.region_groups.includes(place.group) && substrate(s));
++  const cards=[...guide.species,...(guide.mapSpecies||[])].filter(s=>s.id!=='reef-fish' && s.region_groups.includes(place.group) && substrate(s));
+   const groups=new Map();
+--- a/views.js
++++ b/views.js
+@@ -1,3 +1,3 @@
+ import { html, screens, guestOnly, icon, button, external, nice, fishName, mapName, postcard, fishArt, decimal, row } from './ui.js';
+-import {modes} from './places.js';
++import {modes,reef,targetOptions} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+@@ -203,3 +203,3 @@
+     </div>`}
+-    <a class="rule-lookup" href="${ruleURL(ctx.target,ctx.day,ctx.mode)}">Check by species and area ${icon('next',15)}</a>
++    ${(ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ruleURL(id,ctx.day,ctx.mode)}">Check ${id===ctx.target?'by species':id} and area ${icon('next',15)}</a>`)}
+     <p>${ruleText(ctx.r.rules)}</p>
+@@ -638,4 +638,5 @@
+       <p>The boat rating applies only at the forecast point. Shore, pier and kayak conditions need local checks. A charter captain makes the call.</p>`);
+-    case 'target': return sheet('Target species',html`<p>Regional reference cards. Check rules for your exact location.</p>
+-      ${options(guide.species.filter(s=>s.region_groups.includes(place.group)).map(s=>[s.id,s.name]),'setTarget',ctx.target)}`);
++    case 'target': return sheet('Target species',html`<p>Trips near ${nice(place)}</p>
++      ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
++        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name]),'setTarget',ctx.target)}`);
+     case 'window': return sheet('Departure window',html`${dates(ctx)}
+--- a/app.js
++++ b/app.js
+@@ -1,3 +1,3 @@
+-import {html,nice,fishName,element,screens,guestOnly} from './ui.js';
+-import {modes, nearest, directory, supportedPlaces, welcome} from './places.js';
++import {html,nice,fishName,element,screens,guestOnly,reef} from './ui.js';
++import {modes, nearest, directory, supportedPlaces, welcome, tripCatalog} from './places.js';
+
+@@ -26,3 +26,6 @@
+   if (response.headers.has('X-SC-Saved')) onCache();
+-  return response.json();
++  const data=await response.json();
++  if(path===placesURL && data.targets)data.targets=tripCatalog(data.targets);
++  if(path===guideURL)data.species=tripCatalog(data.species);
++  return data;
+ };
+@@ -43,3 +46,4 @@
+   places: null, guide:null, place:null, area:null, pack:null, view:'places',
+-  mode:profile.mode && modes.includes(profile.mode) ? profile.mode : 'Boat', target: profile.target || 'lingcod',
++  mode:profile.mode && modes.includes(profile.mode) ? profile.mode : 'Boat',
++  target:guestOnly && (!profile.target || reef.includes(profile.target))?'reef-fish':profile.target || 'lingcod',
+   list:'ports', coast:'Central', search:'', day:'', slot:7, heat:true, mapGroup:'', showLimits:false, rule:null,
+@@ -441,3 +445,4 @@
+ function targetFor(place,id) {
+-  return supportsTarget(c.guide,place,id) ? id : 'lingcod';
++  if(supportsTarget(c.guide,place,id))return id;
++  return supportsTarget(c.guide,place,'reef-fish')?'reef-fish':'lingcod';
+ }
+@@ -745,2 +750,3 @@
+     case 'setTarget':
++      if(!c.place || !supportsTarget(c.guide,c.place,value))return;
+       rememberFish(value);
