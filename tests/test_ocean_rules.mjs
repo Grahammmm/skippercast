@@ -134,6 +134,11 @@ test('Pacific dates and federal effective changes stay separate from California 
   const tissue = upcoming(db, watch, today).find(e => e.section.startsWith('14 CCR §1.73(c)'));
   assert.deepEqual([tissue?.from, tissue?.citations[0].key, tissue?.status], ['2027-01-01', 'state27', 'checked']);
   assert.match(tissue.value, /adipose fin present .* tissue sample/);
+  // AGE-915 (gap b): the white seabass 28 -> 35 in proposal is a hearing row only; no limit row changes.
+  const wsb = upcoming(db, watch, today).find(e => e.kind === 'meeting' && e.section.includes('28.35'));
+  assert.deepEqual([wsb?.from, wsb?.through, wsb?.citations[0].key, wsb?.status], ['2027-02-10', '2027-02-11', 'hearings', 'checked']);
+  assert.match(wsb.value, /28 to 35 inches .* Proposed only/);
+  assert.ok(db.rules.filter(r => r.species.includes('white-seabass') && r.kind === 'limit').every(r => r.minimum_in === 28));
 });
 
 test('a change to an overriding order suppresses adjacent limits, including after a restart', () => {
