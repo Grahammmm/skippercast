@@ -46,7 +46,7 @@ export const titleCase = (id: string): string => id.split('-').map(w => w.charAt
 export function Brand() {
   return (
     <a class="app-brand" href="/">
-      <Icon name="compass" size={22} />
+      <img src="/app-icon.svg" width={22} height={22} alt="" />
       <span>SkipperCast</span>
     </a>
   );

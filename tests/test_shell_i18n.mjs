@@ -235,7 +235,10 @@ test('shell_tab_title: English is the static literal, Spanish and back follow th
   const html = await readFile(join(ROOT, 'dist/app.html'), 'utf8');
   assert.ok(html.includes(`<title>${EN_TITLE}</title>`) && (html.match(/<title>/g) || []).length === 1, 'the served English title is the literal, byte for byte');
   assert.ok(html.includes(`<meta property="og:title" content="${EN_TITLE}" />`), 'the social tag keeps the English title');
-  assert.ok(!html.includes(ES_TITLE) && /<meta name="description" content="Wind, swell, tide and water temperature for the Central California coast/.test(html), 'no Spanish in the static head');
+  const description = 'Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go.';
+  assert.ok(!html.includes(ES_TITLE), 'no Spanish title in the static head');
+  assert.ok(html.includes(`<meta name="description" content="${description}" />`), 'static English description is brand-wide');
+  assert.ok(html.includes(`<meta property="og:description" content="${description}" />`), 'the social tag keeps the same description');
   const sink = titleSink();
   const stop = m.bindShellTitle(sink);
   try {

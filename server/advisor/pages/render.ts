@@ -102,7 +102,7 @@ export interface PageOptions {
 }
 export interface SiteSettings {publicBase: string; number: string | null}
 
-export const PREVIEW_IMAGE = '/skippercast-parker-preview.jpg';
+export const PREVIEW_IMAGE = '/skippercast-preview.jpg';
 const absolute = (base: string, path: string): string => /^https:\/\//.test(path) ? path : base + (path.startsWith('/') ? path : `/${path}`);
 /** The canonical URL of a page in a language: English has no query, Spanish ?lang=es. */
 export const canonicalUrl = (base: string, path: string, language: PageLanguage): string => `${base}${path}${language === 'es' ? '?lang=es' : ''}`;
@@ -201,6 +201,7 @@ ${indexed ? html`<link rel="alternate" hreflang="x-default" href="${canonicalUrl
 <meta property="og:description" content="${page.description}">
 <meta property="og:image" content="${image}">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${image}">
 <meta name="skippercast-build" content="${build()}">
 <link rel="icon" href="/app-icon.svg" type="image/svg+xml">
 ${tokens ? html`<link rel="stylesheet" href="${tokens}">
@@ -211,7 +212,7 @@ ${tokens ? html`<link rel="stylesheet" href="${tokens}">
 <body class="adv-page" data-advisor-page="${page.kind}" data-region="${page.region ?? ''}">
 <a class="adv-skip" href="#main">${copy.skip}</a>
 <header class="adv-header">
-  <a class="adv-brand" href="/">⌁ SkipperCast</a>
+  <a class="adv-brand" href="/"><img src="/app-icon.svg" width="24" height="24" alt=""> SkipperCast</a>
   ${page.kind === 'missing' ? '' : html`<a class="adv-lang" href="${page.path}${other === 'es' ? '?lang=es' : '?lang=en'}" hreflang="${other}" lang="${other}">${copy.otherLanguage}</a>`}
 </header>
 <nav class="adv-crumbs" aria-label="${copy.breadcrumbs}"><ol>${crumbs.map((c, i) => i === crumbs.length - 1

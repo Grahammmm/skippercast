@@ -5,24 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- noindex: with no area in the address the app replaces itself with the saved home or the landing (web/app/main.tsx), so a crawler sees /map as a redirect to /. -->
     <meta name="robots" content="noindex" />
-    <meta name="description" content="Wind, swell, tide and water temperature for the Central California coast on one map, beside the seafloor, habitat candidates and protected areas." />
+    <meta name="description" content="Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go." />
     <title>SkipperCast · Map</title>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SkipperCast" />
     <meta property="og:title" content="SkipperCast · Map" />
-    <meta property="og:description" content="Wind, swell, tide and water temperature for the Central California coast on one map, beside the seafloor, habitat candidates and protected areas." />
-    <meta property="og:image" content="https://skippercast.com/skippercast-parker-preview.jpg" />
-    <meta property="og:image:width" content="1736" />
-    <meta property="og:image:height" content="906" />
-    <meta property="og:image:alt" content="SkipperCast — Find your next great fishing day. A fishing boat off the coast beside depth contours. Fishing grounds, weather, waves and tides at skippercast.com." />
+    <meta property="og:description" content="Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go." />
+    <meta property="og:image" content="https://skippercast.com/skippercast-preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The SkipperCast hook beside a buoy on a coastal chart. Plan your next fishing day." />
     <meta name="twitter:card" content="summary_large_image" />
-    <!-- The web manifest, theme colour (v1's; design.md names none) and icons that v1's dist/index.html carried until FE-61 (tests/test_v2_head.mjs). -->
+    <meta name="twitter:title" content="SkipperCast · Map" />
+    <meta name="twitter:description" content="Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go." />
+    <meta name="twitter:image" content="https://skippercast.com/skippercast-preview.jpg" />
+    <meta name="twitter:image:alt" content="The SkipperCast hook beside a buoy on a coastal chart. Plan your next fishing day." />
+    <!-- Cast Eye. Keep the existing manifest identity and theme. -->
     <meta name="theme-color" content="#082e3b" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23082e3b'/%3E%3Cpath d='m20 5 7 24-7-4-7 4z' fill='%2354dacb'/%3E%3Cpath d='M8 33h24' stroke='white' stroke-width='3'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/favicon-48.png" sizes="48x48" type="image/png" />
+    <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
+    <link rel="icon" href="/cast-eye-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)" />
+    <link rel="mask-icon" href="/cast-eye-mono.svg" color="#056e65" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <!-- SC1407-07: Morro Bay opens on the Aerial base, so open the connection to its one USGS host (packages/coast mapSourceHosts) while the shell loads; anonymous, as MapLibre fetches the tiles. -->

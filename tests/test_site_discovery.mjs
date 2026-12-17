@@ -21,6 +21,7 @@ test('the landing names one canonical home, a share card and the site name', () 
   const title = head(html).match(/<title>([^<]+)<\/title>/)[1];
   const [description] = meta(html, 'name', 'description');
   assert.match(title, /^SkipperCast · /);
+  assert.doesNotMatch(title + description, /Central Coast|California/i);
   assert.match(title + description, /fishing/i, 'the words people search for are in the title or description');
   assert.ok(description.length <= 170, `description ${description.length} characters`);
   assert.deepEqual(meta(html, 'property', 'og:url'), [`${ORIGIN}/`]);
@@ -34,7 +35,7 @@ test('the landing names one canonical home, a share card and the site name', () 
   assert.ok(image.startsWith(`${ORIGIN}/`), image);
   const file = new URL(image.slice(ORIGIN.length + 1), dist);
   assert.ok(existsSync(file) && statSync(file).size < 1_048_576, image);
-  assert.deepEqual([meta(html, 'property', 'og:image:width'), meta(html, 'property', 'og:image:height')], [['1736'], ['906']]);
+  assert.deepEqual([meta(html, 'property', 'og:image:width'), meta(html, 'property', 'og:image:height')], [['1200'], ['630']]);
   // WebSite (Google's site-name signal) and Organization, matching the advisor pages' Organization.
   const ld = JSON.parse(head(html).match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   const byType = Object.fromEntries(ld.map(item => [item['@type'], item]));

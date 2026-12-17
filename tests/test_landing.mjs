@@ -176,13 +176,13 @@ async function load() {
 test('landing_tab_title: Spanish sets the catalogue title once, English and a failed Spanish write nothing, the static head is unchanged', async () => {
   const {applyLandingCopy} = await load();
   const page = readFileSync(join(ROOT, 'dist/landing.html'), 'utf8');
-  const EN = 'SkipperCast · Central Coast fishing weather, tides and seafloor map';
-  const ES = 'SkipperCast · Tiempo para la pesca, mareas y mapa del fondo marino de la Costa Central';
+  const EN = 'SkipperCast · Fishing forecasts, tides and maps';
+  const ES = 'SkipperCast · Pronósticos de pesca, mareas y mapas';
   assert.ok(page.includes(`<title>${EN}</title>`), 'the served English title is the literal, byte for byte');
   assert.equal((page.match(/<title>/g) || []).length, 1);
   assert.ok(!page.includes(ES), 'the static page never carries the Spanish title');
   assert.ok(page.includes(`<meta property="og:title" content="${EN}" />`) && page.includes(`<meta name="twitter:title" content="${EN}" />`), 'the social tags keep the English title');
-  assert.match(page, /<meta name="description" content="Central California fishing conditions: [^"]*" \/>/, 'the meta description stays the static English');
+  assert.match(page, /<meta name="description" content="Compare fishing days, [^"]*" \/>/, 'the meta description stays the static English');
   const doc = () => { const writes = []; let title = EN;
     return {writes, querySelectorAll: () => [], get title() { return title; }, set title(v) { writes.push(v); title = v; }}; };
   const en = doc(), failed = doc(), es = doc();
@@ -209,7 +209,7 @@ test('the landing page holds the hero and footer statically; its parts render th
   assert.ok(page.indexOf('id="landing-night"') < page.indexOf('id="landing-shore"'), 'the shoreline paints over the night map until it has drawn');
   assert.deepEqual([...page.matchAll(/<script\b[^>]*>/g)].map(m => m[0]), ['<script type="application/ld+json">', '<script type="module" src="../web/landing/main.tsx">'], 'one module and one structured-data block, no inline script');
   const head = render(h(LandingHead, {href: 'https://s.test/?ui=v2'}));
-  assert.match(head, /href="\/">SkipperCast</);
+  assert.match(head, /href="\/"><img src="\/app-icon\.svg" width="24" height="24" alt(?:="")?\/>SkipperCast<\/a>/);
   assert.match(head, /href="\/map\?region=morro-bay&amp;view=fleet">Fleet</);
   assert.match(head, /href="\/map\?region=morro-bay&amp;view=reports">Reports</);
   assert.match(head, /href="\/sources">How it’s built</); // served by shellFor (#475, tests/test_worker_routes.mjs)

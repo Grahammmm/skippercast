@@ -1,3 +1,7 @@
+// AGE-5688: Masthead uses an empty-alt Cast Eye image at the compass size.
+// Only the .app-brand image radius replaces its old icon color. The Reports
+// catch text, backgrounds, roles and contrast thresholds still apply unchanged.
+// check_contrast.mjs only rebinds app.css. Its math is unchanged.
 // RF1935-4: appended focus-only layout; contrast paint, roles and thresholds unchanged.
 // BODY09 rendered acceptance candidate. NOT RUN by its author. Execute only
 // after exact-source review, final-source binding and a separate surviving run grant.
@@ -239,7 +243,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC1922-08: Masthead.tsx's FreshnessDot gains a Refresh Button and a status line inside the chip, beside the unchanged age span; BODY09 mounts Reports/CatchCards, never Masthead. No token, catch markup or catch paint change (the CSS is the app.css chip rule and appended block, bound below). Rebind only Masthead.tsx.
   // SC-NEXT-01: inject the unchanged app reader into the shared notice; BODY09 never mounts Masthead.
   // No markup, CSS, token, paint, contrast assertion or threshold changes; refresh only this source hash.
-  "web/app/Masthead.tsx": "9489af976eeb801dbf0d9309d1f49db0da4773b5a7ff987d7168fde7316c61f7",
+  "web/app/Masthead.tsx": "91a43564a013a92b237a8a18198af309a75e2687eee3b46d2a6cdfa2ea9ff3d0",
   // BF-helm-mode (layer presets, Helm view): LayerRail.tsx imports Presets.tsx and renders it in the rail header after
   // LookFor. BODY09 mounts Reports, not the rail; Presets.tsx imports no CSS (helm.css is linked from dist/app.html,
   // every rule under html.helm). contrast(), assertions and thresholds are untouched. Rebind only LayerRail.tsx.
@@ -348,7 +352,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // R8 t_febd442e (phone status column): only the phone .app-presentation top offset (layout only; the Reports catch sheet mounts no map stage); no catch paint, backing or threshold changes. Rebound from the final bytes.
   // AGE-3645 app.css adds only .map-entry and its descendants. The static entry in dist/app.html
   // is removed before mount in main.tsx and is absent from Reports and CatchCards.
-  "web/app/app.css": "85e808b98a596a96ef70ece551026e0e592ca6dd49da413f4f84624563bbe76a",
+  "web/app/app.css": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -472,7 +476,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-2481 (phone Look for face): check_contrast.mjs changes only the appCss surface hash and its comment (app.css adds only the scoped .app-rail-look/.app-rail-pick/.app-rail-face rules on existing text roles); contrast() and every gate are unchanged. Rebound from the final bytes.
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
-  "scripts/check_contrast.mjs": "84fdf6b5fe70d2f9f36de90a86301877d714a2f6fba9c4ac7a8b53bacd837c40",
+  "scripts/check_contrast.mjs": "0a79d5c4308defc3cfab9bd54d229f904aba02f486126e492c49ec04edce58e5",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

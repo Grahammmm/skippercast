@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
@@ -39,6 +40,20 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   for (const bad of [valid.replace('-one','-wrong'), valid.replaceAll('a.js','../x'), valid.slice(0,-5)]) {
     assert.throws(() => applyGuestDiff({'a.js':'one'}, bad), /does not match/);
   }
+});
+
+test('render keeps the regional name out of the home title and preserves a selected port', async () => {
+  const app = await read(join(root, file('app')));
+  const line = app.match(/^  document\.title=.+;$/m)[0];
+  const title = view => {
+    const document = {};
+    runInNewContext(line, {document, c:{view,place:'Morro Bay'},nice:place=>place,screens:{trip:['home','Trip']}});
+    return document.title;
+  };
+  assert.equal(title('places'), 'SkipperCast · Fishing forecasts, tides and maps');
+  assert.equal(title('trip'), 'Morro Bay · Trip | SkipperCast');
+  assert.match(await read(join(root,file('ui'))), /art\/cast-eye\.svg/);
+  assert.match(await read(join(root,file('views'))), /art\/cast-eye-reverse\.svg/);
 });
 
 test('old modules survive and every active import is in the same offline shell', async () => {

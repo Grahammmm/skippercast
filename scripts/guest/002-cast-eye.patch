@@ -1,0 +1,21 @@
+--- a/ui.js
++++ b/ui.js
+@@ -82,3 +82,3 @@
+ export function brand() {
+-  return html`<div class="brand"><img src="/rebuild-a/9ba2424af790d98fda2a/art/mark.svg" width="38" height="38" alt="">SkipperCast</div>`;
++  return html`<div class="brand"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye.svg" width="38" height="38" alt="">SkipperCast</div>`;
+ }
+--- a/views.js
++++ b/views.js
+@@ -19,3 +19,3 @@
+   return html`<header class="top">
+-    <button class="place" data-do="places" aria-label="Change place, ${ctx.place.name}"><img src="/rebuild-a/9ba2424af790d98fda2a/art/mark.svg" width="36" height="36" alt="">
++    <button class="place" data-do="places" aria-label="Change place, ${ctx.place.name}"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye-reverse.svg" width="36" height="36" alt="">
+     <span>${nice(ctx.place)}</span> ${icon('down',17)}</button>
+--- a/app.js
++++ b/app.js
+@@ -351,3 +351,3 @@
+   if(c.guide)c.pin=c.member?undefined:readPin();
+-  document.title=(c.view==='places'?'California':nice(c.place)+' · '+screens[c.view][1])+' | SkipperCast';
++  document.title=c.view==='places'?'SkipperCast · Fishing forecasts, tides and maps':nice(c.place)+' · '+screens[c.view][1]+' | SkipperCast';
+   document.body.className=c.view==='places' ? 'picking':'';
