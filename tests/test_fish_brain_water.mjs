@@ -22,6 +22,9 @@ await pinReplay();
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const SERVED = read('../catalog/advisor/fish-brain-day.json');
+/** The served grid as frozen into the 16 December day: a later re-freeze whose feed SST is not ok carries none, so the
+ *  grid tests read this pinned copy instead of the served file. */
+const PINNED_SST = read('./fixtures/fish-brain-sst-1216.json').sst;
 const {freezeDay, sstOf, SST_NEAR_KM} = await import('../scripts/advisor/freeze-fish-brain-day.mjs');
 const {waterOf} = await import('../server/advisor/fish-brain-water.ts');
 const {fishBrainSpotCard, SPOT_PLACES} = await import('../server/advisor/fish-brain-spot-card.ts');
@@ -90,7 +93,7 @@ test('wave 2 wt: an SST retrieved after the day\'s checks changes no call across
   const asks = SPOT_PLACES.flatMap(p => (p.kind === 'launch' ? [[p, undefined, undefined], [p, 'kayak', undefined]] : (p.fish ?? []).map(t => [p, undefined, t])));
   const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
   const before = await all();
-  const r = replay1210(), sst = {...SERVED.sst, ...SST_1210, retrieved_at: frozen.sst.retrieved_at};
+  const r = replay1210(), sst = {...PINNED_SST, ...SST_1210, retrieved_at: frozen.sst.retrieved_at};
   try {
     // The counterfactual (the retrieval counted toward the as-of): the alert checks age past their limit and calls change.
     useReplay({...r, day: {...r.day, as_of: LATE, sst}});
@@ -144,7 +147,7 @@ test('wave 2 wt: every answer on a day with SST carries water; nothing else move
   const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
   const before = await all();
   assert.ok(before.every(a => !('water' in a)), 'the pinned 12-10 day has no SST');
-  const withSst = {...replay1210(), day: {...replay1210().day, sst: {...SERVED.sst, ...SST_1210}}};
+  const withSst = {...replay1210(), day: {...replay1210().day, sst: {...PINNED_SST, ...SST_1210}}};
   useReplay(withSst);
   try {
     const after = await all();
@@ -157,12 +160,16 @@ test('wave 2 wt: every answer on a day with SST carries water; nothing else move
   } finally { useReplay(replay1210()); }
 });
 
-test('wave 2 wt: the served day carries the feed SST near the places, read by its own as-of', () => {
-  const s = SERVED.sst;
-  assert.equal(s.units, 'degree_C');
-  assert.ok(s.cells.length > 0 && s.cells.every(c => c.length === 3 && c.every(Number.isFinite)));
-  assert.ok(Date.parse(s.retrieved_at) <= Date.parse(SERVED.as_of) && Date.parse(s.sample_at) <= Date.parse(SERVED.as_of));
-  assert.ok(Date.parse(SERVED.as_of) - Date.parse(s.sample_at) <= s.max_age_hours * 3_600_000, 'inside its own age limit at the as-of');
+test('wave 2 wt: a frozen day\'s SST is the feed grid near the places, read by its own as-of; the served day may have none', () => {
+  const sstOk = (s, asOf) => {
+    assert.equal(s.units, 'degree_C');
+    assert.ok(s.cells.length > 0 && s.cells.every(c => c.length === 3 && c.every(Number.isFinite)));
+    assert.ok(Date.parse(s.retrieved_at) <= Date.parse(asOf) && Date.parse(s.sample_at) <= Date.parse(asOf));
+    assert.ok(Date.parse(asOf) - Date.parse(s.sample_at) <= s.max_age_hours * 3_600_000, 'inside its own age limit at the as-of');
+  };
+  sstOk(PINNED_SST, read('./fixtures/fish-brain-sst-1216.json').from.as_of);
+  // A re-freeze whose daily feed SST was not ok (say 'retained') keeps none: the served day then has no `sst` at all.
+  if ('sst' in SERVED) sstOk(SERVED.sst, SERVED.as_of);
 });
 
 let ui;
