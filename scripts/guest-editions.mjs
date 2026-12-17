@@ -5,10 +5,11 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'highlights', 'spots', 'views', 'map', 'app'];
 const guide = 'how-we-score.html';
+const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
 const read = file => readFile(file, 'utf8');
 const active = (edition, id) => edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
@@ -54,7 +55,7 @@ export function applyGuestDiff(source, diff) {
 async function originals(root, edition) {
   // Chart labels are already corrected. Start with logical relative imports
   // for app and map, which addChartNames had wired to those corrected files.
-  const source = {[guide]: await read(join(root, guide))};
+  const source = {[guide]: await read(join(root, guide)), [sheet]: await read(join(root, sheet))};
   for (const id of modules) {
     const name = ['views','spots'].includes(id) ? active(edition,id) : id + '.js';
     source[id + '.js'] = await read(join(root, name));
@@ -90,7 +91,9 @@ export async function addGuestEditions(dist) {
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
   const root = join(dist,'client',edition.scope);
   const source = await originals(root, edition);
+  let style = sheet;
   for (const delta of editions) {
+    const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
     const names = {}, app = chartLoader(source['app.js'], edition);
     for (const id of modules) {
@@ -106,7 +109,22 @@ export async function addGuestEditions(dist) {
       edition.sw = replace(edition.sw, "'/" + previous + "'", "'/" + name + "'");
       edition.html = edition.html.replaceAll('/' + previous + '"', '/' + name + '"');
     }
-    const version = hash(app + names.app + source[guide]);
+    // Guides and the offline fallback documents still load /style.css.
+    // Keep it in the shell, and cache one additional sheet for the app.
+    if (source[sheet] !== prior) {
+      const name = 'style.' + hash(source[sheet]) + '.css';
+      await writeFile(join(root,name), source[sheet], {flag:'wx'});
+      edition.staticFiles.push(name);
+      edition.html = replace(edition.html, edition.scope + style + '"', edition.scope + name + '"');
+      if (style === sheet) {
+        const guides = "'/how-we-score', '/style.css',";
+        edition.sw = replace(edition.sw, guides, guides + " '/" + name + "',");
+      } else {
+        edition.sw = replace(edition.sw, "'/" + style + "'", "'/" + name + "'");
+      }
+      style = name;
+    }
+    const version = hash(app + names.app + source[guide] + (style === sheet ? '' : style));
     const old = edition.sw.match(/const name = prefix \+ '[a-f0-9]{16}';/)[0];
     edition.sw = replace(edition.sw, old, "const name = prefix + '" + version + "';");
   }
