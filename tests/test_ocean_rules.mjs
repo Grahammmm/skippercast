@@ -130,6 +130,10 @@ test('Pacific dates and federal effective changes stay separate from California 
   assert.equal(query({date: '2027-11-30', water: 'federal', species: 'cowcod'}).status, 'closure');
   assert.ok(upcoming(db, watch, today).some(e => e.kind === 'meeting' && e.from === '2026-12-15'));
   assert.ok(!upcoming(db, watch, '2026-12-19').some(e => e.from === '2026-12-15'));
+  // AGE-915 (all-research-1216 gap e): the 2027 package also adds the salmon tissue-sample duty, cited to the same file.
+  const tissue = upcoming(db, watch, today).find(e => e.section.startsWith('14 CCR §1.73(c)'));
+  assert.deepEqual([tissue?.from, tissue?.citations[0].key, tissue?.status], ['2027-01-01', 'state27', 'checked']);
+  assert.match(tissue.value, /adipose fin present .* tissue sample/);
 });
 
 test('a change to an overriding order suppresses adjacent limits, including after a restart', () => {
