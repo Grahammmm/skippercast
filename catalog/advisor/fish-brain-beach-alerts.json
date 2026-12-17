@@ -22,118 +22,10 @@
   {
    "id": "CAZ340",
    "name": "San Luis Obispo County Beaches",
-   "fetched_at": "2026-12-15T03:17:05Z",
-   "window_from": "2026-12-09T02:48:00Z",
-   "response_sha256": "99e47e75e5ce23fee6c8ced6115646553325d547d5245c3240462a88b4da7d79",
+   "fetched_at": "2026-12-17T03:43:09Z",
+   "window_from": "2026-12-10T11:20:00Z",
+   "response_sha256": "eacd6128372ea5c9f0435da18cc9da5c9a5d343f404da82df03947b945322a21",
    "messages": [
-    {
-     "id": "urn:oid:2.49.0.1.840.0.e1ca3e9da986887c83c61e7778f27a0f21afcc27.001.1",
-     "sent": "2026-12-09T02:48:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.b824a450b939e5da9c795a42cd8be37055f0fc01.001.1",
-     "sent": "2026-12-09T03:00:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "NEW",
-     "begin": "2026-12-09T13:00:00Z",
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.NEW.KLOX.CF.Y.0017.261209T1300Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.b824a450b939e5da9c795a42cd8be37055f0fc01.001.2",
-     "sent": "2026-12-09T03:00:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.f6a82be26042cf07548c404c5f561f1ca0c4a812.001.1",
-     "sent": "2026-12-09T09:45:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.f6a82be26042cf07548c404c5f561f1ca0c4a812.001.2",
-     "sent": "2026-12-09T09:45:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "CON",
-     "begin": "2026-12-09T13:00:00Z",
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.CON.KLOX.CF.Y.0017.261209T1300Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.76fd9d546cc2ca12bd6911081c51d96e74c0f5ed.001.1",
-     "sent": "2026-12-09T15:55:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "EXT",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.EXT.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.76fd9d546cc2ca12bd6911081c51d96e74c0f5ed.001.2",
-     "sent": "2026-12-09T15:55:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.CON.KLOX.CF.Y.0017.000000T0000Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.46429ad683ede970ca09dc5b36decf145805e735.002.1",
-     "sent": "2026-12-09T20:45:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.9ab368da0bd128e8f1701495907d654feb158d80.001.1",
-     "sent": "2026-12-10T02:32:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
     {
      "id": "urn:oid:2.49.0.1.840.0.ab7195816042b7f474d515ad865fb4459df16b40.001.1",
      "sent": "2026-12-10T11:20:00Z",
@@ -253,6 +145,18 @@
      "begin": null,
      "end": "2026-12-13T17:00:00Z",
      "vtec": "/O.EXA.KLOX.BH.S.0031.000000T0000Z-261213T1700Z/"
+    },
+    {
+     "id": "urn:oid:2.49.0.1.840.0.07127f5a4026f7e4663391b260ab6ddf40f5afad.001.1",
+     "sent": "2026-12-16T19:30:00Z",
+     "event": "High Surf Advisory",
+     "key": "KLOX.SU.Y.0030",
+     "phenomenon": "SU",
+     "significance": "Y",
+     "action": "NEW",
+     "begin": "2026-12-17T16:00:00Z",
+     "end": "2026-12-21T02:00:00Z",
+     "vtec": "/O.NEW.KLOX.SU.Y.0030.261217T1600Z-261221T0200Z/"
     }
    ],
    "ignored": {
@@ -262,118 +166,10 @@
   {
    "id": "CAZ346",
    "name": "Santa Barbara County Central Coast Beaches",
-   "fetched_at": "2026-12-15T03:17:05Z",
-   "window_from": "2026-12-09T02:48:00Z",
-   "response_sha256": "2d873fda5608cb6c0356f4fa6260e809e07349c175d898adb9d960c49e426bdd",
+   "fetched_at": "2026-12-17T03:43:09Z",
+   "window_from": "2026-12-10T11:20:00Z",
+   "response_sha256": "70de9cf886f280c060b0794a8f120c608b95e00f1cec0afceee48780f26c4a0b",
    "messages": [
-    {
-     "id": "urn:oid:2.49.0.1.840.0.e1ca3e9da986887c83c61e7778f27a0f21afcc27.001.1",
-     "sent": "2026-12-09T02:48:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.b824a450b939e5da9c795a42cd8be37055f0fc01.001.1",
-     "sent": "2026-12-09T03:00:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "NEW",
-     "begin": "2026-12-09T13:00:00Z",
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.NEW.KLOX.CF.Y.0017.261209T1300Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.b824a450b939e5da9c795a42cd8be37055f0fc01.001.2",
-     "sent": "2026-12-09T03:00:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.f6a82be26042cf07548c404c5f561f1ca0c4a812.001.1",
-     "sent": "2026-12-09T09:45:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-10T23:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261210T2300Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.f6a82be26042cf07548c404c5f561f1ca0c4a812.001.2",
-     "sent": "2026-12-09T09:45:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "CON",
-     "begin": "2026-12-09T13:00:00Z",
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.CON.KLOX.CF.Y.0017.261209T1300Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.76fd9d546cc2ca12bd6911081c51d96e74c0f5ed.001.1",
-     "sent": "2026-12-09T15:55:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "EXT",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.EXT.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.76fd9d546cc2ca12bd6911081c51d96e74c0f5ed.001.2",
-     "sent": "2026-12-09T15:55:00Z",
-     "event": "Coastal Flood Advisory",
-     "key": "KLOX.CF.Y.0017",
-     "phenomenon": "CF",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-09T20:00:00Z",
-     "vtec": "/O.CON.KLOX.CF.Y.0017.000000T0000Z-261209T2000Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.46429ad683ede970ca09dc5b36decf145805e735.002.1",
-     "sent": "2026-12-09T20:45:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
-    {
-     "id": "urn:oid:2.49.0.1.840.0.9ab368da0bd128e8f1701495907d654feb158d80.001.1",
-     "sent": "2026-12-10T02:32:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0029",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "CON",
-     "begin": null,
-     "end": "2026-12-13T05:00:00Z",
-     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
-    },
     {
      "id": "urn:oid:2.49.0.1.840.0.ab7195816042b7f474d515ad865fb4459df16b40.001.1",
      "sent": "2026-12-10T11:20:00Z",
@@ -493,6 +289,18 @@
      "begin": null,
      "end": "2026-12-13T17:00:00Z",
      "vtec": "/O.EXA.KLOX.BH.S.0031.000000T0000Z-261213T1700Z/"
+    },
+    {
+     "id": "urn:oid:2.49.0.1.840.0.07127f5a4026f7e4663391b260ab6ddf40f5afad.001.1",
+     "sent": "2026-12-16T19:30:00Z",
+     "event": "High Surf Advisory",
+     "key": "KLOX.SU.Y.0030",
+     "phenomenon": "SU",
+     "significance": "Y",
+     "action": "NEW",
+     "begin": "2026-12-17T16:00:00Z",
+     "end": "2026-12-21T02:00:00Z",
+     "vtec": "/O.NEW.KLOX.SU.Y.0030.261217T1600Z-261221T0200Z/"
     }
    ],
    "ignored": {
