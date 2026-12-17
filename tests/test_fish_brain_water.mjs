@@ -147,17 +147,21 @@ test('wave 2 wt: every answer on a day with SST carries water; nothing else move
   const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
   const before = await all();
   assert.ok(before.every(a => !('water' in a)), 'the pinned 12-10 day has no SST');
-  const withSst = {...replay1210(), day: {...replay1210().day, sst: {...PINNED_SST, ...SST_1210}}};
-  useReplay(withSst);
-  try {
-    const after = await all();
-    const missing = after.filter(a => !a.water?.f).map(a => a.id);
-    assert.deepEqual(missing, [], 'every beach, pier and launch reads a cell within 10 km on the served grid');
-    assert.deepEqual(after.map(({water: _w, ...a}) => a), before, 'water is advice only: decisions, reasons and windows unchanged');
-    const launch = after.find(a => a.request.mode === 'boat');
-    assert.match(launch.water.said, /over this launch's fishing areas/);
-    assert.ok(after.every(a => !/-?1[12]\d\.\d{3}|3[45]\.\d{3}/.test(JSON.stringify(a.water))), 'no coordinate in the water line');
-  } finally { useReplay(replay1210()); }
+  // The pinned 16 December grid always; the served grid too whenever the served day carries one, so a re-freeze whose
+  // grid loses the cells near a place fails here.
+  const grids = [['pinned 12-16', PINNED_SST], ...('sst' in SERVED ? [['served', SERVED.sst]] : [])];
+  for (const [name, grid] of grids) {
+    useReplay({...replay1210(), day: {...replay1210().day, sst: {...grid, ...SST_1210}}});
+    try {
+      const after = await all();
+      const missing = after.filter(a => !a.water?.f).map(a => a.id);
+      assert.deepEqual(missing, [], `every beach, pier and launch reads a cell within 10 km on the ${name} grid`);
+      assert.deepEqual(after.map(({water: _w, ...a}) => a), before, 'water is advice only: decisions, reasons and windows unchanged');
+      const launch = after.find(a => a.request.mode === 'boat');
+      assert.match(launch.water.said, /over this launch's fishing areas/);
+      assert.ok(after.every(a => !/-?1[12]\d\.\d{3}|3[45]\.\d{3}/.test(JSON.stringify(a.water))), 'no coordinate in the water line');
+    } finally { useReplay(replay1210()); }
+  }
 });
 
 test('wave 2 wt: a frozen day\'s SST is the feed grid near the places, read by its own as-of; the served day may have none', () => {
