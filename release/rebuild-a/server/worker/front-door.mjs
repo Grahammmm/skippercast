@@ -4,6 +4,10 @@ import {regionalReads,preserveWarnings} from './regions.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
+// A proxy can insert an analytics script on HTML navigations. Keep the served
+// document identical to the offline fill. Leave compression available for data,
+// scripts, charts and other assets. The script policy remains in force.
+const documentPolicy='no-store, no-transform';
 
 function navigation(request){
   const mode=request.headers.get('Sec-Fetch-Mode');
@@ -47,7 +51,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      return send(edition.html,200,{'Content-Type':'text/html; charset=utf-8'});
+      return send(edition.html,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
     }
     if(key==='sw.js' && !url.search)return send(edition.sw,200,{
       'Content-Type':'text/javascript; charset=utf-8','Service-Worker-Allowed':scope
@@ -64,7 +68,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
     const asset=await env.ASSETS.fetch(new Request(origin+path));
     if(asset.status!==200)return send(null,404);
     return send(asset.body,200,{'Content-Type':asset.headers.get('Content-Type'),
-      'Cache-Control':guide?'no-store':'public, max-age=31536000, immutable'});
+      'Cache-Control':guide?documentPolicy:'public, max-age=31536000, immutable'});
   }};
 }
 
