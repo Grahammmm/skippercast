@@ -531,7 +531,7 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.match(page, /href="sms:\+18055550123\?&amp;body=What&#39;s%20biting%20out%20of%20Morro%20Bay%3F%20%5Bvia%20web%5D" data-advisor-cta/);
   assert.match(page, /<img class="adv-cta-qr" src="\/qr\/text.svg"/);
   assert.match(text, /Planning aid · not a navigation chart\. Rules change\. Verify with CDFW and NOAA before you fish\./);
-  assert.match(page, /<meta property="og:image" content="https:\/\/skippercast.com\/skippercast-parker-preview\.jpg">/, 'the public site image');
+  assert.match(page, /<meta property="og:image" content="https:\/\/skippercast.com\/skippercast-preview\.jpg">/, 'the public site image');
   assert.deepEqual(portSpeciesKeys('morro-bay'), ['lingcod', 'rockfish', 'halibut', 'salmon', 'dungeness', 'albacore', 'bluefin']);
 });
 

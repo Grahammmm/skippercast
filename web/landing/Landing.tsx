@@ -38,7 +38,7 @@ export function LandingHead({href}: {href: string}) {
   const lang = language.value;
   return (
     <header class="landing-head">
-      <a class="landing-brand" href="/">SkipperCast</a>
+      <a class="landing-brand" href="/"><img src="/app-icon.svg" width={24} height={24} alt="" />SkipperCast</a>
       <nav aria-label={t('landing.aria.site', lang)}>
         <ul class="landing-nav">
           {NAV.map((item, i) => <li key={item.href}><a href={item.href}>{t(NAV_IDS[i]!, lang)}</a></li>)}

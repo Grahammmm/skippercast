@@ -49,7 +49,8 @@ body.adv-page {
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.adv-page .adv-brand { color: var(--text); font-weight: var(--weight-semibold); text-decoration: none; font-size: var(--text-18); line-height: var(--leading-heading); }
+.adv-page .adv-brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-weight: var(--weight-semibold); text-decoration: none; font-size: var(--text-18); line-height: var(--leading-heading); }
+.adv-page .adv-brand img { border-radius: var(--radius-sm); }
 .adv-page .adv-lang { color: var(--muted); font-size: var(--text-13); font-weight: var(--weight-medium); }
 .adv-page .adv-lang:hover { color: var(--text); }
 

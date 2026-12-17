@@ -8,6 +8,7 @@ import {readBuildRevision} from './build-revision.mjs';
 import {attachGuest} from '../release/rebuild-a/attach-guest.mjs';
 import {addChartNames} from './guest-chart-names.mjs';
 import {addGuestEditions} from './guest-editions.mjs';
+import {addGuestBrand} from './guest-brand.mjs';
 
 const regions={};const draftRegions=[];
 // Coastal regions only: state-level fleet directories (regions/CA/fleet.json) hold no region.json.
@@ -41,5 +42,6 @@ await build({entryPoints:['server/index.ts'],outfile:'dist/server/index.js',bund
 await attachGuest('dist');
 await addChartNames('dist');
 await addGuestEditions('dist');
+await addGuestBrand('dist');
 console.log(`Built shared regional Worker and public assets (build ${buildId}).`);
 

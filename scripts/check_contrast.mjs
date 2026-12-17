@@ -684,7 +684,9 @@ export const SURFACE_SOURCE_SHA256 = {
   // AGE-2481 (phone Look for face): app.css adds only rules scoped to .app-rail-look/.app-rail-pick/.app-rail-face, using the select's existing --text and --muted on --panel-2 with the --line-strong border; no colour, opacity, backing or text role changed. Rebound from the final bytes.
   // AGE-3645 app.css appends .map-entry rules for the initial HTML only. The app removes
   // that entry before mounting. Existing surfaces, text roles and source lines are unchanged.
-  "appCss": "85e808b98a596a96ef70ece551026e0e592ca6dd49da413f4f84624563bbe76a",
+  // AGE-5688 replaces one brand icon color with the Cast Eye image radius.
+  // No panel, legend or sheen paint changes, and cited CSS lines are unchanged.
+  "appCss": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);

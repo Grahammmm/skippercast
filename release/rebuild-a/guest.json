@@ -1,10 +1,10 @@
 {
-  "build": "998b946331",
+  "build": "6c0d2f6aaf",
   "scope": "/rebuild-a/9ba2424af790d98fda2a/",
   "base": {
-    "sw.js": "3ea17231b66d9ddc9f73f7905a845642562f22f05eace44fe694a9aba1f3b358",
+    "sw.js": "353c56abcf371905dc5eb31ed2f4faff44ac6bdc3c721e14ebf93dfcf219de0a",
     "_headers": "6187f54de6fa46ceb8369fe0e805460ea326b5da89a3d32e36bb8c25ae2f09f0",
-    "precache.json": "be3c621201697ebc8ae1fc48070dd2ec6be9f9c7ba1c685b745678e46da6d32b",
+    "precache.json": "061c0a57e0dca7cdd7c3af92acc18ebb4557d5b2cc765d94a3707d7295b8d2da",
     "data/home-ports.json": "04d3bc4bf4acac1f1ed46751e98f2fd18f034814a67b9f486d6e7678cf25d25b",
     "regions/index.json": "9d895196d227ce2f5aa78a77ec1126b3a5af07790ea8b63ef35fd19c79b6ba5c"
   },
