@@ -231,7 +231,11 @@ class RunAllTests(unittest.TestCase):
 
         frozen["data"] = {}
         self.assertIn("warn chlorophyll (grid): unknown, no data time", self.run_all(feeds)[1])
+        # A recent issue time must not mask a frozen observation clock.
         frozen["data"] = {"sample_at": "2026-09-01T12:00:00Z", "issued_at": RECENT}
+        self.assertIn("warn chlorophyll (grid): stale, data 631.6 h old", self.run_all(feeds)[1])
+        # Control: an issued-only record (a forecast run) is judged by its issue time.
+        frozen["data"] = {"issued_at": RECENT}
         self.assertNotIn("warn chlorophyll", self.run_all(feeds)[1])
 
     def test_daily_feed_uses_its_declared_delay_then_the_36_hour_default(self):

@@ -121,7 +121,9 @@ def data_time(source):
     data = source.get("data")
     if not isinstance(data, dict):
         return None
-    return max((t for key in ("sample_at", "issued_at") if (t := parse_time(data.get(key)))), default=None)
+    # The observation clock wins, as in collect.source(): a recent issue time must not
+    # make a frozen sample look current. issued_at stands in only when no sample time exists.
+    return parse_time(data.get("sample_at")) or parse_time(data.get("issued_at"))
 
 
 def data_age_hours(source, feed, *, require_data_time=False):
