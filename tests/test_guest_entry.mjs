@@ -42,6 +42,43 @@ test('only a primary home navigation switches, and a connected guest launch hono
   }
 });
 
+test('only guest documents request no-transform while redirects and scripts keep their policy', async () => {
+  const ASSETS = {
+    async fetch(req) {
+      const {pathname} = new URL(req.url);
+      if (pathname === scope + 'coverage') {
+        return new Response('<h1>Coverage</h1>', {headers: {'Content-Type': 'text/html'}});
+      }
+      assert.equal(pathname, scope + 'app.js');
+      return new Response('app', {headers: {'Content-Type': 'text/javascript'}});
+    }
+  };
+  for (const entry of ['bridge', 'candidate']) {
+    const worker = frontDoor({}, edition, entry);
+    const read = (key, fill = false) => worker.fetch(
+      fill ? request(scope + key, 'same-origin', '*/*') : request(scope + key), {ASSETS});
+    for (const [key, body] of [['', edition.html], ['coverage', '<h1>Coverage</h1>']]) {
+      for (const fill of [false, true]) {
+        const response = await read(key, fill);
+        if (!fill && entry === 'bridge') {
+          assert.equal(response.status, 302);
+          assert.equal(response.headers.get('location'), '/');
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+          continue;
+        }
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'no-store, no-transform');
+        assert.match(response.headers.get('content-security-policy'), /script-src 'self';/);
+        assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+        assert.match(response.headers.get('x-robots-tag'), /noindex/);
+        assert.equal(await response.text(), body);
+      }
+    }
+    assert.equal((await read('sw.js')).headers.get('cache-control'), 'no-store');
+    assert.equal((await read('app.js')).headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  }
+});
+
 test('the guest client withholds the three-hour rating on an overlap, outage, gap or stale copy', async () => {
   const {assess} = await import(new URL('../release/rebuild-a/client' + scope + 'day.js', import.meta.url));
   const now = Date.UTC(2026, 11, 16, 14) / 1000;
