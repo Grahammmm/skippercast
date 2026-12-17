@@ -79,6 +79,21 @@ test('old modules survive and every active import is in the same offline shell',
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
 });
 
+test('the guest port labels the reporting year and links to its own boats without moving counts into a profile', async () => {
+  const {highlights} = await load('highlights');
+  const [{ports},guide] = await Promise.all(['places','guide'].map(data));
+  const port = id => String(highlights({place:ports.find(p=>p.id===id),guide}));
+  const morro = port('morro-bay');
+  assert.ok(morro.includes('Full year ' + guide.history['morro-bay'].year));
+  assert.match(morro,/fish kept on charters/);
+  assert.doesNotMatch(morro,/What.s included|trips into Mexico/);
+  assert.ok(morro.includes('href="' + scope + 'boats/endeavor"'));
+  assert.ok(morro.includes('href="' + scope + 'boats/near-morro-bay"'));
+  const other = port('monterey');
+  assert.ok(other.includes('href="' + scope + 'boats/all"'));
+  assert.doesNotMatch(other,/boats\/endeavor|boats\/near-/);
+});
+
 test('a current alert rates poorly without triggering a watch and expiry removes the number', async () => {
   const {outlook,windowStart,matches} = await load('day');
   const {trip} = await load('views');

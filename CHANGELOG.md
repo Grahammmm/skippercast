@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Port highlights give the year for fleet totals and link to 33 illustrated charter boats. Check the dock, compare example fares where available and bring questions to the operator.
+
 - SkipperCast now uses the Cast Eye mark on the web, installed shortcuts and shared links. The home page introduces fishing forecasts, tides and maps without limiting the site to one coast.
 
 - Guest trips now explain a marine alert in one sentence and show poor boat comfort as a number. Fishing uses a 1–10 scale. Open either score for the method and sources.

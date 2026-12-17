@@ -44,7 +44,15 @@ export function frontDoor(legacy,edition,entry='bridge'){
       }
       return legacy.fetch(request,env,ctx);
     }
-    if(url.origin!==origin || !path.startsWith(scope))return send(null,404);
+    if(url.origin!==origin)return send(null,404);
+    if(!path.startsWith(scope)){
+      // Shared profile links outlive their build. A fragment-free redirect
+      // retains the chosen day and party in the browser. Never forward a
+      // query, old assets, arbitrary routes or a boat absent from this edition.
+      const prior=path.match(/^\/rebuild-a\/[a-f0-9]{20}\/(boats\/[a-z0-9-]+)$/)?.[1];
+      if(primary && get && !url.search && prior && allowed.has(prior))return redirect(scope+prior);
+      return send(null,404);
+    }
     if(!get)return send(null,405,{Allow:'GET, HEAD'});
     const key=path.slice(scope.length);
     if(!key){

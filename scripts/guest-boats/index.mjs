@@ -1,0 +1,160 @@
+// Original, reviewed vessel art and public trip examples. No activity, passenger
+// lists, catch reports, bookings, owner data, contacts or real-time availability.
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {html,external,icon} from '../../release/rebuild-a/client/rebuild-a/9ba2424af790d98fda2a/ui.js';
+
+const read=file=>readFile(new URL(file,import.meta.url));
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const list='/boats/';
+const back=port=>'/?place='+port+'&view=port#boats';
+const area=id=>list+'near-'+id;
+const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+(m<720?' am':' pm');
+const usd=n=>'$'+(n/100).toFixed(2).replace(/\.00$/,'');
+const gear='https://morrobaylanding.com/services-sportfishing/';
+
+function page(title,body,assets,image,returnTo,label){
+  return html`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#f5f7f2"><meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <title>${title} · SkipperCast</title><link rel="icon" href="/art/mark.svg">
+    <meta property="og:title" content="${title} · SkipperCast">
+    <meta property="og:image" content="${image}">
+    <meta property="og:description" content="See the boat, plan the day and check costs with the operator.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="${assets.css}"><script type="module" src="${assets.js}"></script>
+    </head><body><header><nav aria-label="Boat guide">
+      <a href="${returnTo}">${icon('back',20)}<img alt="SkipperCast" width="30" height="30" src="/art/mark.svg">${label}</a>
+      <button id="share" hidden>${icon('link',18)} Share</button></nav></header>
+    <main>${body}</main><div role="status" id="status"></div></body></html>`;
+}
+
+function estimate(b,withGear){
+  const example=b.examples?.[0];
+  const seat=example?.[3];
+  return html`<section class="quote" aria-label="Trip estimate">
+    ${example && html`<div class="options" aria-label="Example trips">${b.examples.map(([day,start,minutes,price],i)=>
+      html`<button type="button" data-day="${day}" data-start="${start}" data-duration="${minutes}" data-cents="${price}"
+        aria-pressed="${String(i===0)}">${minutes/60} hours</button>`)}</div>`}
+    <div class="bill"><div><h2 id="estimate">${seat?'Estimate for 2 adults':'Estimate your cost'}</h2>
+      <span id="each">${seat?usd(seat)+' per adult':'Use an operator quote'}</span></div>
+      <output id="total" aria-live="polite">${seat?usd(2*seat):'Ask for fare'}</output></div>
+    <p class="small">${seat?html`<span id="sample">Dec ${example[0]}, 2026</span> fare example. `:'Listed trips vary. '}Confirm seats, fees and changes with the operator.</p>
+    <details id="edit" ${seat?'':'open'}><summary>${seat?'Edit seats & gear':'Enter a quote'}</summary>
+    <div class="seats"><label for="party">Adults</label>
+      <div><button aria-label="One fewer adult" id="less">−</button>
+        <input id="party" type="number" min="1" max="99" step="1" value="2" inputmode="numeric">
+        <button aria-label="One more adult" id="more">+</button></div></div>
+    ${withGear && html`<div class="extras">
+      <label><input id="rod" type="checkbox"> Rod &amp; reel <b>+$15 each</b></label>
+      <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label></div>`}
+    ${!seat && html`<label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
+      <label class="entry">Quoted for
+        <select id="unit"><option value="boat">Your group</option><option value="adult">Each adult</option></select></label>`}
+
+      <p>Ask about license costs, parking, food, fish cleaning and tips. Only selected items are included above.</p>
+      ${withGear && external(gear,'Rod and tackle prices')}</details>
+  </section>`;
+}
+
+function day(b){
+  const e=b.examples?.[0];
+  return html`<section class="story"><div class="scene"><img src="/art/coasts/${b.port}.webp" alt="" loading="lazy" width="648" height="300"></div>
+    <div class="inset"><p class="eyebrow">${b.place} · Example plan</p>
+      <h2 id="duration">${e?e[2]/60+' hours on the water':'Your fishing day'}</h2>
+      <ol>
+        <li><b>Before</b><div><h3>Check in</h3><p>Ask ${b.desk} for the dock, parking and arrival time. Pick up any rental gear.</p></div></li>
+        <li><b id="start">${e?clock(e[1]):'Depart'}</b><div><h3>Leave ${b.place}</h3><p>Ask how long the ride to the fishing grounds usually takes.</p></div></li>
+        <li><b>On site</b><div><h3>Fish with the crew</h3><p>${e?'The hours above include travel both ways. ':'The trip includes travel both ways. '}Ask how much time you’ll have to fish.</p></div></li>
+        <li><b id="end">${e?clock(e[1]+e[2]):'Return'}</b><div><h3>Back at the dock</h3><p>Leave room for delays. Check fish cleaning costs before unloading.</p></div></li>
+      </ol>
+      ${e && html`<details class="travel"><summary>How much time is left to fish?</summary>
+        <label class="entry">Ride each way
+          <select id="ride"><option value="0">Choose time</option>
+          ${[30,45,60,75,90,120].map(n=>html`<option value="${n}">${n} min</option>`)}
+          </select></label>
+        <p id="remaining" aria-live="polite">Ask the crew for an estimate. Allow extra time for moving between spots.</p></details>`}
+      <p class="note">The captain decides whether to sail and where to fish.</p>
+    </div></section>`;
+}
+
+function profile(b,assets){
+  const withGear=b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
+  const hero=list+b.id+'-boat.webp';
+  return page(b.name+' · '+b.place,html`<div class="columns"><div class="overview">
+    <section class="vessel">
+      <img class="render" src="${hero}" alt="Illustration of ${b.name}" width="1000" height="500" fetchpriority="high">
+      <div class="inset"><p class="eyebrow">${b.place} · ${b.desk}</p>
+        <h1>${b.name}</h1><p>${b.examples && html`<strong id="window">${clock(b.examples[0][1])} – ${clock(b.examples[0][1]+b.examples[0][2])} PT</strong> · `}${withGear || ['fiesta','rita-g'].includes(b.id)?'Rockfish and lingcod':b.trips[0]}</p>
+        ${estimate(b,withGear)}
+      </div>
+    </section>
+    <div class="action"><a class="primary" rel="noopener noreferrer" target="_blank" href="${b.booking}">Check trips with the operator ${icon('open',18)}</a>
+    <span>Confirm dates, seats and the final price on their site.</span></div>
+    </div><div class="more">
+    ${day(b)}
+    <section class="inset info">
+      <h2>Before you book</h2>
+      <details><summary>Trip options</summary>
+      ${b.id==='endeavor' && html`<p>The landing lists a galley and a capacity of 40. Ask about food and the passenger limit on your trip.</p>`}
+      ${b.id==='avenger' && html`<p>The landing lists a 65 ft boat with a capacity of 49. Ask about the limit for your trip.</p>`}
+      <ul>${b.trips.map(t=>html`<li>${t}</li>`)}</ul>
+      <p>Options change with the season. Checked ${b.checked}.</p>${external(b.boatSource,'About '+b.name)}</details>
+      <details><summary>Boarding and access</summary>
+        <p>Use only the questions that matter to your group.</p>
+        <div id="questions">${[
+          'Are there steps or a steep ramp to board?',
+          'Is there seating under cover and a restroom I can reach?',
+          'What are the minimum age and child life jacket options?',
+          'How many anglers are on this trip? Is rail space assigned?'
+        ].map(q=>html`<label><input type="checkbox"> ${q}</label>`)}</div>
+        <button id="copy" disabled>Copy selected questions</button><textarea id="manual" hidden readonly aria-label="Questions to copy"></textarea>
+      </details>
+      <details><summary>If plans change</summary><p>Ask about minimum passenger numbers, weather cancellations, refunds and how late you can reschedule.</p></details>
+      <a class="row" href="${back(b.port)}">Port forecast ${icon('next',18)}</a>
+      <a class="row" href="${area(b.port)}">Explore more boats ${icon('next',18)}</a>
+    </section>
+    </div></div>`,assets,hero,area(b.port),b.place+' boats');
+}
+
+function collection(boats,p,assets){
+  const label=p?p.name+' area':'Charter boats';
+  return page(label,html`<div class="browse"><p class="eyebrow">SkipperCast · Charter guide</p>
+    <h1>${label}</h1><p>Explore trips and check the sailing with the operator.</p>
+    ${p && html`<a class="all" href="/boats/all">See all ports ${icon('arrow',16)}</a>`}
+    <div class="grid">${boats.map(b=>html`<a class="card" href="/boats/${b.id}">
+      <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
+      <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
+      <small>${b.examples?b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' adult example':b.trips[0]}</small></div>
+      ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/',p?p.name:'Choose port');
+}
+
+export async function boatPages(ports,set){
+  const boats=JSON.parse((await read('list.json')).toString());
+  const ids=new Set(),assets={};
+  for(const ext of ['css','js']){
+    const bytes=await read('day.'+ext);
+    assets[ext]=list+'day-'+digest(bytes).slice(0,16)+'.'+ext;
+    set(assets[ext],'.'+ext,bytes);
+  }
+  for(const b of boats){
+    if(!/^[a-z][a-z0-9-]{1,47}$/.test(b.id)||ids.has(b.id)||!ports.some(p=>p.id===b.port))throw Error('Check vessel ID');
+    ids.add(b.id);
+    for(const value of [b.boatSource,b.booking]){
+      const u=new URL(value);
+      if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('Check operator page');
+    }
+    for(const kind of ['mini','boat']){
+      const name=b.id+'-'+kind+'.webp',bytes=await read('art/'+name);
+      if(digest(bytes)!==b.assets[kind])throw Error('Review illustration '+name);
+      set(list+name,'.webp',bytes);
+    }
+    set(list+b.id,'.html',String(profile(b,assets)));
+  }
+  for(const p of ports){
+    const nearby=boats.filter(b=>b.port===p.id);
+    if(nearby.length)set(area(p.id),'.html',String(collection(nearby,p,assets)));
+  }
+  set(list+'all','.html',String(collection(boats,null,assets)));
+}
