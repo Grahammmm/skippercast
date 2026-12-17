@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the selected trip, port or map through Back and reload, and share a named departure while its window is still open.
+
 - Choose Reef fish to compare rockfish, lingcod and cabezon together. Older individual links still work. The trip picker limits lobster to Southern ports.
 
 - When a full check fails, the boat forecast can use a fresh backup for all three hours. Estimated comfort shows the model distances, keeps known warnings visible and never starts a watch.
