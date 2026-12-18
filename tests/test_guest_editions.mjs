@@ -369,6 +369,33 @@ test('About preserves linked credits and the nearby official rules follow the se
   assert.doesNotMatch(String(rules(ctx)),/Fishing-Map/);
 });
 
+test('select alerts for the chosen hours before showing regional notices or expired updates',async()=>{
+  const {warnings}=await load('views');
+  const {assess}=await load('day');
+  const start=1797606000,now=start-3600,area={name:'Morro Bay',zones:['Outer','Inner'],region:'coast'};
+  const event={from:start,until:start+1,expires:start+3600,name:'Small Craft Advisory'};
+  const other={name:'Gale Watch',from:start+10800,until:start+14400,expires:start+14400};
+  const zones=[{zone:'Outer',checked:now,events:[other]},{zone:'Inner',checked:now,events:[event]}];
+  const ctx={now,area,mode:'Boat',place:{region:'coast'},pack:{id:'coast',zones}};
+  const draw=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:7}}));
+  for(const listed of [zones,[...zones].reverse()]){
+    ctx.pack.zones=listed;
+    assert.match(draw(),/During this trip.*Small Craft Advisory.*Other times.*Gale Watch/s);
+    assert.doesNotMatch(draw().split('Other times')[0],/Gale Watch/);
+  }
+  event.until=start;event.from=start-60;
+  assert.match(draw(),/No listed alert overlaps/);
+  other.from--;
+  assert.match(draw(),/During this trip.*Gale Watch.*Other times.*Small Craft Advisory/s);
+  other.expires=now;
+  assert.match(draw(),/During this trip.*Gale Watch.*Bulletin expired/s);
+  other.from++;
+  assert.doesNotMatch(draw(),/No listed alert overlaps/);
+  assert.match(draw(),/need a fresh check/);
+  ctx.now=start+10800;
+  assert.match(draw(),/Window ended/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -501,6 +528,17 @@ test('both date strips compare the chosen hours and mark a missing day before a 
     zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[]};
   const selection = {place,places,area,guide,pack,day,slot,mode:'Boat',target:'lingcod',now};
   const ctx = {...selection,r:outlook(selection)};
+  const start=windowStart(day,slot);
+  for(const [elapsed,label] of [[0,'Today'],[1,'Began'],[10799,'Began'],[10800,'Past']]){
+    const timed={...selection,now:start+elapsed};
+    const shown={...timed,r:outlook(timed)};
+    for(const view of [trip(shown),panel('window',shown)]){
+      const button=String(view).match(/<button data-do="day:.*?<\/button>/s)[0];
+      assert.ok(button.includes('<span>'+label+'</span>'),button);
+      assert.equal(button.includes('data-past'),elapsed>0);
+      if(elapsed)assert.doesNotMatch(button,/data-top/);
+    }
+  }
   for(const page of [trip(ctx),panel('window',ctx)]){
     const buttons = [...String(page).matchAll(/<button data-do="day:(.*?)"([^>]*)>(.*?)<\/button>/gs)];
     assert.deepEqual(buttons.map(match=>match[1]),days);
@@ -678,7 +716,7 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   assert.ok((await read(join(root,file('app')))).includes("import('./"+name+"')"));
   const styleGuide=await load('conditions');
   const {outlook,windowStart}=await load('day');
-  const {trip,port}=await load('views');
+  const {trip,port,panel}=await load('views');
   const [places,guide]=await Promise.all(['places','guide'].map(data));
   const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
   const day='2026-12-18',slot=7,start=windowStart(day,slot),now=start-3600,iso=n=>new Date(n*1000).toISOString();
@@ -709,6 +747,11 @@ test('the guest loads local conditions on demand and keeps the Port season desti
     const full={...ctx,mode,r:outlook({...ctx,mode})};
     assert.match(String(port(full)),/data-do="tripSeason"/);
     const page=String(trip(full));
+    const buttons=[...page.matchAll(/class="score" data-do="([^"]+)"/g)];
+    assert.equal(buttons.length,2);
+    const first=i=>String(panel(buttons[i][1],full)).split('<h3')[1].split('</h3>')[0];
+    assert.match(first(1),mode==='Shore'?/Shore comfort/:/Dive comfort/);
+    assert.match(first(0),/Fishing outlook/);
     assert.equal((page.match(/id="tripSeason" tabindex="-1"/g)||[]).length,1);
     assert.doesNotMatch(page,/What’s been caught/);
     if(mode==='Spearfishing'){

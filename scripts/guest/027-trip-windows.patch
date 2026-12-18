@@ -1,0 +1,224 @@
+--- a/app.js
++++ b/app.js
+@@ -248,3 +248,3 @@
+   const keyboard=document.activeElement?.matches('button:focus-visible');
+-  if(key==='scores')rememberFish(c.target);
++  if(key==='scores' || key==='comfort')rememberFish(c.target);
+   activePanel=key;
+--- a/conditions.js
++++ b/conditions.js
+@@ -85,6 +85,8 @@
+   }
+-  // Prior installed editions have no preceding-hour precipitation strip.
++  // Older packs store peak gusts at the end of the hour.
++  if(samples?.length)return null;
+   const rows=point?.hours?.filter(r=>r?.[0]===t);
+-  return rows?.length===1 && valid(rows[0][1]) && valid(rows[0][2],250)?
+-    {wind:rows[0][1],gust:rows[0][2],rain:null}:null;
++  const end=point?.hours?.filter(r=>r?.[0]===t+hour);
++  return rows?.length===1 && end?.length===1 && valid(rows[0][1]) && valid(end[0][2],250)?
++    {wind:rows[0][1],gust:end[0][2],rain:null}:null;
+ }
+@@ -182,4 +184,4 @@
+   const rainCost=wet?(rain>=3?3:rain>=.5?2:rain>0?1:0):0;
+-  let cost=windCost+waterCost+rainCost;
+-  if(dive)cost+=surf && feet>=2?2:0;
++  const waves=waterCost+(dive && surf && feet>=2?2:0);
++  const cost=windCost+waves+rainCost;
+   const partial=!wet || !surf || !Number.isFinite(wind);
+@@ -191,6 +193,7 @@
+   const windText=Number.isFinite(wind)?'Wind up to '+decimal(wind)+' kt':'Check the wind';
+-  const rainText=wet?rain?' and '+decimal(rain)+' mm of rain':' and no rain forecast':'';
++  const rainText=!wet?'':!rain?' and no rain forecast':rain<.1?' and a trace of rain':' and '+mm(rain)+' mm of rain';
+   const reason=dive && bulletin?'Check the '+bulletin+' and watch the entry with your buddy.':
+     windText+rainText+(surf?' with '+decimal(feet)+' ft waves near '+data.grid?.name+'.':' — check surf at the entry.');
+-  return {...data,cost,partial,comfortScore,title,reason,label:dive?'Dive comfort':'Shore comfort',detail:
++  return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
++    diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
+     comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
+@@ -212,3 +215,15 @@
+ const stat=(name,note,value)=>html`<div><dt>${name}<small>${note}</small></dt><dd>${value}</dd></div>`;
+-const measure=(label,value,unit)=>html`<div><small>${label}</small><strong>${decimal(value)} <em>${unit}</em></strong></div>`;
++const mm=v=>!Number.isFinite(v)?'—':v>0 && v<.01?'<0.01':String(Math.round(v*100)/100);
++const measure=(label,value,unit)=>html`<div><small>${label}</small><strong>${unit==='mm'?mm(value):decimal(value)} <em>${unit}</em></strong></div>`;
++function readings(d){
++  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
++    ${measure('Rain',d.rain,'mm')}${measure('Waves',d.feet,'ft')}</div>`;
++}
++
++export function summary({r,place,mode}){
++  const d=r.style,km=r.point?.seaKm?.[place.id];
++  return html`<p class="caption">${mode} · ${d.grid?.name||place.station}</p>
++    ${readings(d)}
++    <p class="caption">${!d.grid && 'Nearshore waves unavailable. '}Offshore seas${Number.isFinite(km) && ' ('+km+' km away)'}${Number.isFinite(r.metrics?.wave)?' up to '+decimal(r.metrics.wave)+' ft':' unavailable'}. Check breaking waves at the entry.</p>`;
++}
+ export function card(ctx){
+@@ -220,3 +235,3 @@
+     <div class="section-line"><h2>Before you board</h2>${icon('Charter')}</div>
+-    <p>Ask the landing when to check in, what to bring and how weather changes the trip.</p>
++    <p>Ride comfort covers three hours from your selected start. Ask the landing about check-in, gear and the return forecast.</p>
+     ${row('view:port','port','Explore the fleet','Boat profiles, example fares and landing links')}
+@@ -226,4 +241,3 @@
+     ${dive && row('diveDepth','Spearfishing',diveLimit?'My max depth · '+diveLimit+' ft':'What’s your max depth?','Filter chart readings · beach markers stay visible')}
+-    <div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
+-      ${measure('Rain',d.rain,'mm')}${measure('Waves',d.feet,'ft')}</div>
++    ${readings(d)}
+     <p class="caption">${place.station} · ${Number.isFinite(d.km) && 'wind model '+d.km+' km away · '}${grid?
+@@ -248,5 +262,14 @@
+ export function explain({mode,r}){
+-  return html`<h3>${r.style.label} /10</h3>${mode==='Charter'?
++  const d=r.style;
++  const deductions=[['Wind and gusts',d.windCost],['Rain',d.rainCost],['Waves',d.waves]]
++    .filter(([,value])=>value).map(([name,value])=>name+' −'+value);
++  const gaps=[!d.grid && 'Nearshore waves unavailable',d.rain==null && 'Rain unavailable'].filter(Boolean);
++  return html`<h3>${d.label} · ${d.comfortScore==null?'Check again':d.comfortScore+'/10'}</h3>${mode==='Charter'?
+     html`<p>The ride estimate uses wind, gusts, seas and swell at the forecast point. Higher seas or stronger wind lower it from 9 to 6 or 3. A checked marine alert scores 1. Your captain decides whether to sail.</p>`:
+-    html`<p>Comfort starts at 10. Wind over 10 kt, gusts over 15 kt, rain and nearshore waves lower it. Without both rain and nearshore guidance, we cap it at 5.</p>
++    html`${d.comfortScore!=null && (d.diveAlert?
++        html`<p><b>${d.diveAlert} sets dive comfort to 1/10.</b></p>`:
++        html`<p><b>${deductions.join(' · ')||'No weather deductions'}</b>
++          ${d.recheck?html`<br>Recheck marine alerts. Limit 3/10.`:
++            gaps.length>0 && html`<br>${gaps.join('. ')}. Limit 5/10.`}</p>`)}
++      <p>Start at 10, with a minimum of 1. Wind above 10 kt, gusts above 15 kt, rain and nearshore waves can lower comfort.</p>
+       <p>${mode==='Shore'?'Offshore seas and marine advisories do not lower shore comfort. Check your beach or pier directly.':
+@@ -260,3 +283,4 @@
+   return html`<h3>${ctx.place.station} · ${shortDay(r.start)}</h3>
+-    <p>Pacific time · wind and gusts in knots, rain in mm and nearshore waves in feet. Gaps mean missing readings.</p>
++    <p>Pacific time · wind at the start of each hour, peak gust during that hour (kt). A gust estimate can be lower than the starting wind.</p>
++    <p>Rain in mm · nearshore waves in feet. Gaps mean missing readings.</p>
+     <div class="hourly-table" tabindex="0" role="region" aria-label="Hourly coast conditions and ratings">
+@@ -266,3 +290,3 @@
+         <th scope="row">${clock(h.t)}</th><td>${f(h.style?.wind)}<br>${f(h.style?.gust)}</td>
+-        <td>${f(h.style?.rain)}</td><td>${f(h.style?.feet)}</td><td>${f(h.comfort)}</td><td>${f(h.fishing)}</td>
++        <td>${mm(h.style?.rain)}</td><td>${f(h.style?.feet)}</td><td>${f(h.comfort)}</td><td>${f(h.fishing)}</td>
+       </tr>`)}</tbody></table></div>
+--- a/day.js
++++ b/day.js
+@@ -130,3 +130,5 @@
+     const names=[...new Set(warnings.map(w => w.name))].join(' · ');
+-    reason = title==='Recheck the warning' ? 'Check for updates on the '+names+' before leaving.' :
++    reason = !verified ? mode==='Boat' && warnings.some(e=>e.expires>now && e.until>now)?
++      names+' on file — treat this as a poor time to head out until you check for updates.':
++      'Check for updates on the '+names+' before leaving.' :
+       mode==='Boat' ? 'The '+names+' makes this a poor time to head out by boat.' :
+--- a/style.css
++++ b/style.css
+@@ -191,2 +191,3 @@
+ .days [aria-pressed=true] strong{background:var(--mint);color:var(--ink)}
++.days [data-past] strong{color:#5b6467;background:#e8edeb;text-decoration:line-through}
+ .days span{font-weight:600;letter-spacing:-.02em;color:var(--muted);font-size:12px}
+@@ -475,4 +476,6 @@
+ @media(max-height:600px){dialog:has(.map-limits){max-height:90dvh}}
++.current-fish{display:flex;gap:11px;padding:12px;background:#e4f3ee;border-radius:14px}
++.current-fish svg{flex:none;color:var(--sea)}
+ .credits details{border-top:1px solid var(--edge)}
+-.credits summary{padding-block:15px;color:var(--sea);font-weight:700;cursor:pointer}
++.credits summary,.other-alerts summary{padding-block:15px;color:var(--sea);font-weight:700;cursor:pointer}
+ .credits .external{max-width:100%;overflow-wrap:anywhere}
+--- a/views.js
++++ b/views.js
+@@ -33,4 +33,3 @@
+ function dates(ctx) {
+-  // A date tap keeps the chosen departure. Compare that same window, never
+-  // a different hour with a higher score.
++  // Compare the same departure across dates.
+   const start=dateKey(ctx.now), window=windowLabel(ctx.slot);
+@@ -49,5 +48,6 @@
+     const day=r.day,t=dayStamp(day),score=r.fishing.score;
+-    const name=i===0?'Today':weekday(t),limit=ctx.offline?' · Offline':note(r);
+-    return html`<button data-do="day:${day}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT · Fishing ${score} out of 10${r===best?' · highest':limit}"
+-      aria-pressed="${String(day===ctx.day)}" ${r===best&&html`data-top`}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
++    const phase=windowPhase(r,ctx.now);
++    const name=phase?phase==='Window ended'?'Past':'Began':i===0?'Today':weekday(t),limit=ctx.offline?' · Offline':note(r);
++    return html`<button data-do="day:${day}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+phase:''} · Fishing ${score} out of 10${r===best?' · highest':limit}"
++      aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
+       <strong aria-hidden="true">${score}</strong></button>`;
+@@ -62,4 +62,4 @@
+ }
+-function score(label, n, detail) {
+-  return html`<button class="score" data-do="scores"><span>${label} ${icon('info',14)}</span>
++function score(key,label,n,detail) {
++  return html`<button class="score" data-do="${key}"><span>${label} ${icon('info',14)}</span>
+     <span class="number">${n==null?html`<em>Unavailable</em>`:html`${n}<em>/10</em>`}</span><small>${detail}</small></button>`;
+@@ -105,3 +105,3 @@
+ }
+-// An alert or a stale file can take the headline even after the departure.
++// Alerts can outrank the elapsed-window title.
+ function windowPhase(r,now) {
+@@ -125,4 +125,4 @@
+     <div class="scores">
+-      ${score('Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
+-      ${score(r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
++      ${score('scores','Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
++      ${score('comfort',r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?r.warnings.length?'Estimated · Alert on file':'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+     </div></section>`;
+@@ -161,2 +161,3 @@
+     <div class="chart-note"><span>${windowLabel(r.slot)} PT</span><span>${noRating?(r.estimate?'Estimated for window only':'Comfort unavailable'):day.some(h=>h.comfort===null)?'Comfort gaps · see Hourly':'Each score out of 10'}</span></div>
++    <p class="caption">Wind · 1 kt ≈ 1.15 mph. Period is the time between wave crests.</p>
+     ${(!r.style||ctx.mode==='Charter') && html`<h2 class="station">${ctx.place.station}</h2>
+@@ -181,8 +182,8 @@
+ export function tides(ctx) {
+-  const {pack,r} = ctx;
++  const {r} = ctx,ref=tideReference(ctx);
+   return html`<section class="card inset">
+     <div class="section-line"><h2>Tide turns</h2>${icon('tide')}</div>
+-    ${r.turns.length ? html`<p class="caption">${pack.tides.name.replace(/^NOAA | reference tide predictions$/g,'')} · ft MLLW</p>
++    ${r.turns.length && ref ? html`<p class="caption">Reference station · ${ref.name} · ${ref.station}<br>Local timing may differ.</p>
+       <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${kind==='H'?'High':'Low'}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>
+-      <p class="caption">Tide heights don’t predict current.</p>` : missingTide(ctx,'No current tide prediction for this day.')}</section>`;
++      <p class="caption">Zero is MLLW, the average of each day’s lower low tide. Heights don’t predict current.</p>` : missingTide(ctx,'No current tide prediction for this day.')}</section>`;
+ }
+@@ -356,3 +357,4 @@
+     <section class="card inset summary"><div class="section-line"><h2>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)}</h2><button class="link" data-do="view:trip">Trip ${icon('next',15)}</button></div>
+-      <button class="link outlook-link" data-do="scores">Fishing outlook ${ctx.r.fishing.score}/10 · ${fishName(ctx.r.card)} ${icon('info',16)}</button>${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} · wind and sea forecast</p></section>
++      <button class="link outlook-link" data-do="scores">Fishing outlook ${ctx.r.fishing.score}/10 · ${fishName(ctx.r.card)} ${icon('info',16)}</button>
++      ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} · wind and sea forecast</p>`}</section>
+     ${tides(ctx)}${rules(ctx)}
+@@ -434,2 +436,11 @@
+   const r=ctx.r, phase=windowPhase(r,ctx.now);
++  const zones=ctx.pack?.zones||[];
++  const selected=r.warnings || [];
++  const listed=zones.flatMap(z=>z.events.map(e=>({...e,zone:z.zone})));
++  // Show alerts used by the score first.
++  const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
++    a.until===e.until && a.expires===e.expires && a.name===e.name));
++  const entry=e=>html`<div class="zone"><strong>${e.zone}</strong><p><strong>${e.name}</strong><br>
++    Listed event from ${stamp(e.from)} <span>to ${stamp(e.until)}.</span><br>
++    ${e.expires<=ctx.now?html`<strong>Bulletin expired ${stamp(e.expires)}.</strong> Recheck.`:'Bulletin expires '+stamp(e.expires)+'.'}</p></div>`;
+   return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${windowLabel(r.slot)} PT${phase && html` · <strong>${phase}</strong>`}</p>
+@@ -438,7 +449,6 @@
+     ${!r.checked && html`<p><strong>Marine bulletins need a fresh check.</strong></p>`}
+-    ${(ctx.pack?.zones||[]).map(z=>html`<div class="zone"><strong>${z.zone}</strong> · ${z.checked?'Checked '+stamp(z.checked):'No data'}
+-      ${z.events.length ? z.events.map(e=>html`<p><strong>${e.name}</strong><br>
+-        Listed event from ${stamp(e.from)} <span>to ${stamp(e.until)}.</span><br>
+-        ${e.expires<=ctx.now?html`<strong>Bulletin expired ${stamp(e.expires)}.</strong> Recheck.`:'Bulletin expires '+stamp(e.expires)+'.'}</p>`)
+-        : html`<p>${fresh(z.checked,ctx.now,6)?'No alert in this snapshot.':'Check the current bulletin.'}</p>`}</div>`)}
++    <h3>During this trip</h3>
++    ${selected.length?selected.map(entry):r.checked && html`<p>No listed alert overlaps this window.</p>`}
++    ${zones.map(z=>html`<p class="caption">${z.zone} · ${z.checked?'Checked '+stamp(z.checked):z.events.length?'Saved bulletin · recheck':'Check unavailable'}</p>`)}
++    ${other.length>0 && html`<details class="other-alerts"><summary>Other times &amp; regional notices (${other.length})</summary>${other.map(entry)}</details>`}
+     <p>Check local harbor conditions, access and the full return route. These are regional readings, not clearance to leave.</p>`;
+@@ -632,2 +642,4 @@
+       ${guestOnly && ctx.view==='map' && row('layer:base','layers','No species','Show the seafloor only')}
++      ${guestOnly && reef.includes(ctx.target) && (ctx.view!=='map'||ctx.heat) && html`<p class="current-fish">${icon('check',18)}
++        <span><strong>${fishName(r.card)} only</strong><br>Choose Reef fish to include all three.</span></p>`}
+       ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
+@@ -656,9 +668,14 @@
+       <p><strong>—</strong> Missing reading or no Comfort rating. A zero shows as 0.</p>
+-      <p>Pacific time. Wind in knots, including gusts. Combined seas and swell show height in feet, then period in seconds. Period is the time between wave crests passing the same point.</p>
++      <p>Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.</p>
+       ${snapshot(ctx)}${row('scores','info','How scores work')}`);
+-    case 'scores': if(r.style)return sheet('Reading the scores',html`${fishingDetails(ctx)}${ctx.styleGuide.explain(ctx)}${row('warnings','warning','Marine bulletins')}`);
+-      return sheet('Reading the scores',html`${fishingDetails(ctx)}
++    case 'comfort':
++    case 'scores': {
++      const fish=fishingDetails(ctx);
++      const comfort=r.style?ctx.styleGuide.explain(ctx):html`
+       <h3>Comfort /10</h3>${estimateNote(r)}<p>Three hours at ${place.station} for a reference boat. Up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell scores 10. A bumpier spell within 10 kt, 15 kt and 4 ft scores 5. These are planning preferences.</p>
+       <p>A current marine alert scores 1. Rougher conditions, seas or swell of at least 2.5 ft with a period of 15 seconds or more, or visibility under 3 km score 2. Neither qualifies for a suggested departure. Missing or old checks can leave a gap. Check the route, launch, bar and return separately.</p>
+-      ${row('warnings','warning','Marine bulletins')}${row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);
++      `;
++      return sheet('Reading the scores',html`${key==='comfort'?[comfort,fish]:[fish,comfort]}
++        ${row('warnings','warning','Marine bulletins')}${!r.style && row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);
++    }
+     case 'warnings': return sheet(windowPhase(r,ctx.now)?'Recheck conditions':'Check before leaving',warnings(ctx));
