@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Save a story or post image of a forecast, public boat plan, port, chart or turned reef. Keep stop times, estimated arrival and return deadline together.
+
 - Share a chart view or a particular public spot and its turned reef view. Recheck the choice against the current chart when the link opens.
 
 - See which warnings and scores apply to the chosen hours, distinguish a past departure and compare the same coastal readings on Trip and Port.

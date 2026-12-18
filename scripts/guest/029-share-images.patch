@@ -1,0 +1,418 @@
+--- a/app.js
++++ b/app.js
+@@ -270,2 +270,3 @@
+   if(key==='tripLink'||key==='savedLink')selectTripLink();
++  if(guestOnly && key==='saveTrip')c.sharing?.mount(dialog,c);
+   if(key==='hours'){
+@@ -836,3 +837,7 @@
+     case 'saveTrip':
+-      if(key==='shareSpot' && c.closeUp)c.turn=dialog.querySelector('.terrain canvas')?.getAttribute('data-turn')??undefined;
++      if(key==='shareSpot' && c.closeUp){
++        const relief=dialog.querySelector('.terrain canvas');
++        c.turn=relief?.getAttribute('data-turn')??undefined;
++        if(relief instanceof HTMLCanvasElement)c.closeUp={...c.closeUp,relief};
++      }
+       else c.closeUp=c.turn=undefined;
+--- a/map.js
++++ b/map.js
+@@ -163,2 +163,3 @@
+     course=plan;
++    manifest.poster=plan?{course,coast,protectedWater,image,lines}:null;
+     holder.dataset.first=plan?.order[0]||'A';
+--- a/share-image.js
++++ b/share-image.js
+@@ -1 +1,343 @@
++import {clock,shortDay,format,hourLabel,nowSec,windowLabel} from './day.js';
++import {nice,fishName} from './ui.js';
++import {paintDepth} from './depth.js';
+
++// Layout uses only public selections. No page capture, private text or device location.
++const ink='#082f38',teal='#086760',paper='#fcf9f0',mint='#c8f2dc',gold='#ffcc6f';
++const width=1080;
++export function copy(ctx,plan){
++  const {r,mode,place}=ctx,annual=ctx.view==='port' && ctx.guide.history[place.id];
++  const map=ctx.view==='map',point=map && ctx.closeUp;
++  const fish=map && !ctx.heat?'Seafloor':fishName(r.card);
++  const time=plan?'Leave '+clock(r.start)+' · Back by '+hourLabel(plan.back)+' PT':windowLabel(ctx.slot)+' PT';
++  const when=format(r.start,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
++  const date=when+'   ·   '+time;
++  const label=point?ctx.spot.title:plan?'Boat day':annual?'Port highlights':map?'Coast map':mode+' trip';
++  const detail=annual?annual.group+' area · CDFW '+annual.year:
++    plan?plan.ramp.name+'   ·   '+plan.speed+' kt':mode+'   /   '+fish;
++  const val=r.comfortScore??r.estimate?.score;
++  const route=plan?.route;
++  const estimate=Number.isFinite(route?.arrive)?'Est. return '+clock(route.arrive):'';
++  const visits=route?.stops?.map(({letter,arrive,leave})=>({letter,in:clock(arrive),out:clock(leave)}));
++  const flags=[ctx.offline?'Saved forecast':'',!r.checked && !route?.warning?'Check alerts':'',
++    (route?!route.complete:r.fishing.partial || r.style?.partial)?'Limited data':''].filter(Boolean);
++  const message=ctx.offline?'Offline snapshot. Recheck the forecast and all marine alerts.':
++    route?.warning?'Check the '+route.warning+' for this plan, including the return.':
++    route && !route.complete?'Some hours are missing. Recheck all legs before leaving.':
++    route?'Lowest hourly comfort is '+route.worst+' out of 10. Recheck all legs and the return.':r.reason;
++  return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message,map,
++    condition:route?.warning?(route.complete?'Marine alert':'Recheck the warning'):
++      route?(route.complete?'Whole day outlook':'Check the route'):r.title,
++    fishing:r.fishing.score,comfort:val,comfortLabel:r.estimate && r.comfortScore==null?'Est. comfort':r.style?.label||'Comfort',
++    catchTotal:annual?annual.kept.toLocaleString('en-US'):null,
++    chart:map && mode!=='Shore',sample:ctx.pack?.saved?'Forecast saved '+format(ctx.pack.saved,{month:'short',day:'numeric'})+' at '+clock(ctx.pack.saved)+' PT':'Check the latest forecast'};
++}
++
++function load(url){
++  const img=new Image();
++  img.src=url;
++  return img.decode().then(()=>img).catch(()=>null);
++}
++
++// Keep one scale for the water and its marks. When a wide crop would drop
++// a letter, spend the spare width on a key instead of moving the letter.
++export function chartCrop(w,b,h,pins,water){
++  const cover=Math.max(width/w,h/b);
++  if(!pins.length)return {cols:width,marks:[],scale:cover,left:(width-w*cover)/2,top:(h-b*cover)/2};
++  const xs=pins.map(p=>p.x),ys=pins.map(p=>p.y);
++  const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),z=Math.max(...ys);
++  const dx=Math.max(1,r-l),dy=Math.max(1,z-t);
++  const span=water || dy*cover>h-84 || dx*cover>width-84?714:width;
++  const scale=Math.min(Math.max(span/w,h/b),(span-84)/dx,(h-84)/dy);
++  const cols=Math.min(span,Math.max(w*scale,dx*scale+84));
++  const align=(size,limit,first,last)=>Math.max(42-first*scale,
++    Math.min(limit-42-last*scale,(limit-size*scale)/2));
++  const left=align(w,cols,l,r),top=align(b,h,t,z);
++  return {cols,scale,left,top,marks:pins.map(p=>({...p,x:left+p.x*scale,y:top+p.y*scale}))};
++}
++
++function drawChart(g,image,y,h,selected){
++  const box=image.getBoundingClientRect();
++  const water=Number(image.dataset.sample);
++  const pins=[];
++  for(const button of document.querySelectorAll('#spots .mark')){
++    const b=button.getBoundingClientRect(),letter=button.textContent.trim();
++    if(!b.width || !/^[ABCSP1-9]$/.test(letter) || selected && selected!==letter)continue;
++    const name=(button.getAttribute('aria-description')||'').split(', Fishing ')[0];
++    const title=water?(name.split(' · ').at(-1)||name).replace(' nm ',' nmi '):name;
++    pins.push({letter,title,x:b.left+b.width/2-box.left,y:b.top+b.height/2-box.top});
++  }
++  if(!box.width || !box.height || !pins.length)return false;
++  const {scale,marks,cols,left,top}=chartCrop(box.width,box.height,h,pins,!!water);
++  g.save();g.translate(0,y);
++  g.beginPath();g.rect(0,0,cols,h);g.clip();
++  g.fillStyle='#d1e0dd';g.fillRect(0,0,cols,h);
++  g.drawImage(image,left,top,box.width*scale,box.height*scale);
++  const radius=Math.min(32,...marks.flatMap(p=>marks.filter(q=>q!==p).map(q=>.42*Math.hypot(p.x-q.x,p.y-q.y))));
++  const color=p=>p.letter===(selected||'A')?gold:paper;
++  g.textAlign='center';g.textBaseline='middle';
++  for(const p of marks){
++    g.beginPath();g.arc(p.x,p.y,radius,0,2*Math.PI);
++    g.fillStyle=color(p);g.fill();g.strokeStyle=ink;g.lineWidth=radius/7;g.stroke();
++    g.font='800 '+radius*1.15+'px DM, sans-serif';g.fillStyle=ink;g.fillText(p.letter,p.x,p.y+1);
++  }
++  g.restore();
++  if(width-cols>300){
++    g.save();g.translate(cols,y);g.textAlign='left';
++    const spare=width-cols,gap=Math.min(108,(h-94)/marks.length);
++    const start=(h-gap*marks.length-47)/2;
++    g.fillStyle=mint;g.font='700 28px DM, sans-serif';
++    g.fillText(water?shortDay(water)+' water':'On this map',35,start+30);
++    g.textBaseline='middle';
++    marks.forEach((p,i)=>{
++      const row=start+47+gap*(i+.5);
++      g.fillStyle=color(p);g.font='800 36px DM, sans-serif';
++      g.fillText(p.letter,35,row);
++      g.fillStyle=paper;g.font='660 32px DM, sans-serif';
++      g.fillText(p.title,92,row,spare-114);
++    });
++    g.restore();
++  }
++  return [water && 'Water '+shortDay(water),...marks.map(p=>p.letter+' '+p.title)].filter(Boolean).join('. ');
++}
++
++function drawMedia(g,image,y,h,map,selected){
++  g.save();g.beginPath();g.rect(0,y,width,h);g.clip();
++  g.fillStyle=ink;g.fillRect(0,y,width,h);
++  const marks=map && drawChart(g,image,y,h,selected);
++  if(image?.width && image.height && !marks){
++    const w=image.naturalWidth||image.width,b=image.naturalHeight||image.height;
++    const scale=Math.max(width/w,h/b);
++    g.drawImage(image,(width-w*scale)/2,y+(h-b*scale)/2,w*scale,b*scale);
++  }
++  g.restore();
++  return marks;
++}
++
++// Fit every stop and the public ramp independently of the phone viewport.
++// Reuse the chart's own land and protected-water clips. Never take a page snapshot.
++function drawCourse(g,chart,route,y,h){
++  const {course,coast,protectedWater,image,lines}=chart.poster;
++  if(course.order!==route.order || !protectedWater)return '';
++  const [, ,w,b]=chart.frame;
++  const factor=1.7;
++  const cols=width/factor,rows=h/factor;
++  const axis=k=>course.path.map(p=>p[k]);
++  const x=axis(0),z=axis(1);
++  const west=Math.min(...x),east=Math.max(...x),north=Math.min(...z),south=Math.max(...z);
++  const scale=Math.min((cols-90)/Math.max(1,east-west),(rows-82)/Math.max(1,south-north));
++  const left=(east+west-cols/scale)/2,top=(north+south-rows/scale)/2;
++  const view={left,top,scale,width:cols,height:rows,occupied:[],overview:true};
++  g.save();g.translate(0,y);g.scale(factor,factor);
++  g.beginPath();g.rect(0,0,cols,rows);g.clip();
++  g.fillStyle='#d1e0dd';g.fillRect(0,0,cols,rows);
++  g.save();g.scale(scale,scale);g.translate(-left,-top);
++  g.beginPath();g.rect(0,0,w,b);g.clip();
++  g.fillStyle='#eeeede';g.fillRect(0,0,w,b);
++  g.save();g.clip(coast,'evenodd');g.drawImage(image,0,0,w,b);
++  paintDepth(g,lines,view,true);
++  g.fillStyle='#ae365044';g.fill(protectedWater,'evenodd');
++  g.lineWidth=1.3/scale;g.strokeStyle='#a6374c';g.stroke(protectedWater);
++  g.restore();g.lineWidth=1/scale;g.strokeStyle='#668e83';g.stroke(coast);
++  g.restore();
++  course.paint(g,view,coast,protectedWater);
++  const pins=course.pins(g,{picks:route.stops,name:p=>p.letter},view);
++  for(const {rect,name} of pins){
++    const x=rect.x+22,y=rect.y+22;
++    g.beginPath();g.arc(x,y,19,0,Math.PI*2);
++    g.fillStyle=name===course.order[0]?gold:paper;g.fill();
++    g.lineWidth=3;g.strokeStyle=ink;g.stroke();
++    g.font='800 22px DM, sans-serif';g.fillStyle=ink;
++    g.textAlign='center';g.textBaseline='middle';g.fillText(name,x,y+1);
++  }
++  g.restore();
++  return pins.length===route.stops.length?'Launch → '+pins.map(p=>p.name).join(' → ')+' → launch':'';
++}
++
++export async function render(ctx,plan,height){
++  const d=copy(ctx,plan),story=height===1920;
++  const canvas=document.createElement('canvas');
++  canvas.width=width;canvas.height=height;
++  const g=canvas.getContext('2d');
++  if(!g)throw Error('Canvas unavailable');
++  const brand=document.querySelector('.place img');
++  const icon=brand instanceof HTMLImageElement?brand:null;
++  const reef=ctx.closeUp?.relief;
++  const route=!reef && plan && ctx.mapData?.poster && plan.route;
++  const source=reef || route || (!plan && d.map && document.querySelector('#chart')) || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/'+ctx.place.id+'.webp');
++  await Promise.all([document.fonts.ready,icon?.decode().catch(()=>{})]);
++  const band=(x,y,w,h,c,r=0)=>{
++    g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill();
++  };
++  const label=(text,x,y,size,color=ink,weight=680,limit=960,right=false)=>{
++    g.textAlign=right?'right':'left';g.fillStyle=color;
++    g.font=weight+' '+size+'px DM, sans-serif';
++    const actual=g.measureText(text).width;
++    if(actual>limit)g.font=weight+' '+Math.max(24,Math.floor(size*limit/actual))+'px DM, sans-serif';
++    g.fillText(text,x,y,limit);
++  };
++  const paragraph=(message,y)=>{
++    for(let size=36;size>=24;size-=2){
++      g.font='550 '+size+'px DM, sans-serif';
++      const rows=[''];
++      for(const word of message.split(/\s+/)){
++        const next=[rows.at(-1),word].filter(Boolean).join(' ');
++        if(g.measureText(next).width>946)rows.push(word);
++        else rows[rows.length-1]=next;
++      }
++      if(rows.length<=3 || size===24){
++        rows.slice(0,3).forEach((row,i)=>label(row+(i===2 && rows.length>3?'…':''),64,y+i*(size+6),size,ink,550,946));
++        return;
++      }
++    }
++  };
++  band(0,0,width,height,paper);
++  const top=story?150:0,artHeight=story?560:410;
++  const offset=story?354:0;
++  band(0,0,width,top+122,ink);
++  if(icon?.naturalWidth)g.drawImage(icon,52,top+21,80,80);
++  label('SkipperCast',148,top+78,48,paper,780);
++  label(d.label,1016,top+75,36,mint,730,475,true);
++  const order=route && drawCourse(g,ctx.mapData,route,122+top,artHeight);
++  const marks=!route && drawMedia(g,source,122+top,artHeight,d.map && !reef,ctx.closeUp?.letter);
++  if(!source)label(d.fish,60,top+335,74,mint,700);
++  const base=532+offset;
++  label(d.port,60,base+99,83,ink,825);
++  label(d.date,63,base+165,43,teal,680);
++  label(d.detail,63,base+225,40,ink,610,d.estimate?545:950);
++  if(d.estimate)label(d.estimate,1016,base+225,38,teal,710,390,true);
++  const y=base+273;
++  band(54,y,972,194,ink,32);
++  if(d.catchTotal){
++    label('FULL YEAR  ·  CHARTER FLEET',90,y+63,30,mint,730);
++    label('≈'+d.catchTotal,86,y+153,79,paper,790,460);
++    label('fish kept',980,y+149,47,paper,620,414,true);
++  }else if(plan){
++    const across=690/d.visits.length;
++    label(d.fish.toUpperCase(),88,y+53,29,mint,720,207);
++    label('Arrive',88,y+110,37,paper,650,200);
++    label('Leave',88,y+162,37,mint,650,200);
++    d.visits.forEach((visit,i)=>{
++      const x=302+(i+.5)*across;
++      band(x-24,y+17,48,48,gold,24);
++      g.font='810 32px DM, sans-serif';
++      label(visit.letter,x-g.measureText(visit.letter).width/2,y+52,32,ink,810,38);
++      for(const [time,baseline,color] of [[visit.in,110,paper],[visit.out,162,mint]]){
++        g.font='730 37px DM, sans-serif';
++        label(time,x-g.measureText(time).width/2,y+baseline,37,color,730,210);
++      }
++    });
++  }else{
++    const part=(x,name,n)=>{
++      label(name.toUpperCase(),x,y+63,32,mint,690,402);
++      label(n==null?'Recheck':String(n),x-3,y+153,n==null?51:83,paper,800,246);
++      if(n!=null)label('/ 10',x+g.measureText(String(n)).width+15,y+148,37,mint,580,140);
++    };
++    part(92,'Fishing outlook',d.fishing);
++    band(531,y+36,2,122,'#38616a');
++    part(594,d.comfortLabel,d.comfort);
++  }
++  const bottom=y+(story?100:68);
++  label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,bottom+190,36,teal,800);
++  paragraph(d.message,bottom+242);
++  const foot=height-(story?239:106);
++  band(62,foot-17,955,2,'#ccdbd1');
++  label(d.sample,64,foot+28,27,teal,630,635);
++  label('skippercast.com',1016,foot+28,30,ink,770,290,true);
++  const caution=d.chart?'Not for navigation. Check conditions and current rules.':'Check local conditions and current rules.';
++  label(caution,64,foot+69,25,ink,550,d.map?620:944);
++  if(d.map)label('USGS · NOAA · CDFW CC BY 4.0',1016,foot+69,21,teal,610,314,true);
++  canvas.setAttribute('role','img');
++  const facts=d.catchTotal?d.catchTotal+' fish kept on charters':plan?
++    [order,...d.visits.map(v=>v.letter+' arrive '+v.in+', leave '+v.out),d.estimate].filter(Boolean).join('. '):
++    'Fishing '+(d.fishing??'unknown')+', '+d.comfortLabel+' '+(d.comfort??'unknown');
++  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.detail,marks,facts,d.condition,d.flags,d.message,caution].filter(Boolean).join('. '));
++  return canvas;
++}
++
++// Some mobile browsers schedule PNG encoding in idle time. If the queue
++// stalls, encode this one still-current image directly. Ignore late replies.
++function encode(canvas,fresh){
++  return new Promise((resolve,reject)=>{
++    let done=false;
++    const fallback=()=>{
++      if(done)return;
++      done=true;
++      if(!fresh())return reject(Error('Replaced'));
++      try{
++        const bytes=atob(canvas.toDataURL('image/png').split(',')[1]);
++        const data=new Uint8Array(bytes.length);
++        for(let i=0;i<bytes.length;i++)data[i]=bytes.charCodeAt(i);
++        resolve(new Blob([data],{type:'image/png'}));
++      }catch(error){reject(error);}
++    };
++    const timer=setTimeout(fallback,1500);
++    try{
++      canvas.toBlob(b=>{
++        clearTimeout(timer);
++        if(done)return;
++        if(!b)return fallback();
++        done=true;resolve(b);
++      },'image/png');
++    }catch{clearTimeout(timer);fallback();}
++  });
++}
++
++export function prepare(box,ctx,plan,link){
++  const panel=box.querySelector('[data-art]'),status=box.querySelector('[role=status]');
++  const download=box.querySelector('[data-download]'),share=box.querySelector('[data-picture-share]');
++  const formats=[...box.querySelectorAll('[data-height]')];
++  const before=ctx.r.start+(plan?0:10800);
++  let serial=0,selected;
++  const valid=()=>{
++    if(nowSec()<before)return true;
++    status.textContent='Choose a new departure before sharing.';
++    download.disabled=share.disabled=true;
++    return false;
++  };
++  const paint=async chosen=>{
++    if(!valid() || chosen===selected)return;
++    selected=chosen;
++    const generation=++serial;
++    for(const f of formats)f.setAttribute('aria-pressed',String(f===chosen));
++    download.disabled=true;share.hidden=true;
++    status.textContent='Preparing image…';
++    const h=Number(chosen.dataset.height);
++    const fresh=()=>box.isConnected && generation===serial;
++    try{
++      const canvas=await render(ctx,plan,h);
++      if(!fresh())return;
++      panel.replaceChildren(canvas);
++      const blob=await encode(canvas,fresh);
++      if(!fresh() || !valid())return;
++      const file=new File([blob],'SkipperCast-'+ctx.place.id+'-'+ctx.day+'-'+(h===1920?'story':'post')+'.png',{type:'image/png'});
++      const files=[file];
++      status.textContent='1080 × '+h+' · PNG';
++      download.disabled=false;
++      download.onclick=()=>{
++        if(!valid())return;
++        const a=document.createElement('a'),url=URL.createObjectURL(file);
++        a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
++      };
++      if(navigator.share && navigator.canShare?.({files})){
++        share.hidden=false;
++        share.onclick=async()=>{
++          if(!valid())return;
++          try{
++            const data=navigator.canShare({files,url:link})?{files,url:link}:{files};
++            await navigator.share(data);
++          }catch(e){
++            if(fresh() && !(e instanceof DOMException && e.name==='AbortError'))status.textContent='Sharing unavailable. Download the PNG instead.';
++          }
++        };
++      }
++    }catch{
++      if(fresh()){
++        if(download.disabled)selected=null;
++        status.textContent=download.disabled?'Image unavailable. You can still copy the link.':'Download the PNG to share it.';
++      }
++    }
++  };
++  for(const f of formats)f.onclick=()=>paint(f);
++  void paint(formats[0]);
++}
+--- a/sharing.js
++++ b/sharing.js
+@@ -64,2 +64,13 @@
+     </div>
++    ${!ended && html`<details class="picture" data-picture>
++      <summary>${icon('share',18)} Share an image</summary>
++      <div role="group" aria-label="Image format">
++        <button data-height="1350" aria-pressed="true">Post · 4:5</button>
++        <button data-height="1920" aria-pressed="false">Story · 9:16</button>
++      </div>
++      <div data-art></div>
++      <p role="status" class="caption">Preparing image…</p>
++      <button data-picture-share class="primary" hidden>Share image</button>
++      <button data-download disabled>Download PNG</button>
++    </details>`}
+     <p id="share-status" role="status"></p>
+@@ -75 +86,16 @@
+ }
++
++export function mount(dialog,ctx){
++  const box=dialog.querySelector('[data-picture]');
++  if(!box)return;
++  box.addEventListener('toggle',()=>{
++    if(!box.open || box.dataset.loaded)return;
++    box.dataset.loaded='yes';
++    import('./share-image.js').then(image=>{
++      if(dialog.open && box.isConnected)image.prepare(box,ctx,activePlan(ctx),new URL(address(ctx),location.origin).href);
++    }).catch(()=>{
++      box.querySelector('[role=status]').textContent='Reconnect to make an image. You can still copy the link.';
++      delete box.dataset.loaded;
++    });
++  });
++}
+--- a/style.css
++++ b/style.css
+@@ -805 +805,15 @@
+ .run-list button>.icon{margin:auto 0 auto auto}
++
++.picture{margin-top:12px;border-block:1px solid var(--edge);padding:1px 0}
++.picture summary{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;min-height:49px;color:var(--sea);font-weight:700;list-style:none}
++.picture summary::-webkit-details-marker{display:none}
++.picture summary::after{content:'+';margin-left:6px;font-size:19px}
++.picture[open] summary::after{content:'−'}
++.picture [role=group]{display:flex;padding:4px;border-radius:18px;background:var(--soft);margin:2px auto 14px;max-width:386px}
++.picture button{border-radius:15px;flex:1;width:100%;margin-bottom:9px}
++.picture [data-height]{margin-bottom:0;padding:6px}
++.picture [aria-pressed=true]{background:var(--deep);color:#fff}
++.picture canvas{display:block;width:auto;height:auto;max-width:100%;max-height:50dvh;margin:auto;border-radius:15px;box-shadow:0 2px 21px #072f3918}
++.picture [role=status]{text-align:center;font-size:13px}
++.picture [data-download]{background:var(--soft);color:var(--sea)}
++.picture [hidden]{display:none}
