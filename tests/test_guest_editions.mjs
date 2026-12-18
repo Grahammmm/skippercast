@@ -201,6 +201,45 @@ test('the coastal rock overview extends the map without modifying any survey cel
   for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
 });
 
+test('a Trip-only install skips coast estimates and a visited tile set works offline',async()=>{
+  const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
+  const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
+  const caches={open:async()=>({
+    addAll:items=>added.push(...items),
+    match:key=>store.get(key)?.clone(),put:(key,response)=>store.set(key,response.clone())
+  })};
+  let online=false,bad=false;
+  const fetch=async url=>{
+    calls.push(url);
+    if(!online)throw Error('Offline');
+    if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
+    return new Response(await read(join(root,url.slice(scope.length))),{headers:{'Content-Type':'text/javascript'}});
+  };
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  let task;
+  events.install({waitUntil:p=>{task=p;}});await task;
+  assert.ok(added.includes(scope+file('app')));
+  assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
+  assert.deepEqual(calls,[]);
+  const get=async id=>{
+    let response;
+    events.fetch({request:new Request(origin+scope+file(id)),respondWith:p=>{response=p;}});
+    return response;
+  };
+  online=bad=true;
+  assert.equal((await get('estimated-central')).status,503);
+  assert.equal(store.size,0);
+  bad=false;
+  for(const connected of [true,false]){
+    online=connected;
+    for(const id of ['seabed','estimated-central'])
+      assert.equal(await (await get(id)).text(),await read(join(root,file(id))));
+    assert.equal(store.size,2);
+  }
+  assert.deepEqual(calls,['estimated-central','seabed','estimated-central'].map(id=>scope+file(id)));
+  assert.equal((await get('estimated-north')).status,503);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
