@@ -125,6 +125,7 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const trip=await size(scripts);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
+  for(const name of ['picker','coast','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
@@ -201,7 +202,34 @@ test('the coastal rock overview extends the map without modifying any survey cel
   for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
 });
 
-test('a Trip-only install skips coast estimates and a visited tile set works offline',async()=>{
+test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
+  const {searchCoast,lookup}=await load('coast-names');
+  const {nearby}=await load('coast');
+  for(const [query,id] of [['Avalon','avalon'],['Two Harbours','two-harbors'],['Monterey Municipal Wharf 2','p46'],
+    ['Carlsbad State Beach','c1432'],['Oceanside Harbor Beach','c1412'],['Oceanside Harbor Pier','p55'],['Oceanside Pier','p56']])
+    assert.equal(searchCoast(query)[0]?.id,id,query);
+  assert.equal(lookup('constructor'),undefined);
+  assert.equal(searchCoast('Central Beach')[0].id,'g1869806');
+  assert.equal(lookup('g1869806').caution,'');
+  for(const mode of ['Shore','Spearfishing','Kayak']){
+    const options=nearby(lookup('g1660513'),mode,'surfperch');
+    assert.ok(!options.some(p=>p.id==='g1869806'),'no public approach at this reference');
+    assert.ok(options.some(p=>p.id==='g1702476' && p.access==='CCC 1586'));
+    assert.ok(options.every(p=>p.access && !p.caution));
+  }
+  assert.equal(nearby(lookup('avalon'),'Shore')[0].access,'CDFW 6');
+  assert.deepEqual(nearby(lookup('anacapa-island'),'Shore'),[]);
+  const island=nearby(lookup('two-harbors'),'Shore');
+  assert.ok(island.length && island.every(p=>p.island==='catalina' && !p.caution));
+  const shore=nearby(lookup('p55'),'Shore','surfperch').map(p=>p.id);
+  assert.ok(shore.includes('c1412') && !shore.includes('g1702717'));
+  assert.equal(lookup('g1702717').name,'Harbor Beach');
+  assert.ok(lookup('p56').caution);
+  assert.equal(lookup('p55').caution,'');
+  assert.ok(!nearby(lookup('p55'),'Shore').some(p=>p.id==='p56'));
+});
+
+test('only the picker installs with Trip and visited coastal search and estimates work offline',async()=>{
   const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
   const caches={open:async()=>({
@@ -219,6 +247,8 @@ test('a Trip-only install skips coast estimates and a visited tile set works off
   let task;
   events.install({waitUntil:p=>{task=p;}});await task;
   assert.ok(added.includes(scope+file('app')));
+  assert.ok(added.includes(scope+file('picker')));
+  for(const id of ['coast','coast-names'])assert.ok(!added.includes(scope+file(id)));
   assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
   assert.deepEqual(calls,[]);
   const get=async id=>{
@@ -232,11 +262,11 @@ test('a Trip-only install skips coast estimates and a visited tile set works off
   bad=false;
   for(const connected of [true,false]){
     online=connected;
-    for(const id of ['seabed','estimated-central'])
+    for(const id of ['seabed','estimated-central','coast-names','coast'])
       assert.equal(await (await get(id)).text(),await read(join(root,file(id))));
-    assert.equal(store.size,2);
+    assert.equal(store.size,4);
   }
-  assert.deepEqual(calls,['estimated-central','seabed','estimated-central'].map(id=>scope+file(id)));
+  assert.deepEqual(calls,['estimated-central','seabed','estimated-central','coast-names','coast'].map(id=>scope+file(id)));
   assert.equal((await get('estimated-north')).status,503);
 });
 
@@ -549,7 +579,7 @@ test('only supported local encoders offer a clip and it follows the selected ord
 });
 
 test('all 39 coast illustrations keep both old sizes and use the new addresses in guest views',async()=>{
-  const {directory:list}=await load('places');
+  const {directory:list}=await load('picker');
   const {directory}=edition;
   const pins=JSON.parse(await read(new URL('guest.json',kit))).files;
   const ids=[...directory.areas,...directory.ports].map(p=>p.id);
@@ -732,7 +762,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['picker','coast-names','coast','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
