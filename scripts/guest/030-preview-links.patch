@@ -1,0 +1,134 @@
+--- a/app.js
++++ b/app.js
+@@ -223,5 +223,8 @@
+ }
++// Keep the start-over action on this shared visit, including reload and
++// Back. Never put the flag on the saved departure or an unrelated entry.
++const visitState=()=>c.fromCard?{fromCard:true}:null;
+ function keepAddress(){
+   if(guestOnly && c.place && c.view!=='places' && c.guide && c.day)
+-    history.replaceState(null,'',path());
++    history.replaceState(visitState(),'',path());
+ }
+@@ -233,3 +236,3 @@
+   c.view=view;
+-  if (!(replace && incoming?.path===path()) && path() !== location.pathname+location.search+(guestOnly?location.hash:'')) history[replace?'replaceState':'pushState'](null,'',path());
++  if (!(replace && incoming?.path===path()) && path() !== location.pathname+location.search+(guestOnly?location.hash:'')) history[replace?'replaceState':'pushState'](visitState(),'',path());
+   render(true);
+@@ -471,3 +474,3 @@
+             if(!result)return show('pointMissing');
+-            history.replaceState(null,'',path()+'~'+frame);
++            history.replaceState(visitState(),'',path()+'~'+frame);
+             if(result.spot){
+@@ -624,2 +627,7 @@
+   // Still remember a first port from an ordinary link on a new device.
++  if(!back && c.fromCard){
++    // A deliberate new trip can use the same port without inheriting a route.
++    c.fromCard=false;
++    c.itinerary=c.mapCamera=incoming=undefined;
++  }
+   if(!back)void save('choose');
+@@ -639,2 +647,11 @@
+   const url=new URL(location.href);
++  const card=guestOnly && url.searchParams.has('card');
++  c.fromCard=guestOnly && !card && history.state?.fromCard===true;
++  if(card){
++    c.sharing??=await import('./sharing.js');
++    if(url.href!==location.href)return;
++    url.hash=c.sharing.restoreLink(url);
++    url.searchParams.delete('card');
++    history.replaceState(null,'',url);
++  }
+   courseFailure=incoming=c.itinerary=framed=undefined;
+@@ -683,2 +700,6 @@
+     else {
++      if(card){
++        c.fromCard=true;
++        history.replaceState(visitState(),'');
++      }
+       handle(jump.replace(':'+original+':',':'+mode+':'),true);
+@@ -746,3 +767,3 @@
+ }
+-async function sharePlan(action){
++function sharePlan(action){
+   const saved=action==='copyPin',selection=saved?c.pin:c;
+@@ -756,12 +777,3 @@
+   }
+-  const url=new URL(c.sharing.address(selection),location.origin).href;
+-  if(action==='sharePlan' && navigator.share){
+-    try{await navigator.share({title:document.title,url});return;}
+-    catch(error){if(error instanceof DOMException && error.name==='AbortError')return;}
+-  }
+-  if(!status.isConnected)return;
+-  try{
+-    await navigator.clipboard.writeText(url);
+-    status.textContent='Link copied';
+-  }catch{if(status.isConnected)show(saved?'savedLink':'tripLink');}
++  return c.sharing.offer(action,selection,status,show);
+ }
+@@ -813,3 +825,3 @@
+       c.planTarget=undefined;
+-      history.replaceState(null,'','/rebuild-a/9ba2424af790d98fda2a/?view=places');
++      history.replaceState(visitState(),'','/rebuild-a/9ba2424af790d98fda2a/?view=places');
+       render(); return;
+--- a/sharing.js
++++ b/sharing.js
+@@ -20,3 +20,22 @@
+   const frame=focus(ctx);
+-  return planPath(ctx)+(frame?'~'+frame:'');
++  const [path,jump]=planPath(ctx).split('#');
++  const card=[ctx.mode,ctx.day,ctx.slot,ctx.target,frame].filter(Boolean).join('.');
++  return path+'&card='+encodeURIComponent(card)+'#'+jump+(frame?'~'+frame:'');
++}
++
++// A messaging app may drop the fragment. Recover only a public selection
++// and pass it through the same date, mode, range and map checks as before.
++export function restoreLink(url){
++  const p=url.searchParams,card=p.get('card'),v=p.get('view')??'trip';
++  const bad='#seeDay:invalid';
++  if(!card || card.length>110 || p.getAll('card').length!==1 || p.getAll('place').length!==1 ||
++    p.getAll('view').length>1 || p.getAll('layer').length>1 || p.has('mode') ||
++    !['map','trip','port'].includes(v) || (v==='map'?!['base','species'].includes(p.get('layer')):p.has('layer')))return bad;
++  const [mode,day,slot,target,frame,extra]=card.split('.');
++  if(extra!==undefined || !/^(Boat|Shore|Spearfishing|Charter)$/.test(mode) ||
++    !/^20\d\d-\d\d-\d\d$/.test(day) || !/^(7|10|13)$/.test(slot) ||
++    !target || !/^[a-z-]{1,25}$/.test(target))return bad;
++  if(frame!==undefined && (v!=='map' || !/^(m1-\d{1,7}-\d{1,7}-[1-9]\d{1,6}|s1-[ABCPS1-9]-\d{1,7}-\d{1,7}-(x|\d{1,4}))$/.test(frame)))return bad;
++  const jump=['#seeDay',v,mode,day,slot,target].join(':')+(frame?'~'+frame:'');
++  return url.hash && url.hash!==jump?bad:jump;
+ }
+@@ -47,2 +66,17 @@
+ }
++
++// The menu has already loaded this module. Keep the system share call
++// in the same user action and leave the first Trip download smaller.
++export async function offer(action,selection,status,show){
++  const url=new URL(address(selection),location.origin).href;
++  if(action==='sharePlan' && navigator.share){
++    try{await navigator.share({title:document.title,url});return;}
++    catch(error){if(error instanceof DOMException && error.name==='AbortError')return;}
++  }
++  if(!status.isConnected)return;
++  try{
++    await navigator.clipboard.writeText(url);
++    status.textContent='Link copied';
++  }catch{if(status.isConnected)show(action==='copyPin'?'savedLink':'tripLink');}
++}
+
+--- a/style.css
++++ b/style.css
+@@ -155,2 +155,3 @@
+ .place img{border-radius:12px}
++.place small{display:block;font-size:13px;color:var(--sea);letter-spacing:0}
+ :is(.screen-trip,.screen-port,.screen-alerts) .place span{white-space:normal;overflow-wrap:anywhere}
+--- a/views.js
++++ b/views.js
+@@ -17,5 +17,6 @@
+   const saved=ctx.member?ctx.member.trips.some(t=>sameTrip(ctx,t)):sameTrip(ctx,ctx.pin);
++  const own=ctx.fromCard;
+   return html`<header class="top">
+-    <button class="place" data-do="places" aria-label="Change place, ${ctx.place.name}"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye-reverse.svg" width="36" height="36" alt="">
+-    <span>${nice(ctx.place)}</span> ${icon('down',17)}</button>
++    <button class="place" data-do="places" aria-label="${own?'Plan my own trip · ':''}Change place, ${ctx.place.name}"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye-reverse.svg" width="36" height="36" alt="">
++    <span>${nice(ctx.place)}${own && html`<small>Plan my own</small>`}</span> ${icon('down',17)}</button>
+     <div class="tools">${ctx.offline && html`<span class="offline">Offline</span>`}

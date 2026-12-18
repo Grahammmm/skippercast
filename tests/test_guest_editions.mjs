@@ -508,6 +508,29 @@ test('plan and downloadable image retain the alert covering the return',async()=
   assert.ok(!launches('long-beach').some(p=>p.id===89));
 });
 
+test('reopen a trip without its fragment, reject a contradictory copy and omit private notes',async()=>{
+  const {address,restoreLink}=await load('sharing');
+  const trip={place:'morro-bay',mode:'Shore',day:'2026-12-18',slot:7,target:'surfperch',notes:'private'};
+  const link=new URL(address(trip),'https://example.org');
+  assert.equal(link.search,'?place=morro-bay&card=Shore.2026-12-18.7.surfperch');
+  const hash=link.hash;
+  assert.equal(hash,'#seeDay:trip:Shore:2026-12-18:7:surfperch');
+  assert.equal(restoreLink(link),hash);
+  link.hash='';
+  assert.equal(restoreLink(link),hash);
+  link.hash=hash.replace('Shore','Boat');
+  assert.equal(restoreLink(link),'#seeDay:invalid');
+  link.hash='';
+  link.searchParams.append('card','duplicate');
+  assert.equal(restoreLink(link),'#seeDay:invalid');
+});
+test('an opened card offers a direct choice of a trip of my own',async()=>{
+  const {top}=await load('views');
+  const trip={place:{id:'monterey',name:'Monterey'},view:'trip'};
+  assert.doesNotMatch(String(top(trip)),/Plan my own/);
+  assert.match(String(top({...trip,fromCard:true})),/data-do="places" aria-label="Plan my own trip/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
