@@ -1,0 +1,253 @@
+--- a/course.js
++++ b/course.js
+@@ -1 +1,104 @@
++import {overlap} from './depth.js';
+
++// Link the public patches in visit order. Revalidate all three coordinates
++// when a new chart replaces an old one, even if the letters stayed the same.
++export function courseLayout(route,picks,launch,outer=null){
++  const stops=route?.stops;
++  if(!stops?.length || stops.length>3 || !picks || !launch ||
++    !launch.every(Number.isFinite) || launch.length!==2 ||
++    new Set(stops.map(s=>s.letter)).size!==stops.length ||
++    !stops.every(s=>picks.some(p=>p.letter===s.letter && p.x===s.x && p.y===s.y)))return null;
++  const edge=outer?[launch,outer]:[launch];
++  const path=[...edge,...stops.map(p=>[p.x,p.y]),...edge.toReversed()];
++  const order=stops.map(p=>p.letter).join('');
++  function fit(width,height,key){
++    const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);
++    const west=Math.min(...xs),east=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
++    const scale=Math.min(Math.max(60,width-124)/Math.max(1,east-west),
++      Math.max(60,height-key-150)/Math.max(1,bottom-top));
++    return {scale,x:(west+east)/2+21/scale,y:(bottom+top)/2+key/2/scale};
++  }
++  return {path,order,fit,
++    pins:(g,spot,view)=>routePins(g,spot,view,order),
++    paint:(g,view,coast,protectedWater)=>paint(g,view,coast,protectedWater,path,order.length)};
++}
++
++function routePins(g,spots,view,order){
++  const {width,height,left,top,scale,occupied}=view;
++  const pins=[];
++  for(const letter of order){
++    const cell=spots.picks.find(c=>c.letter===letter);
++    const x=(cell.x-left)*scale,y=(cell.y-top)*scale;
++    if(x<0 || y<0 || x>=width || y>=height)continue;
++    // Give the selected stops priority. Keep the exact patch under the
++    // leader even if the touch target has to move to clear a neighbour.
++    search:for(let radius=0;radius<=120;radius+=10){
++      for(let i=0;i<(radius?12:1);i++){
++        const angle=Math.PI*(1+i/6);
++        const a=x+Math.cos(angle)*radius,b=y+Math.sin(angle)*radius;
++        const rect={x:Math.round(a-22),y:Math.round(b-22),w:44,h:44};
++        if(a<28 || b<28 || a>width-28 || b>height-28 || occupied.some(r=>overlap(r,rect,3)))continue;
++        occupied.push(rect);
++        if(radius){
++          g.save();
++          g.beginPath();g.moveTo(x,y);g.lineTo(a,b);
++          g.lineWidth=5;g.strokeStyle='#fff';g.stroke();
++          g.lineWidth=2.5;g.strokeStyle='#003648';g.stroke();
++          g.beginPath();g.arc(x,y,3,0,Math.PI*2);g.fillStyle='#003648';g.fill();g.restore();
++        }
++        pins.push({cell,name:spots.name(cell),x,y,rect,sign:1});
++        break search;
++      }
++    }
++  }
++  return pins;
++}
++
++// These dashed runs are distance estimates. Clip them to the same water
++// and exclusions as the chart. No detours, fairways or clearance inferred.
++function paint(g,view,coast,protectedWater,path,count){
++  if(!protectedWater)return;
++  const {left,top,width,height,scale,occupied}=view;
++  const screen=([x,y])=>[(x-left)*scale,(y-top)*scale];
++  const pixels=path.map(screen);
++  g.save();
++  g.scale(scale,scale);
++  g.translate(-left,-top);
++  g.clip(coast,'evenodd');
++  const mask=new Path2D();
++  mask.rect(left,top,width/scale,height/scale);
++  mask.addPath(protectedWater);
++  g.clip(mask,'evenodd');
++  g.translate(left,top);g.scale(1/scale,1/scale);
++  const ink='#003648',stroke='#ffda62';
++  g.lineCap='round';
++  for(let i=1;i<pixels.length;i++){
++    const [a,b]=pixels[i-1],[x,y]=pixels[i];
++    const d=Math.hypot(x-a,y-b);
++    if(d<8)continue;
++    g.save();
++    g.translate(a,b);
++    g.rotate(Math.atan2(y-b,x-a));
++    // Out-and-back lines remain straight. Place the two direction
++    // arrows on different halves of an overlapping pair.
++    for(const [weight,color] of [[6,ink],[3,stroke]]){
++      g.lineWidth=weight;g.strokeStyle=color;
++      g.setLineDash([7,8]);
++      g.beginPath();g.moveTo(0,0);g.lineTo(d,0);g.stroke();
++      if(d<72)continue;
++      const at=d*(count===1 ? .66 : .53);
++      g.setLineDash([]);
++      g.beginPath();g.moveTo(at-7,-6);g.lineTo(at,0);g.lineTo(at-7,6);g.stroke();
++    }
++    g.restore();
++  }
++  g.restore();
++  const [x,y]=pixels[0];
++  if(x<10 || y<10 || x>width-10 || y>height-10)return;
++  occupied.push({x:x-20,y:y-20,w:40,h:40});
++  g.save();
++  g.beginPath();g.arc(x,y,15,0,Math.PI*2);
++  g.strokeStyle='#fff';g.lineWidth=3;g.fillStyle=ink;g.fill();g.stroke();
++  g.font='800 14px DM, sans-serif';g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
++  g.fillText('R',x,y);g.restore();
++}
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -3,2 +3,3 @@
+ import {latitude} from './spots.js';
++import {courseLayout} from './course.js';
+
+@@ -31,5 +32,11 @@
+ ];
++// Reviewed offshore distance references, not channel directions.
++// https://skippercast.com/regions/morro-bay/launch-points.json
++function offshore(id){
++  if(id===1465)return [-120.88,35.356];
++  if(id===1082)return [-120.745,35.16];
++}
+ export function launches(port){
+   return facilities.filter(p=>p[0]===port).map(([,id,name,lon,lat])=>({
+-    id,name,xy:[lon,lat],letter:'R',url:'https://dbw.parks.ca.gov/BoatingFacilities/f/'+id
++    id,name,xy:[lon,lat],outer:offshore(id),letter:'R',url:'https://dbw.parks.ca.gov/BoatingFacilities/f/'+id
+   }));
+@@ -38,8 +45,11 @@
+ export function travel(a,b,speed){
+-  const [x,y]=a.xy,[lon,lat]=b.xy;
++  const [x,y]=a.outer || a.xy,[lon,lat]=b.outer || b.xy;
+   const dx=(lon-x)*Math.cos((lat+y)*Math.PI/360),dy=lat-y;
+-  const nm=60*Math.hypot(dx,dy);
++  const seaMiles=60*Math.hypot(dx,dy);
++  const inner=p=>p.outer?travel({xy:p.xy},{xy:p.outer},speed).nm:0;
++  const innerMiles=inner(a)+inner(b),nm=seaMiles+innerMiles;
+   const harbour=a.letter==='R' || b.letter==='R';
+-  return {from:a,to:b,nm,bearing:Math.atan2(dx,dy)*180/Math.PI,
+-    minutes:Math.ceil(nm/speed*60-1e-8)+(harbour?15:0)};
++  const allowance=harbour?15+Math.ceil(innerMiles/speed*60-1e-8):0;
++  return {from:a,to:b,nm,allowance,bearing:Math.atan2(dx,dy)*180/Math.PI,
++    minutes:Math.ceil(seaMiles/speed*60-1e-8)+allowance};
+ }
+@@ -99,3 +109,3 @@
+       // interval but charge head seas only to the straight-line run.
+-      const first=begin+(leg.from===launch?900:0),last=t-(leg.to===launch?900:0);
++      const first=begin+(leg.from===launch?leg.allowance*60:0),last=t-(leg.to===launch?leg.allowance*60:0);
+       const elapsed=Math.max(0,Math.min(last,h+3600)-Math.max(first,h))/60;
+@@ -188,3 +198,3 @@
+       <p>${directional?'We compare time underway, wind and waves against each leg, and hourly fishing scores including tide timing.':'Some wind, wave or warning details are missing. The order uses estimated travel time only.'}</p>
+-      <p>Runs use straight-line distances and ${plan.speed} kt, plus 15 minutes at each end for the harbor. The plan keeps at least 30 minutes in reserve. Actual travel can take longer.</p>
++      <p>Runs use straight-line distances and ${plan.speed} kt on the water, with 15 minutes at each end for the harbor. ${ramp.outer && 'An offshore reference separates harbor time from the open run. '} The plan keeps at least 30 minutes in reserve. Actual travel can take longer.</p>
+       <p>Comfort uses hourly sea forecasts near both ends of each leg. Check the harbor, opening hours, route, daylight, restrictions and return conditions yourself.</p>
+@@ -193,3 +203,10 @@
+
+-export function designer(ctx,picks,frame){
++export const itineraryKey=ctx=>[ctx.place.id,ctx.day,ctx.slot,ctx.target].join(':');
++export function savedCourse(ctx,picks,project){
++  const plan=ctx.itinerary;
++  if(!plan?.shown || plan.key!==itineraryKey(ctx) || ctx.r.start<nowSec())return null;
++  return courseLayout(plan.route,picks,project(plan.ramp.xy),plan.ramp.outer && project(plan.ramp.outer));
++}
++
++export function designer(ctx,picks,frame,project,trace){
+   const title='Plan a boat day';
+@@ -200,4 +217,9 @@
+     <button class="primary" data-do="window">Choose a new departure</button>`};
+-  const key=[place.id,day,slot,ctx.target].join(':');
++  const key=itineraryKey(ctx);
+   const old=ctx.itinerary?.key===key?ctx.itinerary:null;
++  if(old && !courseLayout(old.route,picks,project(old.ramp.xy))){
++    ctx.itinerary=undefined;trace(null);
++    return {title,content:html`<p>The available patches changed. Check the current list before making another plan.</p>
++      <button class="primary" data-do="pin:list">Compare spots</button>`};
++  }
+   const choices=hours.filter(h=>h>=slot+2);
+@@ -225,3 +247,3 @@
+       if(!route){
+-        ctx.itinerary=undefined;
++        ctx.itinerary=undefined;trace(null);
+         output.innerHTML=String(html`<p class="score-cap">No stop fits with the return reserve. Try a later return.</p>`);
+@@ -229,7 +251,19 @@
+       }
+-      ctx.itinerary={key,ramp,back,speed,route};
+-      output.innerHTML=String(html`${routeCard(plan,ramp,route,index)}
++      const shown=!!ctx.itinerary?.shown && ctx.itinerary.key===key;
++      ctx.itinerary={key,ramp,back,speed,route,shown};
++      const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
++      if(shown)highlight(false);
++      output.innerHTML=String(html`<button class="primary" data-do="dismiss" data-trace>Show ${route.order.split('').join(' → ')} on map ${icon('map',18)}</button>
++        <small>R marks your launch. Dashes show estimated runs, with gaps at land and mapped restrictions.</small>
++        ${routeCard(plan,ramp,route,index)}
+         ${routes.length>1 && field('Compare orders','order',routes.map((d,i)=>[d.order,
+           (i?'':'First · ')+d.order.split('').join(' → ')+' · back '+clock(d.arrive)]),route.order)}
+-        <button class="link" data-do="pin:list">Compare all spots ${icon('next',16)}</button>`);
++        <button class="link" data-do="pin:list">Compare all spots ${icon('next',16)}</button>
++        ${shown && html`<button class="link" data-clear-trace data-do="dismiss">Hide route</button>`}`);
++      output.querySelector('[data-trace]').onclick=()=>{
++        ctx.itinerary.shown=true;
++        highlight(true);
++      };
++      const remove=output.querySelector('[data-clear-trace]');
++      if(remove)remove.onclick=()=>{ctx.itinerary.shown=false;trace(null);};
+     };
+--- a/map.js
++++ b/map.js
+@@ -135,2 +135,17 @@
+   const picks=spots?.picks;
++  const button=sheet.querySelector('[data-do="pin:list"]');
++  const toFrame=xy=>project(xy,manifest.frame);
++  let course;
++  function trace(plan,focus=true){
++    if(disposed || !button)return;
++    course=plan;
++    button.setAttribute('data-do',plan?'pin:plan':'pin:list');
++    button.textContent=plan?plan.order.split('').join(' → '):'Find a spot';
++    button.setAttribute('aria-label',plan?'Edit stop order '+button.textContent:'Find a spot');
++    if(plan && focus && width && height){
++      const fitDay=plan.fit(width,height,sheet.offsetHeight);
++      scale=clamp(fitDay.scale,fit,2**(manifest.max-10));
++      position(fitDay.x,fitDay.y);
++    }else render();
++  }
+   holder.classList.toggle('marks',!!picks);
+@@ -139,3 +154,3 @@
+       const {designer}=await import('./itinerary.js');
+-      if(isCurrent() && !stale())return designer(ctx,picks,manifest.frame);
++      if(isCurrent() && !stale())return designer(ctx,picks,manifest.frame,toFrame,trace);
+       return;
+@@ -347,2 +362,4 @@
+     shown=depths.visible;
++    course?.paint(g,view,coast,protectedWater);
++    canvas.dataset.route=course?.order||'';
+     const [ax,ay]=xy(anchor),[sx,sy]=xy([px,py]);
+@@ -350,3 +367,3 @@
+     if(!picks)port();
+-    const pins=placePins(spots,view,holder.clientWidth,holder.clientHeight);
++    const pins=course?.pins(g,spots,view) || placePins(spots,view,holder.clientWidth,holder.clientHeight);
+     if(picks)port();
+@@ -573,2 +590,7 @@
+   resize();
++  if(picks && ctx.itinerary?.shown){
++    const {savedCourse}=await import('./itinerary.js');
++    if(!isCurrent()){disposed=true;observer.disconnect();pending.disconnect();activeTiles.clear(true);return;}
++    trace(savedCourse(ctx,picks,toFrame),!ctx.mapCamera);
++  }
+   return {zoom,dispose(){
+--- a/views.js
++++ b/views.js
+@@ -665,3 +665,3 @@
+       <div class="map-limits">
+-        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> ${ctx.mode==='Boat'?'This includes GPX exports. ':''}`}Check shore access or dive conditions in person.</p>
++        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> ${ctx.mode==='Boat'?'This includes route lines, drift examples and GPX exports. ':''}`}Check shore access or dive conditions in person.</p>
+         <p><strong>Blank water</strong> can lack survey data. It doesn’t mean fishing is allowed.</p>

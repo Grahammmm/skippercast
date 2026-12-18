@@ -1,0 +1,321 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1 +1,244 @@
++import {timeline,assess,clock,nowSec,shortDay,hourLabel,windowStart} from './day.js';
++import {html,icon,external,fishName} from './ui.js';
++import {latitude} from './spots.js';
+
++// California State Parks, Division of Boating and Waterways facility pins.
++// Checked Dec 17 2026. The first entry is the port's usual launch. Pins
++// estimate distances and cannot be exported as approach waypoints.
++const facilities=[
++  ['crescent-city',5,'Crescent City Harbor',-124.1828799,41.74740001],
++  ['humboldt-bay',27,'Eureka Public Marina',-124.17877391,40.80180895],
++  ['humboldt-bay',40,'Fields Landing',-124.2215517,40.72568869],
++  ['shelter-cove',1311,'Shelter Cove · tractor',-124.06684477,40.02347553],
++  ['noyo-harbor',1066,'Noyo River',-123.79847632,39.42664006],
++  ['bodega-bay',35,'Westside Regional Park',-123.055014,38.322991],
++  ['pillar-point',1139,'Pillar Point Harbor',-122.47750848,37.50228404],
++  ['santa-cruz',51,'Santa Cruz · South Harbor',-122.00086,36.963929],
++  ['santa-cruz',72,'Santa Cruz · North Harbor',-122.00035038,36.97262465],
++  ['monterey',1298,'Monterey Breakwater',-121.89425765,36.60740178],
++  ['morro-bay',1465,'Morro Bay Public Launch',-120.850164,35.357693],
++  ['port-san-luis',1082,'Port San Luis · hoist',-120.75567892,35.17178193],
++  ['santa-barbara',119,'Santa Barbara Harbor',-119.69219995,34.40833159],
++  ['ventura',999,'Ventura Harbor',-119.26300773,34.2496337],
++  ['marina-del-rey',1080,'Marina del Rey',-118.44137215,33.97773367],
++  ['long-beach',93,'Long Beach · South Shore',-118.20282401,33.7598144],
++  ['long-beach',89,'Long Beach · Davies',-118.11607877,33.75753069],
++  ['long-beach',90,'Long Beach · Marine Stadium',-118.12285118,33.76091623],
++  ['newport-beach',997,'Newport Dunes',-117.89127369,33.61919061],
++  ['dana-point',1005,'Embarcadero Marina',-117.69157383,33.46116032],
++  ['oceanside',1092,'Oceanside Harbor',-117.3929796,33.2051718],
++  ['san-diego',994,'Shelter Island',-117.22360414,32.71555071]
++];
++export function launches(port){
++  return facilities.filter(p=>p[0]===port).map(([,id,name,lon,lat])=>({
++    id,name,xy:[lon,lat],letter:'R',url:'https://dbw.parks.ca.gov/BoatingFacilities/f/'+id
++  }));
++}
++
++export function travel(a,b,speed){
++  const [x,y]=a.xy,[lon,lat]=b.xy;
++  const dx=(lon-x)*Math.cos((lat+y)*Math.PI/360),dy=lat-y;
++  const nm=60*Math.hypot(dx,dy);
++  const harbour=a.letter==='R' || b.letter==='R';
++  return {from:a,to:b,nm,bearing:Math.atan2(dx,dy)*180/Math.PI,
++    minutes:Math.ceil(nm/speed*60-1e-8)+(harbour?15:0)};
++}
++
++export function tripHours(ctx){
++  const cache=new Map();
++  return (destination,t)=>{
++    const base=destination.rating?.context || ctx, key=base.place.point;
++    if(!cache.has(key)){
++      const series=timeline(base),rows=new Map();
++      for(const h of series){
++        const r=assess(base,h.t,1);
++        const row=r.recent && !base.offline && !base.cached && h.row;
++        const waveFrom=row?r.point?.waveFrom?.find(p=>p[0]===h.t)?.[1]:null;
++        rows.set(h.t,{at:h.t,comfort:h.comfort,checked:r.checked && !!row && h.comfort!=null,
++          warning:r.warnings[0]?.name,wind:row?row[1]:null,windFrom:row?row[3]:null,
++          sea:row?row[4]:null,waveFrom,fishing:h.fishing});
++      }
++      cache.set(key,rows);
++    }
++    return cache.get(key).get(t);
++  };
++}
++
++const valid=Number.isFinite;
++const ahead=(from,bearing)=>Math.max(0,Math.cos((from-bearing)*Math.PI/180));
++function orders(options,count){
++  return count?options.flatMap(p=>orders(options.filter(q=>q!==p),count-1).map(rest=>[p,...rest])):[[]];
++}
++
++// Compare at most six arrangements of the same public shortlist. This ranks
++// hypothetical timing, never the safety or feasibility of a crossing.
++function schedule(plan,launch,order,at){
++  const {start,back,speed}=plan;
++  const travelStops=[launch,...order,launch];
++  const legs=travelStops.slice(1).map((p,i)=>travel(travelStops[i],p,speed));
++  const minutes=legs.reduce((n,l)=>n+l.minutes,0);
++  const stay=5*Math.floor(((back-start)/60-30-minutes)/(order.length*5));
++  if(stay<15 || !valid(stay))return null;
++  let t=start,penalty=0,complete=true,warning=null,worst=10,directions=true;
++  const stops=[];
++  const hour=t=>Math.floor(t/3600)*3600;
++  const check=row=>{
++    if(!row?.checked || !valid(row.comfort))complete=false;
++    if(row?.warning)warning??=row.warning;
++    if(valid(row?.comfort))worst=Math.min(worst,row.comfort);
++  };
++  for(const leg of legs){
++    const begin=t;
++    t+=leg.minutes*60;
++    let ride=10,known=true;
++    // Test every hour touched by this leg at both reference points,
++    // including the homeward leg. Time-weight the headwind and head-sea
++    // exposure. Never treat the absence of a measurement as calm.
++    for(let h=hour(begin);h<t;h+=3600){
++      // The harbour allowance has no known bearing. Check the full
++      // interval but charge head seas only to the straight-line run.
++      const first=begin+(leg.from===launch?900:0),last=t-(leg.to===launch?900:0);
++      const elapsed=Math.max(0,Math.min(last,h+3600)-Math.max(first,h))/60;
++      let adverse=0;
++      for(const point of [leg.from,leg.to]){
++        const sample=at(point,h);
++        check(sample);
++        if(!sample?.checked || !valid(sample.comfort))known=false;
++        else ride=Math.min(ride,sample.comfort);
++        if(!sample || ![sample.wind,sample.windFrom,sample.sea,sample.waveFrom].every(valid)){
++          directions=false;continue;
++        }
++        const wind=sample.wind/10*ahead(sample.windFrom,leg.bearing);
++        const sea=sample.sea/4*ahead(sample.waveFrom,leg.bearing);
++        adverse=Math.max(adverse,wind+sea);
++      }
++      penalty+=elapsed*adverse;
++    }
++    Object.assign(leg,{begin,end:t,comfort:known?ride:null});
++    if(leg.to===launch)break;
++    const arrive=t;
++    t+=stay*60;
++    const stop=leg.to;
++    let total=0,count=0;
++    for(let h=hour(arrive);h<t;h+=3600){
++      const row=at(stop,h);
++      check(row);
++      if(valid(row?.fishing)){total+=row.fishing;count++;}
++    }
++    const score=count?Math.round(total*10/count)/10:null;
++    stops.push({...stop,arrive,leave:t,score});
++    if(score!==null)penalty-=score*2;
++  }
++  // Keep a reserve before the requested return, including adverse conditions
++  // in that interval in the caution shown on the plan.
++  for(let h=hour(t);h<back;h+=3600)check(at(launch,h));
++  return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,worst,penalty,
++    order:order.map(o=>o.letter).join('')};
++}
++
++export function orderDay(plan,launch,picks,at){
++  const {start,back,speed}=plan;
++  if(![start,back].every(Number.isSafeInteger) || back<=start || back-start>12*3600 ||
++     ![8,12,18].includes(speed) || !launch || launch.letter!=='R' || !picks?.length ||
++     picks.length>3 || new Set(picks.map(p=>p.letter)).size!==picks.length ||
++     picks.some(p=>!['A','B','C'].includes(p.letter)))return [];
++  for(let n=picks.length;n>0;n--){
++    const plans=orders(picks,n).map(path=>schedule(plan,launch,path,at)).filter(Boolean);
++    if(!plans.length)continue;
++    // Compare against the same evidence. A missing direction on any
++    // alternative means we use distance and time for all alternatives.
++    const directional=plans.every(d=>d.complete && d.directions);
++    const cost=d=>d.minutes+(directional?d.penalty:0);
++    return plans.map(d=>({...d,directional})).sort((a,b)=>
++      cost(a)-cost(b) || a.order.localeCompare(b.order));
++  }
++  return [];
++}
++
++
++const hours=[9,10,11,12,13,14,15,16,17,18,19];
++const field=(title,name,rows,value)=>html`<label>${title}
++  <select name="${name}">${rows.map(([id,text])=>html`<option value="${id}" ${id===value?'selected':''}>${text}</option>`)}</select>
++</label>`;
++const ride=leg=>leg.comfort==null?'Comfort unverified':'Comfort '+leg.comfort+'/10';
++const legSummary=leg=>leg.nm.toFixed(1)+' nm · '+leg.minutes+' min · '+ride(leg);
++
++function routeCard(plan,ramp,route,index){
++  const {stops,legs,arrive,warning,complete,worst,directional}=route;
++  const home=legs.at(-1);
++  const caution=warning?warning+'. Recheck before heading out.':
++    !complete?'Some checks are missing. Refresh before planning a departure.':
++    worst<=2?'Conditions exceed the reference boat’s limits. Compare another day.':'';
++  return html`${caution && html`<p class="score-cap"><strong>Draft only.</strong> ${caution}</p>`}
++    <div class="run-header"><b>${index?'Alternate order':directional?'Based on conditions':'Based on distance'}</b>
++      <span>${route.minutes} min underway</span></div>
++    <div class="run-list">
++      <div><b>${icon('Boat',19)}</b><span>${external(ramp.url,ramp.name)}<small>Leave at ${clock(plan.start)} PT</small></span></div>
++      ${stops.map((s,i)=>html`<button data-do="pin:${s.letter}">
++        <b>${s.letter}</b><span>${clock(s.arrive)} – ${clock(s.leave)}
++          <small>${legSummary(legs[i])}</small>
++          <small>${s.score!=null && 'Fishing '+s.score+'/10 · '}See patch and drift</small>
++        </span>${icon('next',16)}</button>`)}
++      <div><b>${icon('port',18)}</b><span>Back around ${clock(arrive)}
++        <small>${legSummary(home)}</small>
++        <small>${Math.round((plan.back-arrive)/60)} min before your deadline</small></span></div>
++    </div>
++    <p>Try each patch for 15 minutes. No bites? Move on early and keep the extra time for the return.</p>
++    <details class="spot-score"><summary>How this day fits</summary>
++      <p>${directional?'We compare time underway, wind and waves against each leg, and hourly fishing scores including tide timing.':'Some wind, wave or warning details are missing. The order uses estimated travel time only.'}</p>
++      <p>Runs use straight-line distances and ${plan.speed} kt, plus 15 minutes at each end for the harbor. The plan keeps at least 30 minutes in reserve. Actual travel can take longer.</p>
++      <p>Comfort uses hourly sea forecasts near both ends of each leg. Check the harbor, opening hours, route, daylight, restrictions and return conditions yourself.</p>
++    </details>`;
++}
++
++export function designer(ctx,picks,frame){
++  const title='Plan a boat day';
++  const {place,day,slot,r}=ctx;
++  const ramps=launches(place.id);
++  if(!ramps.length)return {title,content:html`<p>Choose a port with a listed launch.</p>`};
++  if(r.start<nowSec())return {title,content:html`<p>This departure has passed.</p>
++    <button class="primary" data-do="window">Choose a new departure</button>`};
++  const key=[place.id,day,slot,ctx.target].join(':');
++  const old=ctx.itinerary?.key===key?ctx.itinerary:null;
++  const choices=hours.filter(h=>h>=slot+2);
++  const points=picks.map(p=>({...p,xy:[(frame[0]+p.x)*360/524288-180,latitude(frame[1]+p.y)]}));
++  const at=tripHours(ctx);
++  const content=html`<div class="boat-editor">
++    <h3>${shortDay(r.start)} · ${hourLabel(slot)} PT · ${fishName(r.card)}</h3>
++    <div class="run-fields">
++      ${field('Launch','launch',ramps.map(p=>[p.id,p.name]),old?.ramp.id || ramps[0].id)}
++      ${field('Back by','back',choices.map(h=>[h,hourLabel(h)]),old?.back || slot+5)}
++      ${field('Cruise','speed',[8,12,18].map(n=>[n,n+' kt']),old?.speed || 12)}
++    </div>
++    <div data-day-output aria-live="polite"></div>
++  </div>`;
++  function mount(root){
++    const editor=root.querySelector('.boat-editor');
++    const read=k=>Number(editor.querySelector('[name='+k+']').value);
++    const output=editor.querySelector('[data-day-output]');
++    const refresh=(order='')=>{
++      const ramp=ramps.find(p=>p.id===read('launch')),back=read('back'),speed=read('speed');
++      if(!ramp || !choices.includes(back))return;
++      const plan={start:r.start,back:windowStart(day,back),speed};
++      const routes=orderDay(plan,ramp,points,at);
++      const index=Math.max(0,routes.findIndex(d=>d.order===order)),route=routes[index];
++      if(!route){
++        ctx.itinerary=undefined;
++        output.innerHTML=String(html`<p class="score-cap">No stop fits with the return reserve. Try a later return.</p>`);
++        return;
++      }
++      ctx.itinerary={key,ramp,back,speed,route};
++      output.innerHTML=String(html`${routeCard(plan,ramp,route,index)}
++        ${routes.length>1 && field('Compare orders','order',routes.map((d,i)=>[d.order,
++          (i?'':'First · ')+d.order.split('').join(' → ')+' · back '+clock(d.arrive)]),route.order)}
++        <button class="link" data-do="pin:list">Compare all spots ${icon('next',16)}</button>`);
++    };
++    refresh(old?.route.order);
++    editor.onchange=e=>{
++      const choose=e.target.name==='order';
++      refresh(choose?e.target.value:'');
++      if(choose)editor.querySelector('[name=order]')?.focus({preventScroll:true});
++    };
++  }
++  return {title,content,mount};
++}
+--- a/app.js
++++ b/app.js
+@@ -54,3 +54,3 @@
+ let watches={};
+-let dock,localViews;
++let dock,localViews,openPlan=0;
+ const wide=matchMedia('(min-width:760px)');
+@@ -405,2 +405,4 @@
+   if (c.view==='map') {
++    const plan=openPlan;
++    openPlan=0;
+     import('./map.js').then(async ({openMap})=>{
+@@ -408,3 +410,6 @@
+       const map = await openMap(c,load,()=>page===generation);
+-      if (map && page===generation) {stopMap=map.dispose; zoom=map.zoom;}
++      if (map && page===generation) {
++        stopMap=map.dispose; zoom=map.zoom;
++        if(plan && plan===actionId)handle('pin:plan');
++      }
+     }).catch(()=>{if (page===generation) element('legend').textContent='Map unavailable. Reconnect to open the overview.';});
+@@ -839,2 +844,7 @@
+       navigate('map',true);return;
++    case 'dayPlan':
++      if(guestOnly && c.mode==='Boat' && c.place?.center){
++        openPlan=request;c.heat=true;navigate('map');
++      }
++      return;
+     case 'pin': {
+--- a/map.js
++++ b/map.js
+@@ -137,2 +137,9 @@
+   ctx.pick=async (key,stale)=>{
++    if(key==='plan' && picks && place.center){
++      const {designer}=await import('./itinerary.js');
++      if(isCurrent() && !stale())return designer(ctx,picks,manifest.frame);
++      return;
++    }
++    if(key==='plan')return {title:'Plan a boat day',content:html`<p>${spots?.note || 'No ranked spots for this choice.'}</p>
++      <button class="primary" data-do="target">Choose a species</button>`};
+     const detail=await import('./spot-info.js');
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -63,2 +63,3 @@
+     <p class="caption">Straight-line estimates at 12 kt from ${ctx.place.center?ctx.place.name:ctx.place.station}. Actual runs vary. Picks stay put when you pan.</p>
++    ${ctx.place.center && html`<button class="primary" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
+     ${plotter(ctx,picks,frame)}
+@@ -193,2 +194,3 @@
+     <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
++    ${spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
+     ${spot.letter && plotter(ctx,[spot],frame)}
+--- a/style.css
++++ b/style.css
+@@ -785 +785,13 @@
+ .terrain canvas:active{cursor:grabbing}
++
++.run-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-block:12px}
++.run-fields>label:first-child{grid-column:1/-1}
++.boat-editor label{display:block;min-width:0;font-size:14px;font-weight:750}
++.boat-editor select{display:block;width:100%;margin-top:4px;min-height:45px;padding:5px 10px;color:inherit;background:var(--paper,#f4f7f1);border:1px solid var(--edge);border-radius:12px;font:inherit}
++.run-header{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:14px;margin-top:16px}
++.run-list{position:relative;margin:8px 0 12px}
++.run-list::before{content:"";position:absolute;inset:26px auto 48px 17px;border-left:2px dashed #699996}
++.run-list>*{display:flex;align-items:flex-start;gap:12px;position:relative;background:none;padding:11px 0;text-align:left;font-size:15px;font-weight:700;width:100%}
++.run-list b{display:grid;place-items:center;background:var(--deep);color:white;flex:0 0 36px;height:36px;border-radius:50%}
++.run-list small{display:block;margin-top:3px}
++.run-list button>.icon{margin:auto 0 auto auto}
+--- a/views.js
++++ b/views.js
+@@ -300,3 +300,4 @@
+     ${decision(ctx)}${snapshot(ctx,true)}<aside class="since-look" aria-live="polite" hidden></aside></div>
+-    <div class="stack">${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx)}${chart(ctx)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
++    <div class="stack">${guestOnly && ctx.mode==='Boat' && ctx.place.center && html`<div class="card">${row('dayPlan','Boat','Plan a boat day','Choose a launch and return time')}</div>`}
++    ${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx)}${chart(ctx)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
+     ${!guestOnly && html`<div class="card">${row('view:chat','chat','Ask Fishing Friend')}</div>`}</div>`;

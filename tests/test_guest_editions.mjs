@@ -42,6 +42,49 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('the published planner leaves time for the harbor and return even when the wind changes the order',async()=>{
+  assert.ok(file('itinerary'),'load the planner from the chart');
+  const {orderDay,launches}=await load('itinerary');
+  const {windowStart}=await load('day');
+  assert.equal(launches('morro-bay')[0].id,1465);
+  const start=windowStart('2026-12-18',7);
+  const launch={letter:'R',xy:[-121,35.5]};
+  const marks=[{letter:'A',xy:[-121,35.55]},{letter:'B',xy:[-121,35.45]}];
+  for(const from of [0,180]){
+    const at=(_,t)=>({at:t,comfort:10,fishing:6,checked:true,wind:t<start+3600?0:8,
+      windFrom:from,sea:t<start+3600?0:3,waveFrom:from});
+    const route=hours=>orderDay({start,back:start+hours*3600,speed:12},launch,marks,at);
+    const first=route(5)[0];
+    assert.equal(first.stops[0].letter,from===0?'A':'B');
+    assert.equal(first.legs.at(-1).to,launch);
+    assert.ok(first.arrive<=start+5*3600-1800);
+    assert.ok(first.stops.every(stop=>stop.leave-stop.arrive>=900));
+    assert.equal(route(2)[0].stops.length,1);
+    assert.deepEqual(route(1),[]);
+  }
+});
+
+test('the chart closes the loop and withholds a trace when the new survey moves a selected letter', async () => {
+  assert.ok(file('course'));
+  const {courseLayout} = await load('course');
+  const a = {letter: 'A', x: 52, y: 94}, b = {letter: 'B', x: 215, y: 144};
+  const selected = {stops: [b, a]}, ramp = [72, 215], gate = [95, 161];
+  const trace = courseLayout(selected, [a, b], ramp, gate);
+  assert.equal(trace.order, 'BA');
+  assert.deepEqual(trace.path, [ramp, gate, [215, 144], [52, 94], gate, ramp]);
+  // The 44 px chart controls sit 12 px from the right edge.
+  for (const width of [320, 390, 620]) {
+    const edge = courseLayout({stops: [a]}, [a], [402, 30]);
+    const {x, scale} = edge.fit(width, 650, 64);
+    const pixel = n => (n - x) * scale + width / 2;
+    assert.ok(pixel(402) + 17 < width - 56, 'leave the launch clear of zoom');
+    assert.ok(pixel(a.x) > 24);
+  }
+  assert.equal(courseLayout(selected, [a, {...b, y: 145}], ramp, gate), null);
+  assert.equal(courseLayout(selected, [b], ramp), null);
+  assert.equal(courseLayout({stops: [b, b]}, [a, b], ramp), null);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -142,7 +185,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

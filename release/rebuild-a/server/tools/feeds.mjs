@@ -107,11 +107,14 @@ function nearestColor(src,place,area,now){
 
 function models(feed, place, now) {
   const wind = point(feed, 'gfs_global', place, [...windFields,['precipitation','mm',250]], now);
-  const sea = point(feed, 'ncep_gfswave016', place, seaFields, now);
+  const sea = point(feed, 'ncep_gfswave016', place, [...seaFields,['wave_direction','°',360]], now);
+  // Source direction only. Do not shift the columns older clients read.
+  const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
+    values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
-    return [t,speed,gust,direction,...sea?.values.get(t) || [null,null,null,null],visibility];
+    return [t,speed,gust,direction,...sea?.values.get(t)?.slice(0,4) || [null,null,null,null],visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)
@@ -119,7 +122,7 @@ function models(feed, place, now) {
     const end=wind.values.get(t+3600);
     return end && speed!==null ? [[t,speed,end[1],end[4]]]:[];
   });
-  return { coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
 }
 
 export function advisories(source, zone, now) {

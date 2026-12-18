@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Trace the selected Boat stops and return to the launch on the chart. Check that the stops still match the survey before showing the day.
+
+- Plan a Boat day from a public launch, choosing a return time and comparing stop orders with the wind, waves and fishing outlook.
+
 - Restore NOAA sea surface readings when NOAA sends temperatures directly in Kelvin. The original sampling time and age limit still apply.
 
 - Show a 15-minute light outboard drift example only over a continuously surveyed patch with matching wind and surface current.
