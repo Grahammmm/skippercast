@@ -73,7 +73,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','conditions'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -273,4 +273,60 @@ test('offline second tab can fall back to the earlier cached chart with its own 
   assert.equal(await open(controller, cache), await load('map',previous));
   await assert.rejects(open({},cache), /missing.js/);
   await assert.rejects(open(controller,{match:async () => false}), /missing.js/);
+});
+
+test('the guest loads local conditions on demand and keeps the Port season destination with the same advisory',async t=>{
+  const name=file('conditions');
+  assert.match(name || '',/^conditions\.[a-f0-9]{16}\.js$/);
+  assert.ok(!edition.html.includes(name));
+  assert.ok((await read(join(root,file('app')))).includes("import('./"+name+"')"));
+  const styleGuide=await load('conditions');
+  const {outlook,windowStart}=await load('day');
+  const {trip,port}=await load('views');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-18',slot=7,start=windowStart(day,slot),now=start-3600,iso=n=>new Date(n*1000).toISOString();
+  const event={name:'Small Craft Advisory',from:now,until:start+10800,expires:start+10800};
+  const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,26,10,20,19,9000]),
+    coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
+  const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]}))};
+  const ctx={places,place,area,guide,day,slot,now,pack,styleGuide,target:'surfperch',mode:'Shore'};
+  const run=iso(now-1200);
+  let reads=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'/feeds/conditions/regions/morro-bay/nearshore.json');
+    assert.equal(options.credentials,'omit');
+    reads++;
+    return Response.json({schema_version:1,source_id:'cdip-mop',region_id:place.region,generated_at:iso(now),
+      sources:[{id:'cdip-SL345',issuedAt:run,kind:'forecast',outcome:'ok'}],
+      nearshore:[{id:'SL345',name:'Morro Rock',lat:35.36503,lon:-120.87659,sourceId:'cdip-SL345',issuedAt:run,fetchedAt:iso(now-60),
+        hours:[0,3].map(i=>({at:iso(start+i*3600),waveFt:1,periodS:10,directionDeg:230,qualityFlag:1,secondaryFlag:0}))}]});
+  });
+  assert.equal(outlook(ctx).comfortScore,5);
+  await new Promise(done=>styleGuide.load(place,'Shore',now,done));
+  assert.equal(reads,1);
+  assert.equal(outlook(ctx).comfortScore,10);
+  assert.equal(outlook({...ctx,mode:'Boat'}).comfortScore,1);
+  assert.equal(outlook({...ctx,mode:'Spearfishing'}).comfortScore,1);
+  for(const mode of ['Shore','Spearfishing']){
+    const full={...ctx,mode,r:outlook({...ctx,mode})};
+    assert.match(String(port(full)),/data-do="tripSeason"/);
+    const page=String(trip(full));
+    assert.equal((page.match(/id="tripSeason" tabindex="-1"/g)||[]).length,1);
+    assert.doesNotMatch(page,/What’s been caught/);
+    if(mode==='Spearfishing'){
+      const ten={...full,diveLimit:10};
+      for(const markup of [page,String(trip(ten)),String(styleGuide.depthChoices(ten))]){
+        assert.ok(markup.includes('Reminder only · spots are not filtered'));
+        assert.doesNotMatch(markup,/depth filter/i);
+      }
+      assert.match(String(trip(ten)),/My max depth · 10 ft/);
+      assert.match(String(styleGuide.depthChoices(ten)),/data-do="diveLimit:10" aria-pressed="true"/);
+    }
+  }
+  point.coast[0][3]=4;
+  assert.equal(outlook(ctx).comfortScore,7);
+  point.windAt=now-19*3600;
+  assert.equal(outlook(ctx).comfortScore,null);
 });

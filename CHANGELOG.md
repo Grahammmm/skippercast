@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use shore weather, local waves and dive conditions for the selected fishing style. Show charter ride comfort separately from the captain’s call.
+
 - Keep the boat, trip length and party together when comparing charter prices. Show whether an entered quote covers the group or one adult.
 
 - Choose Shore, Spearfishing, Boat or Charter. Reopen old Pier and Kayak links and keep your departure when returning from a boat.
