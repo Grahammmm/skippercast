@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Download GPX waypoints from the Boat shortlist or an individual mark. Only the selected public spots are included, with a planning note.
+
 - Turn the 3D view at a Boat reef to compare surveyed depths. Unmeasured areas stay blank, and sparse soundings appear as individual points.
 
 - Boat anglers can compare three lettered survey spots, see estimated travel time and find the strongest remaining hour in their chosen window.

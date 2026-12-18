@@ -1,0 +1,85 @@
+--- a/map.js
++++ b/map.js
+@@ -139,3 +139,3 @@
+     if(!isCurrent() || stale())return;
+-    if(key==='list')return {title:'Find a spot',content:detail.options(ctx,spots)};
++    if(key==='list')return {title:'Find a spot',content:detail.options(ctx,spots,manifest.frame)};
+     const cell=picks?picks.find(p=>p.letter===key):ctx.pins[Number(key)]?.();
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -2,2 +2,3 @@
+ import {terrain,reliefCard,rotate} from './terrain.js';
++import {latitude} from './spots.js';
+ import {shortDay,hourLabel,windowLabel,habitats} from './day.js';
+@@ -7,3 +8,40 @@
+
+-export function options(ctx,spots){
++// A plotter gets only the public points selected by the ranking. No route,
++// vessel track, personal name or other client data enters the file.
++export function waypoints(picks,frame){
++  const world=2**19;
++  if(!Array.isArray(frame) || frame.length!==4 ||
++     !frame.every(n=>Number.isSafeInteger(n) && n>=0) || !Array.isArray(picks) ||
++     !picks.length || picks.length>3)return null;
++  const [left,top,width,height]=frame;
++  if(left+width>world || top+height>world)return null;
++  const points=new Set(),names=new Set(),rows=[];
++  for(const pick of picks){
++    const {letter,x,y}=pick||{};
++    if(!['A','B','C'].includes(letter) || names.has(letter) ||
++       !Number.isInteger(x) || !Number.isInteger(y) || x<0 || x>=width || y<0 || y>=height)return null;
++    const lon=((left+x)*360/world-180).toFixed(6),lat=latitude(top+y).toFixed(6);
++    const id=((top+y)*world+left+x).toString(36).toUpperCase();
++    if(points.has(id))return null;
++    names.add(letter);points.add(id);
++    rows.push(`<wpt lat="${lat}" lon="${lon}"><name>SC-${letter}-${id}</name><desc>Spot ${letter}. Approximate patch. Not for navigation.</desc></wpt>`);
++  }
++  return `<?xml version="1.0" encoding="UTF-8"?>
++<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="SkipperCast">
++<metadata><name>SkipperCast fishing spots</name><desc>Planning only. Not for navigation.</desc></metadata>
++${rows.join('\n')}
++</gpx>`;
++}
++
++function plotter(ctx,picks,frame){
++  const xml=ctx.mode==='Boat' && waypoints(picks,frame);
++  if(!xml)return '';
++  const marks=picks.map(p=>p.letter).join('');
++  return html`<details class="spot-score"><summary>Chart plotter · GPX</summary>
++    <p>Approximate spots. No route or hazard checks. Not for navigation.</p>
++    <a class="primary" download="SkipperCast-${marks}.gpx" href="data:application/gpx+xml,${encodeURIComponent(xml)}">Save ${marks.length===1?'spot '+marks:marks.length+' spots'} as GPX</a>
++  </details>`;
++}
++
++export function options(ctx,spots,frame){
+   const {picks}=spots;
+@@ -24,2 +62,3 @@
+     <p class="caption">Straight-line estimates at 12 kt from ${ctx.place.center?ctx.place.name:ctx.place.station}. Actual runs vary. Picks stay put when you pan.</p>
++    ${plotter(ctx,picks,frame)}
+     <button class="link" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
+@@ -29,3 +68,3 @@
+   const data=item.letter && terrain(item,frame,samples,lines);
+-  return {title:'Spot '+(item.letter||Number(key)+1),content:spotInfo(ctx,item,data),
++  return {title:'Spot '+(item.letter||Number(key)+1),content:spotInfo(ctx,item,data,frame),
+     mount:root=>rotate(root,data,item.letter)};
+@@ -33,3 +72,3 @@
+
+-export function spotInfo(ctx,spot,data=undefined) {
++export function spotInfo(ctx,spot,data=undefined,frame=undefined) {
+   const {name,origin,rating,sample,depth,run,rank,best}=spot;
+@@ -48,3 +87,3 @@
+     <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
+-    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route. Not for navigation.</small>
++    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.${ctx.mode!=='Shore'?' Not for navigation.':''}</small>
+     ${advisory && html`<p class="score-cap">${advisory}</p>`}
+@@ -63,2 +102,3 @@
+     <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
++    ${spot.letter && plotter(ctx,[spot],frame)}
+     ${spot.letter && html`<button class="link" data-do="pin:list">Compare spots ${icon('next',16)}</button>`}
+--- a/views.js
++++ b/views.js
+@@ -664,3 +664,3 @@
+       <div class="map-limits">
+-        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> `}Check shore access or dive conditions in person.</p>
++        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> ${ctx.mode==='Boat'?'This includes GPX exports. ':''}`}Check shore access or dive conditions in person.</p>
+         <p><strong>Blank water</strong> can lack survey data. It doesn’t mean fishing is allowed.</p>

@@ -42,6 +42,52 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('the Boat and Charter runs keep their caution even before opening any disclosure',async()=>{
+  const {spotInfo}=await load('spot-info');
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const card={id:'lingcod',name:'Lingcod'};
+  const r={start:1797606000,card,warnings:[],checked:true};
+  const place={name:'Morro Bay',center:[-120.85,35.36]};
+  const point={letter:'A',x:1562,y:847,name:'Reef',origin:place.name,run:4,rank:2,
+    rating:{members:[{target:card.id,warnings:[],fishing:{score:4}}],factors:{},cap:10,station:'Estero',score:4}};
+  for(const mode of ['Boat','Charter','Spearfishing','Shore'])for(const sample of [50,null]){
+    const ctx={mode,place,r,slot:7,mapGroup:'rock',guide:{species:[card]}};
+    // Charter uses numbered pins. Also exercise a lettered point to rule out a download outside Boat.
+    for(const letter of mode==='Charter'?[undefined,'A']:['A']){
+      const html=String(spotInfo(ctx,{...point,letter,sample},undefined,frame));
+      const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
+      assert.equal(visible.includes('About 50 ft deep'),!!sample);
+      assert.equal(visible.includes('about 4 min at 12 kt'),mode==='Boat'||mode==='Charter');
+      assert.equal(/\.gpx"/.test(html),mode==='Boat');
+      if(mode==='Shore')assert.doesNotMatch(html,/Not for navigation/);
+      else assert.match(visible,/Straight-line distance\.[^<]*Not for navigation\.<\/small>/,mode+' spot caution');
+    }
+  }
+});
+
+test('plotter downloads retain every ranked letter at its chart coordinate and reject incomplete sets',async()=>{
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const {waypoints}=await load('spot-info');
+  assert.equal(typeof waypoints,'function');
+  const points=[{x:1562,y:847,letter:'A'},{x:1521,y:793,letter:'B'},{x:1593,y:921,letter:'C'}];
+  const xml=waypoints(points,frame);
+  const names=[...xml.matchAll(/<name>(SC-[ABC]-[A-Z0-9]+)<\/name>/g)].map(m=>m[1]);
+  assert.deepEqual(names.map(n=>n[3]),['A','B','C']);
+  assert.ok(names.every(n=>n.length<=16));
+  assert.equal(new Set(names.map(n=>n.slice(0,10))).size,3);
+  assert.doesNotMatch(xml,/<rte|<trk|<ele/);
+  assert.match(xml,/Not for navigation/);
+  const entries=[...xml.matchAll(/<wpt lat="([^"]+)" lon="([^"]+)">/g)];
+  assert.equal(entries.length,3);
+  for(const [i,[,lat,lon]] of entries.entries()){
+    const x=(+lon+180)*524288/360-frame[0];
+    const y=(1-Math.asinh(Math.tan(+lat*Math.PI/180))/Math.PI)*262144-frame[1];
+    assert.ok(Math.hypot(x-points[i].x,y-points[i].y)<.002);
+  }
+  assert.equal(waypoints([points[0],{...points[1],x:frame[2]}],frame),null);
+  assert.equal(waypoints([points[0],{...points[0],letter:'C'}],frame),null);
+});
+
 test('the exact mark uses whole feet with no surface where a central depth is missing',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
