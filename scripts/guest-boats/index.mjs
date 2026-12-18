@@ -30,6 +30,12 @@ function page(title,body,assets,image,returnTo,label){
     <main>${body}</main><div role="status" id="status"></div></body></html>`;
 }
 
+// Upper bounds from the listed boat operators (Dec 17, 2026).
+// An individual trip can take fewer. Do not infer available seats.
+const limits={endeavor:40,avenger:49,'bent-rod':6,'black-pearl':25,
+  'city-of-long-beach':80,'flying-fish':25,patriot:39,'patriot-newport':76,
+  'rita-g':25,starfire:25,'sunny-day':4};
+
 function estimate(b,withGear){
   const example=b.examples?.[0];
   const seat=example?.[3];
@@ -40,18 +46,28 @@ function estimate(b,withGear){
     <div class="bill"><div><h2 id="estimate">${seat?'Estimate for 2 adults':'Estimate your cost'}</h2>
       <span id="each">${seat?usd(seat)+' per adult':'Use an operator quote'}</span></div>
       <output id="total" aria-live="polite">${seat?usd(2*seat):'Ask for fare'}</output></div>
+    <p class="small" id="split" hidden></p>
     <p class="small">${seat?html`<span id="sample">Dec ${example[0]}, 2026</span> fare example. `:'Listed trips vary. '}Confirm seats, fees and changes with the operator.</p>
-    <details id="edit" ${seat?'':'open'}><summary>${seat?'Edit seats & gear':'Enter a quote'}</summary>
+    <details id="edit" ${seat?'':'open'}><summary>${seat?withGear?'Edit seats & gear':'Edit seats & extras':'Enter a quote'}</summary>
+    ${b.id==='bent-rod' && html`<label class="entry">Length
+      <select id="program"><option value="6">6 or 8 hours</option><option value="5">10 hours</option><option value="4">12 hours</option></select></label>`}
     <div class="seats"><label for="party">Adults</label>
       <div><button aria-label="One fewer adult" id="less">−</button>
-        <input id="party" type="number" min="1" max="99" step="1" value="2" inputmode="numeric">
+        <input id="party" type="number" min="1" max="${limits[b.id]||99}" step="1" value="2" inputmode="numeric">
         <button aria-label="One more adult" id="more">+</button></div></div>
+    <p id="group-note" class="small">${limits[b.id]?'Estimate limit · '+limits[b.id]+' adults. ':''}Confirm your group size with the operator.</p>
     ${withGear && html`<div class="extras">
       <label><input id="rod" type="checkbox"> Rod &amp; reel <b>+$15 each</b></label>
-      <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label></div>`}
+      <label class="entry" hidden>Rod rentals<select id="rods"></select></label>
+      <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label>
+      <label class="entry" hidden>Tackle kits<select id="kits"></select></label></div>`}
     ${!seat && html`<label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
       <label class="entry">Quoted for
-        <select id="unit"><option value="boat">Your group</option><option value="adult">Each adult</option></select></label>`}
+        <select id="unit"><option value="boat">Your group</option><option value="adult" ${b.id==='patriot-newport'?'selected':''}>Each adult</option></select></label>`}
+    ${!withGear && html`<p>Check gear availability and prices with the crew.</p>`}
+    <label class="entry">Other costs for the group
+      <input type="number" min="0" max="1000000" step=".01" id="extras" placeholder="USD" inputmode="decimal"></label>
+    <p class="small">Entered amounts stay on this page. They won’t follow a link.</p>
 
       <p>Ask about license costs, parking, food, fish cleaning and tips. Only selected items are included above.</p>
       ${withGear && external(gear,'Rod and tackle prices')}</details>
@@ -64,7 +80,7 @@ function day(b){
     <div class="inset"><p class="eyebrow">${b.place} · Example plan</p>
       <h2 id="duration">${e?e[2]/60+' hours on the water':'Your fishing day'}</h2>
       <ol>
-        <li><b>Before</b><div><h3>Check in</h3><p>Ask ${b.desk} for the dock, parking and arrival time. Pick up any rental gear.</p></div></li>
+        <li><b>Before</b><div><h3>Check in</h3><p>Ask the operator for the meeting point, parking and arrival time. Pick up any rental gear.</p></div></li>
         <li><b id="start">${e?clock(e[1]):'Depart'}</b><div><h3>Leave ${b.place}</h3><p>Ask how long the ride to the fishing grounds usually takes.</p></div></li>
         <li><b>On site</b><div><h3>Fish with the crew</h3><p>${e?'The hours above include travel both ways. ':'The trip includes travel both ways. '}Ask how much time you’ll have to fish.</p></div></li>
         <li><b id="end">${e?clock(e[1]+e[2]):'Return'}</b><div><h3>Back at the dock</h3><p>Leave room for delays. Check fish cleaning costs before unloading.</p></div></li>
@@ -86,7 +102,7 @@ function profile(b,assets){
     <section class="vessel">
       <img class="render" src="${hero}" alt="Illustration of ${b.name}" width="1000" height="500" fetchpriority="high">
       <div class="inset"><p class="eyebrow">${b.place} · ${b.desk}</p>
-        <h1>${b.name}</h1><p>${b.examples && html`<strong id="window">${clock(b.examples[0][1])} – ${clock(b.examples[0][1]+b.examples[0][2])} PT</strong> · `}${withGear || ['fiesta','rita-g'].includes(b.id)?'Rockfish and lingcod':b.trips[0]}</p>
+        <h1>${b.name}</h1><p>${b.examples?html`<strong id="window">${clock(b.examples[0][1])} – ${clock(b.examples[0][1]+b.examples[0][2])} PT</strong> · <span id="length">${b.examples[0][2]/60} hours</span>`:b.id==='bent-rod'?'6–12 hours · Private charter':b.trips[0]}</p>
         ${estimate(b,withGear)}
       </div>
     </section>
@@ -121,13 +137,15 @@ function profile(b,assets){
 function collection(boats,p,assets){
   const label=p?p.name+' area':'Charter boats';
   return page(label,html`<div class="browse"><p class="eyebrow">SkipperCast · Charter guide</p>
-    <h1>${label}</h1><p>Explore trips and check the sailing with the operator.</p>
+    <h1>${label}</h1><p>Fare examples can be for different days. Check your date with the operator.</p>
+    ${!p && html`<label class="entry" id="port-filter" hidden>Show boats at
+      <select><option value="">All ports</option>${[...new Set(boats.map(b=>b.place))].sort().map(name=>html`<option>${name}</option>`)}</select></label>`}
     ${p && html`<a class="all" href="/boats/all">See all ports ${icon('arrow',16)}</a>`}
-    <div class="grid">${boats.map(b=>html`<a class="card" href="/boats/${b.id}">
+    <div class="grid">${boats.map(b=>html`<a class="card" data-place="${b.place}" href="/boats/${b.id}">
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
-      <small>${b.examples?b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' adult example':b.trips[0]}</small></div>
-      ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/',p?p.name:'Choose port');
+      <small>${b.examples?'Dec '+b.examples[0][0]+', 2026 · '+b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' per adult':b.trips[0]}</small></div>
+      ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 
 export async function boatPages(ports,set){

@@ -46,7 +46,44 @@ function returnTrip(){
   return from;
 }
 const from=returnTrip();
+const integer=(key,max)=>{
+  const text=args.get(key);
+  return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
+};
+// Comparing boats keeps party size and rental quantities, never a
+// private price, access question, assumed ride length or sailing index.
+function compare(state){
+  const group=new URLSearchParams();
+  for(const key of ['adults','rod','rods','tackle','kits']){
+    const v=state.get(key);
+    if(/^[1-9]\d?$/.test(v))group.set(key,v);
+  }
+  if(from)group.set('from',from);
+  for(const a of all('a[href]')){
+    const url=new URL(a.href);
+    if(url.origin===location.origin && url.pathname.startsWith(new URL('.',location.href).pathname))
+      a.hash=group.toString();
+  }
+  return group;
+}
 let publicLink=location.origin+location.pathname;
+const filter=byId('port-filter');
+if(filter){
+  filter.hidden=false;
+  const place=filter.querySelector('select');
+  if([...place.options].some(o=>o.value===args.get('area')))place.value=args.get('area');
+  const update=()=>{
+    all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
+    const area=new URLSearchParams();
+    if(place.value)area.set('area',place.value);
+    publicLink=location.origin+location.pathname+(area.size?'#'+area:'');
+    const state=compare(args);
+    if(place.value)state.set('area',place.value);
+    history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+  };
+  place.onchange=update;
+  update();
+}
 byId('share').hidden=false;
 byId('share').onclick=async()=>{
   const url=publicLink;
@@ -62,21 +99,42 @@ const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):
 function planner(){
   const party=byId('party'),rod=byId('rod'),tackle=byId('tackle'),price=byId('price'),unit=byId('unit');
   const offers=all('[data-day]');
-  const integer=(key,max)=>{
-    const text=args.get(key);
-    return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
-  };
+  const program=byId('program'),extra=byId('extras');
+  if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
+  let sizes={rods:integer('rods',99),kits:integer('kits',99)};
+  function rental(check,key,count,state){
+    if(!check)return 0;
+    const item=byId(key);
+    item.parentElement.hidden=!check.checked || count<2;
+    if(!check.checked || count<1)return 0;
+    if(!item.options.length || item.options.length!==count){
+      item.replaceChildren(new Option('All '+count,'0'));
+      for(let i=1;i<count;i++)item.add(new Option(String(i),String(i)));
+      if(sizes[key]>=count)sizes[key]=0;
+      item.value=String(sizes[key]);
+    }
+    sizes[key]=Number(item.value);
+    if(sizes[key])state.set(key,String(sizes[key]));
+    else state.set(check.id,'1');
+    return sizes[key] || count;
+  }
   let choice=integer('day',offers.length-1);
   party.value=String(integer('adults',99)||2);
-  if(rod)rod.checked=args.get('rod')==='1';
-  if(tackle)tackle.checked=args.get('tackle')==='1';
+  if(rod)rod.checked=args.get('rod')==='1' || sizes.rods>0;
+  if(tackle)tackle.checked=args.get('tackle')==='1' || sizes.kits>0;
   const ride=byId('ride');
   if(ride && [...ride.options].some(o=>o.value===args.get('ride')))ride.value=args.get('ride');
   function update(){
     const offer=offers[choice]?.dataset, count=party.valueAsNumber;
-    const valid=party.validity.valid && Number.isInteger(count) && count>=1 && count<=99;
+    if(program){
+      party.max=program.value;
+      byId('group-note').textContent='Estimate limit · '+party.max+' adults. Confirm your group size with the operator.';
+    }
+    const max=Number(party.max);
+    const valid=party.validity.valid && Number.isInteger(count) && count>=1 && count<=max;
     byId('less').disabled=valid && count<=1;
-    byId('more').disabled=valid && count>=99;
+    byId('more').disabled=count>=max;
+    if(!valid)byId('edit').open=true;
     offers.forEach((item,i)=>item.setAttribute('aria-pressed',String(i===choice)));
     const state=new URLSearchParams();
     if(offer){
@@ -91,18 +149,33 @@ function planner(){
         state.set('ride',ride.value);
       }else byId('remaining').textContent='Ask the crew for an estimate. Allow extra time for moving between spots.';
       byId('duration').textContent=duration/60+' hours on the water';
+      byId('length').textContent=duration/60+' hours';
       byId('sample').textContent='Dec '+offer.day+', 2026';
       byId('each').textContent=money.format(Number(offer.cents)/100)+' per adult';
       if(choice)state.set('day',String(choice));
     }
-    if(valid && count!==2)state.set('adults',String(count));
-    if(rod?.checked)state.set('rod','1');
-    if(tackle?.checked)state.set('tackle','1');
+    const group=Number.isInteger(count) && count>0 && count<=99?count:0;
+    if(group && count!==2)state.set('adults',String(count));
+    const rods=rental(rod,'rods',group,state),kits=rental(tackle,'kits',group,state);
+    if(program && program.value!=='6')state.set('limit',program.value);
     const cost=offer?Number(offer.cents):price.validity.valid && price.valueAsNumber>0 && price.valueAsNumber<=1000000
       ?Math.round(price.valueAsNumber*100):0;
     const subtotal=cost*(unit?.value==='boat'?1:count);
-    const extras=count*((rod?.checked?1500:0)+(tackle?.checked?1000:0));
-    byId('total').textContent=!valid?'Check adults':cost?money.format((subtotal+extras)/100):'Ask for fare';
+    const total=subtotal+rods*1500+kits*1000+Math.round((extra.valueAsNumber||0)*100);
+    const ready=valid && cost && extra.validity.valid;
+    byId('share').disabled=!valid;
+    const split=byId('split');
+    split.hidden=!ready || total===subtotal;
+    split.textContent=split.hidden?'':money.format(subtotal/100)+' + '+money.format((total-subtotal)/100)+
+      ' in extras · '+money.format(total/(100*count))+' each on average';
+    byId('total').textContent=!valid?(count>max?'Up to '+max+' adults':'Check adults'):
+      !extra.validity.valid?'Check extras':cost?money.format(total/100):price?.value?'Check fare':'Ask for fare';
+    if(!offer){
+      byId('estimate').textContent=valid?'Estimate for '+count+(count===1?' adult':' adults'):'Estimate your cost';
+      byId('each').textContent=ready?(split.hidden?money.format(total/(100*count))+' each on average':
+        unit.value==='adult'?'Per-person quote':'Group quote'):'Use an operator quote';
+    }
+    compare(state);
     const hash=state.toString();
     publicLink=location.origin+location.pathname+(hash?'#'+hash:'');
     if(from)state.set('from',from);
@@ -127,3 +200,4 @@ function planner(){
   update();
 }
 if(byId('party'))planner();
+else if(!filter)compare(args);
