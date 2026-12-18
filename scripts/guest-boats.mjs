@@ -10,6 +10,7 @@ function mount(page,scope,icons){
   const mark='<link rel="icon" href="/art/mark.svg">';
   if(page.split(mark).length!==2)throw Error('Check boat brand');
   const text=page.replace(mark,()=>icons)
+    .replaceAll('src="/art/coasts/','src="/art/coasts/ivory-')
     .replaceAll('src="/art/mark.svg"','src="'+scope+'art/cast-eye-reverse.svg"')
     .replace(/(href|src|content)="\/(?=boats\/|\?|"|art\/coasts\/)/g,'$1="'+scope);
   const image=text.match(/<meta property="og:image" content="([^"]+)">/);

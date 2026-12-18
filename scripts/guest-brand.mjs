@@ -70,7 +70,7 @@ export async function addGuestBrand(dist) {
   for (const page of staticFiles.filter(key => !key.includes('.'))) {
     if (!/^[a-z-]+(?:\/[a-z-]+)?$/.test(page)) throw Error('Check guest page name');
     const path = join(root,page + '.html');
-    const body = await read(path);
+    const body = (await read(path)).replaceAll(scope + 'art/coasts/small/', scope + 'art/coasts/small/ivory-');
     const old = '<link rel="icon" href="' + scope + 'art/mark.svg">';
     const preview = '<meta property="og:image" content="' + site + '/skippercast-preview.jpg">' +
       '<meta name="twitter:card" content="summary_large_image">' +

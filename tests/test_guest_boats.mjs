@@ -53,6 +53,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
       assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye') || path.startsWith('#'),path);
     if(key==='boats/all'||key.startsWith('boats/near-'))continue;
     assert.ok(all.includes('href="'+scope+key+'"'));
+    assert.match(html,/art\/coasts\/ivory-[a-z-]+\.webp/);
     assert.match(html,/Check trips with the operator/);
     assert.match(html,/Confirm your group size with the operator/);
     if(key==='boats/endeavor'){

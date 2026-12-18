@@ -6,7 +6,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['ui', 'beaches', 'places', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
@@ -118,6 +118,15 @@ export async function addGuestEditions(dist) {
   const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
   const root = join(dist,'client',edition.scope);
+  // Preserve all previous immutable URLs. The two new sizes are fetched
+  // on demand, under the existing same-origin coast image cache policy.
+  const {areas,ports} = edition.directory;
+  for (const {id} of [...areas, ...ports]) {
+    for (const prefix of ['art/coasts/', 'art/coasts/small/']) {
+      if (!edition.staticFiles.includes(prefix + id + '.webp')) throw Error('Missing coast ' + id);
+      edition.staticFiles.push(prefix + 'ivory-' + id + '.webp');
+    }
+  }
   const source = await originals(root, edition);
   const oldDepth = source['depth.js'], oldSeasons = source['catalog/seasons.js'];
   let style = sheet;
@@ -136,10 +145,9 @@ export async function addGuestEditions(dist) {
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
       }
-      // The shared-route reader and older chart names count against the
-      // Trip budget. Compact the day module used by Trip and Map before
-      // hashing. Keep every pre-route address byte-for-byte identical.
-      if (delta >= '019-' && id === 'day') {
+      // Compact day for the shared-route reader and the view code for
+      // the larger coast illustrations. Keep preceding addresses intact.
+      if ((delta >= '019-' && id === 'day') || (delta >= '033-' && ['views','places'].includes(id))) {
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,legalComments:'inline'})).code;
       }
       const name = names[id] = id + '.' + hash(body) + '.js';

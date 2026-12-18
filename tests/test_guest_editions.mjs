@@ -548,6 +548,29 @@ test('only supported local encoders offer a clip and it follows the selected ord
   assert.throws(()=>sequence(plan,7,pins.toReversed()));
 });
 
+test('all 39 coast illustrations keep both old sizes and use the new addresses in guest views',async()=>{
+  const {directory:list}=await load('places');
+  const {directory}=edition;
+  const pins=JSON.parse(await read(new URL('guest.json',kit))).files;
+  const ids=[...directory.areas,...directory.ports].map(p=>p.id);
+  assert.equal(ids.length,39);
+  const picker=['North','Central','South','areas'].map(coast=>String(list({
+    places:directory,search:'',list:coast==='areas'?'areas':'ports',coast,mode:'Boat'
+  }))).join('');
+  for(const id of ids)for(const thumb of [true,false]){
+    const prefix='art/coasts/'+(thumb?'small/':'');
+    const old=prefix+id+'.webp',next=prefix+'ivory-'+id+'.webp';
+    assert.ok(edition.staticFiles.includes(old) && edition.staticFiles.includes(next),id);
+    if(thumb)assert.ok(picker.includes('src="'+scope+next+'"'),id);
+    for(const name of [old,next]){
+      const bytes=await readFile(new URL('client'+scope+name,kit));
+      assert.equal(bytes.toString('ascii',8,12),'WEBP');
+      assert.equal(createHash('sha256').update(bytes).digest('hex'),pins['client'+scope+name]);
+    }
+  }
+  for(const id of ['views','places','share-image'])assert.ok((await read(join(root,file(id)))).includes('ivory-'),id);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
