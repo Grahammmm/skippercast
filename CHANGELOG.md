@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shorten About, Sources and Licences while keeping the full attributions, older links and the fishing rules for each port.
+
 - Compare dated open-water search areas by species and see named banks and canyons on the wider chart.
 
 - Choose Pacific bluefin, Pacific bonito or California yellowtail separately and see which seasonal source informed each outlook.

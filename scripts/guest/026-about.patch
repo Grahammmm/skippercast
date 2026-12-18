@@ -1,0 +1,239 @@
+--- a/about.js
++++ b/about.js
+@@ -1 +1,68 @@
++import {html,guestOnly,fishName,row,external,fishArt,mapName,icon} from './ui.js';
++import {mapChoices,habitats} from './day.js';
+
++const rulesURL = 'https://wildlife.ca.gov/Fishing/Ocean';
++const mpa = 'https://wildlife.ca.gov/Conservation/Marine/MPAs/';
++
++// Keep the full regional attributions reachable from the map and Settings.
++// Only the private comparison build shows the detailed survey key by default.
++export function notes(key,ctx){
++  if(key==='layers'){
++    const {groups,key:active}=mapChoices(ctx);
++    return html`<div class="card">
++      ${[...groups].map(([key,cards])=>html`<button class="option habitat-group ${key}"
++        data-do="habitatGroup:${key}" aria-pressed="${String(ctx.heat && active===key)}">
++        ${fishArt(cards[0].id)}<span><b>${habitats[key].label}</b><small>${cards.filter(c=>habitats[key].leaders.includes(c.id)).map(mapName).join(', ')}</small>
++        ${key==='open' && html`<small>Offshore schools aren’t mapped. Check salmon closures.</small>`}
++        ${key==='surf' && html`<small>Shore access only. Check the beach first.</small>`}</span>
++        ${icon(ctx.heat && key===active?'check':'next',18)}</button>`)}
++      </div>${row('layer:base','layers','Seafloor only')}${row('habitat','info','About these spots')}`;
++  }
++  if(key==='habitat')return html`
++      <h3>Habitat &amp; spots</h3>
++      <p>${ctx.habitat?.sources?.length?'USGS seafloor surveys · published '+[...new Set(ctx.habitat.sources.map(s=>s.published))].sort().join(', '):'No habitat survey available here.'}</p>
++      ${ctx.mapData?.shore || html`<p>Historical survey squares are about 120 m wide. Dots mean a 25–74% match for the selected bottom. Solid color means at least 75%.</p>
++      <p>We omit cells near historical restrictions. Check current rules and boundaries separately.</p>
++      <p>Spots use the group’s average Fishing outlook, then the amount of matching bottom and distance. The same area can share one forecast.</p>
++      <p>Each fish has one main habitat here. Sand includes mud. Surf means a sandy beach. Check shore access. We don’t have live locations of offshore fish.</p>`}
++      ${ctx.mapData?.bed?.about}${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
++      ${mapChoices(ctx).selected.map(card=>html`<h3>${fishName(card)}</h3>
++        <p>${card.habitat.value} ${card.depth?.value}</p>
++        ${card.habitat.sources.map((url,i)=>external(url,'Habitat source '+(i+1)))} · checked ${card.habitat.checked_at}
++        ${card.notice && html`<p>${card.notice.value} ${external(card.notice.url,'CDFW')} · checked ${card.notice.checked_at}</p>`}`)}
++      ${row('sources','info','Survey credits')}`;
++  const {r}=ctx;
++  const sources=html`
++    ${!guestOnly && html`<h3>Maps &amp; habitat</h3>`}<p>NOAA NGS CUSP shoreline. Approximate near river mouths. Historical surveys at mixed resolutions. Blank or striped areas can lack depth data.${ctx.mode!=='Shore' && ' Not for navigation.'}</p>
++    ${ctx.mapData?.shore}${ctx.mapData?.bed?.about}
++    ${ctx.mapData?.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
++    ${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
++    ${!ctx.mapData && row('view:map','map','Open map for regional credits')}
++    ${ctx.habitat?.sources.map(s=>html`<p>USGS · ${external(s.url,s.name)} · published ${s.published}. Survey date varies.</p>`)}
++    ${ctx.habitat?.exclusions && html`<h3>Historical restrictions</h3>
++      <p>${external('https://www.arcgis.com/home/item.html?id=117a99c8745a48c6a48bac70005b1b11','California Marine Protected Areas [ds582]')} · CDFW Marine Region GIS Lab,
++      ${external('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}. Described as of January 2019. Retrieved Dec 11, 2026. Clipped and simplified for display. No warranty.</p>
++      <p>Includes eight ${external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA groundfish exclusion areas')} in the southern source, checked ${ctx.habitat.exclusions.geaChecked}.
++      Boundaries may have changed.
++      ${external(mpa,'Verify current protections')}</p>`}
++    <h3>Catch and species</h3><p>Fishing follows regional seasons. Charter figures are annual fleet totals.</p>
++    ${external(ctx.guide.historyURL,'CDFW charter report')} · <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">How we score</a>
++    ${r.card && Object.entries(r.card).filter(([,v])=>v?.sources).map(([k,v])=>html`<p>${k} · checked ${v.checked_at} · ${v.sources.map((url,i)=>external(url,'Reference '+(i+1)))}</p>`)}
++    ${external(rulesURL,'Current CDFW rules')} · ${external(mpa,'Protected areas')}
++    <h3>Type</h3>DM Sans · <a href="/rebuild-a/9ba2424af790d98fda2a/art/OFL.txt">SIL Open Font License</a>`;
++  return guestOnly?html`<details><summary>Map &amp; data credits</summary>${sources}</details>`:sources;
++}
++
++function mapSources(map,mode) {
++  const {depth,native,trial,waterBound}=map;
++  return html`<h3>Depth &amp; relief</h3>
++    ${guestOnly ? html`<p>Depth lines are approximate, in feet, without tide correction. Shading levels off at 900 ft. Stripes mark gaps.</p>` : html`
++    <p>${native?(trial?'Morro Bay private trial · 1 m source grids where available.':'Regional relief · local detail tiles.'):'Regional overview · fine tiles unavailable at this view.'}
++    ${native?'Some areas may still show the overview. Source spacing is finer than the display.':''}</p>
++    <p>${depth?.set==='m-v1'?'Morro Bay trial contours from 1 m grids. Steps of 1 m to 10 m, then 5 m where covered. The harbor window uses '+depth.harbor+' public grids.':
++      depth?'Regional contours at the published intervals in feet.':depth===null?'Contours unavailable. Shading is relative depth.':'Loading contour credits…'}
++    ${map.missingFine?'Close-up lines are unavailable. Reopen the map when online.':'Zoom in for more lines.'} Depth labels are in feet. Tap near a line for detail.</p>
++    <p>Depths are estimates. Survey reference levels can differ or be unverified. No tide correction. Stripes mark gaps.${mode!=='Shore' && ' Not for navigation.'}</p>
++    <p>${waterBound && !(native && trial)?'The shoreline matches the regional relief.':'The shoreline is a separate overlay. Edges can disagree.'}</p>`}
++    ${depth?.sources.map(s=>html`<p>${external(s.url,s.credit)} · ${s.datum}</p>`)}`;
++}
+--- a/app.js
++++ b/app.js
+@@ -253,2 +253,8 @@
+   dialog.scrollTop=0;
++  const details=dialog.querySelector('[data-about]');
++  if(details)import('./about.js').then(({notes})=>{
++    if(details.isConnected && dialog.open)details.innerHTML=String(notes(key,c));
++  }).catch(()=>{
++    if(details.isConnected)details.innerHTML=String(html`<p>Credits unavailable. Reconnect and <button class="link" data-do="reload">reload</button>.</p>`);
++  });
+   if(key==='tripLink'||key==='savedLink')selectTripLink();
+--- a/style.css
++++ b/style.css
+@@ -475,2 +475,5 @@
+ @media(max-height:600px){dialog:has(.map-limits){max-height:90dvh}}
++.credits details{border-top:1px solid var(--edge)}
++.credits summary{padding-block:15px;color:var(--sea);font-weight:700;cursor:pointer}
++.credits .external{max-width:100%;overflow-wrap:anywhere}
+ .map-limits{border-bottom:1px solid var(--edge);padding-bottom:8px}
+--- a/views.js
++++ b/views.js
+@@ -1,5 +1,5 @@
+-import { html, screens, guestOnly, icon, button, external, nice, fishName, mapName, postcard, fishArt, decimal, row } from './ui.js';
++import { html, screens, guestOnly, icon, button, external, nice, fishName, postcard, fishArt, decimal, row } from './ui.js';
+ import {modes,reef,targetOptions} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, timeline, mapChoices, habitats } from './day.js';
++  nowSec, clock, format, outlook, timeline, mapChoices } from './day.js';
+ import {ruleText,ruleURL,tideReference} from './source-links.js';
+@@ -204,3 +204,8 @@
+ }
+-export function rules(ctx) {
++// CDFW Fishing-Map groups. Name the port zone only. Fishing locations
++// can cross these latitude boundaries, especially on regional charts.
++export function rules(ctx,guest=guestOnly) {
++  const y=ctx.place.center?.[1];
++  const area=Number.isFinite(y) && y<42 && y>32?
++    y>40+10/60?'Northern':y>38+57.5/60?'Mendocino':y>37+11/60?'San-Francisco':y>34+27/60?'Central':'Southern':'';
+   return html`<section class="card inset"><div class="section-line"><h2>Rules &amp; closures</h2>${icon('book')}</div>
+@@ -211,5 +216,9 @@
+     </div>`}
+-    ${(ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ctx.mode==='Spearfishing'?'/rebuild-a/9ba2424af790d98fda2a/rules':ruleURL(id,ctx.day,ctx.mode)}">Check ${id===ctx.target?'by species':id} and area ${icon('next',15)}</a>`)}
++    ${guest?html`<p>${shortDay(ctx.r.start)} · ${ctx.mode} · ${ctx.target==='reef-fish'?reef.join(', '):fishName(ctx.r.card)}</p>
++      ${area && html`<p>${external(rulesURL+'/Regulations/Fishing-Map/'+area,'CDFW · '+area.replace('-',' ')+' rules near '+nice(ctx.place))}</p>`}
++      <p>Check the date, gear and exact fishing spot. Rules can change away from port.</p>`:
++      (ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ctx.mode==='Spearfishing'?'/rebuild-a/9ba2424af790d98fda2a/rules':ruleURL(id,ctx.day,ctx.mode)}">Check ${id===ctx.target?'by species':id} and area ${icon('next',15)}</a>`)}
+     <p>${ruleText(ctx.r.rules)}</p>
+-      ${ctx.r.rules.map(r=>html`<p>${external(r.source_url,r.title)} <small>${r.regulation} · saved ${r.checked}</small></p>`)}
++      ${ctx.r.rules.map(r=>html`<details><summary>${r.title}</summary>
++        <p>${external(r.source_url,r.regulation)} · saved ${r.checked}</p></details>`)}
+     ${external(rulesURL,'Current ocean rules')} · ${external(mpa,'Protected areas')}</section>`;
+@@ -354,3 +363,3 @@
+         <span><strong>34 California species guides</strong></span>${icon('next',18)}</a>
+-      ${row('sources','info','Sources & limits')}</div></div>`;
++      ${row('sources','info',guestOnly?'About SkipperCast':'Sources & limits')}</div></div>`;
+ }
+@@ -395,3 +404,3 @@
+           ${fishArt(species.id)} ${alternate==='rock'?'Reef fish':'Halibut'}</button>`}
+-        <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
++        <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="About this map">${icon('info',19)}</button>
+         ${guestOnly && heat && (['Boat','Shore','Spearfishing'].includes(mode)||group.key==='open')?html`<button class="link" data-do="pin:list">${group.key==='open'&&['Boat','Charter'].includes(mode)?'Search zones':mode==='Boat'?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
+@@ -438,5 +447,3 @@
+   const r = ctx.r, ref=tideReference(ctx);
+-  return html`<h3>${ctx.area.name}</h3><p>All times are Pacific. ${ctx.pack ? (r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : 'No saved data.'}</p>
+-    <p>${ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.'}</p>
+-    ${forecastReference(ctx)}
++  const weather=html`
+     <h3>Wind and seas</h3><p>${ctx.place.station} · NOAA NCEP GFS wind ${r.point?.windAt?stamp(r.point.windAt):'unavailable'} and GFS-Wave ${r.point?.seaAt?stamp(r.point.seaAt):'unavailable'}. Trip checks use one model family. SkipperCast forecast tiles.</p>
+@@ -448,18 +455,11 @@
+     ${external('https://www.ndbc.noaa.gov/','Buoy observations')}
+-    <h3>Maps &amp; habitat</h3><p>NOAA NGS CUSP shoreline. Approximate near river mouths. Historical surveys at mixed resolutions. Blank or striped areas can lack depth data.${ctx.mode!=='Shore' && ' Not for navigation.'}</p>
+-    ${ctx.mapData?.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
+-    ${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
+-    ${!ctx.mapData && row('view:map','map','Open map for regional credits')}
+-    ${ctx.habitat?.sources.map(s=>html`<p>USGS · ${external(s.url,s.name)} · published ${s.published}. Survey date varies.</p>`)}
+-    ${ctx.habitat?.exclusions && html`<h3>Historical restrictions</h3>
+-      <p>${external('https://www.arcgis.com/home/item.html?id=117a99c8745a48c6a48bac70005b1b11','California Marine Protected Areas [ds582]')} · CDFW Marine Region GIS Lab,
+-      ${external('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}. Described as of January 2019. Retrieved Dec 11, 2026. Clipped and simplified for display. No warranty.</p>
+-      <p>Includes eight ${external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA groundfish exclusion areas')} in the southern source, checked ${ctx.habitat.exclusions.geaChecked}.
+-      We screen whole habitat cells with a margin around these historical polygons. Absence of a line never establishes access.
+-      ${external(mpa,'Verify current protections')}</p>`}
+-    <h3>Catch and species</h3><p>Fishing uses regional season patterns. The separate charter summary covers annual kept catch. No private logs.</p>
+-    ${external(ctx.guide.historyURL,'CDFW charter report')} · <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">How we score</a>
+-    ${r.card && Object.entries(r.card).filter(([,v])=>v?.sources).map(([k,v])=>html`<p>${k} · checked ${v.checked_at} · ${v.sources.map((url,i)=>external(url,'Reference '+(i+1)))}</p>`)}
+-    ${external(rulesURL,'Current CDFW rules')} · ${external(mpa,'Protected areas')}
+-    <h3>Type</h3>DM Sans · <a href="/rebuild-a/9ba2424af790d98fda2a/art/OFL.txt">SIL Open Font License</a>`;
++    `;
++  return html`<h3>${ctx.area.name}</h3><p>All times are Pacific. ${ctx.pack ? (r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : 'No saved data.'}</p>
++    <p>${ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.'}</p>
++    ${guestOnly && html`<p>We combine public and partner data to help you plan. Check current rules, local conditions and access before you go.</p>`}
++    ${forecastReference(ctx)}
++    <div class="credits">
++      ${guestOnly ? html`<details><summary>Weather, water &amp; tides</summary>${weather}</details>` : weather}
++      <div data-about role="status">Loading credits…</div>
++    </div>`;
+ }
+@@ -621,3 +621,3 @@
+         ${!ctx.member && (!guestOnly || !expiredPlan(ctx,nowSec())) && row('tripLink','link','Get trip link','Place, date, time, style and species')}
+-        ${row('sources','book','Sources & limits')}
++        ${row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}
+         ${row('refresh','refresh','Check for new data','Keep this departure and check the forecast')}
+@@ -662,5 +662,5 @@
+       <p>A current marine alert scores 1. Rougher conditions, seas or swell of at least 2.5 ft with a period of 15 seconds or more, or visibility under 3 km score 2. Neither qualifies for a suggested departure. Missing or old checks can leave a gap. Check the route, launch, bar and return separately.</p>
+-      ${row('warnings','warning','Marine bulletins')}${row('sources','book','Sources & limits')}`);
++      ${row('warnings','warning','Marine bulletins')}${row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);
+     case 'warnings': return sheet(windowPhase(r,ctx.now)?'Recheck conditions':'Check before leaving',warnings(ctx));
+-    case 'sources': return sheet('Sources & limits',sources(ctx));
++    case 'sources': return sheet(guestOnly?'About SkipperCast':'Sources & limits',sources(ctx));
+     case 'friendInfo': return sheet('Fishing Friend',html`<p>I use the forecast, port guide and species notes saved on this device. I can misunderstand a question or miss a warning.</p>
+@@ -668,18 +668,11 @@
+       ${row('account','phone',ctx.member?'My SkipperCast':'Sign in by text',ctx.member?'Sign out or delete my data':'Save my chat')}
+-      ${row('sources','info','Sources & limits')}`);
++      ${row('sources','info',guestOnly?'About SkipperCast':'Sources & limits')}`);
+     case 'spot': return sheet(ctx.spot.title,ctx.spot.content);
+-    case 'layers': {
+-      const {groups,key:active}=mapChoices(ctx);
+-      return sheet('Choose a habitat',html`<div class="card">
+-        ${[...groups].map(([key,cards])=>html`<button class="option habitat-group ${key}"
+-          data-do="habitatGroup:${key}" aria-pressed="${String(ctx.heat && active===key)}">
+-          ${fishArt(cards[0].id)}<span><b>${habitats[key].label}</b><small>${cards.filter(c=>habitats[key].leaders.includes(c.id)).map(mapName).join(', ')}</small>
+-          ${key==='open' && html`<small>Offshore schools aren’t mapped. Check salmon closures.</small>`}
+-          ${key==='surf' && html`<small>Shore access only. Check the beach first.</small>`}</span>
+-          ${icon(ctx.heat && key===active?'check':'next',18)}</button>`)}
+-        </div>${row('layer:base','layers','Seafloor only')}${row('habitat','info','About these spots')}`);
+-    }
++    case 'layers': return sheet('Choose a habitat',html`<div data-about>Loading habitats…</div>`);
+     case 'habitat': return sheet('About this map',html`
+       <div class="map-limits">
+-        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> ${ctx.mode==='Boat'?'This includes route lines, drift examples and GPX exports. ':''}`}Check shore access or dive conditions in person.</p>
++        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> ${ctx.mode==='Boat'?'This includes route lines, drift examples and GPX exports. ':''}`}${!guestOnly?'Check shore access or dive conditions in person.':
++          ctx.mode==='Shore'?'Check beach access, surf and tides at the water.':
++          ctx.mode==='Spearfishing'?'Check entry, visibility and swell in person.':
++          ctx.mode==='Charter'?'Confirm the sailing with your operator.':'Check the entrance and your return route.'}</p>
+         <p><strong>Blank water</strong> can lack survey data. It doesn’t mean fishing is allowed.</p>
+@@ -688,14 +681,5 @@
+       </div>
+-      <h3>Habitat &amp; spots</h3>
+-      <p>${ctx.habitat?.sources?.length?'USGS seafloor surveys · published '+[...new Set(ctx.habitat.sources.map(s=>s.published))].sort().join(', '):'No habitat survey available here.'}</p>
+-      ${ctx.mapData?.shore || html`<p>Historical survey squares are about 120 m wide. Dots mean a 25–74% match for the selected bottom. Solid color means at least 75%.</p>
+-      <p>We omit cells near historical restrictions. Check current rules and boundaries separately.</p>
+-      <p>Spots use the group’s average Fishing outlook, then the amount of matching bottom and distance. The same area can share one forecast.</p>
+-      <p>Each fish has one main habitat here. Sand includes mud. Surf means a sandy beach. Check shore access. We don’t have live locations of offshore fish.</p>`}
+-      ${ctx.mapData?.bed?.about}${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
+-      ${mapChoices(ctx).selected.map(card=>html`<h3>${fishName(card)}</h3>
+-        <p>${card.habitat.value} ${card.depth?.value}</p>
+-        ${card.habitat.sources.map((url,i)=>external(url,'Habitat source '+(i+1)))} · checked ${card.habitat.checked_at}
+-        ${card.notice && html`<p>${card.notice.value} ${external(card.notice.url,'CDFW')} · checked ${card.notice.checked_at}</p>`}`)}
+-      ${row('sources','info',guestOnly?'Sources':'Survey credits')}`);
++      ${guestOnly ? html`
++        ${ctx.mapData?.bed && html`<p>Orange shows surveyed rock. Violet outlines suggest possible rock.</p>`}
++        ${row('sources','info','Data & credits')}` : html`<div data-about>Loading map details…</div>`}`);
+     default: throw Error('Unknown panel');
+@@ -703,15 +687 @@
+ }
+-
+-function mapSources(map,mode) {
+-  const {depth,native,trial,waterBound}=map;
+-  return html`<h3>Depth &amp; relief</h3>
+-    ${guestOnly && html`<p>The wide view brings out differences in deep blues. Shading levels off at 900 ft. Read the lines for approximate depth.</p>`}
+-    <p>${native?(trial?'Morro Bay private trial · 1 m source grids where available.':'Regional relief · local detail tiles.'):'Regional overview · fine tiles unavailable at this view.'}
+-    ${native?'Some areas may still show the overview. Source spacing is finer than the display.':''}</p>
+-    <p>${depth?.set==='m-v1'?'Morro Bay trial contours from 1 m grids. Steps of 1 m to 10 m, then 5 m where covered. The harbor window uses '+depth.harbor+' public grids.':
+-      depth?'Regional contours at the published intervals in feet.':depth===null?'Contours unavailable. Shading is relative depth.':'Loading contour credits…'}
+-    ${map.missingFine?'Close-up lines are unavailable. Reopen the map when online.':'Zoom in for more lines.'} Depth labels are in feet. Tap near a line for detail.</p>
+-    <p>Depths are estimates. Survey reference levels can differ or be unverified. No tide correction. Stripes mark gaps.${mode!=='Shore' && ' Not for navigation.'}</p>
+-    <p>${waterBound && !(native && trial)?'The shoreline matches the regional relief.':'The shoreline is a separate overlay. Edges can disagree.'}</p>
+-    ${depth?.sources.map(s=>html`<p>${external(s.url,s.credit)} · ${s.datum}</p>`)}`;
+-}
