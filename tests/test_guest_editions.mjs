@@ -72,6 +72,14 @@ test('the chart closes the loop and withholds a trace when the new survey moves 
   const trace = courseLayout(selected, [a, b], ramp, gate);
   assert.equal(trace.order, 'BA');
   assert.deepEqual(trace.path, [ramp, gate, [215, 144], [52, 94], gate, ramp]);
+  // The 44 px chart controls sit 12 px from the right edge.
+  for (const width of [320, 390, 620]) {
+    const edge = courseLayout({stops: [a]}, [a], [402, 30]);
+    const {x, scale} = edge.fit(width, 650, 64);
+    const pixel = n => (n - x) * scale + width / 2;
+    assert.ok(pixel(402) + 17 < width - 56, 'leave the launch clear of zoom');
+    assert.ok(pixel(a.x) > 24);
+  }
   assert.equal(courseLayout(selected, [a, {...b, y: 145}], ramp, gate), null);
   assert.equal(courseLayout(selected, [b], ramp), null);
   assert.equal(courseLayout({stops: [b, b]}, [a, b], ramp), null);

@@ -17,9 +17,9 @@
 +  function fit(width,height,key){
 +    const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);
 +    const west=Math.min(...xs),east=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-+    const scale=Math.min(Math.max(60,width-94)/Math.max(1,east-west),
++    const scale=Math.min(Math.max(60,width-124)/Math.max(1,east-west),
 +      Math.max(60,height-key-150)/Math.max(1,bottom-top));
-+    return {scale,x:(west+east)/2+6/scale,y:(bottom+top)/2+key/2/scale};
++    return {scale,x:(west+east)/2+21/scale,y:(bottom+top)/2+key/2/scale};
 +  }
 +  return {path,order,fit,
 +    pins:(g,spot,view)=>routePins(g,spot,view,order),
