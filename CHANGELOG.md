@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the selected hours and comfort score together. Keep marine warnings available from the map and distinguish windy Shore trips when some readings are missing.
+
 - Keep the Charter forecast and rental choices when comparing boats. Mark unpriced gear separately and link to local operators at eleven more ports.
 
 - Use the reviewed Chart Ivory illustrations on the coast picker, trips, coverage list, boat pages and shared pictures. Earlier image links still open.
