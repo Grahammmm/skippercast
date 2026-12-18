@@ -421,6 +421,93 @@ test('a shared camera or reef angle is bounded by this chart and current candida
   assert.equal(await resume({...ctx,now:11800},map,saved,live),undefined);
 });
 
+test('the share poster keeps the trip and aggregate fleet distinct and private fields out',async()=>{
+  const {copy}=await load('share-image');
+  const start=Date.parse('2026-12-17T15:00:00Z')/1000;
+  const context={
+    place:{name:'Monterey',id:'monterey'},view:'trip',mode:'Boat',slot:7,heat:true,pack:{saved:start-200},
+    r:{start,title:'Calmer at this point',reason:'Check back.',checked:true,card:{name:'Reef fish (rockfish, lingcod, cabezon)'},
+      comfortScore:null,estimate:{score:4},fishing:{score:4.1}},
+    messages:[{text:'PRIVATE'}],member:{name:'PRIVATE'},pin:{name:'PRIVATE'},diveLimit:9876,
+    guide:{history:{monterey:{group:'Monterey',year:2025,kept:32188,rows:['PRIVATE']}}}
+  };
+  const trip=copy(context),port=copy({...context,view:'port'});
+  assert.match(trip.date,/Dec 17, 2026.*7 am – 10 am PT/);
+  assert.equal(trip.comfortLabel,'Est. comfort');
+  assert.equal(trip.comfort,4);
+  assert.equal(trip.fishing,4.1);
+  assert.equal(trip.catchTotal,null);
+  assert.equal(port.catchTotal,'32,188');
+  assert.match(port.detail,/Monterey area · CDFW 2025/);
+  const route={complete:true,worst:2,arrive:start+16080,stops:[
+    {letter:'C',arrive:start+1200,leave:start+5700},
+    {letter:'A',arrive:start+6500,leave:start+12720}
+  ]};
+  const plan={speed:18,back:12,route,ramp:{name:'Public launch'}};
+  const share=()=>copy({...context,view:'map'},plan);
+  assert.equal(share().estimate,'Est. return 11:28 am');
+  assert.match(share().date,/Back by 12 pm PT/);
+  assert.deepEqual(share().visits.map(s=>s.letter+': '+s.out),['C: 8:35 am','A: 10:32 am']);
+  assert.match(share().message,/2 out of 10/);
+  route.complete=false;
+  assert.match(share().message,/hours are missing/);
+  route.warning='Gale Watch';
+  assert.match(share().message,/Gale Watch.*return/);
+  assert.doesNotMatch(JSON.stringify([trip,port,share()]),/PRIVATE|9876/);
+});
+test('a portrait map export fits the same public marks in the post and story',async()=>{
+  const {chartCrop}=await load('share-image');
+  const pins=[{x:45,y:181,letter:'A'},{x:324,y:383,letter:'B'},{x:291,y:322,letter:'C'}];
+  for(const h of [410,560]){
+    const {marks,cols,scale,left,top}=chartCrop(390,656,h,pins,true);
+    assert.equal(marks.length,3);
+    assert.ok(cols<800);
+    for(const [i,p] of marks.entries()){
+      assert.equal(p.letter,pins[i].letter);
+      assert.ok(p.x>=39 && p.x<=cols-39 && p.y>=39 && p.y<=h-39);
+      assert.equal(p.x,left+pins[i].x*scale);
+      assert.equal(p.y,top+pins[i].y*scale);
+    }
+    const raw=chartCrop(390,656,h,[],false);
+    assert.equal(raw.cols,1080);
+    assert.equal(raw.left,0);
+    assert.equal(raw.top,(h-raw.scale*656)/2);
+  }
+});
+test('edge marks stay on the chart side of the key at different aspect ratios',async()=>{
+  const {chartCrop}=await load('share-image');
+  for(const [w,b] of [[320,656],[390,656],[1440,782],[1366,600],[412,915]]){
+    for(const h of [410,560])for(const water of [false,true]){
+      const pins=[{x:28,y:28},{x:w-28,y:b-28}];
+      const {cols,marks}=chartCrop(w,b,h,pins,water);
+      for(const p of marks)assert.ok(p.x>40 && p.y>40 && p.x<cols-40 && p.y<h-40);
+    }
+  }
+});
+
+test('plan and downloadable image retain the alert covering the return',async()=>{
+  const {orderDay,launches}=await load('itinerary');
+  const {windowStart}=await load('day');
+  const {copy}=await load('share-image');
+  const start=windowStart('2026-12-20',7),back=start+12*3600;
+  const ramp={letter:'R',xy:[-121,35.5],name:'Public ramp'},marks=[{letter:'A',xy:[-121,35.55]}];
+  const alerts=[{name:'Small Craft Advisory',from:start-7200,until:back-3600},
+    {name:'Gale Watch',from:back-3600,until:back+3600},
+    {name:'Too late',from:back+1,until:back+3600}];
+  const at=(_,t)=>({comfort:1,checked:true,warnings:alerts.filter(e=>e.from<t+3600 && e.until>t)});
+  const plan=end=>orderDay({start,back:end,speed:12},ramp,marks,at)[0];
+  const route=plan(back);
+  assert.equal(plan(back-7200).warning,'Small Craft Advisory');
+  assert.equal(route.warning,'Small Craft Advisory · Gale Watch');
+  assert.match(route.bulletin,/until 6:00 pm.*Gale Watch from 6:00 pm/);
+  assert.equal(plan(back-3600).warning,route.warning);
+  const ctx={mode:'Boat',place:{name:'Morro Bay'},r:{start,checked:true,card:{name:'Reef fish'},fishing:{score:3}}};
+  const art=copy(ctx,{route,back:19,ramp,speed:12});
+  assert.match(art.message,/Small Craft Advisory · Gale Watch/);
+  assert.doesNotMatch(art.message,/Too late/);
+  assert.ok(!launches('long-beach').some(p=>p.id===89));
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -521,7 +608,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

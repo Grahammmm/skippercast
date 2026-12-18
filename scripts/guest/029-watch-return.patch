@@ -1,0 +1,48 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -25,3 +25,4 @@
+   ['long-beach',93,'Long Beach · South Shore',-118.20282401,33.7598144],
+-  ['long-beach',89,'Long Beach · Davies',-118.11607877,33.75753069],
++  // Davies (89) withheld pending a confirmed reopening. City notice
++  // https://longbeach.gov/park/marine/marinas/launch-ramps/
+   ['long-beach',90,'Long Beach · Marine Stadium',-118.12285118,33.76091623],
+@@ -59,3 +60,3 @@
+   return (destination,t)=>{
+-    const base=destination.rating?.context || ctx, key=base.place.point;
++    const base=destination.rating?.context || ctx, key=[base.place.point,...base.area.zones].join('/');
+     if(!cache.has(key)){
+@@ -67,3 +68,3 @@
+         rows.set(h.t,{at:h.t,comfort:h.comfort,checked:r.checked && !!row && h.comfort!=null,
+-          warning:r.warnings[0]?.name,wind:row?row[1]:null,windFrom:row?row[3]:null,
++          warnings:r.warnings,wind:row?row[1]:null,windFrom:row?row[3]:null,
+           sea:row?row[4]:null,waveFrom,fishing:h.fishing});
+@@ -91,4 +92,4 @@
+   if(stay<15 || !valid(stay))return null;
+-  let t=start,penalty=0,complete=true,warning=null,worst=10,directions=true;
+-  const stops=[];
++  let t=start,penalty=0,complete=true,worst=10,directions=true;
++  const stops=[],alerts=new Map();
+   const hour=t=>Math.floor(t/3600)*3600;
+@@ -96,3 +97,5 @@
+     if(!row?.checked || !valid(row.comfort))complete=false;
+-    if(row?.warning)warning??=row.warning;
++    for(const e of row?.warnings||[]){
++      if(e.from<=back && e.until>start)alerts.set([e.name,e.from,e.until].join('/'),e);
++    }
+     if(valid(row?.comfort))worst=Math.min(worst,row.comfort);
+@@ -143,4 +146,8 @@
+   // in that interval in the caution shown on the plan.
+-  for(let h=hour(t);h<back;h+=3600)check(at(launch,h));
+-  return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,worst,penalty,
++  for(let h=hour(t);h<=back;h+=3600)check(at(launch,h));
++  const events=[...alerts.values()].sort((a,b)=>a.from-b.from || a.until-b.until);
++  const warning=[...new Set(events.map(e=>e.name))].join(' · ') || null;
++  const bulletin=events.map(e=>e.name+(e.from>start?' from '+clock(e.from):'')+
++    (e.until<=back?' until '+clock(e.until):'')).join(' · ');
++  return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,bulletin,worst,penalty,
+     order:order.map(o=>o.letter).join('')};
+@@ -178,3 +185,3 @@
+   const home=legs.at(-1);
+-  const caution=warning?warning+'. Recheck before heading out.':
++  const caution=warning?route.bulletin+'. Recheck before heading out.':
+     !complete?'Some checks are missing. Refresh before planning a departure.':
