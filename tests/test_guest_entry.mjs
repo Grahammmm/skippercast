@@ -145,6 +145,9 @@ test('guest data keeps the forecast but withholds a clear when regional storage 
   });
   const forecast = {region_id:region,requested_points:[[point,xy[1],xy[0]]],
     models:{gfs_global:model('wind_speed_10m','kn',4),ncep_gfswave016:model('wave_height','ft',2)}};
+  const sea=forecast.models.ncep_gfswave016.data[0];
+  sea.hourly_units.wave_direction='°';
+  sea.hourly.wave_direction=[0,null,360];
   const brief = {schema_version:1,part:'brief',region_id:region,generated_at:iso(now),sources:{
     [key]:{id:key,status:'ok',kind:'advisory',checked_at:iso(now),
       data:{alerts:[{event:'Gale Warning',onset:iso(now),ends:iso(now+3600),expires:iso(now+600)}]}}
@@ -185,6 +188,8 @@ test('guest data keeps the forecast but withholds a clear when regional storage 
     assert.equal(response.headers.get('cache-control'),'no-store');
     const data = await response.json();
     assert.equal(data.saved,now);
+    assert.deepEqual(data.points[point].waveFrom,[[now,0],[now+7200,360]]);
+    assert.ok(data.points[point].hours.every(h=>h.length===9));
     assert.deepEqual(data.points[point].hours.map(h=>[h[0],h[1],h[4]]),
       [[now,4,2],[now+3600,4,2],[now+7200,4,2]]);
     assert.equal(data.zones[0].events[0].name,'Gale Warning');
