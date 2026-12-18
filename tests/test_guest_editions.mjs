@@ -396,6 +396,31 @@ test('select alerts for the chosen hours before showing regional notices or expi
   assert.match(draw(),/Window ended/);
 });
 
+test('a shared camera or reef angle is bounded by this chart and current candidates',async()=>{
+  const {focus,resume}=await load('sharing');
+  const app=await read(join(root,file('app')));
+  assert.ok(app.includes("import('./"+file('sharing')+"')"));
+  assert.match(app,/framed\?\.page===page \|\| incoming/);
+  assert.match(app,/Reconnect to compare spots/);
+  const ctx={view:'map',place:{id:'monterey'},heat:true,mode:'Boat',mapData:{frame:[100,200,1500,800]},
+    mapCamera:{place:'monterey',x:462.542,y:501.4,across:5294.21,adjusted:true},now:999,r:{start:1000}};
+  const calls=[],map={center:(...args)=>calls.push(args)},live=()=>false;
+  const code=focus(ctx);
+  assert.equal(code,'m1-46254-50140-5294');
+  await resume(ctx,map,'m1-150001-50140-5294',live);
+  await resume(ctx,map,code,live);
+  assert.deepEqual(calls,[[462.54,501.4,5294]]);
+  const mark={letter:'B',x:521,y:720},spot={title:'Spot B'};
+  Object.assign(ctx,{closeUp:mark,turn:'711',pick:async()=>spot});
+  map.picks=[mark];
+  const saved=focus(ctx);
+  assert.equal(saved,'s1-B-52100-72000-711');
+  assert.equal(await resume(ctx,map,saved.replace('52100','52101'),live),undefined);
+  assert.equal(await resume(ctx,map,saved,()=>true),undefined);
+  assert.deepEqual(await resume(ctx,map,saved,live),{spot,point:mark,angle:711});
+  assert.equal(await resume({...ctx,now:11800},map,saved,live),undefined);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -496,7 +521,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

@@ -6,10 +6,10 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'beaches', 'places', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'map', 'app'];
-const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about']);
+const modules = ['ui', 'beaches', 'places', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing']);
 const optional = ['seabed','estimated-north','estimated-central','estimated-south'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
@@ -90,14 +90,17 @@ function chartLoader(app, edition) {
   // Keep its ordinary pin behaviour, but use the matching chart or the
   // existing reconnect prompt when the guest opened a particular course.
   const needsPlan = app.includes('activePlan(c)?.code');
-  const chart = needsPlan ? "(incoming || activePlan(c)?.code ? import('./map.js') : loadChart())" : 'loadChart()';
+  // Framed links need the corresponding picker and camera support too.
+  const needsFrame = app.includes('framed?.page===page');
+  const chart = needsFrame ? "(framed?.page===page || incoming || activePlan(c)?.code ? import('./map.js') : loadChart())"
+    : needsPlan ? "(incoming || activePlan(c)?.code ? import('./map.js') : loadChart())" : 'loadChart()';
   const open = replace(app, "import('./map.js').then", chart + '.then');
   const preload = replace(open, "import('./map.js'),import('./spots.js')", 'loadChart()');
   // A cached numbered chart supplies callbacks in pins instead of pick.
   // Install the bridge only after openMap confirms this page is current.
   // Earlier apps retain their original bytes and their own click handler.
   const ready = 'stopMap=map.dispose; zoom=map.zoom;';
-  const adapted = app.includes('c.pick=undefined;') ? replace(preload, ready, ready + `
+  const adapted = app.includes('c.pick=') ? replace(preload, ready, ready + `
         c.pick ??= async key => {
           if (key !== 'list') {
             const spot = c.pins?.[Number(key)]?.();
