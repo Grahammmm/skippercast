@@ -339,6 +339,36 @@ test('the first offshore view keeps A on screen without hiding B, C or the home 
   assert.deepEqual(zoneOpening(picks,port,frame,view),view);
 });
 
+test('About preserves linked credits and the nearby official rules follow the selected port',async()=>{
+  assert.ok(file('about'),'deliver the About information with the guest site');
+  const guest=join(dist,'about-test');
+  await cp(root,guest,{recursive:true,filter:path=>!extname(path)||path.endsWith('.js')});
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
+  let notes,rules;
+  try{
+    globalThis.document={documentElement:{hasAttribute:name=>name==='data-guest-only'}};
+    const take=id=>import(pathToFileURL(join(guest,file(id))));
+    ({notes}=await take('about'));
+    ({rules}=await take('views'));
+  }finally{
+    if(prior)Object.defineProperty(globalThis,'document',prior);
+    else delete globalThis.document;
+  }
+  const {ports}=await data('places');
+  const ctx={mode:'Boat',target:'reef-fish',guide:{historyURL:'https://wildlife.ca.gov/'},
+    r:{rules:[],start:1797606000},place:ports.find(p=>p.id==='morro-bay')};
+  const text=String(notes('sources',ctx));
+  assert.match(text,/<details><summary>Map &amp; data credits/);
+  assert.match(text,/NOAA NGS CUSP/);
+  assert.match(text,/SIL Open Font License/);
+  assert.doesNotMatch(text,/Survey credits/);
+  assert.match(String(rules(ctx)),/Fishing-Map\/Central"/);
+  ctx.place=ports.find(p=>p.id==='san-diego');
+  assert.match(String(rules(ctx)),/Fishing-Map\/Southern"/);
+  ctx.place={name:'Area'};
+  assert.doesNotMatch(String(rules(ctx)),/Fishing-Map/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -439,7 +469,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
