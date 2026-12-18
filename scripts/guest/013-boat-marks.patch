@@ -1,0 +1,409 @@
+--- a/app.js
++++ b/app.js
+@@ -54,5 +54,5 @@
+ let watches={};
+-let dock;
++let dock,localViews;
+ const wide=matchMedia('(min-width:760px)');
+-let stopMap, zoom, timer, activePanel, generation=0, connection=0;
++let stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
+ let switchedHabitat=false;
+@@ -79,3 +79,3 @@
+     const rect=dialog.getBoundingClientRect();
+-    if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) closePanel();
++    if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) handle('dismiss');
+   }
+@@ -308,3 +308,3 @@
+   if(!dock){
+-    const mod=await import('./dock.js');
++    const mod=localViews??=await import('./dock.js');
+     dock??=mod.dock({read:friendContext,send:linked.ask,act:handle,
+@@ -377,5 +377,12 @@
+   stopMap?.();
+-  stopMap=zoom=null;
++  stopMap=zoom=null;c.pick=undefined;
+   const page=++generation;
+   if(c.place)current();
++  if(!guestOnly && (c.view==='chat' || c.view==='alerts') && !localViews){
++    import('./dock.js').then(mod=>{
++      localViews=mod;
++      if(page===generation)render(reset);
++    }).catch(()=>{if(page===generation)navigate('trip',true);});
++    return;
++  }
+   if(c.view==='trip')loadStyle();
+@@ -384,3 +391,3 @@
+   document.body.className=c.view==='places' ? 'picking':'';
+-  root.innerHTML=String(c.view==='places' ? welcome(c) : shell(c));
++  root.innerHTML=String(c.view==='places' ? welcome(c) : shell(c,localViews));
+   if(c.view!=='places'){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;}
+@@ -714,2 +721,3 @@
+ function handle(action,fromAddress=false) {
++  const request=++actionId;
+   const [key,value,mode,day,start,target] = action.split(':');
+@@ -831,6 +839,10 @@
+       navigate('map',true);return;
+-    case 'pin':
+-      if(!c.pins?.[Number(value)])return;
+-      c.spot=c.pins[Number(value)]();
+-      show('spot');return;
++    case 'pin': {
++      const pick=c.pick;
++      if(!pick){message('Map still loading.');return;}
++      void pick(value,()=>request!==actionId).then(spot=>{
++        if(pick===c.pick && request===actionId && spot){c.spot=spot;show('spot');}
++      }).catch(()=>{if(pick===c.pick && request===actionId)message('Reconnect to see this spot.');});
++      return;
++    }
+     case 'layer': c.heat=value==='species'; navigate('map',true); return;
+@@ -844,3 +856,3 @@
+ }
+-dialog.addEventListener('cancel',()=>{activePanel=null;});
++dialog.addEventListener('cancel',()=>{actionId++;activePanel=null;});
+ root.addEventListener('submit',e=>{
+--- a/views.js
++++ b/views.js
+@@ -3,3 +3,3 @@
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, matchingDays, defaultRule, timeline, mapChoices, habitats } from './day.js';
++  nowSec, clock, format, outlook, timeline, mapChoices, habitats } from './day.js';
+ import {ruleText,ruleURL,tideReference} from './source-links.js';
+@@ -7,3 +7,2 @@
+
+-const topics = [];
+ const nws = 'https://www.weather.gov/marine/';
+@@ -394,3 +393,4 @@
+         <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
+-        <button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>
++        ${guestOnly && heat && mode==='Boat'?html`<button class="link" data-do="pin:list">Find a spot ${icon('next',15)}</button>`:
++          html`<button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>`}
+       </div>
+@@ -404,88 +404,4 @@
+
+-// Keep offline replies after the last shared exchange seen on this device.
+-// The server retains 12 exchanges, and several turns may share a second.
+-export function conversation(shared,local) {
+-  if(!shared?.length)return local;
+-  if(!local.length)return shared;
+-  const messages=shared.slice();
+-  for(let i=local.length-1;i>=0;i--) {
+-    const {after}=local[i];
+-    const index=after?.count ? shared.slice(0,after.count).findLastIndex(m=>m.at===after.at)+1 : 0;
+-    messages.splice(index,0,local[i]);
+-  }
+-  return messages;
+-}
+-
+-export function chat(ctx,docked=false,expanded=false) {
+-  const messages=conversation(ctx.member?.messages,ctx.messages);
+-  const place=nice(ctx.place);
+-  const here=ctx.pageName || ({trip:'Trip',alerts:'Notifications',port:'Port guide',map:'Fishing map',places:'California'})[ctx.view];
+-  return html`<section class="friend">
+-    <div class="friend-head"><img class="avatar" alt="" width="50" height="50" src="/rebuild-a/9ba2424af790d98fda2a/art/skipper.svg"><div><h1>Fishing Friend</h1>
+-      <p>${docked?place+' · '+(here||'Trip'):friendStamp(ctx)}</p></div>
+-      ${docked?html`<div class="dock-controls">${button('expand',expanded?'Restore chat':'Full screen',expanded?'shrink':'expand','bare')}
+-        ${button('hideFriend','Close chat','close','bare')}</div>`:button('friendInfo','About Fishing Friend','info','bare')}</div>
+-    <div class="friend-tools">
+-      <button class="chat-context" data-do="window">${icon('clock',16)} ${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} · ${ctx.mode} ${icon('down',14)}</button>
+-      <button class="link" data-do="account">${ctx.member?'My trips':'Sign in'}</button>
+-    </div>
+-    <div class="messages" role="log" aria-label="Conversation" aria-live="polite">
+-      <div class="bubble them">${ctx.greeting || 'Ask me about the tide, the weather or where to fish near '+place+'.'}</div>
+-      ${messages.map(m=>html`<div class="bubble ${m.side}">
+-        ${m.side==='me' && m.channel==='sms' && html`<small>By text</small>`}
+-        ${m.side==='me' && m.after && html`<small>On this screen only</small>`}${m.text}
+-        ${m.link && (!m.place || m.place===ctx.place.id) && (m.link.startsWith('/rebuild-a/9ba2424af790d98fda2a/rules?') ?
+-          html`<a href="${m.link}" class="link">${m.name} ${icon('next',15)}</a>` :
+-          html`<button class="link" data-do="${m.link}">${m.name} ${icon('next',15)}</button>`)}</div>`)}
+-    </div>
+-    ${ctx.member && html`<small class="local-questions" ${ctx.offline?'':'hidden'}>Offline · New questions stay on this screen.</small>`}
+-    <div class="prompts">${topics.map(q=>html`<button data-do="ask:${q}">${q}</button>`)}</div>
+-    <form id="ask"><input type="text" id="question" maxlength="320" required autocomplete="off" aria-label="Ask Fishing Friend" placeholder="Ask about this trip…"><button aria-label="Ask">${icon('send',20)}</button></form>
+-  </section>`;
+-}
+-
+-function slider(rule,key,label,min,max,step,unit) {
+-  const n=(rule || defaultRule(''))[key];
+-  const value=n===0?'Off':n+unit;
+-  if(!rule)return html`<div class="preview-limit">${label} <b id="${key}-out">${value}</b></div>`;
+-  return html`<label><span>${label} <output id="${key}-out">${value}</output></span>
+-    <input type="range" name="${key}" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}" aria-valuetext="${value}"></label>`;
+-}
+-export function alerts(ctx) {
+-  const {rule,place,mode,r}=ctx;
+-  const days=matchingDays(ctx);
+-  const target=ctx.guide.species.find(s=>s.id===(rule?.target || ctx.target));
+-  const status=ctx.offline?'Reconnect to check conditions':
+-    mode!=='Boat'?'Comfort is only rated for boats':
+-    !r.recent?'We need a newer forecast':days.length?'Your days this week':'No match in the forecast';
+-  return html`<section class="alert-page">
+-    <div class="alert-heading">${postcard(place.id)}<h1>Notifications</h1>
+-      <p>${nice(place)} · ${mode} · ${fishName(target)}</p></div>
+-    <div class="stack">
+-      <section class="card inset watch">
+-        <div class="section-line"><h2>${rule?'Watch is on':'Notifications are off'}</h2>
+-          <button role="switch" aria-label="Notify me about good days" aria-describedby="watch-help" aria-checked="${String(!!rule)}" class="switch" data-do="watch"><span></span></button></div>
+-        <div id="watch-help">
+-          <p><strong>7 days starting today (PT).</strong> Only Boat trips can match. ${mode==='Charter' && 'Ask your captain about this sailing.'}</p>
+-          <p>One notice per matching date here or on Trip while the app is open and online. No background alerts or forecast texts.</p>
+-          ${!rule && html`<p class="caption">Preview only. ${ctx.member?'Turn on the watch':'Sign in and turn on the watch'} to adjust these limits.</p>`}
+-        </div>
+-        <div class="sliders">${slider(rule,'comfort','Comfort at least',1,10,1,'/10')}
+-          ${slider(rule,'fishing','Fishing at least',0,10,1,'/10')}</div>
+-        ${rule && html`<div class="watch-state ${days.length?'hit':''}">${icon(days.length?'check':'clock',19)}
+-          <div><strong>${status}</strong>
+-          ${mode==='Boat' && html`<small>For Comfort alone, slide Fishing to Off.</small>`}
+-          ${days.map(d=>html`<small>${shortDay(d.start)} at ${clock(d.start)} PT · Comfort ${d.comfort}/10${rule.fishing?' · Fishing '+d.fishing+'/10':''}</small>`)}</div></div>`}
+-        <button class="link limits" data-do="limits" aria-expanded="${String(ctx.showLimits)}">
+-          My wind and wave limits ${icon('down',15)}</button>
+-        ${ctx.showLimits && html`<div class="sliders">${slider(rule,'wind','Wind up to',4,10,1,' kt')}${slider(rule,'wave','Seas up to',1,4,.5,' ft')}</div>`}
+-      </section>
+-      <section class="card inset bulletin"><h2>Marine warnings</h2>
+-        <p>${r.warnings.length?r.reason:r.checked?'No matching warning saved for these hours. Check for updates.':'Check for new warnings.'}</p>
+-        <button class="link" data-do="warnings">Check ${shortDay(r.start)} at ${hourLabel(ctx.slot)} ${icon('next',16)}</button></section>
+-      <button class="link" data-do="view:trip">See the forecast ${icon('next',15)}</button>
+-    </div></section>`;
+-}
+-export function shell(ctx) {
+-  const view = {trip, port, map:mapView, chat, alerts}[ctx.view];
++export function shell(ctx,local) {
++  const view = {trip, port, map:mapView}[ctx.view] || local[ctx.view];
+   return html`<div class="shell screen-${ctx.view}">${top(ctx)}
+@@ -734,3 +650,3 @@
+       ${row('sources','info','Sources & limits')}`);
+-    case 'spot': return sheet('Spot '+ctx.spot.number,ctx.spot.content);
++    case 'spot': return sheet(ctx.spot.title,ctx.spot.content);
+     case 'layers': {
+--- a/spots.js
++++ b/spots.js
+@@ -2,4 +2,4 @@
+ // public forecast. Equal displayed scores stay equal, with explicit tie breaks.
+-import {outlook,timeline,dateKey,shortDay,hourLabel,windowLabel,habitats} from './day.js';
+-import {html,mapName,nice,external,icon} from './ui.js';
++import {outlook,timeline,windowStart} from './day.js';
++import {html,nice,guestOnly} from './ui.js';
+ import {nearLine,depthLabel,overlap} from './depth.js';
+@@ -8,3 +8,2 @@
+ const compass=['N','NE','E','SE','S','SW','W','NW'];
+-const groundfish='https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
+ const WORLD=256*2**11;
+@@ -12,3 +11,2 @@
+ const metresPerPixel=y=>40075016.686/WORLD*Math.cos(latitude(y)*Math.PI/180);
+-const forecastNote='Spots share the nearest forecast in this region. Ties favor more of this bottom, then a shorter distance.';
+
+@@ -29,3 +27,4 @@
+   const hours=bySpecies[0].map(({t,h,row},i)=>({t,h,row,score:mean(bySpecies.map(list=>list[i].fishing))}));
+-  return hours.sort((a,b)=>Number(!!b.row)-Number(!!a.row) || b.score-a.score || a.t-b.t)[0];
++  const start=windowStart(day,context.slot);
++  return hours.filter(h=>h.t>=Math.max(start,context.now) && h.t<start+10800).sort((a,b)=>Number(!!b.row)-Number(!!a.row) || b.score-a.score || a.t-b.t)[0];
+ }
+@@ -93,9 +92,21 @@
+     const nearest=nearLine(lines,x,y,2.5);
+-    const today=dateKey(ctx.now);
+     const best=bestHours(context,targets,ctx.day);
+-    const now=ctx.day===today?best:bestHours(context,targets,today);
+-    return {...cell,name:offset(cell),reference:reference(cell),best,now,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
++    return {...cell,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
+       run:Math.ceil(distance/1852/12*60),origin:ref.center?nice(ref):ref.station};
+   }
+-  return {cells,describe,name,prefix};
++  const picks=guestOnly && ctx.mode==='Boat'?shortlist(cells,frame[1]):null;
++  if(picks && !picks.length)return {note:'No ranked patches within 20 nautical miles.'};
++  return {cells:picks||cells,picks,describe,name,prefix};
++}
++
++// Name the same three patches at every zoom. Keep adjacent pieces
++// of one reef together. Never create a missing or excluded sample.
++export function shortlist(cells,originY) {
++  const picks=[];
++  for(const c of cells){
++    if(c.distance>20*1852 || picks.some(p=>Math.hypot(p.x-c.x,p.y-c.y)*metresPerPixel(originY+c.y)<1200))continue;
++    picks.push({...c,letter:'ABC'[picks.length]});
++    if(picks.length===3)break;
++  }
++  return picks;
+ }
+@@ -110,4 +121,4 @@
+   // readable cell between the restriction key and the scale on a short phone.
+-  const gap=h>44 && width<2*w?5:8;
+-  const spread=Math.max(74,Math.min(width,height)*.16);
++  const gap=spots.picks?2:h>44 && width<2*w?5:8;
++  const spread=spots.picks?48:Math.max(74,Math.min(width,height)*.16);
+   for(const cell of spots.cells){
+@@ -119,3 +130,3 @@
+     for (const sign of [side,-side]){
+-      const rect={x:Math.round(sign===1?x-14:x-w+14),y:Math.round(y-h/2),w,h};
++      const rect={x:Math.round(cell.letter?x-w/2:sign===1?x-14:x-w+14),y:Math.round(y-h/2),w,h};
+       if(rect.x<6 || rect.x+w>width-6 || rect.y<5 || rect.y+h>height-5 ||
+@@ -137,3 +148,4 @@
+     html`<span>${prefix}</span>${name.slice(prefix.length)}`:name;
+-  return html`${pins.map(({name,cell,sign,prefix},i)=>html`<button class="spot-pin ${sign===1?'east':'west'}" data-do="pin:${i}"
++  return html`${pins.map(({name,cell,sign,prefix},i)=>cell.letter?
++    html`<button class="spot-pin mark" data-do="pin:${cell.letter}" aria-description="${name}, Fishing ${cell.score} out of 10"><b>${cell.letter}</b></button>`:html`<button class="spot-pin ${sign===1?'east':'west'}" data-do="pin:${i}"
+     aria-description="Spot ${i+1}, ${name}, Fishing ${cell.score} out of 10">
+@@ -141,33 +153 @@
+ }
+-
+-export function spotInfo(ctx,spot) {
+-  const {name,origin,rating,sample,depth,run,rank,best,now}=spot;
+-  const {members,factors:f,cap,station,score}=rating;
+-  const warning=members.find(m=>m.warnings.length)?.reason;
+-  const cards=members.map(m=>ctx.guide.species.find(s=>s.id===m.target));
+-  const advisory=warning || (ctx.offline?'Saved copy. Check marine alerts when you reconnect.':null);
+-  const ref=spot.reference;
+-  return html`${ref && html`<h3>${ref.feature}</h3>
+-    <p>${external(ref.link,ref.kind==='inventory'?'Historical reef record':ref.kind==='charted'?'Chart name':'USGS place name')} · ${ref.checked}</p>
+-    <small>Nearby reference only. ${ref.kind==='inventory'?'Structure may have changed. ':''}
+-      ${ref.sanctuary?'Check sanctuary rules. ':''}Check current closures before going.</small>`}
+-    <h3>${name} of ${origin}</h3>
+-    <p>${sample?'About '+sample+' ft deep':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
+-    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route. Not for navigation.</small>
+-    ${advisory && html`<p class="score-cap">${advisory}</p>`}
+-    <div class="outlook-top"><h3>${habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
+-    <p>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} PT · ${station} forecast</p>
+-    <h3>Highest Fishing outlook</h3>
+-    <p>Today · ${hourLabel(now.h)} PT · ${now.score}/10${now.row?now.t+3600<=ctx.now?' (past)':'':' · weather missing'}
+-      ${best!==now && html`<br>${shortDay(best.t)} · ${hourLabel(best.h)} PT · ${best.score}/10${!best.row?' · weather missing':''}`}</p>
+-    <h3>Why this spot</h3>
+-    <p>${rank===2?'Most':'Some'} of this patch has ${ctx.mapGroup==='rock'?'rocky':'soft'} bottom. ${forecastNote}</p>
+-    <details class="spot-score"><summary>How we got ${score}/10</summary>
+-      <p>Average of ${cards.map((c,i)=>mapName(c)+' '+members[i].fishing.score).join(', ')}. Each hour is capped before we average it.</p>
+-      <dl class="factors">${[['Season',f.base],['Tide',f.tide],['Light',f.light],['Recent reports',f.reports],['Conditions',-f.deduction]].map(([label,n])=>
+-        html`<div><dt>${label}</dt><dd>${n>0?'+':''}${n}</dd></div>`)}</dl>
+-      ${cap<10 && html`<p>Fishing capped at ${cap}/10. ${warning?'Marine alert in this window.':'Some conditions are unknown.'}</p>`}
+-    </details>
+-    <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
+-    <button class="primary" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
+-}
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -1 +1,58 @@
++// Load the detailed card when the visitor chooses a mark, off the map startup path.
++import {shortDay,hourLabel,windowLabel,habitats} from './day.js';
++import {html,mapName,external,icon,fishName} from './ui.js';
++const groundfish='https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
++const forecastNote='Spots share the nearest forecast in this region. Ties favor more of this bottom, then a shorter distance.';
+
++export function options(ctx,spots){
++  const {picks}=spots;
++  if(!picks?.length)return html`<p>${spots.note || 'No local survey for this choice.'}</p>`;
++  const caution=ctx.r.warnings.length || !ctx.r.checked || !ctx.r.comfort;
++  const reason=p=>p.rank===2?'Strong match':'Partial match';
++  const best=picks[0];
++  const tie=picks[1]?.score===best.score;
++  const basis=!tie && picks.length>1?'A has the highest fishing score for your time on the water.':
++    tie && picks[1].rank===best.rank?'A is closer than B, with the same score and a similar bottom.':
++    best.rank===2?'A has more of the bottom you’re looking for.':'A matches part of the surveyed bottom.';
++  return html`<h3>${fishName(ctx.r.card)} · ${shortDay(ctx.r.start)}</h3>
++    <p>${basis}</p>
++    ${caution && html`<p class="score-cap">${ctx.r.reason}</p>`}
++    ${picks.map(p=>html`<button class="option" data-do="pin:${p.letter}">
++      <b>${p.letter}</b><span>${spots.name(p)}<small>${reason(p)} · about ${Math.ceil(p.distance/1852/12*60)} min</small></span>
++      ${icon('next')}</button>`)}
++    <p class="caption">Straight-line estimates at 12 kt from ${ctx.place.center?ctx.place.name:ctx.place.station}. Actual runs vary. Picks stay put when you pan.</p>
++    <button class="link" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
++}
++
++export function spotInfo(ctx,spot) {
++  const {name,origin,rating,sample,depth,run,rank,best}=spot;
++  const {members,factors:f,cap,station,score}=rating;
++  const warning=members.find(m=>m.warnings.length)?.reason;
++  const cards=members.map(m=>ctx.guide.species.find(s=>s.id===m.target));
++  const advisory=warning || (ctx.offline?'Saved copy. Check marine alerts when you reconnect.':null);
++  const ref=spot.reference;
++  return html`${ref && html`<h3>${ref.feature}</h3>
++    <p>${external(ref.link,ref.kind==='inventory'?'Historical reef record':ref.kind==='charted'?'Chart name':'USGS place name')} · ${ref.checked}</p>
++    <small>Nearby reference only. ${ref.kind==='inventory'?'Structure may have changed. ':''}
++      ${ref.sanctuary?'Check sanctuary rules. ':''}Check current closures before going.</small>`}
++    <h3>${name} of ${origin}</h3>
++    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.letter==='A'?'First by fishing score, bottom and distance':'Alternate patch'}</p>`}
++    <p>${sample?'About '+sample+' ft deep':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
++    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route. Not for navigation.</small>
++    ${advisory && html`<p class="score-cap">${advisory}</p>`}
++    <div class="outlook-top"><h3>${habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
++    <p>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} PT · ${station} forecast</p>
++    <h3>Fishing outlook in this window</h3>
++    <p>${best?html`Highest remaining hour · ${hourLabel(best.h)} PT · ${best.score}/10${!best.row?' · weather missing':''}`:'No full hour remains. Choose a later departure.'}</p>
++    <h3>Why this spot</h3>
++    <p>${rank===2?'Most':'Some'} of this patch has ${ctx.mapGroup==='rock'?'rocky':'soft'} bottom. ${forecastNote}</p>
++    <details class="spot-score"><summary>How we got ${score}/10</summary>
++      <p>Average of ${cards.map((c,i)=>mapName(c)+' '+members[i].fishing.score).join(', ')}. Each hour is capped before we average it.</p>
++      <dl class="factors">${[['Season',f.base],['Tide',f.tide],['Light',f.light],['Recent reports',f.reports],['Conditions',-f.deduction]].map(([label,n])=>
++        html`<div><dt>${label}</dt><dd>${n>0?'+':''}${n}</dd></div>`)}</dl>
++      ${cap<10 && html`<p>Fishing capped at ${cap}/10. ${warning?'Marine alert in this window.':'Some conditions are unknown.'}</p>`}
++    </details>
++    <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
++    ${spot.letter && html`<button class="link" data-do="pin:list">Compare spots ${icon('next',16)}</button>`}
++    <button class="primary" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
++}
+--- a/map.js
++++ b/map.js
+@@ -2,3 +2,3 @@
+ import {habitats,mapChoices} from './day.js';
+-import {makeSpots,placePins,pinButtons,spotInfo} from './spots.js';
++import {makeSpots,placePins,pinButtons} from './spots.js';
+ import {known,surveyCache,visibleTiles,paintDepth,labelDepth,nearLine,depthLabel,overlap} from './depth.js';
+@@ -77,4 +77,5 @@
+   const left=clamp(x+11,6,g.canvas.clientWidth-w-21);
+-  const top=primary ? y-31 : y+6;
++  let top=primary ? y-31 : y+6;
+   const title={x:left,y:top,w:w+15,h:25},pin={x:x-6,y:y-6,w:12,h:12};
++  if(primary && occupied.some(r=>overlap(r,title)))title.y=top=y+6;
+   if(occupied.some(r=>overlap(r,title)||overlap(r,pin)))return;
+@@ -133,2 +134,17 @@
+   ctx.pins=[];
++  const picks=spots?.picks;
++  holder.classList.toggle('marks',!!picks);
++  ctx.pick=async (key,stale)=>{
++    const detail=await import('./spot-info.js');
++    if(!isCurrent() || stale())return;
++    if(key==='list')return {title:'Find a spot',content:detail.options(ctx,spots)};
++    const cell=picks?picks.find(p=>p.letter===key):ctx.pins[Number(key)]?.();
++    if(!cell || !spots?.describe)return;
++    const item=spots.describe(cell,lines,samples);
++    if(cell.letter){
++      scale=clamp(width*mpp(cell.y)/4000,fit,2**(manifest.max-10));
++      position(cell.x,cell.y);
++    }
++    return {title:'Spot '+(cell.letter||Number(key)+1),content:detail.spotInfo(ctx,item)};
++  };
+   // A named shore beach now has its own action beside the habitat chooser.
+@@ -312,4 +328,6 @@
+     const [ax,ay]=xy(anchor),[sx,sy]=xy([px,py]);
+-    if (ax>0&&ax<width&&ay>0&&ay<height) label(g,ax,ay,nice(place),true,occupied);
++    const port=()=>{if (ax>0&&ax<width&&ay>0&&ay<height)label(g,ax,ay,nice(place),true,occupied);};
++    if(!picks)port();
+     const pins=placePins(spots,view,holder.clientWidth,holder.clientHeight);
++    if(picks)port();
+     const signature=pins.map(p=>[p.name,p.cell.x,p.cell.y,p.cell.score,p.sign].join('/')).join('|');
+@@ -318,7 +336,3 @@
+       holder.innerHTML=String(pinButtons(pins));
+-      ctx.pins=pins.map(({cell},i)=>()=>{
+-        if(!spots?.describe)throw Error('No ranked survey here');
+-        const item=spots.describe(cell,lines,samples);
+-        return {number:i+1,content:spotInfo(ctx,item)};
+-      });
++      ctx.pins=pins.map(({cell})=>()=>cell);
+     }
+@@ -430,2 +444,8 @@
+     }
++    if(!remembered && picks?.length){
++      const xs=[anchor[0],...picks.map(c=>c.x)],ys=[anchor[1],...picks.map(c=>c.y)];
++      centerX=(Math.max(...xs)+Math.min(...xs))/2;
++      centerY=(Math.max(...ys)+Math.min(...ys))/2;
++      scale=clamp(Math.min((width-128)/(Math.max(...xs)-Math.min(...xs)),(height-190)/(Math.max(...ys)-Math.min(...ys))),fit,scale);
++    }
+     // Nothing to redo when the size, camera and panels match the last frame
+@@ -466,3 +486,3 @@
+     const text=match?'Nearby contour ≈ '+depthLabel(match.metres,hd)+'. ':'';
+-    if (!colors.length) {detail.textContent=text+(heat?'No habitat match in this survey.':'Seafloor shading shows relative depth.');return;}
++    if (!colors.length) {detail.textContent=text+(heat?note || 'No survey coverage for this layer.':'Seafloor shading shows relative depth.');return;}
+     const notes=[];
+--- a/style.css
++++ b/style.css
+@@ -778 +778,5 @@
+ }
++
++#spots.marks{width:44px;height:44px}
++.spot-pin.mark b{width:36px;height:36px;font-size:17px}
++.mark[data-do="pin:A"] b{background:#f9b53c;color:#052f37}
