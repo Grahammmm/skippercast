@@ -181,6 +181,84 @@ test('Spearfishing looks up the beach and compares only in-limit contour samples
   assert.match(screenDive({r,now:10,target:'reef-fish',diveLimit:20},{}),/no dive recommendation/);
 });
 
+test('the coastal rock overview extends the map without modifying any survey cells', async () => {
+  const {estimates}=await load('seabed');
+  const bands=Object.assign({},...await Promise.all(['north','central','south'].map(async id=>(await load('estimated-'+id)).bands)));
+  const {areas}=await data('places');
+  assert.equal(areas.length,21);
+  for(const {region:id} of areas){
+    const json=async name=>JSON.parse(await read(new URL('client'+scope+'maps/'+id+name+'.json',kit)));
+    const {frame}=await json(''), original=await json('.habitat');
+    const result=estimates(frame,bands,original);
+    assert.ok(result.length>0,id);
+    assert.deepEqual(original,await json('.habitat'));
+    assert.deepEqual(estimates(frame,bands,{...original,exclusions:null}),[]);
+    if(id==='morro-bay')assert.equal(result.length/4,1153);
+    if(id==='fort-bragg-point-arena')assert.ok(!original.rock.length && result.length/4>1500);
+  }
+  const shape=[3,1,20,10], span={0:'BEC'}, empty={exclusions:{rings:[]},rock:[],soft:[]};
+  assert.deepEqual(estimates(shape,span,empty),[1,1,1,1,3,1,1,1]);
+  for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
+});
+
+test('a Trip-only install skips coast estimates and a visited tile set works offline',async()=>{
+  const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
+  const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
+  const caches={open:async()=>({
+    addAll:items=>added.push(...items),
+    match:key=>store.get(key)?.clone(),put:(key,response)=>store.set(key,response.clone())
+  })};
+  let online=false,bad=false;
+  const fetch=async url=>{
+    calls.push(url);
+    if(!online)throw Error('Offline');
+    if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
+    return new Response(await read(join(root,url.slice(scope.length))),{headers:{'Content-Type':'text/javascript'}});
+  };
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  let task;
+  events.install({waitUntil:p=>{task=p;}});await task;
+  assert.ok(added.includes(scope+file('app')));
+  assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
+  assert.deepEqual(calls,[]);
+  const get=async id=>{
+    let response;
+    events.fetch({request:new Request(origin+scope+file(id)),respondWith:p=>{response=p;}});
+    return response;
+  };
+  online=bad=true;
+  assert.equal((await get('estimated-central')).status,503);
+  assert.equal(store.size,0);
+  bad=false;
+  for(const connected of [true,false]){
+    online=connected;
+    for(const id of ['seabed','estimated-central'])
+      assert.equal(await (await get(id)).text(),await read(join(root,file(id))));
+    assert.equal(store.size,2);
+  }
+  assert.deepEqual(calls,['estimated-central','seabed','estimated-central'].map(id=>scope+file(id)));
+  assert.equal((await get('estimated-north')).status,503);
+});
+
+test('wide guest charts keep measured index contours and preserve empty relief pixels',async()=>{
+  const {decodeDepth,paintDepth}=await load('depth');
+  const {contrast}=await load('shelf');
+  const json=async group=>JSON.parse(await read(new URL('client'+scope+group+'/morro-bay.json',kit)));
+  const chart=await json('maps'),lines=decodeDepth(await json('depth'),chart);
+  for(const width of [320,390,768,1440]){
+    const scale=Math.min(width/chart.frame[2],650/chart.frame[3]);
+    const view={width,height:650,scale,top:0,left:0,water:()=>true,avoid:[],panel:64,overview:true};
+    const {visible}=paintDepth(null,lines,view);
+    assert.ok(new Set(visible.map(p=>p.metres)).size>=3);
+    assert.ok(visible.every(p=>p.index && p.minzoom<=Math.floor(11.02+Math.log2(scale))));
+  }
+  const rgba=new Uint8ClampedArray([1,50,155,0,22,20,140,201,22,48,140,201]);
+  contrast(rgba);
+  assert.deepEqual([...rgba.slice(0,4)],[1,50,155,0]);
+  assert.ok(rgba[9]-rgba[5]>60);
+  assert.equal(rgba[11],201);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -281,7 +359,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

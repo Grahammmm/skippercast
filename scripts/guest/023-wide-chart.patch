@@ -1,0 +1,104 @@
+--- a/depth.js
++++ b/depth.js
+@@ -59,5 +59,3 @@
+
+-// A normal draw does both jobs. For a drag, first stroke the padded area
+-// alone. A null drawing context then collects only the current on-screen
+-// labels and the original survey parts used to inspect the chart.
++// Drag draws padded paths, then collects visible parts and labels with g=null.
+ export function paintDepth(g,lines,view,pathsOnly=false) {
+@@ -67,10 +65,11 @@
+   const major=g && new Path2D(),minor=g && new Path2D(),half=g && hd && new Path2D();
+-  const spacing=Math.max(3,Math.min(18,3*2**(12-zoom)));
++  const region=view.overview && !hd && zoom<11.5;
++  const labelRun=region?Math.max(.55,3.5*scale):3.5;
++  const spacing=region ? .35 : Math.max(3,Math.min(18,3*2**(12-zoom)));
+   for(const part of lines) {
+     const {points:p,metres,west,east,north,south,minzoom}=part;
+-    // Across a bay, keep index labels 10 m apart. Keep the source's major
+-    // intervals for native feet. At harbor scale label every 5 m.
++    // Keep short overview index lines at their source zoom. Only thin metric labels.
+     const step=zoom<11.5?20:zoom<12.5?10:5;
+     const metric=part.metric;
+-    const index=part.index && (!metric || metres%step===0);
++    const index=part.index && (region || !metric || metres%step===0);
+     if(metric && zoom<12.5 && !index)continue;
+@@ -89,3 +88,3 @@
+       count++;
+-      if (!index || run<3.5 || !safe(x,y,view) || !water(p[i],p[i+1]))continue;
++      if (!index || run<labelRun || !safe(x,y,view) || !water(p[i],p[i+1]))continue;
+       const options=suggestions.get(metres) || [];
+--- a/map.js
++++ b/map.js
+@@ -285,3 +285,15 @@
+   const gap=g.createPattern(hatch,'repeat') || '#254d63';
+-  let panFrame,landed,settle,drawnTiles;
++  let panFrame,landed,settle,drawnTiles,deep,requested;
++  function overview(){
++    if(!guestOnly || scale>=1)return image;
++    if(!requested){
++      requested=true;
++      import('./shelf.js').then(m=>{
++        if(disposed || !isCurrent())return;
++        deep=m.shelf(image);
++        panFrame=null;render();
++      }).catch(()=>{});
++    }
++    return deep || image;
++  }
+   if(guestOnly && heat && !shore && protectedWater && group.key==='rock'){
+@@ -312,3 +324,3 @@
+     g.fillStyle=gap;g.fillRect(0,0,w,h);
+-    g.drawImage(image,0,0,w,h);
++    g.drawImage(overview(),0,0,w,h);
+     const native=detailTiles(g,left,top);
+@@ -391,3 +403,3 @@
+     drawnLayout=key;
+-    const view={left,top,width,height,scale,occupied,hd,panel:sheet.offsetHeight,wide:matchMedia('(min-width:760px)').matches,
++    const view={left,top,width,height,scale,occupied,hd,overview:guestOnly,panel:sheet.offsetHeight,wide:matchMedia('(min-width:760px)').matches,
+       avoid:[xy(anchor),xy([px,py]),...manifest.points.map(([,a,b])=>xy(project([a,b],manifest.frame)))],
+--- a/shelf.js
++++ b/shelf.js
+@@ -1 +1,36 @@
++// The source is the published relief overview. Increase contrast in the
++// dark half only. Never read a depth off a colour or assign a gradient
++// to clamped pixels. Ground truth for the labels remains the contour pack.
++const tones=[
++  [0,3,10,26],[14,8,24,52],[20,14,42,77],[33,13,84,130],
++  [48,19,123,155],[72,28,151,171],[110,61,178,182],
++  [154,100,196,192],[196,140,214,204],[230,190,236,223],[255,246,253,251]
++];
++const lut=Array.from({length:256},(_,i)=>{
++  const hi=tones.findIndex(([g],j)=>j>0 && i<=g);
++  const a=tones[hi-1],b=tones[hi];
++  return [1,2,3].map(k=>Math.round(a[k]+(i-a[0])*(b[k]-a[k])/(b[0]-a[0])));
++});
++export function contrast(rgba){
++  for(let i=0;i<rgba.length;i+=4){
++    if(!rgba[i+3])continue;
++    const o=lut[rgba[i+1]];
++    rgba[i]=o[0];rgba[i+1]=o[1];rgba[i+2]=o[2];
++  }
++}
+
++const cache=new WeakMap();
++export function shelf(image){
++  if(cache.has(image))return cache.get(image);
++  const canvas=document.createElement('canvas');
++  const zoom=Math.min(1,1024/Math.max(image.width,image.height));
++  canvas.width=Math.round(image.width*zoom);canvas.height=Math.round(image.height*zoom);
++  const g=canvas.getContext('2d',{willReadFrequently:true});
++  if(!g)return image;
++  g.drawImage(image,0,0,canvas.width,canvas.height);
++  const pixels=g.getImageData(0,0,canvas.width,canvas.height);
++  contrast(pixels.data);
++  g.putImageData(pixels,0,0);
++  cache.set(image,canvas);
++  return canvas;
++}
+--- a/views.js
++++ b/views.js
+@@ -706,2 +706,3 @@
+   return html`<h3>Depth &amp; relief</h3>
++    ${guestOnly && html`<p>The wide view brings out differences in deep blues. Shading levels off at 900 ft. Read the lines for approximate depth.</p>`}
+     <p>${native?(trial?'Morro Bay private trial · 1 m source grids where available.':'Regional relief · local detail tiles.'):'Regional overview · fine tiles unavailable at this view.'}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep measured index contours visible over the coastal overview and make darker depths easier to distinguish. Preserve the survey limits and gaps.
+
+- Distinguish estimated rocky ground outside a local survey from measured reef edges. Fetch just the coast in view and keep estimates out of stop selections, route plans and GPX files.
+
 - Compare surveyed depths near a beach, check tide and parking, and keep a personal depth reminder in the current tab.
 
 - Find a beach or pier on the Shore map and compare access, parking and the nearest mix of sand and rock.

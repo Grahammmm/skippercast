@@ -6,10 +6,11 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'beaches', 'places', 'connect', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'map', 'app'];
-const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive']);
+const modules = ['ui', 'beaches', 'places', 'connect', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf']);
+const optional = ['seabed','estimated-north','estimated-central','estimated-south'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
@@ -141,6 +142,7 @@ export async function addGuestEditions(dist) {
       if (name === previous) continue;
       await writeFile(join(root,name), body, {flag:'wx'});
       edition.staticFiles.push(name);
+      if (optional.includes(id)) continue;
       if (!previous && additions.has(id)) {
         // Cache it with the shell, without adding a startup preload.
         const pin = "'/how-we-score', '/style.css',";
@@ -169,6 +171,20 @@ export async function addGuestEditions(dist) {
     const old = edition.sw.match(/const name = prefix \+ '[a-f0-9]{16}';/)[0];
     edition.sw = replace(edition.sw, old, "const name = prefix + '" + version + "';");
   }
+  // Keep coast estimates out of the Trip install. Like a visited guide,
+  // each module can reopen from the current scoped cache after use.
+  const paths = optional.map(id => {
+    const name = active(edition, id);
+    if (!name) throw Error('Missing overlay ' + id);
+    return "'/" + name + "'";
+  });
+  const lists = "shell.push('/species',";
+  edition.sw = replace(edition.sw, lists, 'const overlays=new Set(['+paths.join(',')+']);\n'+lists);
+  edition.sw = replace(edition.sw, 'if (!shell.includes(path) && !regional.test(path)',
+    'if (!shell.includes(path) && !overlays.has(path) && !regional.test(path)');
+  const svg = "if(path.endsWith('.svg'))";
+  edition.sw = replace(edition.sw, svg,
+    "if(overlays.has(path))return type==='application/javascript' || type==='text/javascript';\n  "+svg);
   // Guides are no-store documents, also included in the versioned shell.
   await writeFile(join(root,guide), source[guide]);
   await writeFile(entry, 'export default ' + JSON.stringify(edition) + ';\n');
