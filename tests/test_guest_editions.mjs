@@ -531,6 +531,23 @@ test('an opened card offers a direct choice of a trip of my own',async()=>{
   assert.match(String(top({...trip,fromCard:true})),/data-do="places" aria-label="Plan my own trip/);
 });
 
+test('only supported local encoders offer a clip and it follows the selected order and deadline',async()=>{
+  const {movieType,sequence}=await load('share-image');
+  const browser={HTMLCanvasElement:class {captureStream(){}},MediaRecorder:{isTypeSupported:type=>type.includes('vp8')}};
+  assert.equal(movieType(browser),'video/webm;codecs=vp8');
+  assert.equal(movieType({}),undefined);
+  assert.equal(movieType({...browser,MediaRecorder:{isTypeSupported:()=>false}}),undefined);
+  const day=Date.parse('2026-12-17T15:00:00Z')/1000;
+  const stops=Array.from('CAB',(letter,i)=>({letter,arrive:day+1800+3600*i,leave:day+3600+3600*i}));
+  const plan={ramp:{name:'Morro Bay Public Launch'},back:13,route:{stops,arrive:day+5*3600,order:'CAB'}};
+  const pins=stops.map((p,i)=>({name:p.letter,x:50+200*i,y:420}));
+  const result=sequence(plan,7,pins);
+  assert.deepEqual([1,2,3].map(i=>result.at((i+.5)*result.duration/5).pin),pins);
+  assert.deepEqual([1,2,3].map(i=>result.at((i+.5)*result.duration/5).column),[417,647,877]);
+  assert.equal(result.at(99999).detail,'By 1 pm PT · 60 min spare');
+  assert.throws(()=>sequence(plan,7,pins.toReversed()));
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
