@@ -6,10 +6,10 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'beaches', 'places', 'connect', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'map', 'app'];
-const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf']);
+const modules = ['ui', 'beaches', 'places', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore']);
 const optional = ['seabed','estimated-north','estimated-central','estimated-south'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
@@ -116,16 +116,17 @@ export async function addGuestEditions(dist) {
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
   const root = join(dist,'client',edition.scope);
   const source = await originals(root, edition);
-  const oldDepth = source['depth.js'];
+  const oldDepth = source['depth.js'], oldSeasons = source['catalog/seasons.js'];
   let style = sheet;
   for (const delta of editions) {
     const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
     const names = {}, app = chartLoader(source['app.js'], edition);
     for (const id of modules) {
-      // Older charts import plain depth.js. Preserve every byte of these
-      // releases until an edition supplies the corresponding new reader.
+      // Older charts and trips import the original files. Preserve every
+      // byte of those releases until each input first changes.
       if (id === 'depth' && source['depth.js'] === oldDepth) continue;
+      if (id === 'catalog/seasons' && source['catalog/seasons.js'] === oldSeasons) continue;
       const previous = active(edition,id);
       let body = id === 'app' ? app : source[id + '.js'];
       if (!previous && additions.has(id) && body === '\n') continue;
