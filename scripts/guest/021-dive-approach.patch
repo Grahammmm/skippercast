@@ -1,0 +1,756 @@
+--- a/app.js
++++ b/app.js
+@@ -1,3 +1,3 @@
+ import {html,nice,fishName,element,screens,guestOnly,reef} from './ui.js';
+-import {modes, fishingStyle, nearest, directory, supportedPlaces, welcome, tripCatalog} from './places.js';
++import {modes, fishingStyle, nearest, searchDirectory, supportedPlaces, welcome, tripCatalog} from './places.js';
+
+@@ -63,7 +63,5 @@
+ let placing;
+-/** @type {string[]} */
+-let delivered=[];
+ // Keep a visible match while the user adjusts more than one slider. Recompute
+ // its window each time. Leaving the page still consumes the daily notice.
+-let visibleNotices=new Set();
++const notices={visible:new Set(),delivered:/** @type {string[]} */([])};
+ let noticeRun=0;
+@@ -90,3 +88,3 @@
+     c.search=e.target.value;
+-    element('directory').innerHTML=String(directory(c));
++    searchDirectory(c,element('directory'));
+     root.querySelectorAll('[data-do^="coast:"]').forEach(b=>b.setAttribute('aria-pressed',
+@@ -141,3 +139,3 @@
+ const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,expiredPlan,friendStamp,comparison,forecastResult,forecastClock},
+-  {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,matchingDays,newNotices,dateKey,shift,shortDay,clock,hour,slots,windowStart}]
++  {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+   =await planner;
+@@ -146,3 +144,3 @@
+   watches=c.member?.watches || {};
+-  if(!c.member || op==='confirm') {delivered=[];visibleNotices.clear();}
++  if(!c.member || op==='confirm') {notices.delivered=[];notices.visible.clear();}
+   if(!c.places || placing)return;
+@@ -337,2 +335,6 @@
+ }
++function jumpToHeading(heading){
++  heading.focus({preventScroll:true});
++  heading.scrollIntoView({block:'start'});
++}
+ // Closing a sheet restores its opener. Keep that exact control across
+@@ -343,3 +345,3 @@
+     const next=root.querySelector('#tripSeason');
+-    if(next instanceof HTMLElement)next.focus();
++    if(next instanceof HTMLElement)jumpToHeading(next);
+   };
+@@ -373,3 +375,3 @@
+ function render(reset=false) {
+-  if(reset)visibleNotices.clear();
++  if(reset)notices.visible.clear();
+   closePanel();
+@@ -428,3 +430,3 @@
+         stopMap=map.dispose; zoom=map.zoom;
+-        if(plan && plan===actionId)handle('pin:plan');
++        if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
+       }
+@@ -442,47 +444,10 @@
+
+-// Only signed-in, enabled watches read another region. There is no push carrier.
+ async function checkNotifications(page) {
+-  const run=++noticeRun, today=dateKey(nowSec());
++  const run=++noticeRun;
+   const box=document.getElementById('notices');
+-  if (!box || !c.member || !c.guide || !c.places || document.hidden || !navigator.onLine) return;
+-  const pending=[];
+-  const packs=new Map();
+-  if(c.place && !c.cached && c.pack) packs.set(c.place.region,c.pack);
+-  for (const [key,rule] of Object.entries(watches)) {
+-    if (!validRule(rule)) continue;
+-    const [id,mode]=key.split(':');
+-    const place=findPlace(id);
+-    if (!place || !modes.includes(mode) || key!==watchKey(place,mode)) continue;
+-    const area=c.places.areas.find(a=>a.region===place.region);
+-    if (!area) continue;
+-    if (!packs.has(place.region)) {
+-      let cached=false;
+-      const pack=await load(regionURL(place.region),()=>{cached=true;},undefined,true).catch(()=>null);
+-      packs.set(place.region,cached?null:pack);
+-    }
+-    const pack=packs.get(place.region);
+-    if (!pack) continue;
+-    const context={area,place,mode,guide:c.guide,places:c.places,pack,rule,now:nowSec()};
+-    for (const d of matchingDays(context)) pending.push({...d,place,mode,rule});
+-  }
+-  if (!pending.length) {if(run===noticeRun && page===generation)visibleNotices.clear();return;}
+-  const present=()=>{
+-    if (run!==noticeRun || page!==generation || document.hidden || !navigator.onLine || !box.isConnected) return;
+-    const store='rebuild-a-shown-v1';
+-    try {
+-      const past=JSON.parse(localStorage.getItem(store) || '[]');
+-      if (Array.isArray(past)) delivered.push(...past);
+-    } catch { /* Per-tab while storage is unavailable. */ }
+-    const {freshDays,seen}=newNotices(pending,delivered,today);
+-    delivered=seen;
+-    const shown=pending.filter(d=>visibleNotices.has(d.key)||freshDays.includes(d));
+-    visibleNotices=new Set(shown.map(d=>d.key));
+-    if (!shown.length) return;
+-    box.innerHTML=String(html`${shown.map(d=>html`<button class="matched" data-do="openDay:${d.place.id}:${d.mode}:${d.day}:${d.start}">
+-      ${nice(d.place)} · ${d.mode} · ${shortDay(d.start)} at ${clock(d.start)} PT · Comfort ${d.comfort}/10
+-      ${d.rule.fishing ? ' · Fishing '+d.fishing+'/10' : ' · Comfort only'}</button>`)}`);
+-    try { localStorage.setItem(store,JSON.stringify(seen)); } catch { /* Memory only. */ }
+-  };
+-  if (navigator.locks) await navigator.locks.request('skippercast-notices',present).catch(()=>{});
+-  else present();
++  if(guestOnly || !box || !c.member || !c.guide || !c.places || document.hidden || !navigator.onLine)return;
++  const active=()=>run===noticeRun && page===generation && !!c.member && !document.hidden && navigator.onLine && box.isConnected;
++  const mod=localViews??=await import('./dock.js').catch(()=>null);
++  if(mod && active())await mod.checkWatches(c,watches,notices,box,active,findPlace,
++    (region,onCache)=>load(regionURL(region),onCache,undefined,true));
+ }
+@@ -764,5 +729,8 @@
+   switch(key) {
++    case 'diveReach':
+     case 'diveLimit':
+-      if(c.mode==='Spearfishing' && (value==='0' || c.styleGuide?.depths.includes(Number(value)))){
+-        c.diveLimit=Number(value)||undefined; render();
++      if(c.mode==='Spearfishing' && (key==='diveReach'?[100,200,300,500].includes(+value):value==='0'||c.styleGuide?.depths.includes(+value))){
++        c[key]=+value||undefined;
++        if(c.view==='map')openPlan=request;
++        render();
+       }
+@@ -799,5 +767,3 @@
+       else if(c.view==='map')navigate('port');
+-      const heading=element(key);
+-      heading.focus({preventScroll:true});
+-      heading.scrollIntoView({block:'start'});
++      jumpToHeading(element(key));
+       return;
+--- a/beaches.js
++++ b/beaches.js
+@@ -1 +1,114 @@
++// NOAA shoreline vertices and the California Coastal Trail reference
++// at Silver Strand (no sand classification there). The five Southern
++// California additions use Coastal Commission access references.
++export const beaches={
++  "crescent-city":["South Beach",[-124.168624,41.742629],
++    "Look for signed spaces by Anchor Way and Starfish Way. Follow the marked approach to the sand.",
++    "https://www.ccharbor.com/files/04b1db281/South%2BBeach%2BBathroom%2BFacility%2B-%2BRFP%2BDetails%2Bwith%2BAddendum%2B%28download%29.pdf#page=3"],
++  "humboldt-bay":["Samoa Dunes",[-124.233884,40.765432],
++    "Follow New Navy Base Road south to the recreation area parking. Watch for off-highway vehicles.",
++    "https://www.blm.gov/visit/samoa-dunes"],
++  "shelter-cove":["Black Sands Beach",[-124.080114,40.046677],
++    "Use the upper lot at the end of Beach Road. Expect a steep descent and loose gravel before the sand.",
++    "https://www.blm.gov/visit/black-sands-beach"],
++  "noyo-harbor":["Caspar Beach",[-123.817234,39.361998],
++    "Check beach-side parking across from Caspar Beach RV Park. Leave the campground spaces clear.",
++    "https://www.meetmendocino.com/caspar-beach/"],
++  "pillar-point":["Francis Beach",[-122.447285,37.467461],
++    "Use the state beach day lot at the ocean end of Kelly Avenue.",
++    "https://www.parks.ca.gov/?lang=en&page_id=531"],
++  "santa-cruz":["Twin Lakes",[-121.998259,36.962635],
++    "Check signed stalls alongside the beach on East Cliff Drive. Read seasonal and permit limits first.",
++    "https://www2.santacruzcountyca.gov/planning/plnmeetings/PLNSupMaterial/Zoning/Minutes/2011/20110121/005.pdf#page=57"],
++  "monterey":["Monterey State Beach",[-121.857846,36.611803],
++    "For the north entrance, head west from the Highway 218 exit in Seaside to the beach lot.",
++    "https://www.parks.ca.gov/?page_id=576"],
++  "morro-bay":["Morro Strand",[-120.866416,35.394744],
++    "Try the west side of Beachcomber near Java Street where signs allow. Expect a steep path onto sand. Skip the 24th Street and Studios lots.",
++    "https://www.morrocoastaudubon.org/p/bfg-section-b.html"],
++  "port-san-luis":["Pismo Beach",[-120.641796,35.134773],
++    "Look for public parking at the end of Addie Street. The pier lot is another option.",
++    "https://www.pismobeach.org/300/Pismo-State-Beach-Pier-Promenade-Creek"],
++  // Coastal Access Points 897, 956, 1097, 1156, 1345 · sandy beach and parking.
++  "santa-barbara":["East Beach",[-119.67134,34.416648],
++    "Try the paid spaces near the Cabrillo Pavilion at 1118 East Cabrillo Boulevard.",
++    "https://sbparksandrec.santabarbaraca.gov/venues/east-beach-pavilion-beach"],
++  "ventura":["San Buenaventura State Beach",[-119.280055,34.269512],
++    "Take the Seaward Avenue exit and follow the state beach signs to the day-use lots.",
++    "https://www.parks.ca.gov/?page_id=600"],
++  "marina-del-rey":["Dockweiler State Beach",[-118.436873,33.931068],
++    "Check the first two beach lots off the Imperial Highway entrance.",
++    "https://beaches.lacounty.gov/dockweiler-beach-fire-pits/"],
++  "long-beach":["Cabrillo Beach · San Pedro",[-118.28362,33.710469],
++    "Look for the beach lot off Stephen M. White Drive. Check posted fees and stay clear of harbor traffic.",
++    "https://www2.laparks.org/sites/default/files/pdf/commissioner/2026/apr16/26-081.pdf#page=65"],
++  "oceanside":["Oceanside Harbor Beach",[-117.394544,33.205538],
++    "Use the paid beach lots by the north end of North Pacific Street. Check the signs for time limits.",
++    "https://www.ci.oceanside.ca.us/government/public-works/maintenance-operations-division/parking-enforcement/summertime-beach-parking"],
++  "newport-beach":["Corona del Mar",[-117.874651,33.592984],
++    "Look for the beach lot south of Jasmine Street and Ocean Boulevard.",
++    "https://www.newportbeachca.gov/i-am-a/visitor/parking/city-parking-lots-and-metered-parking"],
++  "dana-point":["Doheny",[-117.687184,33.46184],
++    "Look for the larger parking area in the North Day Use section.",
++    "https://www.dohenystatebeach.org/wp-content/uploads/2013/05/Doheny-Beach-Brochure.pdf#page=4"],
++  "bodega-bay":["Portuguese Beach",[-123.081381,38.378213],
++    "Look for the Portuguese Beach lot on the Sonoma Coast. Check the path and tide before descending.",
++    "https://filelib.wildlife.ca.gov/Public/OSPR/WebMapping/ACP/dfg_ospr_acp2/pdfs/shoreline_access/Sonoma_County/16_Portuguese_Beach.pdf#page=1"],
++  "san-diego":["Silver Strand",[-117.13844,32.624566],
++    "Enter from Highway 75. Use the ocean-side day lots. Check water-contact closures before visiting.",
++    "https://parks.ca.gov/?page_id=654"]
++};
+
++export const docks={
++  "humboldt-bay":["Adorni Center Pier",1,
++    "Check the signed bayside spaces at Adorni Center. Trail work can limit parking.",
++    "https://www.eurekaca.gov/220/Eureka-Waterfront-Trail"],
++  "bodega-bay":["Spud Point Pier",82,
++    "Look for public parking at Spud Point Marina. Leave reserved berths clear.",
++    "https://californiacoastaltrail.org/info-point/spud-point-marina/"],
++  "pillar-point":["Pillar Point Harbor Pier",61,
++    "Use the main harbor lot. The small fishing pier is near the far end.",
++    "https://www.pierfishing.com/pillar-point-harbor-pier/"],
++  "santa-cruz":["Santa Cruz Wharf",75,
++    "Check the wharf parking signs. Stay within the sections open to visitors during repairs.",
++    "https://www.santacruzca.gov/Government/City-Departments/Parks-Recreation/Santa-Cruz-Wharf/Wharf-Parking-Information"],
++  "monterey":["Municipal Wharf 2",46,
++    "Check the city lot west of the wharf entrance at Figueroa Street.",
++    "https://monterey.gov/Document%20Center/CommDev/Planning/Land-Use-Plans/Coastal/Land-Use-Plan-Monterey-Harbor.pdf#page=31"],
++  "morro-bay":["North T-Pier",97,
++    "Check the lot beside 1275 Embarcadero. The wood deck has a raised edge. Check step-free access before traveling.",
++    "https://www.pierfishing.com/morro-bay-north-t-pier/3/"],
++  "port-san-luis":["Pismo Beach Pier",62,
++    "Try the lot beside the pier. The end of Addie Street also has public parking.",
++    "https://www.pismobeach.org/300/Pismo-State-Beach-Pier-Promenade-Creek"],
++  "santa-barbara":["Stearns Wharf",83,
++    "Check wharf parking signs and time limits. Vehicles over 20 feet cannot enter.",
++    "https://stearnswharf.org/stearns-wharf-parking-map/"],
++  "marina-del-rey":["Venice Pier",85,
++    "Check the beach lot by Washington Boulevard and Ocean Front Walk.",
++    "https://beaches.lacounty.gov/wp-content/uploads/2016/10/SCHC_Mar2009_sm.pdf#page=85"],
++  "long-beach":["Belmont Pier",10,
++    "Check access to the pier lot from South Termino Avenue. Watch for work zones.",
++    "https://www.longbeach.gov/globalassets/pw/media-library/documents/projects/belmont-veterans-memorial-pier-enhancements/belmont-pier-visioning-study#page=16"],
++  "newport-beach":["Balboa Pier",9,
++    "Use the paid Balboa Pier lot. Check overnight limits and posted fees.",
++    "https://newportbeachca.gov/i-am-a/visitor/parking/city-parking-lots-and-metered-parking"],
++  "dana-point":["Dana Point Harbor Pier",18,
++    "Check posted public spaces on Dana Point Harbor Drive east of Casitas Place. Leave retail spaces clear.",
++    "https://danapointharbor.com/plan-your-visit/parking/"],
++  "oceanside":["Oceanside Harbor Pier",55,
++    "Use the city harbor parking map below. Check posted limits in the public harbor lots.",
++    "https://www.ci.oceanside.ca.us/government/public-works/harbor"],
++  "san-diego":["Shelter Island Pier",78,
++    "Check the public spaces at Shoreline Park on Shelter Island. Some are metered.",
++    "https://www.portofsandiego.org/experiences/where-go/shelter-island/shelter-island-shoreline-park"]
++};
++
++// Reuse the same named public access as the charts. A match opens the
++// port forecast. A pier alone is never a dive entry.
++export function entryName(id,mode,q){
++  if(!q || (mode!=='Shore' && mode!=='Spearfishing'))return;
++  const beach=beaches[id]?.[0],pier=mode==='Shore' && docks[id]?.[0];
++  if(beach && (beach.toLowerCase().includes(q) || /^(beach|surf|surf ?fishing|surfperch)$/.test(q)))return beach;
++  if(pier && (pier.toLowerCase().includes(q) || q==='pier'))return pier;
++}
+--- a/conditions.js
++++ b/conditions.js
+@@ -91,2 +91,44 @@
+
++// Look only at model hours that precede this departure. These are
++// regional clues for a conversation at the water, never a visibility
++// measurement, forecast in feet or reason to clear an entry.
++const energetic=(ft,seconds)=>ft>=3 && ft*ft*seconds>=110;
++export function leadIn(point,grid,start,now,saved){
++  const rain=new Map();
++  if(fresh(point?.windAt,now,18) && point.windAt<=saved && Array.isArray(point.coast)){
++    for(const row of point.coast){
++      const t=row?.[0],mm=row?.[3];
++      if(!Number.isInteger(t) || t%hour || t<point.windAt || t<start-72*hour || t>=start)continue;
++      rain.set(t,rain.has(t) || !valid(mm,250)?null:mm);
++    }
++  }
++  const amounts=[...rain.values()].filter(v=>v!==null);
++  let stir;
++  if(grid && fresh(grid.issued,now,18)){
++    for(const [at,h] of grid.hours){
++      if(!h || at<grid.issued || at<start-24*hour || at>=start || !energetic(h.feet,h.period))continue;
++      if(!stir || stir.at<at)stir={...h,at,name:grid.name};
++    }
++  }
++  return {rain:amounts.reduce((sum,v)=>sum+v,0),hours:amounts.length,stir};
++}
++
++export function clarity(d){
++  if(d?.lead?.rain>0 || d?.rain>0)return 'Rain runoff can cloud shallow water.';
++  if(d?.lead?.stir || energetic(d?.feet,d?.period))return 'Long or large waves could stir up sediment.';
++  if(d?.color?.chl>=1.5)return 'Surface chlorophyll suggests greener water.';
++  if(d?.wind>10)return 'Wind may disturb the surface.';
++  return null;
++}
++
++export function visibilityNotes(d){
++  const lead=d?.lead,s=lead?.stir;
++  if(!lead)return '';
++  const amount=lead.rain>0 && lead.rain<.1?'Under 0.1':decimal(lead.rain);
++  return html`<p class="caption">${lead.hours?
++    'Port rain model · '+amount+' mm across '+lead.hours+' of 72 hours before departure.':
++    'No pre-trip rain history here.'} ${lead.hours<72 && 'Check for recent runoff.'}</p>
++    ${s && html`<p class="caption">${s.name} · ${decimal(s.feet)} ft waves at ${decimal(s.period)} s forecast for ${stampPT(s.at)}.</p>`}`;
++}
++
+ function coast(ctx,state,length){
+@@ -105,2 +147,4 @@
+   return {
++    lead:ctx.mode==='Spearfishing' && length===3 && !ctx.offline && state.start>=now?
++      leadIn(point,grid,state.start,now,pack.saved):undefined,
+     wind:complete?Math.max(...weather.map(h=>h?.wind??NaN)):null,gust:complete?Math.max(...weather.map(h=>h?.gust??NaN)):null,rain,
+@@ -164,3 +208,3 @@
+ export function depthChoices(ctx){
+-  return html`<p>Reminder only · spots are not filtered. Your limit stays in this tab. Check the depth, tide and exit with your buddy.</p>
++  return html`<p>Filter chart readings in feet. Beach markers stay visible without a matching depth. Your choice stays in this tab. Check the depth, tide and exit with your buddy.</p>
+     ${[0,...depths].map(n=>html`<button class="option" data-do="diveLimit:${n}" aria-pressed="${String(n===(ctx.diveLimit||0))}">${n?n+' ft':'No limit set'}</button>`)}`;
+@@ -181,3 +225,3 @@
+     <div class="section-line"><h2>${dive?'At the entry':grid?.name||'Shore conditions'}</h2>${icon(mode)}</div>
+-    ${dive && row('diveDepth','Spearfishing',diveLimit?'My max depth · '+diveLimit+' ft':'What’s your max depth?','Reminder only · spots are not filtered')}
++    ${dive && row('diveDepth','Spearfishing',diveLimit?'My max depth · '+diveLimit+' ft':'What’s your max depth?','Filter chart readings · beach markers stay visible')}
+     <div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
+@@ -188,5 +232,6 @@
+       ${stat('Water temperature',buoy?'Buoy '+buoy.station+' · '+stampPT(buoy.time):'No recent buoy reading',number(buoy?.fahrenheit,'°F'))}
+-      ${stat('Underwater visibility','Check with your buddy at the entry','Unknown')}
++      ${stat('Underwater visibility',clarity(d)||'Check with your buddy at the entry','Unknown')}
+       ${color && stat('Surface chlorophyll',stampPT(color.at)+' · '+color.km+' km away',decimal(color.chl)+' mg/m³')}
+       ${stat('Swell shelter',grid?'Nearshore estimate at '+grid.name:'No entry observation','Unverified')}</dl>
++      ${visibilityNotes(d)}
+       <p class="caption">Check surge and the exit in person. ${color && 'Water color alone cannot tell you how far you can see.'}</p>`:
+--- a/dive.js
++++ b/dive.js
+@@ -1 +1,264 @@
++// Planning references only. The chart cannot certify an entry, a swim,
++// visibility or the depth someone will encounter after tide and swell.
++import {html,decimal,external,row,fishName} from './ui.js';
++import {shortDay,nowSec,windowLabel,outlook} from './day.js';
++import * as styleGuide from './conditions.js';
++import {segments} from './shore.js';
++import {parkingNote} from './highlights.js';
++import {rocks,sand,piers} from './shore-lines.js';
++import {beaches} from './beaches.js';
++import {holdReef,latitude} from './spots.js';
+
++const metres=y=>40075016.686/524288*Math.cos(latitude(y)*Math.PI/180);
++const rules='https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs';
++const park='https://www.parks.ca.gov/?page_id=';
++const other={
++  'morro-bay':[['Spooners Cove',[-120.88851,35.27558],'Use the marked beach approach. Coralina Cove access is closed.',park+'592']],
++  'port-san-luis':[['Olde Port Beach',[-120.748499,35.178455],'Keep clear of boat channels, piers and launch traffic. Check local limits.','https://www.portsanluis.com/2202/Boating-and-Watersports']]
++};
++
++export function shoreRefs(place,frame,project){
++  const points=[];
++  const base=Object.hasOwn(beaches,place.id)?[beaches[place.id]]:[];
++  for(const [name,xy,parking,url] of [...base,...(other[place.id]||[])]){
++    const [x,y]=project(xy,frame);
++    if(x>=0 && y>=0 && x<frame[2] && y<frame[3])points.push({name,parking,url,x,y,letter:String(points.length+1)});
++  }
++  return points;
++}
++
++function bed(grid,x,y){
++  for(let i=0;i<grid?.length;i+=4){
++    if(y>=grid[i+1] && y<grid[i+1]+2 && x>=grid[i] && x<grid[i]+2*grid[i+2])return true;
++  }
++  return false;
++}
++
++// Use one measured contour vertex. Never interpolate between lines or
++// push a point onto land to manufacture a shorter approach.
++export function approach({frame,point,max,yards,lines,habitat,key,water,blocked}){
++  if(!styleGuide.depths.includes(max) || ![100,200,300,500].includes(yards) || !habitat?.exclusions || blocked(point.x,point.y))return;
++  const {x:a,y:b}=point,m=metres(frame[1]+b),radius=yards*.9144/m;
++  const grid=key==='rock'||key==='soft'?habitat[key]:null;
++  let best;
++  for(const part of lines){
++    if(!Number.isFinite(part.metres) || part.metres<=0 || part.metres>max*.3048 ||
++      part.west>a+radius || part.east<a-radius || part.north>b+radius || part.south<b-radius)continue;
++    for(let j=0;j<part.points.length;j+=2){
++      const x=part.points[j],y=part.points[j+1];
++      const d=Math.hypot(x-a,y-b)*m/.9144;
++      if(!Number.isFinite(d) || d>yards || x<0 || y<0 || x>=frame[2] || y>=frame[3])continue;
++      const match=bed(grid,x,y);
++      if(best && (best.match && !match || best.match===match && best.d<=d))continue;
++      if(!water(x,y) || blocked(x,y))continue;
++      best={x,y,d,yards:Math.ceil(d),feet:Math.ceil(part.metres/.3048*10-1e-7)/10,match};
++    }
++  }
++  return best;
++}
++
++
++// Compare contour readings near historical shoreline segments. These are
++// NOT beach approaches. Index the true segment bounds to avoid connecting
++// gaps, chart edges or two sides of a bay. Distances use the local scale.
++export function coastReadings({lines,frame,from,max,yards,key,habitat,water,blocked,edges,traffic}){
++  if(!habitat?.exclusions || ![100,200,300,500].includes(yards) ||
++     !styleGuide.depths.includes(max) || !['rock','soft'].includes(key))return [];
++  const [a,b]=from;
++  const index=new Map();
++  const search=metres(frame[1])/1.01;
++  const limit=25000/search,buffer=yards*.9144/search;
++  const cell=n=>Math.floor(n/12);
++  for(const path of edges){
++    for(let i=1;i<path.length;i++){
++      const [u,v]=path[i-1],[r,s]=path[i];
++      const west=Math.max(a-limit,Math.min(u,r)-buffer),east=Math.min(a+limit,Math.max(u,r)+buffer);
++      const north=Math.max(b-limit,Math.min(v,s)-buffer),south=Math.min(b+limit,Math.max(v,s)+buffer);
++      const dx=r-u,dy=s-v,len=dx*dx+dy*dy;
++      if(!len)continue;
++      const edge={u,v,dx,dy,len};
++      for(let j=cell(north);j<=cell(south);j++)for(let k=cell(west);k<=cell(east);k++){
++        const id=j*10000+k;
++        if(!index.has(id))index.set(id,[]);
++        index.get(id).push(edge);
++      }
++    }
++  }
++  const found=[];
++  for(const line of lines){
++    if(!(line.metres>0 && line.metres<=max*.3048) || line.west>a+limit || line.east<a-limit ||
++       line.north>b+limit || line.south<b-limit)continue;
++    for(let j=0;j<line.points.length;j+=2){
++      const x=line.points[j],y=line.points[j+1];
++      if(x<0 || y<0 || x>=frame[2] || y>=frame[3])continue;
++      const part=index.get(cell(y)*10000+cell(x));
++      if(!part)continue;
++      const m=metres(frame[1]+y),range=metres(frame[1]+(y+b)/2)*Math.hypot(x-a,y-b);
++      if(range>25000)continue;
++      let d=Infinity,z=0,w=0;
++      for(const {u,v,dx,dy,len} of part){
++        const t=Math.min(1,Math.max(0,((x-u)*dx+(y-v)*dy)/len));
++        const p=u+t*dx,q=v+t*dy,dist=Math.hypot(p-x,q-y)*m/.9144;
++        if(dist<d){d=dist;z=p;w=q;}
++      }
++      if(d>yards || z<0 || w<0 || z>=frame[2] || w>=frame[3])continue;
++      found.push({x,y,z,w,range,match:bed(habitat[key],x,y),yards:Math.ceil(d),
++        feet:Math.ceil(line.metres/.3048*10-1e-7)/10});
++    }
++  }
++  found.sort((p,q)=>Number(q.match)-Number(p.match) || p.range-q.range || p.yards-q.yards);
++  const picks=[];
++  for(const item of found){
++    const {x,y,z,w,range}=item;
++    // Skip a buffer around port and pier references. This cannot identify
++    // channels, other boat traffic, fishing lines or local restrictions.
++    if(traffic.some(([a,b])=>Math.hypot(x-a,y-b)*metres(frame[1]+y)<2000))continue;
++    if(picks.some(p=>Math.hypot(x-p.x,y-p.y)*metres(frame[1]+y)<1800))continue;
++    if(blocked(x,y) || blocked(z,w) || !water(x,y))continue;
++    const name=(key==='rock'?'Rocky':'Sandy')+' coast · '+(range/1609.344).toFixed(1)+' mi from port';
++    picks.push({name,x,y,letter:'XY'[picks.length],reading:item});
++    if(picks.length===2)break;
++  }
++  return picks;
++}
++
++// A geometric comparison along the three hourly wave bearings, each
++// spread out by 15 degrees. It cannot predict breaking waves or refraction.
++export function exposure(point,frame,samples,water){
++  if(samples?.length!==3 || !samples.every(n=>Number.isFinite(n)&&n>=0&&n<=360))return null;
++  const m=metres(frame[1]+point.y);
++  let land=0;
++  for(const heading of samples)for(const delta of [-15,0,15]){
++    const angle=(heading+delta)*Math.PI/180;
++    for(let dist=30;dist<=1500;dist+=30){
++      const x=point.x+Math.sin(angle)*dist/m,y=point.y-Math.cos(angle)*dist/m;
++      if(x<0 || y<0 || x>=frame[2] || y>=frame[3])return null;
++      if(!water(x,y)){land++;break;}
++    }
++  }
++  return land===9?'land':land?'mixed':'open';
++}
++
++export const clarity=styleGuide.clarity;
++export function screenDive(ctx,d){
++  const {r,now,target}=ctx;
++  if(target==='lobster')return 'Divers may take spiny lobster by hand only. Choose a finfish for spearfishing.';
++  if(target==='dungeness' || target==='salmon')return 'Choose another target for spearfishing.';
++  if(ctx.offline)return 'Offline. Recheck conditions before comparing.';
++  if(r.warnings.length)return r.warnings[0].name+' · no dive recommendation.';
++  if(!r.checked)return 'Recheck marine bulletins before comparing.';
++  if(now>=r.start)return 'Window started. Choose a future departure.';
++  if(!ctx.diveLimit)return 'Set your maximum depth to filter chart readings.';
++  if(!r.recent || !d?.grid || d.partial)return 'Local conditions incomplete. Compare chart details only.';
++  if(d.feet>=3 || d.feet>=1.5 && d.period>=14 || d.wind>10 || d.gust>15)return 'Exposed conditions · no dive recommendation.';
++  if(clarity(d))return 'Check visibility in person before comparing.';
++  if(['reef-fish','rockfish','lingcod','cabezon'].includes(target) && holdReef(ctx.day,ctx.place.center?.[1]||ctx.place.xy[1]))
++    return 'Check current groundfish limits first.';
++}
++
++const descriptions={land:'Land across the swell direction',open:'Open to swell',mixed:'Partly open to swell'};
++const shelter=p=>descriptions[p?.exposure]||'Swell shelter unknown';
++function visibility(d){
++  return html`<p><strong>Visibility unknown.</strong> ${clarity(d)} Check with your buddy at the water.</p>
++    ${styleGuide.visibilityNotes(d)}
++    ${d?.buoy && html`<p>Water ${decimal(d.buoy.fahrenheit)}°F · buoy ${d.buoy.station} · ${shortDay(d.buoy.time)}</p>`}`;
++}
++const limits=ctx=>html`${row('diveDepth','Spearfishing',ctx.diveLimit?'Max depth · '+ctx.diveLimit+' ft':'Set your max depth','Filter by approximate contour depth')}
++  <h3>Distance limit</h3><p>Numbers measure from beach references. X and Y measure from the mapped shore.</p><div class="card">
++  ${[100,200,300,500].map(n=>html`<button class="option" data-do="diveReach:${n}" aria-pressed="${String(n===(ctx.diveReach||100))}">${n} yd</button>`)}</div>`;
++const details=p=>p.sample?'≈ '+decimal(p.sample.feet)+' ft · '+p.sample.yards+(p.reading?' yd to shore · ':' yd from beach · ')+shelter(p.sample):p.reason;
++const advice=html`<small>Chart estimates omit tides. Actual depth may be greater. Straight distances only. Never use these as swim routes. Check access, surge, visibility and an exit with a trained buddy. ${external(rules,'Current fishing rules')}</small>`;
++
++export function cards(ctx,items,key){
++  const {r}=ctx,d=r.style;
++  const headline=screenDive(ctx,d);
++  const active=items.find(p=>p.letter===key);
++  const title=fishName(r.card)+' · '+shortDay(r.start)+' · '+windowLabel(ctx.slot)+' PT';
++  const top=html`<p>${title}</p>${headline && html`<p class="score-cap">${headline}</p>`}`;
++  if(key==='list'){
++    const choices=items.slice().sort((a,b)=>b.order-a.order);
++    const best=!headline && choices.find(p=>p.order>0);
++    const list=group=>html`<div class="card">${group.map(p=>row('pin:'+p.letter,'pin',p.letter+' · '+p.name,details(p)))}</div>`;
++    const beaches=choices.filter(p=>!p.reading),water=choices.filter(p=>p.reading);
++    return {title:'Dive areas',content:html`${top}
++      ${best && html`<p>Compare ${best.letter} first for the mapped bottom and swell direction. Confirm shelter and access in person.</p>`}
++      ${water.length>0 && html`<h3>Nearshore depths</h3><p>Measured from mapped shore. Access unknown.</p>${list(water)}`}
++      ${beaches.length?html`<h3>Beach references</h3>${list(beaches)}`:html`<p>No verified beach reference here. Check access at the port.</p>`}
++      ${parkingNote(ctx.place)}${visibility(d)}${limits(ctx)}<p>${advice}</p>${row('mapTrip','clock','Dive conditions')}`};
++  }
++  if(!active)return;
++  const p=active,s=p.sample;
++  return {title:p.letter+' · '+p.name,content:html`${top}
++    <h3>${details(p)}</h3>
++    ${s && html`<p>${s.match?'A survey shows matching bottom at this contour point.':'No verified bottom match at this depth point.'} ${p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.'}</p>
++      <p>${s.exposure && s.source} Land in the wave direction is only a clue. Waves can bend around it.</p>`}
++    ${visibility(d)}${!p.reading && html`<p>${p.parking} ${external(p.url,'Access reference')}</p>`}
++    ${advice}${row('pin:list','map','Compare dive areas')}${row('mapTrip','clock','Dive conditions')}`};
++}
++
++const credit=html`<p>Numbered pins show approximate beach references. X and Y show depths near historical rocky or sandy shoreline within 25 km of port. The shore type does not prove what lies underwater. Pins avoid a 2 km radius around listed ports and piers, but do not detect channels or traffic. We look for a chart contour within both filters and prefer a surveyed bottom match. No line means no depth claim.</p>
++  <p>We check for land up to 1.5 km toward arriving waves, across three bearings each hour. Refraction, breaking waves and local surge can differ.</p>
++  <p>${external('https://cdip.ucsd.edu/documents/index/product_docs/mops/mop_intro.html','CDIP nearshore model')} · NOAA GFS-Wave &amp; CoastWatch ·
++    ${external('https://www.parks.ca.gov/?page_id=30044','California State Parks dive checks')} ·
++    ${external('https://dan.org/alert-diver/article/working-with-freedivers/','Buddy guidance')}</p>
++  <p>NOAA &amp; CDFW · ${external('https://filelib.wildlife.ca.gov/public/BDB/GIS/BIOS/metadata/DS3115.html','ESI shoreline points')} ·
++    ${external('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}, selected and projected.
++    ${external('https://services1.arcgis.com/T1XS85Rf93qeUx9G/ArcGIS/rest/services/Coastal_Access_Points/FeatureServer/0','California Coastal Commission access points')} ·
++    ${external('https://californiacoastaltrail.org/info-point/silver-strand-state-beach/','Silver Strand reference')}</p>`;
++export function shoreline(ctx,key,frame,project,g,mask,coast,depth){
++  ctx.styleGuide=styleGuide;
++  /** @type {Array<ReturnType<typeof shoreRefs>[number] | ReturnType<typeof coastReadings>[number]>} */
++  const picks=shoreRefs(ctx.place,frame,project);
++  const plotted=depth.then(data=>{
++    if(data && ctx.place.center && ctx.diveLimit && ['rock','soft'].includes(key) &&
++       !['lobster','dungeness','salmon'].includes(ctx.target)){
++      const edges=segments(key==='rock'?rocks:sand,frame);
++      const traffic=[...ctx.places.ports.filter(p=>p.center).map(p=>p.center),...piers.map(([_,x,y])=>[x,y])];
++      picks.unshift(...coastReadings({frame,edges,lines:data.lines,habitat:ctx.habitat,key,
++        traffic:traffic.map(xy=>project(xy,frame)),
++        from:project(ctx.place.center,frame),max:ctx.diveLimit,yards:ctx.diveReach||100,water,blocked}));
++    }
++    return data;
++  });
++  const request=()=>{if(!ctx.offline && navigator.onLine)return styleGuide.load(ctx.place,ctx.mode,nowSec(),()=>{});};
++  void request();
++  const inspect=(path,x,y)=>{
++    g.save();g.resetTransform();const inside=g.isPointInPath(path,x,y,'evenodd');g.restore();
++    return inside;
++  };
++  const blocked=(x,y)=>!mask || inspect(mask,x,y);
++  const water=(x,y)=>inspect(coast,x,y);
++  return {picks,cells:picks,name:p=>p.name,credit,
++    note:(ctx.diveLimit?ctx.diveLimit+' ft max':'Set depth')+' · '+(ctx.diveReach||100)+' yd',
++    paint(){},
++    at:()=>picks.length?'Compare chart readings and beach references.':'No matching depth or beach reference here.',
++    async card(letter){
++      const selection={...ctx};
++      const [data]=await Promise.all([plotted,request()]);
++      selection.now=nowSec();
++      selection.offline=selection.offline || !navigator.onLine;
++      const r=selection.r=outlook(selection);
++      const hours=[0,3600,7200].map(t=>r.start+t);
++      const grid=r.style && 'grid' in r.style?r.style.grid:null;
++      const modelKm=r.point?.seaKm?.[selection.place.id];
++      const current=!selection.offline && selection.now<r.start+10800;
++      const bearings=current && r.recent && Number.isFinite(modelKm) && (modelKm??Infinity)<=30?
++        hours.map(t=>r.point?.waveFrom?.find(p=>p[0]===t)?.[1]):null;
++      const yards=selection.diveReach||100,max=selection.diveLimit;
++      const items=picks.map(p=>{
++        const sample='reading' in p?p.reading:approach({frame,point:p,max,yards,key,water,blocked,habitat:selection.habitat,lines:data?.lines||[]});
++        const reason=!mask?'Restrictions layer missing':blocked(p.x,p.y)?'Mapped restriction · check limits':
++          !max?'Set your max depth':!data?'No chart depths loaded':'No contour within '+yards+' yd at '+max+' ft or shallower';
++        // Avoid a first choice for an entry far from the wave reference.
++        const loc=selection.place.id==='morro-bay'?[-120.87659,35.36503]:[-120.74368,35.16219];
++        const [a,b]=project(loc,frame);
++        const near=current && grid && sample && Math.hypot(a-sample.x,b-sample.y)*metres(frame[1]+sample.y)<=5000;
++        const local=near && hours.map(t=>styleGuide.nearHour(grid,t,selection.now)?.from);
++        const source=near?'Wave direction at '+grid.name+'.':'Wave direction from the port model, '+modelKm+' km from port.';
++        const side=sample && exposure(sample,frame,near?local:bearings,water);
++        const order=near && sample?.match && side==='land'?2:near && sample?.match && side==='mixed'?1:0;
++        return {...p,reason,order,sample:sample && {...sample,exposure:side,source}};
++      });
++      return cards(selection,items,letter);
++    }};
++}
+--- a/map.js
++++ b/map.js
+@@ -108,3 +108,4 @@
+   const [[chart,image,habitat],beaches]=await Promise.all([backdrop,
+-    guestOnly && heat && ctx.mode==='Shore'?import('./shore.js'):null]);
++    guestOnly && heat && ctx.mode==='Shore'?import('./shore.js'):
++    guestOnly && heat && ctx.mode==='Spearfishing'?import('./dive.js'):null]);
+   if (!isCurrent()) return;
+@@ -123,3 +124,3 @@
+   const protectedWater=boundaries ? coastPath(boundaries.rings) : null;
+-  const shore=beaches?.shoreline(ctx,group.key,manifest.frame,project,g,protectedWater);
++  const shore=beaches?.shoreline(ctx,group.key,manifest.frame,project,g,protectedWater,coast,depth);
+   manifest.shore=shore?.credit;
+@@ -216,3 +217,3 @@
+   keyButton.innerHTML=String(guestOnly?
+-    html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && html`<i></i>`}${heat?fishName(ctx.r.card):'No species'} ${icon('down',14)}</b>
++    html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):'No species'} ${icon('down',14)}</b>
+       ${note && html`<small>${note}</small>`}</span>`:legend(heat,group,note));
+--- a/places.js
++++ b/places.js
+@@ -54,2 +54,12 @@
+
++let entry;
++export function searchDirectory(ctx,box) {
++  const draw=()=>{box.innerHTML=String(directory(ctx));};
++  draw();
++  if(guestOnly && ctx.search && !entry)import('./beaches.js').then(({entryName})=>{
++    if(entry)return;
++    entry=entryName;
++    if(box.isConnected && ctx.search && !box.contains(document.activeElement))draw();
++  }).catch(()=>{});
++}
+ export function directory(ctx) {
+@@ -62,4 +72,5 @@
+   const group=coasts.find(g=>g.toLowerCase()===q);
++  const access=p=>entry?.(p.id,ctx.mode,q);
+   const items=q ? [...places.ports,...places.areas].filter(p=>group?p.group===group:
+-    [p.name,p.station,p.group,region(p)].some(matches))
++    [p.name,p.station,p.group,region(p)].some(matches)||access(p))
+     .sort((a,b)=>Number(matches(b.name))-Number(matches(a.name))) :
+@@ -72,3 +83,4 @@
+       const port=places.ports.includes(p);
+-      const name=port?nice(p):p.name;
++      const near=q && !matches(p.name) && access(p);
++      const name=near || (port?nice(p):p.name);
+       const alias=p.name.slice(name.length).replace(/^ [·/] /,'');
+@@ -78,3 +90,3 @@
+         ${postcard(p.id,true)}<span><b>${name}
+-        ${q && html`<small>${port?'Port':'Region'}${!matches(name) && detail?' · '+detail:''}</small>`}</b>
++        ${near?html`<small>${nice(p)} forecast</small>`:q && html`<small>${port?'Port':'Region'}${!matches(name) && detail?' · '+detail:''}</small>`}</b>
+         ${icon(p.id===place?.id?'check':'next',15)}</span></button>`;
+@@ -90,2 +102,3 @@
+   const groups=planTarget?.region_groups;
++  const hint=guestOnly && ['Shore','Spearfishing'].includes(ctx.mode)?'Find a beach or port':'Find a port or region';
+   const coast=guestOnly?ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur':'pacific';
+@@ -107,3 +120,3 @@
+         <button data-do="setMode:${m}" aria-pressed="${String(ctx.mode===m)}">${symbol(m,22)}${m}</button>`)}</div>
+-      <label class="search">${icon('search')}<input id="search" type="search" aria-label="Search by port or region" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="Find a port or region" value="${search}"></label>
++      <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${hint}" value="${search}"></label>
+       <div id="directory">${directory(ctx)}</div>
+--- a/shore.js
++++ b/shore.js
+@@ -9,106 +9,3 @@
+
+-// NOAA shoreline vertices and the California Coastal Trail reference
+-// at Silver Strand (no sand classification there). The five Southern
+-// California additions use Coastal Commission access references.
+-const beaches={
+-  "crescent-city":["South Beach",[-124.168624,41.742629],
+-    "Look for signed spaces by Anchor Way and Starfish Way. Follow the marked approach to the sand.",
+-    "https://www.ccharbor.com/files/04b1db281/South%2BBeach%2BBathroom%2BFacility%2B-%2BRFP%2BDetails%2Bwith%2BAddendum%2B%28download%29.pdf#page=3"],
+-  "humboldt-bay":["Samoa Dunes",[-124.233884,40.765432],
+-    "Follow New Navy Base Road south to the recreation area parking. Watch for off-highway vehicles.",
+-    "https://www.blm.gov/visit/samoa-dunes"],
+-  "shelter-cove":["Black Sands Beach",[-124.080114,40.046677],
+-    "Use the upper lot at the end of Beach Road. Expect a steep descent and loose gravel before the sand.",
+-    "https://www.blm.gov/visit/black-sands-beach"],
+-  "noyo-harbor":["Caspar Beach",[-123.817234,39.361998],
+-    "Check beach-side parking across from Caspar Beach RV Park. Leave the campground spaces clear.",
+-    "https://www.meetmendocino.com/caspar-beach/"],
+-  "pillar-point":["Francis Beach",[-122.447285,37.467461],
+-    "Use the state beach day lot at the ocean end of Kelly Avenue.",
+-    "https://www.parks.ca.gov/?lang=en&page_id=531"],
+-  "santa-cruz":["Twin Lakes",[-121.998259,36.962635],
+-    "Check signed stalls alongside the beach on East Cliff Drive. Read seasonal and permit limits first.",
+-    "https://www2.santacruzcountyca.gov/planning/plnmeetings/PLNSupMaterial/Zoning/Minutes/2011/20110121/005.pdf#page=57"],
+-  "monterey":["Monterey State Beach",[-121.857846,36.611803],
+-    "For the north entrance, head west from the Highway 218 exit in Seaside to the beach lot.",
+-    "https://www.parks.ca.gov/?page_id=576"],
+-  "morro-bay":["Morro Strand",[-120.866416,35.394744],
+-    "Try the west side of Beachcomber near Java Street where signs allow. Expect a steep path onto sand. Skip the 24th Street and Studios lots.",
+-    "https://www.morrocoastaudubon.org/p/bfg-section-b.html"],
+-  "port-san-luis":["Pismo Beach",[-120.641796,35.134773],
+-    "Look for public parking at the end of Addie Street. The pier lot is another option.",
+-    "https://www.pismobeach.org/300/Pismo-State-Beach-Pier-Promenade-Creek"],
+-  // Coastal Access Points 897, 956, 1097, 1156, 1345 · sandy beach and parking.
+-  "santa-barbara":["East Beach",[-119.67134,34.416648],
+-    "Try the paid spaces near the Cabrillo Pavilion at 1118 East Cabrillo Boulevard.",
+-    "https://sbparksandrec.santabarbaraca.gov/venues/east-beach-pavilion-beach"],
+-  "ventura":["San Buenaventura State Beach",[-119.280055,34.269512],
+-    "Take the Seaward Avenue exit and follow the state beach signs to the day-use lots.",
+-    "https://www.parks.ca.gov/?page_id=600"],
+-  "marina-del-rey":["Dockweiler State Beach",[-118.436873,33.931068],
+-    "Check the first two beach lots off the Imperial Highway entrance.",
+-    "https://beaches.lacounty.gov/dockweiler-beach-fire-pits/"],
+-  "long-beach":["Cabrillo Beach · San Pedro",[-118.28362,33.710469],
+-    "Look for the beach lot off Stephen M. White Drive. Check posted fees and stay clear of harbor traffic.",
+-    "https://www2.laparks.org/sites/default/files/pdf/commissioner/2026/apr16/26-081.pdf#page=65"],
+-  "oceanside":["Oceanside Harbor Beach",[-117.394544,33.205538],
+-    "Use the paid beach lots by the north end of North Pacific Street. Check the signs for time limits.",
+-    "https://www.ci.oceanside.ca.us/government/public-works/maintenance-operations-division/parking-enforcement/summertime-beach-parking"],
+-  "newport-beach":["Corona del Mar",[-117.874651,33.592984],
+-    "Look for the beach lot south of Jasmine Street and Ocean Boulevard.",
+-    "https://www.newportbeachca.gov/i-am-a/visitor/parking/city-parking-lots-and-metered-parking"],
+-  "dana-point":["Doheny",[-117.687184,33.46184],
+-    "Look for the larger parking area in the North Day Use section.",
+-    "https://www.dohenystatebeach.org/wp-content/uploads/2013/05/Doheny-Beach-Brochure.pdf#page=4"],
+-  "bodega-bay":["Portuguese Beach",[-123.081381,38.378213],
+-    "Look for the Portuguese Beach lot on the Sonoma Coast. Check the path and tide before descending.",
+-    "https://filelib.wildlife.ca.gov/Public/OSPR/WebMapping/ACP/dfg_ospr_acp2/pdfs/shoreline_access/Sonoma_County/16_Portuguese_Beach.pdf#page=1"],
+-  "san-diego":["Silver Strand",[-117.13844,32.624566],
+-    "Enter from Highway 75. Use the ocean-side day lots. Check water-contact closures before visiting.",
+-    "https://parks.ca.gov/?page_id=654"]
+-};
+-const docks={
+-  "humboldt-bay":["Adorni Center Pier",1,
+-    "Check the signed bayside spaces at Adorni Center. Trail work can limit parking.",
+-    "https://www.eurekaca.gov/220/Eureka-Waterfront-Trail"],
+-  "bodega-bay":["Spud Point Pier",82,
+-    "Look for public parking at Spud Point Marina. Leave reserved berths clear.",
+-    "https://californiacoastaltrail.org/info-point/spud-point-marina/"],
+-  "pillar-point":["Pillar Point Harbor Pier",61,
+-    "Use the main harbor lot. The small fishing pier is near the far end.",
+-    "https://www.pierfishing.com/pillar-point-harbor-pier/"],
+-  "santa-cruz":["Santa Cruz Wharf",75,
+-    "Check the wharf parking signs. Stay within the sections open to visitors during repairs.",
+-    "https://www.santacruzca.gov/Government/City-Departments/Parks-Recreation/Santa-Cruz-Wharf/Wharf-Parking-Information"],
+-  "monterey":["Municipal Wharf 2",46,
+-    "Check the city lot west of the wharf entrance at Figueroa Street.",
+-    "https://monterey.gov/Document%20Center/CommDev/Planning/Land-Use-Plans/Coastal/Land-Use-Plan-Monterey-Harbor.pdf#page=31"],
+-  "morro-bay":["North T-Pier",97,
+-    "Check the lot beside 1275 Embarcadero. The wood deck has a raised edge. Check step-free access before traveling.",
+-    "https://www.pierfishing.com/morro-bay-north-t-pier/3/"],
+-  "port-san-luis":["Pismo Beach Pier",62,
+-    "Try the lot beside the pier. The end of Addie Street also has public parking.",
+-    "https://www.pismobeach.org/300/Pismo-State-Beach-Pier-Promenade-Creek"],
+-  "santa-barbara":["Stearns Wharf",83,
+-    "Check wharf parking signs and time limits. Vehicles over 20 feet cannot enter.",
+-    "https://stearnswharf.org/stearns-wharf-parking-map/"],
+-  "marina-del-rey":["Venice Pier",85,
+-    "Check the beach lot by Washington Boulevard and Ocean Front Walk.",
+-    "https://beaches.lacounty.gov/wp-content/uploads/2016/10/SCHC_Mar2009_sm.pdf#page=85"],
+-  "long-beach":["Belmont Pier",10,
+-    "Check access to the pier lot from South Termino Avenue. Watch for work zones.",
+-    "https://www.longbeach.gov/globalassets/pw/media-library/documents/projects/belmont-veterans-memorial-pier-enhancements/belmont-pier-visioning-study#page=16"],
+-  "newport-beach":["Balboa Pier",9,
+-    "Use the paid Balboa Pier lot. Check overnight limits and posted fees.",
+-    "https://newportbeachca.gov/i-am-a/visitor/parking/city-parking-lots-and-metered-parking"],
+-  "dana-point":["Dana Point Harbor Pier",18,
+-    "Check posted public spaces on Dana Point Harbor Drive east of Casitas Place. Leave retail spaces clear.",
+-    "https://danapointharbor.com/plan-your-visit/parking/"],
+-  "oceanside":["Oceanside Harbor Pier",55,
+-    "Use the city harbor parking map below. Check posted limits in the public harbor lots.",
+-    "https://www.ci.oceanside.ca.us/government/public-works/harbor"],
+-  "san-diego":["Shelter Island Pier",78,
+-    "Check the public spaces at Shoreline Park on Shelter Island. Some are metered.",
+-    "https://www.portofsandiego.org/experiences/where-go/shelter-island/shelter-island-shoreline-park"]
+-};
++import {beaches,docks} from './beaches.js';
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+--- a/views.js
++++ b/views.js
+@@ -396,3 +396,3 @@
+         <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
+-        ${guestOnly && heat && ['Boat','Shore'].includes(mode)?html`<button class="link" data-do="pin:list">${mode==='Boat'?'Find a spot':'Shore spots'} ${icon('next',15)}</button>`:
++        ${guestOnly && heat && ['Boat','Shore','Spearfishing'].includes(mode)?html`<button class="link" data-do="pin:list">${mode==='Boat'?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
+           html`<button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>`}
