@@ -156,6 +156,31 @@ test('Shore access keeps public parking separate from habitat and withholds the 
   }
 });
 
+test('Spearfishing looks up the beach and compares only in-limit contour samples in water',async()=>{
+  const {entryName,beaches}=await load('beaches');
+  const {approach,exposure,clarity,screenDive}=await load('dive');
+  assert.equal(Object.keys(beaches).length,18);
+  assert.equal(entryName('port-san-luis','Spearfishing','pismo'),'Pismo Beach');
+  assert.equal(entryName('port-san-luis','Shore','pismo beach pier'),'Pismo Beach Pier');
+  assert.equal(entryName('port-san-luis','Boat','pismo'),undefined);
+  assert.equal(entryName('ventura','Shore','pier'),undefined);
+  const frame=[84541,206150,2039,1608],point={x:600,y:500};
+  const lines=[{metres:20*.3048,points:[601,501,601,501.35],west:601,east:601,north:501,south:501.35}];
+  const args={lines,point,frame,max:20,yards:100,key:'rock',water:()=>true,blocked:()=>false,
+    habitat:{exclusions:{rings:[]},rock:[600,500,1,2],soft:[]}};
+  const reading=approach(args);
+  assert.ok(reading.match && reading.feet===20 && reading.yards<=100);
+  for(const changed of [{max:15},{yards:10},{water:()=>false},{blocked:()=>true},{habitat:null},{lines:[]}]){
+    assert.equal(approach({...args,...changed}),undefined);
+  }
+  assert.equal(exposure(point,frame,[270,270,270],x=>x>590),'land');
+  assert.equal(exposure(point,frame,[270,null,270],()=>true),null);
+  assert.equal(clarity({visibility:9999}),null);
+  assert.match(clarity({lead:{rain:3,hours:8}}),/runoff/i);
+  const r={start:100,checked:true,recent:true,warnings:[{name:'Small Craft Advisory'}]};
+  assert.match(screenDive({r,now:10,target:'reef-fish',diveLimit:20},{}),/no dive recommendation/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -256,7 +281,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -501,8 +526,8 @@ test('the guest loads local conditions on demand and keeps the Port season desti
     if(mode==='Spearfishing'){
       const ten={...full,diveLimit:10};
       for(const markup of [page,String(trip(ten)),String(styleGuide.depthChoices(ten))]){
-        assert.ok(markup.includes('Reminder only · spots are not filtered'));
-        assert.doesNotMatch(markup,/depth filter/i);
+        assert.ok(markup.includes('Filter chart readings'));
+        assert.doesNotMatch(markup,/Reminder only|spots are not filtered/i);
       }
       assert.match(String(trip(ten)),/My max depth · 10 ft/);
       assert.match(String(styleGuide.depthChoices(ten)),/data-do="diveLimit:10" aria-pressed="true"/);
