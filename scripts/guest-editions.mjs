@@ -86,7 +86,16 @@ function chartLoader(app, edition) {
 }`;
   const open = replace(app, "import('./map.js').then", 'loadChart().then');
   const preload = replace(open, "import('./map.js'),import('./spots.js')", 'loadChart()');
-  return replace(preload, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
+  // A cached numbered chart supplies callbacks in pins instead of pick.
+  // Install the bridge only after openMap confirms this page is current.
+  // Earlier apps retain their original bytes and their own click handler.
+  const ready = 'stopMap=map.dispose; zoom=map.zoom;';
+  const adapted = app.includes('c.pick=undefined;') ? replace(preload, ready, ready + `
+        c.pick ??= async key => {
+          const spot = c.pins?.[Number(key)]?.();
+          if (spot) return {title:'Spot '+spot.number,content:spot.content};
+        };`) : preload;
+  return replace(adapted, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
 }
 
 export async function addGuestEditions(dist) {
