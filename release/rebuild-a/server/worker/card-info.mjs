@@ -98,15 +98,25 @@ export function outlook(input,pack,now){
   if(now>=end)return {note:'Past departure · Choose a new time',alert:true};
   if(now>at)return {note:'Already started · Check the latest conditions',alert:true};
   if(!pack || pack.id!==area.region || !Number.isFinite(pack.saved) || pack.saved>now)return unknown;
+  const alerts=[];
+  let expired=false;
   if(!shore)for(const z of pack.zones||[]){
     if(!area.zones.includes(z.zone))continue;
     for(const e of z.events||[]){
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
       const live=recent(z.checked,now,6) && z.checked<=pack.saved && Number.isFinite(e.expires) && e.expires>now;
-      const name=e.name==='Small Craft Advisory'?'Small Craft Advisory':'Marine alert';
-      return {alert:true,note:live?name+' · Recheck before leaving':'Recheck the last marine alert'};
+      if(!live){expired=true;continue;}
+      const name=['Small Craft Advisory','Gale Watch','Gale Warning','Storm Watch','Storm Warning',
+        'Hazardous Seas Warning','Hazardous Seas Watch'].includes(e.name)?e.name:'Marine alert';
+      alerts.push({from:e.from,name});
     }
   }
+  if(alerts.length){
+    const names=[...new Set(alerts.sort((a,b)=>a.from-b.from).map(e=>e.name))];
+    const note=names.join(' · ')+(expired?' · Recheck alerts':names.length===1?' · Recheck before leaving':'');
+    return {alert:true,note:note.length>58?'Multiple marine alerts · Recheck all hours':note};
+  }
+  if(expired)return {alert:true,note:'Recheck the last marine alert'};
   if(!recent(pack.saved,now,18))return unknown;
   const p=pack.points?.[place.point];
   const near=mode==='Spearfishing' || shore;

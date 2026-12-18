@@ -63,3 +63,42 @@ test('every published area and port has a pinned background outside the first vi
     assert.ok(!edition.sw.includes('art/cards/'+id+'.png'));
   }
 });
+
+test('a preview includes the launch advisory and the watch starting at the requested return', async()=>{
+  const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const read=q=>decodeCard(new URL(base+q),edition.directory);
+  const day=read(plan),now=day.at-3600,back=day.at+5*3600;
+  const early={name:'Small Craft Advisory',from:day.at,until:back,expires:back};
+  const watch={name:'Gale Watch',from:back,until:back+3600,expires:back};
+  const later={...watch,name:'Storm Watch',from:back+1};
+  const zone={zone:day.area.zones[0],checked:now,events:[later,watch,early,watch]};
+  const pack={id:day.area.region,saved:now,zones:[zone]};
+  const trip=read('?place=morro-bay&card=Boat.2026-12-18.7.reef-fish');
+  for(const alerts of [zone.events,[early,watch,later]]){
+    zone.events=alerts;
+    assert.deepEqual(outlook(day,pack,now),{alert:true,note:'Small Craft Advisory · Gale Watch'});
+    assert.doesNotMatch(outlook(trip,pack,now).note,/Watch/);
+  }
+  const {picture}=await import('../release/rebuild-a/server/worker/share-card.mjs');
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
+  const assets={fetch:async()=>new Response(art)};
+  const storage={open:async()=>({match:async path=>Response.json(path.endsWith('/weather')
+    ?{id:pack.id,saved:now,zones:[]}:pack)})};
+  const digest=async blob=>createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
+  const render=async note=>{
+    const png=await picture(new URL(base+'share.png'+plan),edition,assets,storage,now);
+    const expected=await drawCard(art,{...details(day),alert:true,note});
+    assert.equal(await digest(png),await digest(expected));
+  };
+  // A newer weather-only response cannot erase the verified alert list.
+  pack.saved=zone.checked=now-1;
+  await render('Small Craft Advisory · Gale Watch');
+  watch.from++;
+  await render('Small Craft Advisory · Recheck before leaving');
+  watch.from--;
+  early.expires=now;
+  assert.match(outlook(day,pack,now).note,/Gale Watch.*Recheck/);
+  watch.name='Untrusted notice';
+  assert.doesNotMatch(outlook(day,pack,now).note,/Untrusted/);
+});
