@@ -181,6 +181,26 @@ test('Spearfishing looks up the beach and compares only in-limit contour samples
   assert.match(screenDive({r,now:10,target:'reef-fish',diveLimit:20},{}),/no dive recommendation/);
 });
 
+test('the coastal rock overview extends the map without modifying any survey cells', async () => {
+  const {estimates}=await load('seabed');
+  const bands=Object.assign({},...await Promise.all(['north','central','south'].map(async id=>(await load('estimated-'+id)).bands)));
+  const {areas}=await data('places');
+  assert.equal(areas.length,21);
+  for(const {region:id} of areas){
+    const json=async name=>JSON.parse(await read(new URL('client'+scope+'maps/'+id+name+'.json',kit)));
+    const {frame}=await json(''), original=await json('.habitat');
+    const result=estimates(frame,bands,original);
+    assert.ok(result.length>0,id);
+    assert.deepEqual(original,await json('.habitat'));
+    assert.deepEqual(estimates(frame,bands,{...original,exclusions:null}),[]);
+    if(id==='morro-bay')assert.equal(result.length/4,1153);
+    if(id==='fort-bragg-point-arena')assert.ok(!original.rock.length && result.length/4>1500);
+  }
+  const shape=[3,1,20,10], span={0:'BEC'}, empty={exclusions:{rings:[]},rock:[],soft:[]};
+  assert.deepEqual(estimates(shape,span,empty),[1,1,1,1,3,1,1,1]);
+  for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -281,7 +301,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
