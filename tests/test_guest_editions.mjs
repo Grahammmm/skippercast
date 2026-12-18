@@ -42,6 +42,19 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('the exact mark uses whole feet with no surface where a central depth is missing',async()=>{
+  const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const samples=(await load('depth')).sampledDepths(pack);
+  assert.ok(file('terrain'),'Load a guest view for the surveyed reef');
+  const {terrain,reliefCard}=await load('terrain');
+  const point={x:1562,y:847},key=point.y*pack.frame[2]+point.x;
+  const mesh=terrain(point,pack.frame,samples,[]);
+  assert.deepEqual(mesh.points[mesh.focus],[0,0,50]);
+  assert.match(String(reliefCard(mesh,'A')),/Spot A · Surveyed bottom · 25 to 114 ft/);
+  assert.ok(samples.delete(key));
+  assert.match(String(reliefCard(terrain(point,pack.frame,samples,[]),'A')),/Too few nearby depths/);
+});
+
 test('boat marks keep the first eligible patch in each area and load its explanation separately',async()=>{
   const {shortlist}=await load('spots');
   const make=(x,distance)=>({x,y:510,distance});
@@ -85,7 +98,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

@@ -1,0 +1,217 @@
+--- a/app.js
++++ b/app.js
+@@ -843,3 +843,3 @@
+       void pick(value,()=>request!==actionId).then(spot=>{
+-        if(pick===c.pick && request===actionId && spot){c.spot=spot;show('spot');}
++        if(pick===c.pick && request===actionId && spot){c.spot=spot;show('spot');spot.mount?.(dialog);}
+       }).catch(()=>{if(pick===c.pick && request===actionId)message('Reconnect to see this spot.');});
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -1,2 +1,3 @@
+ // Load the detailed card when the visitor chooses a mark, off the map startup path.
++import {terrain,reliefCard,rotate} from './terrain.js';
+ import {shortDay,hourLabel,windowLabel,habitats} from './day.js';
+@@ -26,3 +27,9 @@
+
+-export function spotInfo(ctx,spot) {
++export function spotView(ctx,item,key,frame,samples,lines){
++  const data=item.letter && terrain(item,frame,samples,lines);
++  return {title:'Spot '+(item.letter||Number(key)+1),content:spotInfo(ctx,item,data),
++    mount:root=>rotate(root,data,item.letter)};
++}
++
++export function spotInfo(ctx,spot,data=undefined) {
+   const {name,origin,rating,sample,depth,run,rank,best}=spot;
+@@ -37,5 +44,6 @@
+       ${ref.sanctuary?'Check sanctuary rules. ':''}Check current closures before going.</small>`}
++    ${spot.letter && (spot.missingSurvey?html`<p class="caption">Survey unavailable. Reconnect and reopen the map.</p>`:reliefCard(data,spot.letter))}
+     <h3>${name} of ${origin}</h3>
+     ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.letter==='A'?'First by fishing score, bottom and distance':'Alternate patch'}</p>`}
+-    <p>${sample?'About '+sample+' ft deep':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
++    <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
+     <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route. Not for navigation.</small>
+@@ -58 +66,20 @@
+ }
++
++// Render the selection immediately without inferring a gap from a pending
++// read. Mount only inside this letter's original, still-open sheet.
++export function onDepth(ctx,letter,depth,card,stale){
++  return {title:'Spot '+letter,content:html`<div data-survey-wait>
++    <p role="status">Loading survey depths…</p>
++    ${ctx.r.warnings.length>0 && html`<p class="score-cap">${ctx.r.reason}</p>`}
++    <button class="link" data-do="pin:list">Compare spots ${icon('next',16)}</button>
++  </div>`,mount:(root,...args)=>{
++    const holder=root.querySelector('[data-survey-wait]');
++    void depth.then(()=>{
++      if(!holder?.isConnected || !root.open || stale())return;
++      const ready=card();
++      holder.innerHTML=String(ready.content);
++      holder.removeAttribute('data-survey-wait');
++      ready.mount(root,...args);
++    });
++  }};
++}
+--- a/map.js
++++ b/map.js
+@@ -142,3 +142,2 @@
+     if(!cell || !spots?.describe)return;
+-    const item=spots.describe(cell,lines,samples);
+     if(cell.letter){
+@@ -147,3 +146,10 @@
+     }
+-    return {title:'Spot '+(cell.letter||Number(key)+1),content:detail.spotInfo(ctx,item)};
++    const card=()=>{
++      const item=spots.describe(cell,lines,samples);
++      item.missingSurvey=manifest.depth===null;
++      return detail.spotView(ctx,item,key,manifest.frame,samples,lines);
++    };
++    if(cell.letter && !depthSet)
++      return detail.onDepth(ctx,cell.letter,depth,card,()=>disposed || !isCurrent() || stale());
++    return card();
+   };
+--- a/terrain.js
++++ b/terrain.js
+@@ -1 +1,136 @@
++// An oblique view of the points already loaded for one patch. Never
++// extrapolate across a missing grid corner, merge vertical datums or use
++// the display elevations for decisions on the water.
++import {html,icon} from './ui.js';
+
++export function terrain({x,y},frame,samples,lines){
++  const [,oy,w,h]=frame;
++  const m=40075016.686/524288/Math.cosh(Math.PI*(1-2*(oy+y)/524288));
++  const size=16,points=[],faces=[],index=new Map();
++  for(let j=-size;j<=size;j+=2)for(let i=-size;i<=size;i+=2){
++    if(x+i<0 || x+i>=w || y+j<0 || y+j>=h)continue;
++    const key=(y+j)*w+x+i,feet=samples.get(key);
++    if(!Number.isFinite(feet) || feet<=0 || feet>295)continue;
++    const n=points.length;
++    points.push([i,j,feet]);
++    index.set(key,n);
++    if(i===-size || j===-size)continue;
++    const a=index.get(key-2*w-2),b=index.get(key-2*w),c=index.get(key-2);
++    if(a!==undefined && b!==undefined && c!==undefined)faces.push([a,b,n],[n,c,a]);
++  }
++  if(faces.length>=20 && index.has(y*w+x))return scene(points,faces,size,m,index.get(y*w+x));
++  // Other regions carry depth observations along contour parts. Show
++  // separated observations only, never a made-up surface between levels.
++  const sets=new Map(),range=24;
++  for(const part of lines){
++    if(part.west>x+range || part.east<x-range || part.north>y+range || part.south<y-range)continue;
++    if(!sets.has(part.source))sets.set(part.source,new Map());
++    const marks=sets.get(part.source);
++    for(let i=0;i<part.points.length;i+=2){
++      const dx=part.points[i]-x,dy=part.points[i+1]-y;
++      if(Math.abs(dx)>range || Math.abs(dy)>range || !Number.isFinite(dx+dy+part.metres))continue;
++      const key=Math.floor(dx*1.5)+':'+Math.floor(dy*1.5);
++      if(!marks.has(key))marks.set(key,[dx,dy,part.metres/.3048]);
++    }
++  }
++  for(const set of [...sets.values()].sort((a,b)=>b.size-a.size)){
++    const pts=[...set.values()];
++    if(pts.length>=12 && new Set(pts.map(p=>p[2])).size>=3 && pts.some(([i,j])=>i*i+j*j<64))
++      return scene(pts,[],range,m,null);
++  }
++}
++
++function scene(points,faces,size,m,focus){
++  const z=points.map(p=>p[2]);
++  const min=Math.min(...z),max=Math.max(...z);
++  if(max-min<1)return;
++  return {points,faces,size,min,max,focus,width:Math.round(size*2*m)};
++}
++export function reliefCard(data,letter){
++  if(!data)return html`<p class="caption">Too few nearby depths for a 3D view.</p>`;
++  const mesh=!!data.faces.length;
++  const label='Spot '+letter+' · '+(mesh?'Surveyed bottom':'Depth points')+' · '+Math.round(data.min)+' to '+Math.round(data.max)+' ft';
++  return html`<section class="terrain">
++    <canvas width="960" height="592" aria-label="${label}" role="img"></canvas>
++    <div class="section-line"><b>3D · ${mesh?'Surveyed bottom':'Depth points'}</b>
++      <button type="button" class="link" data-spin>Turn view ${icon('refresh',16)}</button>
++    </div>
++    <p class="caption">${mesh?'USGS CoNED · ':'Contour samples · '}${(data.width/1000).toFixed(1)} km across. Heights exaggerated. Gaps are unknown.</p>
++  </section>`;
++}
++
++const stops=[[253,202,114],[134,214,170],[48,170,170],[20,111,149],[31,66,111]];
++function color(f,shade=1){
++  const q=Math.min(3.999,Math.max(0,4*f)),i=Math.floor(q);
++  return 'rgb('+stops[i].map((v,n)=>Math.round((v+(stops[i+1][n]-v)*(q-i))*shade)).join(',')+')';
++}
++
++export function rotate(root,data,letter){
++  const canvas=root.querySelector('.terrain canvas');
++  if(!canvas || !data)return;
++  const g=canvas.getContext('2d');
++  if(!g)return;
++  const {points,faces,size,min,max,focus}=data;
++  let angle=-.74,start=null;
++  const fill=(x,y,r,c)=>{
++    g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fillStyle=c;g.fill();
++  };
++  function paint(){
++    const c=Math.cos(angle),s=Math.sin(angle);
++    const project=([i,j,z])=>{
++      const f=(z-min)/(max-min),u=(i*c-j*s)/size,v=(i*s+j*c)/size;
++      return [240+u*146,123+v*54+f*54,v,f];
++    };
++    const screen=points.map(project);
++    g.setTransform(2,0,0,2,0,0);
++    const bg=g.createLinearGradient(0,0,0,296);
++    bg.addColorStop(0,'#073b4c');bg.addColorStop(1,'#062234');
++    g.fillStyle=bg;g.fillRect(0,0,480,296);
++    g.strokeStyle='#6fb7be40';g.lineWidth=.7;
++    const line=(p,q)=>{g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();};
++    for(let i=-size;i<=size;i+=size/4){
++      line(project([i,-size,max]),project([i,size,max]));
++      line(project([-size,i,max]),project([size,i,max]));
++    }
++    const sorted=faces.map(f=>f.map(i=>screen[i]));
++    const order=tri=>tri[0][2]+tri[1][2]+tri[2][2];
++    sorted.sort((a,b)=>order(a)-order(b));
++    for(const [a,b,d] of sorted){
++      // Use a common light on both triangles. A flat face has no
++      // diagonal seam, regardless of the current heading.
++      const dx=b[0]-a[0],dz=(b[3]-a[3])*54,dy=(b[2]-a[2])*146;
++      const ex=d[0]-a[0],ez=(d[3]-a[3])*54,ey=(d[2]-a[2])*146;
++      const nx=dy*ez-dz*ey,ny=dz*ex-dx*ez,nz=dx*ey-dy*ex;
++      const shade=.58+.64*Math.max(0,(nx*-.47+ny*-.50+nz*.72)/(Math.hypot(nx,ny,nz)||1));
++      g.fillStyle=g.strokeStyle=color((a[3]+b[3]+d[3])/3,shade);
++      g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(d[0],d[1]);g.closePath();
++      g.fill();g.stroke();
++    }
++    if(!faces.length)for(const [x,y,,f] of screen)fill(x,y,1.65,color(f));
++    if(focus!=null){
++      const [x,y]=screen[focus];
++      fill(x,y,8,'#fff');fill(x,y,5,'#eb6639');
++      g.strokeStyle='#fff';g.lineWidth=2;line([x,y-5],[x,y-28]);
++      fill(x,y-38,14,'#fff');g.fillStyle='#0a3546';g.textAlign='center';g.font='800 17px DM, sans-serif';
++      g.fillText(letter,x,y-32);
++    }
++    const ramp=g.createLinearGradient(175,0,305,0);
++    stops.forEach((_,i)=>ramp.addColorStop(i/4,color(i/4)));
++    g.fillStyle=ramp;g.fillRect(175,273,130,6);
++    g.fillStyle='white';g.font='650 15px DM, sans-serif';
++    g.textAlign='left';g.fillText('NEARBY DEPTHS',16,26);g.fillText(Math.round(max)+' ft',315,281);
++    g.textAlign='right';g.fillText(Math.round(min)+' ft',165,281);
++    g.fillText('N',446-13*s,35-13*c);
++    g.strokeStyle='#fff';g.lineWidth=2;line([440,30],[440-8*s,30-8*c]);
++  }
++  paint();
++  const turn=root.querySelector('[data-spin]');
++  turn.onclick=()=>{angle+=Math.PI/3;paint();};
++  canvas.onpointerdown=e=>{
++    start={x:e.clientX,angle};canvas.setPointerCapture(e.pointerId);
++  };
++  canvas.onpointermove=e=>{if(start && canvas.hasPointerCapture(e.pointerId)){
++    angle=start.angle+(e.clientX-start.x)*.012;paint();
++  }};
++  canvas.onlostpointercapture=()=>{start=null;};
++}
+--- a/style.css
++++ b/style.css
+@@ -782 +782,4 @@
+ .mark[data-do="pin:A"] b{background:#f9b53c;color:#052f37}
++
++.terrain canvas{display:block;width:100%;height:auto;border-radius:14px;touch-action:pan-y;cursor:grab}
++.terrain canvas:active{cursor:grabbing}
