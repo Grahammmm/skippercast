@@ -17,19 +17,43 @@
     <a class="skip-link" href="#sources-content">Skip to sources</a>
     <header>
       <a class="brand" href="./">SkipperCast</a>
-      <nav aria-label="Public information"><a href="./">Back to the map</a><a href="/report">Readable report</a><a href="/methodology">Methods</a><a href="/status">Data status</a><a href="/about">About</a><a href="/coverage">Coverage map</a><a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></nav>
+      <nav aria-label="Public information"><a href="./">Plan a trip</a>
+        <details class="credit-nav"><summary>More</summary>
+          <div><a href="/report">Readable report</a><a href="/methodology">Methods</a><a href="/status">Data status</a><a href="/about">About</a><a href="/coverage">Coverage map</a><a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></div>
+        </details>
+      </nav>
     </header>
     <main id="sources-content">
       <h1>Sources &amp; methods</h1>
       <h2>What can the map tell me?</h2>
       <p>
-        The map is a place to investigate habitat and compare forecast evidence.
-        It does not predict catches, issue trip recommendations, or provide
-        navigation and legal clearance.
+        Compare habitat and forecasts from public and partner sources.
+        Check current restrictions before you fish. Maps and routes are for planning only.
+        Never use them for navigation.
       </p>
+      <p class="small">
+        Base map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).
+        Forecasts include data from <a href="https://open-meteo.com/">Open-Meteo</a>.
+        <a href="licenses.html#data">Data licences and attributions</a>
+      </p>
+      <p class="small">
+        Data used in this study were acquired, processed, archived, and distributed by the Seafloor Mapping Lab of California State University Monterey Bay.
+      </p>
+      <h2>Central Coast surveys</h2>
+      <ul class="credit-refs">
+        <li><a href="https://doi.org/10.5066/P9KBGELE">USGS Point Buchon</a></li>
+        <li><a href="https://doi.org/10.5066/P9HEZNRO">USGS Morro Bay</a></li>
+        <li><a href="https://doi.org/10.5066/P9ZSTUK1">USGS Point Estero</a></li>
+      </ul>
+      <p class="small">
+        U.S. Geological Survey, California State University Monterey Bay Seafloor Mapping Lab
+        and University of California Center for Integrated Spatial Research.
+      </p>
+      <details class="credit-group">
+        <summary>Habitat and original map grades</summary>
       <p>
         <a href="species-research.html"
-          >New: species guidance, soft-bottom methods, NOAA chart, waves, tides,
+          >Species guidance, soft-bottom methods, NOAA chart, waves, tides,
           and comfort research</a
         >
       </p>
@@ -39,29 +63,13 @@
         with a research depth and closure screen dated September 20, 2026.
         Original source-raster output datum and total product uncertainty are unverified. The 132 positions are research-only; they are not chart-depth-qualified fishing spots.
       </p>
-      <ul>
-        <li>
-          <a href="https://doi.org/10.5066/P9KBGELE"
-            >USGS Point Buchon release</a
-          >
-        </li>
-        <li>
-          <a href="https://doi.org/10.5066/P9HEZNRO">USGS Morro Bay release</a>
-        </li>
-        <li>
-          <a href="https://doi.org/10.5066/P9ZSTUK1"
-            >USGS Point Estero release</a
-          >
-        </li>
-      </ul>
       <p>
-        Survey credits: U.S. Geological Survey, California State University
-        Monterey Bay Seafloor Mapping Lab, and University of California Center
-        for Integrated Spatial Research. The inspected USGS releases identify
+        The inspected USGS releases identify
         these data as U.S. public domain. This does not assign the same rights
         to other providers’ data.
       </p>
-      <h2 id="grades">What A, B, and C mean</h2>
+      <h2 id="grades">What A, B, and C mean on the original map</h2>
+      <p>On the trip planner, letters identify individual spots. These older grades apply only to the original habitat map.</p>
       <p>
         These letters rank the mapped terrain as a starting point for a sounder
         search. They do not rate catch probability, charter popularity, current
@@ -183,6 +191,9 @@
         Cambria survey derivatives and older charter-ground annotations with
         unresolved reuse terms remain excluded from the public map.
       </p>
+      </details>
+      <details class="credit-group">
+        <summary>Charter research</summary>
       <h2 id="charter-reports">Charter-reported grounds</h2>
       <p>
         Local charter reports: coming soon. Charter-reported grounds and
@@ -272,6 +283,9 @@
         integrity hashes, screened fleet names, and limitations. Raw vessel
         trajectories are not embedded in this app.
       </p>
+      </details>
+      <details class="credit-group">
+        <summary>Forecasts and map layers</summary>
       <h2>Marine forecasts</h2>
       <p>
         <a href="https://open-meteo.com/en/docs">Open-Meteo</a> provides access
@@ -342,11 +356,9 @@
         source available for personal recreation and learning. This is not an
         OSI open-source license. Third-party rights remain separate.
       </p>
-      <p>
-        <a href="terms.html">Terms of use</a> ·
-        <a href="/privacy">Privacy notice</a> ·
-        <a href="licenses.html">Licences &amp; attributions</a>
-      </p>
+      </details>
+      <details class="credit-group">
+        <summary>Regional data credits</summary>
       <!-- BEGIN GENERATED data-sources: scripts/build_sources_register.py (do not edit by hand) -->
       <section id="data-sources" aria-labelledby="data-sources-heading">
         <h2 id="data-sources-heading">Data sources register</h2>
@@ -3256,8 +3268,9 @@
         </ul>
       </section>
       <!-- END GENERATED data-sources -->
-      <h2>Current official checks</h2>
-      <ul>
+      </details>
+      <h2>Check before you leave</h2>
+      <ul class="credit-refs">
         <li>
           <a
             href="https://forecast.weather.gov/MapClick.php?TextType=2&amp;zoneid=PZZ645"
@@ -3286,6 +3299,8 @@
           >
         </li>
       </ul>
+      <details class="credit-group">
+        <summary>Reports and project files</summary>
       <p>
         <a href="https://github.com/Grahammmm/skippercast"
           >Project source on GitHub</a
@@ -3311,6 +3326,12 @@
           >
         </p>
       </section>
+      </details>
+      <p>
+        <a href="terms.html">Terms of use</a> ·
+        <a href="/privacy">Privacy notice</a> ·
+        <a href="licenses.html">Licences &amp; attributions</a>
+      </p>
     </main>
     <footer><p>Forecasts, observations and habitat carry separate clocks; check the rules before you fish.</p></footer>
   </body>

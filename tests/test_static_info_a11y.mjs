@@ -40,6 +40,25 @@ test('the static tables each sit alone in a named, focusable scroller', () => {
   assert.ok(heading && research.includes('<h2 id="' + heading[1] + '">'), 'a keyboard user can reach the named research scroller');
 });
 
+test('credits are visible and the long reference sections keep their original link targets', () => {
+  const sources = read('sources.html'), licenses = read('licenses.html');
+  assert.match(sources, /<details class="credit-group">\s*<summary>Regional data credits<\/summary>\s*<!-- BEGIN GENERATED data-sources:/);
+  assert.match(sources, /<!-- END GENERATED data-sources -->\s*<\/details>/);
+  const intro = sources.slice(sources.indexOf('<main'), sources.indexOf('<details class="credit-group">'));
+  assert.match(intro, /Data used in this study were acquired, processed, archived, and distributed by the Seafloor Mapping Lab of California State University Monterey Bay\./);
+  assert.match(intro, /OpenStreetMap contributors/);
+  assert.match(intro, /ODbL/);
+  for (const id of ['grades', 'charter-reports', 'data-sources', 'depth-confidence', 'region-morro-bay'])
+    assert.equal(sources.split('id="' + id + '"').length, 2, id);
+  for (const id of ['software', 'server', 'fonts', 'data'])
+    assert.equal(licenses.split('id="' + id + '"').length, 2, id);
+  assert.match(licenses, /DM-SANS-OFL\.txt/);
+  assert.match(licenses, /JETBRAINS-MONO-OFL\.txt/);
+  assert.doesNotMatch(licenses, /does not bundle or download any web fonts/);
+  assert.match(licenses, /Draft — pending review by counsel/);
+  assert.match(licenses, /creativecommons\.org\/licenses\/by\/4\.0/);
+});
+
 test('the readable sheet scopes touch height to the sources and coverage lists and shrinks the coverage drawing', () => {
   const css = read('coast-readable.css');
   const rule = css.match(/\.coast-readable #sources-content li > a, \.coast-readable #coverage-list li > a \{([^}]*)\}/);

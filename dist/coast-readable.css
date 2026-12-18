@@ -85,6 +85,23 @@ body.coast-readable {
 /* Each licence text's summary keeps a 44 px target; it stays a list item, so the disclosure marker and keyboard behaviour remain. */
 .coast-readable summary { min-height: var(--touch-min); padding: var(--space-3) 0; cursor: pointer; }
 .coast-readable details { margin: var(--space-2) 0 var(--space-5); }
+.coast-readable .credit-group {
+  margin: var(--space-2) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding-inline: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.coast-readable .credit-group > summary { color: var(--blue); font-weight: var(--weight-semibold); }
+.coast-readable .credit-group[open] > summary { border-bottom: 1px solid var(--line); }
+.coast-readable .credit-refs {
+  display: flex; flex-wrap: wrap; gap: 0 var(--space-4); list-style: none;
+  padding: 0; margin: var(--space-2) 0;
+}
+.coast-readable .credit-refs > li { min-width: 0; max-width: 100%; margin: 0; }
+.coast-readable .credit-nav { margin: 0; }
+.coast-readable .credit-nav summary { color: var(--blue); font-size: var(--text-13); min-height: var(--touch-min); }
+.coast-readable .credit-nav > div { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .coast-readable details pre { overflow-x: auto; padding: var(--space-3); background: var(--panel); border-radius: var(--radius-sm); }
 .coast-readable .small { color: var(--muted); font-size: var(--text-13); }
 

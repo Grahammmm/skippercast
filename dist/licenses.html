@@ -17,7 +17,11 @@
     <a class="skip-link" href="#content">Skip to content</a>
     <header>
       <a class="brand" href="./">SkipperCast</a>
-      <nav aria-label="Public information"><a href="./">Back to the map</a><a href="/sources">Sources &amp; methods</a><a href="/methodology">Methods</a><a href="/coverage">Coverage map</a><a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></nav>
+      <nav aria-label="Public information"><a href="./">Plan a trip</a>
+        <details class="credit-nav"><summary>More</summary>
+          <div><a href="/sources">Sources &amp; methods</a><a href="/methodology">Methods</a><a href="/coverage">Coverage map</a><a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></div>
+        </details>
+      </nav>
     </header>
     <main id="content">
       <h1>Licences &amp; attributions</h1>
@@ -35,6 +39,8 @@
         replace them. No provider endorses SkipperCast.
       </p>
 
+      <details class="credit-group">
+        <summary>Web app software</summary>
       <h2 id="software">Software in the web app</h2>
       <h3>MapLibre GL JS 6.22.0</h3>
       <p>
@@ -365,6 +371,9 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</pre>
       </details>
 
+      </details>
+      <details class="credit-group">
+        <summary>Server software</summary>
       <h2 id="server">Software in the server</h2>
       <h3>@block65/webcrypto-web-push 2.0.0</h3>
       <p>
@@ -410,12 +419,18 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</pre>
       </details>
 
+      </details>
       <h2 id="fonts">Fonts</h2>
       <p>
-        SkipperCast does not bundle or download any web fonts. Text uses Inter
-        if it is already installed on your device, otherwise your system font.
+        SkipperCast hosts
+        <a href="/basemap/glyphs/DM-SANS-OFL.txt">DM Sans</a> (© 2014 The DM Sans Project Authors)
+        and <a href="https://github.com/Grahammmm/skippercast/blob/main/web/fonts/JETBRAINS-MONO-OFL.txt">JetBrains Mono</a>
+        (© 2020 The JetBrains Mono Project Authors) under the SIL Open Font License 1.1.
+        The base map uses DM Sans for its labels.
       </p>
 
+      <details class="credit-group">
+        <summary>Data providers and licences</summary>
       <h2 id="data">Data attributions</h2>
       <p>
         Required and requested credits for data shown in the app. The full list
@@ -502,6 +517,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
         </tbody>
       </table>
       </div>
+      </details>
 
       <p>
         <a href="terms.html">Terms of use</a>
