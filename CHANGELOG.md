@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- See which warnings and scores apply to the chosen hours, distinguish a past departure and compare the same coastal readings on Trip and Port.
+
 - Shorten About, Sources and Licences while keeping the full attributions, older links and the fishing rules for each port.
 
 - Compare dated open-water search areas by species and see named banks and canyons on the wider chart.
