@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share a chart view or a particular public spot and its turned reef view. Recheck the choice against the current chart when the link opens.
+
 - See which warnings and scores apply to the chosen hours, distinguish a past departure and compare the same coastal readings on Trip and Port.
 
 - Shorten About, Sources and Licences while keeping the full attributions, older links and the fishing rules for each port.
