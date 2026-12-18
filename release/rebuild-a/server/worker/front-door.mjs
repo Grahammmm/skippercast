@@ -1,6 +1,7 @@
 // One front door. Both immutable releases carry the same two clients.
 // No flag in a request, cookie, account, database or live control plane can switch the entry.
 import {regionalReads,preserveWarnings} from './regions.mjs';
+import {shareHTML,renderPicture} from './share-card.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
@@ -83,7 +84,16 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      return send(edition.html,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
+      const page=primary && url.searchParams.has('card')?shareHTML(url,edition):edition.html;
+      return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
+    }
+    if(primary && key==='share.png'){
+      try{
+        const card=await picture(url,edition,env.ASSETS);
+        return card?send(card,200,{'Content-Type':'image/png','Cache-Control':'public, max-age=60, no-transform'}):send(null,404);
+      }catch{
+        return send(null,503);
+      }
     }
     if(key==='sw.js' && !url.search)return send(edition.sw,200,{
       'Content-Type':'text/javascript; charset=utf-8','Service-Worker-Allowed':scope
@@ -156,7 +166,7 @@ async function nws(request,cache){
 // back, but a reader still sees every successor. Only public readings go
 // into this edge-local cache. Eviction or a different edge remains a miss.
 const kept=(age=129600)=>({headers:{'Cache-Control':'public, max-age='+age}});
-async function history(cache,base,clock,combine,{update,age=129600,cursor,progress={}}){
+async function history(cache,base,clock,combine,{update,age=129600,cursor,progress={},readOnly=false}){
   const read=async k=>(await cache.match(base+k))?.json();
   const put=(k,v)=>cache.put(base+k,Response.json(v,kept(age)));
   const head=cursor??await read('confirmed');
@@ -168,7 +178,7 @@ async function history(cache,base,clock,combine,{update,age=129600,cursor,progre
     // unfinished writer. Leave room for fresh weather and the shared alert
     // check even when the optional saved weather has a long backlog.
     if(step && step%4===0){
-      if(!gap && state)await put('confirmed',{next,state});
+      if(!readOnly && !gap && state)await put('confirmed',{next,state});
       if(combine===saveEdition && !update)break;
     }
     const slot=next+'/',closed=slot+'closed',body=slot+'body';
@@ -225,6 +235,59 @@ function sameSecond(held,incoming,now){
   return {...held,events};
 }
 
+function combineZones(now){
+  return (state,changes)=>{
+    const merged={...state};
+    let changed=false;
+    for(const z of changes){
+      const held=merged[z.zone];
+      if(!held || z.checked>held.checked){
+        merged[z.zone]=z;
+        changed=true;
+      }else if(z.checked===held.checked){
+        const both=sameSecond(held,z,now);
+        if(both!==held){
+          merged[z.zone]=both;
+          changed=true;
+        }
+      }
+    }
+    return changed?merged:state;
+  };
+}
+
+// A preview must follow the shared zone history even if a late port write
+// moved its shortcut back. Never request feeds, repair history or save data
+// for a crawler. Weather and verified bulletins have independent clocks.
+async function snapshot(trip,scope,now,storage){
+  if(trip.at<now || !storage)return;
+  const id=trip.area.region,base=origin+scope+'data/'+id+'.json';
+  const cache=requestCache(await storage.open('sc-regions-v1'));
+  let failed=false;
+  async function get(path){
+    try{
+      const pack=await (await cache.match(path))?.json();
+      if(pack?.id===id && Number.isFinite(pack.saved) && pack.saved<=now)return pack;
+    }catch{failed=true;}
+  }
+  const [held,latest]=await Promise.all([get(base),get(base+'/weather')]);
+  const weather=latest && (!held || latest.saved>held.saved)?latest:held;
+  if(trip.mode==='Shore')return {weather};
+  const progress={},combine=combineZones(now);
+  const result=await history(cache,origin+scope+'verified/all/',()=>now,combine,{readOnly:true,progress})
+    .catch(()=>({gap:true,state:progress.state}));
+  const port=(held?.zones||[]).map(z=>z.checked<=held.saved?z:{...z,checked:null});
+  const shared=Object.values(result.state||{});
+  const partial=failed || result.gap || shared.some(z=>!Number.isFinite(z.checked) || z.checked>now);
+  // An incomplete read must not clear a known warning or advertise good weather.
+  const zones=partial?[...port,...shared]:Object.values(combine(result.state,port)||{});
+  return {weather:partial?undefined:weather,verified:{id,saved:now,zones}};
+}
+
+export function picture(url,edition,assets,storage=globalThis.caches,now=Math.floor(Date.now()/1000)){
+  return renderPicture(url,edition,assets,now,trip=>snapshot(trip,edition.scope,now,storage));
+}
+
 // One NWS response covers all regions. Merge each verified zone independently.
 // An incomplete feed may keep warnings but can never clear another zone.
 function zoneHistory(cache,scope,clock,regionalRead){
@@ -233,24 +296,7 @@ function zoneHistory(cache,scope,clock,regionalRead){
     if(!writing){
       const rows=regionalRead && active?[...active.values()].filter(z=>z.checked):[];
       const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
-      const combine=(state,changes)=>{
-        const merged={...state};
-        let changed=false;
-        for(const z of changes){
-          const held=merged[z.zone];
-          if(!held || z.checked>held.checked){
-            merged[z.zone]=z;
-            changed=true;
-          }else if(z.checked===held.checked){
-            const both=sameSecond(held,z,now);
-            if(both!==held){
-              merged[z.zone]=both;
-              changed=true;
-            }
-          }
-        }
-        return changed?merged:state;
-      };
+      const combine=combineZones(now);
       const progress={};
       writing=cache?history(cache,origin+scope+'verified/all/',clock,combine,{update:rows.length?rows:undefined,age,progress})
         .catch(()=>({state:progress.state,incomplete:true})):Promise.resolve({incomplete:true});

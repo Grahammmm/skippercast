@@ -15,7 +15,8 @@ export function passThrough(script,build){
   return script.replace(navigation,"  if (url.pathname.startsWith('/rebuild-a/')) return null;\n"+navigation);
 }
 
-const modulePaths=['bridge.mjs','candidate.mjs','edition.mjs','worker/front-door.mjs','worker/regions.mjs','tools/feeds.mjs'];
+const modulePaths=['bridge.mjs','candidate.mjs','edition.mjs','worker/front-door.mjs','worker/regions.mjs','tools/feeds.mjs',
+  'worker/share-card.mjs','worker/card-info.mjs','worker/card-data.mjs','worker/card-layout.mjs','worker/card-type.mjs','worker/card-png.mjs'];
 export const inputs=['sw.js','_headers','precache.json','data/home-ports.json','regions/index.json'];
 
 async function verified(path,digest){

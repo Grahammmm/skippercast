@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Give each shared trip its own link preview with the port, departure and choices. Include the planned return when checking weather and advisories.
+
 - Keep the shared trip when a chat app shortens a link. Give the recipient a direct way to plan their own day.
 
 - Keep the watch covering a boat’s return on its plan and shared picture. Leave Davies out of the launch list pending confirmation of reopening.
