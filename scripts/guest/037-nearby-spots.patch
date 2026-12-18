@@ -1,0 +1,166 @@
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -1,5 +1,4 @@
+-// Load the detailed card when the visitor chooses a mark, off the map startup path.
+ import {terrain,reliefCard,rotate} from './terrain.js';
+ import {nearLine,depthLabel} from './depth.js';
+-import {mean,latitude} from './spots.js';
++import {mean,latitude,runMinutes} from './spots.js';
+ import {timeline,windowStart,shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec} from './day.js';
+@@ -16,3 +15,3 @@
+   const {ctx,ref,targets,frame,reference,offset}=spots;
+-  const {x,y,rating,distance}=cell;
++  const {x,y,rating}=cell;
+   const context=rating.context;
+@@ -21,3 +20,3 @@
+   return {...cell,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
+-    run:Math.ceil(distance/1852/12*60),origin:ref.center?nice(ref):ref.station};
++    run:runMinutes(cell),origin:ref.center?nice(ref):ref.station};
+ }
+@@ -27,4 +26,3 @@
+
+-// A plotter gets only the public points selected by the ranking. No route,
+-// vessel track, personal name or other client data enters the file.
++// Public marks only. No track, route or user text.
+ export function waypoints(picks,frame){
+@@ -64,2 +62,8 @@
+
++function fishingTime(run){
++  const left=120-2*run;
++  return left>=15?left+' min to fish':'Plan a longer day';
++}
++const aboard='The captain chooses the grounds and sets the schedule.';
++const estimate='Full 3 hours at 12 kt, out and back. Allows 15 min each end for the harbor and 30 min spare.';
+ export function options(ctx,spots,frame){
+@@ -71,18 +75,23 @@
+   const caution=ctx.r.warnings.length || !ctx.r.checked || !ctx.r.comfort;
+-  const reason=p=>p.rank===2?'Strong match':'Partial match';
++  const reason=p=>(p.rank===2?'Mostly ':'Some ')+(ctx.mapGroup==='rock'?'rock':'sand');
+   const best=picks[0];
+   const tie=picks[1]?.score===best.score;
+-  const basis=spots.shared?'Letters keep the original plan’s stops. Conditions are checked again when you open it.':!tie && picks.length>1?'A has the highest fishing score for your time on the water.':
+-    tie && picks[1].rank===best.rank?'A is closer than B, with the same score and a similar bottom.':
+-    best.rank===2?'A has more of the bottom you’re looking for.':'A matches part of the surveyed bottom.';
++  const boat=ctx.mode==='Boat',timed=boat && ctx.place.center && !spots.shared;
++  const basis=spots.shared?'Letters keep the original plan’s stops. Conditions are checked again when you open it.':
++    timed && runMinutes(best)>52?'These patches need a longer day. Set a return time to compare them.':
++    picks.length===1?'One surveyed match in range.':
++    !tie?'A has the highest fishing score among these patches.':
++    picks[1].rank!==best.rank?'A has more of the bottom you’re looking for.':
++    runMinutes(best)===runMinutes(picks[1])?'A and B have similar runs, bottom and fishing scores.':
++    'A is closer than B, with the same score and a similar bottom.';
+   return html`<h3>${fishName(ctx.r.card)} · ${shortDay(ctx.r.start)}</h3>
+-    <p>${basis}</p>
++    <p>${basis}${!boat && ' '+aboard}</p>
+     ${caution && html`<p class="score-cap">${ctx.r.reason}</p>`}
+     ${picks.map(p=>html`<button class="option" data-do="pin:${p.letter}">
+-      <b>${p.letter}</b><span>${spots.name(p)}<small>${reason(p)} · about ${Math.ceil(p.distance/1852/12*60)} min</small></span>
++      <b>${p.letter}</b><span>${spots.name(p)}<small>${reason(p)} · Fishing ${p.score}/10</small><small>${runMinutes(p)} min out${timed && ' · '+fishingTime(runMinutes(p))}</small></span>
+       ${icon('next')}</button>`)}
+-    <p class="caption">Straight-line estimates at 12 kt from ${ctx.place.center?ctx.place.name:ctx.place.station}. Actual runs vary. Picks stay put when you pan.</p>
+-    ${ctx.place.center && html`<button class="primary" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
++    <p class="caption">Straight-line estimates from ${ctx.place.center?ctx.place.name:ctx.place.station}. ${timed?estimate:'Runs shown at 12 kt.'} Actual runs vary.</p>
++    ${boat && ctx.place.center && html`<button class="primary" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
+     ${plotter(ctx,picks,frame)}
+-    <button class="link" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
++    <button class="primary" data-do="mapTrip">Check ${nice(ctx.place)} conditions ${icon('next',16)}</button>`;
+ }
+@@ -91,5 +100,3 @@
+
+-// Clip (t*x,t*y), -1 <= t <= 1 against each measured triangle. The
+-// mesh winds each face the same way. Its three edge tests give a closed
+-// interval. A gap between intervals means the line touches unknown bottom.
++// Clip -1 ≤ t ≤ 1 to each measured triangle. Gaps mean unknown bottom.
+ function measured({points,faces},x,y){
+@@ -116,4 +123,3 @@
+
+-// The whole example needs measured terrain and mapped water. It is
+-// never added to the plotter file.
++// Require measured water along the entire example.
+ export function segment({east,north},item,data,water){
+@@ -179,3 +185,3 @@
+       const draw=rotate(root,data,item.letter,turning);
+-      if(item.letter)void example(root,item,data,frame,water,draw);
++      if(item.letter && ctx.mode==='Boat')void example(root,item,data,frame,water,draw);
+     }};
+@@ -189,3 +195,3 @@
+   const advisory=warning || (ctx.offline?'Saved copy. Check marine alerts when you reconnect.':null);
+-  const ref=spot.reference;
++  const ref=spot.reference,boat=ctx.mode==='Boat';
+   return html`${ref && html`<h3>${ref.feature}</h3>
+@@ -196,9 +202,11 @@
+     ${spot.letter && (spot.missingSurvey?html`<p class="caption">Survey unavailable. Reconnect and reopen the map.</p>`:reliefCard(data,spot.letter))}
+-    ${spot.letter && data && html`<div data-example aria-live="polite">Checking surface current…</div>`}
++    ${spot.letter && !boat && html`<p>${aboard}</p>`}
++    ${spot.letter && boat && data && html`<div data-example aria-live="polite">Checking surface current…</div>`}
+     <h3>${name} of ${origin}</h3>
+-    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.shared?'Shared patch':spot.letter==='A'?'First by fishing score, bottom and distance':'Alternate patch'}</p>`}
++    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.shared?'Shared patch':spot.letter==='A'?'First by fishing score, bottom and distance among these patches':'Alternate patch'}</p>`}
+     <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
++    ${boat && spot.letter && !spot.shared && ctx.place.center && html`<p><b>${fishingTime(run)}</b><br><small>${estimate}</small></p>`}
+     <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.${ctx.mode!=='Shore'?' Not for navigation.':''}</small>
+     ${!spot.letter && advisory && html`<p class="score-cap">${advisory}</p>`}
+-    <div class="outlook-top"><h3>${habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
++    <div class="outlook-top"><h3>${cards.length===1?fishName(cards[0]):habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
+     <p>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} PT · ${station} forecast</p>
+@@ -215,10 +223,9 @@
+     <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
+-    ${spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
++    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
+     ${spot.letter && plotter(ctx,[spot],frame)}
+     ${spot.letter && html`<button class="link" data-do="pin:list">Compare spots ${icon('next',16)}</button>`}
+-    <button class="primary" data-do="mapTrip">Check trip conditions ${icon('next',16)}</button>`;
++    <button class="primary" data-do="mapTrip">Check ${nice(ctx.place)} conditions ${icon('next',16)}</button>`;
+ }
+
+-// Render the selection immediately without inferring a gap from a pending
+-// read. Mount only inside this letter's original, still-open sheet.
++// A pending read is not a gap. Update only the original open sheet.
+ export function onDepth(ctx,letter,depth,card,stale){
+--- a/spots.js
++++ b/spots.js
+@@ -71,5 +71,5 @@
+   cells.sort((a,b)=>b.score-a.score || b.rank-a.rank || a.distance-b.distance);
+-  // A private reference decorates a ranked cell. It never promotes a point
+-  // or modifies the set of eligible cells, their coordinates or their score.
+-  const references=['Boat','Charter'].includes(ctx.mode)?habitat.references?.[ref.id]?.[key]:null;
++  // References name cells only after ranking.
++  const afloat=['Boat','Charter'].includes(ctx.mode);
++  const references=afloat?habitat.references?.[ref.id]?.[key]:null;
+   const reference=c=>references?.[c.y*frame[2]+c.x];
+@@ -83,3 +83,3 @@
+   if(restore && !shared)return {note:'Recheck the stops or choose a new trip.'};
+-  const picks=shared || (guestOnly && ctx.mode==='Boat'?shortlist(cells,frame[1]):null);
++  const picks=shared || (guestOnly && afloat?shortlist(cells,frame[1],!!ref.center):null);
+   if(picks && !picks.length)return {note:'No ranked patches within 20 nautical miles.'};
+@@ -90,5 +90,9 @@
+ // of one reef together. Never create a missing or excluded sample.
+-export function shortlist(cells,originY) {
++export const runMinutes=c=>Math.ceil(c.distance/1852*5);
++// Two runs fit in 180 min minus 30 harbor, 30 reserve and a 15 min stop.
++export function shortlist(cells,originY,windowed=false) {
++  const nearby=windowed && cells.some(c=>runMinutes(c)<=52);
+   const picks=[];
+   for(const c of cells){
++    if(nearby && runMinutes(c)>52)continue;
+     if(c.distance>20*1852 || picks.some(p=>Math.hypot(p.x-c.x,p.y-c.y)*metresPerPixel(originY+c.y)<1200))continue;
+@@ -131,4 +135,3 @@
+ export function pinButtons(pins) {
+-  // Let the visible number, place and score name the button. Keep the full
+-  // description even when the narrow layout omits the repeated bottom type.
++  // Keep the full description even on narrow screens.
+   const caption=(name,prefix)=>prefix && name.startsWith(prefix)?
+--- a/map.js
++++ b/map.js
+@@ -186,3 +186,3 @@
+     }
+-    if(key==='plan' && picks && place.center){
++    if(key==='plan' && ctx.mode==='Boat' && picks && place.center){
+       const {designer}=await import('./itinerary.js');
+--- a/views.js
++++ b/views.js
+@@ -408,3 +408,3 @@
+         <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="About this map">${icon('info',19)}</button>
+-        ${guestOnly && heat && (['Boat','Shore','Spearfishing'].includes(mode)||group.key==='open')?html`<button class="link" data-do="pin:list">${group.key==='open'&&['Boat','Charter'].includes(mode)?'Search zones':mode==='Boat'?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
++        ${guestOnly && heat?html`<button class="link" data-do="pin:list">${group.key==='open'&&['Boat','Charter'].includes(mode)?'Search zones':['Boat','Charter'].includes(mode)?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
+           html`<button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>`}

@@ -606,6 +606,32 @@ test('the score, its explanation and the map picker use the same forecast',async
   assert.equal(score(28),high);
 });
 
+test('the three-hour chart keeps time to fish and separates a Charter question from a Boat plan',async()=>{
+  const {shortlist}=await load('spots'),{options}=await load('spot-info');
+  const cells=[88,53,9,9,52].map((minutes,i)=>({
+    x:i*100+20,y:180,rank:2,distance:1852*minutes/5,score:minutes>52?2:1.8
+  }));
+  const picks=shortlist(cells,206500,true);
+  assert.deepEqual(picks.map(c=>c.x),[220,320,420]);
+  const ctx={mode:'Boat',mapGroup:'rock',place:{center:[-120,35],name:'Port San Luis'},
+    r:{start:1797606000,checked:true,warnings:[],comfort:7,card:{name:'Lingcod'}}};
+  const draw=(list,shared=false)=>String(options(ctx,{picks:list,name:p=>p.letter,shared},[85800,206500,2200,3200]));
+  const card=draw(picks);
+  assert.match(card,/Lingcod/);
+  assert.match(card,/9 min out · 102 min to fish/);
+  assert.match(card,/52 min out · 16 min to fish/);
+  assert.doesNotMatch(card,/A is closer/);
+  const longer=shortlist(cells.slice(0,2),206500,true);
+  assert.equal(longer.length,2);
+  assert.match(draw(longer),/longer day/);
+  assert.doesNotMatch(draw(longer,true),/longer day|min to fish/);
+  ctx.mode='Charter';
+  const charter=draw(picks);
+  assert.match(charter,/captain/);
+  assert.match(charter,/pin:B/);
+  assert.doesNotMatch(charter,/pin:plan|GPX|min to fish/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
