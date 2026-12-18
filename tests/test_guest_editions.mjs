@@ -780,7 +780,9 @@ test('both date strips compare the chosen hours and mark a missing day before a 
     assert.deepEqual(buttons.map(match=>match[1]),days);
     for(const [i,[,date,attrs,body]] of buttons.entries()){
       const score = outlook({...selection,day:date}).fishing.score;
-      assert.ok(attrs.includes('Fishing '+score+' out of 10'));
+      const name=body.match(/<span>(.*?)<\/span>/)[1]+' '+Number(date.slice(-2));
+      const spoken=attrs.match(/aria-label="([^"]+)"/)?.[1];
+      assert.equal(spoken,name+' · Fishing '+score+' out of 10');
       assert.ok(body.includes('>'+score+'</strong>'));
       assert.equal(attrs.includes('data-limited'),i===2);
       assert.equal(attrs.includes('Limited data'),i===2);
@@ -1049,6 +1051,8 @@ test('the packaged guest picker can hide habitat without changing the fish or de
         const map=String(mapView(full));
         assert.match(map,/id="legend" data-do="target"/);
         assert.equal(map.includes('No species'),!heat);
+        assert.match(map,/aria-label="[^"]*Tap to inspect and center\. Use arrow keys to pan/);
+        assert.match(map,/class="departure"[\s\S]*?data-map-period/);
         assert.doesNotMatch(map,/class="base-choice"|Not for navigation|Red · check restrictions/);
         const picker=String(panel('target',full));
         assert.match(picker,/data-do="layer:base"/);
