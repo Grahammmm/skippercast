@@ -131,7 +131,7 @@
 @@ -83,3 +83,3 @@
    if(restore && !shared)return {note:'Recheck the stops or choose a new trip.'};
 -  const picks=shared || (guestOnly && ctx.mode==='Boat'?shortlist(cells,frame[1]):null);
-+  const picks=shared || (guestOnly && afloat?shortlist(cells,frame[1],!!ref.center):null);
++  const picks=shared || (guestOnly && afloat?shortlist(cells,frame[1],ctx.mode==='Boat' && !!ref.center):null);
    if(picks && !picks.length)return {note:'No ranked patches within 20 nautical miles.'};
 @@ -90,5 +90,9 @@
  // of one reef together. Never create a missing or excluded sample.

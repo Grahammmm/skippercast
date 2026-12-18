@@ -26,6 +26,46 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addChartNames(dist);
   await addGuestEditions(dist);
   await addGuestBrand(dist);
+  await t.test('the guest Charter picker keeps better distant grounds when a Boat needs a short run',async()=>{
+    const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
+    const data=async id=>JSON.parse(await read(new URL('client'+scope+'data/'+id+'.json',kit)));
+    const load=id=>import(join(root,edition.staticFiles.findLast(p=>p.startsWith(id+'.')&&p.endsWith('.js'))));
+    globalThis.document={documentElement:{hasAttribute:key=>key==='data-guest-only'}};
+    const [{makeSpots,runMinutes,placePins},{options},{outlook,windowStart}]=await Promise.all(
+      ['spots','spot-info','day'].map(load)).finally(()=>{delete globalThis.document;});
+    const [places,guide]=await Promise.all(['places','guide'].map(data));
+    const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+    const day='2026-12-21',slot=10,at=windowStart(day,slot),now=at-3600;
+    const hours=[0,1,2].map(h=>[at+3600*h,7,12,220,3,10,2,11,9000]);
+    const far={...place,point:'far',xy:[-120.5,35.4]};
+    const rough=hours.map(([time])=>[time,28,32,220,7,8,4,9,9000]);
+    const pack={id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,hours:rough},far:{windAt:now,seaAt:now,hours}},
+      zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[]};
+    const frame=[85800,206500,2200,3200],origin=[101,181];
+    const ctx={place,area,places:{ports:[place,far],areas:[]},guide,pack,day,slot,now,view:'map',mapGroup:'rock',target:'lingcod'};
+    const group={key:'rock',scored:[{id:'lingcod'}]};
+    // Better conditions 88 minutes away, rougher water 9 minutes away, and a patch outside 20 nm.
+    const rocks=[[622,180,1,2],[152,180,1,2],[810,180,1,2]];
+    for(const mode of ['Boat','Charter']){
+      const state={...ctx,mode};
+      state.r=outlook(state);
+      for(const rows of [rocks,rocks.toReversed()]){
+        const result=makeSpots(state,group,{exclusions:{},rock:rows.flat()},frame,origin,xy=>xy===far.xy?[623,181]:origin);
+        assert.deepEqual(result.picks.map(p=>[p.letter,runMinutes(p)]),
+          mode==='Boat'?[['A',9]]:[['A',88],['B',9]],mode);
+        const pins=placePins(result,{width:900,height:400,left:0,top:0,scale:1,occupied:[]});
+        assert.deepEqual(pins.map(p=>p.cell.letter),mode==='Boat'?['A']:['A','B']);
+        const list=String(options(state,result,frame));
+        if(mode==='Boat')assert.match(list,/9 min out · 102 min to fish/);
+        else{
+          assert.ok(result.picks[0].score>result.picks[1].score);
+          assert.match(list,/captain/);
+          assert.match(list,/pin:A.*88 min out.*pin:B.*9 min out/s);
+          assert.doesNotMatch(list,/pin:plan|GPX|min to fish/);
+        }
+      }
+    }
+  });
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
