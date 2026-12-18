@@ -70,7 +70,7 @@
 @@ -48,3 +87,3 @@
      <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
 -    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route. Not for navigation.</small>
-+    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.</small>
++    <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.${ctx.mode==='Boat'?' Not for navigation.':''}</small>
      ${advisory && html`<p class="score-cap">${advisory}</p>`}
 @@ -63,2 +102,3 @@
      <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>

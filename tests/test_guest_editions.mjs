@@ -42,6 +42,26 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('the Boat estimate keeps its caution even before a plotter download is opened',async()=>{
+  const {spotInfo}=await load('spot-info');
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const card={id:'lingcod',name:'Lingcod'};
+  const r={start:1797606000,card,warnings:[],checked:true};
+  const place={name:'Morro Bay',center:[-120.85,35.36]};
+  const point={letter:'A',x:1562,y:847,name:'Reef',origin:place.name,run:4,rank:2,
+    rating:{members:[{target:card.id,warnings:[],fishing:{score:4}}],factors:{},cap:10,station:'Estero',score:4}};
+  for(const mode of ['Boat','Shore'])for(const sample of [50,null]){
+    const ctx={mode,place,r,slot:7,mapGroup:'rock',guide:{species:[card]}};
+    const html=String(spotInfo(ctx,{...point,sample},undefined,frame));
+    const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
+    assert.equal(visible.includes('About 50 ft deep'),!!sample);
+    if(mode==='Boat'){
+      assert.match(visible,/about 4 min at 12 kt[\s\S]*Straight-line distance\.[^<]*Not for navigation\.<\/small>/);
+      assert.match(html,/\.gpx"/);
+    }else assert.doesNotMatch(html,/Not for navigation|\.gpx"/);
+  }
+});
+
 test('plotter downloads retain every ranked letter at its chart coordinate and reject incomplete sets',async()=>{
   const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const {waypoints}=await load('spot-info');
