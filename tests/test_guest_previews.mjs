@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import edition from '../release/rebuild-a/server/edition.mjs';
-import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {frontDoor,picture,regionPack} from '../release/rebuild-a/server/worker/front-door.mjs';
 
 const kit=new URL('../release/rebuild-a/',import.meta.url);
 const {files}=JSON.parse(await readFile(new URL('guest.json',kit)));
@@ -79,17 +79,29 @@ test('a preview includes the launch advisory and the watch starting at the reque
     assert.deepEqual(outlook(day,pack,now),{alert:true,note:'Small Craft Advisory · Gale Watch'});
     assert.doesNotMatch(outlook(trip,pack,now).note,/Watch/);
   }
-  const {picture}=await import('../release/rebuild-a/server/worker/share-card.mjs');
   const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
   const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
   const assets={fetch:async()=>new Response(art)};
-  const storage={open:async()=>({match:async path=>Response.json(path.endsWith('/weather')
-    ?{id:pack.id,saved:now,zones:[]}:pack)})};
+  const key=base+'data/'+pack.id+'.json',shared=base+'verified/all/';
+  const rows=new Map([[key,pack],[key+'/weather',{id:pack.id,saved:now,zones:[]}]]);
+  let reads=0,writes=0;
+  const storage={open:async()=>({
+    match:async path=>{
+      reads++;
+      const row=rows.get(path);
+      if(row instanceof Error)throw row;
+      if(row)return Response.json(row);
+    },
+    put:async()=>{writes++;}
+  })};
   const digest=async blob=>createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
-  const render=async note=>{
+  const render=async (note,alert=true)=>{
+    reads=0;
     const png=await picture(new URL(base+'share.png'+plan),edition,assets,storage,now);
-    const expected=await drawCard(art,{...details(day),alert:true,note});
-    assert.equal(await digest(png),await digest(expected));
+    const expected=await drawCard(art,{...details(day),alert,note});
+    assert.equal(await digest(png),await digest(expected),note);
+    assert.ok(reads<=32);
+    assert.equal(writes,0);
   };
   // A newer weather-only response cannot erase the verified alert list.
   pack.saved=zone.checked=now-1;
@@ -97,6 +109,58 @@ test('a preview includes the launch advisory and the watch starting at the reque
   watch.from++;
   await render('Small Craft Advisory · Recheck before leaving');
   watch.from--;
+  // Another region recorded the watch after this port was already saved.
+  // A late regional put can also replace its shortcut with the old pack.
+  const gale={...zone,checked:now,events:[watch]};
+  const point={windAt:now,seaAt:now,hours:Array.from({length:6},(_,i)=>[day.at+i*3600,7,8,null,3])};
+  rows.get(key+'/weather').points={[day.place.point]:point};
+  zone.events=[];
+  let release;
+  const writing=new Promise(resolve=>{release=resolve;}).then(()=>rows.set(key,pack));
+  rows.set(shared+'confirmed',{next:2,state:{[zone.zone]:gale}});
+  rows.set(key,{...pack,saved:now,zones:[gale]});
+  await render('Gale Watch · Recheck before leaving');
+  release();
+  await writing;
+  const regional=await regionPack(pack.id,edition,()=>assert.fail('No refresh'),storage,()=>now);
+  assert.deepEqual(regional.zones[0].events,[watch]);
+  await render('Gale Watch · Recheck before leaving');
+  rows.delete(key);
+  await render('Gale Watch · Recheck before leaving');
+  rows.set(key,pack);
+  await render('Gale Watch · Recheck before leaving');
+  // A late history shortcut still has to follow its closed successors.
+  zone.events=[early];
+  rows.set(shared+'confirmed',{next:2,state:{[zone.zone]:zone}});
+  for(let i=2;i<6;i++){
+    rows.set(shared+i+'/closed',now);
+    rows.set(shared+i+'/body',[{...gale,checked:zone.checked}]);
+  }
+  await render('Small Craft Advisory · Gale Watch');
+  rows.set(shared+'5/body',[gale]);
+  await render('Gale Watch · Recheck before leaving');
+  rows.set(shared+'6/closed',new Error('cache failed'));
+  await render('Small Craft Advisory · Gale Watch');
+  // An unreadable or unbounded tail cannot advertise a forecast. A later
+  // bulletin can clear a prior one only after a complete read.
+  rows.set(shared+'5/body',[{...gale,events:[]}]);
+  await render('Small Craft Advisory · Recheck before leaving');
+  zone.events=[];
+  await render('Check weather and marine alerts',false);
+  rows.set(shared+'6/closed',now);
+  await render('Check weather and marine alerts',false);
+  rows.delete(shared+'6/closed');
+  await render('Wind to 7 kt · Seas to 3 ft · Check alerts',false);
+  for(let i=6;i<28;i++){
+    rows.set(shared+i+'/closed',now);
+    rows.set(shared+i+'/body',[gale]);
+  }
+  await render('Gale Watch · Recheck before leaving');
+  assert.equal(reads,32);
+  rows.set(shared+'confirmed',{next:28,state:{[zone.zone]:{...gale,checked:now+1,events:[]}}});
+  zone.events=[early];
+  await render('Small Craft Advisory · Recheck before leaving');
+  zone.events=[early,watch,later];
   early.expires=now;
   assert.match(outlook(day,pack,now).note,/Gale Watch.*Recheck/);
   watch.name='Untrusted notice';

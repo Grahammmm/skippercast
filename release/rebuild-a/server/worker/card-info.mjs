@@ -88,7 +88,7 @@ const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
 // Use the selected public reference only. Never rate or clear the route.
 // Shore inputs deliberately exclude offshore seas and marine advisories.
-export function outlook(input,pack,now){
+export function outlook(input,pack,now,verified=pack){
   const {area,place,mode,at,duration}=input;
   const shore=mode==='Shore',end=at+duration*hour;
   // A plan promises to check the return hour too. Standard forecast cards
@@ -97,14 +97,14 @@ export function outlook(input,pack,now){
   const unknown={note:shore?'Check wind, surf and local access':'Check weather and marine alerts'};
   if(now>=end)return {note:'Past departure · Choose a new time',alert:true};
   if(now>at)return {note:'Already started · Check the latest conditions',alert:true};
-  if(!pack || pack.id!==area.region || !Number.isFinite(pack.saved) || pack.saved>now)return unknown;
+  const valid=p=>p?.id===area.region && Number.isFinite(p.saved) && p.saved<=now;
   const alerts=[];
   let expired=false;
-  if(!shore)for(const z of pack.zones||[]){
+  if(!shore && valid(verified))for(const z of verified.zones||[]){
     if(!area.zones.includes(z.zone))continue;
     for(const e of z.events||[]){
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
-      const live=recent(z.checked,now,6) && z.checked<=pack.saved && Number.isFinite(e.expires) && e.expires>now;
+      const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       const name=['Small Craft Advisory','Gale Watch','Gale Warning','Storm Watch','Storm Warning',
         'Hazardous Seas Warning','Hazardous Seas Watch'].includes(e.name)?e.name:'Marine alert';
@@ -117,7 +117,7 @@ export function outlook(input,pack,now){
     return {alert:true,note:note.length>58?'Multiple marine alerts · Recheck all hours':note};
   }
   if(expired)return {alert:true,note:'Recheck the last marine alert'};
-  if(!recent(pack.saved,now,18))return unknown;
+  if(!valid(pack) || !recent(pack.saved,now,18))return unknown;
   const p=pack.points?.[place.point];
   const near=mode==='Spearfishing' || shore;
   if(!p || !recent(p.windAt,now,18) || p.windAt>pack.saved ||
