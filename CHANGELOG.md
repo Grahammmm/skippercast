@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare surveyed depths near a beach, check tide and parking, and keep a personal depth reminder in the current tab.
+
 - Find a beach or pier on the Shore map and compare access, parking and the nearest mix of sand and rock.
 
 - Share a Boat day with the same launch, stop order, pace and return time. If a spot is unavailable, the recipient can recheck the trip.
