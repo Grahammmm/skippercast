@@ -240,6 +240,25 @@ test('a Trip-only install skips coast estimates and a visited tile set works off
   assert.equal((await get('estimated-north')).status,503);
 });
 
+test('wide guest charts keep measured index contours and preserve empty relief pixels',async()=>{
+  const {decodeDepth,paintDepth}=await load('depth');
+  const {contrast}=await load('shelf');
+  const json=async group=>JSON.parse(await read(new URL('client'+scope+group+'/morro-bay.json',kit)));
+  const chart=await json('maps'),lines=decodeDepth(await json('depth'),chart);
+  for(const width of [320,390,768,1440]){
+    const scale=Math.min(width/chart.frame[2],650/chart.frame[3]);
+    const view={width,height:650,scale,top:0,left:0,water:()=>true,avoid:[],panel:64,overview:true};
+    const {visible}=paintDepth(null,lines,view);
+    assert.ok(new Set(visible.map(p=>p.metres)).size>=3);
+    assert.ok(visible.every(p=>p.index && p.minzoom<=Math.floor(11.02+Math.log2(scale))));
+  }
+  const rgba=new Uint8ClampedArray([1,50,155,0,22,20,140,201,22,48,140,201]);
+  contrast(rgba);
+  assert.deepEqual([...rgba.slice(0,4)],[1,50,155,0]);
+  assert.ok(rgba[9]-rgba[5]>60);
+  assert.equal(rgba[11],201);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -340,7 +359,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
