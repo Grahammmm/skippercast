@@ -5,9 +5,9 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'spots', 'views', 'map', 'app'];
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'map', 'app'];
 const additions = new Set(['conditions']);
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
@@ -95,12 +95,16 @@ export async function addGuestEditions(dist) {
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
   const root = join(dist,'client',edition.scope);
   const source = await originals(root, edition);
+  const oldDepth = source['depth.js'];
   let style = sheet;
   for (const delta of editions) {
     const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
     const names = {}, app = chartLoader(source['app.js'], edition);
     for (const id of modules) {
+      // Older charts import plain depth.js. Preserve every byte of these
+      // releases until an edition supplies the corresponding new reader.
+      if (id === 'depth' && source['depth.js'] === oldDepth) continue;
       const previous = active(edition,id);
       let body = id === 'app' ? app : source[id + '.js'];
       if (!previous && additions.has(id) && body === '\n') continue;

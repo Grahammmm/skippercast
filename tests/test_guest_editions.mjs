@@ -73,7 +73,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','conditions'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -329,4 +329,60 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   assert.equal(outlook(ctx).comfortScore,7);
   point.windAt=now-19*3600;
   assert.equal(outlook(ctx).comfortScore,null);
+});
+
+test('guest chart and its pins resolve the same cached depth reader without the private pilot',async()=>{
+  const name=file('depth');
+  assert.match(name,/^depth\.[a-f0-9]{16}\.js$/);
+  for(const id of ['spots','map']){
+    const text=await read(join(root,file(id)));
+    assert.ok(text.includes("'./"+name+"'"),id);
+    assert.doesNotMatch(text,/data-hd-contours|\.\.\/tools\/|hdEnabled/);
+  }
+  assert.ok(edition.sw.includes("'/"+name+"'"));
+  assert.equal(edition.staticFiles.some(p=>p.includes('hd-contours')),false);
+  assert.equal(typeof (await load('depth')).known,'function');
+  assert.equal(typeof (await load('map')).openMap,'function');
+});
+
+test('the packaged guest picker can hide habitat without changing the fish or departure',async()=>{
+  const guest=join(dist,'picker-test');
+  await cp(root,guest,{recursive:true,filter:path=>!extname(path)||path.endsWith('.js')});
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try{
+    globalThis.document={documentElement:{hasAttribute:name=>name==='data-guest-only'}};
+    const take=id=>import(pathToFileURL(join(guest,file(id))));
+    const {mapView,panel,planPath}=await take('views');
+    const {mapChoices,outlook,windowStart}=await take('day');
+    const {tripCatalog}=await take('places');
+    const [places,guide]=await Promise.all(['places','guide'].map(data));
+    guide.species=tripCatalog(guide.species);
+    const place=places.ports.find(p=>p.id==='morro-bay');
+    const area=places.areas.find(a=>a.region===place.region);
+    const day='2026-12-18',slot=10,now=windowStart(day,slot)-3600;
+    for(const [target,key] of [['halibut','soft'],['reef-fish','rock'],['surfperch','surf']]){
+      const ctx={places,place,area,guide,day,slot,now,pack:null,view:'map',mode:'Shore',target,mapGroup:'rock'};
+      const r=outlook(ctx);
+      const choice=mapChoices(ctx);
+      assert.equal(choice.key,key);
+      assert.deepEqual(choice.scored.map(s=>s.id),[target]);
+      if(target==='reef-fish')assert.deepEqual(choice.selected.map(s=>s.id).sort(),['cabezon','lingcod','rockfish']);
+      for(const heat of [true,false,true]){
+        const full={...ctx,r,heat};
+        const map=String(mapView(full));
+        assert.match(map,/id="legend" data-do="target"/);
+        assert.equal(map.includes('No species'),!heat);
+        assert.doesNotMatch(map,/class="base-choice"|Not for navigation|Red · check restrictions/);
+        const picker=String(panel('target',full));
+        assert.match(picker,/data-do="layer:base"/);
+        assert.doesNotMatch(picker,/setTarget:lobster/);
+        assert.equal(picker.includes('setTarget:'+target+'" aria-pressed="true"'),heat);
+        assert.match(String(panel('habitat',full)),/protected areas/);
+        assert.ok(planPath(full).endsWith('layer='+(heat?'species':'base')+'#seeDay:map:Shore:2026-12-18:10:'+target));
+      }
+    }
+  }finally{
+    if(prior)Object.defineProperty(globalThis,'document',prior);
+    else delete globalThis.document;
+  }
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose a target on the map or select No species to see plain relief. Keep that target on Trip and in shared links.
+
 - Use shore weather, local waves and dive conditions for the selected fishing style. Show charter ride comfort separately from the captain’s call.
 
 - Keep the boat, trip length and party together when comparing charter prices. Show whether an entered quote covers the group or one adult.
