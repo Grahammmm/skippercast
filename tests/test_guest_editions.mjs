@@ -118,6 +118,24 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   }
 });
 
+test('a returned plan uses the chosen port, species, day, hour, view and layer only', async () => {
+  const {planPath,expiredPlan}=await load('views');
+  const {windowStart}=await load('day');
+  const day='2026-12-18',slot=10,start=windowStart(day,slot);
+  const ctx={place:{id:'morro-bay'},mode:'Boat',target:'reef-fish',day,slot,r:{start},
+    note:'other data',member:null,heat:false,pin:{start:start+10800}};
+  for(const [view,query] of [['trip',''],['port','&view=port'],['map','&view=map&layer=base']]){
+    const link=planPath({...ctx,view});
+    assert.equal(link,scope+'?place=morro-bay'+query+'#seeDay:'+view+':Boat:2026-12-18:10:reef-fish');
+  }
+  const end=start+10800;
+  assert.equal(expiredPlan(ctx,end-1),false);
+  assert.equal(expiredPlan(ctx,end),true);
+  assert.equal(expiredPlan(ctx,end,true),false);
+  assert.equal(expiredPlan(ctx,end+1,true),true);
+  assert.equal(expiredPlan(ctx,end),true);
+});
+
 test('compiled guest combines the reef target and keeps lobster in the Southern picker only', async () => {
   const {panel} = await load('views');
   const {outlook,windowStart} = await load('day');

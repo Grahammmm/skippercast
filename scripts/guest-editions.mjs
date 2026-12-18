@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'highlights', 'spots', 'views', 'map', 'app'];
 const guide = 'how-we-score.html';

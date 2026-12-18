@@ -23,6 +23,20 @@ function reply(request,edition,body,status,headers={}){
   }});
 }
 
+// Old app URLs carry the plan in the fragment. Forward only the public
+// directory selection. Leave the fragment for the browser to inherit.
+function planSearch({search,searchParams:p},directory){
+  if(!search || search==='?view=places')return search;
+  const place=p.get('place'),view=p.get('view'),layer=p.get('layer');
+  if(!place || ![...directory.areas,...directory.ports||[]].some(a=>a.id===place) ||
+    (view!==null && !['trip','port','map'].includes(view)) ||
+    (layer!==null && (view!=='map'||!['base','species'].includes(layer))))return;
+  const clean=new URLSearchParams({place});
+  if(view)clean.set('view',view);
+  if(layer)clean.set('layer',layer);
+  if(p.size===clean.size)return '?'+clean;
+}
+
 export function frontDoor(legacy,edition,entry='bridge'){
   const {scope,directory,staticFiles}=edition;
   if(!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(scope)||!['bridge','candidate'].includes(entry))
@@ -46,6 +60,10 @@ export function frontDoor(legacy,edition,entry='bridge'){
     }
     if(url.origin!==origin)return send(null,404);
     if(!path.startsWith(scope)){
+      if(primary && get && /^\/rebuild-a\/[a-f0-9]{20}\/$/.test(path)){
+        const query=planSearch(url,directory);
+        if(query!==undefined)return redirect(scope+query);
+      }
       // Shared profile links outlive their build. A fragment-free redirect
       // retains the chosen day and party in the browser. Never forward a
       // query, old assets, arbitrary routes or a boat absent from this edition.
