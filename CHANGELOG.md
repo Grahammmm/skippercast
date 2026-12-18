@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore NOAA sea surface readings when NOAA sends temperatures directly in Kelvin. The original sampling time and age limit still apply.
+
 - Show a 15-minute light outboard drift example only over a continuously surveyed patch with matching wind and surface current.
 
 - Download GPX waypoints from the Boat shortlist or an individual mark. Only the selected public spots are included, with a planning note.

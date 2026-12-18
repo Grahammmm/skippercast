@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from io import BytesIO
+from math import isfinite
 import re
 from urllib.parse import urlencode
 from xml.etree import ElementTree
@@ -93,6 +94,44 @@ def dated_file(client, date):
     return found, url
 
 
+def _packed(temp, error, mask):
+    # NCSS may return the original packed shorts or converted float32 Kelvin.
+    # Check the complete pair before reading any cells. Mixed units or packing
+    # metadata on an unpacked field would change the meaning of every front.
+    fields = (temp, error)
+    packing = ("scale_factor", "add_offset")
+    if (any(getattr(v, "units", None) != b"kelvin" for v in fields)
+            or any(v.dimensions != ("time", "lat", "lon") for v in (*fields, mask))
+            or any(getattr(v, key, -32768) != -32768 for v in fields for key in ("_FillValue", "missing_value"))
+            or mask.typecode() != "b" or getattr(mask, "flag_values", None) is None
+            or getattr(mask, "flag_meanings", b"water land ice") != b"water land ice"
+            or any(getattr(mask, key, 0) != 0 for key in ("_FillValue", "missing_value"))
+            or mask.flag_values.tolist() != [1, 2, 4]
+            or any(hasattr(mask, key) for key in packing)):
+        raise ValueError("NOAA SST scale, units or mask changed")
+    if (all(v.typecode() == "h" and getattr(v, "scale_factor", None) == .01 for v in fields)
+            and abs(getattr(temp, "add_offset", 0) - 273.15) <= .001
+            and getattr(error, "add_offset", 0) == 0):
+        return True
+    if (all(v.typecode() == "f" for v in fields)
+            and not any(hasattr(v, key) for v in fields for key in packing)):
+        return False
+    raise ValueError("NOAA SST scale, units or mask changed")
+
+
+def _centres(axis):
+    # The 0.05° grid has centres at odd multiples of 0.025°. NCSS float32
+    # rounding can split neighbours across different five-decimal keys.
+    # Accept only values within 0.00002° (0.04% of a cell) of a known centre.
+    if axis.ndim != 1 or not all(isfinite(v) for v in axis):
+        raise ValueError("NOAA SST axes changed")
+    values = [float(v) for v in axis]
+    centres = [(2 * round((v - .025) * 20) + 1) / 40 for v in values]
+    if len(set(centres)) != len(values) or any(abs(c - v) > .00002 for c, v in zip(centres, values)):
+        raise ValueError("NOAA SST axes changed")
+    return centres
+
+
 def read_subset(body, bounds, path):
     if not body.startswith(b"CDF\x01"):
         raise ValueError("NOAA subset is not NetCDF classic")
@@ -104,12 +143,10 @@ def read_subset(body, bounds, path):
         temp = nc.variables["analysed_sst"]
         err = nc.variables["analysis_error"]
         mask = nc.variables["mask"]
-        if lat.ndim != 1 or lon.ndim != 1 or len(set(lat.tolist())) != len(lat) or len(set(lon.tolist())) != len(lon):
-            raise ValueError("NOAA SST axes changed")  # rank-two or repeated native coordinates would repeat grid addresses
+        ys, xs = _centres(lat), _centres(lon)
         if len(t) != 1 or len(lat) < 1 or len(lon) < 1 or temp.shape != (1, len(lat), len(lon)) or err.shape != temp.shape or mask.shape != temp.shape:
             raise ValueError("NOAA SST axes changed")
-        if temp.units != b"kelvin" or err.units != b"kelvin" or temp.scale_factor != .01 or err.scale_factor != .01 or abs(temp.add_offset - 273.15) > .001 or mask.flag_values.tolist() != [1, 2, 4]:
-            raise ValueError("NOAA SST scale, units or mask changed")
+        packed = _packed(temp, err, mask)
         time_units = getattr(nc.variables["time"], "units", None)
         if not isinstance(time_units, bytes) or time_units != b"seconds since 1981-01-01 00:00:00":
             raise ValueError("NOAA SST time units changed")
@@ -118,16 +155,19 @@ def read_subset(body, bounds, path):
         west, south, east, north = bounds["longitude"][0], bounds["latitude"][0], bounds["longitude"][1], bounds["latitude"][1]
         rows = []
         raw_t, raw_e, raw_m = (v[:].copy() for v in (temp, err, mask))
-        for i, y in enumerate(lat):
-            for j, x in enumerate(lon):
-                y, x = float(y), float(x)
+        for i, y in enumerate(ys):
+            for j, x in enumerate(xs):
                 if not (south - .05 <= y <= north + .05 and west - .05 <= x <= east + .05):
                     raise ValueError("NOAA SST cell outside requested bounds")
-                a, e, m = int(raw_t[0, i, j]), int(raw_e[0, i, j]), int(raw_m[0, i, j])
-                valid = m == 1 and a != -32768 and -200 <= a <= 4000
-                c = round(a * .01, 3) if valid else None
-                error = round(e * .01, 3) if valid and e != -32768 and 0 <= e <= 500 else None
-                rows.append({"time": sample_at, "latitude": round(y, 5), "longitude": round(x, 5), "analysed_sst": c, "analysis_error": error, "mask": m})
+                a, e, m = float(raw_t[0, i, j]), float(raw_e[0, i, j]), int(raw_m[0, i, j])
+                # An error is a difference in Kelvin. Only the absolute
+                # temperature needs the offset. Both ranges exclude NaN/fill.
+                c = round(a * .01 if packed else a - 273.15, 3)
+                error = e * .01 if packed else e
+                valid = m == 1 and -2 <= c <= 40
+                c = c if valid else None
+                error = round(error, 3) if valid and 0 <= error <= 5 else None
+                rows.append({"time": sample_at, "latitude": y, "longitude": x, "analysed_sst": c, "analysis_error": error, "mask": m})
         if not rows or not any(r["analysed_sst"] is not None for r in rows):
             raise ValueError("NOAA SST subset has no open-water cells")
         return {"sample_at": sample_at, "metadata_created_at": getattr(nc, "date_created", b"").decode(),
