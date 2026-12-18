@@ -1,0 +1,56 @@
+--- a/app.js
++++ b/app.js
+@@ -28,3 +28,6 @@
+   if(path===placesURL && data.targets)data.targets=tripCatalog(data.targets);
+-  if(path===guideURL)data.species=tripCatalog(data.species);
++  if(path===guideURL){
++    data.species=tripCatalog(data.species);
++    if(guestOnly)data.mapSpecies=data.mapSpecies?.filter(s=>!data.species.some(c=>c.id===s.id));
++  }
+   return data;
+--- a/catalog/seasons.js
++++ b/catalog/seasons.js
+@@ -2,2 +2,6 @@
+ export const seasons = {
++  "bonito": {
++    "California": "312344667552",
++    "South": "312344667552"
++  },
+   "cabezon": {
+--- a/outlook.js
++++ b/outlook.js
+@@ -77,3 +77,3 @@
+     ...season(place,target,day,local),mode,now,offline:ctx.offline,
+-    sun:daylight(day,place.center || place.xy),profile:profileFor(target==='reef-fish'?'rockfish':target),
++    sun:daylight(day,place.center || place.xy),profile:profileFor(target==='reef-fish'?'rockfish':target==='bluefin'?'yellowtail':target),
+     turns:recent(data?.tides?.checked,now,36)?data.tides.turns:[],
+--- a/places.js
++++ b/places.js
+@@ -1,2 +1 @@
+-// The first visit needs the directory before it needs any forecasts.
+ import {reef,html,brand,icon,symbol,emptyArt,button,nice,postcard,fishName,guestOnly} from './ui.js';
+@@ -12,8 +11,11 @@
+ export {reef};
+-// The saved directory and guide may predate this picker. Preserve named fish
+-// for old links and guide pages, narrow ranges before any selection, and
+-// offer a combined trip only where every member has a regional reference.
+ export function tripCatalog(items,combine=guestOnly) {
+-  const list=items.map(s=>s.id==='lobster'?{...s,region_groups:s.region_groups.filter(g=>g==='South')}:s);
+-  if(!combine || list.some(s=>s.id==='reef-fish'))return list;
++  const list=items.map(s=>['lobster','yellowtail','bonito'].includes(s.id)?{...s,region_groups:s.region_groups.filter(g=>g==='South')}:s);
++  if(!combine)return list;
++  for(const [id,name,groups,slug,value] of [
++    ['bluefin','Pacific bluefin tuna',coasts,'bluefin-tuna','Offshore visitor, usually May through October.'],
++    ['bonito','Pacific bonito',['South'],'bonito','Adults often school offshore. Arrival varies with spring warming.']
++  ])if(!list.some(item=>item.id===id))list.push({id,name,region_groups:groups,habitat:{group:'open',value,
++    sources:['https://marinespecies.wildlife.ca.gov/pacific-'+slug+'/'],checked_at:'2026-12-17'}});
++  if(list.some(s=>s.id==='reef-fish'))return list;
+   const members=reef.map(id=>list.find(s=>s.id===id));
+--- a/views.js
++++ b/views.js
+@@ -633,3 +633,4 @@
+       ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
+-        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name]),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}`);
++        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name,s.id==='bluefin'?'Offshore · usually May–Oct':s.habitat?.group==='open'?'Open water':'']),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}
++      ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
+     case 'window': return sheet('Departure window',html`${dates(ctx)}

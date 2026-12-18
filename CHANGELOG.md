@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose Pacific bluefin, Pacific bonito or California yellowtail separately and see which seasonal source informed each outlook.
+
 - Keep measured index contours visible over the coastal overview and make darker depths easier to distinguish. Preserve the survey limits and gaps.
 
 - Distinguish estimated rocky ground outside a local survey from measured reef edges. Fetch just the coast in view and keep estimates out of stop selections, route plans and GPX files.

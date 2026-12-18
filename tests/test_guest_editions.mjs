@@ -259,6 +259,36 @@ test('wide guest charts keep measured index contours and preserve empty relief p
   assert.equal(rgba[11],201);
 });
 
+test('older and grouped directories keep each offshore choice once and in range', async()=>{
+  const {tripCatalog,targetOptions}=await load('places');
+  const {ports}=await data('places'),{species}=await data('guide');
+  const old=[{id:'reef-fish',name:'Reef fish',region_groups:['North','Central','South']},...species];
+  const stale=old.filter(s=>s.id!=='yellowtail').concat(['yellowtail','bonito'].map(id=>({
+    id,name:id,region_groups:['North','Central','South']
+  })));
+  for(const saved of [old,species,stale]){
+    const list=tripCatalog(saved,true);
+    assert.deepEqual(tripCatalog(list,true),list);
+    for(const port of ports){
+      const targets=targetOptions(list,port).map(t=>t.id);
+      assert.equal(targets.filter(id=>id==='bluefin').length,1);
+      for(const id of ['bonito','yellowtail'])assert.equal(targets.includes(id),port.group==='South');
+      assert.ok(!targets.includes('salmon'));
+    }
+  }
+});
+test('new seasonal bands stay with the current Trip while the old file stays unchanged', async()=>{
+  const {prepareFishing}=await load('outlook'),{ports,areas}=await data('places');
+  const place=ports.find(p=>p.id==='san-diego'),area=areas.find(a=>a.region===place.region);
+  const readMonth=(target,day)=>prepareFishing({place,area,target,day,mode:'Boat'},null);
+  assert.equal(readMonth('bonito','2026-09-01').base,7);
+  assert.equal(readMonth('bonito','2026-12-01').base,2);
+  assert.equal(readMonth('bluefin','2026-09-01').kind,'neutral');
+  assert.equal(createHash('sha256').update(await read(join(root,'catalog/seasons.js'))).digest('hex'),
+    'db5bbc15915faa466fccc00fb13ac78e8a3b23c3b86f99634998be1d69172038');
+  assert.match(file('catalog/seasons'),/^catalog\/seasons\.[a-f0-9]{16}\.js$/);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
