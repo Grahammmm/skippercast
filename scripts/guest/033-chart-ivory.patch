@@ -1,0 +1,31 @@
+--- a/views.js
++++ b/views.js
+@@ -120,3 +120,3 @@
+   const fish=r.fishing.score, comfort=r.comfortScore??r.estimate?.score;
+-  return html`<section class="decision">${postcard(ctx.place.id,false,false)}
++  return html`<section class="decision">${postcard('ivory-'+ctx.place.id,false,false)}
+     <div class="hero-top">${issue && issue!==r.title ? html`<strong class="data-warning">${issue}</strong>` : html`<span class="eyebrow">Should I go?</span>`}
+@@ -347,3 +347,3 @@
+   const boats=charterExamples(ctx);
+-  return html`<section class="port-lead">${postcard(ctx.place.id,false,false)}<h1>${ctx.place.name}</h1>
++  return html`<section class="port-lead">${postcard('ivory-'+ctx.place.id,false,false)}<h1>${ctx.place.name}</h1>
+     <p>${ctx.place.group} Coast · California</p><div class="port-links">
+--- a/places.js
++++ b/places.js
+@@ -91,3 +91,3 @@
+       return html`<button data-do="choose:${p.id}" class="port-button">
+-        ${postcard(p.id,true)}<span><b>${name}
++        ${postcard('ivory-'+p.id,true)}<span><b>${name}
+         ${near?html`<small>${nice(p)} forecast</small>`:q && html`<small>${port?'Port':'Region'}${!matches(name) && detail?' · '+detail:''}</small>`}</b>
+@@ -105,3 +105,3 @@
+   const hint=guestOnly && ['Shore','Spearfishing'].includes(ctx.mode)?'Find a beach or port':'Find a port or region';
+-  const coast=guestOnly?ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur':'pacific';
++  const coast=guestOnly?'ivory-'+(ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur'):'pacific';
+   return html`<main id="main" class="welcome">
+--- a/share-image.js
++++ b/share-image.js
+@@ -170,3 +170,3 @@
+   const route=!reef && plan && ctx.mapData?.poster && plan.route;
+-  const source=reef || route || (!plan && d.map && document.querySelector('#chart')) || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/'+ctx.place.id+'.webp');
++  const source=reef || route || (!plan && d.map && document.querySelector('#chart')) || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/ivory-'+ctx.place.id+'.webp');
+   await Promise.all([document.fonts.ready,icon?.decode().catch(()=>{})]);

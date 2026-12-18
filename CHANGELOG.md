@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the reviewed Chart Ivory illustrations on the coast picker, trips, coverage list, boat pages and shared pictures. Earlier image links still open.
+
 - Save a short vertical video of your boat day on supported devices, with the stops in order and time left before your return deadline.
 
 - Give each shared trip its own link preview with the port, departure and choices. Include the planned return when checking weather and advisories.

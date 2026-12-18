@@ -50,6 +50,9 @@ test('guest branding retains the existing install, noindex, saved guides and old
   const edition = (await import(pathToFileURL(entry))).default;
   assert.deepEqual(edition.staticFiles.slice(0,original.staticFiles.length),original.staticFiles);
   assert.equal(edition.scope,scope);
+  const chart=await read(join(root,'coverage.html'));
+  assert.equal(chart.split('art/coasts/small/ivory-').length-1,39);
+  assert.equal(chart.split('art/coasts/small/').length-1,39);
   assert.equal(await read(join(root,'app.webmanifest')),oldManifest);
   assert.match(edition.html,/<meta name="robots" content="noindex,nofollow,noarchive">/);
   assert.match(edition.html,/<title>SkipperCast · Fishing forecasts, tides and maps<\/title>/);
