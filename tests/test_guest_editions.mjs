@@ -42,7 +42,7 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
-test('the Boat estimate keeps its caution even before a plotter download is opened',async()=>{
+test('the Boat and Charter runs keep their caution even before opening any disclosure',async()=>{
   const {spotInfo}=await load('spot-info');
   const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const card={id:'lingcod',name:'Lingcod'};
@@ -50,15 +50,18 @@ test('the Boat estimate keeps its caution even before a plotter download is open
   const place={name:'Morro Bay',center:[-120.85,35.36]};
   const point={letter:'A',x:1562,y:847,name:'Reef',origin:place.name,run:4,rank:2,
     rating:{members:[{target:card.id,warnings:[],fishing:{score:4}}],factors:{},cap:10,station:'Estero',score:4}};
-  for(const mode of ['Boat','Shore'])for(const sample of [50,null]){
+  for(const mode of ['Boat','Charter','Spearfishing','Shore'])for(const sample of [50,null]){
     const ctx={mode,place,r,slot:7,mapGroup:'rock',guide:{species:[card]}};
-    const html=String(spotInfo(ctx,{...point,sample},undefined,frame));
-    const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
-    assert.equal(visible.includes('About 50 ft deep'),!!sample);
-    if(mode==='Boat'){
-      assert.match(visible,/about 4 min at 12 kt[\s\S]*Straight-line distance\.[^<]*Not for navigation\.<\/small>/);
-      assert.match(html,/\.gpx"/);
-    }else assert.doesNotMatch(html,/Not for navigation|\.gpx"/);
+    // Charter uses numbered pins. Also exercise a lettered point to rule out a download outside Boat.
+    for(const letter of mode==='Charter'?[undefined,'A']:['A']){
+      const html=String(spotInfo(ctx,{...point,letter,sample},undefined,frame));
+      const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
+      assert.equal(visible.includes('About 50 ft deep'),!!sample);
+      assert.equal(visible.includes('about 4 min at 12 kt'),mode==='Boat'||mode==='Charter');
+      assert.equal(/\.gpx"/.test(html),mode==='Boat');
+      if(mode==='Shore')assert.doesNotMatch(html,/Not for navigation/);
+      else assert.match(visible,/Straight-line distance\.[^<]*Not for navigation\.<\/small>/,mode+' spot caution');
+    }
   }
 });
 
