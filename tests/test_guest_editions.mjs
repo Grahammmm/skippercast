@@ -134,6 +134,28 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
 });
 
+test('Shore access keeps public parking separate from habitat and withholds the closed Ventura pier', async () => {
+  assert.ok(file('shore') && file('shore-lines'));
+  const {access, segments, shoreView} = await load('shore');
+  const {sand, rocks} = await load('shore-lines');
+  const {project} = await load('map');
+  const {ports} = await data('places'), guide = await data('guide');
+  assert.deepEqual([sand.length, rocks.length], [988, 1416]);
+  assert.equal(ports.length, 18);
+  for (const place of ports) {
+    const {frame} = JSON.parse(await read(new URL('client'+scope+'maps/'+place.region+'.json', kit)));
+    const ctx = {place, guide, mode:'Shore', day:'2026-12-18', slot:7, target:'surfperch', now:1797494400,
+      r:{start:1797606000, card:{name:'Surfperch'}, style:{grid:{name:'Morro Rock'}, feet:2, period:10}}};
+    const choices = access(ctx, 'surf', frame, project, () => false);
+    assert.ok(choices.some(p => p.beach && !p.outside), place.id);
+    assert.ok(choices.every(p => p.parking && p.url.startsWith('https://') && p.score === undefined));
+    assert.ok(access(ctx,'surf',frame,project,()=>true).every(p => !p.match));
+    if (place.id === 'ventura') assert.ok(!choices.some(p => p.letter === 'P'));
+    if (place.id === 'oceanside') assert.match(String(shoreView(ctx, choices, 'list').content), /Tamarack lot closed/);
+    if (place.id === 'morro-bay') assert.ok(segments(sand,frame).length > 1);
+  }
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -234,7 +256,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

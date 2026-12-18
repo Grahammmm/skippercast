@@ -8,8 +8,8 @@ import {transform} from 'esbuild';
 
 const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'map', 'app'];
-const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course']);
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore']);
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
