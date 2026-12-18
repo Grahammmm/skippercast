@@ -1,0 +1,61 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -173,3 +173,3 @@
+       !m || check?'Confirm the sailing and latest conditions with the landing.':
+-      'Seas reach '+decimal(m.wave)+' ft at '+ctx.place.station+' — confirm the sailing with your captain.';
++      'Wind up to '+decimal(m.wind)+' kt and seas up to '+decimal(m.wave)+' ft at '+ctx.place.station+' — confirm the sailing with your captain.';
+     return {comfortScore,title,reason,label:'Ride comfort',detail:comfortScore==null?'Recheck':bulletin?'Marine alert':'Charter',m};
+@@ -187,3 +187,6 @@
+   const partial=!wet || !surf || !Number.isFinite(wind);
+-  const base=Number.isFinite(wind)?Math.max(1,Math.min(partial?5:10,10-cost)):null;
++  // Apply the missing-data reduction to the remaining Shore points.
++  // A flat ceiling made still and windy mornings look the same.
++  const points=Math.max(1,10-cost);
++  const base=!Number.isFinite(wind)?null:!partial?points:shore?Math.ceil(points/2):Math.min(5,points);
+   const comfortScore=!active?null:dive && bulletin && !check?1:base!==null && dive?Math.min(base,check?3:7):base;
+@@ -261,3 +264,3 @@
+
+-export function explain({mode,r}){
++export function explain({mode,r},when=''){
+   const d=r.style;
+@@ -266,3 +269,3 @@
+   const gaps=[!d.grid && 'Nearshore waves unavailable',d.rain==null && 'Rain unavailable'].filter(Boolean);
+-  return html`<h3>${d.label} · ${d.comfortScore==null?'Check again':d.comfortScore+'/10'}</h3>${mode==='Charter'?
++  return html`<h3 class="outlook-top">${d.label} <b>${d.comfortScore==null?'Check again':d.comfortScore+'/10'}</b></h3>${when}${mode==='Charter'?
+     html`<p>The ride estimate uses wind, gusts, seas and swell at the forecast point. Higher seas or stronger wind lower it from 9 to 6 or 3. A checked marine alert scores 1. Your captain decides whether to sail.</p>`:
+@@ -272,3 +275,3 @@
+           ${d.recheck?html`<br>Recheck marine alerts. Limit 3/10.`:
+-            gaps.length>0 && html`<br>${gaps.join('. ')}. Limit 5/10.`}</p>`)}
++            gaps.length>0 && html`<br>${gaps.join('. ')}. ${mode==='Shore'?'We halve the remaining points and round up.':'Limit 5/10.'}`}</p>`)}
+       <p>Start at 10, with a minimum of 1. Wind above 10 kt, gusts above 15 kt, rain and nearshore waves can lower comfort.</p>
+--- a/views.js
++++ b/views.js
+@@ -256,5 +256,5 @@
+ }
+-function estimateNote(r){
++function estimateNote(r,show=true){
+   const e=r.estimate;
+-  return e?html`<p><b>Estimated comfort · ${e.score}/10</b><br>
++  return e?html`<p>${show && html`<b>Estimated comfort · ${e.score}/10</b><br>`}
+     Peak wind ${decimal(e.wind)} kt · Seas up to ${decimal(e.sea)} ft</p>
+@@ -624,3 +624,6 @@
+       ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
+-    case 'window': return sheet('Departure window',html`${dates(ctx)}
++    case 'window': return sheet('Departure window',html`
++      ${ctx.view==='map' && r.warnings.length>0 && row('warnings','warning',
++        [...new Set(r.warnings.map(e=>e.name))].join(' · '),'Check marine notice')}
++      ${dates(ctx)}
+       ${options(slots.map(h=>{
+@@ -650,5 +653,9 @@
+       const fish=fishingDetails(ctx);
+-      const comfort=r.style?ctx.styleGuide.explain(ctx):html`
+-      <h3>Comfort /10</h3>${estimateNote(r)}<p>Three hours at ${place.station} for a reference boat. Up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell scores 10. A bumpier spell within 10 kt, 15 kt and 4 ft scores 5. These are planning preferences.</p>
+-      <p>A current marine alert scores 1. Rougher conditions, seas or swell of at least 2.5 ft with a period of 15 seconds or more, or visibility under 3 km score 2. Neither qualifies for a suggested departure. Missing or old checks can leave a gap. Check the route, launch, bar and return separately.</p>
++      const when=html`<p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>`;
++      const value=r.comfortScore??r.estimate?.score;
++      const comfort=r.style?ctx.styleGuide.explain(ctx,when):html`
++      <h3 class="outlook-top">${r.estimate?'Comfort estimate':'Comfort'} <b>${value==null?'Check again':value+'/10'}</b></h3>
++      ${when}<p>${r.reason}</p>${estimateNote(r,false)}
++      <p>At ${place.station}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.</p>
++      <p>A current marine alert scores 1. Rougher conditions, visibility below 3 km or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.</p>
+       `;

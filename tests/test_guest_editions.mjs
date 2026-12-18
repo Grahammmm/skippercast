@@ -571,6 +571,41 @@ test('all 39 coast illustrations keep both old sizes and use the new addresses i
   for(const id of ['views','places','share-image'])assert.ok((await read(join(root,file(id)))).includes('ivory-'),id);
 });
 
+test('the score, its explanation and the map picker use the same forecast',async()=>{
+  const {panel}=await load('views');
+  const styleGuide=await load('conditions');
+  const {outlook,windowStart}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='oceanside');
+  const area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-21',slot=10,at=windowStart(day,slot),now=at-3600;
+  const hours=[0,1,2].map(h=>[at+3600*h,7,12,220,3,10,2,11,9000]);
+  const point={windAt:now,seaAt:now,hours};
+  const event={from:at,until:at+10800,expires:at+3600,name:'Gale Watch'};
+  const pack={id:place.region,saved:now,points:{[place.point]:point},
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),buoys:[]};
+  const ctx={place,places,area,guide,pack,day,slot,now,styleGuide,view:'map',mode:'Boat',target:'lingcod'};
+  ctx.r=outlook(ctx);
+  assert.equal(ctx.r.comfortScore,1);
+  assert.match(String(panel('comfort',ctx)),/Comfort <b>1\/10<\/b>/);
+  const picker=String(panel('window',ctx));
+  assert.match(picker,/data-do="warnings".*Gale Watch/s);
+  assert.equal((picker.match(/Gale Watch/g)||[]).length,1);
+  for(const z of pack.zones)z.events=[];
+  ctx.r=outlook(ctx);
+  assert.doesNotMatch(String(panel('window',ctx)),/data-do="warnings"/);
+  Object.assign(ctx,{mode:'Shore',target:'surfperch'});
+  const score=wind=>{
+    point.coast=hours.map(([t])=>[t,wind,wind,0]);
+    return outlook(ctx).comfortScore;
+  };
+  const low=score(5),high=score(28);
+  assert.equal(low,5);
+  assert.ok(high>0 && high<low);
+  for(const z of pack.zones)z.events=[event];
+  assert.equal(score(28),high);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
