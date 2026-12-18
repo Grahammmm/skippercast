@@ -84,7 +84,12 @@ function chartLoader(app, edition) {
     throw error;
   }
 }`;
-  const open = replace(app, "import('./map.js').then", 'loadChart().then');
+  // A chart from before shared plans cannot validate an ordered course.
+  // Keep its ordinary pin behaviour, but use the matching chart or the
+  // existing reconnect prompt when the guest opened a particular course.
+  const needsPlan = app.includes('activePlan(c)?.code');
+  const chart = needsPlan ? "(incoming || activePlan(c)?.code ? import('./map.js') : loadChart())" : 'loadChart()';
+  const open = replace(app, "import('./map.js').then", chart + '.then');
   const preload = replace(open, "import('./map.js'),import('./spots.js')", 'loadChart()');
   // A cached numbered chart supplies callbacks in pins instead of pick.
   // Install the bridge only after openMap confirms this page is current.
