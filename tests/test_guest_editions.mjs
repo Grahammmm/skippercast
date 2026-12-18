@@ -85,6 +85,26 @@ test('the chart closes the loop and withholds a trace when the new survey moves 
   assert.equal(courseLayout({stops: [b, b]}, [a, b], ramp), null);
 });
 
+test('a shared course uses the original public patches after a ranking change', async () => {
+  const {restoreCourse, routeCode, launches} = await load('itinerary');
+  assert.equal(typeof restoreCourse, 'function');
+  const {shortlist} = await load('spots'), {windowStart} = await load('day');
+  const day = '2026-12-18', start = windowStart(day, 7);
+  const place = {id: 'morro-bay', center: [-120.85,35.36]}, frame = [85800,206500,2200,3200];
+  const state = {place, day, slot: 7, r: {start}, mode: 'Boat', view: 'map', heat: true, target: 'reef-fish'};
+  const list = [[265,581],[311,519],[209,625]].map(([x,y]) => ({x,y,distance:5200}));
+  const code = routeCode(launches(place.id)[0], 15, 18, 'CBA', shortlist(list,frame[1]), frame);
+  const read = (cells, now = start - 1) => restoreCourse(state, code, cells, frame, now, () => null);
+  const copy = read(list.toReversed());
+  assert.equal(copy.speed, 18);
+  assert.equal(copy.back, 15);
+  assert.equal(copy.route.order, 'CBA');
+  assert.equal(copy.route.complete, false);
+  assert.deepEqual(copy.route.stops.map(s => s.x), [209,311,265]);
+  assert.equal(read(list.slice(1)), null);
+  assert.equal(read(list, start + 1), null);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
