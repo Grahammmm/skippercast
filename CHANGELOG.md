@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Boat anglers can compare three lettered survey spots, see estimated travel time and find the strongest remaining hour in their chosen window.
+
 - Choose a target on the map or select No species to see plain relief. Keep that target on Trip and in shared links.
 
 - Use shore weather, local waves and dive conditions for the selected fishing style. Show charter ride comfort separately from the captain’s call.

@@ -42,6 +42,18 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('boat marks keep the first eligible patch in each area and load its explanation separately',async()=>{
+  const {shortlist}=await load('spots');
+  const make=(x,distance)=>({x,y:510,distance});
+  const cells=[make(16,900),make(17,901),make(38,2000),make(60,20*1852),make(175,20*1852+1)];
+  assert.deepEqual(shortlist(cells,207800).map(({x,letter})=>[x,letter]),[[16,'A'],[38,'B'],[60,'C']]);
+  assert.deepEqual(shortlist(cells.slice(3),207800).map(({x})=>x),[60]);
+  assert.ok(cells.every(cell=>!cell.letter));
+  assert.equal(edition.staticFiles.includes('dock.js'),false);
+  assert.ok((await read(join(root,file('map')))).includes("import('./"+file('spot-info')+"')"));
+  assert.equal(typeof (await load('spot-info')).options,'function');
+});
+
 test('render keeps the regional name out of the home title and preserves a selected port', async () => {
   const app = await read(join(root, file('app')));
   const line = app.match(/^  document\.title=.+;$/m)[0];
@@ -73,7 +85,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);

@@ -5,10 +5,10 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'map', 'app'];
-const additions = new Set(['conditions']);
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'spot-info', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info']);
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
@@ -86,7 +86,21 @@ function chartLoader(app, edition) {
 }`;
   const open = replace(app, "import('./map.js').then", 'loadChart().then');
   const preload = replace(open, "import('./map.js'),import('./spots.js')", 'loadChart()');
-  return replace(preload, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
+  // A cached numbered chart supplies callbacks in pins instead of pick.
+  // Install the bridge only after openMap confirms this page is current.
+  // Earlier apps retain their original bytes and their own click handler.
+  const ready = 'stopMap=map.dispose; zoom=map.zoom;';
+  const adapted = app.includes('c.pick=undefined;') ? replace(preload, ready, ready + `
+        c.pick ??= async key => {
+          if (key !== 'list') {
+            const spot = c.pins?.[Number(key)]?.();
+            if (spot) return {title:'Spot '+spot.number,content:spot.content};
+          }
+          return {title:'Saved chart',content:c.pins?.length
+            ? 'Tap a number for details. Reconnect to compare spots.'
+            : 'Reconnect to load nearby spots.'};
+        };`) : preload;
+  return replace(adapted, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
 }
 
 export async function addGuestEditions(dist) {
