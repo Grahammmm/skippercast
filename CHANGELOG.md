@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find a beach or pier on the Shore map and compare access, parking and the nearest mix of sand and rock.
+
 - Share a Boat day with the same launch, stop order, pace and return time. If a spot is unavailable, the recipient can recheck the trip.
 
 - Trace the selected Boat stops and return to the launch on the chart. Check that the stops still match the survey before showing the day.
