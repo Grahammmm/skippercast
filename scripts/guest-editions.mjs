@@ -92,8 +92,13 @@ function chartLoader(app, edition) {
   const ready = 'stopMap=map.dispose; zoom=map.zoom;';
   const adapted = app.includes('c.pick=undefined;') ? replace(preload, ready, ready + `
         c.pick ??= async key => {
-          const spot = c.pins?.[Number(key)]?.();
-          if (spot) return {title:'Spot '+spot.number,content:spot.content};
+          if (key !== 'list') {
+            const spot = c.pins?.[Number(key)]?.();
+            if (spot) return {title:'Spot '+spot.number,content:spot.content};
+          }
+          return {title:'Saved chart',content:c.pins?.length
+            ? 'Tap a number for details. Reconnect to compare spots.'
+            : 'Reconnect to load nearby spots.'};
         };`) : preload;
   return replace(adapted, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
 }

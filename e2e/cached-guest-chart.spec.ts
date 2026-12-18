@@ -44,11 +44,19 @@ test('the cached chart opens the selected numbered spot after the new chart fail
   seen.length = 0;
   await chart.click();
   const sheet = page.locator('#sheet');
+  await expect(page.locator('.spot-pin[data-do="pin:0"]')).toBeVisible();
+  await page.getByRole('button', {name:'Find a spot'}).click();
+  await expect(sheet.getByText('Saved chart', {exact:true})).toBeVisible();
+  await expect(sheet).toContainText('Tap a number');
+  await expect(sheet).toContainText('Reconnect');
+  await page.keyboard.press('Escape');
   for (const index of [0, 1]) {
     await page.locator('.spot-pin[data-do="pin:' + index + '"]').click();
     expect(seen).toEqual(['failed','cached']);
     await expect(sheet.getByText('Spot ' + (index + 1), {exact:true})).toBeVisible();
     await expect(sheet).not.toContainText('undefined');
+    await expect(sheet.locator('h3').first()).toBeVisible();
+    await expect(sheet).not.toContainText('<h3>');
     await page.keyboard.press('Escape');
   }
 });
