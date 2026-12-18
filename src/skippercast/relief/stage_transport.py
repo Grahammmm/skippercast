@@ -10,11 +10,12 @@ from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
+import http.client
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -33,7 +34,21 @@ _ASSET = re.compile(r'[0-9a-f]{64}\.(?:pmtiles|json|geojson\.br)')
 _API = 'https://api.github.com'
 _REPO_API = f'{_API}/repos/{REPOSITORY}'
 _TRANSIENT = frozenset({429, 500, 502, 503, 504})
-_RETRY_WAITS = (5, 15, 45)  # seconds before each retry of a transient asset download
+_RETRY_WAITS = (5, 15, 45)  # seconds before each retry of a transient GitHub read
+
+
+def _retry_transport(attempt, cleanup=None):
+    """Repeat an idempotent GET after a dropped connection; any HTTP answer is final here."""
+    for wait in _RETRY_WAITS:
+        try:
+            return attempt()
+        except (ConnectionError, TimeoutError, http.client.HTTPException, URLError) as error:
+            if isinstance(error, HTTPError):
+                raise
+            if cleanup is not None:
+                cleanup()
+        time.sleep(wait)
+    return attempt()
 
 
 class StageError(ValueError):
@@ -236,7 +251,7 @@ class GitHubRelease:
         return Request(url, headers=headers)
 
     def metadata(self, path):
-        return _json(self._request(_API + path, 'application/vnd.github+json'), 8 << 20)
+        return _retry_transport(lambda: _json(self._request(_API + path, 'application/vnd.github+json'), 8 << 20))
 
     def assets(self, tag):
         release = self.metadata(f'/repos/{REPOSITORY}/releases/tags/{tag}')
@@ -380,8 +395,12 @@ def copy_release(pointer, github, r2, *, allow_create, recheck):
                 raise StageError('GitHub release asset size is outside its expected bound')
             path = files / obj.name
             if not path.exists():
-                with github.download(asset) as stream, path.open('xb') as out:
-                    _checked(stream, obj, asset.size, phase='GitHub asset', output=out)
+                def fetch():
+                    with github.download(asset) as stream, path.open('xb') as out:
+                        _checked(stream, obj, asset.size, phase='GitHub asset', output=out)
+
+                # A dropped connection mid-body leaves a partial file: restart from empty.
+                _retry_transport(fetch, cleanup=lambda: path.unlink(missing_ok=True))
             return path
 
         root_file = download(root)

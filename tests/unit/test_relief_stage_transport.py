@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import http.client
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 from threading import Thread
 from types import SimpleNamespace
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from botocore.exceptions import ClientError
@@ -361,6 +362,50 @@ def test_asset_download_retries_only_transient_github_errors(monkeypatch, codes,
         assert len(requests) == min(len(codes), len(stage._RETRY_WAITS) + 1)
     assert waits == list(stage._RETRY_WAITS[:len(requests) - 1])
     assert all(r.get_header('Authorization') == 'Bearer offline-read-token' for r in requests)
+
+
+class ResetBody(Body):
+    def read(self, *_):
+        if self.tell():
+            raise ConnectionResetError('offline reset')
+        return super().read(1)
+
+
+@pytest.mark.parametrize('resets, copied', [(1, True), (3, True), (4, False)])
+def test_copy_retries_connection_resets_with_a_clean_download(reviewed, monkeypatch, resets, copied):
+    # Deploys 48818571486, 49013537471 and 50249323514 each held on one dropped
+    # connection (ConnectionResetError/RemoteDisconnected) after some regions verified.
+    # Reset the release lookup, the asset connect and the asset body after its first
+    # byte; retry each a bounded number of times from a fresh file. A persistent reset
+    # still holds before any PUT.
+    github, s3 = LocalGitHub(reviewed, monkeypatch), LocalS3()
+    rows = github.release['assets']
+    assert isinstance(rows, list)
+    archive_url = rows[-1]['url']
+    serve, waits, failed = github.open, [], {}
+    monkeypatch.setattr(stage.time, 'sleep', waits.append)
+
+    def flaky(request):
+        url = request.full_url
+        kind = 'meta' if url == github.url else 'asset' if url == archive_url else None
+        if kind and failed.get(kind, 0) < resets:
+            failed[kind] = failed.get(kind, 0) + 1
+            if kind == 'meta':
+                raise http.client.RemoteDisconnected('offline')
+            if failed[kind] == 2:
+                raise URLError(ConnectionResetError('offline'))
+            return ResetBody(github.data[url])
+        return serve(request)
+
+    monkeypatch.setattr(stage, '_open', flaky)
+    if copied:
+        assert copy(reviewed, github, s3) == len(reviewed.objects)
+        assert s3.objects == reviewed.objects
+        assert waits == 2 * list(stage._RETRY_WAITS[:resets])
+    else:
+        with pytest.raises(http.client.RemoteDisconnected):
+            copy(reviewed, github, s3)
+        assert s3.calls == [] and waits == list(stage._RETRY_WAITS)
 
 
 def test_real_opener_refuses_redirect_before_forwarding_authorization(monkeypatch):
