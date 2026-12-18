@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from io import BytesIO
+from math import isfinite
 import re
 from urllib.parse import urlencode
 from xml.etree import ElementTree
@@ -118,6 +119,19 @@ def _packed(temp, error, mask):
     raise ValueError("NOAA SST scale, units or mask changed")
 
 
+def _centres(axis):
+    # The 0.05° grid has centres at odd multiples of 0.025°. NCSS float32
+    # rounding can split neighbours across different five-decimal keys.
+    # Accept only values within 0.00002° (0.04% of a cell) of a known centre.
+    if axis.ndim != 1 or not all(isfinite(v) for v in axis):
+        raise ValueError("NOAA SST axes changed")
+    values = [float(v) for v in axis]
+    centres = [(2 * round((v - .025) * 20) + 1) / 40 for v in values]
+    if len(set(centres)) != len(values) or any(abs(c - v) > .00002 for c, v in zip(centres, values)):
+        raise ValueError("NOAA SST axes changed")
+    return centres
+
+
 def read_subset(body, bounds, path):
     if not body.startswith(b"CDF\x01"):
         raise ValueError("NOAA subset is not NetCDF classic")
@@ -129,8 +143,7 @@ def read_subset(body, bounds, path):
         temp = nc.variables["analysed_sst"]
         err = nc.variables["analysis_error"]
         mask = nc.variables["mask"]
-        if lat.ndim != 1 or lon.ndim != 1 or len(set(lat.tolist())) != len(lat) or len(set(lon.tolist())) != len(lon):
-            raise ValueError("NOAA SST axes changed")  # rank-two or repeated native coordinates would repeat grid addresses
+        ys, xs = _centres(lat), _centres(lon)
         if len(t) != 1 or len(lat) < 1 or len(lon) < 1 or temp.shape != (1, len(lat), len(lon)) or err.shape != temp.shape or mask.shape != temp.shape:
             raise ValueError("NOAA SST axes changed")
         packed = _packed(temp, err, mask)
@@ -142,9 +155,8 @@ def read_subset(body, bounds, path):
         west, south, east, north = bounds["longitude"][0], bounds["latitude"][0], bounds["longitude"][1], bounds["latitude"][1]
         rows = []
         raw_t, raw_e, raw_m = (v[:].copy() for v in (temp, err, mask))
-        for i, y in enumerate(lat):
-            for j, x in enumerate(lon):
-                y, x = float(y), float(x)
+        for i, y in enumerate(ys):
+            for j, x in enumerate(xs):
                 if not (south - .05 <= y <= north + .05 and west - .05 <= x <= east + .05):
                     raise ValueError("NOAA SST cell outside requested bounds")
                 a, e, m = float(raw_t[0, i, j]), float(raw_e[0, i, j]), int(raw_m[0, i, j])
@@ -155,7 +167,7 @@ def read_subset(body, bounds, path):
                 valid = m == 1 and -2 <= c <= 40
                 c = c if valid else None
                 error = round(error, 3) if valid and 0 <= error <= 5 else None
-                rows.append({"time": sample_at, "latitude": round(y, 5), "longitude": round(x, 5), "analysed_sst": c, "analysis_error": error, "mask": m})
+                rows.append({"time": sample_at, "latitude": y, "longitude": x, "analysed_sst": c, "analysis_error": error, "mask": m})
         if not rows or not any(r["analysed_sst"] is not None for r in rows):
             raise ValueError("NOAA SST subset has no open-water cells")
         return {"sample_at": sample_at, "metadata_created_at": getattr(nc, "date_created", b"").decode(),

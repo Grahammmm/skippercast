@@ -8,6 +8,7 @@ from scipy.io import netcdf_file
 
 from skippercast.pipeline import habitat_dynamics
 from skippercast.pipeline.noaa_sst import fetch, read_subset
+from tests.gis.test_noaa_sst_axes import subset
 from tests.gis.test_noaa_sst_fetch import GOOD, FakeClient, catalog, name
 
 SUPPORTED_UNITS = "seconds since 1981-01-01 00:00:00"
@@ -103,6 +104,27 @@ class NoaaSstTests(unittest.TestCase):
             with self.subTest(fields=fields, adjust=adjust):
                 with self.assertRaisesRegex(ValueError, "scale, units or mask"):
                     read_subset(self.fixture(fields=fields, adjust=adjust), BOUNDS, "reviewed.nc")
+
+    def test_native_float32_axis_noise_cannot_erase_a_thermal_front(self):
+        def layer(xs, mask=None):
+            body = subset([35.075, 35.025, 34.975], xs, mask=mask)
+            client = FakeClient(catalog(2026, "20260101000000"), body)
+            return habitat_dynamics.satellite(client, {"bounds": [-121.1, 34.95, -120.95, 35.1]},
+                                              {"adapter": "noaa-ncss-sst"}, "sst")
+
+        exact = layer([-121.075, -121.025, -120.975])
+        shifted = [-121.075, -121.02501, -120.975]
+        self.assertIsNotNone(exact["frames"][0]["cells"][4][4])
+        self.assertEqual(exact["frames"][0]["cells"][4][5], 1)
+        self.assertEqual(layer(shifted), exact)
+        # The same centre without the northern neighbour has no gradient.
+        m = np.ones((1, 3, 3), dtype="i1")
+        m[0, 0, 1] = 2
+        centre = next(r for r in layer(shifted, m)["frames"][0]["cells"] if r[:2] == [35.025, -121.025])
+        self.assertEqual(centre[4:], [None, None])
+        for wrong in ([-121.075, -121.026, -120.975], [-121.025, -121.02501, -120.975]):
+            with self.subTest(axis=wrong), self.assertRaisesRegex(ValueError, "NOAA SST axes changed"):
+                layer(wrong)
 
     def test_regional_extent_error_keeps_raw_netcdf_axis_metadata(self):
         client = FakeClient(catalog(2026, "20260101000000"), self.fixture())
