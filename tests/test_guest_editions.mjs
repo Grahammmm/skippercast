@@ -42,6 +42,29 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
+test('plotter downloads retain every ranked letter at its chart coordinate and reject incomplete sets',async()=>{
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const {waypoints}=await load('spot-info');
+  assert.equal(typeof waypoints,'function');
+  const points=[{x:1562,y:847,letter:'A'},{x:1521,y:793,letter:'B'},{x:1593,y:921,letter:'C'}];
+  const xml=waypoints(points,frame);
+  const names=[...xml.matchAll(/<name>(SC-[ABC]-[A-Z0-9]+)<\/name>/g)].map(m=>m[1]);
+  assert.deepEqual(names.map(n=>n[3]),['A','B','C']);
+  assert.ok(names.every(n=>n.length<=16));
+  assert.equal(new Set(names.map(n=>n.slice(0,10))).size,3);
+  assert.doesNotMatch(xml,/<rte|<trk|<ele/);
+  assert.match(xml,/Not for navigation/);
+  const entries=[...xml.matchAll(/<wpt lat="([^"]+)" lon="([^"]+)">/g)];
+  assert.equal(entries.length,3);
+  for(const [i,[,lat,lon]] of entries.entries()){
+    const x=(+lon+180)*524288/360-frame[0];
+    const y=(1-Math.asinh(Math.tan(+lat*Math.PI/180))/Math.PI)*262144-frame[1];
+    assert.ok(Math.hypot(x-points[i].x,y-points[i].y)<.002);
+  }
+  assert.equal(waypoints([points[0],{...points[1],x:frame[2]}],frame),null);
+  assert.equal(waypoints([points[0],{...points[0],letter:'C'}],frame),null);
+});
+
 test('the exact mark uses whole feet with no surface where a central depth is missing',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
