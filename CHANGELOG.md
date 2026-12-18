@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare dated open-water search areas by species and see named banks and canyons on the wider chart.
+
 - Choose Pacific bluefin, Pacific bonito or California yellowtail separately and see which seasonal source informed each outlook.
 
 - Keep measured index contours visible over the coastal overview and make darker depths easier to distinguish. Preserve the survey limits and gaps.

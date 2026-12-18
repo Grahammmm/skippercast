@@ -1,0 +1,596 @@
+--- a/current.js
++++ b/current.js
+@@ -1,2 +1,2 @@
+-// The guest reads only nearby surface-current tiles. Preserve the region,
++// Guest ocean readers share a bounded tile decoder. Preserve the region,
+ // freshness and frame limits used by the full chart, and check the digest
+@@ -9,5 +9,5 @@
+ const same=(a,b)=>Array.isArray(a) && a.length===b.length && a.every((v,i)=>v===b[i]);
+-const tileName=/^habitat-tiles\/wcofs-surface-forecast--\d{1,3}-\d{1,3}-[a-f0-9]{16}\.json$/;
++const tileName=/^habitat-tiles\/(?:wcofs-surface-forecast|sst-analysis|chlorophyll-observation)--\d{1,3}-\d{1,3}-[a-f0-9]{16}\.json$/;
+
+-async function bytes(get,path,limit,signal){
++export async function bytes(get,path,limit,signal){
+   const response=await get(path,{credentials:'omit',redirect:'error',cache:'no-store',signal});
+@@ -26,7 +26,8 @@
+ }
+-const decode=data=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
++export const decode=data=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+
+-async function checkedTile(load,record,region,layer,time){
++export async function checkedTile(load,record,region,layer,time){
++  const id=layer.id;
+   const {path,sha256,bounds,bytes:size}=record;
+-  if(!tileName.test(path) || !/^[a-f0-9]{64}$/.test(sha256) ||
++  if(!tileName.test(path) || !path.startsWith('habitat-tiles/'+id+'--') || !/^[a-f0-9]{64}$/.test(sha256) ||
+      !path.endsWith('-'+sha256.slice(0,16)+'.json') ||
+@@ -41,2 +42,3 @@
+      !same(tile.resolution_degrees,layer.resolution_degrees) || !Array.isArray(tile.frames))throw Error();
++  if(id!=='wcofs-surface-forecast' && tile.frames.length!==1)throw Error();
+   const frame=tile.frames.filter(f=>f.time===time);
+--- a/map.js
++++ b/map.js
+@@ -73,6 +73,7 @@
+ }
+-function label(g, x, y, name, primary,occupied) {
++/** @param {typeof import('./offshore.js').lift} [lift] */
++function label(g, x, y, name, primary,occupied,probe=false,lift) {
+   g.font=(primary?'800 13px':'650 11px')+' DM, sans-serif';
+   const w=g.measureText(name).width;
+-  const left=clamp(x+11,6,g.canvas.clientWidth-w-21);
++  let left=clamp(x+11,6,g.canvas.clientWidth-w-21);
+   let top=primary ? y-31 : y+6;
+@@ -80,3 +81,7 @@
+   if(primary && occupied.some(r=>overlap(r,title)))title.y=top=y+6;
+-  if(occupied.some(r=>overlap(r,title)||overlap(r,pin)))return;
++  if(occupied.some(r=>overlap(r,title)||overlap(r,pin))){
++    if(!lift?.(g,x,y,title,occupied))return;
++    left=title.x;top=title.y;
++  }
++  if(probe)return true;
+   occupied.push(title,pin);
+@@ -109,3 +114,4 @@
+     guestOnly && heat && ctx.mode==='Shore'?import('./shore.js'):
+-    guestOnly && heat && ctx.mode==='Spearfishing'?import('./dive.js'):null]);
++    guestOnly && heat && ctx.mode==='Spearfishing'?import('./dive.js'):
++    guestOnly && heat && ctx.r.card?.habitat?.group==='open'?import('./offshore.js'):null]);
+   if (!isCurrent()) return;
+@@ -147,2 +153,3 @@
+   const picks=spots?.picks;
++  let aim=(!ctx.mapCamera || ctx.focusGroup) && shore?.opening;
+   const button=sheet.querySelector('[data-do="pin:list"]');
+@@ -175,3 +182,3 @@
+       if(point){
+-        scale=clamp(width*mpp(point.y)/1800,fit,2**(manifest.max-10));
++        scale=clamp(width*mpp(point.y)/(shore.span||1800),fit,2**(manifest.max-10));
+         position(point.x,point.y);
+@@ -191,3 +198,3 @@
+     const cell=picks?picks.find(p=>p.letter===key):ctx.pins[Number(key)]?.();
+-    if(!cell || !spots?.describe)return;
++    if(!cell || !spots?.targets)return;
+     if(cell.letter){
+@@ -204,3 +211,3 @@
+     const card=()=>{
+-      const item={...spots.describe(cell,lines,samples),shared:spots.shared};
++      const item={...detail.describe(spots,cell,lines,samples),shared:spots.shared};
+       item.missingSurvey=manifest.depth===null;
+@@ -239,4 +246,3 @@
+   });
+-  // A survey an earlier view already read (a layer switch, a later map open)
+-  // goes into the first draw, so the chart is drawn once, not once per piece.
++  // Reuse a warm survey on the first draw.
+   const ready=known(contours);
+@@ -312,2 +318,3 @@
+   }
++  shore?.attach?.(manifest,canvas,keyButton,button,()=>{panFrame=null;render();});
+   function background(g,view,dpr,pad) {
+@@ -331,2 +338,3 @@
+     manifest.bed?.paint(g,scale);
++    shore?.under?.(g,scale);
+     const area=pad?{...view,left:left-pad/scale,top:top-pad/scale,width:width+2*pad,height:height+2*pad}:view;
+@@ -334,3 +342,3 @@
+     g.restore();
+-    shore?.paint(g,scale);
++    shore?.paint?.(g,scale);
+     if (protectedWater) {
+@@ -354,5 +362,3 @@
+   }
+-  // Only a one-finger drag can translate the previous chart. Draw a little
+-  // beyond the viewport, using the same survey, clipping and restrictions.
+-  // Recompute labels, pin collisions and inspection geometry on every frame.
++  // Cache only the surveyed background of a single-finger pan.
+   function paint(view,dpr) {
+@@ -393,2 +399,8 @@
+     if (disposed || !width || !height) return;
++    if(aim && picks?.length && !pointers.size){
++      const port=(x,y,boxes)=>label(g,x,y,nice(place),true,boxes,true);
++      [centerX,centerY,scale]=aim(picks,anchor,{width,height,fit,port,metres:mpp(anchor[1]),
++        occupied:measure().occupied},[centerX,centerY,scale]);
++      aim=null;
++    }
+     const dpr=canvas.width/width;
+@@ -396,4 +408,3 @@
+     const xy=point=>[(point[0]-left)*scale,(point[1]-top)*scale];
+-    // Measure the new scale label, including any change of units, before
+-    // reserving space for it on this frame.
++    // Reserve the updated scale label.
+     const meters=mpp(centerY)/scale*60;
+@@ -421,3 +432,3 @@
+     const [ax,ay]=xy(anchor),[sx,sy]=xy([px,py]);
+-    const port=()=>{if (ax>0&&ax<width&&ay>0&&ay<height)label(g,ax,ay,nice(place),true,occupied);};
++    const port=()=>{if (ax>0&&ax<width&&ay>0&&ay<height)label(g,ax,ay,nice(place),true,occupied,false,shore?.lift);};
+     if(!picks)port();
+@@ -435,9 +446,15 @@
+     });
+-    if(place.center && sx>4 && sx<width-4 && sy>15 && sy<height-32 && Math.hypot(sx-ax,sy-ay)>18)
+-      label(g,sx,sy,place.station,false,occupied);
+-    for(const [name,lon,lat] of manifest.points){
++    const station=()=>{
++      if(place.center && sx>4 && sx<width-4 && sy>15 && sy<height-32 && Math.hypot(sx-ax,sy-ay)>18)
++        label(g,sx,sy,place.station,false,occupied);
++    };
++    // Offshore, give banks and canyons first choice of the space.
++    if(!manifest.landmarks)station();
++    for(const [i,[name,lon,lat]] of manifest.points.entries()){
+       const [x,y]=xy(project([lon,lat],manifest.frame));
+-      if (x>10 && x<width-10 && y>16 && y<height-30 && name!==place.station && Math.hypot(x-ax,y-ay)>85)
+-        label(g,x,y,name,false,occupied);
++      if (x>10 && x<width-10 && y>16 && y<height-30 && name!==place.station &&
++          (i<manifest.landmarks || Math.hypot(x-ax,y-ay)>85))
++        label(g,x,y,name,false,occupied,false,i<manifest.landmarks?shore?.lift:undefined);
+     }
++    if(manifest.landmarks)station();
+     const labels=labelDepth(g,depths.suggestions,view);
+@@ -453,2 +470,3 @@
+   function position(x,y) {
++    aim=null;
+     centerX=clamp(x,0,w);
+@@ -479,4 +497,3 @@
+       started=true;
+-      // Keep the port and adjacent water in frame. A remote survey must
+-      // never move the viewer away from their own coast.
++      // Start with the port and nearby water.
+       scale=clamp(width*mpp(anchor[1])/6000,fit,2**(manifest.max-10));
+@@ -527,2 +544,7 @@
+       centerX=w/2;centerY=h/2;scale=fit;
++      if(shore?.span && h*fit<height*.7){
++        scale=Math.max(fit,Math.min(height/h,width*mpp(anchor[1])/36000));
++        const edge=width/scale/2;
++        centerX=clamp(anchor[0],edge,w-edge);
++      }
+     }
+@@ -658,2 +680,3 @@
+     disposed=true;observer.disconnect();pending.disconnect();cancelAnimationFrame(frame);
++    shore?.stop?.();
+     activeTiles.clear(ctx.view!=='map');
+--- a/ocean-data.js
++++ b/ocean-data.js
+@@ -1 +1,101 @@
++// Dated context only. The time of a proposed trip never advances a satellite
++// reading. Check each layer separately so clouds cannot erase a good SST day.
++import {bytes,checkedTile,decode} from './current.js';
++const temp='sst-analysis',colour='chlorophyll-observation';
++const fields=['latitude','longitude'];
++const types={
++  [temp]:['analysis',72,.05,.05,...fields,'temperature_c','analysis_error_c','temperature_gradient_c_per_km','thermal_contrast_supported'],
++  [colour]:['observation',96,.006588,.0075,...fields,'chlorophyll_mg_m3']
++};
++const valid=x=>['ok','retained'].includes(x);
++const at=s=>typeof s==='string' && s.endsWith('Z')?Date.parse(s)/1000:NaN;
++const finite=Number.isFinite;
++const same=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+
++async function read(scene,id,now,start,load){
++  try{
++    const {region_id:region}=scene,layer=scene.layers[id],source=scene.sources[id];
++    const [kind,cap,dy,dx,...columns]=types[id];
++    const time=at(layer.sample_at),got=at(source.data_retrieved_at);
++    const age=layer.max_age_hours,until=time+Math.min(cap,age)*3600;
++    if(layer.id!==id || !valid(layer.status) || !valid(source.status) || layer.kind!==kind ||
++       !finite(age) || !(time<=start && time<=got && got<=now && now<until) ||
++       !same(layer.resolution_degrees,[dy,dx]) || !same(layer.fields,columns) ||
++       layer.horizontal_datum!=='WGS84' || layer.native_stride!==1 ||
++       !Array.isArray(layer.frames) || layer.frames.length!==1 || layer.frames[0].time!==time ||
++       !Number.isSafeInteger(layer.frames[0].valid_cells) || layer.frames[0].valid_cells<1)return;
++    const tiles=layer.tiles;
++    if(!Array.isArray(tiles) || !tiles.length || tiles.length>16 ||
++       tiles.some(t=>!Number.isInteger(t.bytes)||t.bytes<=0) ||
++       tiles.reduce((n,t)=>n+t.bytes,0)>(id===temp?140000:1500000))return;
++    const rows=[],seen=new Set();
++    for(let i=0;i<tiles.length;i+=4){
++      const group=tiles.slice(i,i+4);
++      const data=await Promise.all(group.map(t=>checkedTile(load,t,region,layer,time)));
++      for(const [index,list] of data.entries()){
++        const {bounds}=group[index];
++        if(!Array.isArray(bounds) || bounds.length!==4 || !bounds.every(finite))return;
++        const [w,s,e,n]=bounds;
++        if(w< -180 || e>180 || s< -90 || n>90 || e<=w || n<=s || e-w>.5 || n-s>.5)return;
++        for(const row of list){
++          if(!Array.isArray(row)||row.length!==columns.length)return;
++          const [y,x,v,error,gradient,flag]=row,key=x+','+y;
++          if(!finite(y)||!finite(x)||x<w||x>e||y<s||y>n||seen.has(key))return;
++          seen.add(key);
++          if(!finite(v))continue;
++          if(id===temp){
++            if(v< -3||v>40||!finite(error)||error<0||error>10 ||
++              Math.abs(20*y-Math.floor(20*y)-.5)>1e-5 || Math.abs(20*x-Math.floor(20*x)-.5)>1e-5)continue;
++            if(flag===1 && (!finite(gradient)||gradient<0))continue;
++          }else if(v<=0||v>200)continue;
++          rows.push(row);
++        }
++      }
++    }
++    if(seen.size!==layer.frames[0].valid_cells || !rows.length)return;
++    return {rows,time,until};
++  }catch{return;}
++}
++export async function scene(region,now,start,signal,get=fetch){
++  if(!/^[a-z-]{1,60}$/.test(region) || ![start,now].every(finite))return {};
++  const load=(name,limit)=>bytes(get,'/feeds/conditions/regions/'+region+'/'+name,limit,signal);
++  try{
++    const manifest=decode(await load('habitat-dynamics.json',350000));
++    if(manifest.schema_version!==1 || manifest.region_id!==region)return {};
++    const sst=await read(manifest,temp,now,start,load);
++    return sst?{sst,chl:await read(manifest,colour,now,start,load)}:{};
++  }catch{return {};}
++}
++
++const key=(x,y)=>Math.floor(x*20)+8000*Math.floor(y*20);
++// One cell per native analysis value. Recheck a supported horizontal or
++// vertical difference against the sum of its two analysis errors. Retain
++// colour observations in their actual temperature cell only.
++export function surface(data,now){
++  const {sst,chl}=data;
++  if(!(now<sst?.until))return [];
++  const grid=new Map();
++  for(const [lat,lon,c,error,gradient,flag] of sst.rows){
++    grid.set(key(lon,lat),{lat,lon,c,error,gradient,flag,total:0,count:0});
++  }
++  if(now<chl?.until){
++    for(const [lat,lon,value] of chl.rows){
++      const p=grid.get(key(lon,lat));
++      if(p){p.total+=value;p.count++;}
++    }
++  }
++  const exceeds=(a,b)=>a && b && Math.abs(a.c-b.c)>a.error+b.error;
++  for(const [id,p] of grid){
++    p.edge=p.flag===1 && !!(exceeds(grid.get(id-1),grid.get(id+1)) || exceeds(grid.get(id-8000),grid.get(id+8000)));
++    if(p.count>=4)p.chl=p.total/p.count;
++  }
++  // Compare actual neighbouring cells only. Twofold colour contrast is
++  // an interface choice for exploration, not a fish response threshold.
++  for(const [id,p] of grid){
++    p.boundary=!!p.chl && [-1,1,-8000,8000].some(d=>{
++      const other=grid.get(id+d)?.chl;
++      return other>0 && Math.max(other/p.chl,p.chl/other)>=2;
++    });
++  }
++  return [...grid.values()];
++}
+--- a/offshore.js
++++ b/offshore.js
+@@ -1 +1,247 @@
++// Broad search areas for an offshore trip, never sightings or precision
++// waypoints. Read the scene only after the chart can draw its own coast.
++import {fishName,html,external,icon,row} from './ui.js';
++import {nowSec,shortDay} from './day.js';
++import {latitude,placePins} from './spots.js';
++import {overlap} from './depth.js';
++import {scene,surface} from './ocean-data.js';
+
++// USGS CA Domestic Names, Dec 8 2026. Last item is the GNIS identifier.
++// Tolo is the existing approximate reference near NOAA ENC US5CA5PE SEAARE 257.
++/** @type {[string,number,number,number][]} */
++const labels=[
++  ["Monterey Canyon",-121.8490748,36.795958,228963],
++  ["La Jolla Canyon",-117.2811538,32.8720965,244410],
++  ["Scripps Canyon",-117.2768209,32.8670907,249227],
++  ["Hueneme Canyon",-119.2215735,34.1322349,253341],
++  ["Carmel Canyon",-121.9677339,36.5332947,1652880],
++  ["Newport Submarine Canyon",-117.9306136,33.5919664,1702612],
++  ["Four Fathom Bank",-122.5630318,37.820484,253373],
++  ["Farnsworth Bank",-118.5175804,33.3433623,1667307],
++  ["Tolo Bank",-124.08275,39.97667,0]
++];
++const id=(x,y)=>Math.floor(x*20)+8000*Math.floor(y*20);
++const km=(lon,lat,[x,y])=>111.32*Math.hypot(y-lat,(x-lon)*Math.cos(lat*Math.PI/180));
++const fahrenheit=c=>(c*1.8+32).toFixed(1)+'°F';
++const month=day=>Number(day.slice(5,7));
++const season=(target,m)=>target==='bluefin'?(m>=5 && m<=10):
++  target==='yellowtail'?m>=3 && m<=6:m>=4 && m<=10;
++function cue(target,m){
++  switch(target){
++    case 'bluefin':return (season(target,m)?'Within':'Outside')+' the usual May–October visit. Look for a temperature change offshore.';
++    case 'yellowtail':return 'Compare banks and changes in depth. Spring gets extra emphasis. Check for floating kelp on the water.';
++    case 'bonito':return 'Look along the shelf where water colour or temperature changes. Timing varies with spring warming.';
++  }
++}
++
++// Use the extrema of existing survey index vertices in each cell. A label
++// is a named geographical reference, never a substitute for a missing depth.
++function relief(frame,lines){
++  const ranges=new Map();
++  for(const {points,metres,index} of lines){
++    if(!index || !(metres>0))continue;
++    for(let i=0;i<points.length;i+=2){
++      const key=id((points[i]+frame[0])*360/(2**19)-180,latitude(points[i+1]+frame[1]));
++      const pair=ranges.get(key)||[metres,metres];
++      pair[0]=Math.min(pair[0],metres);pair[1]=Math.max(pair[1],metres);
++      ranges.set(key,pair);
++    }
++  }
++  return ranges;
++}
++
++// The colours order search clues, not probabilities. Room for a modest
++// seasonal cue, but a month and a temperature alone cannot promote a cell.
++export function weight(p,target,m){
++  const {edge,boundary,range,bank,distance}=p;
++  const shelf=range && range[0]<=100,change=range && range[1]-range[0]>=30;
++  let value=0;
++  if(target==='bluefin' && distance>=8 && (edge || boundary))
++    value=(edge?3:0)+(boundary?2:0)+(change?1:0);
++  if(target==='bonito' && shelf && (edge || boundary))
++    value=1+(edge?1:0)+(boundary?3:0);
++  if(target==='yellowtail' && (bank || change))
++    value=(bank?2:0)+(change?2:0)+(edge || boundary?1:0);
++  return value && value+Number(season(target,m));
++}
++function signals(p){
++  return [p.edge && 'Temperature change',p.boundary && 'Colour change',p.bank && 'Nearby bank',
++    p.range && 'Contour lines '+p.range.map(n=>Math.round(n/.3048)).filter((n,i,a)=>!i||n!==a[0]).join('–')+' ft'].filter(Boolean).join(' · ');
++}
++export function sectors(rows,ctx,frame,project,water,lines=[]){
++  const origin=ctx.place.center||ctx.place.xy;
++  const ranges=relief(frame,lines);
++  const cells=[];
++  for(const p of rows){
++    const {lon,lat}=p;
++    // Leave the southern edge and its nearby border out of search suggestions.
++    if(lat-.025<32.65)continue;
++    const [x,y]=project([lon,lat],frame);
++    if(x<0 || y<0 || x>=frame[2] || y>=frame[3] || !water(x,y))continue;
++    const [w,n]=project([lon-.025,lat+.025],frame);
++    const [e,s]=project([lon+.025,lat-.025],frame);
++    const near=labels.map(([name,a,b])=>({name,d:km(lon,lat,[a,b])})).filter(l=>l.d<8).sort((a,b)=>a.d-b.d)[0];
++    const distance=km(lon,lat,origin);
++    const direction=['N','NE','E','SE','S','SW','W','NW'][(Math.round(Math.atan2((lon-origin[0])*Math.cos(lat*Math.PI/180),lat-origin[1])*4/Math.PI)+8)%8];
++    const name=(near?'Near '+near.name+' · ':'')+Math.round(distance/1.852)+' nm '+direction;
++    const cell={...p,x,y,w,n,e,s,distance,name,bank:near?.name.endsWith('Bank'),range:ranges.get(id(lon,lat))};
++    cell.weight=weight(cell,ctx.target,month(ctx.day));
++    if(cell.weight)cells.push(cell);
++  }
++  cells.sort((a,b)=>b.weight-a.weight || a.distance-b.distance);
++  const picks=[];
++  for(const p of cells){
++    if(picks.some(q=>km(q.lon,q.lat,[p.lon,p.lat])<9))continue;
++    picks.push({...p,letter:'ABC'[picks.length]});
++    if(picks.length===3)break;
++  }
++  return {cells,picks};
++}
++const credit=html`<p>NOAA CoastWatch daily blended surface temperature (partly interpolated) and NOAA-21 VIIRS chlorophyll. Dates can differ. Clouds leave gaps. Gold squares mark search clues on a 0.05° grid, roughly 3 miles across. They get brighter as more clues overlap.</p>
++  <p>Compare neighbouring water temperatures only when the difference exceeds the two errors combined. For colour, require four readings per cell and a twofold difference in mean chlorophyll. These choices help compare areas. They don’t predict a catch.</p>
++  <p>We use the chart’s index contours, USGS ${external('https://www.usgs.gov/us-board-on-geographic-names/download-gnis-data','GNIS')} names and NOAA chart US5CA5PE near Tolo Bank. Names can mark one end of a feature.</p>`;
++
++// Keep a port or landmark at its true coordinates. If round marks leave
++// the dot visible but crowd the name, try a short clear leader.
++export function lift(g,x,y,title,boxes){
++  title.x=Math.max(6,Math.min(g.canvas.clientWidth-title.w-6,x-title.w/2));
++  if(x<title.x+3 || x>title.x+title.w-3 || boxes.some(r=>r.w===44 && r.h===44?
++    Math.hypot(r.x+22-x,r.y+22-y)<29:overlap(r,{x:x-6,y:y-6,w:12,h:12})))return false;
++  for(const gap of [36,-36,58,-58,78,-78]){
++    title.y=y-gap-(gap>0?title.h:0);
++    const line={x:x-1,y:gap>0?y-gap:y+8,w:2,h:Math.abs(gap)-8};
++    if(title.y<6 || title.y+title.h>g.canvas.clientHeight-6 ||
++      boxes.some(r=>overlap(r,title)||overlap(r,line,1)))continue;
++    boxes.push(line);
++    g.save();g.beginPath();g.moveTo(x,y);g.lineTo(x,y-gap);
++    g.strokeStyle='#fffdf3';g.lineWidth=2;g.stroke();g.restore();
++    return true;
++  }
++  return false;
++}
++
++// The water can arrive after the first paint. Keep a good opening frame,
++// otherwise fit the port and the ranked areas clear of the chart controls.
++export function zoneOpening(picks,port,{width,height,occupied,fit,metres,port:label},initial){
++  const spots={picks,cells:picks,name:p=>p.name};
++  let best=initial,score=-1;
++  function consider([x,y,scale]){
++    const left=x-width/(2*scale),top=y-height/(2*scale);
++    const view={width,height,occupied:[...occupied],left,top,scale,wide:width>=760};
++    const px=(port[0]-left)*scale,py=(port[1]-top)*scale;
++    const visible=px>10 && px<width-10 && py>18 && py<height-18 &&
++      !occupied.some(r=>px>r.x-10 && px<r.x+r.w+10 && py>r.y-10 && py<r.y+r.h+10);
++    const marks=placePins(spots,view,44,44);
++    const named=visible && (!label || label(px,py,view.occupied));
++    const value=(marks[0]?.cell===picks[0]?16:0)+(visible?7:0)+marks.length*2+Number(!!named);
++    if(value>score){best=[x,y,scale];score=value;}
++    return named && marks.length===picks.length;
++  }
++  if(consider(initial))return best;
++  const xs=[port[0],...picks.map(p=>p.x)],ys=[port[1],...picks.map(p=>p.y)];
++  const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
++  const zoom=Math.max(fit,Math.min(width*metres/36000,(width-90)/(Math.max(...xs)-Math.min(...xs)),
++    (height-210)/(Math.max(...ys)-Math.min(...ys))));
++  for(const scale of new Set([zoom,initial[2],fit])){
++    for(const dy of [46,0,88,-48])for(const dx of [0,12,-12,38,-38]){
++      if(consider([x+dx/scale,y+dy/scale,scale]))return best;
++    }
++  }
++  return best;
++}
++
++// The chart can refresh while its last selection is still open. Keep the
++// expiry tied to the displayed node even if the chart has been replaced.
++export function watchZone(root,until,now=nowSec,later=setTimeout){
++  const node=root.querySelector('[data-zone-reading]');
++  function check(){
++    if(!root.open || !node?.isConnected)return;
++    const left=until-now();
++    if(left>0){later(check,Math.min(30,left)*1000);return;}
++    node.innerHTML=String(html`<p role="status">Surface readings expired. Check the latest zones.</p>
++      ${row('pin:list','layers','Search zones')}`);
++  }
++  check();
++}
++
++export function shoreline(ctx,key,frame,project,g,mask,coast,depth){
++  if(key!=='open')return;
++  const picks=[],controller=new AbortController();
++  let cells=[],data={},done=false,dead=false,timer,pending;
++  const clip=new Path2D();
++  clip.rect(0,0,frame[2],frame[3]);
++  if(mask)clip.addPath(mask);
++  const allowed=(x,y)=>mask && g.isPointInPath(coast,x,y,'evenodd') && !g.isPointInPath(mask,x,y,'evenodd');
++  const title=fishName(ctx.r.card);
++  const status=()=>!done?'Reading the water…':!mask?'Boundaries unavailable':!data.sst || nowSec()>=data.sst.until?
++    'No recent surface reading':!cells.length?'No matching areas':'Gold · '+shortDay(data.sst.time)+' water';
++  const at=(a,b)=>cells.find(c=>a>=c.w && a<c.e && b>=c.n && b<c.s);
++  const current=()=>done && nowSec()<data.sst?.until && (data.chl==null || nowSec()<data.chl.until);
++  return {picks,cells:picks,credit,note:status(),span:24000,name:p=>p.name,opening:zoneOpening,lift,
++    attach(manifest,canvas,button,action,redraw){
++      if(action)action.setAttribute('aria-label','Search zones for '+title);
++      const names=labels.filter(([,x,y])=>{
++        const [a,b]=project([x,y],frame);return a>=0 && b>=0 && a<frame[2] && b<frame[3];
++      });
++      manifest.landmarks=names.length;
++      manifest.points=[...names.map(([name,x,y])=>[name,x,y]),...manifest.points];
++      function update(lines){
++        if(dead)return;
++        const now=nowSec();
++        if(data.chl?.until<=now)data.chl=undefined;
++        g.save();g.resetTransform();
++        let zones;
++        try{zones=sectors(surface(data,now),ctx,frame,project,allowed,lines);}
++        finally{g.restore();}
++        done=true;cells=zones.cells;
++        picks.splice(0,picks.length,...zones.picks);
++        const note=button.querySelector('small');
++        if(note)note.textContent=status();
++        canvas.dataset.zones=String(cells.length);
++        canvas.dataset.banks=names.map(n=>n[0]).join(',');
++        canvas.dataset.sample=data.sst && now<data.sst.until?String(data.sst.time):'';
++        const until=Math.min(data.sst?.until??0,data.chl?.until??Infinity);
++        if(until>now)timer=setTimeout(()=>update(lines),(until-now)*1000);
++        redraw();
++      }
++      if(!mask || ctx.offline || !navigator.onLine){update([]);return;}
++      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8500)]);
++      pending=Promise.all([scene(ctx.area.region,nowSec(),ctx.r.start,signal),depth]).then(([values,survey])=>{
++        data=values;update(survey?.lines||[]);
++      }).catch(()=>{data={};update([]);});
++    },
++    stop(){dead=true;controller.abort();clearTimeout(timer);},
++    under(g,scale){
++      if(!current())return;
++      g.save();g.clip(clip,'evenodd');g.lineJoin='round';
++      for(const {w,n,e,s,weight} of cells){
++        const pad=Math.min(.85/scale,(e-w)*.12);
++        g.fillStyle=weight>=5?'#ffab36cd':weight>=3?'#ffd563a8':'#ffe69a75';
++        g.strokeStyle='#fff5c995';g.lineWidth=.7/scale;
++        g.beginPath();g.roundRect(w+pad,n+pad,e-w-2*pad,s-n-2*pad,Math.min(2/scale,(e-w)/6));
++        g.fill();g.stroke();
++      }
++      g.restore();
++    },
++    at(g,x,y){
++      g.save();g.resetTransform();
++      const p=current() && allowed(x,y) && at(x,y);g.restore();
++      return p?fahrenheit(p.c)+' · '+signals(p):cells.length?'No search area here.':status();
++    },
++    async card(key){
++      if(!done)await pending;
++      const list=current()?picks:[];
++      const cell=list.find(p=>p.letter===key);
++      const date=data.sst && current()?shortDay(data.sst.time):'';
++      const until=Math.min(data.sst?.until??0,data.chl?.until??Infinity);
++      return {title:cell?'Area '+cell.letter:title+' · search zones',mount:root=>{if(date)watchZone(root,until);},
++        content:html`<div data-zone-reading><h3>${cell?cell.name:cue(ctx.target,month(ctx.day))}</h3>
++        ${date && html`<p>Surface temperature · ${date}${data.chl?' · Water colour · '+shortDay(data.chl.time):' · Water colour unavailable'}</p>`}
++        ${!list.length && html`<p>${status()}. Switch species or try a different port.</p>`}
++        ${cell?html`<p>${fahrenheit(cell.c)} ± ${(cell.error*1.8).toFixed(1)}°F · ${cell.chl?cell.chl.toFixed(2)+' mg/m³ chlorophyll':'No local colour sample'}</p>
++          <p>${signals(cell)}</p><p>${cue(ctx.target,month(ctx.day))}</p>${row('pin:list','layers','Compare zones')}`:
++          list.map(p=>html`<button class="option" data-do="pin:${p.letter}"><b>${p.letter}</b><span>${p.name}<small>${fahrenheit(p.c)} · ${signals(p)}</small></span>${icon('next')}</button>`)}
++        </div><p>Recent surface patterns can move. No schools confirmed. Distances are straight from ${ctx.place.name}.</p>
++        ${row('mapTrip','clock','Trip conditions')}${row('habitat','info','How to read the water')}`};
++    }};
++}
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -2,6 +2,24 @@
+ import {terrain,reliefCard,rotate} from './terrain.js';
+-import {latitude} from './spots.js';
+-import {shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec} from './day.js';
++import {nearLine,depthLabel} from './depth.js';
++import {mean,latitude} from './spots.js';
++import {timeline,windowStart,shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec} from './day.js';
+ import {readCurrent,driftExample} from './current.js';
+-import {html,mapName,external,icon,fishName} from './ui.js';
++import {nice,html,mapName,external,icon,fishName} from './ui.js';
++function bestHours(context,targets,day){
++  const bySpecies=targets.map(target=>timeline({...context,target,day}));
++  const hours=bySpecies[0].map(({t,h,row},i)=>({t,h,row,score:mean(bySpecies.map(list=>list[i].fishing))}));
++  const start=windowStart(day,context.slot);
++  return hours.filter(h=>h.t>=Math.max(start,context.now) && h.t<start+10800).sort((a,b)=>Number(!!b.row)-Number(!!a.row) || b.score-a.score || a.t-b.t)[0];
++}
++
++export function describe(spots,cell,lines,samples){
++  const {ctx,ref,targets,frame,reference,offset}=spots;
++  const {x,y,rating,distance}=cell;
++  const context=rating.context;
++  const nearest=nearLine(lines,x,y,2.5);
++  const best=bestHours(context,targets,ctx.day);
++  return {...cell,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
++    run:Math.ceil(distance/1852/12*60),origin:ref.center?nice(ref):ref.station};
++}
++
+ const groundfish='https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
+--- a/spots.js
++++ b/spots.js
+@@ -2,7 +2,7 @@
+ // public forecast. Equal displayed scores stay equal, with explicit tie breaks.
+-import {outlook,timeline,windowStart} from './day.js';
+-import {html,nice,guestOnly} from './ui.js';
+-import {nearLine,depthLabel,overlap} from './depth.js';
++import {outlook} from './day.js';
++import {html,guestOnly} from './ui.js';
++import {overlap} from './depth.js';
+
+-const mean=a=>Math.round(a.reduce((acc,n)=>acc+n,0)/a.length*10)/10;
++export const mean=a=>Math.round(a.reduce((acc,n)=>acc+n,0)/a.length*10)/10;
+ const compass=['N','NE','E','SE','S','SW','W','NW'];
+@@ -24,9 +24,2 @@
+
+-function bestHours(context,targets,day){
+-  const bySpecies=targets.map(target=>timeline({...context,target,day}));
+-  const hours=bySpecies[0].map(({t,h,row},i)=>({t,h,row,score:mean(bySpecies.map(list=>list[i].fishing))}));
+-  const start=windowStart(day,context.slot);
+-  return hours.filter(h=>h.t>=Math.max(start,context.now) && h.t<start+10800).sort((a,b)=>Number(!!b.row)-Number(!!a.row) || b.score-a.score || a.t-b.t)[0];
+-}
+-
+ // The June 2026 CDFW table does not clear individual spots. Withhold vessel
+@@ -88,10 +81,2 @@
+   const name=c=>reference(c)?.feature || offset(c);
+-  function describe(cell,lines,samples){
+-    const {x,y,rating,distance}=cell;
+-    const context=rating.context;
+-    const nearest=nearLine(lines,x,y,2.5);
+-    const best=bestHours(context,targets,ctx.day);
+-    return {...cell,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
+-      run:Math.ceil(distance/1852/12*60),origin:ref.center?nice(ref):ref.station};
+-  }
+   const shared=restore?.(cells);
+@@ -100,3 +85,3 @@
+   if(picks && !picks.length)return {note:'No ranked patches within 20 nautical miles.'};
+-  return {cells:picks||cells,picks,describe,name,prefix,shared:!!shared};
++  return {cells:picks||cells,picks,ctx,ref,targets,frame,reference,offset,name,prefix,shared:!!shared};
+ }
+--- a/views.js
++++ b/views.js
+@@ -396,3 +396,3 @@
+         <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
+-        ${guestOnly && heat && ['Boat','Shore','Spearfishing'].includes(mode)?html`<button class="link" data-do="pin:list">${mode==='Boat'?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
++        ${guestOnly && heat && (['Boat','Shore','Spearfishing'].includes(mode)||group.key==='open')?html`<button class="link" data-do="pin:list">${group.key==='open'&&['Boat','Charter'].includes(mode)?'Search zones':mode==='Boat'?'Find a spot':mode==='Shore'?'Shore spots':'Dive areas'} ${icon('next',15)}</button>`:
+           html`<button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>`}

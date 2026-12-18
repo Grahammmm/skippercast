@@ -289,6 +289,56 @@ test('new seasonal bands stay with the current Trip while the old file stays unc
   assert.match(file('catalog/seasons'),/^catalog\/seasons\.[a-f0-9]{16}\.js$/);
 });
 
+test('search zones separate ocean targets and reject a missing water mask or expired temperature',async()=>{
+  const {sectors,weight}=await load('offshore'),{surface}=await load('ocean-data'),{project}=await load('map');
+  const ctx={target:'bluefin',day:'2026-12-18',place:{xy:[-117.25,32.7]}};
+  const frame=[90877,210487,801,1503],now=1800000000;
+  const rows=[[-117.525,32.575],[-117.525,32.775],[-117.475,32.775],[-117.375,33.075],[-117.325,32.875]]
+    .map(([lon,lat])=>({lon,lat,edge:true,temperature:17}));
+  const hidden=sectors(rows,ctx,frame,project,()=>false);
+  assert.deepEqual(hidden,{cells:[],picks:[]});
+  const shown=sectors(rows,ctx,frame,project,()=>true);
+  assert.equal(shown.cells.length,4);
+  assert.equal(shown.picks.map(p=>p.letter).join(''),'ABC');
+  assert.ok(shown.cells.some(c=>c.name.includes('Canyon')));
+  assert.ok(shown.cells.every(c=>c.lat>32.65));
+  assert.equal(weight({edge:true,distance:12},'bonito',5),0);
+  assert.ok(weight({edge:true,distance:12,range:[50,85]},'bonito',5)>0);
+  assert.equal(weight({edge:true,distance:12},'yellowtail',5),0);
+  assert.ok(weight({bank:true},'yellowtail',5)>0);
+  assert.deepEqual(surface({sst:{until:now,rows:[[33.025,-117.475,17,.1,null,null]]}},now),[]);
+});
+test('the open search sheet drops expired readings and leaves a replacement alone',async()=>{
+  const {watchZone}=await load('offshore');
+  let now=19,tick;
+  const node={innerHTML:'66°F',isConnected:true};
+  const root={open:true,querySelector:()=>node};
+  watchZone(root,20,()=>now,fn=>{tick=fn;});
+  assert.equal(node.innerHTML,'66°F');
+  now=20;tick();
+  assert.match(node.innerHTML,/expired/);
+  assert.doesNotMatch(node.innerHTML,/°F/);
+  node.isConnected=false;node.innerHTML='elsewhere';
+  watchZone(root,20,()=>now);
+  assert.equal(node.innerHTML,'elsewhere');
+});
+test('the first offshore view keeps A on screen without hiding B, C or the home port',async()=>{
+  const {zoneOpening}=await load('offshore'),{placePins}=await load('spots');
+  const picks=[[545,210],[250,220],[160,372]].map(([x,y],i)=>({x,y,name:'Area',letter:'ABC'[i]}));
+  const frame={width:390,height:650,fit:.3,metres:62,occupied:[
+    {x:10,y:571,w:370,h:60},{x:330,y:15,w:44,h:148},{x:12,y:525,w:105,h:24}
+  ]};
+  const marks=([x,y,scale])=>placePins({picks,cells:picks,name:p=>p.name},{
+    ...frame,scale,left:x-frame.width/(2*scale),top:y-frame.height/(2*scale),occupied:[...frame.occupied]
+  },44,44).map(pin=>pin.cell.letter).join('');
+  const initial=[230,290,.85],port=[180,238];
+  assert.equal(marks(initial),'BC');
+  const view=zoneOpening(picks,port,frame,initial);
+  assert.equal(marks(view),'ABC');
+  assert.ok(view[2]>=frame.fit && frame.width*frame.metres/view[2]>20000);
+  assert.deepEqual(zoneOpening(picks,port,frame,view),view);
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
@@ -389,7 +439,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
