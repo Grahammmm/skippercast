@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the watch covering a boat’s return on its plan and shared picture. Leave Davies out of the launch list pending confirmation of reopening.
+
 - Save a story or post image of a forecast, public boat plan, port, chart or turned reef. Keep stop times, estimated arrival and return deadline together.
 
 - Share a chart view or a particular public spot and its turned reef view. Recheck the choice against the current chart when the link opens.

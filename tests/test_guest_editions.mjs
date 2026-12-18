@@ -485,6 +485,29 @@ test('edge marks stay on the chart side of the key at different aspect ratios',a
   }
 });
 
+test('plan and downloadable image retain the alert covering the return',async()=>{
+  const {orderDay,launches}=await load('itinerary');
+  const {windowStart}=await load('day');
+  const {copy}=await load('share-image');
+  const start=windowStart('2026-12-20',7),back=start+12*3600;
+  const ramp={letter:'R',xy:[-121,35.5],name:'Public ramp'},marks=[{letter:'A',xy:[-121,35.55]}];
+  const alerts=[{name:'Small Craft Advisory',from:start-7200,until:back-3600},
+    {name:'Gale Watch',from:back-3600,until:back+3600},
+    {name:'Too late',from:back+1,until:back+3600}];
+  const at=(_,t)=>({comfort:1,checked:true,warnings:alerts.filter(e=>e.from<t+3600 && e.until>t)});
+  const plan=end=>orderDay({start,back:end,speed:12},ramp,marks,at)[0];
+  const route=plan(back);
+  assert.equal(plan(back-7200).warning,'Small Craft Advisory');
+  assert.equal(route.warning,'Small Craft Advisory · Gale Watch');
+  assert.match(route.bulletin,/until 6:00 pm.*Gale Watch from 6:00 pm/);
+  assert.equal(plan(back-3600).warning,route.warning);
+  const ctx={mode:'Boat',place:{name:'Morro Bay'},r:{start,checked:true,card:{name:'Reef fish'},fishing:{score:3}}};
+  const art=copy(ctx,{route,back:19,ramp,speed:12});
+  assert.match(art.message,/Small Craft Advisory · Gale Watch/);
+  assert.doesNotMatch(art.message,/Too late/);
+  assert.ok(!launches('long-beach').some(p=>p.id===89));
+});
+
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
   const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
   const samples=(await load('depth')).sampledDepths(pack);
