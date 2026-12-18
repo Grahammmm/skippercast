@@ -315,6 +315,15 @@ test('the guest loads local conditions on demand and keeps the Port season desti
     const page=String(trip(full));
     assert.equal((page.match(/id="tripSeason" tabindex="-1"/g)||[]).length,1);
     assert.doesNotMatch(page,/What’s been caught/);
+    if(mode==='Spearfishing'){
+      const ten={...full,diveLimit:10};
+      for(const markup of [page,String(trip(ten)),String(styleGuide.depthChoices(ten))]){
+        assert.ok(markup.includes('Reminder only · spots are not filtered'));
+        assert.doesNotMatch(markup,/depth filter/i);
+      }
+      assert.match(String(trip(ten)),/My max depth · 10 ft/);
+      assert.match(String(styleGuide.depthChoices(ten)),/data-do="diveLimit:10" aria-pressed="true"/);
+    }
   }
   point.coast[0][3]=4;
   assert.equal(outlook(ctx).comfortScore,7);

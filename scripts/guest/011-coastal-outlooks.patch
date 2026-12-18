@@ -200,7 +200,7 @@
 +
 +export const depths=[10,15,20,25,30,40,50,60,75,90,100];
 +export function depthChoices(ctx){
-+  return html`<p>Set your own limit in feet. This stays in this tab. Check the depth, tide and exit with your buddy.</p>
++  return html`<p>Reminder only · spots are not filtered. Your limit stays in this tab. Check the depth, tide and exit with your buddy.</p>
 +    ${[0,...depths].map(n=>html`<button class="option" data-do="diveLimit:${n}" aria-pressed="${String(n===(ctx.diveLimit||0))}">${n?n+' ft':'No limit set'}</button>`)}`;
 +}
 +const stat=(name,note,value)=>html`<div><dt>${name}<small>${note}</small></dt><dd>${value}</dd></div>`;
@@ -217,7 +217,7 @@
 +    ${warning}</section>`;
 +  return html`<section class="card inset" data-style="${mode}">
 +    <div class="section-line"><h2>${dive?'At the entry':grid?.name||'Shore conditions'}</h2>${icon(mode)}</div>
-+    ${dive && row('diveDepth','Spearfishing',diveLimit?'My max depth · '+diveLimit+' ft':'What’s your max depth?','Set your depth filter in feet')}
++    ${dive && row('diveDepth','Spearfishing',diveLimit?'My max depth · '+diveLimit+' ft':'What’s your max depth?','Reminder only · spots are not filtered')}
 +    <div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
 +      ${measure('Rain',d.rain,'mm')}${measure('Waves',d.feet,'ft')}</div>
 +    <p class="caption">${place.station} · ${Number.isFinite(d.km) && 'wind model '+d.km+' km away · '}${grid?
