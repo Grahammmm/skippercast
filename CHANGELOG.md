@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When possible, put grounds with time to fish first for three-hour boat trips. Keep Charter letters steady when zooming and preserve the fish on older links.
+
 - Show the selected hours and comfort score together. Keep marine warnings available from the map and distinguish windy Shore trips when some readings are missing.
 
 - Keep the Charter forecast and rental choices when comparing boats. Mark unpriced gear separately and link to local operators at eleven more ports.
