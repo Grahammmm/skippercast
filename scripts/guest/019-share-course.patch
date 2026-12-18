@@ -1,0 +1,302 @@
+--- a/app.js
++++ b/app.js
+@@ -54,3 +54,3 @@
+ let watches={};
+-let dock,localViews,openPlan=0;
++let dock,localViews,openPlan=0,incoming,courseFailure;
+ const wide=matchMedia('(min-width:760px)');
+@@ -140,3 +140,3 @@
+ load(placesURL).then(start).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,expiredPlan,friendStamp,comparison,forecastResult,forecastClock},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,expiredPlan,friendStamp,comparison,forecastResult,forecastClock},
+   {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,matchingDays,newNotices,dateKey,shift,shortDay,clock,hour,slots,windowStart}]
+@@ -232,3 +232,3 @@
+   c.view=view;
+-  if (path() !== location.pathname+location.search+(guestOnly?location.hash:'')) history[replace?'replaceState':'pushState'](null,'',path());
++  if (!(replace && incoming?.path===path()) && path() !== location.pathname+location.search+(guestOnly?location.hash:'')) history[replace?'replaceState':'pushState'](null,'',path());
+   render(true);
+@@ -380,2 +380,3 @@
+   if(c.place)current();
++  if(incoming && path()!==incoming.path)incoming=undefined;
+   if(!guestOnly && (c.view==='chat' || c.view==='alerts') && !localViews){
+@@ -407,5 +408,20 @@
+     openPlan=0;
++    const warn=key=>{
++      // A redraw is not a new selection. Keep the empty, unresolvable
++      // course for this trip even after the warning has been dismissed.
++      // A new address or a different trip clears it in route or render.
++      incoming={path:path(),code:'',failed:true};
++      if(dialog.open)courseFailure=key;
++      else show(key);
++    };
+     import('./map.js').then(async ({openMap})=>{
+       if (page!==generation) return;
+-      const map = await openMap(c,load,()=>page===generation);
++      const code=incoming?.code ?? activePlan(c)?.code;
++      const changed=(failed=false)=>{
++        if(page!==generation || incoming?.failed)return;
++        incoming=undefined;
++        keepAddress();
++        if(failed)warn('courseMissing');
++      };
++      const map = await openMap(c,load,()=>page===generation,code,changed);
+       if (map && page===generation) {
+@@ -414,3 +430,7 @@
+       }
+-    }).catch(()=>{if (page===generation) element('legend').textContent='Map unavailable. Reconnect to open the overview.';});
++    }).catch(()=>{
++      if(page!==generation)return;
++      element('legend').textContent='Map unavailable. Reconnect to open the overview.';
++      if(incoming && !incoming.failed)warn('courseOffline');
++    });
+   }
+@@ -604,2 +624,3 @@
+   const url=new URL(location.href);
++  courseFailure=incoming=c.itinerary=undefined;
+   const guidePath=url.pathname.match(/\/ports\/([a-z-]+)$/)?.[1];
+@@ -640,3 +661,5 @@
+     if(!guestOnly)history.replaceState(null,'',path());
+-    if(!explicit || !mode || (!guestOnly&&jump.startsWith('seeDay:port:')) || !/^seeDay:(map|trip|port):[a-zA-Z]+:20\d\d-\d\d-\d\d:(7|10|13)(:[a-z-]+)?$/.test(jump) ||
++    if(!explicit || !mode || (guestOnly && url.searchParams.has('plan') &&
++        (view!=='map'||!c.heat||!target||!jump.startsWith('seeDay:map:Boat:')||url.searchParams.getAll('plan').length!==1)) ||
++      (!guestOnly&&jump.startsWith('seeDay:port:')) || !/^seeDay:(map|trip|port):[a-zA-Z]+:20\d\d-\d\d-\d\d:(7|10|13)(:[a-z-]+)?$/.test(jump) ||
+       (target && targetFor(place,target)!==target))show('linkMissing');
+@@ -648,2 +671,3 @@
+   }
++  else if(guestOnly && url.searchParams.has('plan'))show('linkMissing');
+   if(view==='chat' && wide.matches)void launchFriend();
+@@ -725,6 +749,16 @@
+ }
++// A new selection can redraw the map before a dialog close event fires.
++// Consume the pending failure first, keeping the original day and address.
++function reportCourse(){
++  const key=courseFailure;
++  courseFailure=undefined;
++  if(key)show(key);
++}
++dialog.addEventListener('close',()=>{if(!dialog.open)reportCourse();});
+ function handle(action,fromAddress=false) {
+   const request=++actionId;
++  if(courseFailure)return reportCourse();
+   const [key,value,mode,day,start,target] = action.split(':');
+   const wasPanel=activePanel;
++  if(incoming && !incoming.failed && (key==='saveTrip'||key==='settings'))return message('Checking the shared stops…');
+   switch(key) {
+@@ -802,2 +836,6 @@
+       }
++      if(guestOnly && fromAddress && c.day===day && value==='map'){
++        const code=new URL(location.href).searchParams.get('plan');
++        if(code!==null)incoming={code,path:planPath({...c,view:'map'})};
++      }
+       navigate(value==='map'?'map':value==='port'?'port':'trip',guestOnly && fromAddress); return;
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -2,3 +2,3 @@
+ import {html,icon,external,fishName} from './ui.js';
+-import {latitude} from './spots.js';
++import {latitude,shortlist} from './spots.js';
+ import {courseLayout} from './course.js';
+@@ -204,2 +204,31 @@
+ export const itineraryKey=ctx=>[ctx.place.id,ctx.day,ctx.slot,ctx.target].join(':');
++const patchId=(p,frame)=>((frame[1]+p.y)*524288+frame[0]+p.x).toString(36);
++const pointsFor=(picks,frame)=>picks.map(p=>({...p,xy:[(frame[0]+p.x)*360/524288-180,latitude(frame[1]+p.y)]}));
++
++export function routeCode(ramp,back,speed,order,picks,frame){
++  return ['v1',ramp.id,back,speed,order,...picks.map(p=>patchId(p,frame))].join('-');
++}
++
++// Rebuild from the currently eligible survey. Never draw coordinates or
++// restore forecasts from a URL. Letters name the same patches across a rerank.
++export function restoreCourse(ctx,code,cells,frame,now=nowSec(),at=tripHours(ctx)){
++  if(ctx.mode!=='Boat' || ctx.view!=='map' || !ctx.heat || !ctx.place.center || ctx.r.start<now ||
++    typeof code!=='string' || !/^v1-[1-9]\d{0,3}-(9|1\d)-(8|12|18)-[ABC]{1,3}(-[a-z0-9]{8}){1,3}$/.test(code) || !cells?.length)return null;
++  const [,id,hour,knots,order,...ids]=code.split('-'),back=Number(hour),speed=Number(knots);
++  const ramp=launches(ctx.place.id).find(p=>p.id===Number(id));
++  if(!ramp || !hours.includes(back) || back<ctx.slot+2)return null;
++  const found=new Map();
++  for(const cell of cells){
++    const key=patchId(cell,frame);
++    if(ids.includes(key))found.set(key,cell);
++  }
++  if(found.size!==ids.length)return null;
++  const picks=shortlist(ids.map(key=>found.get(key)),frame[1]);
++  if(picks.length!==ids.length)return null;
++  const plan={start:ctx.r.start,back:windowStart(ctx.day,back),speed};
++  const route=orderDay(plan,ramp,pointsFor(picks,frame),at).find(d=>d.order===order);
++  if(!route)return null;
++  return {key:itineraryKey(ctx),ramp,back,speed,route,shown:true,code,picks};
++}
++
+ export function savedCourse(ctx,picks,project){
+@@ -225,3 +254,3 @@
+   const choices=hours.filter(h=>h>=slot+2);
+-  const points=picks.map(p=>({...p,xy:[(frame[0]+p.x)*360/524288-180,latitude(frame[1]+p.y)]}));
++  const points=pointsFor(picks,frame);
+   const at=tripHours(ctx);
+@@ -252,3 +281,3 @@
+       const shown=!!ctx.itinerary?.shown && ctx.itinerary.key===key;
+-      ctx.itinerary={key,ramp,back,speed,route,shown};
++      ctx.itinerary={key,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
+       const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
+@@ -257,2 +286,3 @@
+         <small>R marks your launch. Dashes show estimated runs, with gaps at land and mapped restrictions.</small>
++        <button class="link" data-do="saveTrip" data-share-route>${icon('share',16)} Share this plan</button>
+         ${routeCard(plan,ramp,route,index)}
+@@ -261,4 +291,5 @@
+         <button class="link" data-do="pin:list">Compare all spots ${icon('next',16)}</button>
+-        ${shown && html`<button class="link" data-clear-trace data-do="dismiss">Hide route</button>`}`);
+-      output.querySelector('[data-trace]').onclick=()=>{
++        ${shown && html`<button class="link" data-clear-trace data-do="dismiss">Hide route</button>
++        <button class="link" data-do="places">Plan my own trip ${icon('next',16)}</button>`}`);
++      output.querySelector('[data-share-route]').onclick=output.querySelector('[data-trace]').onclick=()=>{
+         ctx.itinerary.shown=true;
+--- a/map.js
++++ b/map.js
+@@ -1,3 +1,3 @@
+ import {html, nice, mapName, fishName, guestOnly, icon, element as el} from './ui.js';
+-import {habitats,mapChoices} from './day.js';
++import {habitats,mapChoices,hourLabel} from './day.js';
+ import {makeSpots,placePins,pinButtons} from './spots.js';
+@@ -103,3 +103,3 @@
+
+-export async function openMap(ctx,load,isCurrent) {
++export async function openMap(ctx,load,isCurrent,code,changed=(failed=false)=>{}) {
+   const id=ctx.area.region;
+@@ -124,3 +124,11 @@
+   const colors=available.map(key=>grid(habitat[key],w,h,key==='soft'));
+-  const spots=heat?makeSpots(ctx,group,habitat,manifest.frame,anchor,xy=>project(xy,manifest.frame)):null;
++  const planner=code!=null?await import('./itinerary.js'):null;
++  if(!isCurrent())return;
++  let received;
++  const restore=planner && (cells=>{
++    received=planner.restoreCourse(ctx,code,cells,manifest.frame);
++    return received?.picks;
++  });
++  const spots=heat?makeSpots(ctx,group,habitat,manifest.frame,anchor,xy=>project(xy,manifest.frame),restore):null;
++  if(planner)ctx.itinerary=received;
+   const pointers=new Map();
+@@ -137,2 +145,4 @@
+   const toFrame=xy=>project(xy,manifest.frame);
++  const period=document.querySelector('[data-map-period]');
++  const original=period?.textContent;
+   let course;
+@@ -141,2 +151,8 @@
+     course=plan;
++    holder.dataset.first=plan?.order[0]||'A';
++    if(period){
++      period.textContent=plan?hourLabel(ctx.slot)+'–'+hourLabel(ctx.itinerary.back):original||'';
++      period.parentElement?.setAttribute('aria-description',period.textContent+' PT');
++    }
++    changed();
+     button.setAttribute('data-do',plan?'pin:plan':'pin:list');
+@@ -176,3 +192,3 @@
+     const card=()=>{
+-      const item=spots.describe(cell,lines,samples);
++      const item={...spots.describe(cell,lines,samples),shared:spots.shared};
+       item.missingSurvey=manifest.depth===null;
+@@ -590,6 +606,6 @@
+   resize();
+-  if(picks && ctx.itinerary?.shown){
+-    const {savedCourse}=await import('./itinerary.js');
+-    if(!isCurrent()){disposed=true;observer.disconnect();pending.disconnect();activeTiles.clear(true);return;}
+-    trace(savedCourse(ctx,picks,toFrame),!ctx.mapCamera);
++  if(planner){
++    const active=received && planner.savedCourse(ctx,picks,toFrame);
++    if(active)trace(active,true);
++    else {ctx.itinerary=undefined;changed(true);}
+   }
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -53,3 +53,3 @@
+   const tie=picks[1]?.score===best.score;
+-  const basis=!tie && picks.length>1?'A has the highest fishing score for your time on the water.':
++  const basis=spots.shared?'Letters keep the original plan’s stops. Conditions are checked again when you open it.':!tie && picks.length>1?'A has the highest fishing score for your time on the water.':
+     tie && picks[1].rank===best.rank?'A is closer than B, with the same score and a similar bottom.':
+@@ -177,3 +177,3 @@
+     <h3>${name} of ${origin}</h3>
+-    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.letter==='A'?'First by fishing score, bottom and distance':'Alternate patch'}</p>`}
++    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.shared?'Shared patch':spot.letter==='A'?'First by fishing score, bottom and distance':'Alternate patch'}</p>`}
+     <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
+--- a/spots.js
++++ b/spots.js
+@@ -37,3 +37,3 @@
+
+-export function makeSpots(ctx,group,habitat,frame,origin,position) {
++export function makeSpots(ctx,group,habitat,frame,origin,position,restore) {
+   const {key,scored}=group;
+@@ -96,5 +96,7 @@
+   }
+-  const picks=guestOnly && ctx.mode==='Boat'?shortlist(cells,frame[1]):null;
++  const shared=restore?.(cells);
++  if(restore && !shared)return {note:'Recheck the stops or choose a new trip.'};
++  const picks=shared || (guestOnly && ctx.mode==='Boat'?shortlist(cells,frame[1]):null);
+   if(picks && !picks.length)return {note:'No ranked patches within 20 nautical miles.'};
+-  return {cells:picks||cells,picks,describe,name,prefix};
++  return {cells:picks||cells,picks,describe,name,prefix,shared:!!shared};
+ }
+--- a/style.css
++++ b/style.css
+@@ -781,3 +781,4 @@
+ .spot-pin.mark b{width:36px;height:36px;font-size:17px}
+-.mark[data-do="pin:A"] b{background:#f9b53c;color:#052f37}
++.marks:not([data-first="B"],[data-first="C"]) .mark[data-do="pin:A"] b,
++.marks[data-first="B"] .mark[data-do="pin:B"] b,.marks[data-first="C"] .mark[data-do="pin:C"] b{background:#f9b53c;color:#052f37}
+
+--- a/views.js
++++ b/views.js
+@@ -373,3 +373,3 @@
+         ${phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
+-          <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:html`${warning}${shortDay(r.start)} · ${hours}`}
++          <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:html`${warning}${shortDay(r.start)} · <span data-map-period>${hours}</span>`}
+         ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}</button>
+@@ -501,7 +501,13 @@
+
+-const tripSummary=(name,start,slot,mode,card)=>html`<h3>${name} · ${shortDay(start)}</h3>
+-    <p>${windowLabel(slot)} PT · ${mode} · ${fishName(card)}</p>`;
++const tripSummary=(name,start,slot,mode,card,back)=>html`<h3>${name} · ${shortDay(start)}</h3>
++    <p>${back?hourLabel(slot)+' – '+hourLabel(back):windowLabel(slot)} PT · ${mode} · ${fishName(card)}</p>`;
+ // Only public selections are copied. Build clean addresses for a guest,
+ // never carrying over arbitrary parameters, access questions or notes.
+-export function planPath({place,mode,day,slot,target,view='trip',heat=true}){
++export function activePlan(ctx){
++  const {place,mode,day,slot,target,view,heat,itinerary:t}=ctx;
++  if(view==='map' && heat && mode==='Boat' && t?.shown &&
++    t.key===[place.id,day,slot,target].join(':'))return t;
++}
++export function planPath(ctx){
++  const {place,mode,day,slot,target,view='trip',heat=true}=ctx;
+   const params=new URLSearchParams({place:typeof place==='string'?place:place.id});
+@@ -509,2 +515,4 @@
+   if(view==='map')params.set('layer',heat?'species':'base');
++  const plan=activePlan(ctx);
++  if(plan)params.set('plan',plan.code);
+   return '/rebuild-a/9ba2424af790d98fda2a/?'+params+'#'+['seeDay',view,mode,day,slot,target].join(':');
+@@ -512,3 +520,4 @@
+ export function expiredPlan(ctx,now,saved=false){
+-  return saved?!ctx.pin || ctx.pin.start<now:now>=ctx.r.start+10800;
++  if(saved)return !ctx.pin || ctx.pin.start<now;
++  return activePlan(ctx)?now>ctx.r.start:now>=ctx.r.start+10800;
+ }
+@@ -516,6 +525,8 @@
+   const {r,pin,now}=ctx;
++  const plan=activePlan(ctx);
+   const phase=windowPhase(r,now),ended=expiredPlan(ctx,now);
+-  const label=ctx.view==='port'?'port':ctx.view==='map'?'map':'trip';
++  const label=plan?'boat plan':ctx.view==='port'?'port':ctx.view==='map'?'map':'trip';
+   return sheet('Share this '+label,html`
+-    ${tripSummary(nice(ctx.place),r.start,ctx.slot,ctx.mode,r.card)}
++    ${tripSummary(nice(ctx.place),r.start,ctx.slot,ctx.mode,r.card,plan?.back)}
++    ${plan && html`<p><strong>${plan.route.order.split('').join(' → ')}</strong> · ${plan.ramp.name} · ${plan.speed} kt</p>`}
+     ${phase && html`<p><strong>${phase}</strong> · ${ended?'Pick a future time to share.':'Conditions can change.'}</p>`}
+@@ -528,3 +539,3 @@
+     <p id="share-status" role="status"></p>
+-    <p class="caption">Anyone with the link can see these choices. Check for updates before leaving.</p>
++    <p class="caption">${plan && 'The link includes all stops. Saving on this device keeps just the departure. '}Anyone with the link can see these choices. Check for updates before leaving.</p>
+     ${pin && html`<div class="card inset">
+@@ -591,2 +602,6 @@
+       ${row('dismiss','Boat','View boat forecast')}`);
++    case 'courseOffline': return sheet('Couldn’t load this plan',html`<p>Reconnect and try this link again to see the original stops.</p>
++      <button class="primary" data-do="reload">Try again</button>`);
++    case 'courseMissing': return sheet('Recheck the stops',html`<p>This plan has expired or the stops are no longer available. Choose a new plan for the current conditions.</p>
++      <button class="primary" data-do="mapTrip">Check the trip</button>`);
+     case 'linkDate': return sheet('Check the departure',html`

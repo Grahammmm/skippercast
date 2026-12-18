@@ -4,8 +4,9 @@
 import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {transform} from 'esbuild';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'map', 'app'];
 const additions = new Set(['conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course']);
@@ -129,6 +130,12 @@ export async function addGuestEditions(dist) {
       if (!previous && additions.has(id) && body === '\n') continue;
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
+      }
+      // The shared-route reader and older chart names count against the
+      // Trip budget. Compact the day module used by Trip and Map before
+      // hashing. Keep every pre-route address byte-for-byte identical.
+      if (delta >= '019-' && id === 'day') {
+        body = (await transform(body, {format:'esm',target:'es2022',minify:true,legalComments:'inline'})).code;
       }
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (name === previous) continue;
