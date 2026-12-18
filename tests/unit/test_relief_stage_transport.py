@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import http.client
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 from threading import Thread
 from types import SimpleNamespace
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from botocore.exceptions import ClientError
@@ -361,6 +362,55 @@ def test_asset_download_retries_only_transient_github_errors(monkeypatch, codes,
         assert len(requests) == min(len(codes), len(stage._RETRY_WAITS) + 1)
     assert waits == list(stage._RETRY_WAITS[:len(requests) - 1])
     assert all(r.get_header('Authorization') == 'Bearer offline-read-token' for r in requests)
+
+
+class ResetBody(Body):
+    def read(self, *_):
+        if self.tell():
+            raise ConnectionResetError('offline reset')
+        return super().read(1)
+
+
+@pytest.mark.parametrize('meta_resets, asset_resets, held', [
+    (1, 1, None), (3, 3, None), (4, 0, http.client.RemoteDisconnected), (0, 4, ConnectionResetError),
+])
+def test_copy_retries_connection_resets_with_a_clean_download(reviewed, monkeypatch, meta_resets, asset_resets, held):
+    # Deploys 48818571486, 49013537471 and 50249323514 each held on one dropped
+    # connection (ConnectionResetError/RemoteDisconnected) after some regions verified.
+    # Reset the release lookup, the asset connect and the asset body after its first
+    # byte; retry each a bounded number of times from a fresh file. A persistent reset
+    # of the lookup, or of the archive (last drop after a partial body), still holds
+    # before any PUT.
+    github, s3 = LocalGitHub(reviewed, monkeypatch), LocalS3()
+    rows = github.release['assets']
+    assert isinstance(rows, list)
+    archive_url = rows[-1]['url']
+    serve, waits, failed = github.open, [], {}
+    limit = {'meta': meta_resets, 'asset': asset_resets}
+    monkeypatch.setattr(stage.time, 'sleep', waits.append)
+
+    def flaky(request):
+        url = request.full_url
+        kind = 'meta' if url == github.url else 'asset' if url == archive_url else None
+        if kind and failed.get(kind, 0) < limit[kind]:
+            failed[kind] = failed.get(kind, 0) + 1
+            if kind == 'meta':
+                raise http.client.RemoteDisconnected('offline')
+            if failed[kind] == 2:
+                raise URLError(ConnectionResetError('offline'))
+            return ResetBody(github.data[url])
+        return serve(request)
+
+    monkeypatch.setattr(stage, '_open', flaky)
+    if held is None:
+        assert copy(reviewed, github, s3) == len(reviewed.objects)
+        assert s3.objects == reviewed.objects
+        assert waits == list(stage._RETRY_WAITS[:meta_resets] + stage._RETRY_WAITS[:asset_resets])
+    else:
+        with pytest.raises(held):
+            copy(reviewed, github, s3)
+        assert s3.calls == [] and waits == list(stage._RETRY_WAITS)
+        assert failed == {k: n for k, n in limit.items() if n}
 
 
 def test_real_opener_refuses_redirect_before_forwarding_authorization(monkeypatch):
