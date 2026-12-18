@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {addChartNames} from '../scripts/guest-chart-names.mjs';
+import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
 import {addGuestBoats} from '../scripts/guest-boats.mjs';
 
@@ -20,35 +22,58 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   const root=join(dist,'client',scope);
   await mkdir(join(dist,'server'));
   await cp(new URL('server/edition.mjs',kit),join(dist,'server/edition.mjs'));
-  await cp(new URL('client'+scope,kit),root,{recursive:true,filter:p=>!p.split('/').at(-1).includes('.')||p.endsWith('.html')||p.endsWith('/app.webmanifest')});
+  await cp(new URL('client'+scope,kit),root,{recursive:true,filter:p=>!p.split('/').at(-1).includes('.')||p.endsWith('.html')||p.endsWith('/app.webmanifest')||p.endsWith('.js')||p.endsWith('/style.css')||p.endsWith('/data/guide.json')});
+  await addChartNames(dist);
+  await addGuestEditions(dist);
   await addGuestBrand(dist);
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,111);
+  assert.equal(keys.length,124);
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,3);
+  assert.equal(calculators.length,4);
+  assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
+  const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
+  assert.equal(sheets.length,2);
+  assert.ok(sheets.includes('boats/day-efeb171771e1aeaf.css'));
   assert.ok(calculators.includes('boats/day-f875782734a3d9db.js'));
   assert.ok(calculators.includes('boats/day-6521150abbcbbcc3.js'));
-  for(const key of calculators){
+  for(const key of [...calculators,...sheets]){
     const hash=createHash('sha256').update(await read(join(root,key))).digest('hex').slice(0,16);
-    assert.equal(key,'boats/day-'+hash+'.js');
+    assert.equal(key,'boats/day-'+hash+'.'+key.split('.').at(-1));
   }
   assert.equal(new Set(keys).size,keys.length);
   const pages=keys.filter(k=>!k.includes('.'));
-  assert.equal(pages.length,41);
+  assert.equal(pages.length,52);
   assert.doesNotMatch(edition.sw,/\/boats\//);
   const all=await read(join(root,'boats/all.html'));
+  let landings=0;
+  const byPort=new Map([...all.matchAll(/data-port="([^"]+)"\s+data-targets="([^"]+)"/g)]
+    .map(([,port,list])=>[port,list.split(' ')]));
+  const targets=port=>byPort.get(port);
+  assert.ok(targets('morro-bay').includes('reef-fish'));
+  assert.ok(targets('morro-bay').includes('halibut'));
+  assert.ok(!targets('morro-bay').includes('lobster'));
+  assert.ok(targets('dana-point').includes('lobster'));
+  for(const {id} of edition.directory.ports)assert.ok(pages.includes('boats/near-'+id));
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
     assert.doesNotMatch(html,/day-(?:f875782734a3d9db|6521150abbcbbcc3)\.js/);
+    assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);
     assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);
     const picture=html.match(/property="og:image" content="([^"]+)"/)[1];
-    assert.ok(picture.startsWith(origin+scope+'boats/'));
+    const local=picture.startsWith(origin+scope+'art/coasts/ivory-');
+    if(local){
+      landings++;
+      assert.equal(picture,origin+scope+'art/coasts/ivory-'+key.slice('boats/near-'.length)+'.webp');
+      assert.match(html,/Local operators/);
+      assert.match(html,/href="https:\/\//);
+      assert.doesNotMatch(html,/data-cents|price=|fare example/);
+    }else assert.ok(picture.startsWith(origin+scope+'boats/'));
     assert.ok(html.includes('name="twitter:image" content="'+picture+'"'));
-    assert.ok(keys.includes(picture.slice((origin+scope).length)));
+    assert.ok(edition.staticFiles.includes(picture.slice((origin+scope).length)));
     for(const [,path] of html.matchAll(/(?:href|src)="([^"]+)"/g))
       assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye') || path.startsWith('#'),path);
     if(key==='boats/all'||key.startsWith('boats/near-'))continue;
@@ -73,6 +98,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
     }
     assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
   }
+  assert.equal(landings,11);
   const worker=frontDoor({fetch:()=>assert.fail('legacy')},edition,'candidate');
   const env={ASSETS:{fetch:r=>read(join(root,new URL(r.url).pathname.slice(scope.length)+'.html')).then(html=>new Response(html,{headers:{'Content-Type':'text/html'}}))}};
   const visit=path=>worker.fetch(new Request(origin+path,{headers:{Accept:'text/html'}}),env,{});

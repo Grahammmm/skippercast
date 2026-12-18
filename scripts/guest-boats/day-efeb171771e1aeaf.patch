@@ -1,0 +1,19 @@
+--- a/day.css
++++ b/day.css
+@@ -5,7 +5,3 @@
+ body,h1,h2,h3,p{margin:0}
+-html{scroll-padding-top:8px}
+-@media(max-width:899px){
+-  html:has(.action){scroll-padding-bottom:var(--bar-space,calc(env(safe-area-inset-bottom) + 130px))}
+-  body:has(.action){padding-bottom:var(--bar-space,calc(env(safe-area-inset-bottom) + 130px))}
+-}
++body{padding-bottom:calc(env(safe-area-inset-bottom) + 118px)}
+ a,button,input,select,textarea{font:inherit;color:inherit}
+@@ -83,7 +79,2 @@
+ .browse{padding:26px 16px}
+-.local .scene img{border-radius:18px;margin-bottom:22px;max-height:260px}
+-.local .grid{margin-block:20px 10px}
+-.local .card{padding:17px;align-items:flex-start}
+-.local .card p{margin-top:6px;font-weight:460}
+-.local .card svg{color:var(--teal)}
+ .all,.external{color:var(--teal)}

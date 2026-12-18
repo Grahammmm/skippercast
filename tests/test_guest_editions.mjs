@@ -807,8 +807,10 @@ test('the guest port labels the reporting year and links to its own boats withou
   assert.ok(morro.includes('href="' + scope + 'boats/endeavor"'));
   assert.ok(morro.includes('href="' + scope + 'boats/near-morro-bay"'));
   const other = port('monterey');
-  assert.ok(other.includes('href="' + scope + 'boats/all"'));
-  assert.doesNotMatch(other,/boats\/endeavor|boats\/near-/);
+  assert.match(other,/Find local charters/);
+  assert.doesNotMatch(other,/boats\/endeavor|boats\/near-morro-bay|boats\/all/);
+  for(const {id} of ports)
+    assert.ok(port(id).includes('href="'+scope+'boats/near-'+id+'"'),id);
 });
 
 test('a current alert rates poorly without triggering a watch and expiry removes the number', async () => {
