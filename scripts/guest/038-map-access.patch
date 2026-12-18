@@ -1,0 +1,133 @@
+--- a/app.js
++++ b/app.js
+@@ -885,2 +885,3 @@
+       if(guestOnly && !c.place && !profile.target)c.target=value==='Shore'?'surfperch':'reef-fish';
++      if(guestOnly && value!==c.mode)c.mapCamera=undefined;
+       c.mode=value;c.mapGroup='';keepAddress();
+--- a/map.js
++++ b/map.js
+@@ -147,2 +147,5 @@
+   const detail = el('map-detail');
++  const here=document.createElement('button');
++  here.className='link';
++  here.textContent='Center here';
+   const sheet=el('key-panel');
+@@ -167,3 +170,3 @@
+       period.textContent=plan?hourLabel(ctx.slot)+'–'+hourLabel(ctx.itinerary.back):original||'';
+-      period.parentElement?.setAttribute('aria-description',period.textContent+' PT');
++      period.closest('button')?.setAttribute('aria-description',period.textContent+' PT');
+     }
+@@ -470,2 +473,3 @@
+     aim=null;
++    here.remove();detail.textContent='';
+     adjusted=true;
+@@ -500,4 +504,3 @@
+     const cols=Math.round(width*dpr),rows=Math.round(height*dpr);
+-    // Setting the canvas dimensions clears it, even to the same size. A
+-    // watched element reporting an unchanged size keeps the drawn chart.
++    // Assigning either dimension clears the canvas, even if unchanged.
+     const kept=started && canvas.width===cols && canvas.height===rows;
+@@ -577,10 +580,4 @@
+     }
+-    // Nothing to redo when the size, camera and panels match the last frame
+-    // and no frame is waiting.
+     if(kept && !frame && measure().key===drawnLayout)return;
+-    // A kept canvas still starts clean: reset() clears its pixels and
+-    // drawing state without allocating a new surface.
+     if(kept){if(typeof g.reset==='function')g.reset();else{canvas.width=cols;canvas.height=rows;}}
+-    // Setting the canvas dimensions clears its pixels. Repaint and place
+-    // the markers now so none can cover the warning until the next frame.
+     if(frame)cancelAnimationFrame(frame);
+@@ -588,4 +585,2 @@
+   }
+-  // Labels and pins avoid these panels; the key is the layout and camera a
+-  // frame was drawn for.
+   let drawnLayout='';
+@@ -603,3 +598,5 @@
+     const a=centerX+(x-width/2)/scale, b=centerY+(y-height/2)/scale;
+-    if (a<0 || a>=w || b<0 || b>=h) {detail.textContent='Outside this region. Switch places for another map.';return;}
++    if (a<0 || a>=w || b<0 || b>=h) {here.remove();detail.textContent='Outside this region. Switch places for another map.';return;}
++    here.onclick=()=>{canvas.focus();pan(a,b);};
++    detail.after(here);
+     g.save();
+@@ -631,5 +628,10 @@
+   const distance=()=>{const [a,b]=[...pointers.values()];return Math.hypot(a.x-b.x,a.y-b.y);};
+-  canvas.onpointerdown=e=>{
++  const cursor=e=>{
++    const {left,top}=canvas.getBoundingClientRect();
++    return {x:e.clientX-left,y:e.clientY-top};
++  };
++  canvas.onpointerdown=holder.onpointerdown=e=>{
++    if(e.button!==0 || !(e.target instanceof Element))return;
+     canvas.setPointerCapture(e.pointerId);
+-    pointers.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
++    pointers.set(e.pointerId,{...cursor(e),pin:e.target.closest('.spot-pin')});
+     dragged=pointers.size>1;
+@@ -649,13 +651,9 @@
+   };
+-  // Finish at the exact camera position with the latest detail tiles, or
+-  // keep the slid chart (paint).
+-  canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+-    if(pointers.delete(e.pointerId) && dragged){settle=!pointers.size;render();}
+-  };
+-  canvas.onpointerup=e=>{
+-    pointers.delete(e.pointerId);
+-    if (!dragged) inspect(e.offsetX,e.offsetY);
+-    else {settle=!pointers.size;render();}
++  canvas.onpointercancel=canvas.onlostpointercapture=canvas.onpointerup=e=>{
++    const start=pointers.get(e.pointerId);
++    if(!pointers.delete(e.pointerId))return;
++    if(dragged){settle=!pointers.size;render();}
++    else if(e.type==='pointerup')start.pin?start.pin.click():inspect(e.offsetX,e.offsetY);
+   };
+-  canvas.onwheel=e=>{e.preventDefault();setScale(e.deltaY<0?1.25:.8,e.offsetX,e.offsetY);};
++  canvas.onwheel=holder.onwheel=e=>{e.preventDefault();const {x,y}=cursor(e);setScale(e.deltaY<0?1.25:.8,x,y);};
+   canvas.onkeydown=e=>{
+@@ -668,5 +666,3 @@
+   const observer=new ResizeObserver(resize);
+-  observer.observe(canvas);
+-  observer.observe(sheet);
+-  observer.observe(holder);
++  for(const node of [canvas,sheet,holder])observer.observe(node);
+   // On a direct map visit the desktop launcher can arrive after the chart.
+--- a/style.css
++++ b/style.css
+@@ -349,2 +349,6 @@
+ .map-clock strong{display:block;color:var(--sun)}
++.map-clock .departure{display:flex;flex-wrap:wrap;gap:0 8px;justify-content:center}
++.departure span:first-child{white-space:nowrap}
++.departure [data-map-period]{text-wrap:balance}
++@media(max-width:360px){.map-tools:has(.departure) .map-mode .icon{display:none}}
+ .map-clock:has(strong){container:clock / inline-size;line-height:1.15;padding-block:2px;letter-spacing:-.02em}
+@@ -366,3 +370,4 @@
+ #ocean{position:relative;flex:1;min-height:220px;overflow:hidden;background:#193746;isolation:isolate;container:chart / inline-size}
+-#chart{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
++#chart{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
++#chart,.spot-pin{touch-action:none}
+ #chart:active{cursor:grabbing}
+@@ -409,2 +414,3 @@
+ #map-detail:empty{display:none}
++.map-sheet #map-detail+.link{border:0;padding-inline:0}
+ /* Reserve one label box. The map uses its size to space the buttons. */
+--- a/views.js
++++ b/views.js
+@@ -51,3 +51,3 @@
+     const name=phase?phase==='Window ended'?'Past':'Began':i===0?'Today':weekday(t),limit=ctx.offline?' · Offline':note(r);
+-    return html`<button data-do="day:${day}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+phase:''} · Fishing ${score} out of 10${r===best?' · highest':limit}"
++    return html`<button data-do="day:${day}" aria-label="${name} ${Number(day.slice(-2))} · Fishing ${score} out of 10" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+phase:''}${r===best?' · highest':limit}"
+       aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
+@@ -387,3 +387,3 @@
+         ${phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
+-          <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:html`${warning}${shortDay(r.start)} · <span data-map-period>${hours}</span>`}
++          <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:html`${warning}<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`}
+         ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}</button>
+@@ -392,3 +392,3 @@
+     <div id="ocean">
+-      <canvas id="chart" tabindex="0" aria-label="${ctx.area.name} shaded seafloor. Use arrow keys to pan and plus or minus to zoom."></canvas>
++      <canvas id="chart" tabindex="0" aria-label="${ctx.area.name} shaded seafloor. Tap to inspect and center. Use arrow keys to pan and plus or minus to zoom."></canvas>
+       <div class="north"><b>N</b><span></span></div>
+@@ -401,3 +401,3 @@
+     <section id="key-panel" class="map-sheet">
+-      <p id="map-detail" role="status"></p>
++      <div id="map-detail" role="status"></div>
+       <div class="map-actions">
