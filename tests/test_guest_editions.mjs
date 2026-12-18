@@ -42,27 +42,25 @@ test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   }
 });
 
-test('the Boat and Charter runs keep their caution even before opening any disclosure',async()=>{
-  const {spotInfo}=await load('spot-info');
-  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
-  const card={id:'lingcod',name:'Lingcod'};
-  const r={start:1797606000,card,warnings:[],checked:true};
-  const place={name:'Morro Bay',center:[-120.85,35.36]};
-  const point={letter:'A',x:1562,y:847,name:'Reef',origin:place.name,run:4,rank:2,
-    rating:{members:[{target:card.id,warnings:[],fishing:{score:4}}],factors:{},cap:10,station:'Estero',score:4}};
-  for(const mode of ['Boat','Charter','Spearfishing','Shore'])for(const sample of [50,null]){
-    const ctx={mode,place,r,slot:7,mapGroup:'rock',guide:{species:[card]}};
-    // Charter uses numbered pins. Also exercise a lettered point to rule out a download outside Boat.
-    for(const letter of mode==='Charter'?[undefined,'A']:['A']){
-      const html=String(spotInfo(ctx,{...point,letter,sample},undefined,frame));
-      const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
-      assert.equal(visible.includes('About 50 ft deep'),!!sample);
-      assert.equal(visible.includes('about 4 min at 12 kt'),mode==='Boat'||mode==='Charter');
-      assert.equal(/\.gpx"/.test(html),mode==='Boat');
-      if(mode==='Shore')assert.doesNotMatch(html,/Not for navigation/);
-      else assert.match(visible,/Straight-line distance\.[^<]*Not for navigation\.<\/small>/,mode+' spot caution');
-    }
-  }
+test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
+  const pack=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const samples=(await load('depth')).sampledDepths(pack);
+  const {terrain}=await load('terrain');
+  const {segment,driftSummary}=await load('spot-info');
+  assert.ok(file('current'),'Load the regional surface reader with the detail');
+  const {driftExample}=await load('current');
+  const flow=driftExample({u:.4,v:0},0,0);
+  const item={x:1562,y:847},key=item.y*pack.frame[2]+item.x;
+  const scene=()=>terrain(item,pack.frame,samples,[]);
+  const line=(data,water=()=>true)=>segment(flow,item,data,water);
+  const mesh=scene(),vector=line(mesh);
+  assert.equal(vector.toward,'E');
+  assert.match(String(driftSummary('A',vector)),/180 m W of A[\s\S]*Not for navigation/);
+  assert.equal(line(mesh,x=>x>=item.x),null);
+  assert.equal(line({...mesh,faces:[]}),null);
+  assert.ok(samples.delete(key+2));
+  assert.equal(line(scene()),null);
+  assert.equal(driftExample(null,10,30),null);
 });
 
 test('plotter downloads retain every ranked letter at its chart coordinate and reject incomplete sets',async()=>{
@@ -144,7 +142,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['map','spots','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['map','spots','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -455,5 +453,28 @@ test('the packaged guest picker can hide habitat without changing the fish or de
   }finally{
     if(prior)Object.defineProperty(globalThis,'document',prior);
     else delete globalThis.document;
+  }
+});
+
+test('the Boat and Charter runs keep their caution even before opening any disclosure',async()=>{
+  const {spotInfo}=await load('spot-info');
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'depth/morro-bay.json',kit)));
+  const card={id:'lingcod',name:'Lingcod'};
+  const r={start:1797606000,card,warnings:[],checked:true};
+  const place={name:'Morro Bay',center:[-120.85,35.36]};
+  const point={letter:'A',x:1562,y:847,name:'Reef',origin:place.name,run:4,rank:2,
+    rating:{members:[{target:card.id,warnings:[],fishing:{score:4}}],factors:{},cap:10,station:'Estero',score:4}};
+  for(const mode of ['Boat','Charter','Spearfishing','Shore'])for(const sample of [50,null]){
+    const ctx={mode,place,r,slot:7,mapGroup:'rock',guide:{species:[card]}};
+    // Charter uses numbered pins. Also exercise a lettered point to rule out a download outside Boat.
+    for(const letter of mode==='Charter'?[undefined,'A']:['A']){
+      const html=String(spotInfo(ctx,{...point,letter,sample},undefined,frame));
+      const visible=html.replace(/<details\b[\s\S]*?<\/details>/g,'');
+      assert.equal(visible.includes('About 50 ft deep'),!!sample);
+      assert.equal(visible.includes('about 4 min at 12 kt'),mode==='Boat'||mode==='Charter');
+      assert.equal(/\.gpx"/.test(html),mode==='Boat');
+      if(mode==='Shore')assert.doesNotMatch(html,/Not for navigation/);
+      else assert.match(visible,/Straight-line distance\.[^<]*Not for navigation\.<\/small>/,mode+' spot caution');
+    }
   }
 });

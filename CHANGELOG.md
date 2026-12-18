@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show a 15-minute light outboard drift example only over a continuously surveyed patch with matching wind and surface current.
+
 - Download GPX waypoints from the Boat shortlist or an individual mark. Only the selected public spots are included, with a planning note.
 
 - Turn the 3D view at a Boat reef to compare surveyed depths. Unmeasured areas stay blank, and sparse soundings appear as individual points.

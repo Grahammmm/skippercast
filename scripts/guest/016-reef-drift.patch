@@ -1,0 +1,313 @@
+--- a/current.js
++++ b/current.js
+@@ -1 +1,109 @@
++// The guest reads only nearby surface-current tiles. Preserve the region,
++// freshness and frame limits used by the full chart, and check the digest
++// before parsing any row. An unavailable source leaves the diagram blank.
++const id='wcofs-surface-forecast';
++const ok=state=>state==='ok' || state==='retained';
++const seconds=text=>typeof text==='string' && text.endsWith('Z')?Date.parse(text)/1000:NaN;
++const validAge=(at,now,max)=>Number.isFinite(at) && at<=now && now-at<max;
++const finite=Number.isFinite;
++const same=(a,b)=>Array.isArray(a) && a.length===b.length && a.every((v,i)=>v===b[i]);
++const tileName=/^habitat-tiles\/wcofs-surface-forecast--\d{1,3}-\d{1,3}-[a-f0-9]{16}\.json$/;
+
++async function bytes(get,path,limit,signal){
++  const response=await get(path,{credentials:'omit',redirect:'error',cache:'no-store',signal});
++  if(!response.ok || !response.body)throw Error();
++  const stream=response.body.getReader(), out=new Uint8Array(limit);
++  let n=0;
++  try{
++    for(;;){
++      const part=await stream.read();
++      if(part.done)return out.subarray(0,n);
++      if(!part.value.length || n+part.value.length>limit)throw Error();
++      out.set(part.value,n);
++      n+=part.value.length;
++    }
++  }finally{void stream.cancel().catch(()=>{});}
++}
++const decode=data=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
++
++async function checkedTile(load,record,region,layer,time){
++  const {path,sha256,bounds,bytes:size}=record;
++  if(!tileName.test(path) || !/^[a-f0-9]{64}$/.test(sha256) ||
++     !path.endsWith('-'+sha256.slice(0,16)+'.json') ||
++     !Number.isInteger(size) || size<1 || size>400000)throw Error();
++  const raw=await load(path,size);
++  if(raw.length!==size)throw Error();
++  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
++  if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==sha256)throw Error();
++  const tile=decode(raw);
++  if(tile.schema_version!==1 || tile.region_id!==region || tile.layer_id!==id ||
++     !same(tile.bounds,bounds) || !same(tile.fields,layer.fields) ||
++     !same(tile.resolution_degrees,layer.resolution_degrees) || !Array.isArray(tile.frames))throw Error();
++  const frame=tile.frames.filter(f=>f.time===time);
++  if(frame.length!==1 || !Array.isArray(frame[0].cells))throw Error();
++  return frame[0].cells;
++}
++
++export async function readCurrent(region,xy,at,now,get=fetch){
++  try{
++    if(!/^[a-z-]{1,60}$/.test(region) || !finite(at) || !finite(now) || at<now ||
++       !Array.isArray(xy) || xy.length!==2 || !xy.every(finite))return null;
++    const [lon,lat]=xy, root='/feeds/conditions/regions/'+region+'/';
++    const signal=AbortSignal.timeout(6500);
++    const load=(name,limit)=>bytes(get,root+name,limit,signal);
++    const data=decode(await load('habitat-dynamics.json',350000));
++    if(data.schema_version!==1 || data.region_id!==region)return null;
++    const layer=data.layers[id],source=data.sources[id],fields=layer.fields;
++    const issue=seconds(layer.issued_at),fetched=seconds(source.data_retrieved_at);
++    const age=Math.min(36,layer.max_age_hours)*3600;
++    if(layer.id!==id || !ok(layer.status) || !ok(source.status) || layer.kind!=='forecast' ||
++       layer.surface_only!==true || !finite(layer.max_age_hours) ||
++       !validAge(issue,now,age) || !validAge(fetched,now,21600) || fetched<issue ||
++       !same(layer.resolution_degrees,[.04,.04]) || !Array.isArray(fields) ||
++       !same(fields.slice(0,2),['latitude','longitude']) || new Set(fields).size!==fields.length)return null;
++    const u=fields.indexOf('u_mps'),v=fields.indexOf('v_mps');
++    const frames=layer.frames;
++    if(u<0 || v<0 || !Array.isArray(frames) || !frames.length || frames.length>25 ||
++       !frames.every((f,i)=>Number.isSafeInteger(f.time) && f.time>=issue && f.time<=issue+72*3600 &&
++         (!i || frames[i-1].time<f.time)) || at<frames[0].time || at>frames.at(-1).time)return null;
++    const chosen=frames.reduce((a,b)=>Math.abs(a.time-at)<=Math.abs(b.time-at)?a:b);
++    if(!(chosen.valid_cells>0) || Math.abs(chosen.time-at)>5400)return null;
++    const {time}=chosen;
++    // Include the other side of a tile edge. Never reach across a missing
++    // coastal cell by more than one and a half nominal grid spacings.
++    if(!Array.isArray(layer.tiles) || layer.tiles.length>128)return null;
++    const dist=(x,y)=>111.32*Math.hypot(y-lat,(x-lon)*Math.cos(lat*Math.PI/180));
++    const tiles=layer.tiles.filter(({bounds})=>{
++      if(!Array.isArray(bounds) || bounds.length!==4 || !bounds.every(finite))throw Error();
++      const [w,s,e,n]=bounds;
++      if(w>=e || s>=n)throw Error();
++      return dist(Math.min(e,Math.max(w,lon)),Math.min(n,Math.max(s,lat)))<=6;
++    });
++    if(!tiles.length || tiles.length>4)return null;
++    const parts=await Promise.all(tiles.map(r=>checkedTile(load,r,region,layer,time)));
++    let closest;
++    for(const [i,rows] of parts.entries()){
++      const [w,s,e,n]=tiles[i].bounds;
++      for(const row of rows){
++        if(!Array.isArray(row) || row.length!==fields.length)return null;
++        const [y,x]=row;
++        if(!finite(x) || !finite(y) || x<w || x>e || y<s || y>n)return null;
++        if(!finite(row[u]) || !finite(row[v]) || Math.hypot(row[u],row[v])>4)continue;
++        const km=dist(x,y);
++        if(km<=6 && (!closest || km<closest.km))closest={u:row[u],v:row[v],km,time,
++          expires:Math.min(fetched+21600,issue+age)};
++      }
++    }
++    return closest||null;
++  }catch{return null;}
++}
++
++// Illustrative light outboard, no drogue, table 1-1 of USCG ADA348357.
++// Wind is FROM in knots. Current and the returned vector are TOWARD in m/s.
++export function driftExample(flow,wind,from,offset=0){
++  if(!flow || ![flow.u,flow.v,wind,from,offset].every(finite) ||
++     from<0 || from>360 || wind<0 || wind>40 || Math.abs(offset)>35)return null;
++  const speed=(wind<=5 ? .078*wind : .07*wind+.04)*1852/3600;
++  const angle=(from+offset)*Math.PI/180;
++  return {east:flow.u-speed*Math.sin(angle),north:flow.v-speed*Math.cos(angle)};
++}
+--- a/terrain.js
++++ b/terrain.js
+@@ -73,3 +73,3 @@
+   const {points,faces,size,min,max,focus}=data;
+-  let angle=-.74,start=null;
++  let angle=-.74,start=null,drift,moved=false;
+   const fill=(x,y,r,c)=>{
+@@ -109,8 +109,23 @@
+     if(!faces.length)for(const [x,y,,f] of screen)fill(x,y,1.65,color(f));
++    if(drift){
++      // Project the surface in the same rotating frame as the seabed.
++      const surface=(i,j)=>project([i,j,min]);
++      const a=surface(-drift.x,-drift.y),b=surface(drift.x,drift.y);
++      const heading=Math.atan2(b[1]-a[1],b[0]-a[0]);
++      const arrow=offset=>[b[0]-11*Math.cos(heading+offset),b[1]-11*Math.sin(heading+offset)];
++      g.lineCap='round';
++      for(const [weight,ink] of [[8,'#002d3f'],[4,'#ffe484']]){
++        g.lineWidth=weight;g.strokeStyle=ink;
++        line(a,b);line(arrow(-.6),b);line(arrow(.6),b);
++      }
++      g.lineCap='butt';
++      fill(a[0],a[1],6,'#002d3f');fill(a[0],a[1],4,'#fff');
++    }
+     if(focus!=null){
+       const [x,y]=screen[focus];
++      const tip=drift?Math.min(y,115):y;
+       fill(x,y,8,'#fff');fill(x,y,5,'#eb6639');
+-      g.strokeStyle='#fff';g.lineWidth=2;line([x,y-5],[x,y-28]);
+-      fill(x,y-38,14,'#fff');g.fillStyle='#0a3546';g.textAlign='center';g.font='800 17px DM, sans-serif';
+-      g.fillText(letter,x,y-32);
++      g.strokeStyle='#fff';g.lineWidth=2;line([x,y-5],[x,tip-28]);
++      fill(x,tip-38,14,'#fff');g.fillStyle='#0a3546';g.textAlign='center';g.font='800 17px DM, sans-serif';
++      g.fillText(letter,x,tip-32);
+     }
+@@ -120,6 +135,9 @@
+     g.fillStyle='white';g.font='650 15px DM, sans-serif';
+-    g.textAlign='left';g.fillText('NEARBY DEPTHS',16,26);g.fillText(Math.round(max)+' ft',315,281);
++    g.textAlign='left';g.fillText(drift?'15 MIN DRIFT EXAMPLE':'NEARBY DEPTHS',16,26);g.fillText(Math.round(max)+' ft',315,281);
+     g.textAlign='right';g.fillText(Math.round(min)+' ft',165,281);
+-    g.fillText('N',446-13*s,35-13*c);
+-    g.strokeStyle='#fff';g.lineWidth=2;line([440,30],[440-8*s,30-8*c]);
++    const north=Math.atan2(-54*c,146*s);
++    const axis=r=>[442+r*Math.cos(north),33+r*Math.sin(north)];
++    const [nx,ny]=axis(19);
++    g.textAlign='center';g.fillText('N',nx,ny+5);
++    g.strokeStyle='#fff';g.lineWidth=2;line(axis(-9),axis(9));
+   }
+@@ -127,5 +145,5 @@
+   const turn=root.querySelector('[data-spin]');
+-  turn.onclick=()=>{angle+=Math.PI/3;paint();};
++  turn.onclick=()=>{moved=true;angle+=Math.PI/3;paint();};
+   canvas.onpointerdown=e=>{
+-    start={x:e.clientX,angle};canvas.setPointerCapture(e.pointerId);
++    moved=true;start={x:e.clientX,angle};canvas.setPointerCapture(e.pointerId);
+   };
+@@ -135,2 +153,12 @@
+   canvas.onlostpointercapture=()=>{start=null;};
++  return vector=>{
++    if(vector && !moved){
++      // Make the pass readable beside the pin even when the initial
++      // camera was looking straight along it. Never undo a visitor's turn.
++      angle=.26-Math.atan2(vector.y,vector.x);
++    }
++    drift=vector;
++    canvas.toggleAttribute('data-drift',!!drift);
++    paint();
++  };
+ }
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -3,3 +3,4 @@
+ import {latitude} from './spots.js';
+-import {shortDay,hourLabel,windowLabel,habitats} from './day.js';
++import {shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec} from './day.js';
++import {readCurrent,driftExample} from './current.js';
+ import {html,mapName,external,icon,fishName} from './ui.js';
+@@ -66,6 +67,94 @@
+
+-export function spotView(ctx,item,key,frame,samples,lines){
++const heading=(e,n)=>['N','NE','E','SE','S','SW','W','NW'][(8+Math.round(Math.atan2(e,n)*4/Math.PI))%8];
++
++// Clip (t*x,t*y), -1 <= t <= 1 against each measured triangle. The
++// mesh winds each face the same way. Its three edge tests give a closed
++// interval. A gap between intervals means the line touches unknown bottom.
++function measured({points,faces},x,y){
++  const spans=[];
++  for(const tri of faces){
++    let lo=-1,hi=1;
++    for(let i=0;i<3 && lo<=hi;i++){
++      const a=points[tri[i]],b=points[tri[(i+1)%3]];
++      const dx=b[0]-a[0],dy=b[1]-a[1];
++      const rate=dx*y-dy*x,bound=dx*a[1]-dy*a[0];
++      if(rate>0)lo=Math.max(lo,bound/rate);
++      else if(rate<0)hi=Math.min(hi,bound/rate);
++      else if(bound>0)lo=2;
++    }
++    if(lo<=hi)spans.push([lo,hi]);
++  }
++  let end=-1;
++  for(const [lo,hi] of spans.sort((a,b)=>a[0]-b[0])){
++    if(lo>end)return false;
++    end=Math.max(end,hi);
++  }
++  return end===1;
++}
++
++// The whole example needs measured terrain and mapped water. It is
++// never added to the plotter file.
++export function segment({east,north},item,data,water){
++  const m=data.width/(2*data.size),x=east*450/m,y=-north*450/m;
++  const length=Math.hypot(x,y);
++  if(!Number.isFinite(length) || length<.8 || length>data.size*.92)return null;
++  if(!measured(data,x,y))return null;
++  const steps=Math.ceil(5*length);
++  for(let i=-steps;i<=steps;i++)if(!water(item.x+x*i/steps,item.y+y*i/steps))return null;
++  return {x,y,metres:10*Math.round(length*m/10),toward:heading(east,north),from:heading(-east,-north)};
++}
++
++export function driftSummary(letter,vector){
++  return html`<p>Light outboard · ${vector.metres} m ${vector.from} of ${letter} to start, drifting ${vector.toward} across the patch in 15 minutes.</p>
++    <p class="caption">Planning only. Not for navigation.</p>`;
++}
++
++async function example(root,item,data,frame,water,draw){
++  const target=root.querySelector('[data-example]');
++  if(!target)return;
++  const {context}=item.rating,r=outlook(context),at=item.best?.t;
++  const wind=r.rows.find(row=>row[0]===at);
++  const note=text=>{target.textContent=text;};
++  if(!draw || !data || !water)return note('No terrain view for a drift example here.');
++  if(!data.faces.length)return note('A drift example needs continuous survey coverage.');
++  if(!navigator.onLine || context.offline || context.cached || !r.recent || !wind || !r.point?.windAt || wind[3]==null || at<nowSec())
++    return note('No fresh wind for a drift example in this window.');
++  const xy=[(frame[0]+item.x)*360/524288-180,latitude(frame[1]+item.y)];
++  const flow=await readCurrent(context.place.region,xy,at,nowSec());
++  if(!target.isConnected || !root.open)return;
++  const drift=driftExample(flow,wind[1],wind[3]);
++  if(!flow || !drift)return note('No matching wind and surface current for this hour.');
++  const vector=segment(drift,item,data,water);
++  if(!vector)return note('A 15-minute drift can’t be shown on this patch.');
++  const until=Math.min(flow.expires,r.point.windAt+64800,context.pack.saved+64800,at+1);
++  if(until<=nowSec() || !navigator.onLine)return note('Forecast changed. Recheck this spot.');
++  const tide=r.turns.slice().sort((a,b)=>Math.abs(a[0]-at)-Math.abs(b[0]-at))[0];
++  const current=Math.hypot(flow.u,flow.v)*3600/1852;
++  const set=current<.05?'under 0.1 kt':current.toFixed(1)+' kt '+heading(flow.u,flow.v);
++  target.innerHTML=String(html`<h3>Drift example · ${clock(at)}</h3>
++    ${driftSummary(item.letter,vector)}
++    <small>Wind ${wind[1]} kt from ${heading(Math.sin(wind[3]*Math.PI/180),Math.cos(wind[3]*Math.PI/180))} · surface flow ${set}.</small>
++    <details class="spot-score"><summary>Wind, water and tide</summary>
++      <p>${tide?(tide[1]==='H'?'High':'Low')+' tide at '+clock(tide[0])+' · '+context.pack.tides.name+'. Tide height alone can’t tell you where the water is moving.':'No tide schedule for this day.'}</p>
++      <p>NOAA WCOFS · ${shortDay(flow.time)}, ${clock(flow.time)} PT. Surface forecast ${flow.km.toFixed(1)} km away on a grid about 4 km wide. Local flow can differ.</p>
++      <p>${external('https://ntlrepository.blob.core.windows.net/lib/13000/13600/13624/ADA348357.pdf#page=15','Light outboard example')} with no drift sock. Wind push can angle 35° either way or vary with your boat. Check actual drift on the water.</p>
++    </details>`);
++  draw(vector);
++  const check=()=>{
++    if(!target.isConnected || !root.open)return;
++    if(until<=nowSec() || !navigator.onLine){
++      draw(null);note('Example expired. Recheck this spot.');return;
++    }
++    setTimeout(check,Math.min(30000,(until-nowSec())*1000));
++  };
++  check();
++}
++
++export function spotView(ctx,item,key,frame,samples,lines,water){
+   const data=item.letter && terrain(item,frame,samples,lines);
+   return {title:'Spot '+(item.letter||Number(key)+1),content:spotInfo(ctx,item,data,frame),
+-    mount:root=>rotate(root,data,item.letter)};
++    mount:root=>{
++      const draw=rotate(root,data,item.letter);
++      if(item.letter)void example(root,item,data,frame,water,draw);
++    }};
+ }
+@@ -83,3 +172,5 @@
+       ${ref.sanctuary?'Check sanctuary rules. ':''}Check current closures before going.</small>`}
++    ${spot.letter && advisory && html`<p class="score-cap">${advisory}</p>`}
+     ${spot.letter && (spot.missingSurvey?html`<p class="caption">Survey unavailable. Reconnect and reopen the map.</p>`:reliefCard(data,spot.letter))}
++    ${spot.letter && data && html`<div data-example aria-live="polite">Checking surface current…</div>`}
+     <h3>${name} of ${origin}</h3>
+@@ -88,3 +179,3 @@
+     <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.${ctx.mode!=='Shore'?' Not for navigation.':''}</small>
+-    ${advisory && html`<p class="score-cap">${advisory}</p>`}
++    ${!spot.letter && advisory && html`<p class="score-cap">${advisory}</p>`}
+     <div class="outlook-top"><h3>${habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
+--- a/map.js
++++ b/map.js
+@@ -146,2 +146,9 @@
+     }
++    const water=(x,y)=>{
++      if(!protectedWater || x<0 || y<0 || x>=w || y>=h)return false;
++      g.save();g.resetTransform();
++      const valid=g.isPointInPath(coast,x,y,'evenodd') && !g.isPointInPath(protectedWater,x,y,'evenodd');
++      g.restore();
++      return valid;
++    };
+     const card=()=>{
+@@ -149,3 +156,3 @@
+       item.missingSurvey=manifest.depth===null;
+-      return detail.spotView(ctx,item,key,manifest.frame,samples,lines);
++      return detail.spotView(ctx,item,key,manifest.frame,samples,lines,water);
+     };
