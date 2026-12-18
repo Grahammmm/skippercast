@@ -38,6 +38,8 @@ function planSearch({search,searchParams:p},directory){
   if(view==='map' && layer==='species' && /^v1-[1-9]\d{0,3}-(9|1\d)-(8|12|18)-[ABC]{1,3}(-[a-z0-9]{8}){1,3}$/.test(plan))clean.set('plan',plan);
   const mode=p.get('mode');
   if(mode && /^(pier|kayak)$/i.test(mode))clean.set('mode',mode);
+  const card=p.get('card');
+  if(!mode && card && card.length<=110 && /^(Boat|Shore|Spearfishing|Charter)\.20\d\d-\d\d-\d\d\.(7|10|13)\.[a-z-]{1,25}(\.(m1-\d{1,7}-\d{1,7}-[1-9]\d{1,6}|s1-[ABCPS1-9]-\d{1,7}-\d{1,7}-(x|\d{1,4})))?$/.test(card))clean.set('card',card);
   if(p.size===clean.size)return '?'+clean;
 }
 
