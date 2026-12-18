@@ -1,0 +1,401 @@
+--- a/app.js
++++ b/app.js
+@@ -479,3 +479,3 @@
+   switchedHabitat=false;
+-  c.heat=!!c.mapGroup; c.focusGroup=true;
++  c.heat=guestOnly || !!c.mapGroup; c.focusGroup=true;
+ }
+@@ -786,4 +786,4 @@
+         const mapped=substrate(c.guide?.species.find(s=>s.id===target),c.mode);
+-        c.mapGroup=mapped || ''; c.focusGroup=!!mapped;
+-        if(value==='map' && !(fromAddress && guestOnly && new URL(location.href).searchParams.has('layer')))c.heat=!!mapped;
++        c.mapGroup=mapped || ''; c.focusGroup=guestOnly || !!mapped;
++        if(value==='map' && !(fromAddress && guestOnly && new URL(location.href).searchParams.has('layer')))c.heat=guestOnly || !!mapped;
+       }
+--- a/views.js
++++ b/views.js
+@@ -366,3 +366,3 @@
+   const species=group.groups.get(alternate)?.[0];
+-  const shortcut=heat && species && (alternate==='rock' || species.id==='halibut');
++  const shortcut=!guestOnly && heat && species && (alternate==='rock' || species.id==='halibut');
+   return html`<section class="map-page">
+@@ -375,3 +375,3 @@
+         ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}</button>
+-      <button class="base-choice" data-do="layer:${heat?'base':'species'}" aria-pressed="${String(!heat)}">${icon('layers',17)} ${heat?'Relief':'Fish'}</button>
++      ${!guestOnly && html`<button class="base-choice" data-do="layer:${heat?'base':'species'}" aria-pressed="${String(!heat)}">${icon('layers',17)} ${heat?'Relief':'Fish'}</button>`}
+     </div>
+@@ -382,4 +382,4 @@
+       <div class="scale"><span id="scale"></span></div>
+-      <span class="nav-warning">Not for navigation</span>
+-      <span class="area-key">Red · check restrictions</span>
++      ${!guestOnly && html`<span class="nav-warning">Not for navigation</span>
++      <span class="area-key">Red · check restrictions</span>`}
+       <div id="spots" role="group" aria-label="Ranked fishing spots"></div>
+@@ -389,3 +389,3 @@
+       <div class="map-actions">
+-        <button class="species-choice" id="legend" data-do="layers" aria-haspopup="dialog">Opening map…</button>
++        <button class="species-choice" id="legend" data-do="${guestOnly?'target':'layers'}" aria-haspopup="dialog">${guestOnly?(heat?fishName(r.card):'No species'):'Opening map…'}</button>
+         ${shortcut && html`<button class="swap-bottom" data-do="switchBottom:${alternate}"
+@@ -393,3 +393,3 @@
+           ${fishArt(species.id)} ${alternate==='rock'?'Reef fish':'Halibut'}</button>`}
+-        <button class="bare" id="map-info" data-do="${heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
++        <button class="bare" id="map-info" data-do="${guestOnly||heat?'habitat':'sources'}" aria-label="Map sources and limits">${icon('info',19)}</button>
+         <button class="link" data-do="mapTrip">Conditions ${icon('next',15)}</button>
+@@ -529,5 +529,5 @@
+     ${external('https://www.ndbc.noaa.gov/','Buoy observations')}
+-    <h3>Maps &amp; habitat</h3><p>NOAA NGS CUSP shoreline. Approximate near river mouths. Historical surveys at mixed resolutions. Blank or striped areas can lack depth data. Not for navigation.</p>
++    <h3>Maps &amp; habitat</h3><p>NOAA NGS CUSP shoreline. Approximate near river mouths. Historical surveys at mixed resolutions. Blank or striped areas can lack depth data.${ctx.mode!=='Shore' && ' Not for navigation.'}</p>
+     ${ctx.mapData?.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
+-    ${ctx.mapData && mapSources(ctx.mapData)}
++    ${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
+     ${!ctx.mapData && row('view:map','map','Open map for regional credits')}
+@@ -697,4 +697,5 @@
+     case 'target': return sheet('Target species',html`<p>Trips near ${nice(place)}</p>
++      ${guestOnly && ctx.view==='map' && row('layer:base','layers','No species','Show the seafloor only')}
+       ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
+-        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name]),'setTarget',ctx.target)}`);
++        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name]),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}`);
+     case 'window': return sheet('Departure window',html`${dates(ctx)}
+@@ -747,3 +748,3 @@
+       <div class="map-limits">
+-        <p><strong>Not for navigation.</strong> We can’t assess shore access or dive conditions.</p>
++        <p>${ctx.mode!=='Shore' && html`<strong>Not for navigation.</strong> `}Check shore access or dive conditions in person.</p>
+         <p><strong>Blank water</strong> can lack survey data. It doesn’t mean fishing is allowed.</p>
+@@ -758,3 +759,3 @@
+       <p>Each fish has one main habitat here. Sand includes mud. Surf means a sandy beach. Check shore access. We don’t have live locations of offshore fish.</p>
+-      ${ctx.mapData && mapSources(ctx.mapData)}
++      ${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
+       ${mapChoices(ctx).selected.map(card=>html`<h3>${fishName(card)}</h3>
+@@ -763,3 +764,3 @@
+         ${card.notice && html`<p>${card.notice.value} ${external(card.notice.url,'CDFW')} · checked ${card.notice.checked_at}</p>`}`)}
+-      ${row('sources','info','Survey credits')}`);
++      ${row('sources','info',guestOnly?'Sources':'Survey credits')}`);
+     default: throw Error('Unknown panel');
+@@ -768,3 +769,3 @@
+
+-function mapSources(map) {
++function mapSources(map,mode) {
+   const {depth,native,trial,waterBound}=map;
+@@ -776,3 +777,3 @@
+     ${map.missingFine?'Close-up lines are unavailable. Reopen the map when online.':'Zoom in for more lines.'} Depth labels are in feet. Tap near a line for detail.</p>
+-    <p>Depths are estimates. Survey reference levels can differ or be unverified. No tide correction. Stripes mark gaps. Not for navigation.</p>
++    <p>Depths are estimates. Survey reference levels can differ or be unverified. No tide correction. Stripes mark gaps.${mode!=='Shore' && ' Not for navigation.'}</p>
+     <p>${waterBound && !(native && trial)?'The shoreline matches the regional relief.':'The shoreline is a separate overlay. Edges can disagree.'}</p>
+--- a/day.js
++++ b/day.js
+@@ -1,3 +1,3 @@
+ import {fishingHour, fishingWindow, prepareFishing} from './outlook.js';
+-import {reef} from './ui.js';
++import {reef,guestOnly} from './ui.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -371,2 +371,8 @@
+   }
++  if(guestOnly){
++    const pick=guide.species.find(s=>s.id===target && s.region_groups.includes(place.group));
++    const key=substrate(pick)||'rock';
++    const selected=target==='reef-fish'?cards.filter(s=>reef.includes(s.id)):pick?[pick]:[];
++    return {cards,groups,key,selected,names:selected,scored:pick?[pick]:[]};
++  }
+   const summer=[6,7,8].includes(+day.split('-')[1]);
+--- a/map.js
++++ b/map.js
+@@ -1,5 +1,5 @@
+-import {html, nice, mapName, icon, element as el} from './ui.js';
++import {html, nice, mapName, fishName, guestOnly, icon, element as el} from './ui.js';
+ import {habitats,mapChoices} from './day.js';
+ import {makeSpots,placePins,pinButtons,spotInfo} from './spots.js';
+-import {surveyCache,visibleTiles,paintDepth,labelDepth,nearLine,depthLabel,overlap} from './depth.js';
++import {known,surveyCache,visibleTiles,paintDepth,labelDepth,nearLine,depthLabel,overlap} from './depth.js';
+
+@@ -105,4 +105,4 @@
+   const {heat,place}=ctx;
+-  const {backdrop,depth,tiles}=survey(id,load,regionPicture);
+-  const [chart,image,habitat]=await backdrop;
++  const {backdrop,depth,tiles,contours}=survey(id,load,regionPicture);
++  const [[chart,image,habitat]]=await Promise.all([backdrop]);
+   if (!isCurrent()) return;
+@@ -136,3 +136,6 @@
+   const note=beach===spots?.note?'':spots?.note;
+-  el('legend').innerHTML=String(legend(heat,group,note));
++  const keyButton=el('legend');
++  keyButton.innerHTML=String(guestOnly?
++    html`<span class="heat-key ${heat?group.key:''}"><b>${heat && html`<i></i>`}${heat?fishName(ctx.r.card):'No species'} ${icon('down',14)}</b>
++      ${note && html`<small>${note}</small>`}</span>`:legend(heat,group,note));
+   const info=el('map-info');
+@@ -145,11 +148,21 @@
+   };
+-  let closer,minzoom;
+-  depth.then(data=>{
+-    if(disposed)return;
++  let closer,minzoom,depthSet=false;
++  const hd=false;
++  const useDepth=data=>{
++    if(depthSet)return false;
++    depthSet=true;
+     if(data){({lines,samples,closer,minzoom}=data);}
+     manifest.depth=data?.notes || null;
+-    render();
++    return true;
++  };
++  depth.then(data=>{
++    if(!disposed && useDepth(data))render();
+   });
+-  const activeTiles=visibleTiles(tiles,readTile,render);
+-  function detailTiles(g,left,top) {
++  // A survey an earlier view already read (a layer switch, a later map open)
++  // goes into the first draw, so the chart is drawn once, not once per piece.
++  const ready=known(contours);
++  if(ready)useDepth(ready.value);
++  const activeTiles=visibleTiles(tiles,readTile,()=>{landed=1;render();});
++  // Given the tiles a slid chart shows, draw none; null if another is ready.
++  function detailTiles(g,left,top,drawn) {
+     // Leave the link to the survey while the overview is usable. Even a
+@@ -164,4 +177,4 @@
+     const startY=Math.floor((oy+Math.max(0,top))/unit), endY=Math.floor((oy+Math.min(h,top+height/scale))/unit);
+-    let loaded=0;
+-    const visible=new Set();
++    let loaded=0,ready;
++    const visible=new Set(),painted=new Set();
+     for (let a=startX;a<=endX;a++) for(let b=startY;b<=endY;b++) {
+@@ -170,3 +183,4 @@
+       const tile=activeTiles.at(url);
+-      if (tile) {
++      if (tile&&drawn)drawn.has(url)?loaded++:ready=1;
++      else if (tile) {
+         const x=a*unit-ox,y=b*unit-oy;
+@@ -176,2 +190,3 @@
+         g.drawImage(tile,x,y,unit,unit);
++        painted.add(url);
+         loaded++;
+@@ -180,3 +195,5 @@
+     activeTiles.keep(visible);
+-    return loaded ? z : 0;
++    // Painted tiles only: one held for a neighbour is new.
++    if(!drawn)drawnTiles=painted;
++    return ready?null:loaded ? z : 0;
+   }
+@@ -189,3 +206,3 @@
+   const gap=g.createPattern(hatch,'repeat') || '#254d63';
+-  let panFrame;
++  let panFrame,landed,settle,drawnTiles;
+   function background(g,view,dpr,pad) {
+@@ -235,6 +252,12 @@
+     const {left,top}=view;
+-    const margin=96;
++    const margin=96,pad=margin/scale;
+     const cols=Math.ceil((width+2*margin)*dpr),rows=Math.ceil((height+2*margin)*dpr);
++    const stale=!panFrame || panFrame.lines!==lines || panFrame.scale!==scale || panFrame.dpr!==dpr ||
++       panFrame.online!==navigator.onLine || panFrame.surface.width!==cols || panFrame.surface.height!==rows ||
++       Math.abs(left-panFrame.left)>pad || Math.abs(top-panFrame.top)>pad;
++    // A drag ending with nothing new to show keeps the slid chart.
++    const rest=settle&&!stale&&!landed?detailTiles(g,left,top,panFrame.tiles):null;
++    settle=0;
+     // At most one extra surface, bounded to 16 MB of RGBA pixels.
+-    if(!dragged || pointers.size!==1 || !lines.length || cols*rows>4e6 || Math.max(cols,rows)>4096){
++    if(rest==null&&(!dragged || pointers.size!==1 || !lines.length || cols*rows>4e6 || Math.max(cols,rows)>4096)){
+       panFrame=null;
+@@ -242,6 +265,3 @@
+     }
+-    const pad=margin/scale;
+-    if(!panFrame || panFrame.lines!==lines || panFrame.scale!==scale || panFrame.dpr!==dpr ||
+-       panFrame.online!==navigator.onLine || panFrame.surface.width!==cols || panFrame.surface.height!==rows ||
+-       Math.abs(left-panFrame.left)>pad || Math.abs(top-panFrame.top)>pad){
++    if(rest==null&&stale){
+       const surface=panFrame?.surface||document.createElement('canvas');
+@@ -252,3 +272,4 @@
+       const {native}=background(buffer,view,dpr,margin);
+-      panFrame={surface,left,top,scale,dpr,lines,native,online:navigator.onLine};
++      panFrame={surface,left,top,scale,dpr,lines,native,online:navigator.onLine,tiles:drawnTiles};
++      landed=0;
+     }
+@@ -258,3 +279,5 @@
+     g.setTransform(dpr,0,0,dpr,0,0);
+-    return {native:panFrame.native,depths:paintDepth(null,lines,view)};
++    const {native}=panFrame;
++    if(rest!=null)panFrame=null;
++    return {native:rest??native,depths:paintDepth(null,lines,view)};
+   }
+@@ -273,3 +296,3 @@
+     drawnLayout=key;
+-    const view={left,top,width,height,scale,occupied,panel:sheet.offsetHeight,wide:matchMedia('(min-width:760px)').matches,
++    const view={left,top,width,height,scale,occupied,hd,panel:sheet.offsetHeight,wide:matchMedia('(min-width:760px)').matches,
+       avoid:[xy(anchor),xy([px,py]),...manifest.points.map(([,a,b])=>xy(project([a,b],manifest.frame)))],
+@@ -278,3 +301,6 @@
+     if(closer && Math.log2(scale)+11.02>=minzoom) {
+-      closer().then(all=>{
++      const close=closer();
++      const near=known(close);
++      if(near){lines=near.value;canvas.dataset.fine='ready';}
++      else close.then(all=>{
+         if(!disposed){lines=all;canvas.dataset.fine='ready';render();}
+@@ -392,2 +418,5 @@
+     }
++    if(guestOnly && heat && group.key==='open' && (!remembered || ctx.focusGroup)){
++      centerX=w/2;centerY=h/2;scale=fit;
++    }
+     if(heat && ctx.focusGroup){
+@@ -436,3 +465,3 @@
+     const match=nearLine(shown,a,b,10/scale);
+-    const text=match?'Nearby contour ≈ '+depthLabel(match.metres)+'. ':'';
++    const text=match?'Nearby contour ≈ '+depthLabel(match.metres,hd)+'. ':'';
+     if (!colors.length) {detail.textContent=text+(heat?'No habitat match in this survey.':'Seafloor shading shows relative depth.');return;}
+@@ -470,5 +499,6 @@
+   };
+-  // Always finish at the exact camera position with the latest detail tiles.
++  // Finish at the exact camera position with the latest detail tiles, or
++  // keep the slid chart (paint).
+   canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+-    if(pointers.delete(e.pointerId) && dragged)render();
++    if(pointers.delete(e.pointerId) && dragged){settle=!pointers.size;render();}
+   };
+@@ -477,3 +507,3 @@
+     if (!dragged) inspect(e.offsetX,e.offsetY);
+-    else render();
++    else {settle=!pointers.size;render();}
+   };
+--- a/depth.js
++++ b/depth.js
+@@ -20,3 +20,3 @@
+         const byte=data.charCodeAt(pos++);
+-        if (!Number.isFinite(byte))break;
++        if (isNaN(byte))break;
+         n|=(byte&127)<<s;
+@@ -45,4 +45,4 @@
+
+-export function depthLabel(metres) {
+-  return Math.round(metres/.3048)+' ft';
++export function depthLabel(metres,metric=false) {
++  return metric?metres+' m':Math.round(metres/.3048)+' ft';
+ }
+@@ -63,6 +63,6 @@
+ export function paintDepth(g,lines,view,pathsOnly=false) {
+-  const {scale,left,top,width,height,water}=view;
++  const {scale,left,top,width,height,water,hd}=view;
+   const right=left+width/scale, bottom=top+height/scale, zoom=Math.log2(scale)+11;
+   const visible=[],suggestions=new Map();
+-  const major=g && new Path2D(),minor=g && new Path2D();
++  const major=g && new Path2D(),minor=g && new Path2D(),half=g && hd && new Path2D();
+   const spacing=Math.max(3,Math.min(18,3*2**(12-zoom)));
+@@ -78,7 +78,8 @@
+         Math.hypot(east-west,south-north)*scale<spacing) continue;
+-    const trace=index?major:minor;
+-    let count=0,run=0;
+-    trace?.moveTo(p[0],p[1]);
++    const trace=hd && metric && part.index ? (metres%10===0?major:half) : index?major:minor;
++    let count=0,run=0,u=p[0],v=p[1];
++    trace?.moveTo(u,v);
+     for(let i=2;i<p.length;i+=2) {
+-      trace?.lineTo(p[i],p[i+1]);
++      // Skip points <0.5 px from the last; keep the end.
++      if(i>p.length-3||((p[i]-u)**2+(p[i+1]-v)**2)*scale*scale>=.25)trace?.lineTo(u=p[i],v=p[i+1]);
+       if(pathsOnly)continue;
+@@ -98,8 +99,9 @@
+   g.save();g.lineJoin='round';g.lineCap='round';
+-  for(const [path,bold] of [[minor,false],[major,true]]){
+-    g.lineWidth=(bold?2.4:1.5)/scale;
+-    g.strokeStyle=bold?'#f0ffffa6':'#f0ffff70';
++  const strokes=hd?[[minor,0],[half,1],[major,2]]:[[minor,0],[major,2]];
++  for(const [path,weight] of strokes){
++    g.lineWidth=[1.5,1.96,2.4][weight]/scale;
++    g.strokeStyle=weight?'#f0ffffa6':'#f0ffff70';
+     g.stroke(path);
+-    g.lineWidth=(bold?1.13:.68)/scale;
+-    g.strokeStyle=bold?'#083951c9':'#12446294';
++    g.lineWidth=[.68,.94,1.13][weight]/scale;
++    g.strokeStyle=weight?'#083951c9':'#12446294';
+     g.stroke(path);
+@@ -117,8 +119,7 @@
+   g.lineJoin='round';g.lineWidth=3.8;
+-  // Space labels along the chart. A quiet halo cuts a short break through the
+-  // line without another floating card. Use the full rotated collision box.
+-  const interval=10;
+-  const groups=[...suggestions.entries()].sort(([a],[b])=>Number(a%interval!==0)-Number(b%interval!==0) || a-b);
++  // Space labels along the chart; a quiet halo breaks the line, with no
++  // floating card. Use the full rotated collision box.
++  const groups=[...suggestions.entries()].sort(([a],[b])=>(a%10?1:0)-(b%10?1:0) || a-b);
+   for (const [depth,group] of groups) {
+-    const text=depthLabel(depth);
++    const text=depthLabel(depth,view.hd);
+     const length=g.measureText(text).width+8;
+@@ -126,3 +127,3 @@
+     for (const {x,y,angle,metres} of group) {
+-      if (labels.some(b=>Math.hypot(b.x-x,b.y-y)<85 || Math.abs(b.metres-depth)<6))continue;
++      if (labels.some(b=>Math.hypot(b.x-x,b.y-y)<85 || Math.abs(b.metres-depth)<(view.hd?5:6)))continue;
+       const a=Math.abs(Math.cos(angle)),b=Math.abs(Math.sin(angle));
+@@ -180,5 +181,5 @@
+
+-// Keep only the current public survey. Changing species or time can happen
+-// before a service worker takes over. Reuse pending reads as well as results.
+-// A failed read can recover on the next visit, including after reconnecting.
++// Keep only the current public survey; species or time can change before a
++// service worker takes over. Reuse pending reads and results. A failed read
++// can recover on the next visit, including after reconnecting.
+ function closeLines(pack,extra,manifest) {
+@@ -189,2 +190,6 @@
+ }
++// Settled reads, so a later map view draws them at once, not a tick later.
++const settled=new WeakMap();
++/** @param {Promise<any>} p */
++export const known=p=>settled.has(p)?{value:settled.get(p)}:null;
+ export function surveyCache() {
+@@ -195,3 +200,7 @@
+     const once=(path,fn)=>{
+-      if(!reads.has(path))reads.set(path,fn().catch(err=>{reads.delete(path);throw err;}));
++      if(!reads.has(path)){
++        const p=fn().catch(err=>{reads.delete(path);throw err;});
++        p.then(v=>settled.set(p,v),()=>{});
++        reads.set(path,p);
++      }
+       return reads.get(path);
+@@ -204,3 +213,3 @@
+     const base='/rebuild-a/9ba2424af790d98fda2a/maps/'+id, chart=read(base+'.json');
+-    const depth=once('contours',async()=>{
++    const contours=once('contours',async()=>{
+       const [data,manifest]=await Promise.all([load('/rebuild-a/9ba2424af790d98fda2a/depth/'+id+'.json'),chart]);
+@@ -214,5 +223,6 @@
+         closer,minzoom:data.more?.minzoom,notes:{units:data.units,sources:data.sources,set:data.set,harbor:data.window?.count}};
+-    }).catch(()=>null);
++    });
++    const depth=contours.catch(()=>null);
+     const backdrop=Promise.all([chart,once('art',()=>picture(base+'.webp')),read(base+'.habitat.json').catch(()=>null)]);
+-    return {backdrop,depth,tiles};
++    return {backdrop,depth,tiles,contours};
+   };
+@@ -223,4 +233,14 @@
+ const downloading=new WeakMap();
++// Decoded tiles by their read, so a later view can draw them at once.
++const decoded=new WeakMap();
++// A landed tile's redraw waits up to 120 ms for visible neighbours still
++// downloading, so they share one draw.
+ export function visibleTiles(tiles,picture,render) {
+   const active=new Map();
++  let held=null;
++  const flush=()=>{clearTimeout(held);held=null;render();};
++  function landed(){
++    for(const c of active.values())if(!c.image && downloading.has(c.pending)){held??=setTimeout(flush,120);return;}
++    flush();
++  }
+   function release(url,cancel){
+@@ -247,5 +267,6 @@
+           tiles.set(url,pending);
++          pending.then(img=>{if(img)decoded.set(pending,img);},()=>{});
+         }
+         const pending=tiles.get(url);
+-        const cell={pending,image:null};
++        const cell={pending,image:decoded.get(pending)||null};
+         active.set(url,cell);
+@@ -254,3 +275,4 @@
+           downloading.delete(pending);
+-          if(img && active.get(url)===cell){cell.image=img;render();}
++          if(img && active.get(url)===cell && !cell.image){cell.image=img;landed();}
++          else if(held)landed();
+         }).catch(()=>{
+@@ -258,2 +280,3 @@
+           if(tiles.get(url)===pending)tiles.delete(url);
++          if(held)landed();
+         });
+@@ -265,3 +288,3 @@
+     keep(visible){for(const url of active.keys())if(!visible.has(url))release(url,true);},
+-    clear(leaving=false){for(const url of active.keys())release(url,leaving);}
++    clear(leaving=false){clearTimeout(held);held=null;for(const url of active.keys())release(url,leaving);}
+   };
