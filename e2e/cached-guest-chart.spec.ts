@@ -59,4 +59,12 @@ test('the cached chart opens the selected numbered spot after the new chart fail
     await expect(sheet).not.toContainText('<h3>');
     await page.keyboard.press('Escape');
   }
+  // The numbered chart predates ordered courses. It cannot interpret a
+  // shared Boat day, even though it can answer ordinary pin taps.
+  const plan = 'v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx';
+  await page.goto(scope + '?place=morro-bay&view=map&layer=species&plan=' + plan +
+    '#seeDay:map:Boat:2026-12-18:7:reef-fish');
+  await expect(sheet.getByText('Couldn’t load this plan', {exact:true})).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('plan')).toBe(plan);
+  await expect(page.locator('.spot-pin')).toHaveCount(0);
 });

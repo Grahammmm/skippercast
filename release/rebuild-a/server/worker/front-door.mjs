@@ -34,6 +34,8 @@ function planSearch({search,searchParams:p},directory){
   const clean=new URLSearchParams({place});
   if(view)clean.set('view',view);
   if(layer)clean.set('layer',layer);
+  const plan=p.get('plan');
+  if(view==='map' && layer==='species' && /^v1-[1-9]\d{0,3}-(9|1\d)-(8|12|18)-[ABC]{1,3}(-[a-z0-9]{8}){1,3}$/.test(plan))clean.set('plan',plan);
   const mode=p.get('mode');
   if(mode && /^(pier|kayak)$/i.test(mode))clean.set('mode',mode);
   if(p.size===clean.size)return '?'+clean;

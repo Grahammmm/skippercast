@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share a Boat day with the same launch, stop order, pace and return time. If a spot is unavailable, the recipient can recheck the trip.
+
 - Trace the selected Boat stops and return to the launch on the chart. Check that the stops still match the survey before showing the day.
 
 - Plan a Boat day from a public launch, choosing a return time and comparing stop orders with the wind, waves and fishing outlook.

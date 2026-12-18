@@ -1,6 +1,8 @@
 import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {brotliCompressSync,constants} from 'node:zlib';
+import {build} from 'esbuild';
 import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {runInNewContext} from 'node:vm';
@@ -83,6 +85,53 @@ test('the chart closes the loop and withholds a trace when the new survey moves 
   assert.equal(courseLayout(selected, [a, {...b, y: 145}], ramp, gate), null);
   assert.equal(courseLayout(selected, [b], ramp), null);
   assert.equal(courseLayout({stops: [b, b]}, [a, b], ramp), null);
+});
+
+test('a shared course uses the original public patches after a ranking change', async () => {
+  const {restoreCourse, routeCode, launches} = await load('itinerary');
+  assert.equal(typeof restoreCourse, 'function');
+  const {shortlist} = await load('spots'), {windowStart} = await load('day');
+  const day = '2026-12-18', start = windowStart(day, 7);
+  const place = {id: 'morro-bay', center: [-120.85,35.36]}, frame = [85800,206500,2200,3200];
+  const state = {place, day, slot: 7, r: {start}, mode: 'Boat', view: 'map', heat: true, target: 'reef-fish'};
+  const list = [[265,581],[311,519],[209,625]].map(([x,y]) => ({x,y,distance:5200}));
+  const code = routeCode(launches(place.id)[0], 15, 18, 'CBA', shortlist(list,frame[1]), frame);
+  const read = (cells, now = start - 1) => restoreCourse(state, code, cells, frame, now, () => null);
+  const copy = read(list.toReversed());
+  assert.equal(copy.speed, 18);
+  assert.equal(copy.back, 15);
+  assert.equal(copy.route.order, 'CBA');
+  assert.equal(copy.route.complete, false);
+  assert.deepEqual(copy.route.stops.map(s => s.x), [209,311,265]);
+  assert.equal(read(list.slice(1)), null);
+  assert.equal(read(list, start + 1), null);
+});
+
+test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
+  // Include the chart fallback, scoped imports and the actual preloads.
+  // Measure original responses, using esbuild only to follow static imports.
+  async function size(entryPoints) {
+    const {metafile}=await build({absWorkingDir:root,entryPoints,outdir:'out',bundle:true,format:'esm',
+      write:false,metafile:true,plugins:[{name:'on-demand',setup(b){
+        b.onResolve({filter:/.*/},args=>args.kind==='dynamic-import'?{external:true}:undefined);
+      }}]});
+    const entries=Object.keys(metafile.inputs);
+    const files=await Promise.all(entries.map(id=>readFile(join(root,id))));
+    const bytes=files.reduce((n,f)=>n+brotliCompressSync(f,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length,0);
+    return {entries,bytes};
+  }
+  const scripts=[...edition.html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)]
+    .map(([,url])=>url.slice(scope.length));
+  const trip=await size(scripts);
+  const chart=await size([file('map')]);
+  for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
+  for(const name of ['map','spots','depth']){
+    assert.ok(chart.entries.includes(file(name)),name);
+    assert.ok(!trip.entries.includes(file(name)),name);
+  }
+  t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
+  assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
+  assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
 });
 
 test('a Boat drift requires measured bottom along the line and a planning note with the start',async()=>{
@@ -180,7 +229,7 @@ test('old modules survive and every active import is in the same offline shell',
     assert.equal(hash, createHash('sha256').update(body).digest('hex').slice(0,16));
     if (file(id) !== entry) continue;
     assert.ok(edition.sw.includes("'/" + entry + "'"), entry);
-    for (const [, dep] of body.matchAll(/'\.\/([\w./-]+\.js)'/g)) {
+    for (const [, dep] of body.matchAll(/["']\.\/([\w./-]+\.js)["']/g)) {
       if (['dock.js','member.js'].includes(dep)) continue;
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);

@@ -45,7 +45,8 @@ test('only a primary home navigation switches, and a connected guest launch hono
 test('returning from old guest scopes never forwards a private field or an unknown port', async () => {
   const prior='/rebuild-a/11111111111111111111/';
   const worker=frontDoor({fetch:()=>assert.fail('unexpected passthrough')},edition,'candidate');
-  for(const view of ['','&view=port','&view=map&layer=base','&view=map&layer=species','&mode=Pier','&view=map&mode=kayak']){
+  for(const view of ['','&view=port','&view=map&layer=base','&view=map&layer=species','&mode=Pier','&view=map&mode=kayak',
+    '&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx']){
     const suffix='?place=morro-bay'+view;
     for(const extra of ['','&note=example','&place=santa-cruz','']){
       const response=await worker.fetch(request(prior+suffix+extra));
@@ -54,7 +55,8 @@ test('returning from old guest scopes never forwards a private field or an unkno
     }
   }
   for(const other of ['?place=unknown','?place=morro-bay&layer=base','?place=morro-bay&view=chat',
-    '?place=morro-bay&mode=Pier&mode=Kayak','?place=morro-bay&mode=chat'])
+    '?place=morro-bay&mode=Pier&mode=Kayak','?place=morro-bay&mode=chat',
+    '?place=morro-bay&view=map&layer=species&plan=unlisted'])
     assert.equal((await worker.fetch(request(prior+other))).status,404);
 });
 
