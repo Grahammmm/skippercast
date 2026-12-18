@@ -36,16 +36,18 @@ const limits={endeavor:40,avenger:49,'bent-rod':6,'black-pearl':25,
   'city-of-long-beach':80,'flying-fish':25,patriot:39,'patriot-newport':76,
   'rita-g':25,starfire:25,'sunny-day':4};
 
+const pricedGear=b=>b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
 function estimate(b,withGear){
   const example=b.examples?.[0];
   const seat=example?.[3];
   return html`<section class="quote" aria-label="Trip estimate">
-    ${example && html`<div class="options" aria-label="Example trips">${b.examples.map(([day,start,minutes,price],i)=>
+    ${example && html`<div class="options" role="group" aria-label="Example trips">${b.examples.map(([day,start,minutes,price],i)=>
       html`<button type="button" data-day="${day}" data-start="${start}" data-duration="${minutes}" data-cents="${price}"
-        aria-pressed="${String(i===0)}">${minutes/60} hours</button>`)}</div>`}
+        aria-pressed="${String(i===0)}"><span>${minutes/60} hours<br><small>Dec ${day}</small></span></button>`)}</div>`}
     <div class="bill"><div><h2 id="estimate">${seat?'Estimate for 2 adults':'Estimate your cost'}</h2>
       <span id="each">${seat?usd(seat)+' per adult':'Use an operator quote'}</span></div>
       <output id="total" aria-live="polite">${seat?usd(2*seat):'Ask for fare'}</output></div>
+    <p id="unpriced" hidden></p>
     <p class="small" id="split" hidden></p>
     <p class="small">${seat?html`<span id="sample">Dec ${example[0]}, 2026</span> fare example. `:'Listed trips vary. '}Confirm seats, fees and changes with the operator.</p>
     <details id="edit" ${seat?'':'open'}><summary>${seat?withGear?'Edit seats & gear':'Edit seats & extras':'Enter a quote'}</summary>
@@ -56,7 +58,7 @@ function estimate(b,withGear){
         <input id="party" type="number" min="1" max="${limits[b.id]||99}" step="1" value="2" inputmode="numeric">
         <button aria-label="One more adult" id="more">+</button></div></div>
     <p id="group-note" class="small">${limits[b.id]?'Estimate limit · '+limits[b.id]+' adults. ':''}Confirm your group size with the operator.</p>
-    ${withGear && html`<div class="extras">
+    ${withGear && html`<div class="extras" role="group" aria-label="Rental gear">
       <label><input id="rod" type="checkbox"> Rod &amp; reel <b>+$15 each</b></label>
       <label class="entry" hidden>Rod rentals<select id="rods"></select></label>
       <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label>
@@ -64,7 +66,8 @@ function estimate(b,withGear){
     ${!seat && html`<label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
       <label class="entry">Quoted for
         <select id="unit"><option value="boat">Your group</option><option value="adult" ${b.id==='patriot-newport'?'selected':''}>Each adult</option></select></label>`}
-    ${!withGear && html`<p>Check gear availability and prices with the crew.</p>`}
+    ${!withGear && html`<p>Check gear availability and prices with the crew.</p>
+      <button type="button" id="drop" hidden>Remove rental request</button>`}
     <label class="entry">Other costs for the group
       <input type="number" min="0" max="1000000" step=".01" id="extras" placeholder="USD" inputmode="decimal"></label>
     <p class="small">Entered amounts stay on this page. They won’t follow a link.</p>
@@ -96,7 +99,7 @@ function day(b){
 }
 
 function profile(b,assets){
-  const withGear=b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
+  const withGear=pricedGear(b);
   const hero=list+b.id+'-boat.webp';
   return page(b.name+' · '+b.place,html`<div class="columns"><div class="overview">
     <section class="vessel">
@@ -119,7 +122,7 @@ function profile(b,assets){
       <p>Options change with the season. Checked ${b.checked}.</p>${external(b.boatSource,'About '+b.name)}</details>
       <details><summary>Boarding and access</summary>
         <p>Use only the questions that matter to your group.</p>
-        <div id="questions">${[
+        <div id="questions" role="group" aria-label="Boarding and access questions">${[
           'Are there steps or a steep ramp to board?',
           'Is there seating under cover and a restroom I can reach?',
           'What are the minimum age and child life jacket options?',
@@ -129,26 +132,87 @@ function profile(b,assets){
       </details>
       <details><summary>If plans change</summary><p>Ask about minimum passenger numbers, weather cancellations, refunds and how late you can reschedule.</p></details>
       <a class="row" href="${back(b.port)}">Port forecast ${icon('next',18)}</a>
+      <button type="button" id="share-trip" hidden>Share boat and forecast</button>
       <a class="row" href="${area(b.port)}">Explore more boats ${icon('next',18)}</a>
     </section>
     </div></div>`,assets,hero,area(b.port),b.place+' boats');
 }
 
-function collection(boats,p,assets){
+// Official landing and operator pages for ports without a reviewed boat render.
+// Checked December 17, 2026. No schedule, price or seat is inferred here.
+const landings={
+  'san-diego':[
+    ['Seaforth Sportfishing','Boat options and charter rates','https://www.seaforthlanding.com/'],
+    ['Point Loma Sportfishing','Trip schedule','https://www.pointlomasportfishing.com/'],
+    ['H&M Landing','Local half-day trips','https://www.hmlanding.com/trip/half-day-fishing'],
+  ],
+  'crescent-city':[
+    ['Crescent City Fishing Charters','Fishing trips and rates','https://www.crescentcityfishing.com/fishing-crescent.html'],
+  ],
+  'humboldt-bay':[
+    ['Humboldt Charter Company','Eureka trips and rates','https://www.humboldtchartercompany.com/fishing'],
+  ],
+  'shelter-cove':[
+    ['Sea Hawk Sportfishing','Shelter Cove charters','https://seahawksportfishing.com/'],
+  ],
+  'noyo-harbor':[
+    ['Noyo Fishing Charters','Fort Bragg trips','https://www.noyofishing.com/'],
+  ],
+  'bodega-bay':[
+    ['Bodega Bay Sportfishing','Boat and fishing trips','https://www.bodegacharters.com/'],
+  ],
+  'pillar-point':[
+    ['Queen of Hearts','Half Moon Bay fishing trips','https://bluefin.fishing/'],
+  ],
+  'santa-cruz':[
+    ['Stagnaro Sport Fishing','Private charters and rates','https://stagnaros.com/charters.html'],
+  ],
+  'monterey':[
+    ['Chris’ Sport Fishing','Trips and rates','https://chrissfishing.com/'],
+  ],
+  'santa-barbara':[
+    ['Santa Barbara Landing','Trip schedule','https://sblanding.fishingreservations.net/sales/'],
+  ],
+  'ventura':[
+    ['Ventura Sportfishing','Schedule and rates','https://venturasportfishing.com/'],
+  ],
+};
+function localCharters(p,assets){
+  const image='/art/coasts/'+p.id+'.webp';
+  const heading=p.name+' charters';
+  return page(heading,html`<div class="browse local">
+    <div class="scene"><img src="${image}" alt="" width="820" height="240"></div>
+    <p class="eyebrow">SkipperCast · Local operators</p>
+    <h1>${heading}</h1>
+    <p>Check the operator’s site for your date. Confirm the check-in time, gear and full fare before you pay.</p>
+    <div class="grid">${landings[p.id].map(([name,detail,url])=>{
+      const u=new URL(url);
+      if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('Check landing page');
+      return html`<a class="card" href="${url}" rel="noopener noreferrer" target="_blank"><div>
+        <h2>${name}</h2><small>${detail}</small><p>${u.hostname.replace(/^www\./,'')}</p></div>${icon('open',18)}</a>`;
+    })}</div>
+    <a class="all" href="/boats/all">See boats in other ports ${icon('arrow',16)}</a>
+  </div>`,assets,image,back(p.id),p.name);
+}
+
+function collection(boats,p,assets,targets){
   const label=p?p.name+' area':'Charter boats';
   return page(label,html`<div class="browse"><p class="eyebrow">SkipperCast · Charter guide</p>
     <h1>${label}</h1><p>Fare examples can be for different days. Check your date with the operator.</p>
     ${!p && html`<label class="entry" id="port-filter" hidden>Show boats at
       <select><option value="">All ports</option>${[...new Set(boats.map(b=>b.place))].sort().map(name=>html`<option>${name}</option>`)}</select></label>`}
     ${p && html`<a class="all" href="/boats/all">See all ports ${icon('arrow',16)}</a>`}
-    <div class="grid">${boats.map(b=>html`<a class="card" data-place="${b.place}" href="/boats/${b.id}">
+    <div class="grid">${boats.map(b=>html`<a class="card" data-place="${b.place}" data-port="${b.port}"
+      data-targets="${targets.get(b.port)}" href="/boats/${b.id}">
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
-      <small>${b.examples?'Dec '+b.examples[0][0]+', 2026 · '+b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' per adult':b.trips[0]}</small></div>
+      <small>${b.examples?'Dec '+b.examples[0][0]+', 2026 · '+b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' per adult':b.trips[0]}</small>
+      <small hidden data-cents="${b.examples?.[0][3]||0}" data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 
-export async function boatPages(ports,set){
+export async function boatPages(ports,set,species=[]){
+  const targets=new Map(ports.map(p=>[p.id,species.filter(s=>s.region_groups.includes(p.group)).map(s=>s.id).join(' ')]));
   const boats=JSON.parse((await read('list.json')).toString());
   const ids=new Set(),assets={};
   for(const ext of ['css','js']){
@@ -172,7 +236,9 @@ export async function boatPages(ports,set){
   }
   for(const p of ports){
     const nearby=boats.filter(b=>b.port===p.id);
-    if(nearby.length)set(area(p.id),'.html',String(collection(nearby,p,assets)));
+    if(!nearby.length && !landings[p.id]?.length)throw Error('Add a local operator for '+p.id);
+    const guide=nearby.length?collection(nearby,p,assets,targets):localCharters(p,assets);
+    set(area(p.id),'.html',String(guide));
   }
-  set(list+'all','.html',String(collection(boats,null,assets)));
+  set(list+'all','.html',String(collection(boats,null,assets,targets)));
 }

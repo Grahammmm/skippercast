@@ -1,0 +1,22 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -71,3 +71,3 @@
+         <div><strong>${boat[1]}</strong><small>See a fishing day</small></div>${icon('next',17)}</a>`}
+-      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}${trip}">${boat?'Explore boats in this area':'No local profiles yet · Browse other ports'} ${icon('arrow',18)}</a></div>`}
++      <a href="/rebuild-a/9ba2424af790d98fda2a/boats/near-${place.id}${trip}">${boat?'Explore boats in this area':'Find local charters'} ${icon('arrow',18)}</a></div>`}
+   </section>`;
+--- a/style.css
++++ b/style.css
+@@ -287,3 +287,3 @@
+ .score-cap{border-radius:12px;background:#fff0d2;color:#663c0c;padding:10px 13px}
+-.outlook-link{margin:10px 0 0;font-size:14px}
++.outlook-link{margin:10px 0 0;font-size:14px;white-space:normal;text-align:left;max-width:100%}
+ .chart-key,.chart-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 15px;font-size:13px;font-weight:700;margin:7px 0 3px}
+@@ -612,4 +612,5 @@
+   .highlights.card{padding:13px}
+-  .species-tiles>*{font-size:13px}
+-  .species-tiles span{font-size:11px}
++  .species-tiles{grid-template-columns:1fr}
++  .species-tiles>*{display:grid;grid-template-columns:68px 1fr;text-align:left;padding:8px}
++  .species-tiles .fish-art{grid-row:1/3;width:66px;height:44px;align-self:center}
+ }

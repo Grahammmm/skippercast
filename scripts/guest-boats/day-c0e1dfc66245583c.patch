@@ -1,0 +1,120 @@
+--- a/day.js
++++ b/day.js
+@@ -4,10 +4,2 @@
+ const all=selector=>[...document.querySelectorAll(selector)];
+-// The booking bar can wrap at large text sizes. Reserve its actual height
+-// for keyboard focus as well as the last link on the page.
+-const action=document.querySelector('.action');
+-if(action && typeof ResizeObserver!=='undefined'){
+-  new ResizeObserver(()=>document.documentElement.style.setProperty(
+-    '--bar-space',(action.offsetHeight+12)+'px')).observe(action);
+-}
+-
+ const announce=message=>{
+@@ -37,4 +29,4 @@
+
+-// A local comparison carries the forecast. A boat-only share stays
+-// separate unless the visitor chooses to include that forecast.
++// Same-port returns keep the visitor's public trip selection through
++// the directory and local edits. The boat share is independent of it.
+ const args=new URLSearchParams(location.hash.slice(1));
+@@ -56,26 +48,6 @@
+ const from=returnTrip();
+-const integer=(key,max,state=args)=>{
+-  const text=state.get(key);
++const integer=(key,max)=>{
++  const text=args.get(key);
+   return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
+ };
+-const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+-function requested(state,count){
+-  const qty=(flag,key)=>state.get(flag)==='1'?count:Math.min(integer(key,99,state),count);
+-  return [qty('rod','rods'),qty('tackle','kits')];
+-}
+-function missing(rods,kits){
+-  const items=[rods && rods+(rods===1?' rod':' rods'),kits && kits+(kits===1?' tackle kit':' tackle kits')].filter(Boolean);
+-  return items.length?items.join(', ')+' · price unknown · excluded':'';
+-}
+-function groupFare(el,group){
+-  const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
+-  const {max,cents,gear}=el.dataset;
+-  const rentals=gear==='1'?rods*1500+kits*1000:0;
+-  const party=count+(count===1?' adult':' adults');
+-  const note=count>Number(max)?'Up to '+max+' adults':Number(cents)?
+-    money.format((count*Number(cents)+rentals)/100)+' for '+party+(rentals?' with gear':''):
+-    'Ask for a quote for '+party;
+-  el.textContent=[note,gear==='0' && missing(rods,kits)].filter(Boolean).join(' · ');
+-  el.hidden=false;
+-}
+ // Comparing boats keeps party size and rental quantities, never a
+@@ -91,16 +63,4 @@
+     const url=new URL(a.href);
+-    if(url.origin!==location.origin || !url.pathname.startsWith(new URL('.',location.href).pathname))continue;
+-    const next=new URLSearchParams(group);
+-    const card=a.querySelector('[data-gear]');
+-    if(card){
+-      groupFare(card,group);
+-      if(from){
+-        const [port,mode,day,time,fish]=from.split(':');
+-        if(port!==a.dataset.port){
+-          const target=a.dataset.targets.split(' ').includes(fish)?fish:'reef-fish';
+-          next.set('from',[a.dataset.port,mode,day,time,target].join(':'));
+-        }
+-      }
+-    }
+-    a.hash=next.toString();
++    if(url.origin===location.origin && url.pathname.startsWith(new URL('.',location.href).pathname))
++      a.hash=group.toString();
+   }
+@@ -126,3 +86,5 @@
+ }
+-async function share(url){
++byId('share').hidden=false;
++byId('share').onclick=async()=>{
++  const url=publicLink;
+   if(navigator.share){
+@@ -132,6 +94,5 @@
+   await copy(url);
+-}
+-byId('share').hidden=false;
+-byId('share').onclick=()=>share(publicLink);
++};
+
++const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+ const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+(m<720?' am':' pm');
+@@ -141,13 +102,2 @@
+   const program=byId('program'),extra=byId('extras');
+-  const combined=byId('share-trip'),drop=byId('drop');
+-  byId('share').append(' boat');
+-  if(from && document.querySelector('a.row[href*="#seeDay:port:"]')){
+-    const [,mode,date,slot]=from.split(':');
+-    combined.textContent='Share boat and '+mode+' forecast · '+date.slice(5).replace('-','/')+' · '+clock(Number(slot)*60)+' PT';
+-    combined.hidden=false;
+-  }
+-  if(drop)drop.onclick=()=>{
+-    for(const key of ['rod','rods','tackle','kits'])args.delete(key);
+-    update();
+-  };
+   if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
+@@ -209,12 +159,2 @@
+     const rods=rental(rod,'rods',group,state),kits=rental(tackle,'kits',group,state);
+-    if(drop){
+-      const [askedRods,askedKits]=requested(args,group);
+-      for(const [flag,key,qty] of [['rod','rods',askedRods],['tackle','kits',askedKits]]){
+-        if(qty && args.get(flag)==='1')state.set(flag,'1');
+-        else if(qty)state.set(key,String(qty));
+-      }
+-      const note=byId('unpriced');
+-      note.textContent=missing(askedRods,askedKits);
+-      note.hidden=drop.hidden=!note.textContent;
+-    }
+     if(program && program.value!=='6')state.set('limit',program.value);
+@@ -225,3 +165,3 @@
+     const ready=valid && cost && extra.validity.valid;
+-    byId('share').disabled=combined.disabled=!valid;
++    byId('share').disabled=!valid;
+     const split=byId('split');
+@@ -242,3 +182,2 @@
+     const local=state.toString();
+-    combined.onclick=()=>share(location.origin+location.pathname+'#'+local);
+     if(location.hash.slice(1)!==local)history.replaceState(null,'',location.pathname+(local?'#'+local:''));
