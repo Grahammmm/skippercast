@@ -5,10 +5,10 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'spot-info', 'map', 'app'];
-const additions = new Set(['conditions', 'spot-info']);
+const modules = ['ui', 'places', 'connect', 'outlook', 'day', 'conditions', 'highlights', 'depth', 'spots', 'views', 'terrain', 'spot-info', 'map', 'app'];
+const additions = new Set(['conditions', 'spot-info', 'terrain']);
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
