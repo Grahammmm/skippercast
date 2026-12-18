@@ -1,0 +1,72 @@
+// Generated public choices from tools/art/cards.mjs. Fleet totals only.
+export const targets=[
+  ["reef-fish","Reef fish",["North","Central","South"],"rock"],
+  ["rockfish","Rockfish",["North","Central","South"],"rock"],
+  ["lingcod","Lingcod",["North","Central","South"],"rock"],
+  ["halibut","California halibut",["North","Central","South"],"soft"],
+  ["white-seabass","White seabass",["Central","South"],"rock"],
+  ["kelp-bass","Calico bass",["South"],"rock"],
+  ["surfperch","Surfperch",["North","Central","South"],"surf"],
+  ["striped-bass","Striped bass",["North","Central"],"surf"],
+  ["yellowtail","California yellowtail",["South"],"open"],
+  ["dungeness","Dungeness crab",["North","Central"],"soft"],
+  ["lobster","California spiny lobster",["South"],"rock"],
+  ["cabezon","Cabezon",["North","Central","South"],"rock"],
+  ["kelp-greenling","Kelp greenling",["North","Central"],"rock"],
+  ["bluefin","Pacific bluefin tuna",["North","Central","South"],"open"],
+  ["bonito","Pacific bonito",["South"],"open"]
+];
+export const ramps=[
+  ["crescent-city",5,"Crescent City Harbor"],
+  ["humboldt-bay",27,"Eureka Public Marina"],
+  ["humboldt-bay",40,"Fields Landing"],
+  ["shelter-cove",1311,"Shelter Cove · tractor"],
+  ["noyo-harbor",1066,"Noyo River"],
+  ["bodega-bay",35,"Westside Regional Park"],
+  ["pillar-point",1139,"Pillar Point Harbor"],
+  ["santa-cruz",51,"Santa Cruz · South Harbor"],
+  ["santa-cruz",72,"Santa Cruz · North Harbor"],
+  ["monterey",1298,"Monterey Breakwater"],
+  ["morro-bay",1465,"Morro Bay Public Launch"],
+  ["port-san-luis",1082,"Port San Luis · hoist"],
+  ["santa-barbara",119,"Santa Barbara Harbor"],
+  ["ventura",999,"Ventura Harbor"],
+  ["marina-del-rey",1080,"Marina del Rey"],
+  ["long-beach",93,"Long Beach · South Shore"],
+  ["long-beach",90,"Long Beach · Marine Stadium"],
+  ["newport-beach",997,"Newport Dunes"],
+  ["dana-point",1005,"Embarcadero Marina"],
+  ["oceanside",1092,"Oceanside Harbor"],
+  ["san-diego",994,"Shelter Island"]
+];
+export const totals=[
+  ["newport-beach","Newport Beach",2025,254000],
+  ["dana-point","Oceanside / Dana Harbor",2025,115000],
+  ["oceanside","Oceanside / Dana Harbor",2025,115000],
+  ["santa-barbara","Port Hueneme / Oxnard / Ventura / Santa Barbara",2025,362000],
+  ["ventura","Port Hueneme / Oxnard / Ventura / Santa Barbara",2025,362000],
+  ["marina-del-rey","Redondo / Marina del Rey / Malibu",2025,223000],
+  ["long-beach","Seal Beach / Long Beach / San Pedro",2025,442000],
+  ["port-san-luis","Avila Beach / Morro Bay",2025,191000],
+  ["morro-bay","Avila Beach / Morro Bay",2025,191000],
+  ["monterey","Monterey / Moss Landing / Santa Cruz",2025,139000],
+  ["santa-cruz","Monterey / Moss Landing / Santa Cruz",2025,139000],
+  ["pillar-point","Princeton / Bodega Bay",2025,82000],
+  ["bodega-bay","Princeton / Bodega Bay",2025,82000],
+  ["san-diego","San Diego / Mission Bay",2024,391000],
+  ["noyo-harbor","Fort Bragg / Eureka / Crescent City",2023,92000],
+  ["humboldt-bay","Fort Bragg / Eureka / Crescent City",2023,92000],
+  ["crescent-city","Fort Bragg / Eureka / Crescent City",2023,92000]
+];
+export const pacific=[
+  ["2026-01-01",12],
+  ["2026-03-08",13],
+  ["2026-11-01",12],
+  ["2027-03-14",13],
+  ["2027-11-07",12],
+  ["2028-03-12",13],
+  ["2028-11-05",12],
+  ["2029-03-11",13],
+  ["2029-11-04",12],
+  ["2030-01-01",null]
+];

@@ -1,6 +1,7 @@
 // One front door. Both immutable releases carry the same two clients.
 // No flag in a request, cookie, account, database or live control plane can switch the entry.
 import {regionalReads,preserveWarnings} from './regions.mjs';
+import {shareHTML,picture} from './share-card.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
@@ -83,7 +84,16 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      return send(edition.html,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
+      const page=primary && url.searchParams.has('card')?shareHTML(url,edition):edition.html;
+      return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
+    }
+    if(primary && key==='share.png'){
+      try{
+        const card=await picture(url,edition,env.ASSETS);
+        return card?send(card,200,{'Content-Type':'image/png','Cache-Control':'public, max-age=60, no-transform'}):send(null,404);
+      }catch{
+        return send(null,503);
+      }
     }
     if(key==='sw.js' && !url.search)return send(edition.sw,200,{
       'Content-Type':'text/javascript; charset=utf-8','Service-Worker-Allowed':scope
