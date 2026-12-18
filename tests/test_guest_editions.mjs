@@ -161,6 +161,32 @@ test('compiled guest combines the reef target and keeps lobster in the Southern 
   }
 });
 
+test('the actual guest keeps four styles, two redirects and the same departure through the fleet',async()=>{
+  // Load the guest flag from the build in a separate module graph. Other
+  // tests also check this release with no browser document at all.
+  const guest=join(dist,'guest-test');
+  await cp(root,guest,{recursive:true,filter:path=>!extname(path)||path.endsWith('.js')});
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'document');
+  try{
+    globalThis.document={documentElement:{hasAttribute:name=>name==='data-guest-only'}};
+    const take=id=>import(pathToFileURL(join(guest,file(id))));
+    const {modes,fishingStyle}=await take('places');
+    assert.deepEqual(modes,['Shore','Spearfishing','Boat','Charter']);
+    assert.deepEqual(['Pier','Kayak','Spearfishing','private'].map(fishingStyle),['Shore','Boat','Spearfishing','']);
+    const {highlights}=await take('highlights');
+    const [{ports},guide]=await Promise.all(['places','guide'].map(data));
+    const place=ports.find(p=>p.id==='morro-bay');
+    for(const mode of modes){
+      const card=String(highlights({mode,place,guide,day:'2026-12-18',slot:10,target:'reef-fish'}));
+      for(const key of ['endeavor','near-morro-bay'])
+        assert.ok(card.includes('href="'+scope+'boats/'+key+'#from=morro-bay:'+mode+':2026-12-18:10:reef-fish"'));
+    }
+  }finally{
+    if(prior)Object.defineProperty(globalThis,'document',prior);
+    else delete globalThis.document;
+  }
+});
+
 test('the guest port labels the reporting year and links to its own boats without moving counts into a profile', async () => {
   const {highlights} = await load('highlights');
   const [{ports},guide] = await Promise.all(['places','guide'].map(data));

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {cp,mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -24,7 +25,14 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,109);
+  assert.equal(keys.length,110);
+  const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
+  assert.equal(calculators.length,2);
+  assert.ok(calculators.includes('boats/day-f875782734a3d9db.js'));
+  for(const key of calculators){
+    const hash=createHash('sha256').update(await read(join(root,key))).digest('hex').slice(0,16);
+    assert.equal(key,'boats/day-'+hash+'.js');
+  }
   assert.equal(new Set(keys).size,keys.length);
   const pages=keys.filter(k=>!k.includes('.'));
   assert.equal(pages.length,41);
@@ -32,6 +40,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   const all=await read(join(root,'boats/all.html'));
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
+    assert.doesNotMatch(html,/day-f875782734a3d9db\.js/);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);
     assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);

@@ -1,5 +1,7 @@
 // These profiles are ordinary, allowlisted documents. Boat images and the
 // calculator load only from boat pages, never on the forecast or map path.
+import {createHash} from 'node:crypto';
+import {applyGuestDiff} from './guest-editions.mjs';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {boatPages} from './guest-boats/index.mjs';
@@ -32,6 +34,19 @@ export async function addGuestBoats(dist){
     const page=ext==='.html';
     files.set(key,{filename:key+(page?'.html':''),bytes:page?mount(body,scope,icons):body});
   });
+  // Preserve the exact calculator referenced by a profile opened before
+  // the update. Reconstruct only known editions and check every digest.
+  let script=await readFile(new URL('./guest-boats/day.js',import.meta.url),'utf8');
+  for(const id of ['f875782734a3d9db']){
+    const previous={'day.js':script};
+    const reverse=await readFile(new URL('./guest-boats/day-'+id+'.patch',import.meta.url),'utf8');
+    applyGuestDiff(previous,reverse);
+    script=previous['day.js'];
+    const key='boats/day-'+id+'.js';
+    if(createHash('sha256').update(script).digest('hex').slice(0,16)!==id || files.has(key) || staticFiles.includes(key))
+      throw Error('Check retained calculator '+key);
+    files.set(key,{filename:key,bytes:script});
+  }
   await mkdir(join(root,'boats'));
   for(const [key,{filename,bytes}] of files){
     await writeFile(join(root,filename),bytes,{flag:'wx'});

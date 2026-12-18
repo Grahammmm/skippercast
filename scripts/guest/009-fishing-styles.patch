@@ -1,0 +1,202 @@
+--- a/app.js
++++ b/app.js
+@@ -1,3 +1,3 @@
+ import {html,nice,fishName,element,screens,guestOnly,reef} from './ui.js';
+-import {modes, nearest, directory, supportedPlaces, welcome, tripCatalog} from './places.js';
++import {modes, fishingStyle, nearest, directory, supportedPlaces, welcome, tripCatalog} from './places.js';
+
+@@ -46,3 +46,3 @@
+   places: null, guide:null, place:null, area:null, pack:null, view:'places',
+-  mode:profile.mode && modes.includes(profile.mode) ? profile.mode : 'Boat',
++  mode:fishingStyle(profile.mode) || 'Boat',
+   target:guestOnly && (!profile.target || reef.includes(profile.target))?'reef-fish':profile.target || 'lingcod',
+@@ -180,8 +180,9 @@
+   try{
+-    const {place,mode,target,day,slot}=JSON.parse(value || '{}');
++    const {place,mode:original,target,day,slot}=JSON.parse(value || '{}');
++    const mode=fishingStyle(original);
+     const port=findPlace(place);
+-    if(!port || !modes.includes(mode) || !slots.includes(slot) ||
++    if(!port || !mode || !slots.includes(slot) ||
+       typeof day!=='string' || !/^20\d\d-\d\d-\d\d$/.test(day) || shift(day,0)!==day || day>shift(dateKey(nowSec()),6) ||
+       !c.guide?.species.some(s=>s.id===target && s.region_groups.includes(port.group)))return;
+-    return {place,mode,target,day,slot,name:nice(port),start:windowStart(day,slot)};
++    return {place,mode,target,day,slot,wasKayak:mode!==original&&original==='Kayak',name:nice(port),start:windowStart(day,slot)};
+   } catch {return;}
+@@ -556,3 +557,3 @@
+   if(!back)void save('choose');
+-  else if(!location.hash.startsWith('#seeDay:'))void save('visit');
++  else if(!location.hash.startsWith('#seeDay:') && !(guestOnly && new URL(location.href).searchParams.has('mode')))void save('visit');
+   if (back) { c.view=view; render(true); } else navigate(view);
+@@ -575,2 +576,5 @@
+   const v=guidePath?'port':url.searchParams.get('view');
++  const legacy=guestOnly && explicit && !url.hash && url.searchParams.get('mode')?.toLowerCase();
++  const oldStyle=legacy==='pier'?'Shore':legacy==='kayak'?'Boat':'';
++  if(place && oldStyle)c.mode=oldStyle;
+   const target=pickerTarget(url);
+@@ -595,11 +599,16 @@
+   if(c.place!==place || placing)return;
++  if(oldStyle){
++    keepAddress();
++    if(legacy==='kayak')show('kayak');
++  }
+   const jump=url.hash.slice(1);
+   if(jump.startsWith('seeDay:')){
+-    const [,,mode,day,,target]=jump.split(':');
++    const [,,original,day,,target]=jump.split(':'),mode=fishingStyle(original);
+     if(!guestOnly)history.replaceState(null,'',path());
+-    if(!explicit || !modes.includes(mode) || (!guestOnly&&jump.startsWith('seeDay:port:')) || !/^seeDay:(map|trip|port):[a-zA-Z]+:20\d\d-\d\d-\d\d:(7|10|13)(:[a-z-]+)?$/.test(jump) ||
++    if(!explicit || !mode || (!guestOnly&&jump.startsWith('seeDay:port:')) || !/^seeDay:(map|trip|port):[a-zA-Z]+:20\d\d-\d\d-\d\d:(7|10|13)(:[a-z-]+)?$/.test(jump) ||
+       (target && targetFor(place,target)!==target))show('linkMissing');
+     else {
+-      handle(jump,true);
++      handle(jump.replace(':'+original+':',':'+mode+':'),true);
+       if(c.day!==day)show('linkDate');
++      else if(guestOnly && original==='Kayak')show('kayak');
+     }
+@@ -644,2 +653,3 @@
+   keepAddress();render(true);
++  if(trip.wasKayak)show('kayak');
+ }
+@@ -767,3 +777,8 @@
+     case 'slot': c.slot=Number(value); keepAddress();refreshTrip(); return;
+-    case 'setMode': c.mode=value; c.mapGroup='';keepAddress(); if (c.view!=='places')void save(); render(); return;
++    case 'setMode':
++      if(!modes.includes(value))return;
++      if(guestOnly && !c.place && !profile.target)c.target=value==='Shore'?'surfperch':'reef-fish';
++      c.mode=value;c.mapGroup='';keepAddress();
++      if(c.view!=='places')void save();
++      render();return;
+     case 'spotlight': current(); show(action); return;
+@@ -905,3 +920,5 @@
+   // still open their own destinations. Keep the fast picker path for newcomers.
+-  if(location.pathname==='/rebuild-a/9ba2424af790d98fda2a/' && !location.search && !location.hash && pinValue()){
++  const home=location.pathname==='/rebuild-a/9ba2424af790d98fda2a/' && !location.search && !location.hash;
++  let kayak=guestOnly && profile.mode==='Kayak';
++  if(home && pinValue()){
+     await planner;
+@@ -912,2 +929,3 @@
+         profile.place=pin.place;
++        kayak=pin.wasKayak;
+         Object.assign(c,{mode:pin.mode,target:pin.target,day:pin.day,slot:pin.slot});
+@@ -918,2 +936,3 @@
+   await planner;
++  if(home && kayak && c.place)show('kayak');
+   const jump=location.hash.slice(1);
+--- a/views.js
++++ b/views.js
+@@ -4,3 +4,3 @@
+   nowSec, clock, format, outlook, matchingDays, defaultRule, timeline, mapChoices, habitats } from './day.js';
+-import {originalMap,ruleText,ruleURL,tideReference} from './source-links.js';
++import {ruleText,ruleURL,tideReference} from './source-links.js';
+ import {highlights,spotlight} from './highlights.js';
+@@ -57,3 +57,3 @@
+ function controls(ctx) {
+-  return html`<div class="chips">
++  return html`<div class="chips${ctx.mode==='Spearfishing'?' dive':''}">
+     <button data-do="mode">${icon(ctx.mode,18)}${ctx.mode} ${icon('down',15)}</button>
+@@ -205,3 +205,3 @@
+     </div>`}
+-    ${(ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ruleURL(id,ctx.day,ctx.mode)}">Check ${id===ctx.target?'by species':id} and area ${icon('next',15)}</a>`)}
++    ${(ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ctx.mode==='Spearfishing'?'/rebuild-a/9ba2424af790d98fda2a/rules':ruleURL(id,ctx.day,ctx.mode)}">Check ${id===ctx.target?'by species':id} and area ${icon('next',15)}</a>`)}
+     <p>${ruleText(ctx.r.rules)}</p>
+@@ -664,2 +664,5 @@
+     }
++    case 'kayak': return sheet('About this kayak trip',html`
++      <p>Your port and time are here under Boat. The forecast rates a motorboat. Check kayak conditions separately.</p>
++      ${row('dismiss','Boat','View boat forecast')}`);
+     case 'linkDate': return sheet('Check the departure',html`
+@@ -681,7 +684,6 @@
+       </div><p>This browser remembers the place, style and target you choose. Opening a link keeps your usual place. ${guestOnly?'Saved trips stay on this device.':ctx.member?'We save up to 12 questions and replies across app and text.':'Guest chats disappear when you close the page.'}</p>
+-      ${guestOnly && html`<p>Comfort checks one point. <a href="${originalMap(place)}">Open the original map</a> for the full trip check.</p>
+-        <p><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a></p>`}
++      ${guestOnly && html`<p><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a></p>`}
+       <p>To install, use Add to Home Screen or Install in your browser menu.</p>`);
+     case 'mode': return sheet('Fishing from',html`${options(modes.map(mode=>[mode,mode]),'setMode',ctx.mode)}
+-      <p>The boat rating applies only at the forecast point. Shore, pier and kayak conditions need local checks. A charter captain makes the call.</p>`);
++      <p>Choose Shore for beaches and piers. Check dive conditions at the entry. For charters, confirm the trip with your captain.</p>`);
+     case 'target': return sheet('Target species',html`<p>Trips near ${nice(place)}</p>
+--- a/ui.js
++++ b/ui.js
+@@ -21,2 +21,3 @@
+ const paths = {
++  Spearfishing:'M2 10Q2 8 5 8H16Q19 8 19 10L18 14Q18 16 16 16H13L10.5 13L8 16H5Q3 16 3 14ZM6 11h2m5 0h2M21 3v12q0 6-6 6h-3v-2',
+   share:'M12 3v12M7 8l5-5 5 5M5 11H3v10h18V11h-2',
+@@ -67,2 +68,3 @@
+ const symbols = {
++  Spearfishing:'<path d="M2 10Q2 8 5 8H16Q19 8 19 10L18 14Q18 16 16 16H13L10.5 13L8 16H5Q3 16 3 14Z" fill="#b1e2d8"/><path d="M6 11h2m5 0h2M21 5v10q0 6-6 6h-3v-2"/><path d="M21 2v3" stroke="#c24c06"/>',
+   Boat:'<path d="M2 13h14l6-2-4 7H6z" fill="#f1e6d2"/><path d="M7 13V8h7l2 5M11 8V3h3"/><path d="M7 16h10" stroke="#c24c06" stroke-width="2.3"/><path d="M2 21q2-2 5 0t5 0t5 0t5 0"/>',
+--- a/style.css
++++ b/style.css
+@@ -111,2 +111,16 @@
+ .welcome:focus-within .search{scroll-margin-top:10px}
++[data-guest-only] .depart button{padding-inline:4px;flex-direction:column}
++@container (width < 34ch){
++  [data-guest-only] .depart button{flex:1 0 40%}
++}
++.legal-links{text-align:center;font-size:13px}
++.legal-links a{display:inline-block;padding:12px 3px}
++@media(max-width:350px){
++  [data-guest-only] .depart{gap:4px}
++  [data-guest-only] .depart button{letter-spacing:-.02em}
++}
++@media(max-width:419px){
++  [data-guest-only] .chips button{padding-inline:7px;gap:3px;font-size:13px}
++  [data-guest-only] .chips.dive [data-do=target] img{display:none}
++}
+ /* Fit decoration to the screen. The header can grow with the brand and safe area. */
+--- a/places.js
++++ b/places.js
+@@ -3,3 +3,8 @@
+
+-export const modes = ['Boat','Kayak','Shore','Pier','Charter'];
++export const modes = guestOnly?['Shore','Spearfishing','Boat','Charter']:['Boat','Kayak','Shore','Pier','Charter'];
++export function fishingStyle(mode){
++  if(guestOnly && mode==='Pier')return 'Shore';
++  if(guestOnly && mode==='Kayak')return 'Boat';
++  return modes.includes(mode)?mode:'';
++}
+ const coasts = ['North','Central','South'];
+@@ -76,3 +81,3 @@
+     })}</div>
+-    ${items.length>0 && html`<p class="art-note">Place pictures are illustrations, not photographs.</p>`}
++    ${!guestOnly && items.length>0 && html`<p class="art-note">Place pictures are illustrations, not photographs.</p>`}
+     ${!items.length && html`<div class="empty">${emptyArt()}<h3>No matching place</h3>
+@@ -85,2 +90,3 @@
+   const groups=planTarget?.region_groups;
++  const coast=guestOnly?ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur':'pacific';
+   return html`<main id="main" class="welcome">
+@@ -88,3 +94,3 @@
+       <div class="brandline">${brand()} ${place ? button('cancel','Back','close','circle ghost') : html`<span class="edition">California</span>`}</div>
+-      <img class="coast" alt="" fetchpriority="high" width="882" height="392" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/pacific.webp">
++      <img class="coast" alt="" fetchpriority="high" width="648" height="288" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${coast}.webp">
+     </section>
+@@ -95,3 +101,3 @@
+         <button class="link" data-do="clearTarget">Clear species ${icon('close',14)}</button></div>`:
+-        html`<p>Pick a place to compare wind, waves and fishing times over the next 7 days.</p>`}
++        html`<p>Pick a style and a port for a 7-day outlook.</p>`}
+       <div class="seg" role="group" aria-label="Coast">${coasts.map(group=>html`
+@@ -108,4 +114,3 @@
+       <a class="guide-link" href="/rebuild-a/9ba2424af790d98fda2a/coverage">California port guides ${icon('next',17)}</a>
+-      ${guestOnly && html`<p>Free to use. No account needed. <a href="/map">Open the original map</a> for the full trip check.</p>
+-        <p><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a> · <a href="/sources">Sources</a></p>`}
++      ${guestOnly && html`<p class="legal-links"><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a> · <a href="/sources">Sources</a></p>`}
+     </section></main>`;
+--- a/highlights.js
++++ b/highlights.js
+@@ -1,2 +1,2 @@
+-import {html,external,icon,fishName,fishArt,nice} from './ui.js';
++import {html,external,icon,fishName,fishArt,nice,guestOnly} from './ui.js';
+ import {outlook,shortDay,substrate,windowLabel} from './day.js';
+@@ -45,2 +45,3 @@
+   const origin=annual?.url || local?.url;
++  const trip=guestOnly && interactive?'#from='+[place.id,ctx.mode,ctx.day,ctx.slot,ctx.target].join(':'):'';
+   return html`<section class="card inset highlights">
+@@ -61,5 +62,5 @@
+     ${interactive && !guide.examples && html`<div id="boats" class="boat-list">
+-      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
++      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}${trip}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
+         <div><strong>${boat[1]}</strong><small>See a fishing day</small></div>${icon('next',17)}</a>`}
+-      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}">${boat?'Explore boats in this area':'Explore charter boats by port'} ${icon('arrow',18)}</a></div>`}
++      <a href="${boat?'/rebuild-a/9ba2424af790d98fda2a/boats/near-'+place.id:'/rebuild-a/9ba2424af790d98fda2a/boats/all'}${trip}">${boat?'Explore boats in this area':'Explore charter boats by port'} ${icon('arrow',18)}</a></div>`}
+   </section>`;

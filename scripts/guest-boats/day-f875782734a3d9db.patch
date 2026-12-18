@@ -1,0 +1,35 @@
+--- a/day.js
++++ b/day.js
+@@ -29,21 +29,2 @@
+
+-// Same-port returns keep the visitor's public trip selection through
+-// the directory and local edits. The boat share is independent of it.
+-const args=new URLSearchParams(location.hash.slice(1));
+-function returnTrip(){
+-  const from=args.get('from');
+-  if(args.getAll('from').length!==1 ||
+-     !/^[a-z-]{1,48}:(Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(7|10|13):[a-z-]{1,48}$/.test(from))return;
+-  const [port,...choice]=from.split(':');
+-  const folder=new URL('.',location.href).pathname;
+-  for(const a of all('a[href]')){
+-    const url=new URL(a.href);
+-    if(url.origin!==location.origin)continue;
+-    if(url.pathname.startsWith(folder))a.hash='from='+from;
+-    else if(url.searchParams.get('view')==='port' && url.searchParams.get('place')===port)
+-      a.hash='seeDay:port:'+choice.join(':');
+-  }
+-  return from;
+-}
+-const from=returnTrip();
+ let publicLink=location.origin+location.pathname;
+@@ -64,2 +45,3 @@
+   const offers=all('[data-day]');
++  const args=new URLSearchParams(location.hash.slice(1));
+   const integer=(key,max)=>{
+@@ -107,5 +89,3 @@
+     publicLink=location.origin+location.pathname+(hash?'#'+hash:'');
+-    if(from)state.set('from',from);
+-    const local=state.toString();
+-    if(location.hash.slice(1)!==local)history.replaceState(null,'',location.pathname+(local?'#'+local:''));
++    if(location.hash.slice(1)!==hash)history.replaceState(null,'',location.pathname+(hash?'#'+hash:''));
+   }
