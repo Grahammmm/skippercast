@@ -414,7 +414,90 @@ test('the regional forecast on a kayak pin includes the return block and no late
   }
 });
 
-test('an optional destination map reopens coastal pins in all 21 regions without routing to a port',async()=>{
+test('the first action opens the pin map and only a chosen style skips the question',async()=>{
+  // The ordinary Node import has no guest document at module load time.
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  const module={exports:{}};
+  runInNewContext(outputFiles[0].text,{module,document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
+  const {welcome,pickMode}=module.exports;
+  const ctx={places:edition.directory,search:'',list:'ports',coast:'Central',mode:'Boat'};
+  const first=String(welcome(ctx,true));
+  assert.match(first,/data-pick-coast href="#coast:map:morro-bay".*Drop a pin.*id="search"/s);
+  let href;
+  const anchor={setAttribute:(key,value)=>{if(key==='href')href=value;}};
+  const picker={querySelector:s=>s==='[data-pick-coast]'?anchor:null,querySelectorAll:()=>[]};
+  for(const mode of ['Boat','Shore','Spearfishing','Charter']){
+    ctx.mode=mode;
+    pickMode(ctx,picker);
+    assert.equal(href,'#coast:map:morro-bay::'+mode);
+    assert.ok(String(welcome({...ctx,coast:'South'})).includes('#coast:map:san-diego::'+mode));
+  }
+  assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
+});
+
+test('move a kayak pin without coastal observations or a silent change of launch',async()=>{
+  const {pinLink,readTrip,readPinMap}=await load('coast');
+  const {resolvePin}=await load('coast-map');
+  const {paddlePlan}=await load('paddle');
+  const {windowStart}=await load('day');
+  const now=windowStart('2026-12-12',10);
+  const original=':Kayak:2026-12-13:13:halibut:k1.two-harbors.3.19.NE';
+  const trip=readTrip('#coast:two-harbors'+original,now);
+  const map=pinLink({...trip,observed:3,limit:20});
+  assert.equal(map,'#coast:map:outer-islands-borderland:two-harbors'+original);
+  const {tail}=readPinMap(map);
+  assert.equal(tail,original);
+  assert.equal(readPinMap(map+':observed'),undefined);
+  assert.equal(readPinMap(map.replace('Kayak','Shore')),undefined);
+  assert.equal(readPinMap('#coast:map:morro-bay:g1656455').tail,'');
+  const pin=await resolvePin('pin-morro-bay-86291-207353',await data('places'),
+    async path=>JSON.parse(await read(new URL('client'+path,kit))));
+  const moved=readTrip('#coast:'+pin.id+tail,now,pin);
+  assert.equal(moved.target,'halibut');
+  assert.equal(moved.slot,13);
+  const launch=paddlePlan(pin,moved.slot,moved.setup);
+  assert.equal(launch.site,null);
+  assert.equal(launch.range,3);
+  assert.equal(launch.back,19);
+  assert.ok(launch.choices.some(c=>c.id==='olde-port-beach'));
+});
+
+test('confirming a custom kayak entry keeps its heading, moving it requires a choice',async()=>{
+  const {moveTail,resolvePin}=await load('coast-map');
+  const {readTrip,readPinMap,pinLink}=await load('coast');
+  const {paddlePlan,planner}=await load('paddle');
+  const places=await data('places'),now=(await load('day')).windowStart('2026-12-12',7);
+  const get=path=>read(new URL('client'+path,kit)).then(JSON.parse);
+  const home=await resolvePin('pin-morro-bay-86291-207353',places,get);
+  const start=readTrip('#coast:'+home.id+':Kayak:2026-12-13:10:halibut:k1.own.half.19.S',now,home);
+  const {tail,origin}=readPinMap(pinLink(start));
+  for(const id of ['pin-outer-islands-borderland-89569-210414','pin-morro-bay-86292-207353',home.id]){
+    const pin=await resolvePin(id,places,get);
+    const moved=home.region===pin.region?moveTail(tail,origin,id):moveTail(moveTail(tail),undefined,id);
+    const trip=readTrip('#coast:'+id+moved,now,pin);
+    const plan=paddlePlan(pin,trip.slot,trip.setup);
+    assert.equal(plan.range,.5);
+    assert.equal(plan.back,19);
+    if(home.id===id){
+      assert.equal(plan.site.id,id);
+      assert.equal(plan.heading,'S');
+    }else{
+      assert.equal(plan.site,null);
+      assert.equal(plan.heading,'auto');
+      assert.equal(plan.code,'k1.choose.half.19.auto');
+      assert.ok(plan.choices.some(c=>c.own));
+      const result={target:trip.target};
+      const html=String(planner(places,trip,null,get).render(result,now,false));
+      assert.equal(result.hideScore,true);
+      assert.doesNotMatch(html,/data-kayak-launch|data-range|0 mi away/);
+      assert.match(html,/Use this pin as launch.*Access unconfirmed/s);
+      if(pin.region===home.region)assert.match(html,/Beach ramp · Under 0.1 mi/);
+      assert.ok(html.includes('#coast:'+id+':Kayak:2026-12-13:10:halibut:k1.own.half.19.auto'));
+    }
+  }
+});
+
+test('the destination map reopens coastal pins in all 21 regions without routing to a port',async()=>{
   assert.ok(file('coast-map'),'the map picker is an optional guest module');
   const {chart,project,pinAt,resolvePin}=await load('coast-map');
   const {lookup}=await load('coast-names');
