@@ -710,6 +710,15 @@ test('plan and downloadable image retain the alert covering the return',async()=
   assert.doesNotMatch(notice()[0],/Gale Watch|Storm Watch|Draft/);
   assert.match(notice()[1],/Gale Watch/);
   assert.match(String(mapClock(chart)),/data-do="window" aria-description="7 am – 10 am PT".*data-map-period>7–10 am</s);
+  chart.now=start+3600;
+  Object.assign(chart.pack.zones[0],{events:[],checked:chart.now});
+  for(const [complete,reason] of [[true,'Rough ride'],[false,'Recheck']]){
+    chart.itinerary={...chart.itinerary,shown:true,route:{complete,worst:2}};
+    const face=String(mapClock(chart)).replace(/<[^>]*>/g,'');
+    assert.match(face,/7 am–7 pm/);
+    assert.match(face,/Window started/);
+    assert.ok(face.includes('Draft · '+reason),face);
+  }
   assert.ok(!launches('long-beach').some(p=>p.id===89));
 });
 

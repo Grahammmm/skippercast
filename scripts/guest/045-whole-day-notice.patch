@@ -98,10 +98,10 @@
    // Let the rendered hours name the button, even when a narrow layout abbreviates them.
 -  const timeLabel=[windowLabel(ctx.slot)+' PT',phase].filter(Boolean).join(' · ');
 +  const timeLabel=[(button || r.tripHours?hours:windowLabel(ctx.slot))+' PT',phase].filter(Boolean).join(' · ');
-+  const when=html`<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`;
-+  const face=html`${phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
++  const when=phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
 +    <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:
-+    html`${warning}${r.draft?html`<span>${when}<strong>Draft · ${r.draft}</strong></span>`:when}`}
++    html`<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`;
++  const face=html`${!phase&&warning}${r.draft?html`<span>${when}<strong>Draft · ${r.draft}</strong></span>`:when}
 +    ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}`;
 +  if(button){
 +    button.innerHTML=String(face);
