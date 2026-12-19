@@ -1,0 +1,104 @@
+--- a/coast.js
++++ b/coast.js
+@@ -6,3 +6,3 @@
+ import * as styleGuide from './conditions.js';
+-import {coastSites,lookup,distinctSite,reference,miles,readSettings} from './coast-names.js';
++import {coastSites,lookup,distinctSite,reference,miles,readSettings,paddleWindow} from './coast-names.js';
+ export {reference};
+@@ -59,3 +59,4 @@
+   const context={area,place,places,pack,mode,day,slot,now,offline,target,rule:null,guide,styleGuide:mode==='Kayak'?undefined:styleGuide};
+-  const state=outlook(context);
++  const paddle=mode==='Kayak'?paddleWindow(slot,readSettings(trip.setup)):null;
++  const state=outlook(context,paddle?.duration);
+   if(mode==='Kayak'){
+@@ -68,3 +69,3 @@
+   }
+-  return {...ref,target,state,options,hideScore:false,tideName:pack?.tides?.name};
++  return {...ref,target,state,options,paddle,hideScore:false,tideName:pack?.tides?.name};
+ }
+@@ -275,3 +276,3 @@
+   return html`${limited && shore(trip,result,entry,offline,scores)}<section class="card inset" data-forecast>
+-    <div class="eyebrow">${windowLabel(slot)} PT · Regional forecast</div>
++    <div class="eyebrow">${result.paddle?hourLabel(slot)+' through '+hourLabel(result.paddle.back):windowLabel(slot)} PT · Regional forecast</div>
+     <h2>${place.station}</h2>
+--- a/paddle.js
++++ b/paddle.js
+@@ -4,3 +4,3 @@
+ import {assess,windowStart,hourLabel,clock,nowSec} from './day.js';
+-import {coastSites,lookup,miles,reference,launches,headings,readSettings,distinctSite} from './coast-names.js';
++import {coastSites,lookup,miles,reference,launches,headings,readSettings,paddleWindow,distinctSite} from './coast-names.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -51,4 +51,3 @@
+   const range=stored?.range||2;
+-  // A time switch can invalidate the previous deadline.
+-  const back=stored && stored.back>slot?stored.back:slot+4;
++  const {back,duration}=paddleWindow(slot,stored);
+   const heading=selected && stored?stored.heading:site?.heading||'auto';
+@@ -56,3 +55,3 @@
+   const code='k1.'+key+'.'+(range===.5?'half':range)+'.'+back+'.'+heading;
+-  return {site,key,slot,range,back,heading,choices,code};
++  return {site,key,slot,range,back,duration,heading,choices,code};
+ }
+@@ -74,4 +73,3 @@
+   const start=windowStart(trip.day,trip.slot);
+-  // Include the hourly forecast block that contains the return deadline.
+-  const duration=plan.back-trip.slot+1;
++  const {duration}=plan;
+   const r=assess({...trip,...ref,pack,now,offline},start,duration);
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1569,2 +1569,8 @@
+ }
++// The hourly block at the return deadline belongs to the outing. A later
++// start can invalidate a saved return. Use the same fallback at both points.
++export function paddleWindow(slot,stored){
++  const back=stored && stored.back>slot?stored.back:slot+4;
++  return {back,duration:back-slot+1};
++}
+ const aliases={
+--- a/day.js
++++ b/day.js
+@@ -228,17 +228,19 @@
+ /** @param {import('../types/model.js').Selection} context */
+-export function evaluate(context) {
++export function evaluate(context,duration=3) {
+   const {day,slot,now}=context;
+-  const {matching,...r}=assess(context,windowStart(day,slot),3);
++  const {matching,...r}=assess(context,windowStart(day,slot),duration);
+   const forecastGap=!!matching && !r.point?.hours?.length;
+-  const numeric=r.recent && r.rows.length===3 && r.rows.every(h=>valid(h[1]) && valid(h[4]));
+-  const current=referenceWindow(matching,r.point,r.start,now);
+-  const text=matching?.coastal;
++  const numeric=r.recent && r.rows.length===duration && r.rows.every(h=>valid(h[1]) && valid(h[4]));
++  // Three-hour backup readings cannot stand in for a different paddle window.
++  const fixed=duration===3?matching:null;
++  const current=referenceWindow(fixed,r.point,r.start,now);
++  const text=fixed?.coastal;
+   const zone=!numeric && !current && text && text.zone===context.area.zones[0] &&
+-    fresh(text.issued,now,12) && text.issued<=matching.saved ? text:null;
++    fresh(text.issued,now,12) && text.issued<=fixed.saved ? text:null;
+   const period=daytime(zone,r.start,day,slot);
+   const freshPeriod=period && !zone?.heldAt;
+-  const last=!numeric && !current && !freshPeriod?r.point?.lastBackup:undefined;
++  const last=fixed && !numeric && !current && !freshPeriod?r.point?.lastBackup:undefined;
+   const backup=current || (last && referenceWindow(last,last,r.start,now,36));
+-  const old=matching && !numeric && !backup && !freshPeriod && r.point?.previous;
+-  const previous=old && Array.isArray(old.hours) && old.saved<=matching.saved &&
++  const old=fixed && !numeric && !backup && !freshPeriod && r.point?.previous;
++  const previous=old && Array.isArray(old.hours) && old.saved<=fixed.saved &&
+     [old.saved,old.windAt,old.seaAt].every(t=>fresh(t,now,36)) &&
+@@ -339,6 +341,6 @@
+ /** @param {import('../types/model.js').Question} context */
+-export function outlook(context) {
++export function outlook(context,duration=3) {
+   const {area, place, guide, target, day} = context;
+-  const state = evaluate(context);
+-  const style=context.styleGuide?.rate(context,state,3);
++  const state = evaluate(context,duration);
++  const style=context.styleGuide?.rate(context,state,duration);
+   if(style)Object.assign(state,{title:style.title,reason:style.reason,comfortScore:style.comfortScore});
+@@ -348,3 +350,3 @@
+   const reference=inputs(context);
+-  const hours=[0,1,2].map(i=>atHour(context,reference,state.start+3600*i).fish);
++  const hours=Array.from({length:duration},(_,i)=>atHour(context,reference,state.start+3600*i).fish);
+   return {...state,style,card,history,rules,fishing:fishingWindow(reference,hours)};

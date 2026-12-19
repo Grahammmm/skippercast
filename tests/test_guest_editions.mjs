@@ -385,6 +385,35 @@ test('a guest kayak link keeps its launch and returns with wind and visibility e
   assert.equal(full.wind.out?.at,back);
 });
 
+test('the regional forecast on a kayak pin includes the return block and no later hours',async()=>{
+  const {readTrip,forecast}=await load('coast');
+  const {resolvePin}=await load('coast-map');
+  const {paddlePlan,span}=await load('paddle');
+  const {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-13',now=windowStart(day,7);
+  const pin=await resolvePin('pin-morro-bay-86291-207353',places,async path=>JSON.parse(await read(new URL('client'+path,kit))));
+  const at=h=>windowStart(day,h);
+  const hours=Array.from({length:11},(_,i)=>[at(10+i),7+i,12+i,180,2,10,1,12,8000]);
+  const pack={id:pin.region,saved:now,points:{avila:{windAt:now,seaAt:now,hours}},
+    zones:places.areas.find(a=>a.region===pin.region).zones.map(zone=>({zone,checked:now,events:[
+      {name:'Gale Watch',from:at(19)+60,until:at(21),expires:at(21)}
+    ]}))};
+  for(const back of [11,16,19]){
+    const trip=readTrip('#coast:'+pin.id+':Kayak:'+day+':10:halibut:k1.own.1.'+back+'.S',now,pin);
+    const launch=span(places,paddlePlan(pin,10,trip.setup),trip,pack,now,false);
+    const {state}=forecast(places,trip,pack,now,false);
+    assert.equal(state.metrics.wind,back-3);
+    assert.deepEqual(state.rows,launch.r.rows);
+    assert.equal(state.warnings.some(w=>w.name==='Gale Watch'),back===19);
+    assert.equal(state.comfortScore,back===19?1:null);
+    const broken=structuredClone(pack);
+    broken.points.avila.hours=hours.filter(h=>h[0]!==at(back));
+    const partial=forecast(places,trip,broken,now,false).state;
+    assert.equal(partial.metrics,null);
+    assert.deepEqual(partial.warnings,state.warnings);
+  }
+});
+
 test('an optional destination map reopens coastal pins in all 21 regions without routing to a port',async()=>{
   assert.ok(file('coast-map'),'the map picker is an optional guest module');
   const {chart,project,pinAt,resolvePin}=await load('coast-map');
