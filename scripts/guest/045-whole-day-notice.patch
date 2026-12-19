@@ -1,0 +1,232 @@
+--- a/app.js
++++ b/app.js
+@@ -18,6 +18,5 @@
+ const pinKey = 'rebuild-a-guest-plan-v1';
+-// A recheck (fresh) asks the service worker to wait for the network instead of
+-// answering with the saved copy after a moment.
++// A fresh check waits for the network even with a saved copy.
+ const load = async (path, onCache = ()=>{}, signal=AbortSignal.timeout(12000), fresh=false) => {
+-  // Use the anonymous directory preload. Requests for individual regions always omit credentials.
++  // Match only the directory preload.
+   const response = await fetch(path,{credentials:path===placesURL?'same-origin':'omit',redirect:'error',signal,
+@@ -66,4 +65,3 @@
+ let placing;
+-// Keep a visible match while the user adjusts more than one slider. Recompute
+-// its window each time. Leaving the page still consumes the daily notice.
++// Recompute visible matches until leaving consumes the daily notice.
+ const notices={visible:new Set(),delivered:/** @type {string[]} */([])};
+@@ -117,4 +115,3 @@
+     if (!c.pack || event.data?.region!==c.pack.id) return;
+-    // Two saves can start with the same old stamp. Compare a validated
+-    // update with the current page, but only verify that exact copy.
++    // Overlapping saves can advance the page. Verify only the current stamp.
+     const next=event.data.update;
+@@ -125,4 +122,3 @@
+       c.pack=next;
+-      // Only a successful live check can keep ratings. A newer cached
+-      // bulletin can add a warning but cannot restore Comfort.
++      // A cached warning cannot restore Comfort.
+       c.cached=c.cached || event.data.live!==true || !navigator.onLine;
+@@ -137,4 +133,3 @@
+
+-// The directory can handle a first click while the planner downloads.
+-// A direct link starts its regional forecast transfer in parallel too.
++// Start the planner alongside the directory and any linked forecast.
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
+@@ -144,3 +139,3 @@
+ load(placesURL).then(start).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,friendStamp,comparison,forecastResult,forecastClock},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,friendStamp,comparison,forecastResult,forecastClock,mapClock},
+   {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+@@ -456,5 +451,3 @@
+     const warn=key=>{
+-      // A redraw is not a new selection. Keep the empty, unresolvable
+-      // course for this trip even after the warning has been dismissed.
+-      // A new address or a different trip clears it in route or render.
++      // Preserve a missing course across redraws until the address or trip changes.
+       incoming={path:path(),code:'',failed:true};
+@@ -467,3 +460,5 @@
+       const changed=(failed=false)=>{
+-        if(page!==generation || incoming?.failed)return;
++        if(page!==generation)return;
++        mapClock(c,root.querySelector('.map-clock'));
++        if(incoming?.failed)return;
+         incoming=undefined;
+@@ -589,4 +584,3 @@
+   }
+-  // A first visit may not have the service worker's timeout yet. Keep
+-  // the directory usable while waiting, and ignore superseded requests.
++  // Keep the directory usable even before the service worker takes over.
+   const timeout=AbortSignal.timeout(12000);
+@@ -594,4 +588,3 @@
+   let cached=false;
+-  // The map was explicitly requested. Start its modules together while the
+-  // forecast is checked. The normal map view still owns the survey and errors.
++  // Start only requested map modules alongside the forecast.
+   if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
+@@ -1004,6 +997,4 @@
+   if (!old || !c.r) return;
+-  // A dialog can stay open past bulletin expiry, and an offline event can
+-  // arrive while a favorable chart is covered. Refresh both views.
+-  // A sheet can call current() independently. Expiry must be measured
+-  // against the last paint, including other windows in the open picker.
++  // Recheck both sheet and chart against the last paint. A sheet can
++  // advance the clock independently and cover an expired rating.
+   const crossed=t=>(paintedAt<t)!==(c.now<t);
+--- a/views.js
++++ b/views.js
+@@ -108,3 +108,3 @@
+ export function windowPhase(r,now) {
+-  return now>=r.start+10800?'Window ended':now>r.start?'Window started':'';
++  return now>=(r.returnAt??r.start+10800)?'Window ended':now>r.start?'Window started':'';
+ }
+@@ -369,9 +369,27 @@
+
+-export function mapView(ctx) {
+-  const {heat,mode,r}=ctx;
++const alertNames=alerts=>[...new Set(alerts.map(e=>e.name))].join(' · ');
++const marine=ctx=>activePlan(ctx)?.notice(ctx) ?? ctx.r;
++/** @param {Element|null} [button] */
++export function mapClock(ctx,button=null){
++  const r=marine(ctx);
+   const phase=windowPhase(r,ctx.now);
+-  const hours=windowLabel(ctx.slot).replace(' am – 10 am','–10 am').replace(' pm – 4 pm','–4 pm').replace(' – ','–');
+-  const warning=r.warnings.length>0 && icon('warning',15);
++  const hours=r.tripHours || windowLabel(ctx.slot).replace(' am – 10 am','–10 am').replace(' pm – 4 pm','–4 pm').replace(' – ','–');
++  const warning=(r.tripHours?r.draft==='Marine alert'||!r.checked:r.warnings.length>0) && icon('warning',15);
++  const action=r.tripHours?'warnings':'window';
+   // Let the rendered hours name the button, even when a narrow layout abbreviates them.
+-  const timeLabel=[windowLabel(ctx.slot)+' PT',phase].filter(Boolean).join(' · ');
++  const timeLabel=[(button || r.tripHours?hours:windowLabel(ctx.slot))+' PT',phase].filter(Boolean).join(' · ');
++  const when=html`<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`;
++  const face=html`${phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
++    <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:
++    html`${warning}${r.draft?html`<span>${when}<strong>Draft · ${r.draft}</strong></span>`:when}`}
++    ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}`;
++  if(button){
++    button.innerHTML=String(face);
++    button.setAttribute('data-do',action);
++    button.setAttribute('aria-description',timeLabel);
++  }
++  return html`<button class="map-clock" data-do="${action}" aria-description="${timeLabel}">${face}</button>`;
++}
++export function mapView(ctx) {
++  const {heat,mode,r}=ctx;
+   const group=mapChoices(ctx);
+@@ -385,6 +403,3 @@
+       <button class="map-mode" data-do="mode">${icon(mode,19)} ${mode}</button>
+-      <button class="map-clock" data-do="window" aria-description="${timeLabel}">
+-        ${phase?html`<span class="map-time"><span>${warning}${shortDay(r.start)}</span> <span class="map-hours">${hours}</span>
+-          <strong><span>Window </span>${phase.replace('Window ','')}</strong></span>`:html`${warning}<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`}
+-        ${warning && html`<span class="sr">Check marine notice</span>`}${icon('down',14)}</button>
++      ${mapClock(ctx)}
+       ${!guestOnly && html`<button class="base-choice" data-do="layer:${heat?'base':'species'}" aria-pressed="${String(!heat)}">${icon('layers',17)} ${heat?'Relief':'Fish'}</button>`}
+@@ -438,3 +453,3 @@
+ export function warnings(ctx) {
+-  const r=ctx.r, phase=windowPhase(r,ctx.now);
++  const r=marine(ctx), phase=windowPhase(r,ctx.now);
+   const zones=ctx.pack?.zones||[];
+@@ -442,3 +457,3 @@
+   const listed=zones.flatMap(z=>z.events.map(e=>({...e,zone:z.zone})));
+-  // Show alerts used by the score first.
++  // Show alerts for the displayed hours first.
+   const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
+@@ -448,4 +463,6 @@
+     ${e.expires<=ctx.now?html`<strong>Bulletin expired ${stamp(e.expires)}.</strong> Recheck.`:'Bulletin expires '+stamp(e.expires)+'.'}</p></div>`;
+-  return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${windowLabel(r.slot)} PT${phase && html` · <strong>${phase}</strong>`}</p>
+-    <p>${r.reason}</p>
++  return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${r.tripHours || windowLabel(r.slot)} PT${phase && html` · <strong>${phase}</strong>`}</p>
++    <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>Draft only. </strong>`}${r.reason}</p>
++    ${r.tripHours && html`<p>Route gaps can mark land or restricted water. Check each leg.</p>`}
++    ${r.tripHours && row('window','clock','Change departure')}
+     <div class="marine-check">${external(nws,'View the current marine forecast')}</div>
+@@ -453,3 +470,3 @@
+     <h3>During this trip</h3>
+-    ${selected.length?selected.map(entry):r.checked && html`<p>No listed alert overlaps this window.</p>`}
++    ${selected.length?selected.map(entry):r.checked && r.draft!=='Marine alert' && html`<p>No listed alert overlaps this window.</p>`}
+     ${zones.map(z=>html`<p class="caption">${z.zone} · ${z.checked?'Checked '+stamp(z.checked):z.events.length?'Saved bulletin · recheck':'Check unavailable'}</p>`)}
+@@ -624,5 +641,7 @@
+       ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
+-    case 'window': return sheet('Departure window',html`
+-      ${ctx.view==='map' && r.warnings.length>0 && row('warnings','warning',
+-        [...new Set(r.warnings.map(e=>e.name))].join(' · '),'Check marine notice')}
++    case 'window': {
++      const alerts=marine(ctx);
++      return sheet('Departure window',html`
++      ${ctx.view==='map' && alerts.warnings.length>0 && row('warnings','warning',
++        alertNames(alerts.warnings),alerts.tripHours || 'Check marine notice')}
+       ${dates(ctx)}
+@@ -633,2 +652,3 @@
+       <p>Three-hour windows at ${place.station}, Pacific time. Include time for your return.</p>`);
++    }
+     case 'hours': if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx)));
+--- a/map.js
++++ b/map.js
+@@ -1,3 +1,3 @@
+ import {html, nice, mapName, fishName, guestOnly, icon, element as el} from './ui.js';
+-import {habitats,mapChoices,hourLabel} from './day.js';
++import {habitats,mapChoices} from './day.js';
+ import {makeSpots,placePins,pinButtons} from './spots.js';
+@@ -160,4 +160,2 @@
+   const toFrame=xy=>project(xy,manifest.frame);
+-  const period=document.querySelector('[data-map-period]');
+-  const original=period?.textContent;
+   let course;
+@@ -168,6 +166,2 @@
+     holder.dataset.first=plan?.order[0]||'A';
+-    if(period){
+-      period.textContent=plan?hourLabel(ctx.slot)+'–'+hourLabel(ctx.itinerary.back):original||'';
+-      period.closest('button')?.setAttribute('aria-description',period.textContent+' PT');
+-    }
+     changed();
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,2 +1,2 @@
+-import {timeline,assess,clock,nowSec,shortDay,hourLabel,windowStart} from './day.js';
++import {timeline,assess,clock,checkZones,nowSec,shortDay,hourLabel,windowStart} from './day.js';
+ import {html,icon,external,fishName} from './ui.js';
+@@ -149,4 +149,3 @@
+   const warning=[...new Set(events.map(e=>e.name))].join(' · ') || null;
+-  const bulletin=events.map(e=>e.name+(e.from>start?' from '+clock(e.from):'')+
+-    (e.until<=back?' until '+clock(e.until):'')).join(' · ');
++  const bulletin=alertTimes(events,start,back);
+   return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,bulletin,worst,penalty,
+@@ -175,2 +174,28 @@
+
++// Keep the itinerary and the chart on the same Pacific clock.
++function alertTimes(events,start,back) {
++  return [...new Set(events.map(e=>e.name+(e.from>start?' from '+clock(e.from):'')+
++    (e.until<=back?' until '+clock(e.until):'')))].join(' · ');
++}
++
++// Use the current pack, including after a bulletin expires on an open map.
++export function boatNotice(ctx){
++  const plan=ctx.itinerary;
++  const {area,place,pack,slot,r}=ctx;
++  const matching=area.region===place.region && pack?.id===place.region?pack:null;
++  // Include the return second, just as the boat planner does.
++  const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot+1/3600);
++  const checked=alerts.checked && !ctx.offline;
++  const returnAt=r.start+(plan.back-slot)*3600;
++  const events=alerts.warnings.sort((a,b)=>a.from-b.from || a.until-b.until);
++  const extra=matching && plan.route?.warning?.split(' · ').filter(n=>!events.some(e=>e.name===n)) || [];
++  const alert=[alertTimes(events,r.start,returnAt),...extra].filter(Boolean).join(' · ');
++  const draft=alert?'Marine alert':!checked || plan.route?.complete===false?'Recheck':
++    plan.route?.worst<=2?'Rough ride':'';
++  const reason=alert || (draft==='Recheck'?'Some checks are missing. Refresh the plan.':
++    draft?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
++  return {...alerts,start:r.start,checked,draft,reason,returnAt,
++    tripHours:hourLabel(slot)+'–'+hourLabel(plan.back)};
++}
++
+ const hours=[9,10,11,12,13,14,15,16,17,18,19];
+@@ -237,3 +262,3 @@
+   if(!route)return null;
+-  return {key:itineraryKey(ctx),ramp,back,speed,route,shown:true,code,picks};
++  return {key:itineraryKey(ctx),notice:boatNotice,ramp,back,speed,route,shown:true,code,picks};
+ }
+@@ -288,3 +313,3 @@
+       const shown=!!ctx.itinerary?.shown && ctx.itinerary.key===key;
+-      ctx.itinerary={key,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
++      ctx.itinerary={key,notice:boatNotice,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
+       const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
