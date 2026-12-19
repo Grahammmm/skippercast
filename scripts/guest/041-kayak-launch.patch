@@ -1,0 +1,638 @@
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -285,8 +285,3 @@
+     <small>Approximate destination only. Confirm local access and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','current rules')}.</small>
+-    <details class="fine"><summary>Map sources</summary>
+-      <p>NOAA NGS CUSP shoreline. Historical depth shading. Blank areas can lack data. Not for navigation.</p>
+-      ${m.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
+-      <p>CDFW Marine Region GIS Lab · ds582, clipped. Includes ${external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA exclusions')} in the south.
+-        Checked ${m.exclusions.geaChecked}. Boundaries may have changed.</p>
+-    </details>
++    ${mapCredits(m)}
+     ${credits}
+@@ -300 +295,140 @@
+ }
++
++// Reject nearby names on the other side of a headland or an isthmus.
++// This coarse, bounded screen never draws a course, tests depths or says
++// that a passage is open. A diagonal cannot cut between two land cells.
++export function reachable(mask,n,x,y,limit){
++  const cost=new Uint16Array(n*n).fill(65535);
++  /** @type {number[][]} */
++  const queue=Array.from({length:limit+1},()=>[]);
++  const start=x+n*y;
++  if(!mask[start])return cost;
++  cost[start]=0;
++  queue[0].push(start);
++  for(let d=0;d<=limit;d++){
++    for(const i of queue[d]){
++      if(cost[i]!==d)continue;
++      for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
++        if(!a && !b || a && (i%n+a<0 || i%n+a>=n))continue;
++        const j=i+a+b*n;
++        if(!mask[j] || a && b && (!mask[i+a] || !mask[i+b*n]))continue;
++        const c=d+(a && b?3:2);
++        if(c>limit || c>=cost[j])continue;
++        cost[j]=c;queue[c].push(j);
++      }
++    }
++  }
++  return cost;
++}
++function screenWaters(m,water,site,options,x,y,radius){
++  // One cell per overview pixel. Reserve a small rim for shoreline points.
++  const mid=Math.ceil(radius)+5,n=mid*2+1;
++  const sheet=document.createElement('canvas');
++  sheet.width=sheet.height=n;
++  const g=sheet.getContext('2d');
++  if(!g || n>550)return [];
++  g.translate(mid+.5-x,mid+.5-y);
++  g.fill(water,'evenodd');
++  g.globalCompositeOperation='destination-out';
++  g.lineWidth=2;
++  for(const row of m.exclusions.rings){
++    const zone=path([row]);g.fill(zone);g.stroke(zone);
++  }
++  const rgba=g.getImageData(0,0,n,n).data;
++  const mask=Uint8Array.from({length:n*n},(_,i)=>Number(rgba[4*i+3]>=150));
++  const snap=(a,b)=>{
++    let best;
++    for(let u=Math.round(a)-3;u<=Math.round(a)+3;u++)for(let v=Math.round(b)-3;v<=Math.round(b)+3;v++){
++      const gap=Math.hypot(u-a,v-b);
++      if(!mask[u+n*v] || gap*metres(site.xy[1])>180 || best && best.gap<=gap)continue;
++      best={u,v,gap};
++    }
++    return best;
++  };
++  const entry=snap(mid,mid);
++  if(!entry)return [];
++  const dist=reachable(mask,n,entry.u,entry.v,Math.floor(radius*2));
++  return options.filter(p=>{
++    const [u,v]=project(p.xy,m.frame);
++    const point=snap(mid+u-x,mid+v-y);
++    return point && dist[point.u+n*point.v]/2+entry.gap+point.gap<=radius;
++  }).slice(0,3);
++}
++
++// The radius is a straight-line comparison. No connecting route, inferred
++// passage through a breakwater or unseen depth surface underneath the ring.
++let backdrop;
++export async function rangeMap(canvas,site,range,options,focus,load){
++  const id=site.region;
++  if(!backdrop || backdrop.id!==id){
++    const image=new Image();
++    image.src='/rebuild-a/9ba2424af790d98fda2a/maps/'+id+'.webp';
++    const request=Promise.all([chart(id,load),import('./shelf.js'),image.decode()])
++      .then(([m,{shelf}])=>({m,image:shelf(image),water:path(m.rings),zones:path(m.exclusions.rings)}));
++    backdrop={id,request};
++    request.catch(()=>{if(backdrop?.request===request)backdrop=undefined;});
++  }
++  const {m,image,water,zones}=await backdrop.request;
++  if(!canvas.isConnected)return;
++  const [x,y]=project(site.xy,m.frame);
++  const [,,w,h]=m.frame;
++  if(x<0||x>=w||y<0||y>=h)throw Error('Range outside survey');
++  const distance=range*1609.344/metres(site.xy[1]);
++  const list=screenWaters(m,water,site,options,x,y,distance);
++  const g=canvas.getContext('2d');
++  const paint=()=>{
++    const width=canvas.clientWidth,height=canvas.clientHeight;
++    if(!width||!height)return;
++    const d=Math.min(2,devicePixelRatio||1);
++    canvas.width=Math.round(width*d);canvas.height=Math.round(height*d);
++    const radius=.412*Math.min(width,height),scale=radius/distance;
++    g.setTransform(d,0,0,d,0,0);
++    g.fillStyle='#cedbd9';g.fillRect(0,0,width,height);
++    g.translate(width/2,height/2);
++    g.save();
++    g.scale(scale,scale);g.translate(-x,-y);
++    g.fillStyle='#f4efdc';g.fillRect(0,0,w,h);g.clip(water,'evenodd');
++    g.fillStyle='#44788b';g.fillRect(0,0,w,h);g.drawImage(image,0,0,w,h);
++    g.fillStyle='#c9530f70';g.strokeStyle='#a03608';g.lineWidth=1.2/scale;
++    g.fill(zones);g.stroke(zones);g.restore();
++    g.beginPath();g.arc(0,0,radius,0,Math.PI*2);g.lineWidth=4;g.strokeStyle='#fffef4';g.stroke();
++    g.setLineDash([7,4]);g.strokeStyle='#0c4946';g.lineWidth=2;g.stroke();g.setLineDash([]);
++    g.font='bold 13px DM,sans-serif';g.textAlign='center';g.textBaseline='middle';
++    const dot=(a,b,title,fill)=>{
++      g.beginPath();g.arc(a,b,13,0,Math.PI*2);g.fillStyle=fill;g.fill();
++      g.lineWidth=2;g.strokeStyle='#fff';g.stroke();g.fillStyle=fill==='#073b43'?'white':'#073b43';
++      g.fillText(title,a,b);
++    };
++    const busy=[[0,0]],dots=list.map((p,i)=>{
++      const [u,v]=project(p.xy,m.frame),a=(u-x)*scale,b=(v-y)*scale;
++      const free=(u,v)=>Math.abs(u)<width/2-15 && Math.abs(v)<height/2-15 && busy.every(([c,f])=>Math.hypot(c-u,f-v)>29);
++      for(let j=0;j<24;j++){
++        const shift=j<12?30:58,t=j*Math.PI/6;
++        if(free(a,b))break;
++        const u=a+Math.cos(t)*shift,v=b+Math.sin(t)*shift;
++        if(!free(u,v))continue;
++        g.strokeStyle='#073b43';g.lineWidth=1.5;g.beginPath();g.moveTo(a,b);g.lineTo(u,v);g.stroke();
++        g.fillStyle='#073b43';g.beginPath();g.arc(a,b,2.5,0,Math.PI*2);g.fill();busy.push([u,v]);
++        return {a:u,b:v,i};
++      }
++      busy.push([a,b]);return {a,b,i};
++    });
++    for(const {a,b,i} of dots)dot(a,b,'ABC'[i],i===focus?'#ffcf75':'#073b43');
++    dot(0,0,'L','#8ce9cd');
++    canvas.dataset.ring=String(range);
++    canvas.dataset.labels=dots.map(p=>'ABC'[p.i]).join('');
++  };
++  const observer=new ResizeObserver(()=>{if(!canvas.isConnected)observer.disconnect();else paint();});
++  observer.observe(canvas);
++  paint();
++  return {m,list,highlight:i=>{focus=i;paint();}};
++}
++
++export function mapCredits(m){
++  return html`<details class="fine"><summary>Map sources</summary>
++      <p>NOAA NGS CUSP shoreline. Historical depth shading. Blank areas can lack data. Not for navigation.</p>
++      ${m.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
++      <p>CDFW Marine Region GIS Lab · ds582, clipped. Includes ${external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA exclusions')} in the south.
++        Checked ${m.exclusions.geaChecked}. Boundaries may have changed.</p>
++    </details>`;
++}
+--- a/paddle.js
++++ b/paddle.js
+@@ -1 +1,274 @@
++// Launch and deadline belong to the outing. A hand-entered breaker report
++// is for this page only and never enters storage, requests or the trip link.
++import {html,decimal,icon,external} from './ui.js';
++import {assess,windowStart,hourLabel,clock,nowSec} from './day.js';
++import {coastSites,lookup,miles,reference,launches,headings,readSettings,distinctSite} from './coast-names.js';
++import {weights} from './catalog/fishing-v1.js';
++import {readCurrent} from './current.js';
++import {rangeMap,mapCredits} from './coast-map.js';
++import * as conditions from './conditions.js';
+
++const compass=d=>headings[Math.round(((d%360)+360)%360/45)%8];
++const isDir=d=>Number.isFinite(d)&&d>=0&&d<=360;
++const lowVisibilityKm=weights.visibilityM[1]/1000;
++
++// Wind direction is FROM. Compare each hour including the return, even
++// when the highest speed is earlier, or the next hour has missing data.
++export function offshore(rows,heading){
++  const bearing=headings.indexOf(heading);
++  let complete=rows.length>0 && bearing>=0,peak,out;
++  for(const row of rows){
++    const [,kt,,from]=row;
++    if(!Number.isFinite(kt)||kt<0||kt>200||!isDir(from)){
++      complete=false;continue;
++    }
++    const part=kt*Math.cos((from+180-bearing*45)*Math.PI/180);
++    if(bearing>=0 && part>1e-6 && (!out||part>out.part))out={kt,from,at:row[0],part};
++    if(!peak||kt>peak.kt)peak={kt,from,at:row[0]};
++  }
++  return {complete,outward:!!out,out,peak};
++}
++export {readSettings};
++export function paddlePlan(spot,slot,setup=''){
++  const stored=readSettings(setup);
++  const choices=launches.flatMap(a=>{
++    const p=lookup(a.id);
++    if(!p || !a.xy || p.caution || spot.unconfirmed || p.region!==spot.region || p.island!==spot.island)return [];
++    const distance=miles(spot.xy,a.xy);
++    return distance<=20?[{...p,...a,distance,own:false}]:[];
++  }).sort((a,b)=>a.distance-b.distance);
++  // An unknown entrance is an explicit planning assumption, never a facility.
++  if(!spot.caution && !spot.unconfirmed && !['Pier','Jetty'].includes(spot.type) && !choices.some(c=>c.id===spot.id)){
++    const manual={...spot,own:true,type:'Check access',distance:0,heading:'auto',
++      source:'',access:'Confirm an entry here or move the map pin to the actual launch.'};
++    if(spot.type==='Map pin' || choices[0]?.distance>2)choices.unshift(manual);
++    else choices.push(manual);
++  }
++  const selected=choices.find(c=>stored?.site===(c.own?'own':c.id));
++  // A warning at the selected point must not silently move the launch.
++  // Another listed entry requires a separate choice, even on an old link.
++  const site=spot.caution||spot.unconfirmed?null:selected||choices[0]||null;
++  const range=stored?.range||2;
++  // A time switch can invalidate the previous deadline.
++  const back=stored && stored.back>slot?stored.back:slot+4;
++  const heading=selected && stored?stored.heading:site?.heading||'auto';
++  const key=site?.own?'own':site?.id||'own';
++  const code='k1.'+key+'.'+(range===.5?'half':range)+'.'+back+'.'+heading;
++  return {site,key,slot,range,back,heading,choices,code};
++}
++
++export function waterOptions(plan,target='reef-fish'){
++  if(!plan.site)return [];
++  const {site,range}=plan;
++  return coastSites.filter(p=>distinctSite(p,site) && p.island===site.island && p.region===site.region &&
++    !p.caution && ['Beach','Cove','Point'].includes(p.type))
++    .map(p=>({...p,miles:miles(site.xy,p.xy),fit:p.type===(target==='halibut'?'Beach':'Cove')}))
++    .filter(p=>p.miles>.08 && p.miles<=range)
++    .sort((a,b)=>a.miles-b.miles+.25*(Number(b.fit)-Number(a.fit))).slice(0,20);
++}
++export function surfReference(site){
++  return site?.id==='olde-port-beach' && site.region==='morro-bay'?{id:'port-san-luis',region:site.region}:null;
++}
++export function span(places,plan,trip,pack,now,offline){
++  const ref=reference(places,plan.site);
++  const start=windowStart(trip.day,trip.slot);
++  // Include the hourly forecast block that contains the return deadline.
++  const duration=plan.back-trip.slot+1;
++  const r=assess({...trip,...ref,pack,now,offline},start,duration);
++  const current=!offline && r.recent && start>=now;
++  const usable=current && !!r.metrics;
++  // Keep known hazards on either side of a gap. Never call the remaining
++  // hours complete merely because each available wind has a bearing.
++  const wind=offshore(current?r.rows:[],plan.heading);
++  const whole=r.rows.length===duration && r.rows.every((h,i)=>h[0]===start+i*3600);
++  if(!whole)wind.complete=false;
++  let lowest,count=0;
++  if(current)for(const row of r.rows){
++    const metres=row[8];
++    if(metres==null || !Number.isFinite(metres) || metres<0)continue;
++    count++;
++    const km=metres/1000;
++    if(!lowest || km<lowest.km)lowest={km,at:row[0]};
++  }
++  const visibility=whole && count===duration && lowest?lowest.km:null;
++  const partialLow=visibility==null && lowest && lowest.km<lowVisibilityKm?lowest:undefined;
++  return {...ref,r,usable,wind,visibility,partialLow};
++}
++
++const field=(title,id,value,options)=>html`<label>${title}<select id="${id}">
++  ${options.map(([k,text])=>html`<option value="${k}" ${k===value && html`selected`}>${text}</option>`)}
++</select></label>`;
++const near=m=>m<.1?'Under 0.1 mi':decimal(m)+' mi';
++const units=[.5,1,2,3,5,8];
++function brief(reading,plan){
++  const {wind,r,usable,visibility,partialLow}=reading;
++  const warnings=[...new Set(r.warnings.map(w=>w.name))];
++  const incomplete=!r.checked || r.warnings.some(w=>w.stale);
++  const peak=wind.out||wind.peak;
++  const note=wind.outward?'Offshore wind · the return could be harder':
++    !wind.complete?'Offshore wind unknown':'Offshore wind · none indicated';
++  return html`${warnings.length>0 && html`<p class="adverse"><strong>${warnings.join(' · ')}</strong><br>
++    Alert overlaps the trip or return hour. Recheck with ${external('https://www.weather.gov/marine/','NWS')}.</p>`}
++    ${incomplete && html`<p class="adverse">Current marine alerts need verification.</p>`}
++    <div class="${wind.outward||!wind.complete?'adverse':'paddle-wind'}">
++      <strong>${note}</strong>
++      ${peak && html`<br>${decimal(peak.kt)} kt from ${compass(peak.from)} at ${clock(peak.at)} PT. `}
++      ${!wind.complete && html`<br>${plan.heading==='auto'?'Set the direction toward open water.':'Wind direction missing for part of this outing.'}`}
++    </div>
++    ${usable?html`<p>Peak wind ${decimal(r.metrics.wind)} kt · gusts ${decimal(r.metrics.gust)} kt.
++      Swell ${decimal(r.metrics.swell)} ft · up to ${decimal(r.metrics.swellPeriod)} s.</p>`:
++      html`<p class="adverse">Incomplete wind or sea data through the return. Check the forecast again.</p>`}
++    <p class="${partialLow || visibility!=null && visibility<lowVisibilityKm?'adverse':''}">Visibility · ${partialLow?
++      'model shows '+decimal(partialLow.km)+' km at '+clock(partialLow.at)+' PT. Some hours are missing':
++      visibility==null?'no complete estimate':'model minimum '+decimal(visibility)+' km'}.
++      Check ${external('https://www.weather.gov/safety/fog-boating','fog')} locally.</p>
++    <small>${reading.place.station} · ${near(reading.miles)} from launch. Regional forecast from ${hourLabel(plan.slot)} through ${hourLabel(plan.back)} PT.</small>`;
++}
++function flowText(flow,now){
++  if(flow===undefined)return 'Checking the surface forecast…';
++  if(!flow || flow.expires<=now)return 'No recent surface estimate near launch.';
++  const speed=Math.hypot(flow.u,flow.v)*1.9438445;
++  const toward=speed<.1?'':(' toward '+compass(Math.atan2(flow.u,flow.v)*180/Math.PI));
++  return 'Model '+(speed<.1?'under 0.1':decimal(speed))+' kt'+toward+' at '+clock(flow.time)+' PT · '+decimal(flow.km)+' km from launch. Local flow can differ.';
++}
++function surf(plan,reading,now,observed){
++  const {site}=plan;
++  const ref=surfReference(site);
++  const wave=ref && reading.usable?conditions.nearLaunch(ref,reading.r.start,now):null;
++  const note=site.id==='ventura-ramp'?'Check the ramp and the harbor mouth separately.':
++    site.id==='two-harbors'?'Check the cove and ask the rental desk about the return.':
++    'Watch the breakers and check again before coming ashore.';
++  const recent=observed?.id===site.id && observed.at<=now && observed.at>now-1800?observed:null;
++  return html`<h3>Launch surf</h3>
++    <p>${wave && html`<strong>${decimal(wave.feet)} ft · ${decimal(wave.period)} s</strong>
++      near ${wave.name}. CDIP model, about 1.1 mi from the beach. `}
++      ${recent?'You saw '+recent.value+' ft at '+clock(recent.at)+' PT. This is your observation, not a forecast.':
++        'Breaking surf at this entry is unknown.'} ${note}</p>
++    <div class="paddle-fields">
++      ${field('Breakers you see now','observed',recent?.value||'',[['','Not checked'],...['0','1','2','3','4','5','6+'].map(v=>[v,v+' ft'])])}
++      ${field('Toward open water','outward',plan.heading,[['auto','Set direction'],...headings.map(v=>[v,v])])}
++    </div>
++    <small>Observation stays on this page for 30 minutes. Verify the shore direction used for wind, especially in a cove.</small>
++    <p>${['Central','South'].includes(reading.area.group) && html`${external('https://polar.ncep.noaa.gov/nwps/nwpsloop.php?site=LOX','NWS nearshore guidance')} · check coverage and time. `}
++      ${external('https://www.nps.gov/chis/planyourvisit/kayaking.htm','Paddling precautions')}</p>`;
++}
++
++function launch(plan){
++  const {site,slot,choices}=plan;
++  const times=Array.from({length:19-slot},(_,i)=>[slot+i+1,hourLabel(slot+i+1)]);
++  return html`<div class="eyebrow">Kayak · launch</div>
++    ${choices.length>1?field('Choose an entry','kayak-entry',plan.key,choices.map(p=>[p.own?'own':p.id,p.name+' · '+p.type])):
++      html`<h2>${site.name}</h2>`}
++    <p><strong>${site.source?external(site.source,site.type):site.type}</strong> · ${site.access}</p>
++    <div class="paddle-fields">
++      ${field('Max radius','max-paddle',plan.range,units.map(n=>[n,n+' mi']))}
++      ${field('Return by · PT','return-by',plan.back,times)}
++    </div>
++    ${site.distance>.1 && html`<p class="${site.distance>plan.range?'adverse':'caption'}">Your destination is ${near(site.distance)}
++      from here${site.distance>plan.range?', outside this radius':''}.</p>`}`;
++}
++function suggestions(list,focus,target){
++  return html`${list.length?html`<p>Nearest first, with a slight preference for ${target==='halibut'?'beaches':'coves'}.</p>
++      <div class="port-stack">${list.map((p,i)=>html`<button class="row" id="water-${p.id}" data-highlight="${i}" aria-pressed="${String(i===focus)}">
++        <span class="symbol">${'ABC'[i]}</span><span><strong>${p.name}</strong>
++        <small>${p.type} · ${near(p.miles)} from launch</small></span>${icon('pin',18)}</button>`)}</div>`:
++      html`<p>No nearby spots passed the shoreline screen at this radius.</p>`}`;
++}
++function radius(plan){
++  return html`<section class="card inset" data-range>
++    <div class="section-line"><h2>${icon('map')} ${plan.range} mi radius</h2><b>↑ N</b></div>
++    <p>L marks the launch. Orange marks restricted areas on file.</p>
++    <canvas id="paddle-map" role="img" aria-label="${plan.range} mile radius around ${plan.site.name}. Spots listed below."></canvas>
++    <div data-map-credit role="status"></div>
++    <div data-water-options>Checking nearby waters…</div>
++    <p class="caption">Straight-line distances. The shoreline screen can miss barriers. Allow for wind, current and the paddle back. Check
++      ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected waters')} and access locally. Fish presence unknown.</p>
++  </section>`;
++}
++export function planner(places,trip,pack,load,ready,change){
++  let observed,request,plan,list,target,currentLabel,focus=-1;
++  function current(site,at,now,offline){
++    if(offline){request=null;return null;}
++    if(request?.id!==site.id || request.start!==at || now<request.checked || now-request.checked>=300 ||
++       request.flow && request.flow.expires<=now){
++      const next={id:site.id,start:at,checked:now,flow:undefined};
++      request=next;
++      readCurrent(site.region,site.xy,at,now).then(flow=>{
++        if(request!==next)return;
++        request.flow=flow;
++        if(currentLabel?.isConnected)currentLabel.textContent=flowText(navigator.onLine?flow:null,nowSec());
++      });
++    }
++    return request.flow;
++  }
++  function render(result,now,offline){
++    plan=paddlePlan(trip.spot,trip.slot,trip.setup);
++    const {site}=plan;
++    if(!site){
++      result.hideScore=true;
++      return html`<section class="card inset"><h2>Choose another launch</h2>
++        <p>No confirmed launch here. Check access and protected areas at the entry.</p>
++        ${plan.choices.map(c=>html`<a class="row" href="#coast:${c.id}:Kayak:${trip.day}:${trip.slot}:${result.target}">
++          <span>Check ${c.name}<small>${decimal(c.distance)} mi away in a straight line</small></span>${icon('next',17)}</a>`)}
++        <a class="link" href="#coast:map:${trip.spot.region}:${trip.spot.id}">Pick on map</a></section>`;
++    }
++    const reading=span(places,plan,trip,pack,now,offline);
++    const ref=surfReference(site);
++    if(ref && !offline)conditions.load(ref,'Shore',now,ready);
++    const flow=current(site,reading.r.start,now,offline);
++    target=result.target;
++    list=waterOptions(plan,target);
++    if(observed && (observed.at>now || observed.at<=now-1800))observed=null;
++    const caution=!reading.usable || !reading.r.checked || reading.r.warnings.length>0 ||
++      !reading.wind.complete || reading.wind.outward || reading.visibility==null || reading.visibility<lowVisibilityKm;
++    if(caution)result.hideScore=true;
++    return html`<section class="card inset" data-paddle data-kayak-launch="${site.id}">
++      ${launch(plan)}
++      ${brief(reading,plan)}
++      <p><strong>Current</strong> · <span data-current-flow>${flowText(flow,now)}</span></p>
++      ${surf(plan,reading,now,observed)}
++    </section>${radius(plan)}`;
++  }
++  function attach(root){
++    const card=root.querySelector('[data-paddle]');
++    if(!card)return;
++    currentLabel=card.querySelector('[data-current-flow]');
++    const value=id=>card.querySelector('#'+id)?.value;
++    card.onchange=e=>{
++      const launchChanged=e.target.id==='kayak-entry';
++      if(e.target.id==='observed'){
++        observed=e.target.value?{value:e.target.value,id:plan.site.id,at:nowSec()}:null;
++      }else{
++        const site=value('kayak-entry')||plan.key;
++        const range=value('max-paddle');
++        const field=plan.choices.find(c=>(c.own?'own':c.id)===site);
++        const direction=launchChanged?field?.heading:value('outward');
++        const setup=['k1',site,range==='0.5'?'half':range,value('return-by'),direction].join('.');
++        if(!readSettings(setup))return;
++        trip.setup=paddlePlan(trip.spot,trip.slot,setup).code;
++        change(['#coast',trip.spot.id,'Kayak',trip.day,trip.slot,target,trip.setup].join(':'));
++        if(launchChanged)observed=null;
++        focus=-1;
++      }
++      ready();
++    };
++    const canvas=root.querySelector('#paddle-map');
++    const credit=root.querySelector('[data-map-credit]');
++    const spots=root.querySelector('[data-water-options]');
++    rangeMap(canvas,plan.site,plan.range,list,focus,load).then(shown=>{
++      if(!shown || !canvas.isConnected)return;
++      credit.innerHTML=String(mapCredits(shown.m));
++      spots.innerHTML=String(suggestions(shown.list,focus,target));
++      const buttons=spots.querySelectorAll('[data-highlight]');
++      for(const button of buttons)button.onclick=()=>{
++        focus=+button.dataset.highlight;
++        for(const el of buttons)el.setAttribute('aria-pressed',String(button===el));
++        shown.highlight(focus);
++        canvas.scrollIntoView({block:'nearest'});
++      };
++    }).catch(()=>{
++      if(canvas.isConnected){canvas.hidden=true;spots.textContent='Chart unavailable. Reconnect to refresh.';}
++    });
++  }
++  return {render,attach};
++}
+--- a/coast.js
++++ b/coast.js
+@@ -6,3 +6,4 @@
+ import * as styleGuide from './conditions.js';
+-import {coastSites,lookup,distinctSite} from './coast-names.js';
++import {coastSites,lookup,distinctSite,reference,miles,readSettings} from './coast-names.js';
++export {reference};
+
+@@ -16,23 +17,3 @@
+ const mpa='https://wildlife.ca.gov/Conservation/Marine/MPAs/';
+-const miles=(a,b)=>{
+-  const r=Math.PI/180;
+-  const h=Math.sin((a[1]-b[1])*r/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin((a[0]-b[0])*r/2)**2;
+-  return 7918*Math.asin(Math.sqrt(h));
+-};
+ const distance=m=>m<.1?'Under 0.1 mi':decimal(m)+' mi';
+-function nearest(spot,options,coords){
+-  return options.map(p=>({p,miles:miles(spot.xy,coords(p))})).sort((a,b)=>a.miles-b.miles)[0];
+-}
+-export function reference(places,spot){
+-  const area=places.areas.find(a=>a.region===spot.region);
+-  if(!area)throw Error('Outside coastal coverage');
+-  const source=nearest(spot,[area,...places.ports.filter(p=>p.region===area.region)],p=>p.xy);
+-  const facility=spot.island==='catalina'?nearest(spot,[lookup('avalon'),lookup('two-harbors')],p=>p.xy):
+-    nearest(spot,places.ports,p=>p.center);
+-  // The custom ID prevents a station from supplying a port's surf, catch
+-  // history, nearshore model, color observation or local entry notes.
+-  const place={...source.p,id:'coast-'+spot.id,name:spot.name,center:spot.xy};
+-  return {area,place,miles:source.miles,service:facility.p,away:facility.miles};
+-}
+-
+ export function nearby(spot,mode,target=''){
+@@ -49,5 +30,6 @@
+ export function readTrip(hash,now,pin){
+-  const [key,id,mode,day,time,target,extra]=hash.split(':');
++  const [key,id,mode,day,time,target,setup,extra]=hash.split(':');
+   const spot=pin && pin.id===id?pin:lookup(id);
+-  if(key!=='#coast' || !spot || extra!==undefined || mode!==undefined && !styles.some(([m])=>m===mode) ||
++  if(key!=='#coast' || !spot || extra!==undefined || setup!==undefined && (mode!=='Kayak' || !readSettings(setup)) ||
++    mode!==undefined && !styles.some(([m])=>m===mode) ||
+     day!==undefined && (!/^20\d\d-\d\d-\d\d$/.test(day) || !/^(7|10|13)$/.test(time)) ||
+@@ -56,3 +38,3 @@
+   const usable=day && day>=today && day<=shift(today,6) && day===shift(day,0) && windowStart(day,+time)>=now;
+-  return {spot,mode,target,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
++  return {spot,mode,target,setup,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
+ }
+@@ -82,3 +64,3 @@
+   }
+-  return {...ref,target,state,options,tideName:pack?.tides?.name};
++  return {...ref,target,state,options,hideScore:false,tideName:pack?.tides?.name};
+ }
+@@ -173,2 +155,3 @@
+   const {target,options}=result;
++  const end=trip.setup?':'+trip.setup:'';
+   const today=dateKey(now);
+@@ -180,6 +163,6 @@
+       const next=slots.find(h=>windowStart(date,h)>=now);
+-      return html`<button data-jump="${link(spot,mode,date,t<now && next?next:slot,target)}"
++      return html`<button data-jump="${link(spot,mode,date,t<now && next?next:slot,target)+end}"
+         ${!next && html`disabled`} aria-pressed="${String(day===date)}"><b>${i?weekday(t):'Today'}</b><span>${date.slice(-2)}</span></button>`;
+     })}</div>
+-    <div class="seg" role="group" aria-label="Starting hour">${slots.map(h=>html`<button data-jump="${link(spot,mode,day,h,target)}"
++    <div class="seg" role="group" aria-label="Starting hour">${slots.map(h=>html`<button data-jump="${link(spot,mode,day,h,target)+end}"
+       ${windowStart(day,h)<now && html`disabled`} aria-pressed="${String(h===slot)}">${hourLabel(h)}</button>`)}</div>
+@@ -187,3 +170,3 @@
+     ${options.length>0 && html`<details class="goal"><summary>Target · ${fishName(result.state.card)}</summary>
+-      ${options.map(card=>html`<a class="row" href="${link(spot,mode,day,slot,card.id)}">${fishName(card)} ${card.id===target && icon('check',17)}</a>`)}</details>`}
++      ${options.map(card=>html`<a class="row" href="${link(spot,mode,day,slot,card.id)+end}">${fishName(card)} ${card.id===target && icon('check',17)}</a>`)}</details>`}
+   </div>`;
+@@ -210,5 +193,5 @@
+       <button class="link" data-do="reload">Try again</button></p>`}
+-    ${ready && !trip.spot.caution && html`<p><strong>${r.title}.</strong> ${r.reason}</p>`}
+-    ${ready && !trip.spot.caution && (mode==='Kayak' ? !!m : r.comfortScore!=null) && html`<div class="section-line coast-score">
+-      <span>${style?.label || (mode==='Kayak'?'Paddle':'Boat comfort')} <b>${r.comfortScore==null?'Check entry':r.comfortScore+'/10'}</b></span>
++    ${ready && mode!=='Kayak' && !trip.spot.caution && html`<p><strong>${r.title}.</strong> ${r.reason}</p>`}
++    ${ready && !result.hideScore && !trip.spot.caution && (mode==='Kayak'?!!m:r.comfortScore!=null) && html`<div class="section-line coast-score">
++      ${mode!=='Kayak' && html`<span>${style?.label || 'Boat comfort'} <b>${r.comfortScore}/10</b></span>`}
+       <span>Fishing <b>${r.fishing.score}/10</b></span></div>
+@@ -217,3 +200,3 @@
+       ${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}</div>
+-      <p class="caption">Swell ${decimal(m.swell)} ft · ${decimal(m.swellPeriod)} s${!sea?' offshore. Breaking surf at the entry is unknown.':'.'}</p>`:
++      <p class="caption">Swell ${decimal(m.swell)} ft · ${decimal(m.swellPeriod)} s${!sea?mode==='Kayak'?' offshore.':' offshore. Breaking surf at the entry is unknown.':'.'}</p>`:
+       html`<p>Incomplete sea readings for this window. Check the ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
+@@ -241,3 +224,3 @@
+ if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
+-export async function openCoast(root,places,load,active){
++export async function openCoast(root,places,load,active,change){
+   const id=location.hash.split(':')[1];
+@@ -291,5 +274,7 @@
+   const reading=last;
+-  const response=await reading.request;
++  const [response,paddle]=await Promise.all([reading.request,mode==='Kayak'?import('./paddle.js'):null]);
+   if(reading===last && (!response || response.cached))last=undefined;
++  if(!active() || !plan.isConnected)return;
+   let lastView='';
++  const planner=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
+   const paint=()=>{
+@@ -304,2 +289,3 @@
+     const view=String(html`${selector(trip,now,result)}
++      ${planner?.render(result,now,offline)}
+       ${booking && services}
+@@ -307,8 +293,11 @@
+       ${entry && html`<section class="card inset"><h2>Access</h2>${entry}</section>`}
+-      ${mode!=='Boat' && !booking && !limited && compare(trip,result)}
++      ${mode!=='Boat' && !booking && !planner && !limited && compare(trip,result)}
+       ${!booking && services}`);
+     if(view===lastView)return;
+-    const targetOpen=plan.querySelector('details[open]');
++    const opened=[...plan.querySelectorAll('details')].map(el=>el.open);
++    const focus=plan.contains(document.activeElement)?document.activeElement?.id:'';
+     plan.innerHTML=lastView=view;
+-    if(targetOpen)plan.querySelector('details')?.setAttribute('open','');
++    plan.querySelectorAll('details').forEach((d,i)=>d.open=!!opened[i]);
++    planner?.attach(plan);
++    if(focus)document.getElementById(focus)?.focus({preventScroll:true});
+   };
+--- a/style.css
++++ b/style.css
+@@ -127,2 +127,9 @@
+ .coast-plan h2{margin-bottom:6px}
++.paddle-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
++[data-paddle] label{display:block;font-size:14px;font-weight:700}
++[data-paddle] select{width:100%;font:inherit;font-size:16px;color:inherit;border:1px solid var(--edge);border-radius:12px;background:white;padding:8px;min-height:46px;margin:5px 0}
++[data-paddle] h3{margin:18px 0 6px}
++.paddle-wind{background:var(--fog);padding:12px;border-radius:12px}
++#paddle-map{width:100%;height:clamp(242px,80vw,365px);border-radius:16px;scroll-margin:18px}
++[data-highlight][aria-pressed=true] .symbol{background:var(--sun);color:var(--ink)}
+ [data-pick-coast],.coast-plan>.section-line a{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;margin:0;text-decoration:none}
+--- a/app.js
++++ b/app.js
+@@ -697,3 +697,7 @@
+         if(active()){
+-          const refresh=await openCoast(root,c.places,load,active);
++          const refresh=await openCoast(root,c.places,load,active,hash=>{
++            if(!active())return;
++            url.hash=hash;
++            history.replaceState(history.state,'',url);
++          });
+           if(active())refreshCoast=refresh;
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1543,6 +1543,32 @@
+   ({id,name,type,county,xy:[x,y],region,island,caution,access:approachSource(id)}));
++// Approximate public references, never routes. NOAA NGS CUSP shore at
++// Olde Port (morro-bay overview, ring 0 vertex 993), CA DBW 999 and 161.
++coastSites.push(
++  {id:'olde-port-beach',name:'Olde Port Beach',type:'Beach',county:'San Luis Obispo',
++    xy:[-120.748672,35.177737],region:'morro-bay',island:'',caution:'',access:''},
++  {id:'ventura-ramp',name:'Ventura Harbor ramp',type:'Ramp',county:'Ventura',
++    xy:[-119.263008,34.249634],region:'santa-barbara-channel',island:'',caution:'',access:''}
++);
+ const index=new Map(coastSites.map(p=>[p.id,p]));
+ export const lookup=id=>index.get(id);
++export const launches=[
++  {id:'olde-port-beach',name:'Olde Port Beach',type:'Beach ramp',heading:'S',
++    xy:lookup('olde-port-beach')?.xy,source:'https://www.portsanluis.com/2202/Boating-and-Watersports',
++    access:'Check the ramp, breakers and marked swim zones.'},
++  {id:'ventura-ramp',name:'Ventura Harbor',type:'Public ramp',heading:'SW',
++    xy:lookup('ventura-ramp')?.xy,source:'https://venturaharbor.com/launch-ramp/',
++    access:'Paid parking. Check ramp closures and the harbor entrance.'},
++  {id:'two-harbors',name:'Two Harbors',type:'Isthmus Cove rentals',heading:'NE',
++    xy:[-118.498053,33.442006],source:'https://www.visitcatalinaisland.com/things-to-do/kayaking/',
++    access:'Ask the rental center about the beach. Verify permission for a personal kayak.'}
++];
++export const headings=['N','NE','E','SE','S','SW','W','NW'];
++export function readSettings(code){
++  const match=code?.match(/^k1\.(own|olde-port-beach|ventura-ramp|two-harbors)\.(half|1|2|3|5|8)\.([89]|1[0-9])\.(N|NE|E|SE|S|SW|W|NW|auto)$/);
++  if(match)return {site:match[1],range:match[2]==='half'?.5:+match[2],back:+match[3],heading:match[4]};
++}
+ const aliases={
+-  'two-harbors':'Two Harbors Catalina Island Isthmus kayak dive site ferry service',
++  'olde-port-beach':'Old Port Beach kayak launch ramp near Avila Beach Port San Luis',
++  'ventura-ramp':'Ventura Harbor public kayak launch ramp',
++  'two-harbors':'Two Harbors Catalina Island Isthmus kayak launch dive site ferry service',
+   avalon:'Avalon Harbor Catalina Island ferry mooring service',
+@@ -1581 +1607,21 @@
+ }
++
++export const miles=(a,b)=>{
++  const r=Math.PI/180;
++  const h=Math.sin((a[1]-b[1])*r/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin((a[0]-b[0])*r/2)**2;
++  return 7918*Math.asin(Math.sqrt(h));
++};
++function nearest(spot,options,coords){
++  return options.map(p=>({p,miles:miles(spot.xy,coords(p))})).sort((a,b)=>a.miles-b.miles)[0];
++}
++export function reference(places,spot){
++  const area=places.areas.find(a=>a.region===spot.region);
++  if(!area)throw Error('Outside coastal coverage');
++  const source=nearest(spot,[area,...places.ports.filter(p=>p.region===area.region)],p=>p.xy);
++  const facility=spot.island==='catalina'?nearest(spot,[lookup('avalon'),lookup('two-harbors')],p=>p.xy):
++    nearest(spot,places.ports,p=>p.center);
++  // The custom ID prevents a station from supplying a port's surf, catch
++  // history, nearshore model, color observation or local entry notes.
++  const place={...source.p,id:'coast-'+spot.id,name:spot.name,center:spot.xy};
++  return {area,place,miles:source.miles,service:facility.p,away:facility.miles};
++}
+--- a/conditions.js
++++ b/conditions.js
+@@ -41,2 +41,8 @@
+
++export function nearLaunch(place,start,now){
++  const grid=coastalPoint(pending.get(place.region)?.data,place,now);
++  const wave=nearHour(grid,start,now);
++  return grid && wave?{...wave,name:grid.name,issued:grid.issued}:null;
++}
++
+ function readNearshore(){
