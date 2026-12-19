@@ -1,0 +1,281 @@
+--- a/coast.js
++++ b/coast.js
+@@ -21,3 +21,3 @@
+   const shore=mode==='Shore';
+-  const types=shore?['Beach','Pier','Cove']:['Cove','Beach'];
++  const types=shore?['Beach','Pier','Cove','Jetty']:['Cove','Beach'];
+   return coastSites.filter(p=>p.access && distinctSite(p,spot) && p.island===spot.island && p.region && !p.caution && types.includes(p.type))
+@@ -26,3 +26,4 @@
+       (p.miles>.04 || p.type==='Pier' && spot.type==='Beach'))
+-    .map(p=>({...p,fit:target==='surfperch'?p.type==='Beach':!shore?p.type==='Cove':p.type==='Pier'}))
++    .map(p=>({...p,fit:target==='surfperch' || target==='striped-bass'?p.type==='Beach':
++      !shore?p.type==='Cove':target==='reef-fish'?['Cove','Jetty'].includes(p.type):p.type==='Pier'}))
+     .sort((a,b)=>a.miles-b.miles+(Number(b.fit)-Number(a.fit))*.75).slice(0,3);
+@@ -54,3 +55,4 @@
+   const options=targets(places,area,mode);
+-  const target=options.find(s=>s.id===trip.target)?.id || options[0]?.id || (mode==='Shore'?'surfperch':'reef-fish');
++  const selected=trip.target || (mode==='Shore' && ['Pier','Jetty'].includes(spot.type)?'halibut':'');
++  const target=options.find(s=>s.id===selected)?.id || options[0]?.id || (mode==='Shore'?'surfperch':'reef-fish');
+   const guide={species:options,history:{},rules:[],access:{}};
+@@ -110,4 +112,15 @@
+
+-function access({spot,mode,day,slot},result){
+-  const {service,away,target}=result;
++// The service port can be in a different species range from the destination.
++// Legacy Kayak port links open Boat, so show those facilities here instead.
++export function serviceTrip({spot,mode,day,slot},{service,target,options}){
++  if(mode==='Kayak' || spot.island==='catalina')return '';
++  const port=mode!=='Boat';
++  const fish=options.some(s=>s.id===target && s.region_groups.includes(service.group));
++  return '/rebuild-a/9ba2424af790d98fda2a/?place='+service.id+(port?'&view=port#seeDay:port:':'#seeDay:trip:')+
++    mode+':'+day+':'+slot+(fish?':'+target:'');
++}
++
++function access(trip,result){
++  const {spot,mode}=trip;
++  const {service,away}=result;
+   const island=spot.island==='catalina';
+@@ -115,6 +128,5 @@
+   const boat=mode==='Boat';
+-  const port=booking?'port':'trip';
+   const action=booking?'Find a charter':boat?'Design a boat trip':'See port services';
+   const name=island?service.name:nice(service);
+-  const departure=!boat && !booking?'/rebuild-a/9ba2424af790d98fda2a/?place='+service.id+'&view=port':'/rebuild-a/9ba2424af790d98fda2a/?place='+service.id+(booking?'&view=port':'')+'#seeDay:'+port+':'+mode+':'+day+':'+slot+':'+target;
++  const departure=serviceTrip(trip,result);
+   return html`<section class="card inset">
+@@ -124,4 +136,8 @@
+     ${travel(spot)}
+-    ${!island && html`<p><a href="${departure}">${action} from ${name} ${icon('arrow',16)}</a></p>
+-      ${(boat || booking) && html`<small>This opens a new trip from ${name}. Confirm the fishing grounds with ${booking?'the captain':'your crew'}.</small>`}`}
++    ${departure && html`<p><a href="${departure}">${action} ${boat||booking?'from':'at'} ${name} ${icon('arrow',16)}</a></p>
++      ${boat || booking?html`<small>This opens a new trip from ${name}. Confirm the fishing grounds with ${booking?'the captain':'your crew'}.</small>`:
++        html`<small>This opens the port forecast for the same time. Check the rules at your fishing spot.</small>`}
++      ${!departure.endsWith(':'+result.target) && html`<p>Choose another fish at this port.</p>`}`}
++    ${!island && mode==='Kayak' && html`<details><summary data-coast-services>See port services at ${name}</summary>
++      <div data-port-access aria-live="polite"></div></details>`}
+     ${island && html`<p>${external(service.id==='avalon'?'https://www.cityofavalon.gov/175/Harbor-Department':
+@@ -135,2 +151,5 @@
+     Check the ${external('https://www.pismobeach.org/678/Fishing-License','late-night pass')} for the pier lot.</p>`;
++  if(['p15','g1703075','g1656455'].includes(spot.id))return html`<p>Parking is limited by
++    ${external('https://slocountyparks.com/cayucos/','Cayucos Landing')}. Check Ocean Front Lane as well.</p>`;
++  if(spot.id==='olde-port-beach')return html`<p>Stay clear of the ${external('https://www.portsanluis.com/2202/Boating-and-Watersports','boat ramp and swim zones')}.</p>`;
+   if(['two-harbors','isthmus-cove'].includes(spot.id))return html`<p>Ask the ${external('https://www.visitcatalinaisland.com/about-the-island/two-harbors','Dive & Recreation Center')} about rentals and the day’s entry conditions.</p>`;
+@@ -142,3 +161,38 @@
+ }
+-const approachLabel=p=>p.access==='NPS trail'?'Park trail':p.type==='Pier'?'Public pier':'Beach access';
++const approachLabel=p=>p.access==='NPS trail'?'Park trail':p.type==='Pier'?'Public pier':p.type==='Jetty'?'Listed jetty':'Beach access';
++function shore(trip,result,entry,offline,scores){
++  const {spot,mode,day,slot}=trip;
++  const {state:r,options,target}=result;
++  const data=!offline && r.recent?r.style:null;
++  const model=data?.grid;
++  const checking=!offline && styleGuide.checking(result.place);
++  const titles=[['surfperch','Sand'],['reef-fish','Rock'],['halibut','Pier']];
++  const menu=titles.filter(([id])=>options.some(s=>s.id===id));
++  const pier=spot.type==='Pier'||spot.type==='Jetty';
++  return html`<section class="card inset" data-shore-check>
++    <div class="eyebrow">Shore · ${windowLabel(slot)} PT</div>
++    <h2>Surf at the entry</h2>
++    ${r.warnings.length>0 && html`<p class="adverse">${[...new Set(r.warnings.map(w=>w.name))].join(' · ')}
++      ${!r.checked || r.warnings.some(w=>w.stale)?'on file. Recheck for updates.':' · check local conditions.'}</p>`}
++    ${!r.checked && !r.warnings.length && html`<p class="adverse">Recheck marine alerts before fishing.</p>`}
++    ${scores}
++    ${model?html`<p><strong>${decimal(data.feet)} ft · ${decimal(data.period)} s</strong>
++        near ${model.name}. CDIP wave model · ${distance(model.away)} away.<br>
++        <small>Peak height and longest period. Issued ${shortDay(model.issued)} at ${clock(model.issued)} PT.</small></p>`:
++      checking?html`<p role="status">Checking the nearshore wave model…</p>`:
++      html`<p>Nearshore wave model unavailable for this time and place.</p>`}
++    <p>${pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.'}
++      Breaking surf is unknown.</p>
++    ${data?.wind!=null && html`<p><strong>Wind</strong> up to ${decimal(data.wind)} kt · gusts ${decimal(data.gust)} kt
++      at ${result.place.station}, ${distance(result.miles)} away.${data.rain>0 && html` Rain ${data.rain<.1?'under 0.1':decimal(data.rain)} mm.`}</p>`}
++    ${entry || html`<p>Parking and entry unconfirmed. Check local signs.</p>`}
++    <p>${external(mpa,'Protected areas')} · ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','Beach and pier rules')}</p>
++    ${!spot.caution && !spot.unconfirmed && menu.length>0 && html`<h3>Choose a target by spot</h3>
++      <div role="group" class="seg" aria-label="Shore targets">${menu.map(([id,title])=>html`<button
++        id="shore-target-${id}" data-shore-target="${id}" data-jump="${link(spot,mode,day,slot,id)}" aria-pressed="${String(target===id)}">
++        ${title}<span>${id==='halibut'?'Halibut':id==='reef-fish'?'Reef fish':'Surfperch'}</span>
++      </button>`)}</div>
++      <small>Choose what to look for. Confirm the bottom and check the rules for each species.</small>`}
++  </section>`;
++}
+ function compare(trip,result){
+@@ -150,3 +204,4 @@
+     ${list.length?html`<p>${mode!=='Shore'?'Public shore access only. Check the water entry separately. Straight lines can cross land.':
+-      'Places with listed public access, by distance with a small preference for '+(target==='surfperch'?'beaches.':'piers.')}</p>
++      'Places with listed public access, by distance with a small preference for '+
++      (target==='surfperch' || target==='striped-bass'?'beaches.':target==='reef-fish'?'coves and jetties.':'piers.')}</p>
+       <div class="port-stack">${list.map((p,i)=>html`<a class="row" href="${link(p,mode,day,slot,target)}">
+@@ -180,3 +235,11 @@
+ const metric=(label,n,units)=>html`<div><small>${label}</small><strong>${decimal(n)} <em>${units}</em></strong></div>`;
+-function readings(trip,result,offline,missing){
++function shoreScoreNote(style,fishing,advisory){
++  const gaps=[!style.grid && 'wave',!Number.isFinite(style.rain) && 'rain'].filter(Boolean);
++  return html`<small>
++    ${advisory && fishing.cap<10?'The advisory caps Fishing at '+fishing.cap+'/10. Shore comfort uses coastal conditions.':
++      'Fishing is a regional estimate.'}
++    ${gaps.length>0 && 'Without '+gaps.join(' and ')+' readings, shore comfort is limited to 5/10.'}
++  </small>`;
++}
++function readings(trip,result,offline,missing,entry){
+   const {mode,slot}=trip;
+@@ -189,5 +252,15 @@
+   const recent=!missing && r.recent && !offline;
+-  const ready=recent && r.checked && !alerts.length;
+   const limited=mode==='Shore';
+-  return html`<section class="card inset" data-forecast>
++  // An offshore small-craft notice stays visible above the shore readings.
++  // It cannot change the score for standing ashore. Keep other holds intact.
++  const marineOnly=limited && r.warnings.every(w=>w.name==='Small Craft Advisory' && !w.stale);
++  const ready=recent && r.checked && (!alerts.length || marineOnly) && (!limited || !styleGuide.checking(place));
++  const scores=html`
++    ${ready && !limited && mode!=='Kayak' && !trip.spot.caution && html`<p><strong>${r.title}.</strong> ${r.reason}</p>`}
++    ${ready && !result.hideScore && !trip.spot.caution && (mode==='Kayak'?!!m:r.comfortScore!=null) && html`<div class="section-line coast-score">
++      ${mode!=='Kayak' && html`<span>${style?.label || 'Boat comfort'} <b>${r.comfortScore}/10</b></span>`}
++      <span>Fishing <b>${r.fishing.score}/10</b></span></div>
++      ${limited?shoreScoreNote(style,r.fishing,alerts.length>0):
++        html`<small>Regional planning estimates${style?.partial?' · limited coastal data':''}. ${r.fishing.source}.</small>`}`}`;
++  return html`${limited && shore(trip,result,entry,offline,scores)}<section class="card inset" data-forecast>
+     <div class="eyebrow">${windowLabel(slot)} PT · Regional forecast</div>
+@@ -195,12 +268,10 @@
+     <p class="caption">Marine point · ${distance(away)} from your destination</p>
+-    ${alerts.length>0 && html`<p class="adverse">${alerts.join(' · ')}${r.warnings.some(w=>w.stale)?' on file. Recheck for updates.':''}</p>`}
+-    ${!r.checked && html`<p class="adverse">Marine alerts need a fresh check.</p>`}
++    ${mode!=='Shore' && alerts.length>0 && html`<p class="adverse">${alerts.join(' · ')}${r.warnings.some(w=>w.stale)?' on file. Recheck for updates.':''}</p>`}
++    ${mode!=='Shore' && !r.checked && html`<p class="adverse">Marine alerts need a fresh check.</p>`}
+     ${!recent && html`<p class="adverse">${missing?'Forecast unavailable.':offline?'Saved conditions. Check again when connected.':'A fresh forecast is needed.'}
+       <button class="link" data-do="reload">Try again</button></p>`}
+-    ${ready && mode!=='Kayak' && !trip.spot.caution && html`<p><strong>${r.title}.</strong> ${r.reason}</p>`}
+-    ${ready && !result.hideScore && !trip.spot.caution && (mode==='Kayak'?!!m:r.comfortScore!=null) && html`<div class="section-line coast-score">
+-      ${mode!=='Kayak' && html`<span>${style?.label || 'Boat comfort'} <b>${r.comfortScore}/10</b></span>`}
+-      <span>Fishing <b>${r.fishing.score}/10</b></span></div>
+-      <small>Regional planning estimates${style?.partial?' · limited coastal data':''}. ${r.fishing.source}.</small>`}
+-    ${m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust,'kt')}
++    ${!limited && scores}
++    ${m && limited?html`<div class="measures">${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}
++      ${metric('Swell',m.swell,'ft')}${metric('Period',m.swellPeriod,'s')}</div>`:
++      m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust,'kt')}
+       ${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}</div>
+@@ -208,3 +279,3 @@
+       html`<p>Incomplete sea readings for this window. Check the ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
+-    ${limited && style?.buoy && html`<p>Buoy ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} °F at ${clock(style.buoy.time)} PT.</p>`}
++    ${limited && style?.buoy && !offline && html`<p>Buoy ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} °F on ${shortDay(style.buoy.time)} at ${clock(style.buoy.time)} PT.</p>`}
+     ${sun && html`<p>Sunrise ${clock(sun[0])} · Sunset ${clock(sun[1])}</p>`}
+@@ -278,2 +349,4 @@
+   }
++  // Start together but never hold back a bulletin for the optional wave feed.
++  if(mode==='Shore' && navigator.onLine)styleGuide.load(reference(places,spot).place,mode,nowSec(),()=>{});
+   const reading=last;
+@@ -283,3 +356,3 @@
+   if(!active() || !plan.isConnected)return;
+-  let lastView='';
++  let lastView='',facilities;
+   const planner=dive?.planner(trip,load,()=>paint()) || paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
+@@ -294,2 +367,3 @@
+     const entry=approach(spot);
++    if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
+     const view=String(html`${selector(trip,now,result)}
+@@ -297,4 +371,4 @@
+       ${booking && services}
+-      ${readings(trip,result,offline,!response)}
+-      ${entry && html`<section class="card inset"><h2>Access</h2>${entry}</section>`}
++      ${readings(trip,result,offline,!response,entry)}
++      ${entry && mode!=='Shore' && html`<section class="card inset"><h2>Access</h2>${entry}</section>`}
+       ${mode!=='Boat' && !booking && !planner && !limited && compare(trip,result)}
+@@ -302,7 +376,25 @@
+     if(view===lastView)return;
+-    const opened=[...plan.querySelectorAll('details')].map(el=>el.open);
++    // The map inserts its credits after the first paint. A position in the
++    // list cannot identify which panel the visitor actually opened.
++    const key=d=>d.classList.contains('goal')?'target':d.querySelector('summary')?.textContent;
++    const opened=new Set([...plan.querySelectorAll('details[open]')].map(key));
+     const focus=plan.contains(document.activeElement)?document.activeElement?.id:'';
+     plan.innerHTML=lastView=view;
+-    plan.querySelectorAll('details').forEach((d,i)=>d.open=!!opened[i]);
++    plan.querySelectorAll('details').forEach(d=>d.open=opened.has(key(d)));
+     planner?.attach(plan);
++    const box=plan.querySelector('[data-port-access]');
++    if(box)box.parentElement.ontoggle=async()=>{
++      if(!box.parentElement.open || box.querySelector('.access'))return;
++      box.textContent='Checking port services…';
++      try{
++        facilities ||= Promise.all([load('/rebuild-a/9ba2424af790d98fda2a/data/guide.json'),import('./views.js')]);
++        const [guide,views]=await facilities;
++        if(!box.isConnected || !active())return;
++        if(!guide.access?.[result.service.id])throw Error('No access listing');
++        box.innerHTML=String(views.access({guide,place:result.service,mode}));
++      }catch{
++        facilities=undefined;
++        box.textContent='Access details unavailable. Close and reopen to try again.';
++      }
++    };
+     if(focus)document.getElementById(focus)?.focus({preventScroll:true});
+--- a/conditions.js
++++ b/conditions.js
+@@ -11,2 +11,22 @@
+ };
++const pismo=['SL097','Pismo Beach Pier',35.13593,-120.6609];
++const cayucos=['SL400','Cayucos Pier',35.43385,-120.91185];
++// These specific shores can show nearby wave guidance. There is no
++// fallback to the service harbor, a distant buoy or an offshore point.
++const entries={
++  'coast-p62':pismo,'coast-pismo-beach':pismo,
++  'coast-p15':cayucos,'coast-g1703075':cayucos,'coast-g1656455':cayucos,
++  'coast-olde-port-beach':stations['port-san-luis'],'coast-p33':stations['port-san-luis'],
++  'coast-g255343':stations['port-san-luis'],'coast-g1872393':stations['morro-bay']
++};
++function station(place){
++  if(place.region!=='morro-bay')return;
++  if(Object.hasOwn(stations,place.id))return {spec:stations[place.id]};
++  if(!Object.hasOwn(entries,place.id) || !Array.isArray(place.center) ||
++    place.center.length!==2 || !place.center.every(Number.isFinite))return;
++  const spec=entries[place.id];
++  const [lon,lat]=place.center;
++  const away=69.093*Math.hypot(lat-spec[2],(lon-spec[3])*Math.cos(lat*Math.PI/180));
++  if(away<=1.5)return {spec,away};
++}
+ const valid=(v,max=200)=>Number.isFinite(v)&&v>=0&&v<=max;
+@@ -18,7 +38,7 @@
+ export function coastalPoint(data,place,now){
+-  const spec=stations[place.id];
+-  if(!Array.isArray(spec) || place.region!=='morro-bay' || data?.schema_version!==1 ||
++  const ref=station(place);
++  if(!ref || data?.schema_version!==1 ||
+     data.region_id!==place.region || data.source_id!=='cdip-mop' ||
+     !fresh(stamp(data.generated_at),now,12) || !Array.isArray(data.sources) || !Array.isArray(data.nearshore))return;
+-  const [id,name,lat,lon]=spec;
++  const [id,name,lat,lon]=ref.spec;
+   const points=data.nearshore.filter(p=>p?.id===id),p=points[0];
+@@ -38,3 +58,3 @@
+   }
+-  return {id,name,issued,hours};
++  return {id,name,issued,hours,away:ref.away};
+ }
+@@ -56,4 +76,7 @@
+ // Match the venue again on every read. A late response cannot switch ports.
++export function checking(place){
++  return !!station(place) && pending.get(place.region)?.done===false;
++}
+ export function load(place,mode,now,ready){
+-  if(!Object.hasOwn(stations,place.id) || place.region!=='morro-bay' || !['Shore','Spearfishing'].includes(mode))return;
++  if(!station(place) || !['Shore','Spearfishing'].includes(mode))return;
+   const prior=pending.get(place.region);
+@@ -69,3 +92,3 @@
+     entry.data=data;
+-    if(data)for(const apply of entry.listeners)apply();
++    for(const apply of entry.listeners)apply();
+     entry.listeners.clear();
+@@ -145,3 +168,4 @@
+   const point=pack.points?.[place.point];
+-  const grid=coastalPoint(pending.get(place.region)?.data,place,now);
++  const grid=ctx.mode!=='Shore' && place.id.startsWith('coast-')?undefined:
++    coastalPoint(pending.get(place.region)?.data,place,now);
+   const times=Array.from({length},(_,i)=>state.start+i*hour);
+--- a/style.css
++++ b/style.css
+@@ -122,2 +122,5 @@
+ #water-plan .days button{min-height:48px}
++#water-plan [data-shore-target]{flex-direction:column;gap:1px;padding:7px 2px;overflow-wrap:anywhere}
++[data-shore-check] h3{margin:16px 0 7px}
++[data-shore-check] .seg+small{margin-top:10px}
+ .coast-plan summary{cursor:pointer;padding-block:12px;color:var(--sea);font-weight:700}
