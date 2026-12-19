@@ -1,0 +1,239 @@
+--- a/picker.js
++++ b/picker.js
+@@ -89,3 +89,24 @@
+
+-export function welcome(ctx) {
++// A highlighted default isn't a choice. Keep a tap through search and
++// coast filters, but ask again on a fresh visit to the picker.
++let picked='';
++function pinAddress(ctx){
++  const region=ctx.place?.group===ctx.coast?ctx.place.region:
++    ctx.coast==='South'?'san-diego':ctx.coast==='North'?'crescent-city':'morro-bay';
++  return '#coast:map:'+region+(picked===ctx.mode?'::'+picked:'');
++}
++export function pickMode(ctx,root){
++  const pin=root.querySelector('[data-pick-coast]');
++  if(pin){
++    picked=ctx.mode;
++    pin.setAttribute('href',pinAddress(ctx));
++  }
++  const action='setMode:'+ctx.mode;
++  if(ctx.search.trim()){
++    searchDirectory(ctx,root.querySelector('#directory'));
++    root.querySelector('[data-do="'+action+'"]')?.focus({preventScroll:true});
++  }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
++}
++export function welcome(ctx,reset=false) {
++  if(reset)picked='';
+   const {place, search, planTarget} = ctx;
+@@ -104,5 +125,5 @@
+         <button class="link" data-do="clearTarget">Clear species ${icon('close',14)}</button></div>`:
+-        html`<p>${guestOnly?'Search the coast or pick a port below.':'Pick a style and a port for a 7-day outlook.'}</p>`}
++        guestOnly?html`<a class="primary" data-pick-coast href="${pinAddress(ctx)}">${icon('pin',22)} Drop a pin ${icon('arrow',18)}</a>`:
++        html`<p>Pick a style and a port for a 7-day outlook.</p>`}
+       <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${hint}" value="${search}"></label>
+-      ${guestOnly && !planTarget && html`<a data-pick-coast href="#coast:map:${place?.region||(ctx.coast==='South'?'san-diego':ctx.coast==='North'?'crescent-city':'morro-bay')}">${icon('map',17)} Pick on the map</a>`}
+       <div id="directory">${directory(ctx)}</div>
+--- a/app.js
++++ b/app.js
+@@ -90,4 +90,2 @@
+     picker.searchDirectory(c,element('directory'));
+-    root.querySelectorAll('[data-do^="coast:"]').forEach(b=>b.setAttribute('aria-pressed',
+-      String(!c.search.trim() && c.list==='ports' && b.getAttribute('data-do')==='coast:'+c.coast)));
+   }
+@@ -433,3 +431,3 @@
+   const opening=c.view==='map' && root.querySelector('[data-plan-loading]');
+-  root.innerHTML=String(c.view==='places' ? picker.welcome(c) : shell(c,localViews));
++  root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews));
+   const finish=opening?c.sharing?.chartOpening(opening,c):undefined;
+@@ -924,7 +922,3 @@
+       if(guestOnly && c.view==='places'){
+-        if(c.search.trim()){
+-          picker.searchDirectory(c,element('directory'));
+-          const chosen=root.querySelector('[data-do="setMode:'+value+'"]');
+-          if(chosen instanceof HTMLElement)chosen.focus({preventScroll:true});
+-        }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
++        picker.pickMode(c,root);
+         return;
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -3,3 +3,3 @@
+ import {html,icon,external} from './ui.js';
+-import {coastSites,lookup} from './coast-names.js';
++import {coastSites,lookup,paddleCode,readSettings} from './coast-names.js';
+
+@@ -137,4 +137,13 @@
+ }
++// A custom launch is the original point. A different point, including a
++// new region with no origin, needs a fresh entry and wind direction.
++export function moveTail(tail,origin='',next=''){
++  if(origin && origin===next)return tail;
++  const parts=tail.split(':');
++  const launch=readSettings(parts[5]);
++  if(launch?.site==='own')parts[5]=paddleCode('choose',launch.range,launch.back,'auto');
++  return parts.join(':');
++}
+ let saved;
+-function pick(canvas,m,image,focus,info,use,plus,minus,ports){
++function pick(canvas,m,image,focus,info,use,plus,minus,ports,tail){
+   const [,,w,h]=m.frame;
+@@ -152,3 +161,4 @@
+   let zoom=pin?4:1,scale=1,width=0,height=0,drag,cursor;
+-  if(saved?.key===key)({pin,cx,cy,zoom}=saved);
++  // A previous drag is never the starting point of an explicit link.
++  if(!focus?.id && saved?.key===key)({pin,cx,cy,zoom}=saved);
+   const screen=p=>[width/2+(p[0]-cx)*scale,height/2+(p[1]-cy)*scale];
+@@ -218,3 +228,3 @@
+   plus.onclick=()=>magnify(2);
+-  use.onclick=()=>{if(pin && !use.disabled)location.hash='#coast:'+pin.id;};
++  use.onclick=()=>{if(pin && !use.disabled)location.hash='#coast:'+pin.id+moveTail(tail,focus.id,pin.id);};
+   canvas.onpointerdown=e=>{
+@@ -256,6 +266,5 @@
+
+-export async function openPinMap(root,places,load,active,credits){
+-  const [,,id,origin,extra]=location.hash.split(':');
++export async function openPinMap(root,places,load,active,credits,{id,origin,tail}){
+   const selected=places.areas.find(p=>p.region===id);
+-  if(!selected || extra!==undefined)throw Error('Unknown map');
++  if(!selected)throw Error('Unknown map');
+   const initial=origin?.startsWith('pin-')?await resolvePin(origin,places,load):lookup(origin);
+@@ -295,5 +304,5 @@
+   const menu=el('pin-region');
+-  menu.onchange=()=>{location.hash='#coast:map:'+menu.value;};
++  menu.onchange=()=>{location.hash='#coast:map:'+menu.value+(tail?':'+moveTail(tail):'');};
+   pick(el('drop-pin'),m,shelf(image),initial||{xy:(focus||selected).xy},
+-    el('pin-label'),el('use-pin'),el('pin-plus'),el('pin-minus'),places.ports);
++    el('pin-label'),el('use-pin'),el('pin-plus'),el('pin-minus'),places.ports,tail);
+   window.scrollTo(0,0);
+--- a/coast.js
++++ b/coast.js
+@@ -31,7 +31,6 @@
+
+-/** @param {ReturnType<typeof import('./coast-map.js').pinAt>} [pin] */
+-export function readTrip(hash,now,pin){
+-  const [key,id,mode,day,time,target,setup,extra]=hash.split(':');
+-  const spot=pin && pin.id===id?pin:lookup(id);
+-  if(key!=='#coast' || !spot || extra!==undefined || setup!==undefined && (mode!=='Kayak' || !readSettings(setup)) ||
++// Map and destination share a single fragment grammar. Never carry
++// observations, personal dive limits or arbitrary fields to another spot.
++function tripFields([mode,day,time,target,setup,extra]){
++  if(extra!==undefined || setup!==undefined && (mode!=='Kayak' || !readSettings(setup)) ||
+     mode!==undefined && !styles.some(([m])=>m===mode) ||
+@@ -39,2 +38,21 @@
+     target!==undefined && !/^[a-z-]{1,25}$/.test(target))return;
++  return {mode,day,time,target,setup};
++}
++export function readPinMap(hash){
++  const [key,map,id,origin,...fields]=hash.split(':');
++  if(key!=='#coast' || map!=='map' || !id || origin==='' && !fields.length || !tripFields(fields))return;
++  return {id,origin:origin||undefined,tail:fields.length?':'+fields.join(':'):''};
++}
++export function pinLink(trip,target=trip.target,setup=trip.setup){
++  const {spot,mode,day,slot}=trip;
++  return '#coast:map:'+spot.region+':'+spot.id+(mode?':'+mode+':'+day+':'+slot+
++    (target?':'+target+(setup?':'+setup:''):''):'');
++}
++/** @param {ReturnType<typeof import('./coast-map.js').pinAt>} [pin] */
++export function readTrip(hash,now,pin){
++  const [key,id,...fields]=hash.split(':');
++  const spot=pin && pin.id===id?pin:lookup(id);
++  const values=tripFields(fields);
++  if(key!=='#coast' || !spot || !values)return;
++  const {mode,day,time,target,setup}=values;
+   const today=dateKey(now);
+@@ -317,3 +335,7 @@
+     if(!active())return;
+-    if(id==='map')return openPinMap(root,places,load,active,credits);
++    if(id==='map'){
++      const map=readPinMap(location.hash);
++      if(!map)throw Error('Invalid map link');
++      return openPinMap(root,places,load,active,credits,map);
++    }
+     pin=await resolvePin(id,places,load);
+@@ -332,3 +354,3 @@
+       <div class="section-line"><a class="link" href="/rebuild-a/9ba2424af790d98fda2a/?view=places">${icon('back',16)} All places</a>
+-        ${area && html`<a class="link" href="#coast:map:${area.region}:${spot.id}">${icon('map',16)} Pick on map</a>`}</div>
++        ${area && html`<a class="link" data-edit-pin href="${pinLink(trip)}">${icon('map',16)} Pick on map</a>`}</div>
+       <div class="eyebrow">${lead(spot)} · ${spot.type}</div>
+@@ -365,3 +387,4 @@
+   let lastView='',facilities;
+-  const planner=dive?.planner(trip,load,()=>paint()) || paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
++  const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
++  const planner=dive?.planner(trip,load,()=>paint()) || kayak;
+   const paint=()=>{
+@@ -390,2 +413,6 @@
+     plan.innerHTML=lastView=view;
++    // The launch form updates in place. Use its current settings and the
++    // displayed time and fish, even if the incoming URL was incomplete.
++    const map=pinLink(trip,result.target,kayak?.settings);
++    root.querySelectorAll('[data-edit-pin]').forEach(a=>a.setAttribute('href',map));
+     plan.querySelectorAll('details').forEach(d=>d.open=opened.has(key(d)));
+--- a/paddle.js
++++ b/paddle.js
+@@ -4,3 +4,3 @@
+ import {assess,windowStart,hourLabel,clock,nowSec} from './day.js';
+-import {coastSites,lookup,miles,reference,launches,headings,readSettings,paddleWindow,distinctSite} from './coast-names.js';
++import {coastSites,lookup,miles,reference,launches,headings,paddleCode,readSettings,paddleWindow,distinctSite} from './coast-names.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -49,3 +49,3 @@
+   // Another listed entry requires a separate choice, even on an old link.
+-  const site=spot.caution||spot.unconfirmed?null:selected||choices[0]||null;
++  const site=spot.caution || spot.unconfirmed || stored && !selected?null:selected||choices[0]||null;
+   const range=stored?.range||2;
+@@ -53,4 +53,4 @@
+   const heading=selected && stored?stored.heading:site?.heading||'auto';
+-  const key=site?.own?'own':site?.id||'own';
+-  const code='k1.'+key+'.'+(range===.5?'half':range)+'.'+back+'.'+heading;
++  const key=site?.own?'own':site?.id||stored?.site||'own';
++  const code=paddleCode(key,range,back,heading);
+   return {site,key,slot,range,back,duration,heading,choices,code};
+@@ -206,7 +206,17 @@
+       result.hideScore=true;
+-      return html`<section class="card inset"><h2>Choose another launch</h2>
+-        <p>No confirmed launch here. Check access and protected areas at the entry.</p>
+-        ${plan.choices.map(c=>html`<a class="row" href="#coast:${c.id}:Kayak:${trip.day}:${trip.slot}:${result.target}">
+-          <span>Check ${c.name}<small>${decimal(c.distance)} mi away in a straight line</small></span>${icon('next',17)}</a>`)}
+-        <a class="link" href="#coast:map:${trip.spot.region}:${trip.spot.id}">Pick on map</a></section>`;
++      const blocked=trip.spot.caution || trip.spot.unconfirmed;
++      const moved=!blocked && plan.key==='choose';
++      // At a restricted spot a listed entry starts a separate trip. If a
++      // move only put the launch out of range, keep the pin and deadline.
++      const choose=c=>['#coast',blocked?c.id:trip.spot.id,'Kayak',trip.day,trip.slot,result.target].join(':')+
++        (blocked?'':':'+paddleCode(c.own?'own':c.id,plan.range,plan.back,c.heading));
++      return html`<section class="card inset"><h2>${moved?'Choose a launch':'Choose another launch'}</h2>
++        <p>${moved?'You moved the pin. Check access, protected areas and the direction of open water at the new launch.':
++          (!blocked && trip.setup?'Your previous launch is unavailable for this spot.':'No confirmed launch here.')+
++          ' Check access and protected areas at the entry.'}</p>
++        ${!blocked && trip.setup && html`<p>${decimal(plan.range)} mi radius · Return by ${hourLabel(plan.back)} PT</p>`}
++        ${plan.choices.map(c=>html`<a class="row" href="${choose(c)}">
++          <span>${c.own?'Use this pin as launch':'Check '+c.name}
++            <small>${c.own?'Access unconfirmed':c.type+' · '+near(c.distance)+' in a straight line'}</small></span>${icon('next',17)}</a>`)}
++        <a class="link" data-edit-pin>Pick on map</a></section>`;
+     }
+@@ -270,3 +280,3 @@
+   }
+-  return {render,attach};
++  return {render,attach,get settings(){return plan.site?plan.code:trip.setup;}};
+ }
+--- a/style.css
++++ b/style.css
+@@ -167,4 +167,7 @@
+ [data-highlight][aria-pressed=true] .symbol{background:var(--sun);color:var(--ink)}
+-[data-pick-coast],.coast-plan>.section-line a{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;margin:0;text-decoration:none}
+-[data-pick-coast]{justify-content:center;margin:4px auto -10px}
++.coast-plan>.section-line a{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;margin:0;text-decoration:none}
++a.primary[data-pick-coast]{margin-top:12px;background:var(--sea);font-size:17px}
++[data-pick-coast] .icon:first-child{color:var(--mint)}
++a.primary[data-pick-coast]:hover{background:var(--deep)}
++[data-pick-coast]+.search{margin-top:10px}
+ .pin-map{width:min(100%,920px);min-height:100dvh;margin:auto;background:var(--fog);padding:12px var(--pad) 45px}
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1565,4 +1565,6 @@
+ export const headings=['N','NE','E','SE','S','SW','W','NW'];
++export const paddleCode=(key,range,back,heading)=>'k1.'+key+'.'+(range===.5?'half':range)+'.'+back+'.'+heading;
+ export function readSettings(code){
+-  const match=code?.match(/^k1\.(own|olde-port-beach|ventura-ramp|two-harbors)\.(half|1|2|3|5|8)\.([89]|1[0-9])\.(N|NE|E|SE|S|SW|W|NW|auto)$/);
++  const match=code?.match(/^k1\.(own|choose|olde-port-beach|ventura-ramp|two-harbors)\.(half|1|2|3|5|8)\.([89]|1[0-9])\.(N|NE|E|SE|S|SW|W|NW|auto)$/);
++  if(match?.[1]==='choose' && match[4]!=='auto')return;
+   if(match)return {site:match[1],range:match[2]==='half'?.5:+match[2],back:+match[3],heading:match[4]};

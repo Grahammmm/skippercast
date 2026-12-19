@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Drop a pin from the start screen. Moving or confirming it keeps the fishing style, day, time and fish you chose. If a kayak launch no longer fits, you can choose another.
+
 - Kayak pins and named launches now show the regional wind, gusts, seas, alerts and fishing outlook through your chosen return hour, including after reopening a link.
 
 - In a Boat plan, opening a reef keeps its scheduled time, fishing score, cruise speed and warning for the return. A drift example must fit inside that stop.
