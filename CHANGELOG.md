@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In a Boat plan, opening a reef keeps its scheduled time, fishing score, cruise speed and warning for the return. A drift example must fit inside that stop.
+
 - Shore forecasts keep park, pier and protected-water notices with the readings. They skip arrival instructions when access is restricted or unconfirmed and distinguish a closed parking lot from a closed beach.
 
 - Check a boat plan’s marine notices from departure through the return deadline. The chart gives the reason for a draft, and tapping the hours shows when conditions change.

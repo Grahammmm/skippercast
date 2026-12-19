@@ -107,6 +107,74 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.equal(read(list, start + 1), null);
 });
 
+test('a shared stop uses the itinerary hours, leg and warning through the return',async()=>{
+  const {restoreCourse,routeCode,launches}=await load('itinerary');
+  const {shortlist}=await load('spots'), {windowStart,clock}=await load('day');
+  const {spotInfo,driftWindow}=await load('spot-info');
+  const day='2026-12-20',start=windowStart(day,10),frame=[85800,206500,2200,3200];
+  const place={id:'morro-bay',name:'Morro Bay',center:[-120.85,35.36]};
+  const card={id:'reef-fish',name:'Reef fish'};
+  const ctx={mode:'Boat',view:'map',heat:true,slot:10,target:card.id,mapGroup:'rock',
+    guide:{species:[card]},day,place,r:{start,card}};
+  const marks=[[265,581],[311,519],[209,625]].map(([x,y])=>({x,y,distance:5200}));
+  const launch=launches(place.id)[0];
+  const code=routeCode(launch,19,18,'CAB',shortlist(marks,frame[1]),frame);
+  const storm={name:'Gale Warning',from:start+5*3600,until:start+12*3600};
+  const at=(_,t)=>({comfort:1,fishing:t>=storm.from?1:5,checked:true,warnings:t>=storm.from?[storm]:[]});
+  const plan=ctx.itinerary=restoreCourse(ctx,code,marks.toReversed(),frame,start-1,at);
+  const stop=plan.route.stops.at(-1);
+  assert.equal(stop.letter,'B');
+  const visit=plan.visit(ctx,stop,false,start-1);
+  const spot={...stop,stop:visit,rank:2,origin:place.name,run:23,name:'Patch',shared:true,
+    rating:{members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,station:'Coast',score:5}};
+  const html=String(spotInfo(ctx,spot,undefined,frame));
+  assert.ok(html.includes('Stop 3 · '+clock(stop.arrive)+' – '+clock(stop.leave)+' PT'));
+  assert.ok(html.includes('Fishing '+stop.score+'/10 · '+plan.route.stay+' min'));
+  assert.match(html,/From Spot A at 18 kt[\s\S]*Gale Warning from 3:00 pm/);
+  assert.match(html,/Not for navigation/);
+  assert.doesNotMatch(html,/at 12 kt|10 am – 1 pm|Highest remaining hour|How we got 5/);
+  const drift=driftWindow(visit);
+  assert.ok(drift.from>=stop.arrive && drift.from+900<=stop.leave);
+  assert.equal(plan.visit(ctx,{...stop,y:stop.y+1},false,start-1),undefined);
+  plan.shown=false;
+  assert.equal(plan.visit(ctx,stop,false,start-1),undefined);
+  assert.deepEqual(plan.visit(ctx,stop,true,start-1),visit);
+});
+
+test('the guest score excludes actual gaps without dropping the regional warning',async()=>{
+  const {orderDay,tripHours,scheduledStop,itineraryKey}=await load('itinerary');
+  const {windowStart}=await load('day');
+  const {spotInfo,driftWindow}=await load('spot-info');
+  const day='2026-12-20',start=windowStart(day,10),now=start-3600,back=start+18000;
+  const card={id:'reef-fish',name:'Reef fish'},area={region:'test',zones:['a']};
+  const place={id:'monterey',name:'Monterey',region:'test',point:'p',center:[-121.89,36.6]};
+  const ramp={letter:'R',xy:place.center,name:'Launch'},mark={letter:'A',x:4,y:5,xy:[-121.89,36.65]};
+  const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
+  const hours=Array.from({length:6},(_,i)=>[start+i*3600,6,10,220,2.5,12,2.2,11,8000]);
+  const events=[{name:'Gale Watch',from:start,until:back,expires:back}];
+  function render(hours){
+    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events}],points:{p:{windAt:now,seaAt:now,hours}}};
+    const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:'rock',guide:{species:[card]},r:{start,card}};
+    const route=orderDay({start,back,speed:12},ramp,[mark],tripHours(ctx))[0];
+    ctx.itinerary={key:itineraryKey(ctx),shown:true,ramp,route,speed:12};
+    const stop=scheduledStop(ctx,mark,false,now);
+    const html=String(spotInfo(ctx,{...mark,stop,rating,name:'Reef',origin:ramp.name,rank:2}));
+    assert.match(html,/Gale Watch/);
+    return {stop,html};
+  }
+  const missing=render([]);
+  assert.equal(missing.stop.score,null);
+  assert.equal(driftWindow(missing.stop),undefined);
+  assert.match(missing.html,/Fishing unrated/);
+  const full=render(hours),partial=render(hours.filter((_,i)=>i!==1));
+  const valid=full.stop.readings.filter(r=>r.at!==start+3600);
+  assert.ok(valid.length>0 && valid.every(r=>r.checked && Number.isFinite(r.score)));
+  assert.deepEqual(partial.stop.readings.filter(r=>r.checked),valid);
+  assert.match(partial.html,/11:00 am – 12:00 pm · unrated · check forecast/);
+  assert.equal(partial.stop.score,Math.round(10*valid.reduce((s,r)=>s+r.score,0)/valid.length)/10);
+  assert.equal(render([]).stop.score,null);
+});
+
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
   // Include the chart fallback, scoped imports and the actual preloads.
   // Measure original responses, using esbuild only to follow static imports.
