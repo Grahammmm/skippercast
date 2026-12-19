@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shore forecasts keep park, pier and protected-water notices with the readings. They skip arrival instructions when access is restricted or unconfirmed and distinguish a closed parking lot from a closed beach.
+
 - Check a boat plan’s marine notices from departure through the return deadline. The chart gives the reason for a draft, and tapping the hours shows when conditions change.
 
 - Show the destination, fishing style and Pacific start while a shared map opens. Keep the trip visible as the chart draws, including after a change of time or a reload.

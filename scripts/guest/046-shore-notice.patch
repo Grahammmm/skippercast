@@ -1,0 +1,40 @@
+--- a/coast.js
++++ b/coast.js
+@@ -95,2 +95,10 @@
+ }
++// A pin can have both a local closure and a protected-water notice.
++// A vehicle restriction alone doesn't close the beach.
++function accessNotices(spot,notice=warning(spot)){
++  return html`${notice}
++    ${spot.protectedWater && spot.caution!=='zone' && warning({caution:'zone'})}
++    ${(spot.id==='c1432'||spot.tamarack) && html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
++      Check ${external('https://www.parks.ca.gov/?page_id=653','State Parks')} for access updates.</p>`}`;
++}
+ function choose({spot,day,slot}){
+@@ -171,5 +179,7 @@
+   const pier=spot.type==='Pier'||spot.type==='Jetty';
++  const notice=warning(spot);
+   return html`<section class="card inset" data-shore-check>
+     <div class="eyebrow">Shore · ${windowLabel(slot)} PT</div>
+-    <h2>Surf at the entry</h2>
++    <h2>${spot.caution?'Forecast only':notice?'Surf forecast':'Surf at the entry'}</h2>
++    ${accessNotices(spot,notice)}
+     ${r.warnings.length>0 && html`<p class="adverse">${[...new Set(r.warnings.map(w=>w.name))].join(' · ')}
+@@ -183,3 +193,3 @@
+       html`<p>Nearshore wave model unavailable for this time and place.</p>`}
+-    <p>${pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.'}
++    <p>${!notice && (pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.')}
+       Breaking surf is unknown.</p>
+@@ -187,3 +197,3 @@
+       at ${result.place.station}, ${distance(result.miles)} away.${data.rain>0 && html` Rain ${data.rain<.1?'under 0.1':decimal(data.rain)} mm.`}</p>`}
+-    ${entry || html`<p>Parking and entry unconfirmed. Check local signs.</p>`}
++    ${!spot.caution && (entry || !notice && !spot.tamarack && html`<p>Parking and entry unconfirmed. Check local signs.</p>`)}
+     <p>${external(mpa,'Protected areas')} · ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','Beach and pier rules')}</p>
+@@ -324,6 +334,3 @@
+       <h1>${spot.name}</h1>
+-      ${warning(spot)}
+-      ${pin?.protectedWater && pin.caution!=='zone' && warning({caution:'zone'})}
+-      ${(spot.id==='c1432'||pin?.tamarack) && html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
+-        Check ${external('https://www.parks.ca.gov/?page_id=653','State Parks')} for access updates.</p>`}
++      ${accessNotices(spot)}
+       ${pin && html`<p>Approximate destination. Check local access before setting out.</p>`}
