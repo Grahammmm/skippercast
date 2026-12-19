@@ -42,6 +42,45 @@ test('only a primary home navigation switches, and a connected guest launch hono
   }
 });
 
+test('a port or area shortcut opens its requested guest view without taking over saved maps', async () => {
+  const legacy = {fetch: req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), undo = frontDoor(legacy, edition);
+  const paths = [
+    ['?view=map', 'coverage'], ['?view=places', '?view=places'],
+    ['?view=port&place=san-diego', '?place=san-diego&view=port'],
+    ['?place=monterey&view=map&layer=base'],
+    ['?place=morro-bay&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx'],
+    ['?place=san-diego&card=Shore.2026-12-18.7.surfperch'],
+    ['?place=san-diego&mode=Pier'], ['?place=monterey&mode=Kayak'],
+    ...directory.ports.flatMap(p => ['port', 'trip', 'map'].map(view => ['?place='+p.id+'&view='+view])),
+    ...directory.areas.map(a => ['?place='+a.id+'&view=map'])
+  ];
+  for (const [query, target = query] of paths) {
+    const path = '/' + query;
+    for (const req of [request(path), request(path, 'same-origin'), new Request(origin+path, {method:'HEAD', headers:{Accept:'text/html'}})]) {
+      const result = await worker.fetch(req);
+      assert.equal(result.status, 302, path);
+      assert.equal(result.headers.get('location'), scope+target, path);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      assert.equal(await result.text(), '');
+      assert.equal((await undo.fetch(req)).status, 202);
+    }
+    for (const req of [request(path, 'same-origin', '*/*'), new Request(origin+path, {method:'POST', headers:{Accept:'text/html'}})])
+      assert.equal((await worker.fetch(req)).status, 202);
+  }
+  for (const path of ['/?place=unknown', '/?place=monterey&view=chat', '/?place=monterey&note=example',
+    '/?view=map&item=example', '/?place=san-diego&place=monterey', '/?place=san-diego&view=map&view=port',
+    '/?place=morro-bay&view=port&layer=base', '/?place=monterey&view=map&plan=incomplete',
+    '/map?region=morro-bay', '/map?region=southern-california', '/map?region=monterey-point-sur&profile=shore',
+    ...directory.ports.map(p => '/map?region='+p.region+'&port='+p.id),
+    'https://other.example/?place=monterey&view=map']) {
+    const req = request(path);
+    const response = await worker.fetch(req);
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), req.url);
+  }
+});
+
 test('returning from old guest scopes never forwards a private field or an unknown port', async () => {
   const prior='/rebuild-a/11111111111111111111/';
   const worker=frontDoor({fetch:()=>assert.fail('unexpected passthrough')},edition,'candidate');

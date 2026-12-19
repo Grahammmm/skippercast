@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
+
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.
 
 - Drop a pin from the start screen. Moving or confirming it keeps the fishing style, day, time and fish you chose. If a kayak launch no longer fits, you can choose another.
