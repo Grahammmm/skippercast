@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.
+
 - Drop a pin from the start screen. Moving or confirming it keeps the fishing style, day, time and fish you chose. If a kayak launch no longer fits, you can choose another.
 
 - Kayak pins and named launches now show the regional wind, gusts, seas, alerts and fishing outlook through your chosen return hour, including after reopening a link.

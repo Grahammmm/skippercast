@@ -1,0 +1,325 @@
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -301,3 +301,3 @@
+   ["g1702702","Resort Point Cove","Cove","Los Angeles",-118.42257,33.76529,"santa-monica-palos-verdes","",""],
+-  ["g1702706","Smugglers Cove","Cove","Los Angeles",-118.37174,33.73752,"santa-monica-palos-verdes","",""],
++  ["g1702706","Smugglers Cove","Cove","Los Angeles",-118.37174,33.73752,"santa-monica-palos-verdes","","zone"],
+   ["g1702707","Upper Beach","Beach","Los Angeles",-118.37896,33.74168,"santa-monica-palos-verdes","","zone"],
+@@ -668,3 +668,3 @@
+   ["g228878","Miwok Beach","Beach","Sonoma",-123.06889,38.36047,"bodega-point-reyes","",""],
+-  ["g228943","Montara Beach","Beach","San Mateo",-122.51498,37.54688,"point-reyes-pigeon","",""],
++  ["g228943","Montara Beach","Beach","San Mateo",-122.51498,37.54688,"point-reyes-pigeon","","zone"],
+   ["g229106","Mosley Island","Island","Humboldt",-124.29978,40.64318,"humboldt-bay-cape-mendocino","",""],
+@@ -935,3 +935,3 @@
+   ["g241188","Cuyler Harbor","Cove","Santa Barbara",-120.35292,34.05083,"channel-islands-north","miguel",""],
+-  ["g241241","Dana Cove","Cove","Orange",-117.70477,33.46225,"san-pedro-orange-county","",""],
++  ["g241241","Dana Cove","Cove","Orange",-117.70477,33.46225,"san-pedro-orange-county","","zone"],
+   ["g241300","De Anza Cove","Cove","San Diego",-117.21254,32.79533,"san-diego","",""],
+@@ -988,3 +988,3 @@
+   ["g244116","Johnsons Landing","Beach","Los Angeles",-118.53203,33.46864,"outer-islands-borderland","catalina","zone"],
+-  ["g244117","Johnsons Lee","Cove","Santa Barbara",-120.10874,33.89973,"channel-islands-north","rosa",""],
++  ["g244117","Johnsons Lee","Cove","Santa Barbara",-120.10874,33.89973,"channel-islands-north","rosa","zone"],
+   ["g244162","Judge Rock","Island","Santa Barbara",-120.35542,34.05,"channel-islands-north","miguel",""],
+@@ -1008,3 +1008,3 @@
+   ["g244994","Lobster Bay","Cove","Los Angeles",-118.52564,33.42947,"outer-islands-borderland","catalina",""],
+-  ["g244995","Lobster Point","Point","Los Angeles",-118.51536,33.42225,"outer-islands-borderland","catalina",""],
++  ["g244995","Lobster Point","Point","Los Angeles",-118.51536,33.42225,"outer-islands-borderland","catalina","zone"],
+   ["g245055","Long Beach Middle Harbor","Cove","Los Angeles",-118.22285,33.74891,"san-pedro-orange-county","",""],
+@@ -1076,3 +1076,3 @@
+   ["g248203","Rincon Point","Point","Ventura",-119.47845,34.37333,"santa-barbara-channel","",""],
+-  ["g248315","Rocky Point","Point","San Diego",-117.27532,32.84921,"san-diego","",""],
++  ["g248315","Rocky Point","Point","San Diego",-117.27532,32.84921,"san-diego","","zone"],
+   ["g248317","Rocky Point","Point","Santa Barbara",-120.63962,34.56387,"point-arguello-conception","","zone"],
+@@ -1193,3 +1193,3 @@
+   ["g253292","Lido Peninsula","Point","Orange",-117.92561,33.61252,"san-pedro-orange-county","",""],
+-  ["g253293","Promontory Point","Point","Orange",-117.89617,33.6128,"san-pedro-orange-county","",""],
++  ["g253293","Promontory Point","Point","Orange",-117.89617,33.6128,"san-pedro-orange-county","","zone"],
+   ["g253297","Promontory Bay","Cove","Orange",-117.89756,33.61141,"san-pedro-orange-county","",""],
+@@ -1236,3 +1236,3 @@
+   ["g254053","Dume Cove","Cove","Los Angeles",-118.80148,34.00473,"santa-monica-palos-verdes","","zone"],
+-  ["g254125","Paradise Cove","Cove","Los Angeles",-118.78426,34.02084,"santa-monica-palos-verdes","",""],
++  ["g254125","Paradise Cove","Cove","Los Angeles",-118.78426,34.02084,"santa-monica-palos-verdes","","zone"],
+   ["g254154","Pitas Point","Point","Ventura",-119.38845,34.31944,"santa-barbara-channel","",""],
+@@ -1244,3 +1244,3 @@
+   ["g254162","Point Vicente","Point","Los Angeles",-118.41091,33.74113,"santa-monica-palos-verdes","","zone"],
+-  ["g254168","Potato Harbor","Cove","Santa Barbara",-119.59429,34.04834,"channel-islands-north","cruz",""],
++  ["g254168","Potato Harbor","Cove","Santa Barbara",-119.59429,34.04834,"channel-islands-north","cruz","zone"],
+   ["g254174","Profile Point","Point","Santa Barbara",-119.86235,34.07167,"channel-islands-north","cruz","zone"],
+@@ -1406,3 +1406,3 @@
+   ["p15","Cayucos Pier","Pier","San Luis Obispo",-120.90627,35.44888,"morro-bay","",""],
+-  ["p16","Crystal Pier (Pacific Beach)","Pier","San Diego",-117.257,32.79626,"san-diego","",""],
++  ["p16","Crystal Pier (Pacific Beach)","Pier","San Diego",-117.257,32.79626,"san-diego","","zone"],
+   ["p17","Cuttings Wharf","Pier","Napa",-122.30789,38.22612,"","","check"],
+@@ -1446,3 +1446,3 @@
+   ["p51","Newport Beach Pier","Pier","Orange",-117.92932,33.60737,"san-pedro-orange-county","",""],
+-  ["p52","Newport Harbor North Jetty","Jetty","Orange",-117.88111,33.59333,"san-pedro-orange-county","",""],
++  ["p52","Newport Harbor North Jetty","Jetty","Orange",-117.88111,33.59333,"san-pedro-orange-county","","zone"],
+   ["p53","Newport Harbor South Jetty","Jetty","Orange",-117.8775,33.59194,"san-pedro-orange-county","","zone"],
+@@ -1454,3 +1454,3 @@
+   ["p59","Pier J Fishing Pier South","Pier","Los Angeles",-118.18768,33.74271,"san-pedro-orange-county","",""],
+-  ["p6","Avalon Pier, Catalina Island","Pier","Los Angeles",-118.32499,33.34368,"outer-islands-borderland","catalina",""],
++  ["p6","Avalon Pier, Catalina Island","Pier","Los Angeles",-118.32499,33.34368,"outer-islands-borderland","catalina","zone"],
+   ["p60","Halfmoon Bay Jetty West","Jetty","San Mateo",-122.4949,37.49529,"point-reyes-pigeon","",""],
+@@ -1541,4 +1541,89 @@
+ }
+-export const coastSites=names.map(([id,name,type,county,x,y,region,island,caution])=>
+-  ({id,name,type,county,xy:[x,y],region,island,caution,access:approachSource(id)}));
++// Operator notices checked Dec 19, 2026. A restriction belongs to the
++// named approach or reserve. A pin is never a grant of access or take.
++// Keep published listings even when a newer local warning takes priority.
++const notices=new Map();
++function advise(ids,title,detail,url,tag='Access notice'){
++  for(const id of ids.split(' '))notices.set(id,{title,detail,url,tag});
++}
++const sd='https://www.sandiego.gov/lifeguards/';
++const county='https://beaches.lacounty.gov/';
++const parks='https://parks.ca.gov/?page_id=';
++const rules='https://wildlife.ca.gov/Conservation/Marine/MPAs/';
++advise('p16','Crystal Pier closed for repairs','Check for reopening before using the pier.',sd+'safety/bchreg','Pier closed');
++advise('p54','Ocean Beach Pier closed','Check for reopening before using the pier.',sd+'safety/bchreg','Pier closed');
++advise('p32','Goleta Pier access limited','Reopening after repairs is unconfirmed. The boat hoist is closed.',
++  'https://www.countyofsb.org/cd-parks-goleta-beach-park','Pier restrictions');
++advise('g272208','Loon Point Trail closed','Check for reopening after maintenance.','https://www.countyofsb.org/cd-parks','Trail closed');
++advise('p40','End of Malibu Pier closed','Check the open section before going.',parks+'24409','Partial closure');
++advise('g1702474 g1869252','Children’s Pool Beach closed Dec 15–May 15','Keep clear of seals year-round.',sd+'beaches/pool','Seasonal closure');
++advise('g1702709 g251498','White Point and Royal Palms lower beaches closed',
++  'Lower lots and Kay Florentino Drive closed, including to pedestrians. White Point Park and the upper lot remain open.',
++  county+'white-point-royal-palms-beach/','Lower beach closed');
++advise('g251425 g254053 g254159','Point Dume access road closed to vehicles',
++  'Closure starts at Westward Beach Road and Birdview Avenue. Stay out of active construction areas.',county+'point-dume-beach/','Vehicle restrictions');
++advise('g238389 g247713 g1702706 g243865 g247705 g1661253','Abalone Cove and Sacred Cove beaches closed',
++  'Beach trails in the reserve and the beach east of Inspiration Point are closed. Abalone Cove Park remains open.',
++  'https://rpvca.gov/1007/Trail-Conditions-Alerts','Beach closures');
++advise('g239796','Buena Vista Lagoon has designated fishing areas only','Check the reserve limits at your spot.',
++  'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=203137#page=108');
++advise('g238446','Check the outer lagoon at Agua Hedionda','Shore fishing rules vary by area.',
++  'https://www.carlsbadca.gov/residents/about-carlsbad/lagoons/agua-hedionda');
++advise('g219605','Stay on trails and fire roads in Bolinas Lagoon Preserve','Check where you can reach the water.',
++  'https://parks.marincounty.gov/parkspreserves/preserves/bolinas-lagoon');
++advise('g224133','Gerstle Cove boat launch closed','Gerstle Cove Marine Reserve is no-take.',parks+'31805','Launch closed');
++advise('g223554','Fisk Mill day use area and lot closed','Check for reopening.',parks+'31805','Day use closed');
++advise('g247637 g239567','Point La Jolla and part of Boomer Beach closed year-round','Follow posted boundaries.',
++  'https://www.sandiego.gov/park-and-recreation/point-lajolla','Closure notice');
++advise('g250372','La Jolla Cove · no fishing','Do not bring game into the reserve.',sd+'beaches/cove','No fishing');
++advise('g1659618','Fitzgerald Marine Reserve · no fishing','Check the reserve boundary.',
++  'https://www.smcgov.org/parks/fitzgerald-marine-reserve-regulations','Reserve nearby');
++advise('g1872820 g1872858','Natural Bridges reserve · no fishing','Check the reserve boundary.',
++  'https://www.parks.ca.gov/?page_id=26934','Reserve nearby');
++advise('g219534 g252391 g230857','Point Lobos State Marine Reserve · no take',
++  'Launch dive boats only from the Whalers Cove ramp. Check reservations.',parks+'28353','Reserve nearby');
++advise('g242280 g239493','Blue Cavern Onshore · no take',
++  'No recreational anchoring or mooring inside the former refuge.',rules+'Blue-Cavern','Reserve nearby');
++advise('g254227','Scorpion reserves · no take','Check the reserve boundaries.',rules+'Scorpion','Reserve nearby');
++advise('g255432','Casino Point conservation area · no take','Check the boundary.',rules+'Casino-Point','Protected water');
++advise('g1723316','Año Nuevo State Marine Reserve · no take','Check the reserve boundary.',rules+'Ano-Nuevo-Greyhound-Rock','Reserve nearby');
++advise('g1702610 g1765574 g1765612 g238515 g241083 g251024 g251799','Laguna Beach reserve · no take',
++  'Check the reserve and no-take conservation area boundaries.',rules+'Laguna-Beach','Reserve nearby');
++advise('g1873509','McWay Falls · no beach or ocean access','Stay inside the marked trail boundaries.',
++  'https://www.parks.ca.gov/?lang=en&page_id=578','Beach closed');
++advise('g1871846','Hope Ranch Beach Park is private','Park access is for owners, their families and guests.',
++  'https://hoperanch.org/wp-content/uploads/2020/12/BuildingGuidelines.pdf#page=23','Private park');
++advise('g246336','Mugu Lagoon access restricted','Check base restrictions before planning.',
++  'https://cnrsw.cnic.navy.mil/Portals/84/CNRSW/Documents/Environmental_Support/PtMugu%20DESIL%20Land%20Sites%20LATS%20EA_Final%20EA_FONSI_AUG2021.pdf?ver=5Mx00rgcuORpJzeg0JAWVA%3D%3D#page=48','Restricted entry');
++advise('g238599','Anaheim Bay Harbor · restricted water','Check the restrictions inside the jetties.',
++  'https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_WEB.pdf#page=222','Restricted water');
++const reyes='https://home.nps.gov/pore/planyourvisit/closures.htm';
++advise('g1723227','South Point Reyes Beach · south end closure',
++  'The signed section to the lighthouse closes Dec 15–Mar 31 for elephant seals.',reyes,'Seasonal restriction');
++advise('g222587','Drakes Beach · western seal colony closed year-round',
++  'The closure extends toward the visitor center from Dec 15 to mid-June. Follow posted boundaries.',reyes,'Partial closure');
++const parkLandings='https://www.nps.gov/chis/planyourvisit/boating.htm';
++advise('g1872115','Santa Barbara Island · land only at Landing Cove','Check park restrictions before coming ashore.',parkLandings,'Landing restricted');
++advise('g241188 g250769','San Miguel · land only at Cuyler Harbor','A permit and park staff on the island are required.',
++  'https://www.nps.gov/chis/planyourvisit/hiking-san-miguel-island.htm','Landing restricted');
++advise('g249017','Sandy Point beaches closed year-round','Check Santa Rosa Island closures.',
++  'https://www.nps.gov/chis/planyourvisit/conditions.htm','Beach closure');
++advise('g254168','Potato Harbor · landing restriction','The shore from Arch Point to the east edge of Potato Harbor is closed to landings.',
++  parkLandings,'Landing restricted');
++
++// LA County's Dec 18 advisory concerns water contact, not pier access.
++// Keep the landmark, even when the visitor also needs a closure notice.
++function waterAlert(id,caution){
++  if(caution==='park')return 'the public restrooms by East Arroyo Sequit Creek at Leo Carrillo';
++  if(['p76','g1652792'].includes(id))return 'Santa Monica Pier';
++  if(['g1682655','g250539'].includes(id))return 'the lagoon at Topanga Canyon Beach';
++  if(['p40','g1669875','g1660978','g256061','g256051'].includes(id))return 'the Malibu Lagoon public restrooms at Surfrider Beach';
++  return '';
++}
++export const coastSites=names.map(([id,name,type,county,x,y,region,island,caution])=>{
++  const notice=notices.get(id);
++  const water=waterAlert(id,caution);
++  return {id,name,type,county,xy:[x,y],region,island,access:approachSource(id),
++    caution:caution || (notice?'entry':water?'water':''),...notice && {notice},...water && {waterAlert:water}};
++});
+ // Approximate public references, never routes. NOAA NGS CUSP shore at
+@@ -1583,2 +1668,7 @@
+   c1432:'Tamarack beach parking',
++  g1702709:'Royal Palms Beach San Pedro',
++  g238389:'Sacred Cove Rancho Palos Verdes',
++  g272208:'Loon Point Trail Beach Path',
++  g1669875:'Malibu Lagoon Surfrider Beach',
++  g1682655:'Topanga Canyon Beach',
+   'leo-carrillo':'Leo Carrillo State Beach Sequit Point Malibu',
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -55,2 +55,16 @@
+
++// A trailhead and the point it serves can be hundreds of metres apart.
++// These are proximity checks at particular entries, not closure polygons.
++// Coastal Commission AccessPoints 951, 1192, 1193, 1182 and 1183.
++const entries=[
++  ['g272208',[-119.582503,34.415554]],
++  ['g1702709',[-118.322895,33.718823]],['g1702709',[-118.319526,33.716387]],
++  ['g238389',[-118.378953,33.741639]],['g238389',[-118.372808,33.738412]]
++];
++function localNotice(landmark,away,distance){
++  if(landmark.notice && away<200)return landmark.notice;
++  for(const [id,xy] of entries)if(distance({xy})<310)return lookup(id).notice;
++  for(const id of ['p16','p32','p40','p54'])if(distance(lookup(id))<450)return lookup(id).notice;
++}
++
+ export function pinAt(m,x,y){
+@@ -86,3 +100,10 @@
+     away<200 && landmark.caution==='zone';
+-  const caution=distance(lookup('leo-carrillo'))<=3600?'park':
++  const notice=localNotice(landmark,away,distance);
++  const park=distance(lookup('leo-carrillo'))<=3600;
++  const waterAlert=park?lookup('leo-carrillo').waterAlert:
++    distance(lookup('p76'))<600?lookup('p76').waterAlert:
++    distance(lookup('g1682655'))<360?lookup('g1682655').waterAlert:
++    distance(lookup('p40'))<460 || distance({xy:[-118.685331,34.033662]})<480?lookup('p40').waterAlert:
++    away<200?landmark.waterAlert:'';
++  const caution=park?'park':
+     distance(lookup('g1703090'))<=640 || distance(lookup('g1703078'))<=640?'notice':
+@@ -91,4 +112,4 @@
+     distance(lookup('p71'))<=650?'hearst':
+-    away<200 && landmark.caution==='listed'?'listed':protectedWater?'zone':
+-    unconfirmed || Math.min(x,y,w-x,h-y)<6 || away>24000?'check':
++    away<200 && landmark.caution==='listed'?'listed':protectedWater?'zone':notice?'entry':
++    waterAlert?'water':unconfirmed || Math.min(x,y,w-x,h-y)<6 || away>24000?'check':
+     away<200?landmark.caution:'';
+@@ -99,3 +120,3 @@
+   return {id:'pin-'+m.id+'-'+(ox+x)+'-'+(oy+y),region:m.id,name:ref+landmark.name,
+-    type:'Map pin',county:landmark.county,island:unconfirmed?'':island,xy:[lon,lat],caution,protectedWater,unconfirmed,tamarack};
++    type:'Map pin',county:landmark.county,island:unconfirmed?'':island,xy:[lon,lat],caution,notice,waterAlert,protectedWater,unconfirmed,tamarack};
+ }
+@@ -206,3 +227,3 @@
+       !visible?'Pin out of view. Tap to drop another.':
+-      pin.name+(pin.caution==='park'?' · State Park closed':pin.caution==='zone'?'':
++      pin.name+(pin.notice?' · '+pin.notice.title:pin.caution==='park'?' · State Park closed':pin.caution==='zone'?'':
+         pier?' · '+(pin.name.includes(pier)?'Pier':pier)+' partly closed':
+@@ -211,3 +232,4 @@
+         pin.caution==='notice'?' · Closure notice for Spooners and Corallina coves':pin.caution==='listed'?' · Listed closed':
+-        pin.caution?' · Access unverified':'')+
++        pin.caution && !pin.waterAlert?' · Access unverified':'')+
++      (pin.waterAlert?' · Dec 18 water contact warning':'')+
+       (pin.tamarack?' · Tamarack lot closed':'')+(pin.protectedWater?' · Check protected water':'');
+--- a/coast.js
++++ b/coast.js
+@@ -22,3 +22,3 @@
+   const types=shore?['Beach','Pier','Cove','Jetty']:['Cove','Beach'];
+-  return coastSites.filter(p=>p.access && distinctSite(p,spot) && p.island===spot.island && p.region && !p.caution && types.includes(p.type))
++  return coastSites.filter(p=>distinctSite(p,spot) && p.island===spot.island && p.region && !p.caution && types.includes(p.type))
+     // A listed pier can have a separate entrance beside the named beach.
+@@ -92,3 +92,11 @@
+ const lead=p=>p.unconfirmed?'Regional waters':p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':p.county+' County';
++function waterWarning(spot){
++  return html`<p class="adverse">Dec 18, 2026 · LA County advised avoiding water contact within 100 yards
++    along the shore each way from ${spot.waterAlert}. Check the
++    ${external('https://admin.publichealth.lacounty.gov/phcommon/public/eh/water_quality/beach_grades.cfm','current water bulletin')}.</p>`;
++}
+ function warning(p){
++  if(p.caution==='water')return waterWarning(p);
++  if(p.notice)return html`<p class="adverse"><strong>${p.notice.title}.</strong> ${p.notice.detail}
++    ${external(p.notice.url,'Check updates')}</p>`;
+   if(p.caution==='hearst')return html`<p class="adverse">High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.
+@@ -111,3 +119,4 @@
+   if(p.caution)return html`<p class="adverse">Access and protected water unverified. Forecast reference only.</p>`;
+-  if(p.id!=='c1432' && !p.access && ['Beach','Cove','Pier'].includes(p.type))return html`<p class="caption">Forecast reference only. Public access unconfirmed.</p>`;
++  if(!p.access && ['Beach','Cove','Pier','Jetty','Point','Map pin'].includes(p.type))
++    return html`<p class="caption">Check access and private property. Public access unconfirmed.</p>`;
+   return '';
+@@ -118,3 +127,4 @@
+   return html`${notice}
+-    ${spot.protectedWater && spot.caution!=='zone' && warning({caution:'zone'})}
++    ${spot.waterAlert && spot.caution!=='water' && waterWarning(spot)}
++    ${(spot.caution==='zone'?!!spot.notice:spot.protectedWater) && warning({caution:'zone'})}
+     ${(spot.id==='c1432'||spot.tamarack) && html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
+@@ -134,3 +144,5 @@
+       ${external('https://www.visitcatalinaisland.com/stay/mooring/mooring-sites','Two Harbors')}.</p>`;
+-  if(spot.island)return html`<p>Check ${external('https://www.nps.gov/chis/planyourvisit/directions.htm','park boat schedules')} and
++  if(spot.island)return html`<p>${spot.island==='cruz'?'Western Santa Cruz Island landings require a Nature Conservancy permit. ':
++    spot.island==='miguel'?'Landing requires a permit and park staff at San Miguel. ':
++    spot.island==='barbara'?'Santa Barbara Island landings are limited to Landing Cove. ':''}Check ${external('https://www.nps.gov/chis/planyourvisit/directions.htm','park boat schedules')} and
+     ${external('https://www.nps.gov/chis/planyourvisit/boating.htm','landing requirements')}. No public moorings at the park.</p>`;
+@@ -188,3 +200,4 @@
+ }
+-const approachLabel=p=>p.access==='NPS trail'?'Park trail':p.type==='Pier'?'Public pier':p.type==='Jetty'?'Listed jetty':'Beach access';
++const approachLabel=p=>!p.access?'Access unknown':p.access==='NPS trail'?'Park trail':
++  p.type==='Pier'?'Public pier':p.type==='Jetty'?'Listed jetty':'Beach access';
+ function shore(trip,result,entry,offline,scores){
+@@ -232,5 +245,4 @@
+     <h2>${icon('pin')} ${mode!=='Shore'?'Other shores to check':spot.caution?'Other spots to check':'Compare nearby spots'}</h2>
+-    ${list.length?html`<p>${mode!=='Shore'?'Public shore access only. Check the water entry separately. Straight lines can cross land.':
+-      'Places with listed public access, by distance with a small preference for '+
+-      (target==='surfperch' || target==='striped-bass'?'beaches.':target==='reef-fish'?'coves and jetties.':'piers.')}</p>
++    ${list.length?html`<p>${mode!=='Shore'?'Check water entry separately. Straight lines can cross land.':
++      'By distance, favoring '+(target==='surfperch' || target==='striped-bass'?'beaches.':target==='reef-fish'?'coves and jetties.':'piers.')}</p>
+       <div class="port-stack">${list.map((p,i)=>html`<a class="row" href="${link(p,mode,day,slot,target)}">
+@@ -238,4 +250,4 @@
+         <small>${approachLabel(p)} · ${distance(p.miles)} straight line</small></span>${icon('next',17)}</a>`)}</div>`:
+-      html`<p>No other public approaches verified within 24 miles.</p>`}
+-    <small>Check current access, posted signs and ${external(mpa,'protected waters')} at the exact spot.</small>
++      html`<p>No other spots to compare within 24 miles.</p>`}
++    <small>Check access and private property. Follow signs and check ${external(mpa,'protected waters')} at the exact spot.</small>
+   </section>`;
+@@ -321,3 +333,3 @@
+   ${external('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}. Selected and rounded, December 2026.</p>
+-  <p>For comparisons we require a public pier listing, documented beach access or a park trail. We omit listed closures and sites in or close to mapped protected water. A shore approach does not confirm a launch, dive entry or fishery. Access, boundaries and rules change.
++  <p>Nearby places can include names without a known entrance. We omit listed closures and sites in or close to mapped protected water. A shore approach does not confirm a launch, dive entry or fishery. Access, boundaries and rules change.
+   Recheck with ${external(mpa,'CDFW')}. Distances are straight lines, not for navigation.</p>
+@@ -358,3 +370,3 @@
+       ${accessNotices(spot)}
+-      ${pin && html`<p>Approximate destination. Check local access before setting out.</p>`}
++      ${pin && html`<p>Approximate destination.${spot.caution?' Check access and private property.':''}</p>`}
+       <div id="water-plan">${!area?html`<p>This place is outside our coastal forecast area.</p>`:
+--- a/coast-dive.js
++++ b/coast-dive.js
+@@ -34,3 +34,3 @@
+   // imply a public entrance or access between adjacent beaches.
+-  const same=coastSites.filter(p=>p.access && distinctSite(p,spot) && candidate(p) && p.region===spot.region &&
++  const same=coastSites.filter(p=>distinctSite(p,spot) && candidate(p) && p.region===spot.region &&
+     p.island===spot.island && ['Cove','Beach'].includes(p.type));
+@@ -113,3 +113,3 @@
+     <h3>Compare chart depths</h3>
+-    ${rows.length?html`<p>Closest places first. Check access separately from the chart depth.</p>
++    ${rows.length?html`<p>Closest places first. Check access and private property before choosing an entry.</p>
+       <div class="port-stack">${rows.map((row,i)=>{
+@@ -120,3 +120,3 @@
+         const content=html`<span class="symbol">${i+1}</span><span><strong>${p.name}</strong>
+-          <small>${selected?'Your destination':decimal(d)+' mi away'} · ${selected?p.type:'Listed shore access'}</small>
++          <small>${selected?'Your destination':decimal(d)+' mi away'} · ${selected?p.type:p.access?'Listed shore access':'Access unknown'}</small>
+           <strong>≈ ${t.feet} ft · ${t.yards} yd</strong>
+@@ -130,3 +130,3 @@
+     <details class="fine"><summary>Depth and access checks</summary>
+-      <p>We compare beach and cove references within 18 miles. Other places need a listed shore approach.
++      <p>We compare beaches and coves within 18 miles. A nearby contour does not confirm an entry.
+         We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions
+--- a/picker.js
++++ b/picker.js
+@@ -66,4 +66,4 @@
+       <span><strong>${p.name}</strong><small>${p.type} · ${p.island==='catalina'?'Catalina Island':p.county}
+-        ${p.caution==='park'?' · Closed':['notice','ventura','west'].includes(p.caution)?' · Closure notice':
+-          p.caution==='listed'?' · Listed closed':p.id==='c1432'?' · Tamarack lot closed':!p.region?' · Outside coverage':''}</small></span>
++        ${p.notice?' · '+p.notice.tag:p.caution==='park'?' · Closed':['notice','ventura','west','hearst'].includes(p.caution)?' · Closure notice':
++          p.caution==='water'?' · Water warning':p.caution==='listed'?' · Listed closed':p.id==='c1432'?' · Tamarack lot closed':!p.region?' · Outside coverage':''}</small></span>
+       ${icon('next',17)}</a>`)}</div>`}
+--- a/paddle.js
++++ b/paddle.js
+@@ -181,4 +181,4 @@
+     <div data-water-options>Checking nearby waters…</div>
+-    <p class="caption">Straight-line distances. The shoreline screen can miss barriers. Allow for wind, current and the paddle back. Check
+-      ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected waters')} and access locally. Fish presence unknown.</p>
++    <p class="caption">Straight-line distances. The shoreline screen can miss barriers. Allow for wind, current and the paddle back.
++      Check access and private property. Verify ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected waters')} locally. Fish presence unknown.</p>
+   </section>`;
