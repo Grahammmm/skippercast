@@ -1,0 +1,180 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -67,5 +67,8 @@
+         const waveFrom=row?r.point?.waveFrom?.find(p=>p[0]===h.t)?.[1]:null;
+-        rows.set(h.t,{at:h.t,comfort:h.comfort,checked:r.checked && !!row && h.comfort!=null,
++        // The timeline also estimates fishing on missing hours. A planned
++        // stop needs a checked observation, even when a warning caps comfort.
++        const checked=r.checked && !!row && !!r.metrics && h.comfort!=null;
++        rows.set(h.t,{at:h.t,comfort:h.comfort,checked,
+           warnings:r.warnings,wind:row?row[1]:null,windFrom:row?row[3]:null,
+-          sea:row?row[4]:null,waveFrom,fishing:h.fishing});
++          sea:row?row[4]:null,waveFrom,fishing:checked?h.fishing:null});
+       }
+@@ -135,2 +138,3 @@
+     let total=0,count=0;
++    const readings=[];
+     for(let h=hour(arrive);h<t;h+=3600){
+@@ -138,6 +142,9 @@
+       check(row);
+-      if(valid(row?.fishing)){total+=row.fishing;count++;}
++      const score=row?.checked && valid(row.fishing)?row.fishing:null;
++      readings.push({at:h,from:Math.max(arrive,h),until:Math.min(t,h+3600),
++        score,checked:!!row?.checked});
++      if(score!==null){total+=score;count++;}
+     }
+     const score=count?Math.round(total*10/count)/10:null;
+-    stops.push({...stop,arrive,leave:t,score});
++    stops.push({...stop,arrive,leave:t,score,readings});
+     if(score!==null)penalty-=score*2;
+@@ -207,8 +214,25 @@
+
+-function routeCard(plan,ramp,route,index){
+-  const {stops,legs,arrive,warning,complete,worst,directional}=route;
+-  const home=legs.at(-1);
+-  const caution=warning?route.bulletin+'. Recheck before heading out.':
++function planCaution({warning,bulletin,complete,worst}){
++  return warning?(bulletin||warning)+'. Recheck before heading out.':
+     !complete?'Some checks are missing. Refresh before planning a departure.':
+     worst<=2?'Conditions exceed the reference boat’s limits. Compare another day.':'';
++}
++
++// Only the matching launch plan can replace the ordinary departure card.
++// A letter may have moved after a refresh or a species change.
++export function scheduledStop(ctx,cell,editing=false,now=nowSec()){
++  const plan=ctx.itinerary;
++  if(ctx.mode!=='Boat' || !cell.letter || !plan || (!plan.shown && !editing) ||
++     plan.key!==itineraryKey(ctx) || ctx.r.start<now)return;
++  const {route,ramp,speed}=plan;
++  const i=route.stops.findIndex(s=>s.letter===cell.letter && s.x===cell.x && s.y===cell.y);
++  if(i<0)return;
++  const leg=route.legs[i];
++  return {...route.stops[i],number:i+1,ramp:ramp.name,speed,minutes:route.stay,leg:legSummary(leg),
++    from:i?'Spot '+leg.from.letter:ramp.name,caution:planCaution(route)};
++}
++
++function routeCard(plan,ramp,route,index){
++  const {stops,legs,arrive,directional}=route;
++  const home=legs.at(-1),caution=planCaution(route);
+   return html`${caution && html`<p class="score-cap"><strong>Draft only.</strong> ${caution}</p>`}
+@@ -262,3 +286,3 @@
+   if(!route)return null;
+-  return {key:itineraryKey(ctx),notice:boatNotice,ramp,back,speed,route,shown:true,code,picks};
++  return {key:itineraryKey(ctx),notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown:true,code,picks};
+ }
+@@ -313,3 +337,3 @@
+       const shown=!!ctx.itinerary?.shown && ctx.itinerary.key===key;
+-      ctx.itinerary={key,notice:boatNotice,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
++      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
+       const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
+--- a/map.js
++++ b/map.js
+@@ -203,4 +203,5 @@
+     };
++    const editing=!!document.querySelector('dialog[open] .boat-editor');
+     const card=()=>{
+-      const item={...detail.describe(spots,cell,lines,samples),shared:spots.shared};
++      const item={...detail.describe(spots,cell,lines,samples,editing),shared:spots.shared};
+       item.missingSurvey=manifest.depth===null;
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -3,3 +3,3 @@
+ import {mean,latitude,runMinutes} from './spots.js';
+-import {timeline,windowStart,shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec} from './day.js';
++import {timeline,windowStart,shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec,hour} from './day.js';
+ import {readCurrent,driftExample} from './current.js';
+@@ -13,3 +13,3 @@
+
+-export function describe(spots,cell,lines,samples){
++export function describe(spots,cell,lines,samples,editing=false){
+   const {ctx,ref,targets,frame,reference,offset}=spots;
+@@ -18,4 +18,5 @@
+   const nearest=nearLine(lines,x,y,2.5);
+-  const best=bestHours(context,targets,ctx.day);
+-  return {...cell,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
++  const stop=ctx.itinerary?.visit(ctx,cell,editing);
++  const best=stop?null:bestHours(context,targets,ctx.day);
++  return {...cell,stop,name:offset(cell),reference:reference(cell),best,sample:samples.get(y*frame[2]+x),depth:nearest && depthLabel(nearest.metres),
+     run:runMinutes(cell),origin:ref.center?nice(ref):ref.station};
+@@ -139,2 +140,9 @@
+
++// A drift needs 15 minutes with one hourly wind estimate. Never borrow
++// a better hour from the outbound run or from after the boat has left.
++export function driftWindow(stop){
++  return stop.readings.filter(r=>r.checked && r.until-r.from>=900 && r.score!=null)
++    .sort((a,b)=>b.score-a.score || a.from-b.from)[0];
++}
++
+ async function example(root,item,data,frame,water,draw){
+@@ -142,5 +150,9 @@
+   if(!target)return;
+-  const {context}=item.rating,r=outlook(context),at=item.best?.t;
+-  const wind=r.rows.find(row=>row[0]===at);
+   const note=text=>{target.textContent=text;};
++  const reading=item.stop && driftWindow(item.stop);
++  if(item.stop && !reading)return note('No complete forecast for a 15-minute drift during this stop.');
++  const at=reading?.from ?? item.best?.t;
++  const {context}=item.rating;
++  const r=outlook(reading?{...context,slot:hour(reading.at)}:context);
++  const wind=r.rows.find(row=>row[0]===(reading?.at ?? at));
+   if(!draw || !data || !water)return note('No terrain view for a drift example here.');
+@@ -189,2 +201,17 @@
+
++function stopCard(stop){
++  const score=n=>n==null?'unrated':n+'/10';
++  return html`<div data-stop>
++    <h3>Stop ${stop.number} · ${clock(stop.arrive)} – ${clock(stop.leave)} PT</h3>
++    <b>Fishing ${score(stop.score)} · ${stop.minutes} min</b>
++    <p>From ${stop.from} at ${stop.speed} kt<br>${stop.leg}</p>
++    ${stop.number>1 && html`<small>Launch · ${stop.ramp}</small>`}
++    ${stop.caution && html`<p class="score-cap"><strong>Draft only.</strong> ${stop.caution}</p>`}
++    <details class="spot-score"><summary>Fishing during this stop</summary>
++      <p>Average of the hourly scores available during this stop.</p>
++      ${stop.readings.map(r=>html`<p>${clock(r.from)} – ${clock(r.until)} · ${score(r.score)}${!r.checked && ' · check forecast'}</p>`)}
++    </details>
++  </div>`;
++}
++
+ export function spotInfo(ctx,spot,data=undefined,frame=undefined) {
+@@ -195,4 +222,5 @@
+   const advisory=warning || (ctx.offline?'Saved copy. Check marine alerts when you reconnect.':null);
+-  const ref=spot.reference,boat=ctx.mode==='Boat';
+-  return html`${ref && html`<h3>${ref.feature}</h3>
++  const ref=spot.reference,boat=ctx.mode==='Boat',stop=spot.stop;
++  return html`${stop && stopCard(stop)}
++    ${ref && html`<h3>${ref.feature}</h3>
+     <p>${external(ref.link,ref.kind==='inventory'?'Historical reef record':ref.kind==='charted'?'Chart name':'USGS place name')} · ${ref.checked}</p>
+@@ -200,3 +228,3 @@
+       ${ref.sanctuary?'Check sanctuary rules. ':''}Check current closures before going.</small>`}
+-    ${spot.letter && advisory && html`<p class="score-cap">${advisory}</p>`}
++    ${spot.letter && !stop && advisory && html`<p class="score-cap">${advisory}</p>`}
+     ${spot.letter && (spot.missingSurvey?html`<p class="caption">Survey unavailable. Reconnect and reopen the map.</p>`:reliefCard(data,spot.letter))}
+@@ -205,8 +233,8 @@
+     <h3>${name} of ${origin}</h3>
+-    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${spot.shared?'Shared patch':spot.letter==='A'?'First by fishing score, bottom and distance among these patches':'Alternate patch'}</p>`}
+-    <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
+-    ${boat && spot.letter && !spot.shared && ctx.place.center && html`<p><b>${fishingTime(run)}</b><br><small>${estimate}</small></p>`}
++    ${spot.letter && html`<p>${fishName(ctx.r.card)} · ${stop?'Planned stop':spot.shared?'Shared patch':spot.letter==='A'?'First by fishing score, bottom and distance among these patches':'Alternate patch'}</p>`}
++    <p>${sample?'About '+sample+' ft deep':spot.missingSurvey?'Depth unavailable':depth?'Near the '+depth+' contour':'No nearby depth estimate'}${!stop && ctx.place.center && ['Boat','Charter'].includes(ctx.mode)?' · about '+run+' min at 12 kt':''}</p>
++    ${!stop && boat && spot.letter && !spot.shared && ctx.place.center && html`<p><b>${fishingTime(run)}</b><br><small>${estimate}</small></p>`}
+     <small>${sample?'USGS estimate. No tide correction. ':''}Straight-line distance. Allow for the harbor and your actual route.${ctx.mode!=='Shore'?' Not for navigation.':''}</small>
+     ${!spot.letter && advisory && html`<p class="score-cap">${advisory}</p>`}
+-    <div class="outlook-top"><h3>${cards.length===1?fishName(cards[0]):habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
++    ${stop?html`<p>${shortDay(ctx.r.start)} · ${station} forecast</p>`:html`<div class="outlook-top"><h3>${cards.length===1?fishName(cards[0]):habitats[ctx.mapGroup].label} · ${ctx.mode}</h3><b>${score}/10</b></div>
+     <p>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} PT · ${station} forecast</p>
+@@ -214,5 +242,6 @@
+     <p>${best?html`Highest remaining hour · ${hourLabel(best.h)} PT · ${best.score}/10${!best.row?' · weather missing':''}`:'No full hour remains. Choose a later departure.'}</p>
++    `}
+     <h3>Why this spot</h3>
+     <p>${rank===2?'Most':'Some'} of this patch has ${ctx.mapGroup==='rock'?'rocky':'soft'} bottom. ${forecastNote}</p>
+-    <details class="spot-score"><summary>How we got ${score}/10</summary>
++    ${!stop && html`<details class="spot-score"><summary>How we got ${score}/10</summary>
+       <p>Average of ${cards.map((c,i)=>mapName(c)+' '+members[i].fishing.score).join(', ')}. Each hour is capped before we average it.</p>
+@@ -221,5 +250,5 @@
+       ${cap<10 && html`<p>Fishing capped at ${cap}/10. ${warning?'Marine alert in this window.':'Some conditions are unknown.'}</p>`}
+-    </details>
++    </details>`}
+     <p>Check ${external(groundfish,'current groundfish rules')} and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. No spot guarantees access or a catch.</p>
+-    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">Plan a boat day ${icon('next',16)}</button>`}
++    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">${stop?'Back to plan':'Plan a boat day'} ${icon('next',16)}</button>`}
+     ${spot.letter && plotter(ctx,[spot],frame)}
