@@ -1,0 +1,136 @@
+--- a/app.js
++++ b/app.js
+@@ -437,3 +437,5 @@
+   document.body.className=c.view==='places' ? 'picking':'';
++  const opening=c.view==='map' && root.querySelector('[data-plan-loading]');
+   root.innerHTML=String(c.view==='places' ? picker.welcome(c) : shell(c,localViews));
++  const finish=opening?c.sharing?.chartOpening(opening,c):undefined;
+   if(c.view!=='places'){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;}
+@@ -500,2 +502,3 @@
+       if(page!==generation)return;
++      finish?.();
+       element('legend').textContent='Map unavailable. Reconnect to open the overview.';
+@@ -668,3 +671,8 @@
+     url.searchParams.delete('card');
+-    history.replaceState(null,'',url);
++    // A reload while waiting for the forecast still belongs to this visit.
++    history.replaceState(url.hash.startsWith('#seeDay:map:')?{fromCard:true}:null,'',url);
++  }else if(c.fromCard && url.searchParams.get('view')==='map'){
++    // A normalized address works without the optional loading illustration.
++    c.sharing??=await import('./sharing.js').catch(()=>undefined);
++    if(url.href!==location.href)return;
+   }
+@@ -716,2 +724,3 @@
+   const view=v && Object.hasOwn(screens,v) ? v : 'trip';
++  if((card || c.fromCard) && view==='map')c.sharing?.opening(root,place,url);
+   if (c.place?.id===place.id && !placing) { c.view=view; render(true); }
+--- a/sharing.js
++++ b/sharing.js
+@@ -1,3 +1,4 @@
+-import {html,nice,icon,row} from './ui.js';
+-import {hourLabel,shortDay,nowSec} from './day.js';
++import {html,nice,icon,row,postcard,brand} from './ui.js';
++import {coastArt} from './places.js';
++import {hourLabel,shortDay,nowSec,dateKey,shift,weekday,windowStart} from './day.js';
+ import {sheet,tripSummary,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
+@@ -41,2 +42,57 @@
+ }
++
++const departure=(mode,at,hour)=>html`${icon(mode,18)} <span>${mode} · ${weekday(at)}, ${shortDay(at)} · <span class="start-time">${hourLabel(hour)} PT</span></span>`;
++
++// Only show a checked public place and a requested start. Neither weather
++// nor the feasibility of a sender's course is known until the data arrives.
++export function opening(root,place,url){
++  const shell=root.querySelector('main.splash');
++  const prefix='#seeDay:map:';
++  if(!shell || !url.hash.startsWith(prefix) || url.searchParams.get('place')!==place.id)return;
++  // A reload has only the fragment. Apply the same checks to both visits.
++  const link=new URL(url);
++  link.searchParams.set('card',url.hash.slice(prefix.length).replace(/[:~]/g,'.'));
++  if(restoreLink(link)!==url.hash)return;
++  const [,,mode,day,hour]=url.hash.split(':');
++  const now=nowSec(),today=dateKey(now);
++  if(!Array.from({length:7},(_,i)=>shift(today,i)).includes(day))return;
++  const at=windowStart(day,Number(hour));
++  if(at<now)return;
++  shell.className='arrival';
++  shell.id='main';
++  shell.innerHTML=String(html`<div data-plan-loading="${place.id}">
++    <div class="card">
++      <div class="brandline">${brand()}<span class="edition">Shared map</span></div>
++      ${postcard(coastArt({coast:place.group},place.id),false,false)}
++      <div class="inset">
++        <h1>${nice(place)}</h1>
++        <p>${departure(mode,at,Number(hour))}</p>
++        <small role="status">Checking forecast and alerts…</small>
++      </div>
++    </div>
++  </div>`);
++}
++
++// The first overview and the survey arrive separately. Keep the same
++// illustration in the chart until its first paint, leaving controls usable.
++export function chartOpening(item,ctx){
++  const chart=document.getElementById('chart');
++  if(!chart || item.dataset.planLoading!==ctx.place.id)return;
++  item.querySelector('p').innerHTML=String(departure(ctx.mode,ctx.r.start,ctx.slot));
++  item.querySelector('[role=status]').textContent='Drawing the chart…';
++  chart.after(item);
++  // The departure picker initially describes a three-hour window. Let
++  // the restored course provide the return time before exposing it.
++  const clock=document.querySelector('.map-clock'),prior=clock?.getAttribute('aria-description');
++  clock?.removeAttribute('aria-description');
++  const finish=()=>{
++    ready.disconnect();
++    if(!chart.isConnected || item.parentElement!==chart.parentElement)return;
++    item.remove();
++    if(clock && prior && !clock.hasAttribute('aria-description'))clock.setAttribute('aria-description',prior);
++  };
++  const ready=new MutationObserver(finish);
++  ready.observe(chart,{attributeFilter:['data-tiles']});
++  return finish;
++}
+
+--- a/style.css
++++ b/style.css
+@@ -42,2 +42,32 @@
+ .splash{display:grid;place-content:center;text-align:center;justify-items:center;gap:15px;padding:25px}
++.arrival{display:grid;align-items:center;min-height:100dvh;padding-bottom:6px}
++[data-plan-loading]{display:grid;justify-items:center;padding:16px;pointer-events:none}
++[data-plan-loading] .card{width:min(100%,460px)}
++[data-plan-loading] .brandline{background:var(--deep);color:white}
++[data-plan-loading] .scene{display:block;width:100%;height:auto;max-height:22dvh;object-fit:cover;background:#e6eee7}
++[data-plan-loading] .inset{padding:20px;display:grid;gap:9px}
++[data-plan-loading] p{display:flex;align-items:center;gap:7px;color:var(--sea);font-weight:700;text-wrap:balance}
++[data-plan-loading] .start-time{white-space:nowrap}
++#ocean [data-plan-loading]{position:absolute;inset:0;background:var(--fog);align-items:center}
++#ocean [data-plan-loading] .brandline{display:none}
++.map-page:has([data-plan-loading]) :is(.scale,.north,.map-buttons,.map-sheet){visibility:hidden}
++.map-page:has([data-plan-loading]) [data-map-period]{display:none}
++/* Keep the same picture and title in place as the map controls replace the brand. */
++@media(min-width:760px) and (min-height:491px){
++  .arrival{padding:0}
++  #ocean [data-plan-loading]{padding-right:calc(16px + 110px);padding-bottom:calc(16px + var(--top) + 56px - 70px)}
++}
++@media(max-height:560px){
++  [data-plan-loading] .scene{max-height:17dvh}
++  [data-plan-loading] .inset{padding:12px 16px;gap:6px}
++  [data-plan-loading] h1{font-size:clamp(25px,5.4vw,31px)}
++}
++@media(max-width:759px) and (max-height:560px){
++  .arrival{padding-bottom:10px}
++}
++@media(min-width:480px) and (max-height:490px){
++  .arrival{padding:0 calc(84px + env(safe-area-inset-left))}
++  [data-plan-loading] .brandline{min-height:52px;padding:7px 14px}
++  #ocean [data-plan-loading]{padding-right:calc(16px + var(--rail))}
++}
+ .primary,.circle,.bare{border-radius:99px}
+@@ -736,2 +766,7 @@
+ }
++@media(min-width:480px) and (max-width:659px) and (max-height:490px){
++  .screen-map:has(.place small){--head:clamp(192px,100vw - var(--rail) - env(safe-area-inset-right) - 250px,245px)}
++  .screen-map:has(.place small) :is(.share-plan span,.map-mode .icon){display:none}
++  .screen-map .place small{font-size:11px}
++}
+ @media(min-width:480px) and (max-width:560px) and (max-height:490px){

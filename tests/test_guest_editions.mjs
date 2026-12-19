@@ -701,6 +701,29 @@ test('reopen a trip without its fragment, reject a contradictory copy and omit p
   link.searchParams.append('card','duplicate');
   assert.equal(restoreLink(link),'#seeDay:invalid');
 });
+test('opening a shared chart shows only a verified place and requested start, never an elapsed or contradictory trip',async t=>{
+  const {opening,restoreLink}=await load('sharing');
+  t.mock.method(Date,'now',()=>Date.parse('2026-12-18T15:01:00Z'));
+  const place={name:'Morro Bay',id:'morro-bay',group:'Central'};
+  const screen=(day,slot,hash='',target=place)=>{
+    const link=new URL('https://example.org/?place=morro-bay&view=map&layer=species&card=Boat.'+day+'.'+slot+'.reef-fish'+hash);
+    link.hash=restoreLink(link);
+    link.searchParams.delete('card');
+    const splash={innerHTML:''};
+    opening({querySelector:()=>splash},target,link);
+    return splash.innerHTML;
+  };
+  const view=screen('2026-12-18',10);
+  assert.match(view,/Morro Bay/);
+  assert.match(view,/morro-bay\.webp/);
+  assert.match(view,/Boat.*Dec 18.*10 am PT/);
+  assert.match(view,/Checking forecast/);
+  assert.doesNotMatch(view,/\/10|estimated return|no alerts|all clear/i);
+  assert.equal(screen('2026-12-18',7),'');
+  assert.equal(screen('2026-12-25',10),'');
+  assert.equal(screen('2026-12-18',10,'#seeDay:map:Boat:2026-12-18:13:reef-fish'),'');
+  assert.equal(screen('2026-12-18',10,'',{...place,id:'monterey'}),'');
+});
 test('an opened card offers a direct choice of a trip of my own',async()=>{
   const {top}=await load('views');
   const trip={place:{id:'monterey',name:'Monterey'},view:'trip'};
