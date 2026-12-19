@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check a boat plan’s marine notices from departure through the return deadline. The chart gives the reason for a draft, and tapping the hours shows when conditions change.
+
 - Show the destination, fishing style and Pacific start while a shared map opens. Keep the trip visible as the chart draws, including after a change of time or a reload.
 
 - Check the wind and access at a beach or pier, plus nearshore waves where a local forecast is available. Opening port services keeps the selected day, time, fishing style and supported fish. Kayak trips can check facilities beside the launch.
