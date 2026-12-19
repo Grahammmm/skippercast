@@ -376,6 +376,39 @@ test('coastal place names preserve islands, distinguish piers and keep closed pl
   assert.ok(!nearby(lookup('p55'),'Shore').some(p=>p.id==='p56'));
 });
 
+test('the Shore card keeps access limits beside the forecast after the heading scrolls away',async()=>{
+  // Expose the renderer only in the temporary test copy of the guest.
+  const fixture=join(root,'shore-card.mjs');
+  await writeFile(fixture,await read(join(root,file('coast')))+'\nexport {approach,readings};\n');
+  const {approach,readings}=await import(pathToFileURL(fixture));
+  const {lookup}=await load('coast-names');
+  const state={recent:true,checked:true,comfortScore:4,turns:[],style:{wind:8,gust:11},
+    warnings:[{name:'Small Craft Advisory'}],fishing:{score:3,cap:3}};
+  const result={state,place:{station:'Reference point'},miles:6,options:[{id:'surfperch'}],target:'surfperch'};
+  const card=(id,flags={})=>{
+    const spot={...lookup(id),...flags};
+    const html=String(readings({spot,mode:'Shore',slot:10,day:'2026-12-20'},result,false,false,approach(spot)));
+    const shore=html.split('</section>')[0];
+    assert.match(shore,/data-shore-check.*Small Craft Advisory.*Breaking surf is unknown.*Reference point/s);
+    assert.match(shore,/Protected areas.*Beach and pier rules/s);
+    return shore;
+  };
+  for(const [id,notice] of [['leo-carrillo',/Leo Carrillo State Park is closed.*Skip this entry/s],
+    ['p86',/Ventura Pier is closed beyond Beach House Fish/],['p69',/San Clemente Pier access unconfirmed/],
+    ['p97',/Near or inside protected water/],['p71',/San Simeon Pier and the lower parking lot/]]){
+    const html=card(id);
+    assert.match(html,notice);
+    assert.match(html,/Forecast only/);
+    assert.doesNotMatch(html,/on arrival|open sections|Check local signs|data-shore-target|coast-score/);
+  }
+  assert.match(card('g247633',{caution:'notice',protectedWater:true}),/Corallina Cove access is closed.*Near or inside protected water/s);
+  assert.match(card('g1869806'),/Public access unconfirmed/);
+  assert.doesNotMatch(card('g1869806'),/on arrival|Check local signs/);
+  assert.match(card('c1432'),/Tamarack lot closed to vehicles.*coast-score.*data-shore-target/s);
+  assert.doesNotMatch(card('p55'),/west end|lot closed/);
+  assert.match(card('p62'),/open sections.*Addie Street.*data-shore-target/s);
+});
+
 test('only the picker installs with Trip and visited coastal search and estimates work offline',async()=>{
   const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
