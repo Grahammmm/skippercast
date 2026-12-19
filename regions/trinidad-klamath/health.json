@@ -1,0 +1,1 @@
+{"region_id":"trinidad-klamath","generated_at":"2026-12-19T17:08:13Z","status":"degraded","critical_available":true,"sources_ok":44,"sources_total":48,"issues":["currents","goes-sst","chl-anomaly","gliders"]}

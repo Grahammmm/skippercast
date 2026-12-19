@@ -1,0 +1,1 @@
+{"region_id":"point-arena-bodega","generated_at":"2026-12-19T17:08:13Z","status":"degraded","critical_available":true,"sources_ok":47,"sources_total":51,"issues":["currents","harbor","goes-sst","gliders"]}
