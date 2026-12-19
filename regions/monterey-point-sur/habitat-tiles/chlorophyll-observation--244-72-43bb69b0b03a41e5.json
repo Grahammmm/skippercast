@@ -1,0 +1,1 @@
+{"schema_version":1,"region_id":"monterey-point-sur","layer_id":"chlorophyll-observation","bounds":[-122.0,36.0,-121.5,36.5],"resolution_degrees":[0.006588,0.0075],"fields":["latitude","longitude","chlorophyll_mg_m3"],"frames":[{"time":1797625599,"cells":[[36.319939,-121.995163,0.43644]],"valid_cells":1}]}

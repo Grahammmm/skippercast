@@ -1,0 +1,1 @@
+{"schema_version":1,"region_id":"santa-cruz-monterey-bay","layer_id":"chlorophyll-observation","bounds":[-123.0,37.0,-122.5,37.5],"resolution_degrees":[0.006588,0.0075],"fields":["latitude","longitude","chlorophyll_mg_m3"],"frames":[{"time":1797625599,"cells":[[37.001995,-122.504608,0.50938],[37.014015,-122.504608,0.50286]],"valid_cells":2}]}
