@@ -1,0 +1,288 @@
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -31,3 +31,3 @@
+     throw Error('Missing shoreline or restrictions');
+-  return {...m,exclusions:h.exclusions};
++  return {...m,habitat:h,exclusions:h.exclusions};
+ }
+@@ -52,2 +52,5 @@
+
++export const surveyedWater=(m,x,y)=>covers(m.rings,x,y,0,false);
++export const restricted=(m,x,y)=>covers(m.exclusions.rings,x,y,320/metres(latitude(m.frame[1]+y)),true);
++
+ export function pinAt(m,x,y){
+@@ -81,3 +84,3 @@
+   // Keep both warnings when selecting the pin or reopening the link.
+-  const protectedWater=covers(m.exclusions.rings,x,y,320/unit,true) ||
++  const protectedWater=restricted(m,x,y) ||
+     away<200 && landmark.caution==='zone';
+@@ -87,2 +90,3 @@
+     distance(lookup('p69'))<=650?'damage':
++    distance(lookup('p71'))<=650?'hearst':
+     away<200 && landmark.caution==='listed'?'listed':protectedWater?'zone':
+@@ -195,2 +199,3 @@
+         pin.caution==='damage'?' · Check San Clemente Pier after storm damage':
++        pin.caution==='hearst'?' · San Simeon Pier and lower Hearst Beach lot closure':
+         pin.caution==='notice'?' · Closure notice for Spooners and Corallina coves':pin.caution==='listed'?' · Listed closed':
+--- a/coast-dive.js
++++ b/coast-dive.js
+@@ -1 +1,186 @@
++// Historical contour comparisons, never clearance for a dive or take.
++// A depth choice is personal and stays in memory in this document.
++import {html,icon,external,decimal} from './ui.js';
++import {clock,shortDay} from './day.js';
++import {depths,clarity,visibilityNotes} from './conditions.js';
++import {decodeDepth} from './depth.js';
++import {approach,exposure,screenDive} from './dive.js';
++import {chart,project,surveyedWater,restricted} from './coast-map.js';
++import {coastSites,distinctSite,miles} from './coast-names.js';
+
++const limits=[5,...depths],radii=[100,200,300,500];
++const rules='https://wildlife.ca.gov/Conservation/Marine/MPAs/';
++const candidate=p=>p.region && !p.unconfirmed && !p.caution;
++const inFrame=(m,x,y)=>x>=6 && y>=6 && x<m.frame[2]-6 && y<m.frame[3]-6;
++export async function diveCharts(id,load){
++  const [map,data]=await Promise.all([chart(id,load),load('/rebuild-a/9ba2424af790d98fda2a/depth/'+id+'.json')]);
++  const lines=decodeDepth(data,map);
++  if(!lines.length)throw Error('Unavailable depth references');
++  return {map,lines,sources:data.sources};
++}
++function outside(m,spot){
++  const [x,y]=project(spot.xy,m.frame);
++  return !inFrame(m,x,y) || restricted(m,x,y);
++}
++export function compareDepths(survey,spot,max,yards,target){
++  if(!candidate(spot) || !limits.includes(max) || !radii.includes(yards) ||
++    survey?.map?.id!==spot.region || outside(survey.map,spot))return [];
++  const {map,lines,sources}=survey;
++  const {frame,habitat}=map;
++  const key=target==='halibut'?'soft':['reef-fish','kelp-bass','lingcod','rockfish'].includes(target)?'rock':'';
++  const water=(x,y)=>surveyedWater(map,x,y);
++  const blocked=(x,y)=>!inFrame(map,x,y) || restricted(map,x,y);
++  // Match only the same surveyed coast and island. Nearby names do not
++  // imply a public entrance or access between adjacent beaches.
++  const same=coastSites.filter(p=>p.access && distinctSite(p,spot) && candidate(p) && p.region===spot.region &&
++    p.island===spot.island && ['Cove','Beach'].includes(p.type));
++  if(['Beach','Cove','Map pin'].includes(spot.type))same.push(spot);
++  const choices=same.map(p=>({spot:p,d:miles(spot.xy,p.xy)})).filter(q=>q.d<=18)
++    .sort((a,b)=>a.d-b.d).slice(0,36);
++  const found=[];
++  for(const {spot:p,d} of choices){
++    const [x,y]=project(p.xy,frame);
++    const reading=approach({point:{x,y},frame,lines,habitat,key,water,blocked,max,yards});
++    if(!reading || reading.feet>max || reading.yards>yards || !sources[reading.source] ||
++      found.some(q=>q.reading.x===reading.x && q.reading.y===reading.y))continue;
++    found.push({spot:p,d,reading,source:sources[reading.source]});
++    if(found.length===3)break;
++  }
++  return found;
++}
++// Use the same three hourly wave directions as the port chart. Bound
++// the distance to the contour via the regional reference, allowing for
++// the feed's rounded kilometres. Never assign a port's distance to a pin.
++export function waveExposure(map,{spot,reading},{area,place,state:r},now,offline){
++  if(offline || !r.recent || !r.metrics || now>=r.start || area.region!==map.id ||
++    area.point!==place.point || !Array.isArray(r.point?.waveFrom))return null;
++  const km=r.point.seaKm?.[area.id];
++  if(!Number.isInteger(km) || km<0 ||
++    !(km+.5+miles(area.xy,spot.xy)*1.61+reading.yards*.000915<=30))return null;
++  const headings=[0,3600,7200].map(offset=>{
++    const rows=r.point.waveFrom.filter(p=>Array.isArray(p) && p[0]===r.start+offset);
++    return rows.length===1?rows[0][1]:null;
++  });
++  return exposure(reading,map.frame,headings,(x,y)=>surveyedWater(map,x,y));
++}
++const sides={land:'Land across the wave direction',mixed:'Partly open to waves',open:'Open to waves'};
++export function visibility(state,offline){
++  const unknown='Unknown. Ask about clarity at the entry.';
++  if(offline || !state.recent)return unknown;
++  const d=state.style;
++  const cue=clarity({...d,feet:d?.feet??state.metrics?.swell,period:d?.period??state.metrics?.swellPeriod});
++  return cue?'Possibly reduced. '+cue:unknown;
++}
++
++function entry(p){
++  if(p.id==='g1654970')return html`Shore · ${external('https://parks.sonomacounty.ca.gov/Microsites/Regional%20Parks/Documents/Visit/Maps/stillwater-cove-park-and-campground-map-v2.pdf','Stillwater Cove park map')}.
++    Check beach access from Highway 1.`;
++  if(p.id==='g256043')return html`Shore · check lot and street parking at
++    ${external('https://beaches.lacounty.gov/dan-blocker-beach/','Dan Blocker Beach')} near Corral Creek.`;
++  if(p.id==='g252243')return html`Boat or kayak · ${external('https://www.visitcatalinaisland.com/stay/camping/boat-in-camping','Willow Cove')}.
++    Confirm landing and return options separately.`;
++  if(p.id==='two-harbors')return html`Beach or kayak · ${external('https://www.visitcatalinaisland.com/things-to-do/snorkeling','check with the dive center')}.
++    Snorkeling access does not grant permission to fish.`;
++  return p.island?'Island · landing and shore access unconfirmed.':p.type==='Beach'?'Beach · shore access unconfirmed.':
++    p.type==='Cove'?'Cove · check shore or boat access.':'Location only · verify shore or boat access.';
++}
++function outlook(result,trip,now,offline,max){
++  const {state:r,place,target}=result;
++  const local=r.style;
++  const status=screenDive({r,now,offline,target,place,day:trip.day,diveLimit:max},local);
++  const m=!offline && r.recent?r.metrics:null;
++  const buoy=!offline && local?.buoy;
++  return html`${r.warnings.length>0 && html`<p class="adverse">${status}</p>`}
++    <p><strong>Underwater visibility</strong> · ${visibility(r,offline)}</p>
++    <p><strong>Water temperature</strong> · ${buoy?html`${decimal(buoy.fahrenheit)} °F
++      at buoy ${buoy.station} on ${shortDay(buoy.time)} at ${clock(buoy.time)} PT. Regional surface reading.`:'No recent regional reading.'}</p>
++    <p>${m?'Offshore swell '+decimal(m.swell)+' ft · '+decimal(m.swellPeriod)+' s. ':'Swell unknown. '}
++      Check surge and an exit with a trained buddy.</p>
++    ${result.miles>=5 && html`<small>Sea forecast from ${place.station}, ${decimal(result.miles)} mi away.</small>`}
++    ${!offline && local?.lead && html`<details><summary>Visibility clues</summary>
++      ${visibilityNotes(local)}<p>Surface conditions can suggest lower clarity. Check actual visibility before entry.</p></details>`}
++    ${!r.warnings.length && status && max && html`<p class="caption">${status}</p>`}`;
++}
++const control=(title,id,options,value,unit)=>html`<label>${title}<select id="${id}">
++  ${unit==='ft' && html`<option value="">Choose</option>`}
++  ${options.map(n=>html`<option value="${n}" ${n===value && html`selected`}>${n} ${unit}</option>`)}
++</select></label>`;
++function results(survey,trip,result,max,yards,now,offline){
++  const {target}=result;
++  const rows=compareDepths(survey,trip.spot,max,yards,target);
++  const sources=[...new Set(rows.map(r=>r.source))];
++  return html`<div data-dive-results="${max}-${yards}">
++    <h3>Compare chart depths</h3>
++    ${rows.length?html`<p>Closest places first. Check access separately from the chart depth.</p>
++      <div class="port-stack">${rows.map((row,i)=>{
++        const {spot:p,d,reading:t}=row;
++        const side=waveExposure(survey.map,row,result,now,offline);
++        const selected=p.id===trip.spot.id;
++        const path=['#coast',p.id,'Spearfishing',trip.day,trip.slot,target].join(':');
++        const content=html`<span class="symbol">${i+1}</span><span><strong>${p.name}</strong>
++          <small>${selected?'Your destination':decimal(d)+' mi away'} · ${selected?p.type:'Listed shore access'}</small>
++          <strong>≈ ${t.feet} ft · ${t.yards} yd</strong>
++          <small>${side?sides[side]:'Wave exposure unknown'}</small>
++          ${t.match && html`<small>${target==='halibut'?'Soft bottom':'Rock'} mapped</small>`}</span>`;
++        return selected?html`<div class="row" data-dive-site="${p.id}">${content}</div>`:
++          html`<a class="row" data-dive-site="${p.id}" href="${path}">${content}${icon('next',15)}</a>`;
++      })}</div>
++      <p class="caption">Straight line to the contour. No swim route. Tide and swell change the depth. Waves can bend around land.</p>`:
++      html`<p>No depth matches within these limits. Keep your own limits and check a different place.</p>`}
++    <details class="fine"><summary>Depth and access checks</summary>
++      <p>We compare beach and cove references within 18 miles. Other places need a listed shore approach.
++        We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions
++        with mapped land within 1.5 km. Shelter and breaking waves at the entry remain unknown.
++        Bottom type is unknown unless shown. Access and fish presence are unconfirmed. Check ${external(rules,'current boundaries')} and
++        ${external('https://www.parks.ca.gov/?page_id=30044','State Parks dive guidance')}. Not for navigation.</p>
++      ${sources.map(s=>html`<p>${external(s.url,s.credit)} · ${s.datum}</p>`)}
++      <p>NOAA NGS CUSP shoreline · CDFW ds582 · NOAA groundfish exclusions in the south.</p>
++    </details>
++  </div>`;
++}
++
++// Depth and distance persist on in-page day and target changes only.
++// No URL, storage, network field or incoming shared link can set them.
++let max=0,yards=300;
++export function planner(trip,load,ready){
++  const {spot}=trip;
++  let survey;
++  if(candidate(spot))diveCharts(spot.region,load).then(s=>{survey=s;ready();},()=>{survey=null;ready();});
++  function render(result,now,offline){
++    const protectedArea=spot.caution==='zone' || survey && outside(survey.map,spot);
++    if(!candidate(spot) || protectedArea){
++      result.hideScore=true;
++      return html`<section class="card inset" data-dive-block><h2>Check another entry</h2>
++        ${protectedArea?html`<p>Near or inside protected water. We skip all mapped restrictions, including no-take reserves.
++          Check ${external(rules,'CDFW rules')} before choosing a spot.</p>`:
++          html`<p>Entry withheld. Check local access and closures before planning.</p>`}</section>`;
++    }
++    if(!survey || !result.state.checked || result.state.warnings.length)result.hideScore=true;
++    return html`<section class="card inset" data-dive-check>
++      <div class="eyebrow">Spearfishing · dive</div>
++      <h2>${icon('Spearfishing')} Check the entry</h2>
++      <p>${entry(spot)}</p>
++      ${outlook(result,trip,now,offline,max)}
++      <div class="paddle-fields">
++        ${control('My max depth','dive-local-depth',limits,max,'ft')}
++        ${control('From each place','dive-local-range',radii,yards,'yd')}
++      </div>
++      ${survey===undefined?html`<p role="status">Checking chart and restrictions…</p>`:
++        !survey?html`<p class="adverse">No comparison. Reconnect to check depths and restrictions.</p>`:
++        html`<p class="caption">Mapped protected areas excluded. Check ${external(rules,'local rules')} before fishing.</p>
++          ${max?results(survey,trip,result,max,yards,now,offline):html`<p>Set your own depth limit to compare places. It stays out of shared links.</p>`}`}
++    </section>`;
++  }
++  function attach(root){
++    const card=root.querySelector('[data-dive-check]');
++    if(!card)return;
++    card.onchange=()=>{
++      const limit=+card.querySelector('#dive-local-depth').value;
++      const range=+card.querySelector('#dive-local-range').value;
++      max=limits.includes(limit)?limit:0;
++      yards=radii.includes(range)?range:300;
++      ready();
++    };
++  }
++  return {render,attach};
++}
+--- a/coast.js
++++ b/coast.js
+@@ -23,3 +23,5 @@
+   return coastSites.filter(p=>p.access && distinctSite(p,spot) && p.island===spot.island && p.region && !p.caution && types.includes(p.type))
+-    .map(p=>({...p,miles:miles(spot.xy,p.xy)})).filter(p=>p.miles>.04 && p.miles<=24)
++    // A listed pier can have a separate entrance beside the named beach.
++    .map(p=>({...p,miles:miles(spot.xy,p.xy)})).filter(p=>p.miles<=24 &&
++      (p.miles>.04 || p.type==='Pier' && spot.type==='Beach'))
+     .map(p=>({...p,fit:target==='surfperch'?p.type==='Beach':!shore?p.type==='Cove':p.type==='Pier'}))
+@@ -70,2 +72,6 @@
+ function warning(p){
++  if(p.caution==='hearst')return html`<p class="adverse">High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.
++    ${external('https://parks.ca.gov/?page_id=590','State Parks notice')} · Dec 18, 2026. Check for reopening before using either.</p>`;
++  if(p.id==='p22')return html`<p class="adverse">Doolittle Pier · right dock on the south side closed.
++    Other access unverified. Check the ${external('https://www.ebparks.org/alerts-closures','park district notice')} and signs.</p>`;
+   if(p.caution==='damage')return html`<p class="adverse">San Clemente Pier access unconfirmed.
+@@ -184,3 +190,3 @@
+   const ready=recent && r.checked && !alerts.length;
+-  const limited=mode==='Shore'||mode==='Spearfishing';
++  const limited=mode==='Shore';
+   return html`<section class="card inset" data-forecast>
+@@ -203,3 +209,2 @@
+     ${limited && style?.buoy && html`<p>Buoy ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} °F at ${clock(style.buoy.time)} PT.</p>`}
+-    ${mode==='Spearfishing' && html`<p>Underwater visibility unknown. Check local surge and visibility with your buddy.</p>`}
+     ${sun && html`<p>Sunrise ${clock(sun[0])} · Sunset ${clock(sun[1])}</p>`}
+@@ -274,3 +279,4 @@
+   const reading=last;
+-  const [response,paddle]=await Promise.all([reading.request,mode==='Kayak'?import('./paddle.js'):null]);
++  const [response,paddle,dive]=await Promise.all([reading.request,mode==='Kayak'?import('./paddle.js'):null,
++    mode==='Spearfishing'?import('./coast-dive.js'):null]);
+   if(reading===last && (!response || response.cached))last=undefined;
+@@ -278,3 +284,3 @@
+   let lastView='';
+-  const planner=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
++  const planner=dive?.planner(trip,load,()=>paint()) || paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
+   const paint=()=>{
+--- a/style.css
++++ b/style.css
+@@ -128,5 +128,5 @@
+ .paddle-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+-[data-paddle] label{display:block;font-size:14px;font-weight:700}
+-[data-paddle] select{width:100%;font:inherit;font-size:16px;color:inherit;border:1px solid var(--edge);border-radius:12px;background:white;padding:8px;min-height:46px;margin:5px 0}
+-[data-paddle] h3{margin:18px 0 6px}
++:is([data-paddle],[data-dive-check]) label{display:block;font-size:14px;font-weight:700}
++:is([data-paddle],[data-dive-check]) select{width:100%;font:inherit;font-size:16px;color:inherit;border:1px solid var(--edge);border-radius:12px;background:white;padding:8px;min-height:46px;margin:5px 0}
++:is([data-paddle],[data-dive-check]) h3{margin:18px 0 6px}
+ .paddle-wind{background:var(--fog);padding:12px;border-radius:12px}
+--- a/dive.js
++++ b/dive.js
+@@ -38,3 +38,3 @@
+ export function approach({frame,point,max,yards,lines,habitat,key,water,blocked}){
+-  if(!styleGuide.depths.includes(max) || ![100,200,300,500].includes(yards) || !habitat?.exclusions || blocked(point.x,point.y))return;
++  if((max!==5 && !styleGuide.depths.includes(max)) || ![100,200,300,500].includes(yards) || !habitat?.exclusions || blocked(point.x,point.y))return;
+   const {x:a,y:b}=point,m=metres(frame[1]+b),radius=yards*.9144/m;
+@@ -52,3 +52,3 @@
+       if(!water(x,y) || blocked(x,y))continue;
+-      best={x,y,d,yards:Math.ceil(d),feet:Math.ceil(part.metres/.3048*10-1e-7)/10,match};
++      best={x,y,d,source:part.source,yards:Math.ceil(d),feet:Math.ceil(part.metres/.3048*10-1e-7)/10,match};
+     }
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1090,4 +1090,4 @@
+   ["g248955","San Pedro Point","Point","Santa Barbara",-119.52151,34.03417,"channel-islands-north","cruz",""],
+-  ["g248966","San Simeon","Town","San Luis Obispo",-121.19075,35.64386,"cambria-san-simeon","",""],
+-  ["g248967","San Simeon Bay","Cove","San Luis Obispo",-121.18881,35.63969,"cambria-san-simeon","",""],
++  ["g248966","San Simeon","Town","San Luis Obispo",-121.19075,35.64386,"cambria-san-simeon","","hearst"],
++  ["g248967","San Simeon Bay","Cove","San Luis Obispo",-121.18881,35.63969,"cambria-san-simeon","","hearst"],
+   ["g248970","San Simeon Point","Point","San Luis Obispo",-121.19492,35.63608,"cambria-san-simeon","",""],
+@@ -1467,3 +1467,3 @@
+   ["p70","San Leandro Marina Pier","Pier","Alameda",-122.19145,37.69541,"","","listed"],
+-  ["p71","San Simeon Pier","Pier","San Luis Obispo",-121.18758,35.64295,"cambria-san-simeon","",""],
++  ["p71","San Simeon Pier","Pier","San Luis Obispo",-121.18758,35.64295,"cambria-san-simeon","","hearst"],
+   ["p72","Santa Barbara Breakwater","Jetty","Santa Barbara",-119.69179,34.40309,"santa-barbara-channel","",""],
