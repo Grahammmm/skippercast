@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare dive depths from a coastal place or map pin. Keep closed approaches out of nearby suggestions and show the posted dock and pier restrictions when reopening a trip.
+
 - Plan a kayak outing from a beach, harbor or island. Set the range and return time, check the wind on the way back and see which hours lack readings.
 
 - Pick a coastal destination on any of the 21 regional maps. Open a forecast, check nearby approaches and keep the pin when reopening the link.
