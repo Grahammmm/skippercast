@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find Avalon, Two Harbors, beaches, piers and coastal towns by name. Compare nearby meeting places and see which marine forecast covers the area.
+
 - Keep an inspected point in view, drag the chart from a marker, and show the right meeting places when changing fishing styles. Read each fishing score with its day.
 
 - When possible, put grounds with time to fish first for three-hour boat trips. Keep Charter letters steady when zooming and preserve the fish on older links.

@@ -1,0 +1,2218 @@
+--- a/app.js
++++ b/app.js
+@@ -1,3 +1,3 @@
+ import {html,nice,fishName,element,screens,guestOnly,reef} from './ui.js';
+-import {modes, fishingStyle, nearest, searchDirectory, supportedPlaces, welcome, tripCatalog} from './places.js';
++import {modes, fishingStyle, nearest, supportedPlaces, tripCatalog} from './places.js';
+
+@@ -57,3 +57,3 @@
+ let watches={};
+-let dock,localViews,openPlan=0,incoming,courseFailure,framed,marks;
++let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
+ const wide=matchMedia('(min-width:760px)');
+@@ -91,3 +91,3 @@
+     c.search=e.target.value;
+-    searchDirectory(c,element('directory'));
++    picker.searchDirectory(c,element('directory'));
+     root.querySelectorAll('[data-do^="coast:"]').forEach(b=>b.setAttribute('aria-pressed',
+@@ -319,4 +319,5 @@
+       greeting:'Pick a port for '+fishName(c.planTarget)+'.'};
++  if(c.view==='places')return c;
+   const here=current();
+-  if(!here || c.view==='places')return c;
++  if(!here)return c;
+   if(c.view==='map' && c.heat){
+@@ -411,3 +412,12 @@
+   const page=++generation;
+-  if(c.place)current();
++  if(c.view==='places' && !picker){
++    import('./picker.js').then(mod=>{
++      picker=mod;
++      if(page===generation)render(reset);
++    }).catch(()=>{if(page===generation)fail();});
++    return;
++  }
++  // A picker may finish loading after midnight. Keep the visitor’s
++  // chosen date until choose() can explain the change of day.
++  if(c.place && c.view!=='places')current();
+   if(incoming && path()!==incoming.path)incoming=undefined;
+@@ -424,3 +434,3 @@
+   document.body.className=c.view==='places' ? 'picking':'';
+-  root.innerHTML=String(c.view==='places' ? welcome(c) : shell(c,localViews));
++  root.innerHTML=String(c.view==='places' ? picker.welcome(c) : shell(c,localViews));
+   if(c.view!=='places'){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;}
+@@ -646,2 +656,3 @@
+ async function route() {
++  refreshCoast=undefined;
+   const url=new URL(location.href);
+@@ -673,5 +684,21 @@
+   if (v==='map') c.heat=url.searchParams.get('layer')!=='base';
+-  if (!place || v==='places') {
++  if (!place || v==='places' || guestOnly && !explicit && !v && url.hash.startsWith('#coast:')) {
+     endChoice();
+     c.view='places';
++    if(guestOnly && !explicit && (!v || v==='places') && url.hash.startsWith('#coast:')){
++      closePanel();stopMap?.();stopMap=zoom=null;
++      const page=++generation;
++      const active=()=>page===generation && location.href===url.href;
++      try{
++        const {openCoast}=await import('./coast.js');
++        if(active()){
++          const refresh=await openCoast(root,c.places,load,active);
++          if(active())refreshCoast=refresh;
++        }
++      }catch{
++        if(active()){render(true);message('Reconnect to open this stretch of coast.');}
++        return;
++      }
++      return;
++    }
+     render(true);
+@@ -887,2 +914,10 @@
+       c.mode=value;c.mapGroup='';keepAddress();
++      if(guestOnly && c.view==='places'){
++        if(c.search.trim()){
++          picker.searchDirectory(c,element('directory'));
++          const chosen=root.querySelector('[data-do="setMode:'+value+'"]');
++          if(chosen instanceof HTMLElement)chosen.focus({preventScroll:true});
++        }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
++        return;
++      }
+       if(c.view!=='places')void save();
+@@ -948,2 +983,3 @@
+ function update(newStamp=false) {
++  if(c.view==='places' && refreshCoast){refreshCoast();return;}
+   if (placing || !c.place || c.view==='places') return;
+--- a/places.js
++++ b/places.js
+@@ -1,2 +1,2 @@
+-import {reef,html,brand,icon,symbol,emptyArt,button,nice,postcard,fishName,guestOnly} from './ui.js';
++import {reef,html,postcard,guestOnly} from './ui.js';
+
+@@ -8,3 +8,3 @@
+ }
+-const coasts = ['North','Central','South'];
++export const coasts = ['North','Central','South'];
+
+@@ -56,77 +56,7 @@
+
+-let entry;
+-export function searchDirectory(ctx,box) {
+-  const draw=()=>{box.innerHTML=String(directory(ctx));};
+-  draw();
+-  if(guestOnly && ctx.search && !entry)import('./beaches.js').then(({entryName})=>{
+-    if(entry)return;
+-    entry=entryName;
+-    if(box.isConnected && ctx.search && !box.contains(document.activeElement))draw();
+-  }).catch(()=>{});
+-}
+-export function directory(ctx) {
+-  const {list, search, coast, place, planTarget}=ctx;
+-  const places=supportedPlaces(ctx.places,planTarget?.region_groups);
+-  const q=search.toLowerCase().trim();
+-  const ports=list==='ports';
+-  const matches=text=>text.toLowerCase().includes(q);
+-  const region=p=>p.region.replaceAll('-',' ');
+-  const group=coasts.find(g=>g.toLowerCase()===q);
+-  const access=p=>entry?.(p.id,ctx.mode,q);
+-  const items=q ? [...places.ports,...places.areas].filter(p=>group?p.group===group:
+-    [p.name,p.station,p.group,region(p)].some(matches)||access(p))
+-    .sort((a,b)=>Number(matches(b.name))-Number(matches(a.name))) :
+-    places[list].filter(p=>!ports || p.group===coast);
+-  return html`<div class="directory-head">
+-    <span role="status">${q?'Results':ports?coast+' coast':'All regions'} · ${items.length}</span>
+-    ${q?html`<button class="link" data-do="clearSearch">Clear search</button>`:
+-      html`<button class="link" data-do="list:${ports?'areas':'ports'}">${ports?'All '+places.areas.length+' regions':'Back to ports'} ${icon('next',15)}</button>`}
+-    </div><div class="port-grid">${items.map(p=>{
+-      const port=places.ports.includes(p);
+-      const near=q && !matches(p.name) && access(p);
+-      const name=near || (port?nice(p):p.name);
+-      const alias=p.name.slice(name.length).replace(/^ [·/] /,'');
+-      const detail=[alias,p.station].find(matches) || (matches(p.group)?p.group+' coast':
+-        places.areas.find(area=>area.region===p.region)?.name);
+-      return html`<button data-do="choose:${p.id}" class="port-button">
+-        ${postcard('ivory-'+p.id,true)}<span><b>${name}
+-        ${near?html`<small>${nice(p)} forecast</small>`:q && html`<small>${port?'Port':'Region'}${!matches(name) && detail?' · '+detail:''}</small>`}</b>
+-        ${icon(p.id===place?.id?'check':'next',15)}</span></button>`;
+-    })}</div>
+-    ${!guestOnly && items.length>0 && html`<p class="art-note">Place pictures are illustrations, not photographs.</p>`}
+-    ${!items.length && html`<div class="empty">${emptyArt()}<h3>No matching place</h3>
+-      <p>${planTarget?'Try another port or clear the species filter.':'Try a nearby harbor or browse the coast by region.'}</p>
+-      <button class="link" data-do="list:areas">Browse all ${places.areas.length} regions ${icon('next',15)}</button></div>`}`;
+-}
+-
+-export function welcome(ctx) {
+-  const {place, list, search, planTarget} = ctx;
+-  const groups=planTarget?.region_groups;
+-  const hint=guestOnly && ['Shore','Spearfishing'].includes(ctx.mode)?'Find a beach or port':'Find a port or region';
++export const thumbnail=p=>postcard('ivory-'+p.id,true);
++export const legalLinks=()=>html`<p class="legal-links"><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a> · <a href="/sources">Sources</a></p>`;
++export function coastArt(ctx,id=''){
+   const coast=guestOnly?'ivory-'+(ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur'):'pacific';
+-  return html`<main id="main" class="welcome">
+-    <section class="welcome-art">
+-      <div class="brandline">${brand()} ${place ? button('cancel','Back','close','circle ghost') : html`<span class="edition">California</span>`}</div>
+-      <img class="coast" alt="" fetchpriority="high" width="648" height="288" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${coast}.webp">
+-    </section>
+-    <section class="choose">
+-      <h1>${planTarget?'Plan for '+fishName(planTarget):place?'Change your spot':'Plan a fishing trip'}</h1>
+-      ${planTarget?html`<div class="section-line guide-target">
+-        <p>${groups.length===3?'Outlooks on all coasts':'Outlooks on the '+groups.join(' and ')+(groups.length===1?' Coast':' coasts')}</p>
+-        <button class="link" data-do="clearTarget">Clear species ${icon('close',14)}</button></div>`:
+-        html`<p>Pick a style and a port for a 7-day outlook.</p>`}
+-      <div class="seg" role="group" aria-label="Coast">${coasts.map(group=>html`
+-        <button data-do="coast:${group}" ${planTarget && !planTarget.region_groups.includes(group) && html`disabled`}
+-          aria-pressed="${String(ctx.coast===group && list==='ports' && !search.trim())}">${group}</button>`)}</div>
+-      <div class="depart" role="group" aria-label="Fishing from">${modes.map(m=>html`
+-        <button data-do="setMode:${m}" aria-pressed="${String(ctx.mode===m)}">${symbol(m,22)}${m}</button>`)}</div>
+-      <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${hint}" value="${search}"></label>
+-      <div id="directory">${directory(ctx)}</div>
+-      <div class="find-port">
+-        <button class="nearby" data-do="locate">${icon('locate',18)} Use my location</button>
+-        <small>Nearest port · location stays on this device</small>
+-      </div>
+-      <a class="guide-link" href="/rebuild-a/9ba2424af790d98fda2a/coverage">California port guides ${icon('next',17)}</a>
+-      ${guestOnly && html`<p class="legal-links"><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a> · <a href="/sources">Sources</a></p>`}
+-    </section></main>`;
++  return id?'ivory-'+id:coast;
+ }
+--- a/picker.js
++++ b/picker.js
+@@ -1 +1,115 @@
++import {html,brand,icon,symbol,emptyArt,button,nice,fishName,guestOnly} from './ui.js';
++import {coasts,modes,supportedPlaces,thumbnail,coastArt,legalLinks} from './places.js';
+
++let entry,findCoast,unavailable=false;
++export function searchDirectory(ctx,box) {
++  const draw=()=>{
++    // A new alias or style can keep a port but change the surrounding
++    // results. Keep its decoded picture while replacing the labels.
++    const next=document.createElement('div');
++    next.innerHTML=String(directory(ctx));
++    const images=new Map(Array.from(box.querySelectorAll('.port-button img'),
++      img=>[img.getAttribute('src'),img]));
++    next.querySelectorAll('.port-button img').forEach(img=>{
++      const prior=images.get(img.getAttribute('src'));
++      if(prior?.isEqualNode(img))img.replaceWith(prior);
++    });
++    box.replaceChildren(...next.childNodes);
++  };
++  draw();
++  if(guestOnly && ctx.search && !findCoast && !unavailable)Promise.all([import('./beaches.js').catch(()=>null),import('./coast-names.js').catch(()=>null)]).then(([beaches,coast])=>{
++    if(findCoast || unavailable || !box.isConnected || !ctx.search)return;
++    entry=beaches?.entryName;
++    unavailable=!coast;
++    findCoast=coast?.searchCoast;
++    // A slow first search can finish after Tab or a style change.
++    const action=box.querySelector(':focus')?.getAttribute('data-do');
++    draw();
++    if(action)box.querySelector('[data-do="'+CSS.escape(action)+'"]')?.focus();
++  }).catch(()=>{});
++}
++export function directory(ctx) {
++  const {list, search, coast, place, planTarget}=ctx;
++  const places=supportedPlaces(ctx.places,planTarget?.region_groups);
++  const q=search.toLowerCase().trim();
++  const ports=list==='ports';
++  const matches=text=>text.toLowerCase().includes(q);
++  const region=p=>p.region.replaceAll('-',' ');
++  const group=coasts.find(g=>g.toLowerCase()===q);
++  const access=p=>entry?.(p.id,ctx.mode,q);
++  const items=q ? [...places.ports,...places.areas].filter(p=>group?p.group===group:
++    [p.name,p.station,p.group,region(p)].some(matches)||access(p))
++    .sort((a,b)=>Number(matches(b.name))-Number(matches(a.name))) :
++    places[list].filter(p=>!ports || p.group===coast);
++  const filters=html`<div class="seg" role="group" aria-label="Coast">${coasts.map(group=>html`
++        <button data-do="coast:${group}" ${planTarget && !planTarget.region_groups.includes(group) && html`disabled`}
++          aria-pressed="${String(ctx.coast===group && list==='ports' && !search.trim())}">${group}</button>`)}</div>
++      <div class="depart" role="group" aria-label="Fishing from">${modes.map(m=>html`
++        <button data-do="setMode:${m}" aria-pressed="${String(ctx.mode===m)}">${symbol(m,22)}${m}</button>`)}</div>`;
++  const waiting=guestOnly && !planTarget && !findCoast && !unavailable && !!q && !group;
++  const partial=guestOnly && !planTarget && unavailable && !!q && !group;
++  const hits=(!planTarget && q && !group && findCoast?.(q)) || [];
++  const port=q && hits.length && places.ports.find(p=>nice(p).toLowerCase()===q);
++  const first=port?html`<button class="row port-button" data-do="choose:${port.id}">
++    <span class="symbol">${icon('port')}</span><span><strong>${nice(port)}</strong><small>Port · ${ctx.mode}</small></span>${icon('next',17)}</button>`:'';
++  return html`${!q && filters}<div class="directory-head">
++    <span role="status">${waiting || partial?'Ports and regions':q?'Results':ports?coast+' coast':'All regions'} · ${items.length+hits.length}</span>
++    ${q?html`<button class="link" data-do="clearSearch">Clear search</button>`:
++      html`<button class="link" data-do="list:${ports?'areas':'ports'}">${ports?'All '+places.areas.length+' regions':'Back to ports'} ${icon('next',15)}</button>`}
++    </div>
++    ${guestOnly && !planTarget && !q && ctx.coast==='South' && ports && html`<div class="islands">
++      ${icon('port',17)} Catalina <a href="#coast:avalon">Avalon</a><a href="#coast:two-harbors">Two Harbors</a></div>`}
++    ${waiting && html`<small role="status">Looking along the coast…</small>`}
++    ${partial && items.length>0 && html`<small role="status">Reconnect and reload for beaches and islands.</small>`}
++    ${hits.length>0 && html`<div class="card port-stack coast-results">${first}${hits.map(p=>html`<a class="row" href="#coast:${p.id}">
++      <span class="symbol">${icon(p.type==='Pier'?'Pier':p.type==='Harbor'?'port':'pin')}</span>
++      <span><strong>${p.name}</strong><small>${p.type} · ${p.island==='catalina'?'Catalina Island':p.county}
++        ${p.caution==='park'?' · Closed':['notice','ventura','west'].includes(p.caution)?' · Closure notice':
++          p.caution==='listed'?' · Listed closed':p.id==='c1432'?' · Tamarack lot closed':!p.region?' · Outside coverage':''}</small></span>
++      ${icon('next',17)}</a>`)}</div>`}
++    ${q && filters}
++    <div class="port-grid">${items.filter(p=>p!==port).map(p=>{
++      const port=places.ports.includes(p);
++      const near=q && !matches(p.name) && access(p);
++      const name=port?nice(p):p.name;
++      const alias=p.name.slice(name.length).replace(/^ [·/] /,'');
++      const detail=[alias,p.station].find(matches) || (matches(p.group)?p.group+' coast':
++        places.areas.find(area=>area.region===p.region)?.name);
++      return html`<button data-do="choose:${p.id}" class="port-button">
++        ${thumbnail(p)}<span><b>${name}
++        ${near?html`<small>Port forecast near ${near}</small>`:q && html`<small>${port?'Port':'Region'}${!matches(name) && detail?' · '+detail:''}</small>`}</b>
++        ${icon(p.id===place?.id?'check':'next',15)}</span></button>`;
++    })}</div>
++    ${!guestOnly && items.length>0 && html`<p class="art-note">Place pictures are illustrations, not photographs.</p>`}
++    ${!waiting && !items.length && !hits.length && html`<div class="empty">${emptyArt()}<h3>${partial?'Coastal search unavailable':'No matching place'}</h3>
++      <p>${partial?'Reconnect and reload for beaches and islands, or pick a port or region.':
++        planTarget?'Try another port or clear the species filter.':'Try a nearby harbor or browse the coast by region.'}</p>
++      <button class="link" data-do="list:areas">Browse all ${places.areas.length} regions ${icon('next',15)}</button></div>`}`;
++}
++
++export function welcome(ctx) {
++  const {place, search, planTarget} = ctx;
++  const groups=planTarget?.region_groups;
++  const hint=guestOnly && !planTarget?'Beach, pier, island, town or port':'Find a port or region';
++  const coast=coastArt(ctx);
++  return html`<main id="main" class="welcome">
++    <section class="welcome-art">
++      <div class="brandline">${brand()} ${place ? button('cancel','Back','close','circle ghost') : html`<span class="edition">California</span>`}</div>
++      <img class="coast" alt="" fetchpriority="high" width="648" height="288" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${coast}.webp">
++    </section>
++    <section class="choose">
++      <h1>${planTarget?'Plan for '+fishName(planTarget):place?'Change your spot':'Plan a fishing trip'}</h1>
++      ${planTarget?html`<div class="section-line guide-target">
++        <p>${groups.length===3?'Outlooks on all coasts':'Outlooks on the '+groups.join(' and ')+(groups.length===1?' Coast':' coasts')}</p>
++        <button class="link" data-do="clearTarget">Clear species ${icon('close',14)}</button></div>`:
++        html`<p>${guestOnly?'Search the coast or pick a port below.':'Pick a style and a port for a 7-day outlook.'}</p>`}
++      <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${hint}" value="${search}"></label>
++      <div id="directory">${directory(ctx)}</div>
++      <div class="find-port">
++        <button class="nearby" data-do="locate">${icon('locate',18)} Use my location</button>
++        <small>Nearest port · location stays on this device</small>
++      </div>
++      <a class="guide-link" href="/rebuild-a/9ba2424af790d98fda2a/coverage">California port guides ${icon('next',17)}</a>
++      ${guestOnly && legalLinks()}
++    </section></main>`;
++}
+--- a/coast.js
++++ b/coast.js
+@@ -1 +1,300 @@
++// Public reference locations. A forecast point, fishing destination, entry
++// and service harbor can be four different places. No device location needed.
++import {brand,icon,symbol,html,external,decimal,nice,fishName} from './ui.js';
++import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook} from './day.js';
++import {coastArt} from './places.js';
++import * as styleGuide from './conditions.js';
++import {coastSites,lookup,distinctSite} from './coast-names.js';
+
++const styles=[
++  ['Shore','Shore / pier','Explore beaches and piers'],
++  ['Kayak','Kayak','Check wind and seas before launching'],
++  ['Spearfishing','Spearfishing / dive','Check entries and water conditions'],
++  ['Boat','My boat','Pick a departure and plan your run'],
++  ['Charter','Charter','Find a boat and compare the ride']
++];
++const mpa='https://wildlife.ca.gov/Conservation/Marine/MPAs/';
++const miles=(a,b)=>{
++  const r=Math.PI/180;
++  const h=Math.sin((a[1]-b[1])*r/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin((a[0]-b[0])*r/2)**2;
++  return 7918*Math.asin(Math.sqrt(h));
++};
++const distance=m=>m<.1?'Under 0.1 mi':decimal(m)+' mi';
++function nearest(spot,options,coords){
++  return options.map(p=>({p,miles:miles(spot.xy,coords(p))})).sort((a,b)=>a.miles-b.miles)[0];
++}
++export function reference(places,spot){
++  const area=places.areas.find(a=>a.region===spot.region);
++  if(!area)throw Error('Outside coastal coverage');
++  const source=nearest(spot,[area,...places.ports.filter(p=>p.region===area.region)],p=>p.xy);
++  const facility=spot.island==='catalina'?nearest(spot,[lookup('avalon'),lookup('two-harbors')],p=>p.xy):
++    nearest(spot,places.ports,p=>p.center);
++  // The custom ID prevents a station from supplying a port's surf, catch
++  // history, nearshore model, color observation or local entry notes.
++  const place={...source.p,id:'coast-'+spot.id,name:spot.name,center:spot.xy};
++  return {area,place,miles:source.miles,service:facility.p,away:facility.miles};
++}
++
++export function nearby(spot,mode,target=''){
++  if(!spot.region)return [];
++  const shore=mode==='Shore';
++  const types=shore?['Beach','Pier','Cove']:['Cove','Beach'];
++  return coastSites.filter(p=>p.access && distinctSite(p,spot) && p.island===spot.island && p.region && !p.caution && types.includes(p.type))
++    .map(p=>({...p,miles:miles(spot.xy,p.xy)})).filter(p=>p.miles>.04 && p.miles<=24)
++    .map(p=>({...p,fit:target==='surfperch'?p.type==='Beach':!shore?p.type==='Cove':p.type==='Pier'}))
++    .sort((a,b)=>a.miles-b.miles+(Number(b.fit)-Number(a.fit))*.75).slice(0,3);
++}
++
++export function readTrip(hash,now){
++  const [key,id,mode,day,time,target,extra]=hash.split(':');
++  const spot=lookup(id);
++  if(key!=='#coast' || !spot || extra!==undefined || mode!==undefined && !styles.some(([m])=>m===mode) ||
++    day!==undefined && (!/^20\d\d-\d\d-\d\d$/.test(day) || !/^(7|10|13)$/.test(time)) ||
++    target!==undefined && !/^[a-z-]{1,25}$/.test(target))return;
++  const today=dateKey(now);
++  const usable=day && day>=today && day<=shift(today,6) && day===shift(day,0) && windowStart(day,+time)>=now;
++  return {spot,mode,target,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
++}
++function targets(places,area,mode){
++  const ids=mode==='Shore'?['surfperch','halibut','reef-fish','striped-bass']:
++    mode==='Spearfishing'?['reef-fish','halibut','white-seabass','kelp-bass']:
++    ['reef-fish','halibut','lingcod','yellowtail'];
++  const cards=places.targets?.filter(s=>s.region_groups.includes(area.group))||[];
++  return ids.map(id=>cards.find(c=>c.id===id)).filter(Boolean);
++}
++export function forecast(places,trip,pack,now,offline){
++  const {spot,mode,day,slot}=trip;
++  const ref=reference(places,spot);
++  const {area,place}=ref;
++  const options=targets(places,area,mode);
++  const target=options.find(s=>s.id===trip.target)?.id || options[0]?.id || (mode==='Shore'?'surfperch':'reef-fish');
++  const guide={species:options,history:{},rules:[],access:{}};
++  const context={area,place,places,pack,mode,day,slot,now,offline,target,rule:null,guide,styleGuide:mode==='Kayak'?undefined:styleGuide};
++  const state=outlook(context);
++  if(mode==='Kayak'){
++    // A sea point alone cannot clear a beach launch. Only show a score
++    // for a confirmed warning until a local launch assessment is possible.
++    const warning=state.checked && state.warnings.length && state.warnings.every(w=>!w.stale);
++    state.comfortScore=warning?1:null;
++    state.title=warning?'Marine alert':'Check the launch';
++    state.reason='Check breakers at the entry and wind on the way back.';
++  }
++  return {...ref,target,state,options,tideName:pack?.tides?.name};
++}
++
++const link=(p,mode='',day='',slot=0,target='')=>'#coast:'+p.id+(mode?':'+mode:'')+(day?':'+day+':'+slot+(target?':'+target:''):'');
++const lead=p=>p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':p.county+' County';
++function warning(p){
++  if(p.caution==='ventura')return html`<p class="adverse">Ventura Pier is closed beyond Beach House Fish.
++    Check ${external('https://www.parks.ca.gov/?page_id=600','State Parks')} for reopening.</p>`;
++  if(p.caution==='west')return html`<p class="adverse">Oceanside Pier has a closure at the west end.
++    Check ${external('https://www.ci.oceanside.ca.us/government/public-works/beaches-pier/pier','city updates')} before heading out.</p>`;
++  if(p.id==='c1432')return html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
++    Check ${external('https://www.parks.ca.gov/?page_id=653','State Parks')} for access updates.</p>`;
++  if(p.caution==='park')return html`<p class="adverse">Leo Carrillo State Park is closed. Skip this entry and check
++    ${external('https://parks.ca.gov/?Page_id=616','State Parks')} for reopening.</p>`;
++  if(p.caution==='notice')return html`<p class="adverse">State Parks posted a high-surf closure at Spooners Cove on Dec 18, 2026.
++    Corallina Cove access is closed for erosion. Skip both until ${external('https://www.parks.ca.gov/?page_id=592','State Parks')} confirms reopening.</p>`;
++  if(p.caution==='listed')return html`<p class="adverse">Listed closed by CDFW. Check with the operator before going.</p>`;
++  if(p.caution==='zone')return html`<p class="adverse">Near or inside protected water. Check ${external(mpa,'current restrictions')} before fishing.</p>`;
++  if(p.caution)return html`<p class="adverse">Access and protected water unverified. Forecast reference only.</p>`;
++  if(!p.access && ['Beach','Cove','Pier'].includes(p.type))return html`<p class="caption">Forecast reference only. Public access unconfirmed.</p>`;
++  return '';
++}
++function choose({spot,day,slot}){
++  const island=spot.island==='catalina';
++  const offer=(key,note)=>island && key==='Boat'?'Check the seas and find moorings':
++    island && key==='Charter'?'Check the ride near the island':note;
++  return html`<h2>How are you fishing?</h2>
++    <div class="card port-stack">${styles.map(([key,title,note])=>html`<a class="row" href="${link(spot,key,day,slot)}" data-style="${key}">
++      <span class="symbol">${symbol(key,25)}</span><span><strong>${title}</strong><small>${offer(key,note)}</small></span>${icon('next',17)}</a>`)}</div>`;
++}
++function travel(spot){
++  if(spot.island==='catalina')return html`<p>Check the ${external('https://catalinaexpress.com/san-pedro-port/','passenger ferry')} from San Pedro and the last sailing back.</p>
++    <p>Confirm moorings separately at ${external('https://www.cityofavalon.gov/175/Harbor-Department','Avalon')} or
++      ${external('https://www.visitcatalinaisland.com/stay/mooring/mooring-sites','Two Harbors')}.</p>`;
++  if(spot.island)return html`<p>Check ${external('https://www.nps.gov/chis/planyourvisit/directions.htm','park boat schedules')} and
++    ${external('https://www.nps.gov/chis/planyourvisit/boating.htm','landing requirements')}. No public moorings at the park.</p>`;
++  return '';
++}
++
++function access({spot,mode,day,slot},result){
++  const {service,away,target}=result;
++  const island=spot.island==='catalina';
++  const booking=mode==='Charter';
++  const boat=mode==='Boat';
++  const port=booking?'port':'trip';
++  const action=booking?'Find a charter':boat?'Design a boat trip':'See port services';
++  const name=island?service.name:nice(service);
++  const departure=!boat && !booking?'/rebuild-a/9ba2424af790d98fda2a/?place='+service.id+'&view=port':'/rebuild-a/9ba2424af790d98fda2a/?place='+service.id+(booking?'&view=port':'')+'#seeDay:'+port+':'+mode+':'+day+':'+slot+':'+target;
++  return html`<section class="card inset">
++    <h2>${icon('port')} ${island?'Island services':'Nearest listed port'}</h2>
++    <p><strong>${name}</strong> · ${distance(away)} in a straight line${spot.island && !island?' to the mainland':''}.</p>
++    ${island && booking && html`<p>No island sailings listed here. Confirm the pickup point and time with your captain.</p>`}
++    ${travel(spot)}
++    ${!island && html`<p><a href="${departure}">${action} from ${name} ${icon('arrow',16)}</a></p>
++      ${(boat || booking) && html`<small>This opens a new trip from ${name}. Confirm the fishing grounds with ${booking?'the captain':'your crew'}.</small>`}`}
++    ${island && html`<p>${external(service.id==='avalon'?'https://www.cityofavalon.gov/175/Harbor-Department':
++      'https://www.visitcatalinaisland.com/about-the-island/two-harbors',name+' services')}</p>`}
++  </section>`;
++}
++function approach(spot){
++  if(spot.id==='c1412')return html`<p>Look for the paid beach lots by the harbor.
++    Check ${external('https://www.ci.oceanside.ca.us/government/public-works/harbor','city parking details')} and posted limits.</p>`;
++  if(['pismo-beach','p62'].includes(spot.id))return html`<p>Look for ${external('https://www.pismobeach.org/300/Pismo-State-Beach-Pier-Promenade-Creek','public parking')} at the end of Addie Street or beside the pier.
++    Check the ${external('https://www.pismobeach.org/678/Fishing-License','late-night pass')} for the pier lot.</p>`;
++  if(['two-harbors','isthmus-cove'].includes(spot.id))return html`<p>Ask the ${external('https://www.visitcatalinaisland.com/about-the-island/two-harbors','Dive & Recreation Center')} about rentals and the day’s entry conditions.</p>`;
++  if(spot.caution)return '';
++  if(spot.access==='NPS trail')return html`<p>The ${external('https://www.nps.gov/chis/planyourvisit/hiking-santa-cruz-island.htm','park trail')} to this beach is a strenuous 7.5-mile round trip. Check the landing and local rules separately.</p>`;
++  if(spot.access?.startsWith('CDFW '))return html`<p>On the ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','state public pier list')}. Check hours and posted closures.</p>`;
++  if(spot.access?.startsWith('CCC '))return html`<p>Beach access listed by the Coastal Commission. Check the marked approach and posted hours.</p>`;
++  return '';
++}
++const approachLabel=p=>p.access==='NPS trail'?'Park trail':p.type==='Pier'?'Public pier':'Beach access';
++function compare(trip,result){
++  const {spot,mode,day,slot}=trip;
++  const {target}=result;
++  const list=nearby(spot,mode,target);
++  return html`<section class="card inset" data-nearby>
++    <h2>${icon('pin')} ${mode!=='Shore'?'Other shores to check':spot.caution?'Other spots to check':'Compare nearby spots'}</h2>
++    ${list.length?html`<p>${mode!=='Shore'?'Public shore access only. Check the water entry separately. Straight lines can cross land.':
++      'Places with listed public access, by distance with a small preference for '+(target==='surfperch'?'beaches.':'piers.')}</p>
++      <div class="port-stack">${list.map((p,i)=>html`<a class="row" href="${link(p,mode,day,slot,target)}">
++        <span class="symbol">${i+1}</span><span><strong>${p.name}</strong>
++        <small>${approachLabel(p)} · ${distance(p.miles)} straight line</small></span>${icon('next',17)}</a>`)}</div>`:
++      html`<p>No other public approaches verified within 24 miles.</p>`}
++    <small>Check current access, posted signs and ${external(mpa,'protected waters')} at the exact spot.</small>
++  </section>`;
++}
++function selector(trip,now,result){
++  const {spot,mode,day,slot}=trip;
++  const {target,options}=result;
++  const today=dateKey(now);
++  return html`<div class="coast-picker">
++    <div class="section-line"><a href="${link(spot)}">${symbol(mode)} ${styles.find(a=>a[0]===mode)?.[1]} ${icon('down',16)}</a>
++      <strong>${shortDay(windowStart(day,slot))} · PT</strong></div>
++    <div class="days" aria-label="Fishing date">${Array.from({length:7},(_,i)=>{
++      const date=shift(today,i),t=windowStart(date,slot);
++      const next=slots.find(h=>windowStart(date,h)>=now);
++      return html`<button data-jump="${link(spot,mode,date,t<now && next?next:slot,target)}"
++        ${!next && html`disabled`} aria-pressed="${String(day===date)}"><b>${i?weekday(t):'Today'}</b><span>${date.slice(-2)}</span></button>`;
++    })}</div>
++    <div class="seg" role="group" aria-label="Starting hour">${slots.map(h=>html`<button data-jump="${link(spot,mode,day,h,target)}"
++      ${windowStart(day,h)<now && html`disabled`} aria-pressed="${String(h===slot)}">${hourLabel(h)}</button>`)}</div>
++    ${trip.changed && html`<p role="status">That time has passed or is outside this week. Showing the next trip.</p>`}
++    ${options.length>0 && html`<details class="goal"><summary>Target · ${fishName(result.state.card)}</summary>
++      ${options.map(card=>html`<a class="row" href="${link(spot,mode,day,slot,card.id)}">${fishName(card)} ${card.id===target && icon('check',17)}</a>`)}</details>`}
++  </div>`;
++}
++const metric=(label,n,units)=>html`<div><small>${label}</small><strong>${decimal(n)} <em>${units}</em></strong></div>`;
++function readings(trip,result,offline,missing){
++  const {mode,slot}=trip;
++  const {state:r,place,miles:away}=result;
++  const style=r.style, m=r.recent?r.metrics:null;
++  const sea=mode==='Boat'||mode==='Charter';
++  const sun=r.fishing.sun;
++  const tides=r.turns;
++  const alerts=[...new Set(r.warnings.map(w=>w.name))];
++  const recent=!missing && r.recent && !offline;
++  const ready=recent && r.checked && !alerts.length;
++  const limited=mode==='Shore'||mode==='Spearfishing';
++  return html`<section class="card inset" data-forecast>
++    <div class="eyebrow">${windowLabel(slot)} PT · Regional forecast</div>
++    <h2>${place.station}</h2>
++    <p class="caption">Marine point · ${distance(away)} from your destination</p>
++    ${alerts.length>0 && html`<p class="adverse">${alerts.join(' · ')}${r.warnings.some(w=>w.stale)?' on file. Recheck for updates.':''}</p>`}
++    ${!r.checked && html`<p class="adverse">Marine alerts need a fresh check.</p>`}
++    ${!recent && html`<p class="adverse">${missing?'Forecast unavailable.':offline?'Saved conditions. Check again when connected.':'A fresh forecast is needed.'}
++      <button class="link" data-do="reload">Try again</button></p>`}
++    ${ready && !trip.spot.caution && html`<p><strong>${r.title}.</strong> ${r.reason}</p>`}
++    ${ready && !trip.spot.caution && (mode==='Kayak' ? !!m : r.comfortScore!=null) && html`<div class="section-line coast-score">
++      <span>${style?.label || (mode==='Kayak'?'Paddle':'Boat comfort')} <b>${r.comfortScore==null?'Check entry':r.comfortScore+'/10'}</b></span>
++      <span>Fishing <b>${r.fishing.score}/10</b></span></div>
++      <small>Regional planning estimates${style?.partial?' · limited coastal data':''}. ${r.fishing.source}.</small>`}
++    ${m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust,'kt')}
++      ${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}</div>
++      <p class="caption">Swell ${decimal(m.swell)} ft · ${decimal(m.swellPeriod)} s${!sea?' offshore. Breaking surf at the entry is unknown.':'.'}</p>`:
++      html`<p>Incomplete sea readings for this window. Check the ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
++    ${limited && style?.buoy && html`<p>Buoy ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} °F at ${clock(style.buoy.time)} PT.</p>`}
++    ${mode==='Spearfishing' && html`<p>Underwater visibility unknown. Check local surge and visibility with your buddy.</p>`}
++    ${sun && html`<p>Sunrise ${clock(sun[0])} · Sunset ${clock(sun[1])}</p>`}
++    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>(key==='H'?'High ':'Low ')+decimal(ft)+' ft at '+clock(at)).join(' · ')}<br>${r.point && result.tideName}</p>`:html`<p class="caption">No current reference tide for this date.</p>`}
++  </section>`;
++}
++
++const credits=html`<details class="fine"><summary>About these places</summary>
++  <p>Place names from ${external('https://www.usgs.gov/us-board-on-geographic-names/download-gnis-data','USGS GNIS')}.
++  Selected beaches from the ${external('https://services9.arcgis.com/wwVnNW92ZHUIr0V0/arcgis/rest/services/AccessPoints/FeatureServer/0','California Coastal Commission')}.
++  Piers and protected water adapted from California Department of Fish and Wildlife
++  ${external('https://filelib.wildlife.ca.gov/public/BDB/GIS/BIOS/metadata/DS3090.html','ds3090')} and
++  ${external('https://filelib.wildlife.ca.gov/Public/BDB/GIS/BIOS/metadata/DS0582.html','ds582')},
++  ${external('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')}. Selected and rounded, December 2026.</p>
++  <p>For comparisons we require a public pier listing, documented beach access or a park trail. We omit listed closures and sites in or close to mapped protected water. A shore approach does not confirm a launch, dive entry or fishery. Access, boundaries and rules change.
++  Recheck with ${external(mpa,'CDFW')}. Distances are straight lines, not for navigation.</p>
++  <p>NOAA marine forecast and reference tides. Conditions can differ at the beach. Scores estimate conditions and seasonal opportunity, never a catch.</p>
++</details>`;
++let last;
++// Returning to a tab or regaining Wi-Fi is not a fresh marine check.
++// Invalidate even an in-flight request and retry on the next selection.
++if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
++export async function openCoast(root,places,load,active){
++  const trip=readTrip(location.hash,nowSec());
++  if(!trip)throw Error('Invalid coast link');
++  const {spot,mode}=trip;
++  const area=places.areas.find(a=>a.region===spot.region);
++  const scene=coastArt({coast:area?.group||'Central'},area?.id);
++  const main=html`<main id="main" class="welcome">
++    <section class="welcome-art"><div class="brandline">${brand()}<span class="edition">California</span></div>
++      <img class="coast" alt="" fetchpriority="high" width="648" height="288" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${scene}.webp">
++    </section>
++    <section class="choose coast-plan">
++      <a class="link" href="/rebuild-a/9ba2424af790d98fda2a/?view=places">${icon('back',16)} All places</a>
++      <div class="eyebrow">${lead(spot)} · ${spot.type}</div>
++      <h1>${spot.name}</h1>
++      ${warning(spot)}
++      <div id="water-plan">${!area?html`<p>This place is outside our coastal forecast area.</p>`:
++        !mode?choose(trip):html`<p role="status">Checking ${area.station}…</p>`}</div>
++      ${credits}
++    </section></main>`;
++  document.title=spot.name+' · SkipperCast';
++  document.body.className='picking';
++  root.innerHTML=String(main);
++  const plan=root.querySelector('#water-plan');
++  plan.addEventListener('click',e=>{
++    const action=e.target.closest('button[data-jump]');
++    if(action && !action.disabled)location.hash=action.dataset.jump;
++  });
++  window.scrollTo(0,0);
++  if(!area || !mode)return;
++  let cached=!navigator.onLine;
++  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec()){
++    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;})
++      .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
++    last={region:spot.region,at:nowSec(),request};
++  }
++  const reading=last;
++  const response=await reading.request;
++  if(reading===last && (!response || response.cached))last=undefined;
++  let lastView='';
++  const paint=()=>{
++    if(!active() || !plan.isConnected)return;
++    const now=nowSec(),offline=!navigator.onLine || !!response && reading!==last;
++    if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
++    const result=forecast(places,trip,response?.pack,now,offline);
++    const booking=mode==='Charter';
++    const services=access(trip,result);
++    const entry=approach(spot);
++    const view=String(html`${selector(trip,now,result)}
++      ${booking && services}
++      ${readings(trip,result,offline,!response)}
++      ${entry && html`<section class="card inset"><h2>Access</h2>${entry}</section>`}
++      ${mode!=='Boat' && !booking && compare(trip,result)}
++      ${!booking && services}`);
++    if(view===lastView)return;
++    const targetOpen=plan.querySelector('details[open]');
++    plan.innerHTML=lastView=view;
++    if(targetOpen)plan.querySelector('details')?.setAttribute('open','');
++  };
++  paint();
++  return paint;
++}
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1 +1,1581 @@
++// Public geographic names, not public access grants or live openings.
++// USGS GNIS California (g), Coastal Commission (c) and CDFW ds3090 (p, CC BY 4.0). Selected and
++// rounded, with separate island, region and CDFW ds582 screen. Dec 18, 2026.
++// ID, name, type, county, longitude, latitude, forecast area, island, caution.
++/** @type {[string,string,string,string,number,number,string,string,string][]} */
++export const names=[
++  ["anacapa-island","Anacapa Island","Island","Ventura",-119.39956,34.00445,"channel-islands-north","anacapa","zone"],
++  ["avalon","Avalon","Harbor","Los Angeles",-118.32785,33.34281,"outer-islands-borderland","catalina",""],
++  ["c1412","Oceanside Harbor Beach","Beach","San Diego",-117.39456,33.20554,"san-diego","",""],
++  ["c1432","Carlsbad State Beach","Beach","San Diego",-117.34638,33.14775,"san-diego","",""],
++  ["c1446","South Carlsbad State Beach","Beach","San Diego",-117.3188,33.10086,"san-diego","",""],
++  ["g1652683","Cambria","Town","San Luis Obispo",-121.08075,35.56414,"cambria-san-simeon","",""],
++  ["g1652684","Carpinteria","Town","Santa Barbara",-119.51846,34.39888,"santa-barbara-channel","",""],
++  ["g1652692","Costa Mesa","Town","Orange",-117.91867,33.64113,"san-pedro-orange-county","",""],
++  ["g1652705","Encinitas","Town","San Diego",-117.29198,33.03699,"san-diego","",""],
++  ["g1652719","Hermosa Beach","Town","Los Angeles",-118.39952,33.86224,"santa-monica-palos-verdes","",""],
++  ["g1652724","Huntington Beach","Town","Orange",-117.99923,33.6603,"san-pedro-orange-county","",""],
++  ["g1652747","Long Beach","Town","Los Angeles",-118.18923,33.76696,"san-pedro-orange-county","",""],
++  ["g1652748","Los Alamitos","Town","Orange",-118.0725,33.80306,"san-pedro-orange-county","","check"],
++  ["g1652760","Oceano","Town","San Luis Obispo",-120.61239,35.09887,"morro-bay","",""],
++  ["g1652761","Oceanside","Town","San Diego",-117.37948,33.19587,"san-diego","",""],
++  ["g1652770","Palos Verdes Estates","Town","Los Angeles",-118.39007,33.80057,"santa-monica-palos-verdes","",""],
++  ["g1652778","Port Hueneme","Town","Ventura",-119.19511,34.14778,"santa-barbara-channel","",""],
++  ["g1652782","Redondo Beach","Town","Los Angeles",-118.38833,33.84917,"santa-monica-palos-verdes","",""],
++  ["g1652792","Santa Monica","Town","Los Angeles",-118.49119,34.01945,"santa-monica-palos-verdes","",""],
++  ["g1652820","Sand City","Town","Monterey",-121.84829,36.61718,"monterey-point-sur","",""],
++  ["g1652821","Pacific Grove","Town","Monterey",-121.91662,36.61774,"monterey-point-sur","",""],
++  ["g1652833","Grover Beach","Town","San Luis Obispo",-120.62128,35.12164,"morro-bay","",""],
++  ["g1653032","Gallaway","Town","Mendocino",-123.65335,38.86908,"point-arena-bodega","",""],
++  ["g1654970","Stillwater Cove","Cove","Sonoma",-123.29861,38.54583,"point-arena-bodega","",""],
++  ["g1655082","Las Lomas","Town","Monterey",-121.73495,36.86523,"santa-cruz-monterey-bay","",""],
++  ["g1655816","Bayview","Town","Humboldt",-124.18395,40.77263,"humboldt-bay-cape-mendocino","",""],
++  ["g1655820","Beatrice","Town","Humboldt",-124.20256,40.66985,"humboldt-bay-cape-mendocino","",""],
++  ["g1655852","Bucksport","Town","Humboldt",-124.19228,40.77513,"humboldt-bay-cape-mendocino","",""],
++  ["g1655905","Cleone","Town","Mendocino",-123.78557,39.48989,"shelter-cove-north-mendocino","",""],
++  ["g1655945","Cutten","Town","Humboldt",-124.14284,40.76985,"humboldt-bay-cape-mendocino","",""],
++  ["g1655951","Davenport","Town","Santa Cruz",-122.19191,37.01162,"santa-cruz-monterey-bay","",""],
++  ["g1655952","Davenport Landing","Town","Santa Cruz",-122.2158,37.02439,"santa-cruz-monterey-bay","",""],
++  ["g1655992","Elk","Town","Mendocino",-123.71779,39.13018,"fort-bragg-point-arena","",""],
++  ["g1656006","Fairhaven","Town","Humboldt",-124.20284,40.78513,"humboldt-bay-cape-mendocino","",""],
++  ["g1656012","Fields Landing","Town","Humboldt",-124.21506,40.72457,"humboldt-bay-cape-mendocino","",""],
++  ["g1656027","Fort Bragg","Town","Mendocino",-123.80529,39.44572,"fort-bragg-point-arena","",""],
++  ["g1656076","Hookton","Town","Humboldt",-124.21839,40.67318,"humboldt-bay-cape-mendocino","",""],
++  ["g1656092","Indianola","Town","Humboldt",-124.23339,40.68624,"humboldt-bay-cape-mendocino","",""],
++  ["g1656100","Jenner","Town","Sonoma",-123.11556,38.44964,"bodega-point-reyes","","zone"],
++  ["g1656111","King Salmon","Town","Humboldt",-124.21867,40.73929,"humboldt-bay-cape-mendocino","",""],
++  ["g1656179","Moonstone","Town","Humboldt",-124.10951,41.03012,"trinidad-klamath","",""],
++  ["g1656193","Noyo","Town","Mendocino",-123.80335,39.42822,"fort-bragg-point-arena","",""],
++  ["g1656209","Pasatiempo","Town","Santa Cruz",-122.0258,37.00439,"santa-cruz-monterey-bay","",""],
++  ["g1656274","Samoa","Town","Humboldt",-124.18645,40.81874,"humboldt-bay-cape-mendocino","",""],
++  ["g1656322","Southport Landing","Town","Humboldt",-124.24895,40.69485,"humboldt-bay-cape-mendocino","",""],
++  ["g1656328","Spruce Point","Town","Humboldt",-124.19784,40.74318,"humboldt-bay-cape-mendocino","",""],
++  ["g1656450","Capistrano Beach","Town","Orange",-117.67172,33.46253,"san-pedro-orange-county","",""],
++  ["g1656451","Cardiff-by-the-Sea","Town","San Diego",-117.28115,33.02171,"san-diego","",""],
++  ["g1656455","Cayucos","Town","San Luis Obispo",-120.89212,35.44275,"morro-bay","",""],
++  ["g1656474","Dana Point","Town","Orange",-117.69811,33.46697,"san-pedro-orange-county","",""],
++  ["g1656480","Del Mar","Town","San Diego",-117.26532,32.95949,"san-diego","",""],
++  ["g1656481","Del Mar Heights","Town","San Diego",-117.26087,32.94838,"san-diego","",""],
++  ["g1656562","Leucadia","Town","San Diego",-117.30337,33.0681,"san-diego","",""],
++  ["g1656581","Naples","Town","Santa Barbara",-119.95903,34.44083,"santa-barbara-channel","",""],
++  ["g1656617","Sandyland Cove","Town","Santa Barbara",-119.53123,34.39666,"santa-barbara-channel","",""],
++  ["g1656624","Serena","Town","Santa Barbara",-119.55624,34.41249,"santa-barbara-channel","",""],
++  ["g1656625","Serena Park","Town","Santa Barbara",-119.57263,34.41861,"santa-barbara-channel","",""],
++  ["g1656633","Solana Beach","Town","San Diego",-117.27115,32.99115,"san-diego","",""],
++  ["g1656637","Summerland","Town","Santa Barbara",-119.59652,34.42139,"santa-barbara-channel","",""],
++  ["g1656644","Three Arch Bay","Town","Orange",-117.73228,33.49086,"san-pedro-orange-county","",""],
++  ["g1657306","Seal Rocks Beach","Beach","San Francisco",-122.50831,37.78604,"point-reyes-pigeon","",""],
++  ["g1657545","Aquatic Cove","Cove","San Francisco",-122.42414,37.80798,"","","check"],
++  ["g1657904","Albion","Town","Mendocino",-123.76863,39.22351,"fort-bragg-point-arena","",""],
++  ["g1657928","Anchor Bay","Town","Mendocino",-123.57779,38.80269,"point-arena-bodega","",""],
++  ["g1657939","Aptos","Town","Santa Cruz",-121.8994,36.97717,"santa-cruz-monterey-bay","",""],
++  ["g1658031","Belvedere","Town","Marin",-122.46444,37.87278,"","","check"],
++  ["g1658053","Big Lagoon","Town","Humboldt",-124.13368,41.1604,"trinidad-klamath","",""],
++  ["g1658093","Bodega Bay","Town","Sonoma",-123.04806,38.33325,"bodega-point-reyes","",""],
++  ["g1658209","Cannery Row","Town","Monterey",-121.89773,36.61329,"monterey-point-sur","","zone"],
++  ["g1658216","Capitola","Town","Santa Cruz",-121.95329,36.97523,"santa-cruz-monterey-bay","",""],
++  ["g1658224","Carmel-by-the-Sea","Town","Monterey",-121.92329,36.55524,"monterey-point-sur","",""],
++  ["g1658232","Caspar","Town","Mendocino",-123.81585,39.36351,"fort-bragg-point-arena","",""],
++  ["g1658292","Clyde","Town","Contra Costa",-122.02941,38.02548,"","","check"],
++  ["g1658303","Colma","Town","San Mateo",-122.45972,37.67694,"point-reyes-pigeon","",""],
++  ["g1658365","Cypress Grove","Town","Marin",-122.90055,38.16575,"bodega-point-reyes","",""],
++  ["g1658369","Daly City","Town","San Mateo",-122.46194,37.70583,"point-reyes-pigeon","",""],
++  ["g1658380","DeHaven","Town","Mendocino",-123.78502,39.66016,"shelter-cove-north-mendocino","",""],
++  ["g1658400","Del Rey Oaks","Town","Monterey",-121.83495,36.59329,"monterey-point-sur","",""],
++  ["g1658407","Del Monte","Town","Monterey",-121.86912,36.60079,"monterey-point-sur","",""],
++  ["g1658420","Dillon Beach","Town","Marin",-122.96528,38.25075,"bodega-point-reyes","",""],
++  ["g1658473","Edgemar","Town","San Mateo",-122.49081,37.65382,"point-reyes-pigeon","",""],
++  ["g1658526","Fauntleroy Rock","Island","Del Norte",-124.19203,41.73845,"crescent-city","",""],
++  ["g1658539","Fish Rock","Town","Mendocino",-123.58529,38.80491,"point-arena-bodega","",""],
++  ["g1658540","Fisher","Town","Humboldt",-124.1184,40.94152,"trinidad-klamath","","check"],
++  ["g1658639","Gordola","Town","Santa Cruz",-122.13441,36.97523,"santa-cruz-monterey-bay","",""],
++  ["g1658713","Hardy","Town","Mendocino",-123.80308,39.71238,"shelter-cove-north-mendocino","",""],
++  ["g1658823","Inglenook","Town","Mendocino",-123.7589,39.52961,"shelter-cove-north-mendocino","",""],
++  ["g1658928","Lairds Landing","Town","Marin",-122.9125,38.15937,"bodega-point-reyes","",""],
++  ["g1658981","Little River","Town","Mendocino",-123.78835,39.27073,"fort-bragg-point-arena","","zone"],
++  ["g1658989","Lobos Rock","Island","San Francisco",-122.51053,37.78715,"point-reyes-pigeon","",""],
++  ["g1659043","Manchester","Town","Mendocino",-123.68807,38.97019,"point-arena-bodega","",""],
++  ["g1659056","Marconi","Town","Marin",-122.87833,38.14381,"bodega-point-reyes","",""],
++  ["g1659058","Marin City","Town","Marin",-122.50914,37.86854,"point-reyes-pigeon","",""],
++  ["g1659061","Marina","Town","Monterey",-121.80217,36.6844,"santa-cruz-monterey-bay","",""],
++  ["g1659090","McKinleyville","Town","Humboldt",-124.10062,40.94651,"trinidad-klamath","","check"],
++  ["g1659106","Mendocino","Town","Mendocino",-123.79946,39.30767,"fort-bragg-point-arena","",""],
++  ["g1659144","Miramar","Town","San Mateo",-122.45664,37.493,"point-reyes-pigeon","",""],
++  ["g1659183","Moss Beach","Town","San Mateo",-122.51331,37.52744,"point-reyes-pigeon","",""],
++  ["g1659184","Moss Landing","Town","Monterey",-121.7869,36.8044,"santa-cruz-monterey-bay","",""],
++  ["g1659209","Neponset","Town","Monterey",-121.7844,36.72857,"santa-cruz-monterey-bay","",""],
++  ["g1659216","New Monterey","Town","Monterey",-121.90218,36.61468,"monterey-point-sur","",""],
++  ["g1659222","Newport","Town","Mendocino",-123.77474,39.57738,"shelter-cove-north-mendocino","","zone"],
++  ["g1659249","North Richmond","Town","Contra Costa",-122.36747,37.95881,"","","check"],
++  ["g1659307","Opal Cliffs","Town","Santa Cruz",-121.96413,36.96078,"santa-cruz-monterey-bay","",""],
++  ["g1659332","Pacific Grove Acres","Town","Monterey",-121.92996,36.62885,"monterey-point-sur","","check"],
++  ["g1659333","Pacific Manor","Town","San Mateo",-122.4897,37.65021,"point-reyes-pigeon","",""],
++  ["g1659375","Pescadero","Town","San Mateo",-122.38136,37.25494,"point-reyes-pigeon","",""],
++  ["g1659411","Point Arena","Town","Mendocino",-123.69307,38.9088,"point-arena-bodega","",""],
++  ["g1659500","Requa","Town","Del Norte",-124.06646,41.54679,"crescent-city","","check"],
++  ["g1659507","Richmond","Town","Contra Costa",-122.34775,37.93576,"","","check"],
++  ["g1659513","Rio Del Mar","Town","Santa Cruz",-121.90023,36.96828,"santa-cruz-monterey-bay","",""],
++  ["g1659534","Rockport","Town","Mendocino",-123.81613,39.73877,"shelter-cove-north-mendocino","",""],
++  ["g1659566","Sacramento Landing","Town","Marin",-122.90639,38.14964,"bodega-point-reyes","",""],
++  ["g1659573","Salmon Creek","Town","Sonoma",-123.06222,38.35047,"bodega-point-reyes","",""],
++  ["g1659577","San Gregorio","Town","San Mateo",-122.38664,37.32717,"point-reyes-pigeon","",""],
++  ["g1659596","Santa Cruz","Town","Santa Cruz",-122.0308,36.97412,"santa-cruz-monterey-bay","",""],
++  ["g1659618","Seal Cove","Town","San Mateo",-122.51276,37.51911,"point-reyes-pigeon","","zone"],
++  ["g1659619","Seaside","Town","Monterey",-121.84461,36.61104,"monterey-point-sur","",""],
++  ["g1659633","Sharp Park","Town","San Mateo",-122.48803,37.63605,"point-reyes-pigeon","",""],
++  ["g1659639","Shelter Cove","Town","San Mateo",-122.51275,37.59633,"point-reyes-pigeon","",""],
++  ["g1659640","Shelter Cove","Town","Humboldt",-124.07309,40.03042,"shelter-cove-north-mendocino","",""],
++  ["g1659706","Carmet","Town","Sonoma",-123.07639,38.37436,"bodega-point-reyes","",""],
++  ["g1659720","El Granada","Town","San Mateo",-122.46942,37.50272,"point-reyes-pigeon","",""],
++  ["g1659762","Monterey","Town","Monterey",-121.89468,36.60024,"monterey-point-sur","",""],
++  ["g1659776","Pedro Valley","Town","San Mateo",-122.49803,37.59327,"point-reyes-pigeon","",""],
++  ["g1659817","Soquel","Town","Santa Cruz",-121.95663,36.98801,"santa-cruz-monterey-bay","",""],
++  ["g1659998","Tiburon","Town","Marin",-122.45667,37.87361,"","","check"],
++  ["g1660029","Trinidad","Town","Humboldt",-124.14312,41.05929,"trinidad-klamath","",""],
++  ["g1660053","Twin Lakes","Town","Santa Cruz",-121.99802,36.96745,"santa-cruz-monterey-bay","",""],
++  ["g1660065","Tyee City","Town","Humboldt",-124.12673,40.92235,"humboldt-bay-cape-mendocino","",""],
++  ["g1660079","Union Landing","Town","Mendocino",-123.80169,39.69932,"shelter-cove-north-mendocino","",""],
++  ["g1660122","Walsh Landing","Town","Sonoma",-123.30056,38.55547,"point-arena-bodega","",""],
++  ["g1660154","Westport","Town","Mendocino",-123.78307,39.63571,"shelter-cove-north-mendocino","",""],
++  ["g1660216","Yontocket","Town","Del Norte",-124.19897,41.90761,"crescent-city","",""],
++  ["g1660234","Agra","Town","San Diego",-117.50004,33.33337,"san-diego","",""],
++  ["g1660244","Alla","Town","Los Angeles",-118.4298,33.98112,"santa-monica-palos-verdes","",""],
++  ["g1660265","Arguello","Town","Santa Barbara",-120.64295,34.57832,"point-arguello-conception","","zone"],
++  ["g1660267","Arlight","Town","Santa Barbara",-120.63934,34.57776,"point-arguello-conception","",""],
++  ["g1660271","Arroyo Grande","Town","San Luis Obispo",-120.59073,35.11859,"morro-bay","",""],
++  ["g1660286","Azure Vista","Town","San Diego",-117.26309,32.7195,"san-diego","",""],
++  ["g1660317","Bay Park","Town","San Diego",-117.20642,32.78172,"san-diego","",""],
++  ["g1660325","Belmont Shore","Town","Los Angeles",-118.13701,33.75724,"san-pedro-orange-county","",""],
++  ["g1660350","Boal","Town","San Diego",-117.0892,32.61367,"san-diego","",""],
++  ["g1660437","Carlsbad","Town","San Diego",-117.35059,33.15809,"san-diego","",""],
++  ["g1660481","Chula Vista","Town","San Diego",-117.08417,32.64,"san-diego","",""],
++  ["g1660512","Corona del Mar","Town","Orange",-117.87311,33.59808,"san-pedro-orange-county","",""],
++  ["g1660513","Coronado","Town","San Diego",-117.18306,32.68583,"san-diego","",""],
++  ["g1660525","Crystal Cove","Town","Orange",-117.84144,33.5753,"san-pedro-orange-county","","zone"],
++  ["g1660527","Cuesta-by-the-Sea","Town","San Luis Obispo",-120.84685,35.31831,"morro-bay","","zone"],
++  ["g1660546","Destroyer Rock","Island","Santa Barbara",-120.64573,34.60276,"point-arguello-conception","","zone"],
++  ["g1660569","Dulah","Town","Ventura",-119.35984,34.3125,"santa-barbara-channel","",""],
++  ["g1660598","El Nido","Town","Los Angeles",-118.73925,34.04362,"santa-monica-palos-verdes","",""],
++  ["g1660605","El Segundo","Town","Los Angeles",-118.41647,33.91918,"santa-monica-palos-verdes","",""],
++  ["g1660618","Emerald Bay","Town","Orange",-117.80922,33.55253,"san-pedro-orange-county","","zone"],
++  ["g1660622","Escondido Junction","Town","San Diego",-117.36865,33.1817,"san-diego","",""],
++  ["g1660627","Fallbrook Junction","Town","San Diego",-117.39421,33.22337,"san-diego","",""],
++  ["g1660628","Farr","Town","San Diego",-117.32948,33.13032,"san-diego","",""],
++  ["g1660640","Fleetridge","Town","San Diego",-117.24809,32.72783,"san-diego","",""],
++  ["g1660667","Gato","Town","Santa Barbara",-120.37766,34.45749,"santa-barbara-channel","","check"],
++  ["g1660687","Goleta","Town","Santa Barbara",-119.82764,34.43583,"santa-barbara-channel","",""],
++  ["g1660758","Hollywood by the Sea","Town","Ventura",-119.22594,34.16056,"santa-barbara-channel","",""],
++  ["g1660759","Hollywood Beach","Town","Ventura",-119.23066,34.16723,"santa-barbara-channel","",""],
++  ["g1660760","Hollywood Riviera","Town","Los Angeles",-118.38313,33.81418,"santa-monica-palos-verdes","",""],
++  ["g1660767","Honda","Town","Santa Barbara",-120.6335,34.61554,"point-arguello-conception","","zone"],
++  ["g1660768","Hope Ranch","Town","Santa Barbara",-119.77097,34.42194,"santa-barbara-channel","",""],
++  ["g1660788","Imperial Beach","Town","San Diego",-117.11306,32.58389,"san-diego","",""],
++  ["g1660804","Irvine","Town","Orange",-117.82311,33.66947,"san-pedro-orange-county","",""],
++  ["g1660807","Jalama","Town","Santa Barbara",-120.49461,34.49804,"point-arguello-conception","",""],
++  ["g1660855","La Jolla","Town","San Diego",-117.2742,32.84727,"san-diego","",""],
++  ["g1660864","La Playa","Town","San Diego",-117.24531,32.71227,"san-diego","",""],
++  ["g1660874","Laguna Beach","Town","Orange",-117.78311,33.54225,"san-pedro-orange-county","","zone"],
++  ["g1660875","Laguna Niguel","Town","Orange",-117.70755,33.52253,"san-pedro-orange-county","",""],
++  ["g1660896","Las Flores","Town","San Diego",-117.45226,33.28587,"san-diego","",""],
++  ["g1660897","Las Flores","Town","Los Angeles",-118.63592,34.03723,"santa-monica-palos-verdes","",""],
++  ["g1660908","Lido Isle","Town","Orange",-117.91728,33.60391,"san-pedro-orange-county","",""],
++  ["g1660936","Loma Portal","Town","San Diego",-117.21892,32.74394,"san-diego","",""],
++  ["g1660937","Lomita","Town","Los Angeles",-118.31507,33.79224,"santa-monica-palos-verdes","",""],
++  ["g1660963","Lucia","Town","Monterey",-121.5505,36.02079,"big-sur-coast","",""],
++  ["g1660978","Malibu Beach","Town","Los Angeles",-118.68842,34.03279,"santa-monica-palos-verdes","",""],
++  ["g1660985","Manhattan Beach","Town","Los Angeles",-118.41091,33.88474,"santa-monica-palos-verdes","",""],
++  ["g1661041","Mission Beach","Town","San Diego",-117.25226,32.78255,"san-diego","",""],
++  ["g1661052","Montecito","Town","Santa Barbara",-119.63208,34.43666,"santa-barbara-channel","",""],
++  ["g1661058","Morena","Town","San Diego",-117.20781,32.78088,"san-diego","",""],
++  ["g1661062","Morro Bay","Town","San Luis Obispo",-120.8499,35.36581,"morro-bay","",""],
++  ["g1661087","Naples","Town","Los Angeles",-118.12368,33.75446,"san-pedro-orange-county","",""],
++  ["g1661090","National City","Town","San Diego",-117.09917,32.67806,"san-diego","",""],
++  ["g1661104","Newport Beach","Town","Orange",-117.92895,33.61891,"san-pedro-orange-county","",""],
++  ["g1661105","Newport Heights","Town","Orange",-117.92339,33.61919,"san-pedro-orange-county","",""],
++  ["g1661124","Notleys Landing","Town","Monterey",-121.90357,36.3983,"monterey-point-sur","",""],
++  ["g1661134","Ocean Beach","Town","San Diego",-117.25511,32.74449,"san-diego","",""],
++  ["g1661141","Old Town","Town","Santa Barbara",-119.53012,34.40444,"santa-barbara-channel","",""],
++  ["g1661158","Ortega","Town","Santa Barbara",-119.58568,34.41638,"santa-barbara-channel","",""],
++  ["g1661163","Oxnard Beach","Town","Ventura",-119.22789,34.16334,"santa-barbara-channel","",""],
++  ["g1661167","Pacific Beach","Town","San Diego",-117.24031,32.79783,"san-diego","",""],
++  ["g1661220","Pierpont Bay","Town","Ventura",-119.26928,34.25973,"santa-barbara-channel","",""],
++  ["g1661240","Plaskett","Town","Monterey",-121.46882,35.91663,"south-big-sur-san-simeon","","check"],
++  ["g1661251","Port San Luis","Town","San Luis Obispo",-120.75518,35.17498,"morro-bay","",""],
++  ["g1661253","Portuguese Bend","Town","Los Angeles",-118.36952,33.73974,"santa-monica-palos-verdes","",""],
++  ["g1661256","Posts","Town","Monterey",-121.7644,36.2283,"big-sur-coast","",""],
++  ["g1661263","La Conchita","Town","Ventura",-119.44679,34.3625,"santa-barbara-channel","",""],
++  ["g1661325","Rolling Hills","Town","Los Angeles",-118.35396,33.75696,"santa-monica-palos-verdes","",""],
++  ["g1661326","Rolling Hills Estates","Town","Los Angeles",-118.35813,33.78779,"santa-monica-palos-verdes","",""],
++  ["g1661333","Roseville","Town","San Diego",-117.23226,32.72811,"san-diego","",""],
++  ["g1661336","Rossmoor","Town","Orange",-118.08506,33.78557,"san-pedro-orange-county","",""],
++  ["g1661376","San Clemente","Town","Orange",-117.61199,33.42697,"san-pedro-orange-county","",""],
++  ["g1661377","San Diego","Town","San Diego",-117.15726,32.71533,"san-diego","",""],
++  ["g1661390","San Onofre","Town","San Diego",-117.5731,33.38114,"san-diego","",""],
++  ["g1661392","San Pedro","Town","Los Angeles",-118.29229,33.73585,"santa-monica-palos-verdes","",""],
++  ["g1661399","Sandyland","Town","Santa Barbara",-119.54651,34.40472,"santa-barbara-channel","",""],
++  ["g1661400","Santa Ana Heights","Town","Orange",-117.89561,33.65252,"san-pedro-orange-county","",""],
++  ["g1661401","Santa Barbara","Town","Santa Barbara",-119.69819,34.42083,"santa-barbara-channel","",""],
++  ["g1661416","Seal Beach","Town","Orange",-118.10479,33.74141,"san-pedro-orange-county","",""],
++  ["g1661431","Shell Beach","Town","San Luis Obispo",-120.67239,35.15525,"morro-bay","",""],
++  ["g1661443","Signal Hill","Town","Los Angeles",-118.16785,33.80446,"san-pedro-orange-county","","check"],
++  ["g1661449","Silver Strand","Town","Ventura",-119.21844,34.15278,"santa-barbara-channel","",""],
++  ["g1661473","South Laguna","Town","Orange",-117.74311,33.50058,"san-pedro-orange-county","","zone"],
++  ["g1661477","South Oceanside","Town","San Diego",-117.35643,33.17726,"san-diego","",""],
++  ["g1661512","Stuart","Town","San Diego",-117.42087,33.25115,"san-diego","",""],
++  ["g1661532","Sunset Beach","Town","Orange",-118.06895,33.71641,"san-pedro-orange-county","",""],
++  ["g1661533","Sunset Cliffs","Town","San Diego",-117.2532,32.7305,"san-diego","",""],
++  ["g1661536","Surfside","Town","Orange",-118.08229,33.7278,"san-pedro-orange-county","",""],
++  ["g1661538","Sycamore Springs","Town","San Luis Obispo",-120.71434,35.18636,"morro-bay","",""],
++  ["g1661582","Trancas","Town","Los Angeles",-118.84315,34.03112,"santa-monica-palos-verdes","","zone"],
++  ["g1661631","Venice","Town","Los Angeles",-118.46008,33.99085,"santa-monica-palos-verdes","",""],
++  ["g1662332","Whalers Island","Island","San Luis Obispo",-120.75462,35.15942,"morro-bay","",""],
++  ["g1662343","Huntington Harbour","Town","Orange",-118.06423,33.72113,"san-pedro-orange-county","",""],
++  ["g1662528","Little Black Rock","Island","Del Norte",-124.37759,41.83623,"crescent-city","",""],
++  ["g1662532","Mussel Rock","Island","Del Norte",-124.30953,41.80262,"crescent-city","",""],
++  ["g1662533","Flat Rock","Island","Del Norte",-124.30842,41.799,"crescent-city","",""],
++  ["g1662534","Whale Rock","Island","Del Norte",-124.32009,41.79428,"crescent-city","",""],
++  ["g1662537","Hump Rock","Island","Del Norte",-124.30314,41.78206,"crescent-city","",""],
++  ["g1662538","Jonathan Rock","Island","Del Norte",-124.34703,41.78873,"crescent-city","",""],
++  ["g1662541","Whaleman Harbor","Cove","San Mateo",-122.50859,37.50827,"point-reyes-pigeon","","zone"],
++  ["g1664805","Point Fermin","Point","Los Angeles",-118.29396,33.70502,"santa-monica-palos-verdes","",""],
++  ["g1665531","Clam Beach","Beach","Humboldt",-124.11618,40.99624,"trinidad-klamath","",""],
++  ["g1666467","Bear Harbor","Cove","Mendocino",-123.93808,39.91293,"shelter-cove-north-mendocino","",""],
++  ["g1666544","Fruitdale","Town","San Diego",-117.09253,32.60172,"san-diego","",""],
++  ["g1666550","La Jolla Hermosa","Town","San Diego",-117.27031,32.8181,"san-diego","",""],
++  ["g1666554","Logan Heights","Town","San Diego",-117.12948,32.69922,"san-diego","",""],
++  ["g1666558","Overlook","Town","San Diego",-117.1992,32.77144,"san-diego","",""],
++  ["g1666565","Riviera Villas","Town","San Diego",-117.25143,32.72727,"san-diego","",""],
++  ["g1667294","Bechers Bay","Cove","Santa Barbara",-120.03346,33.995,"channel-islands-north","rosa",""],
++  ["g1667301","South West Seal Rock","Island","Del Norte",-124.35315,41.8165,"crescent-city","","zone"],
++  ["g1667934","Ventura","Town","Ventura",-119.29317,34.27833,"santa-barbara-channel","",""],
++  ["g1667935","Island White","Island","Los Angeles",-118.15923,33.7528,"san-pedro-orange-county","",""],
++  ["g1668257","Malibu","Town","Los Angeles",-118.81009,34.00501,"santa-monica-palos-verdes","","zone"],
++  ["g1669824","Big Rock","Island","Los Angeles",-118.60953,34.03584,"santa-monica-palos-verdes","",""],
++  ["g1669835","Castellammare","Town","Los Angeles",-118.56119,34.04251,"santa-monica-palos-verdes","",""],
++  ["g1669865","Inceville","Town","Los Angeles",-118.55536,34.03834,"santa-monica-palos-verdes","",""],
++  ["g1669875","Malibu Beach","Beach","Los Angeles",-118.68842,34.03195,"santa-monica-palos-verdes","",""],
++  ["g1669892","Palisades Beach","Beach","Los Angeles",-118.51314,34.02334,"santa-monica-palos-verdes","",""],
++  ["g1669958","Cypress Grove","Town","Los Angeles",-118.42119,33.99112,"santa-monica-palos-verdes","",""],
++  ["g1669959","Del Ray","Town","Los Angeles",-118.42535,33.98529,"santa-monica-palos-verdes","",""],
++  ["g1670518","Moss","Town","Monterey",-121.78606,36.79857,"santa-cruz-monterey-bay","",""],
++  ["g1670670","Oceano Beach","Town","San Luis Obispo",-120.63017,35.10553,"morro-bay","",""],
++  ["g1670900","Slates Hot Springs","Town","Monterey",-121.63717,36.12357,"big-sur-coast","",""],
++  ["g1670901","Tunnel Point","Point","San Luis Obispo",-120.75212,35.17609,"morro-bay","",""],
++  ["g1670905","Middle Point","Point","Ventura",-119.13205,34.10084,"santa-barbara-channel","",""],
++  ["g1682066","Battery Point Island","Island","Del Norte",-124.20314,41.744,"crescent-city","",""],
++  ["g1682198","Inspiration Point","Point","Los Angeles",-118.51536,34.02668,"santa-monica-palos-verdes","",""],
++  ["g1682627","Castle Rock Beach","Beach","Los Angeles",-118.56342,34.04056,"santa-monica-palos-verdes","",""],
++  ["g1682655","Topanga Beach","Beach","Los Angeles",-118.58147,34.03862,"santa-monica-palos-verdes","",""],
++  ["g1693371","Hendrys Beach","Beach","Santa Barbara",-119.7393,34.40083,"santa-barbara-channel","",""],
++  ["g1702025","Manhattan Beach","Beach","San Mateo",-122.43998,37.43077,"point-reyes-pigeon","",""],
++  ["g1702030","Redondo Beach","Beach","San Mateo",-122.44359,37.44022,"point-reyes-pigeon","",""],
++  ["g1702435","Crescent Beach","Beach","Del Norte",-124.15536,41.73039,"crescent-city","",""],
++  ["g1702437","Kellogg Road Beach","Beach","Del Norte",-124.21258,41.86928,"crescent-city","",""],
++  ["g1702444","Wilson Creek Beach","Beach","Del Norte",-124.10035,41.60206,"crescent-city","",""],
++  ["g1702455","Gold Bluffs Beach","Beach","Humboldt",-124.06841,41.39651,"trinidad-klamath","",""],
++  ["g1702474","Childrens Pool Beach","Beach","San Diego",-117.27837,32.84783,"san-diego","",""],
++  ["g1702475","Coronado City Beach","Beach","San Diego",-117.18781,32.68477,"san-diego","",""],
++  ["g1702476","Coronado Shores Beach","Beach","San Diego",-117.17448,32.67644,"san-diego","",""],
++  ["g1702477","Crown Point Shores","Beach","San Diego",-117.23198,32.78533,"san-diego","",""],
++  ["g1702487","La Playa","Beach","San Diego",-117.23698,32.70922,"san-diego","",""],
++  ["g1702488","Marine Street Beach","Beach","San Diego",-117.28143,32.83699,"san-diego","",""],
++  ["g1702491","Ocean Beach City Beach","Beach","San Diego",-117.25531,32.74005,"san-diego","",""],
++  ["g1702500","Sun Gold Point","Point","San Diego",-117.27698,32.81894,"san-diego","","zone"],
++  ["g1702504","Torrey Pines City Beach","Beach","San Diego",-117.25115,32.87727,"san-diego","","zone"],
++  ["g1702505","Windansea Beach","Beach","San Diego",-117.28115,32.83116,"san-diego","",""],
++  ["g1702601","China Cove Beach","Beach","Orange",-117.8795,33.59808,"san-pedro-orange-county","",""],
++  ["g1702602","Coast Royale Beach","Beach","Orange",-117.74839,33.5053,"san-pedro-orange-county","","zone"],
++  ["g1702609","Little Corona Del Mar Beach","Beach","Orange",-117.8695,33.5903,"san-pedro-orange-county","","zone"],
++  ["g1702610","Main Beach","Beach","Orange",-117.78478,33.54169,"san-pedro-orange-county","","zone"],
++  ["g1702614","North Star Beach","Beach","Orange",-117.89339,33.62502,"san-pedro-orange-county","","zone"],
++  ["g1702617","Poche Beach","Beach","Orange",-117.64561,33.44086,"san-pedro-orange-county","",""],
++  ["g1702619","San Clemente City Beach","Beach","Orange",-117.62838,33.42725,"san-pedro-orange-county","",""],
++  ["g1702621","Trestles Beach","Beach","San Diego",-117.59394,33.38531,"san-pedro-orange-county","",""],
++  ["g1702622","Alamitos Bay Beach","Beach","Los Angeles",-118.13146,33.75613,"san-pedro-orange-county","",""],
++  ["g1702624","Alamitos Peninsula","Point","Los Angeles",-118.12645,33.75057,"san-pedro-orange-county","",""],
++  ["g1702642","Huntington City Beach","Beach","Orange",-117.99811,33.65335,"san-pedro-orange-county","",""],
++  ["g1702649","Surfside Beach","Beach","Orange",-118.08256,33.72557,"san-pedro-orange-county","",""],
++  ["g1702656","Cabrillo Beach","Beach","Los Angeles",-118.28285,33.70946,"santa-monica-palos-verdes","",""],
++  ["g1702660","Christmas Tree Cove","Cove","Los Angeles",-118.41868,33.76196,"santa-monica-palos-verdes","",""],
++  ["g1702700","Rat Beach","Beach","Los Angeles",-118.3948,33.80363,"santa-monica-palos-verdes","",""],
++  ["g1702702","Resort Point Cove","Cove","Los Angeles",-118.42257,33.76529,"santa-monica-palos-verdes","",""],
++  ["g1702706","Smugglers Cove","Cove","Los Angeles",-118.37174,33.73752,"santa-monica-palos-verdes","",""],
++  ["g1702707","Upper Beach","Beach","Los Angeles",-118.37896,33.74168,"santa-monica-palos-verdes","","zone"],
++  ["g1702709","White Point Beach","Beach","Los Angeles",-118.31424,33.71474,"santa-monica-palos-verdes","",""],
++  ["g1702717","Harbor Beach","Beach","San Diego",-117.39421,33.20504,"san-diego","",""],
++  ["g1702721","Oceanside City Beach","Beach","San Diego",-117.38532,33.19531,"san-diego","",""],
++  ["g1702726","South Oceanside Beach","Beach","San Diego",-117.36532,33.17226,"san-diego","",""],
++  ["g1702803","South Beach","Beach","Los Angeles",-118.93093,34.04584,"santa-monica-palos-verdes","","park"],
++  ["g1702806","North Beach","Beach","Ventura",-118.94621,34.04584,"santa-monica-palos-verdes","","park"],
++  ["g1702807","Yerba Buena Beach","Beach","Ventura",-118.96065,34.05167,"santa-monica-palos-verdes","","park"],
++  ["g1702828","Christi Beach","Beach","Santa Barbara",-119.87596,34.02667,"channel-islands-north","cruz",""],
++  ["g1702829","Webster Point","Point","Santa Barbara",-119.04732,33.48391,"outer-islands-borderland","barbara",""],
++  ["g1702830","Cathedral Cove","Cove","Ventura",-119.37039,34.01528,"channel-islands-north","anacapa","zone"],
++  ["g1702831","East Anacapa Island","Island","Ventura",-119.36734,34.01445,"channel-islands-north","anacapa","zone"],
++  ["g1702832","Frenchys Cove","Cove","Ventura",-119.40734,34.0075,"channel-islands-north","anacapa","zone"],
++  ["g1702833","La Jolla Beach","Beach","Ventura",-119.03538,34.08279,"santa-barbara-channel","",""],
++  ["g1702834","Middle Anacapa Island","Island","Ventura",-119.39317,34.00445,"channel-islands-north","anacapa","zone"],
++  ["g1702835","Point Mugu Beach","Beach","Ventura",-119.05705,34.08556,"santa-barbara-channel","",""],
++  ["g1702838","Sycamore Cove","Town","Ventura",-119.01482,34.07112,"santa-monica-palos-verdes","","check"],
++  ["g1702839","West Anacapa Island","Island","Ventura",-119.42512,34.01056,"channel-islands-north","anacapa","zone"],
++  ["g1702880","Isla Vista","Town","Santa Barbara",-119.86097,34.41333,"santa-barbara-channel","",""],
++  ["g1702888","Naples Point","Point","Santa Barbara",-119.95653,34.43555,"santa-barbara-channel","","zone"],
++  ["g1702896","Seal Rock","Island","Santa Barbara",-120.67323,34.8997,"point-arguello-conception","",""],
++  ["g1702921","Faria","Town","Ventura",-119.38762,34.31805,"santa-barbara-channel","",""],
++  ["g1702923","Hollywood Beach","Beach","Ventura",-119.23025,34.16426,"santa-barbara-channel","",""],
++  ["g1702929","Mussel Shoals","Town","Ventura",-119.44262,34.35639,"santa-barbara-channel","",""],
++  ["g1702930","Oil Piers Beach","Beach","Ventura",-119.42512,34.35083,"santa-barbara-channel","",""],
++  ["g1702937","Rincon Island","Island","Ventura",-119.4454,34.3475,"santa-barbara-channel","",""],
++  ["g1702940","Silver Strand Beach","Beach","Ventura",-119.219,34.15028,"santa-barbara-channel","",""],
++  ["g1703072","Baywood Park Beach","Beach","San Luis Obispo",-120.84407,35.33025,"morro-bay","","zone"],
++  ["g1703075","Cayucos Beach","Beach","San Luis Obispo",-120.90574,35.44858,"morro-bay","",""],
++  ["g1703078","Corallina Cove","Cove","San Luis Obispo",-120.89602,35.25998,"morro-bay","","notice"],
++  ["g1703081","Leffingwell Cove","Cove","San Luis Obispo",-121.11464,35.57497,"cambria-san-simeon","","zone"],
++  ["g1703082","Moonstone Beach","Beach","San Luis Obispo",-121.1138,35.57497,"cambria-san-simeon","","zone"],
++  ["g1703090","Spooners Cove","Cove","San Luis Obispo",-120.89074,35.27497,"morro-bay","","notice"],
++  ["g1703254","Jade Cove","Cove","Monterey",-121.46382,35.90357,"south-big-sur-san-simeon","","check"],
++  ["g1703258","Monastery Beach","Beach","Monterey",-121.92718,36.52357,"monterey-point-sur","","zone"],
++  ["g1703268","Sand Dollar Beach","Beach","Monterey",-121.46855,35.92385,"south-big-sur-san-simeon","","check"],
++  ["g1703275","Aeneas Beach","Beach","Monterey",-121.89745,36.6119,"monterey-point-sur","","zone"],
++  ["g1703279","Del Monte Beach","Beach","Monterey",-121.8719,36.60413,"monterey-point-sur","",""],
++  ["g1703286","Macabee Beach","Beach","Monterey",-121.8994,36.61579,"monterey-point-sur","","zone"],
++  ["g1703295","San Carlos Beach","Beach","Monterey",-121.89551,36.60968,"monterey-point-sur","","zone"],
++  ["g1703613","Island Beach","Beach","Monterey",-121.78801,36.80468,"santa-cruz-monterey-bay","",""],
++  ["g1703614","Jetty Beach","Beach","Monterey",-121.78995,36.80968,"santa-cruz-monterey-bay","",""],
++  ["g1703637","Sunset Beach","Beach","Santa Cruz",-121.8179,36.86307,"santa-cruz-monterey-bay","",""],
++  ["g1723220","Duck Island","Island","Marin",-122.93389,38.19603,"bodega-point-reyes","",""],
++  ["g1723221","Kehoe Beach","Beach","Marin",-122.94889,38.15492,"bodega-point-reyes","",""],
++  ["g1723225","Limantour Beach","Beach","Marin",-122.89861,38.02826,"bodega-point-reyes","","zone"],
++  ["g1723226","North Beach","Beach","Marin",-122.97583,38.07715,"bodega-point-reyes","",""],
++  ["g1723227","South Beach","Beach","Marin",-122.98833,38.04993,"bodega-point-reyes","",""],
++  ["g1723232","Agate Beach","Beach","Marin",-122.71082,37.89743,"point-reyes-pigeon","","zone"],
++  ["g1723235","Stinson Beach","Beach","Marin",-122.63859,37.89437,"point-reyes-pigeon","",""],
++  ["g1723236","Red Rock Beach","Beach","Marin",-122.63276,37.88937,"point-reyes-pigeon","",""],
++  ["g1723238","Rodeo Beach","Beach","Marin",-122.53692,37.82993,"point-reyes-pigeon","",""],
++  ["g1723242","Bowling Ball Beach","Beach","Mendocino",-123.65835,38.87074,"point-arena-bodega","",""],
++  ["g1723251","Laguna Point Beach","Beach","Mendocino",-123.79696,39.49044,"shelter-cove-north-mendocino","","zone"],
++  ["g1723258","Seaside Creek Beach","Beach","Mendocino",-123.76641,39.55905,"shelter-cove-north-mendocino","","zone"],
++  ["g1723260","Ten Mile Beach","Beach","Mendocino",-123.7764,39.52627,"shelter-cove-north-mendocino","",""],
++  ["g1723262","Todd Point","Point","Mendocino",-123.81863,39.42406,"fort-bragg-point-arena","",""],
++  ["g1723264","Wages Creek Beach","Beach","Mendocino",-123.78502,39.65127,"shelter-cove-north-mendocino","",""],
++  ["g1723272","Devils Slide Beach","Beach","San Mateo",-122.51442,37.56522,"point-reyes-pigeon","",""],
++  ["g1723274","Edun Cove","Cove","San Mateo",-122.51581,37.56522,"point-reyes-pigeon","",""],
++  ["g1723285","Phillip Burton Memorial Beach","Beach","San Mateo",-122.50247,37.70688,"point-reyes-pigeon","",""],
++  ["g1723288","Rockaway Beach","Beach","San Mateo",-122.49747,37.60994,"point-reyes-pigeon","",""],
++  ["g1723290","San Pedro Beach","Beach","San Mateo",-122.50275,37.59827,"point-reyes-pigeon","",""],
++  ["g1723292","Sharp Park Beach","Beach","San Mateo",-122.4947,37.63244,"point-reyes-pigeon","",""],
++  ["g1723295","Bonny Doon Beach","Beach","Santa Cruz",-122.18163,36.99967,"santa-cruz-monterey-bay","",""],
++  ["g1723296","Capitola Beach","Beach","Santa Cruz",-121.95163,36.97162,"santa-cruz-monterey-bay","",""],
++  ["g1723301","Hooper Beach","Beach","Santa Cruz",-121.95524,36.97023,"santa-cruz-monterey-bay","",""],
++  ["g1723303","Lincoln Beach","Beach","Santa Cruz",-121.99468,36.96051,"santa-cruz-monterey-bay","",""],
++  ["g1723304","Pleasure Point","Point","Santa Cruz",-121.96885,36.95773,"santa-cruz-monterey-bay","",""],
++  ["g1723305","Red, White and Blue Beach","Beach","Santa Cruz",-122.14191,36.97634,"santa-cruz-monterey-bay","",""],
++  ["g1723306","Rio Del Mar Beach","Beach","Santa Cruz",-121.89773,36.96384,"santa-cruz-monterey-bay","",""],
++  ["g1723312","Scott Creek Beach","Beach","Santa Cruz",-122.22997,37.04023,"santa-cruz-monterey-bay","",""],
++  ["g1723314","Seabright Beach","Beach","Santa Cruz",-122.00802,36.96328,"santa-cruz-monterey-bay","",""],
++  ["g1723315","Sunny Cove","Cove","Santa Cruz",-121.98941,36.96023,"santa-cruz-monterey-bay","",""],
++  ["g1723316","Waddell Creek Beach","Beach","Santa Cruz",-122.2783,37.09523,"santa-cruz-monterey-bay","","zone"],
++  ["g1723317","Black Point Beach","Beach","Sonoma",-123.43251,38.6863,"point-arena-bodega","",""],
++  ["g1723325","Duncans Cove","Cove","Sonoma",-123.0925,38.39353,"bodega-point-reyes","",""],
++  ["g1723331","Pebble Beach","Beach","Sonoma",-123.43973,38.69658,"point-arena-bodega","",""],
++  ["g1723333","Sea Ranch","Town","Sonoma",-123.45445,38.71519,"point-arena-bodega","",""],
++  ["g1723639","Teal Island","Island","Humboldt",-124.22534,40.69096,"humboldt-bay-cape-mendocino","",""],
++  ["g1724123","Pudding Creek Beach","Beach","Mendocino",-123.80613,39.45544,"fort-bragg-point-arena","","check"],
++  ["g1724132","Seal Rocks","Island","Mendocino",-123.80446,39.49128,"shelter-cove-north-mendocino","","zone"],
++  ["g1733115","Encinal Beach","Beach","Los Angeles",-118.89009,34.0389,"santa-monica-palos-verdes","",""],
++  ["g1733125","Malibu West","Town","Los Angeles",-118.84231,34.03723,"santa-monica-palos-verdes","",""],
++  ["g1733130","Pirates Cove","Cove","Los Angeles",-118.81176,34.00417,"santa-monica-palos-verdes","","zone"],
++  ["g1759219","Carmel Highlands","Town","Monterey",-121.93162,36.50413,"monterey-point-sur","",""],
++  ["g1763377","Leisure World","Town","Orange",-118.08562,33.76807,"san-pedro-orange-county","",""],
++  ["g1765342","Lower Newport Bay","Cove","Orange",-117.90617,33.61308,"san-pedro-orange-county","",""],
++  ["g1765568","Cameo Cove","Cove","Orange",-117.81672,33.5528,"san-pedro-orange-county","","zone"],
++  ["g1765572","Crystal Cove","Cove","Orange",-117.842,33.57391,"san-pedro-orange-county","","zone"],
++  ["g1765574","Divers Cove","Cove","Orange",-117.79589,33.54503,"san-pedro-orange-county","","zone"],
++  ["g1765577","Emerald Bay","Cove","Orange",-117.81061,33.55058,"san-pedro-orange-county","","zone"],
++  ["g1765578","Emerald Point","Point","Orange",-117.81478,33.55058,"san-pedro-orange-county","","zone"],
++  ["g1765612","Shaws Cove","Cove","Orange",-117.79867,33.54503,"san-pedro-orange-county","","zone"],
++  ["g1765626","Arch Cove","Cove","Orange",-117.77283,33.5278,"san-pedro-orange-county","","zone"],
++  ["g1785802","Fairway Park","Town","San Mateo",-122.48831,37.62077,"point-reyes-pigeon","",""],
++  ["g1785812","Linda Mar","Town","San Mateo",-122.49414,37.59549,"point-reyes-pigeon","",""],
++  ["g1786353","Cove Beach","Beach","San Mateo",-122.30886,37.11717,"santa-cruz-monterey-bay","","zone"],
++  ["g1799182","Stump Beach Cove","Cove","Sonoma",-123.33695,38.58241,"point-arena-bodega","","zone"],
++  ["g1799299","Jenner Beach","Beach","Sonoma",-123.13306,38.45408,"bodega-point-reyes","","zone"],
++  ["g1800671","Blue Gums Beach","Beach","Marin",-122.97722,38.22686,"bodega-point-reyes","",""],
++  ["g1800711","Santa Maria Beach","Beach","Marin",-122.8536,38.0152,"bodega-point-reyes","",""],
++  ["g1800713","Sculptured Beach","Beach","Marin",-122.84471,38.0102,"bodega-point-reyes","",""],
++  ["g1800718","Sunshine Beach","Beach","Marin",-122.92499,38.0352,"bodega-point-reyes","","zone"],
++  ["g1809029","Kirby Cove","Cove","Marin",-122.48969,37.82604,"","","check"],
++  ["g1809038","Perles Beach","Beach","Marin",-122.43858,37.85493,"","","check"],
++  ["g1809057","Vista Point","Point","Marin",-122.47692,37.83132,"","","check"],
++  ["g1809090","Lyford Cove","Cove","Marin",-122.44858,37.87437,"","","check"],
++  ["g1852255","Marina del Rey","Town","Los Angeles",-118.45175,33.98029,"santa-monica-palos-verdes","",""],
++  ["g1853402","Mountain View","Town","Contra Costa",-122.11746,38.00881,"","","check"],
++  ["g1853403","Muir Beach","Town","Marin",-122.58139,37.86222,"point-reyes-pigeon","",""],
++  ["g1853418","Toro Canyon","Town","Santa Barbara",-119.56707,34.42,"santa-barbara-channel","",""],
++  ["g1867004","Channel Islands Beach","Town","Ventura",-119.22316,34.15806,"santa-barbara-channel","",""],
++  ["g1867013","Del Monte Forest","Town","Monterey",-121.94746,36.58635,"monterey-point-sur","",""],
++  ["g1867030","Humboldt Hill","Town","Humboldt",-124.18978,40.72596,"humboldt-bay-cape-mendocino","",""],
++  ["g1867032","Ladera Heights","Town","Los Angeles",-118.37535,33.99418,"santa-monica-palos-verdes","",""],
++  ["g1867037","Live Oak","Town","Santa Cruz",-121.98052,36.98356,"santa-cruz-monterey-bay","",""],
++  ["g1867051","Pine Hills","Town","Humboldt",-124.15228,40.73318,"humboldt-bay-cape-mendocino","",""],
++  ["g1868623","Saint Malo Beach","Beach","San Diego",-117.36059,33.16698,"san-diego","",""],
++  ["g1869200","Crown Point","Point","San Diego",-117.23226,32.77894,"san-diego","",""],
++  ["g1869203","Dog Beach","Beach","San Diego",-117.25309,32.75533,"san-diego","",""],
++  ["g1869204","East Ski Island","Island","San Diego",-117.22392,32.78588,"san-diego","",""],
++  ["g1869205","Enchanted Isle","Island","San Diego",-117.21309,32.77449,"san-diego","",""],
++  ["g1869209","Hospitality Point","Point","San Diego",-117.24143,32.76199,"san-diego","",""],
++  ["g1869210","Inner Crown Point","Point","San Diego",-117.23031,32.79033,"san-diego","",""],
++  ["g1869211","Leisure Lagoon","Cove","San Diego",-117.21031,32.78283,"san-diego","",""],
++  ["g1869212","Point Lowell","Point","San Diego",-117.21393,32.78949,"san-diego","",""],
++  ["g1869220","Quivira Point","Point","San Diego",-117.24143,32.76338,"san-diego","",""],
++  ["g1869221","Riviera Shores","Town","San Diego",-117.23948,32.78449,"san-diego","",""],
++  ["g1869229","West Ski Island","Island","San Diego",-117.22809,32.78644,"san-diego","",""],
++  ["g1869249","La Jolla Shores","Town","San Diego",-117.25365,32.8556,"san-diego","",""],
++  ["g1869252","Point Mencinger","Point","San Diego",-117.27865,32.84783,"san-diego","",""],
++  ["g1869256","Nicholson Point","Point","San Diego",-117.28226,32.84005,"san-diego","",""],
++  ["g1869270","The Muirlands","Town","San Diego",-117.27309,32.81977,"san-diego","","zone"],
++  ["g1869272","Wipeout Beach","Beach","San Diego",-117.2792,32.84505,"san-diego","",""],
++  ["g1869806","Central Beach","Beach","San Diego",-117.18698,32.68422,"san-diego","",""],
++  ["g1869827","North Beach","Beach","San Diego",-117.19253,32.68616,"san-diego","",""],
++  ["g1869881","Barrio Logan","Town","San Diego",-117.14198,32.69755,"san-diego","",""],
++  ["g1869940","Dead Mans Point","Point","San Diego",-117.17309,32.71116,"san-diego","",""],
++  ["g1870001","Gunpowder Point","Point","San Diego",-117.11309,32.63755,"san-diego","",""],
++  ["g1870074","Claibornes Cove","Cove","San Diego",-117.2567,32.73394,"san-diego","",""],
++  ["g1870092","Osprey Point","Point","San Diego",-117.25615,32.73616,"san-diego","",""],
++  ["g1870095","Pappys Point","Point","San Diego",-117.25726,32.73338,"san-diego","",""],
++  ["g1870099","Ratkay Point","Point","San Diego",-117.25837,32.72561,"san-diego","",""],
++  ["g1870714","Rincon","Town","Ventura",-119.47679,34.37416,"santa-barbara-channel","",""],
++  ["g1870721","Ventura City Beach","Beach","Ventura",-119.27205,34.2625,"santa-barbara-channel","",""],
++  ["g1871152","South Jetty Beach","Beach","Ventura",-119.26678,34.24,"santa-barbara-channel","",""],
++  ["g1871411","Frenchys Cove Beach","Beach","Ventura",-119.41039,34.00723,"channel-islands-north","anacapa","zone"],
++  ["g1871846","Hope Ranch Private Beach","Beach","Santa Barbara",-119.77625,34.41305,"santa-barbara-channel","",""],
++  ["g1871854","More Mesa Beach","Beach","Santa Barbara",-119.80847,34.41639,"santa-barbara-channel","",""],
++  ["g1872115","Elephant Seal Cove","Cove","Santa Barbara",-119.03843,33.4828,"outer-islands-borderland","barbara",""],
++  ["g1872126","Landing Cove","Cove","Santa Barbara",-119.02954,33.48197,"outer-islands-borderland","barbara",""],
++  ["g1872212","Abalone Cove","Cove","San Luis Obispo",-121.10436,35.55692,"cambria-san-simeon","","zone"],
++  ["g1872227","Happy Hill","Town","San Luis Obispo",-121.10658,35.57108,"cambria-san-simeon","",""],
++  ["g1872229","Leimert","Town","San Luis Obispo",-121.10686,35.57414,"cambria-san-simeon","",""],
++  ["g1872235","Park Hill","Town","San Luis Obispo",-121.10492,35.56386,"cambria-san-simeon","",""],
++  ["g1872363","Shark Inlet","Cove","San Luis Obispo",-120.86546,35.31497,"morro-bay","","zone"],
++  ["g1872393","Morro Rock Beach","Beach","San Luis Obispo",-120.86601,35.37136,"morro-bay","","zone"],
++  ["g1872399","Quarry Cove","Cove","San Luis Obispo",-120.89407,35.26775,"morro-bay","",""],
++  ["g1872589","Pirates Cove","Cove","San Luis Obispo",-120.71518,35.17498,"morro-bay","",""],
++  ["g1872606","Sunset Palisades","Town","San Luis Obispo",-120.69962,35.17331,"morro-bay","",""],
++  ["g1872691","China Ladder Beach","Beach","Santa Cruz",-122.25664,37.06745,"santa-cruz-monterey-bay","","zone"],
++  ["g1872820","Four Mile Beach","Beach","Santa Cruz",-122.12274,36.96634,"santa-cruz-monterey-bay","","zone"],
++  ["g1872845","Panther Beach","Beach","Santa Cruz",-122.17052,36.99301,"santa-cruz-monterey-bay","",""],
++  ["g1872858","Three Mile Beach","Beach","Santa Cruz",-122.11274,36.96162,"santa-cruz-monterey-bay","","zone"],
++  ["g1872865","Wilder Beach","Beach","Santa Cruz",-122.07885,36.95328,"santa-cruz-monterey-bay","","zone"],
++  ["g1872886","Mitchell Cove","Cove","Santa Cruz",-122.04024,36.95217,"santa-cruz-monterey-bay","",""],
++  ["g1872896","Seal Rock","Island","Santa Cruz",-122.02691,36.95023,"santa-cruz-monterey-bay","",""],
++  ["g1872950","Moran Lake Beach","Beach","Santa Cruz",-121.97802,36.95634,"santa-cruz-monterey-bay","",""],
++  ["g1873058","Port Watsonvile","Town","Santa Cruz",-121.83579,36.89412,"santa-cruz-monterey-bay","",""],
++  ["g1873060","Potbelly Beach","Beach","Santa Cruz",-121.92885,36.97745,"santa-cruz-monterey-bay","",""],
++  ["g1873075","Seacliff","Town","Santa Cruz",-121.91579,36.97412,"santa-cruz-monterey-bay","",""],
++  ["g1873408","Franciscan Rocks","Island","Monterey",-121.85079,36.27246,"big-sur-coast","","zone"],
++  ["g1873435","Molera Point","Point","Monterey",-121.85968,36.27996,"big-sur-coast","","zone"],
++  ["g1873509","McWay Cove","Cove","Monterey",-121.67273,36.15857,"big-sur-coast","",""],
++  ["g1873542","Cannery Point","Point","Monterey",-121.94023,36.52107,"monterey-point-sur","","zone"],
++  ["g1873555","Coal Chute Point","Point","Monterey",-121.93745,36.52135,"monterey-point-sur","","zone"],
++  ["g1873566","Guillemot Island","Island","Monterey",-121.94468,36.52246,"monterey-point-sur","","zone"],
++  ["g1873569","Hidden Beach","Beach","Monterey",-121.9419,36.51024,"monterey-point-sur","","zone"],
++  ["g1873579","Moss Cove","Cove","Monterey",-121.9344,36.52302,"monterey-point-sur","","zone"],
++  ["g1873583","North Point","Point","Monterey",-121.95301,36.52413,"monterey-point-sur","","zone"],
++  ["g1873587","Pelican Point","Point","Monterey",-121.94107,36.50663,"monterey-point-sur","","zone"],
++  ["g1873733","North Moss Beach","Beach","Monterey",-121.94218,36.61746,"monterey-point-sur","","zone"],
++  ["g1875783","Playa Vista","Town","Los Angeles",-118.42758,33.97279,"santa-monica-palos-verdes","",""],
++  ["g1946001","Palomarin Beach","Beach","Marin",-122.74527,37.9302,"point-reyes-pigeon","",""],
++  ["g2043480","West Beach","Beach","Santa Barbara",-119.6918,34.40916,"santa-barbara-channel","",""],
++  ["g2125155","La Conchita Beach","Beach","Ventura",-119.45,34.36389,"santa-barbara-channel","",""],
++  ["g217935","Abalone Point","Point","Mendocino",-123.79196,39.66766,"shelter-cove-north-mendocino","",""],
++  ["g217936","Abalone Point","Point","Humboldt",-124.16174,41.13401,"trinidad-klamath","",""],
++  ["g218006","Agate Beach","Cove","Mendocino",-123.80085,39.31601,"fort-bragg-point-arena","",""],
++  ["g218007","Agate Beach","Beach","Humboldt",-124.14368,41.14429,"trinidad-klamath","",""],
++  ["g218073","Albion Cove","Cove","Mendocino",-123.77418,39.2274,"fort-bragg-point-arena","",""],
++  ["g218076","Albion Head","Island","Mendocino",-123.78001,39.23129,"fort-bragg-point-arena","",""],
++  ["g218080","Alcatraz Island","Island","San Francisco",-122.4228,37.82674,"","","check"],
++  ["g218281","Angel Island","Island","Marin",-122.43192,37.8627,"","","check"],
++  ["g218349","Arched Rock Beach","Beach","Sonoma",-123.07278,38.36769,"bodega-point-reyes","",""],
++  ["g218356","Arena Cove","Cove","Mendocino",-123.71335,38.9138,"point-arena-bodega","",""],
++  ["g218357","Arena Rock","Island","Mendocino",-123.74891,38.97574,"point-arena-bodega","","zone"],
++  ["g218388","Arrowhead Point","Point","Monterey",-121.94023,36.56079,"monterey-point-sur","","zone"],
++  ["g218397","Arroyo De Los Frijoles Beach","Beach","San Mateo",-122.40942,37.22578,"point-reyes-pigeon","",""],
++  ["g218476","Avals Beach","Beach","Marin",-122.98222,38.23159,"bodega-point-reyes","",""],
++  ["g218735","Battery Point","Point","Del Norte",-124.20453,41.7465,"crescent-city","",""],
++  ["g218773","Beach Rock","Island","Humboldt",-124.40422,40.43069,"humboldt-bay-cape-mendocino","","zone"],
++  ["g219018","Belvedere Cove","Cove","Marin",-122.46081,37.87048,"","","check"],
++  ["g219019","Belvedere Island","Island","Marin",-122.46775,37.87132,"","","check"],
++  ["g219033","Benicia Point","Point","Solano",-122.16247,38.04409,"","","check"],
++  ["g219181","Big Dome Cove","Cove","Monterey",-121.94857,36.52274,"monterey-point-sur","","zone"],
++  ["g219280","Big White Rock","Island","Mendocino",-123.88474,39.84654,"shelter-cove-north-mendocino","",""],
++  ["g219282","Biggar Rock","Point","Mendocino",-123.77224,39.20518,"fort-bragg-point-arena","",""],
++  ["g219311","Bird Island","Island","Monterey",-121.94329,36.50691,"monterey-point-sur","","zone"],
++  ["g219312","Bird Island","Island","Marin",-122.53664,37.82409,"point-reyes-pigeon","",""],
++  ["g219314","Bird Island","Island","Humboldt",-124.1559,40.82679,"humboldt-bay-cape-mendocino","",""],
++  ["g219316","Bird Rock","Island","Monterey",-121.96662,36.59163,"monterey-point-sur","",""],
++  ["g219317","Bird Rock","Island","Marin",-122.99444,38.22992,"bodega-point-reyes","",""],
++  ["g219366","Black Head Rock","Island","San Francisco",-122.50858,37.78854,"point-reyes-pigeon","",""],
++  ["g219395","Black Point","Point","Santa Cruz",-121.99246,36.95912,"santa-cruz-monterey-bay","",""],
++  ["g219397","Black Point","Point","Sonoma",-123.43195,38.67908,"point-arena-bodega","",""],
++  ["g219400","Black Rock","Island","Humboldt",-124.18448,40.12958,"shelter-cove-north-mendocino","","zone"],
++  ["g219441","Blank Rock","Island","Humboldt",-124.15979,41.05485,"trinidad-klamath","",""],
++  ["g219448","Blind Beach","Beach","Sonoma",-123.12195,38.43603,"bodega-point-reyes","",""],
++  ["g219534","Bluefish Cove","Cove","Monterey",-121.94301,36.52191,"monterey-point-sur","","zone"],
++  ["g219546","Bluff Point","Point","Marin",-122.43858,37.88048,"","","check"],
++  ["g219576","Bodega Rock","Island","Sonoma",-123.04833,38.29603,"bodega-point-reyes","",""],
++  ["g219605","Bolinas Lagoon","Cove","Marin",-122.68109,37.91826,"point-reyes-pigeon","",""],
++  ["g219606","Bolinas Point","Point","Marin",-122.72721,37.90354,"point-reyes-pigeon","","zone"],
++  ["g219618","Bolsa Point","Point","San Mateo",-122.40525,37.19606,"santa-cruz-monterey-bay","","check"],
++  ["g219638","Bonita Cove","Cove","San Francisco",-122.51775,37.82215,"point-reyes-pigeon","",""],
++  ["g219858","Broad Slough","Cove","Contra Costa",-121.8394,38.04659,"","","check"],
++  ["g219917","Bruhel Point","Point","Mendocino",-123.78641,39.60766,"shelter-cove-north-mendocino","",""],
++  ["g220051","Buckhorn Cove","Cove","Mendocino",-123.78363,39.25823,"fort-bragg-point-arena","",""],
++  ["g220501","Campbell Cove","Cove","Sonoma",-123.05667,38.30492,"bodega-point-reyes","",""],
++  ["g220543","Cannibal Island","Island","Humboldt",-124.28728,40.64957,"humboldt-bay-cape-mendocino","",""],
++  ["g220548","Cannonball Beach","Beach","Humboldt",-124.16229,41.13151,"trinidad-klamath","",""],
++  ["g220567","Cap Rock","Island","Humboldt",-124.12757,41.04346,"trinidad-klamath","",""],
++  ["g220605","Carmel Beach","Beach","Monterey",-121.92912,36.55024,"monterey-point-sur","","zone"],
++  ["g220606","Carmel Beach","Beach","Sonoma",-123.0775,38.37325,"bodega-point-reyes","",""],
++  ["g220673","Casket Rock","Island","Mendocino",-123.72724,39.13046,"fort-bragg-point-arena","",""],
++  ["g220676","Caspar Anchorage","Cove","Mendocino",-123.82002,39.36156,"fort-bragg-point-arena","",""],
++  ["g220679","Caspar Point","Point","Mendocino",-123.82557,39.36962,"fort-bragg-point-arena","",""],
++  ["g220691","Castle Rock","Island","Del Norte",-124.2498,41.7615,"crescent-city","","zone"],
++  ["g220737","Point Cavallo","Point","Marin",-122.47275,37.83215,"","","check"],
++  ["g221003","Chimney Rock","Island","Marin",-122.96389,37.98965,"bodega-point-reyes","","zone"],
++  ["g221016","China Cove","Cove","Monterey",-121.94107,36.50802,"monterey-point-sur","","zone"],
++  ["g221087","Chris Rock Island","Island","Mendocino",-123.81863,39.7146,"shelter-cove-north-mendocino","",""],
++  ["g221091","Christmas Rock","Island","Humboldt",-124.37477,40.27347,"humboldt-bay-cape-mendocino","",""],
++  ["g221138","Clam Beach","Beach","Sonoma",-123.25418,38.51547,"bodega-point-reyes","","check"],
++  ["g221139","Clam Beach","Town","Humboldt",-124.11201,40.99457,"trinidad-klamath","",""],
++  ["g221267","Cluster Cone Rocks","Island","Mendocino",-123.93975,39.91154,"shelter-cove-north-mendocino","",""],
++  ["g221288","Cock Robin Island","Island","Humboldt",-124.28339,40.6268,"humboldt-bay-cape-mendocino","",""],
++  ["g221361","Coleman Beach","Beach","Sonoma",-123.07111,38.36519,"bodega-point-reyes","",""],
++  ["g221380","College Cove","Cove","Humboldt",-124.15313,41.0654,"trinidad-klamath","",""],
++  ["g221394","Collins Point","Point","Humboldt",-124.34811,40.30569,"humboldt-bay-cape-mendocino","",""],
++  ["g221446","Cone Rock","Island","Humboldt",-124.18563,41.10873,"trinidad-klamath","",""],
++  ["g221447","Cone Rock","Island","Del Norte",-124.21953,41.97344,"crescent-city","","zone"],
++  ["g221455","Conical Rock","Island","Humboldt",-124.36477,40.26125,"humboldt-bay-cape-mendocino","",""],
++  ["g221488","Cooks Beach","Beach","Mendocino",-123.56112,38.78963,"point-arena-bodega","",""],
++  ["g221566","Corinthian Island","Point","Marin",-122.45886,37.8727,"","","check"],
++  ["g221621","Cottaneva Needle","Island","Mendocino",-123.83697,39.74932,"shelter-cove-north-mendocino","","zone"],
++  ["g221683","Cove Rock","Island","Mendocino",-123.74141,39.14018,"fort-bragg-point-arena","",""],
++  ["g221715","Cowell Beach","Beach","Santa Cruz",-122.02496,36.96106,"santa-cruz-monterey-bay","",""],
++  ["g221815","Creamery Bay","Cove","Marin",-122.95611,38.0677,"bodega-point-reyes","","zone"],
++  ["g221901","Cuffeys Inlet","Cove","Mendocino",-123.73474,39.14157,"fort-bragg-point-arena","",""],
++  ["g221902","Cuffeys Point","Point","Mendocino",-123.73585,39.14157,"fort-bragg-point-arena","",""],
++  ["g221950","Cypress Cove","Cove","Monterey",-121.94968,36.52191,"monterey-point-sur","","zone"],
++  ["g221957","Cypress Point","Point","Contra Costa",-122.39081,37.9227,"","","check"],
++  ["g221959","Cypress Point Rock","Island","Monterey",-121.97912,36.58302,"monterey-point-sur","",""],
++  ["g221966","Daby Island","Island","Humboldt",-124.15201,40.81124,"humboldt-bay-cape-mendocino","",""],
++  ["g222223","Del Mar Point","Point","Sonoma",-123.5114,38.74102,"point-arena-bodega","","zone"],
++  ["g222303","Devils Gate","Point","Humboldt",-124.39061,40.40708,"humboldt-bay-cape-mendocino","",""],
++  ["g222307","Devils Gate Rock","Island","Humboldt",-124.39394,40.39624,"humboldt-bay-cape-mendocino","",""],
++  ["g222518","Doran Beach","Beach","Sonoma",-123.03972,38.31353,"bodega-point-reyes","",""],
++  ["g222545","Double Cone Rock","Island","Mendocino",-123.8403,39.77488,"shelter-cove-north-mendocino","","zone"],
++  ["g222549","Double Rock","Island","San Francisco",-122.38219,37.72049,"point-reyes-pigeon","",""],
++  ["g222550","Double Rock","Island","Mendocino",-123.96891,39.94154,"shelter-cove-north-mendocino","",""],
++  ["g222586","Drakes Bay","Cove","Marin",-122.91916,38.01187,"bodega-point-reyes","",""],
++  ["g222587","Drakes Beach","Beach","Marin",-122.96166,38.02743,"bodega-point-reyes","","zone"],
++  ["g222588","Drakes Estero","Cove","Marin",-122.94222,38.04743,"bodega-point-reyes","","zone"],
++  ["g222595","Driftwood Beach","Beach","Marin",-122.96611,38.19659,"bodega-point-reyes","",""],
++  ["g222678","Duck Cove","Cove","Marin",-122.90083,38.14381,"bodega-point-reyes","",""],
++  ["g222718","Duncans Point","Point","Sonoma",-123.09472,38.39297,"bodega-point-reyes","",""],
++  ["g222723","Dunes Beach","Beach","San Mateo",-122.45275,37.48383,"point-reyes-pigeon","",""],
++  ["g222913","East Marin Island","Island","Marin",-122.46831,37.96437,"","","check"],
++  ["g222997","Eel Rock","Island","San Mateo",-122.42886,37.40633,"point-reyes-pigeon","",""],
++  ["g223043","El Jarro Point","Point","Santa Cruz",-122.22275,37.02523,"santa-cruz-monterey-bay","",""],
++  ["g223088","Elephant Rock","Island","Marin",-122.96583,38.1802,"bodega-point-reyes","",""],
++  ["g223167","Elmar Beach","Beach","San Mateo",-122.44803,37.47438,"point-reyes-pigeon","",""],
++  ["g223255","Estero De Limantour","Cove","Marin",-122.91148,38.03447,"bodega-point-reyes","","zone"],
++  ["g223376","False Cape","Point","Humboldt",-124.38672,40.51013,"humboldt-bay-cape-mendocino","",""],
++  ["g223377","False Cape Rock","Island","Humboldt",-124.39284,40.51013,"humboldt-bay-cape-mendocino","",""],
++  ["g223382","Fan Shell Beach","Beach","Monterey",-121.96912,36.58246,"monterey-point-sur","",""],
++  ["g223412","Fauntleroy Rock","Island","Humboldt",-124.44033,40.43041,"humboldt-bay-cape-mendocino","","zone"],
++  ["g223537","Fish Rock Beach","Beach","Mendocino",-123.58196,38.80324,"point-arena-bodega","",""],
++  ["g223539","Fish Rocks","Island","Mendocino",-123.59362,38.79991,"point-arena-bodega","",""],
++  ["g223549","Fisherman Bay","Cove","Sonoma",-123.40029,38.64769,"point-arena-bodega","","zone"],
++  ["g223554","Fisk Mill Cove","Cove","Sonoma",-123.35334,38.59686,"point-arena-bodega","","zone"],
++  ["g223586","Flat Rock","Island","Humboldt",-124.14062,41.0529,"trinidad-klamath","",""],
++  ["g223587","Flat Rock","Island","Del Norte",-124.19841,41.74456,"crescent-city","",""],
++  ["g223592","Flatiron Rock","Island","Humboldt",-124.16312,41.05929,"trinidad-klamath","",""],
++  ["g223701","Fort Point","Point","San Francisco",-122.47692,37.81048,"","","check"],
++  ["g223702","Fort Point Rock","Island","San Francisco",-122.47886,37.80826,"","","check"],
++  ["g223704","Fort Ross Cove","Cove","Sonoma",-123.24723,38.51214,"bodega-point-reyes","","check"],
++  ["g223823","Franklin Point","Point","San Mateo",-122.36053,37.14967,"santa-cruz-monterey-bay","","zone"],
++  ["g224006","Gaffney Point","Point","Sonoma",-123.05806,38.31381,"bodega-point-reyes","",""],
++  ["g224133","Gerstle Cove","Cove","Sonoma",-123.32723,38.5638,"point-arena-bodega","","zone"],
++  ["g224208","Gleason Beach","Beach","Sonoma",-123.08556,38.38964,"bodega-point-reyes","",""],
++  ["g224244","Goat Island","Island","Mendocino",-123.81279,39.30656,"fort-bragg-point-arena","",""],
++  ["g224252","Goat Rock Beach","Beach","Sonoma",-123.12639,38.44658,"bodega-point-reyes","","zone"],
++  ["g224338","Gorda Rock","Island","Humboldt",-124.36755,40.24958,"humboldt-bay-cape-mendocino","",""],
++  ["g224415","Granite Point","Point","Monterey",-121.9369,36.52302,"monterey-point-sur","","zone"],
++  ["g224560","Green Rock","Island","Humboldt",-124.16618,41.07568,"trinidad-klamath","",""],
++  ["g224596","Greenwood Cove","Cove","Mendocino",-123.72252,39.1324,"fort-bragg-point-arena","",""],
++  ["g224701","Gualala","Town","Mendocino",-123.52806,38.76575,"point-arena-bodega","",""],
++  ["g224702","Gualala Point","Point","Sonoma",-123.52668,38.75241,"point-arena-bodega","",""],
++  ["g224704","Gualala Point Island","Island","Sonoma",-123.5289,38.75075,"point-arena-bodega","",""],
++  ["g224733","Gull Rock","Island","Marin",-122.61637,37.87604,"point-reyes-pigeon","",""],
++  ["g224734","Gull Rock","Island","Sonoma",-123.12084,38.42464,"bodega-point-reyes","",""],
++  ["g224739","Gunderson Rock","Island","Mendocino",-123.72085,39.12574,"fort-bragg-point-arena","",""],
++  ["g224785","Hair Seal Rock","Island","Humboldt",-124.35366,40.32597,"humboldt-bay-cape-mendocino","",""],
++  ["g224795","Halfmile Rock","Island","Sonoma",-123.13417,38.44297,"bodega-point-reyes","","zone"],
++  ["g225024","Havens Anchorage","Cove","Mendocino",-123.58585,38.80074,"point-arena-bodega","",""],
++  ["g225025","Havens Neck","Point","Mendocino",-123.59918,38.80908,"point-arena-bodega","",""],
++  ["g225094","Headland Cove","Cove","Monterey",-121.95329,36.52024,"monterey-point-sur","","zone"],
++  ["g225101","Hearts Desire","Beach","Marin",-122.89333,38.1327,"bodega-point-reyes","",""],
++  ["g225151","Helmet Rock","Island","San Francisco",-122.48192,37.80187,"","","check"],
++  ["g225401","Hog Island","Island","Marin",-122.93583,38.19714,"bodega-point-reyes","",""],
++  ["g225423","Hogback","Island","Sonoma",-123.09722,38.39575,"bodega-point-reyes","",""],
++  ["g225512","Honda Cove","Cove","Humboldt",-124.11757,41.03513,"trinidad-klamath","",""],
++  ["g225637","Horseshoe Bay","Cove","San Francisco",-122.47636,37.83298,"","","check"],
++  ["g225642","Horseshoe Cove","Cove","Sonoma",-123.07028,38.31603,"bodega-point-reyes","","zone"],
++  ["g225643","Horseshoe Cove","Cove","Sonoma",-123.36834,38.61241,"point-arena-bodega","","zone"],
++  ["g225650","Horseshoe Point","Point","Sonoma",-123.37084,38.60686,"point-arena-bodega","","zone"],
++  ["g225789","Hunter Rock","Island","Del Norte",-124.21314,41.95622,"crescent-city","","zone"],
++  ["g225851","Indian Beach","Beach","Marin",-122.89638,38.13687,"bodega-point-reyes","",""],
++  ["g226048","Jackass Cone","Island","Mendocino",-123.90669,39.86098,"shelter-cove-north-mendocino","",""],
++  ["g226451","Keil Cove","Cove","Marin",-122.44136,37.87909,"","","check"],
++  ["g226520","Kent Island","Island","Marin",-122.6786,37.91215,"point-reyes-pigeon","",""],
++  ["g226566","Kibesillah Rock","Island","Mendocino",-123.78057,39.58044,"shelter-cove-north-mendocino","","zone"],
++  ["g226719","La Selva Beach","Town","Santa Cruz",-121.86468,36.93662,"santa-cruz-monterey-bay","",""],
++  ["g226779","Laguna Point","Point","Mendocino",-123.80363,39.48961,"shelter-cove-north-mendocino","","zone"],
++  ["g226846","Lands End","Point","San Francisco",-122.50553,37.78771,"point-reyes-pigeon","",""],
++  ["g227031","Lepoil Rock","Island","Humboldt",-124.16035,41.06651,"trinidad-klamath","",""],
++  ["g227105","Lime Point","Point","Marin",-122.47914,37.82632,"","","check"],
++  ["g227302","Little Mile Rock","Island","San Francisco",-122.50969,37.79243,"point-reyes-pigeon","",""],
++  ["g227346","Little River Rock","Island","Humboldt",-124.1234,41.0354,"trinidad-klamath","",""],
++  ["g227642","Lookout Point","Point","Humboldt",-124.09479,41.27985,"trinidad-klamath","",""],
++  ["g227739","Lovers Point","Point","Monterey",-121.91551,36.62663,"monterey-point-sur","","check"],
++  ["g227754","Low Rock","Island","Del Norte",-124.22397,41.93261,"crescent-city","",""],
++  ["g227811","Lucas Point","Point","Monterey",-121.92523,36.63551,"monterey-point-sur","","check"],
++  ["g228014","Manila","Town","Humboldt",-124.16229,40.85179,"humboldt-bay-cape-mendocino","",""],
++  ["g228136","Marshall","Town","Marin",-122.89416,38.16048,"bodega-point-reyes","",""],
++  ["g228219","Mateo Coast State Beaches","Beach","San Mateo",-122.44942,37.47772,"point-reyes-pigeon","",""],
++  ["g228236","Mattole Beach","Beach","Humboldt",-124.35727,40.28903,"humboldt-bay-cape-mendocino","",""],
++  ["g228237","Mattole Point","Point","Humboldt",-124.35366,40.30486,"humboldt-bay-cape-mendocino","",""],
++  ["g228309","McClures Beach","Beach","Marin",-122.96528,38.18742,"bodega-point-reyes","",""],
++  ["g228480","Megwil Point","Point","Humboldt",-124.15924,41.06929,"trinidad-klamath","",""],
++  ["g228497","Mendocino Bay","Cove","Mendocino",-123.80196,39.29601,"fort-bragg-point-arena","",""],
++  ["g228579","Middle Cove","Cove","Monterey",-121.95329,36.52357,"monterey-point-sur","","zone"],
++  ["g228619","Middle Rock","Island","Mendocino",-123.83919,39.77765,"shelter-cove-north-mendocino","","zone"],
++  ["g228634","Midway Point","Point","Monterey",-121.96357,36.5669,"monterey-point-sur","",""],
++  ["g228635","Midway Point","Point","Del Norte",-124.13536,41.65734,"crescent-city","",""],
++  ["g228651","Mile Rock","Island","San Francisco",-122.51025,37.79271,"point-reyes-pigeon","",""],
++  ["g228652","Mile Rocks","Island","Sonoma",-123.14223,38.44047,"bodega-point-reyes","","zone"],
++  ["g228819","Miramar Beach","Beach","San Mateo",-122.46025,37.49327,"point-reyes-pigeon","",""],
++  ["g228823","Miramontes Point","Point","San Mateo",-122.4422,37.433,"point-reyes-pigeon","",""],
++  ["g228860","Mistake Point","Point","Mendocino",-123.90391,39.86043,"shelter-cove-north-mendocino","",""],
++  ["g228878","Miwok Beach","Beach","Sonoma",-123.06889,38.36047,"bodega-point-reyes","",""],
++  ["g228943","Montara Beach","Beach","San Mateo",-122.51498,37.54688,"point-reyes-pigeon","",""],
++  ["g229106","Mosley Island","Island","Humboldt",-124.29978,40.64318,"humboldt-bay-cape-mendocino","",""],
++  ["g229120","Moss Beach","Beach","Monterey",-121.94829,36.60996,"monterey-point-sur","","zone"],
++  ["g229285","Muir Beach","Beach","Marin",-122.57692,37.85965,"point-reyes-pigeon","",""],
++  ["g229376","Mussel Point","Point","Sonoma",-123.0775,38.3227,"bodega-point-reyes","","zone"],
++  ["g229377","Mussel Point","Point","Humboldt",-124.08618,41.32234,"trinidad-klamath","","zone"],
++  ["g229378","Mussel Rock","Island","San Mateo",-122.4022,37.34744,"point-reyes-pigeon","",""],
++  ["g229379","Mussel Rock","Island","San Mateo",-122.4972,37.66688,"point-reyes-pigeon","",""],
++  ["g229380","Mussel Rock","Island","Humboldt",-124.36727,40.34736,"humboldt-bay-cape-mendocino","",""],
++  ["g229381","Mussel Rock","Island","Humboldt",-124.39061,40.52291,"humboldt-bay-cape-mendocino","",""],
++  ["g229382","Mussel Rock","Island","Del Norte",-124.18063,41.72817,"crescent-city","",""],
++  ["g229383","Mussel Rocks","Island","Humboldt",-124.15841,41.1429,"trinidad-klamath","",""],
++  ["g229415","Naples Beach","Beach","San Mateo",-122.45581,37.48855,"point-reyes-pigeon","",""],
++  ["g229418","Nashua","Town","Monterey",-121.76578,36.74135,"santa-cruz-monterey-bay","",""],
++  ["g229431","Navarro Point","Point","Mendocino",-123.77113,39.19518,"fort-bragg-point-arena","",""],
++  ["g229445","Needles","Island","San Francisco",-122.47831,37.8291,"","","check"],
++  ["g229600","North Bay","Cove","Humboldt",-124.30423,40.65096,"humboldt-bay-cape-mendocino","",""],
++  ["g229751","North Rock","Island","Mendocino",-123.95197,39.91987,"shelter-cove-north-mendocino","",""],
++  ["g229754","North Salmon Creek Beach","Beach","Sonoma",-123.06778,38.35714,"bodega-point-reyes","",""],
++  ["g229778","Northwest Cape","Point","Sonoma",-123.25418,38.51214,"bodega-point-reyes","","check"],
++  ["g229791","Nose Rock","Island","Mendocino",-123.73224,39.12602,"fort-bragg-point-arena","",""],
++  ["g229807","Noyo Bay","Cove","Mendocino",-123.81391,39.42739,"fort-bragg-point-arena","",""],
++  ["g229920","Ocean Beach","Beach","San Francisco",-122.51081,37.75937,"point-reyes-pigeon","",""],
++  ["g229921","Ocean Cove","Cove","Sonoma",-123.30445,38.55519,"point-arena-bodega","",""],
++  ["g229935","Off Rock","Island","Humboldt",-124.42089,40.44319,"humboldt-bay-cape-mendocino","",""],
++  ["g230035","Omenoku Point","Point","Humboldt",-124.1559,41.06679,"trinidad-klamath","",""],
++  ["g230092","Orick","Town","Humboldt",-124.05979,41.28679,"trinidad-klamath","",""],
++  ["g230320","Paradise Cove","Cove","Marin",-122.45747,37.89465,"","","check"],
++  ["g230403","Patricks Point","Town","Humboldt",-124.15674,41.12346,"trinidad-klamath","",""],
++  ["g230421","Pauls Island","Island","Monterey",-121.78412,36.8169,"santa-cruz-monterey-bay","",""],
++  ["g230452","Pebble Beach","Beach","San Mateo",-122.41636,37.23689,"point-reyes-pigeon","",""],
++  ["g230454","Pebble Beach","Beach","Del Norte",-124.23091,41.76512,"crescent-city","",""],
++  ["g230455","Pebble Beach","Town","Monterey",-121.94662,36.56635,"monterey-point-sur","","zone"],
++  ["g230471","Pelican Bay","Cove","Del Norte",-124.23092,41.83511,"crescent-city","",""],
++  ["g230472","Pelican Point","Point","Marin",-122.93305,38.18714,"bodega-point-reyes","",""],
++  ["g230474","Pelican Rock","Island","San Mateo",-122.26414,37.07328,"santa-cruz-monterey-bay","","zone"],
++  ["g230475","Pelican Rock","Island","Del Norte",-124.18703,41.744,"crescent-city","",""],
++  ["g230481","Peninsula Point","Point","Marin",-122.45969,37.86243,"","","check"],
++  ["g230496","Penny Island","Island","Sonoma",-123.11806,38.44686,"bodega-point-reyes","","zone"],
++  ["g230548","Pescadero Beach","Beach","San Mateo",-122.41331,37.26217,"point-reyes-pigeon","",""],
++  ["g230551","Pescadero Point","Point","Monterey",-121.95162,36.56079,"monterey-point-sur","","zone"],
++  ["g230552","Pescadero Point","Point","San Mateo",-122.4197,37.24189,"point-reyes-pigeon","",""],
++  ["g230553","Pescadero Rocks","Island","Monterey",-121.94412,36.56163,"monterey-point-sur","","zone"],
++  ["g230587","Pewetole Island","Island","Humboldt",-124.15257,41.06346,"trinidad-klamath","",""],
++  ["g230645","Pigeon Point","Point","San Mateo",-122.3947,37.18189,"santa-cruz-monterey-bay","","check"],
++  ["g230666","Pilot Rock","Island","Humboldt",-124.15229,41.04318,"trinidad-klamath","",""],
++  ["g230693","Pine Grove","Town","Mendocino",-123.81418,39.34934,"fort-bragg-point-arena","",""],
++  ["g230739","Pinnacle Cove","Cove","Monterey",-121.95468,36.52329,"monterey-point-sur","","zone"],
++  ["g230740","Pinnacle Rock","Island","Sonoma",-123.02028,38.30686,"bodega-point-reyes","",""],
++  ["g230776","Pirates Cove","Cove","Marin",-122.56387,37.85159,"point-reyes-pigeon","",""],
++  ["g230844","Point Alones","Point","Monterey",-121.90107,36.61885,"monterey-point-sur","","zone"],
++  ["g230848","Cabrillo Point","Point","Mendocino",-123.82835,39.34934,"fort-bragg-point-arena","","zone"],
++  ["g230849","Point Chauncey","Point","Marin",-122.44914,37.89409,"","","check"],
++  ["g230850","Point Delgada","Point","Humboldt",-124.0692,40.02153,"shelter-cove-north-mendocino","",""],
++  ["g230851","Point Diablo","Point","Marin",-122.49997,37.82048,"","","check"],
++  ["g230856","Point Lobos","Point","San Francisco",-122.51414,37.78104,"point-reyes-pigeon","",""],
++  ["g230857","Point Lobos","Point","Monterey",-121.95273,36.52163,"monterey-point-sur","","zone"],
++  ["g230859","Point Lone","Point","Marin",-122.43997,37.86771,"","","check"],
++  ["g230863","Point Orient","Point","Contra Costa",-122.42414,37.95715,"","","check"],
++  ["g230864","Point Pinos","Point","Monterey",-121.93023,36.63885,"monterey-point-sur","","check"],
++  ["g230872","Point San Pablo","Point","Contra Costa",-122.42858,37.9652,"","","check"],
++  ["g230874","Point San Pedro","Point","San Mateo",-122.51942,37.59383,"point-reyes-pigeon","",""],
++  ["g230877","Point Santa Cruz","Point","Santa Cruz",-122.02635,36.95134,"santa-cruz-monterey-bay","",""],
++  ["g230878","Point Tiburon","Point","Marin",-122.45164,37.8727,"","","check"],
++  ["g230912","Pomponio Beach","Beach","San Mateo",-122.4072,37.29217,"point-reyes-pigeon","",""],
++  ["g230948","Port Costa","Town","Contra Costa",-122.1833,38.04631,"","","check"],
++  ["g230964","Portuguese Beach","Beach","Sonoma",-123.08167,38.38186,"bodega-point-reyes","",""],
++  ["g231041","Preston Island","Island","Del Norte",-124.21647,41.75067,"crescent-city","",""],
++  ["g231063","Prisoner Rock","Island","Humboldt",-124.14479,41.05235,"trinidad-klamath","",""],
++  ["g231095","Punta Gorda","Point","Humboldt",-124.36283,40.26125,"humboldt-bay-cape-mendocino","",""],
++  ["g231107","Pyramid Point","Point","Del Norte",-124.20814,41.94622,"crescent-city","",""],
++  ["g231369","Red Rock","Island","Contra Costa",-122.43081,37.92909,"","","check"],
++  ["g231511","Reynolds Rock","Island","Humboldt",-124.29393,40.20181,"humboldt-bay-cape-mendocino","",""],
++  ["g231695","Robinson Point","Point","Mendocino",-123.54084,38.77213,"point-arena-bodega","",""],
++  ["g231753","Rockport Bay","Cove","Mendocino",-123.82863,39.73404,"shelter-cove-north-mendocino","",""],
++  ["g231777","Rocky Point","Point","Marin",-122.62859,37.88187,"point-reyes-pigeon","",""],
++  ["g231778","Rocky Point","Point","Sonoma",-123.38973,38.63047,"point-arena-bodega","","zone"],
++  ["g231782","Rocky Point","Point","Humboldt",-124.16368,41.13846,"trinidad-klamath","",""],
++  ["g231813","Roe Island","Island","Solano",-122.03469,38.07242,"","","check"],
++  ["g231970","Round Rock","Island","Del Norte",-124.19258,41.73234,"crescent-city","",""],
++  ["g232105","Saddle Point","Point","Mendocino",-123.75279,39.17629,"fort-bragg-point-arena","",""],
++  ["g232120","Sail Rock","Island","Mendocino",-123.63501,38.83102,"point-arena-bodega","",""],
++  ["g232136","Saint Anthonys Point","Point","Mendocino",-123.72279,39.13601,"fort-bragg-point-arena","",""],
++  ["g232275","Sail Rock","Island","San Mateo",-122.50081,37.493,"point-reyes-pigeon","","zone"],
++  ["g232286","Salmon Point","Point","Mendocino",-123.77585,39.21379,"fort-bragg-point-arena","",""],
++  ["g232328","Salt Point","Point","Sonoma",-123.33279,38.5663,"point-arena-bodega","","zone"],
++  ["g232351","Samoa Peninsula","Point","Humboldt",-124.18506,40.82263,"humboldt-bay-cape-mendocino","",""],
++  ["g232402","San Gregorio Beach","Beach","San Mateo",-122.40331,37.323,"point-reyes-pigeon","",""],
++  ["g232463","San Pedro Rock","Island","San Mateo",-122.52414,37.59522,"point-reyes-pigeon","",""],
++  ["g232466","San Rafael Bay","Cove","Marin",-122.47747,37.96381,"","","check"],
++  ["g232490","Sand Beach","Beach","San Mateo",-122.41053,37.27133,"point-reyes-pigeon","",""],
++  ["g232502","Sand Hill Cove","Cove","Monterey",-121.95023,36.51663,"monterey-point-sur","","zone"],
++  ["g232507","Sand Point","Point","Marin",-122.97194,38.23242,"bodega-point-reyes","",""],
++  ["g232545","Santa Cruz Beach","Beach","Santa Cruz",-122.01857,36.96356,"santa-cruz-monterey-bay","",""],
++  ["g232547","Santa Cruz Anchorage","Cove","Santa Cruz",-122.01167,36.9575,"santa-cruz-monterey-bay","",""],
++  ["g232694","Schooner Bay","Cove","Marin",-122.93777,38.0727,"bodega-point-reyes","","zone"],
++  ["g232743","Scotty Point","Point","Humboldt",-124.16368,41.10096,"trinidad-klamath","",""],
++  ["g232750","Sea Lion Cove","Cove","Monterey",-121.95273,36.51746,"monterey-point-sur","","zone"],
++  ["g232751","Sea Lion Cove","Cove","Marin",-123.00916,37.99465,"bodega-point-reyes","","zone"],
++  ["g232752","Sea Lion Rocks","Island","Mendocino",-123.7303,38.93574,"point-arena-bodega","","zone"],
++  ["g232755","Seal Islands","Island","Contra Costa",-122.04719,38.05548,"","","check"],
++  ["g232756","Seal Rock","Island","Monterey",-121.96579,36.58829,"monterey-point-sur","",""],
++  ["g232757","Seal Rock","Island","San Mateo",-122.4247,37.39161,"point-reyes-pigeon","",""],
++  ["g232759","Seal Rocks","Island","Mendocino",-123.92697,39.90209,"shelter-cove-north-mendocino","",""],
++  ["g232868","Sharp Rock","Island","Humboldt",-124.4145,40.44597,"humboldt-bay-cape-mendocino","",""],
++  ["g232932","Shell Beach","Beach","Sonoma",-123.11306,38.4213,"bodega-point-reyes","",""],
++  ["g232947","Shelter Cove","Cove","Humboldt",-124.06364,40.02431,"shelter-cove-north-mendocino","",""],
++  ["g233048","Shoreline Rock","Island","Mendocino",-123.84835,39.82126,"shelter-cove-north-mendocino","",""],
++  ["g233070","Shubrick Rock","Island","Humboldt",-124.17059,40.12208,"shelter-cove-north-mendocino","",""],
++  ["g233161","Simms Island","Island","Marin",-122.50498,37.95909,"point-reyes-pigeon","","check"],
++  ["g233182","Sister Rocks","Island","Del Norte",-124.14563,41.65789,"crescent-city","",""],
++  ["g233396","Abalone Point","Point","Marin",-122.7661,37.93798,"point-reyes-pigeon","",""],
++  ["g233552","Browns Island","Island","Contra Costa",-121.86468,38.03881,"","","check"],
++  ["g233636","Carmel Bay","Cove","Monterey",-121.95468,36.5433,"monterey-point-sur","",""],
++  ["g233794","Double Point","Point","Marin",-122.78221,37.9477,"point-reyes-pigeon","","check"],
++  ["g233835","El Granada Beach","Beach","San Mateo",-122.47081,37.50022,"point-reyes-pigeon","",""],
++  ["g233897","Francis Beach","Beach","San Mateo",-122.44609,37.46939,"point-reyes-pigeon","",""],
++  ["g233901","Freeman Island","Island","Solano",-121.98579,38.07936,"","","check"],
++  ["g233974","Half Moon Bay","Cove","San Mateo",-122.47192,37.48327,"point-reyes-pigeon","",""],
++  ["g234053","Humboldt Bay","Cove","Humboldt",-124.20951,40.74985,"humboldt-bay-cape-mendocino","",""],
++  ["g234306","Millers Point","Point","Marin",-122.81166,37.98465,"point-reyes-pigeon","","check"],
++  ["g234330","Mori Point","Point","San Mateo",-122.49831,37.62021,"point-reyes-pigeon","",""],
++  ["g234467","Pillar Point","Point","San Mateo",-122.49803,37.49883,"point-reyes-pigeon","","zone"],
++  ["g234492","Point Resistance","Point","Marin",-122.82694,37.99826,"bodega-point-reyes","","zone"],
++  ["g234511","Princeton","Town","San Mateo",-122.48692,37.50494,"point-reyes-pigeon","",""],
++  ["g234582","Rockaway Beach","Town","San Mateo",-122.49525,37.60855,"point-reyes-pigeon","",""],
++  ["g234585","Rodeo Cove","Cove","Marin",-122.5372,37.8291,"point-reyes-pigeon","",""],
++  ["g234648","Sandy Beach","Beach","Monterey",-121.9394,36.50691,"monterey-point-sur","","zone"],
++  ["g234666","Seal Rocks","Island","San Francisco",-122.51636,37.77826,"point-reyes-pigeon","",""],
++  ["g234865","Soldier Frank Point","Point","Mendocino",-123.83808,39.7571,"shelter-cove-north-mendocino","","zone"],
++  ["g234869","Soldier Point","Point","Mendocino",-123.81946,39.43933,"fort-bragg-point-arena","",""],
++  ["g234903","Sotsin Point","Point","Humboldt",-124.12507,41.04679,"trinidad-klamath","",""],
++  ["g234923","South Basin","Cove","San Francisco",-122.37775,37.72132,"","","check"],
++  ["g234925","South Bay","Cove","San Francisco",-122.49275,37.7941,"","","check"],
++  ["g234926","South Bay","Cove","Humboldt",-124.23923,40.7054,"humboldt-bay-cape-mendocino","",""],
++  ["g235101","South Point","Point","Monterey",-121.95468,36.52218,"monterey-point-sur","","zone"],
++  ["g235107","South Salmon Creek Beach","Beach","Sonoma",-123.06806,38.33936,"bodega-point-reyes","",""],
++  ["g235137","Southhampton Bay","Cove","Solano",-122.18719,38.06548,"","","check"],
++  ["g235146","Spanish Bay","Cove","Monterey",-121.94468,36.61774,"monterey-point-sur","","zone"],
++  ["g235204","Spinner Island","Island","Solano",-121.8694,38.06964,"","","check"],
++  ["g2353650","Belmont Heights","Town","Los Angeles",-118.1425,33.76889,"san-pedro-orange-county","",""],
++  ["g2353651","Bluff Heights","Town","Los Angeles",-118.15917,33.76917,"san-pedro-orange-county","",""],
++  ["g2353652","Bluff Park","Town","Los Angeles",-118.15944,33.76361,"san-pedro-orange-county","",""],
++  ["g235416","Steamboat Rock","Island","Humboldt",-124.40339,40.41513,"humboldt-bay-cape-mendocino","","zone"],
++  ["g235417","Steamboat Rock","Island","Del Norte",-124.20091,41.739,"crescent-city","",""],
++  ["g235471","Stewarts Point","Point","Sonoma",-123.40806,38.65463,"point-arena-bodega","","zone"],
++  ["g235472","Stewarts Point Island","Island","Sonoma",-123.4089,38.65463,"point-arena-bodega","","zone"],
++  ["g235482","Stillwater Cove","Cove","Monterey",-121.9419,36.56385,"monterey-point-sur","","zone"],
++  ["g235485","Stillwell Point","Point","Mendocino",-123.78585,39.25351,"fort-bragg-point-arena","",""],
++  ["g235489","Stinson Beach","Town","Marin",-122.64443,37.90048,"point-reyes-pigeon","",""],
++  ["g235555","Stormy Stack","Island","Marin",-122.78582,37.94687,"point-reyes-pigeon","","zone"],
++  ["g235615","Point Stuart","Point","Marin",-122.44553,37.86048,"","","check"],
++  ["g235621","Stump Beach","Beach","Sonoma",-123.33556,38.58186,"point-arena-bodega","","zone"],
++  ["g235912","Switzer Rock","Island","Mendocino",-123.79169,39.64655,"shelter-cove-north-mendocino","",""],
++  ["g236101","Ten Mile River Bluff","Point","Mendocino",-123.76918,39.56266,"shelter-cove-north-mendocino","","zone"],
++  ["g236111","Tennessee Cove","Cove","Marin",-122.55164,37.84048,"point-reyes-pigeon","",""],
++  ["g236115","Tennessee Point","Point","Marin",-122.54775,37.83465,"point-reyes-pigeon","",""],
++  ["g236121","Tepona Point","Point","Humboldt",-124.12146,41.03985,"trinidad-klamath","",""],
++  ["g236128","Terrace Point","Point","Santa Cruz",-122.06524,36.94828,"santa-cruz-monterey-bay","","zone"],
++  ["g236150","The Brothers","Island","Contra Costa",-122.43303,37.96326,"","","check"],
++  ["g236151","The Brothers","Island","Humboldt",-124.36589,40.33264,"humboldt-bay-cape-mendocino","",""],
++  ["g236213","The Pit","Cove","Monterey",-121.93634,36.52135,"monterey-point-sur","","zone"],
++  ["g236222","The Sisters","Island","Marin",-122.44108,37.98826,"","","check"],
++  ["g236305","Three Brothers","Island","Humboldt",-124.35838,40.32597,"humboldt-bay-cape-mendocino","",""],
++  ["g236316","Three Rocks","Island","San Mateo",-122.44387,37.43272,"point-reyes-pigeon","",""],
++  ["g236352","Tillas Island","Island","Del Norte",-124.19592,41.93178,"crescent-city","",""],
++  ["g236354","Timber Cove","Cove","Sonoma",-123.27112,38.52963,"bodega-point-reyes","","check"],
++  ["g236361","Timber Point","Point","Mendocino",-123.87891,39.84598,"shelter-cove-north-mendocino","",""],
++  ["g236440","Tomales Bay","Cove","Marin",-122.91,38.16964,"bodega-point-reyes","",""],
++  ["g236443","Tomales Point","Point","Marin",-122.9875,38.2327,"bodega-point-reyes","",""],
++  ["g236544","Trinidad Bay","Cove","Humboldt",-124.1409,41.05429,"trinidad-klamath","",""],
++  ["g236623","Tunitas Beach","Beach","San Mateo",-122.39997,37.35772,"point-reyes-pigeon","",""],
++  ["g236670","Turtle Rocks","Island","Humboldt",-124.18472,41.1325,"trinidad-klamath","",""],
++  ["g236700","Twin Lakes Beach","Beach","Santa Cruz",-122.00329,36.96328,"santa-cruz-monterey-bay","",""],
++  ["g236715","Twin Rocks","Island","Humboldt",-124.41811,40.44541,"humboldt-bay-cape-mendocino","",""],
++  ["g236940","Usal Rock","Island","Mendocino",-123.8453,39.80376,"shelter-cove-north-mendocino","","zone"],
++  ["g236965","Vallejo Beach","Beach","San Mateo",-122.46414,37.49633,"point-reyes-pigeon","",""],
++  ["g237001","Van Damme Beach","Cove","Mendocino",-123.7914,39.27295,"fort-bragg-point-arena","","zone"],
++  ["g237043","Venice Beach","Beach","San Mateo",-122.45053,37.47966,"point-reyes-pigeon","",""],
++  ["g237393","Wedding Rock","Island","Humboldt",-124.16452,41.1404,"trinidad-klamath","",""],
++  ["g237499","West Marin Island","Island","Marin",-122.47275,37.96576,"","","check"],
++  ["g237548","Westhaven","Town","Humboldt",-124.11118,41.03596,"trinidad-klamath","",""],
++  ["g237591","Whaler Island","Island","Del Norte",-124.18564,41.74012,"crescent-city","",""],
++  ["g237593","Wharf Rock","Island","Mendocino",-123.72279,39.13074,"fort-bragg-point-arena","",""],
++  ["g237657","White Rock","Island","Mendocino",-123.71918,39.0949,"fort-bragg-point-arena","",""],
++  ["g237658","White Rock","Island","Humboldt",-124.16174,41.08679,"trinidad-klamath","",""],
++  ["g237659","White Rock","Island","Del Norte",-124.23036,41.74706,"crescent-city","",""],
++  ["g237770","Wildcat Beach","Beach","Marin",-122.78832,37.96326,"point-reyes-pigeon","","check"],
++  ["g237851","Williams Point","Point","Mendocino",-123.83752,39.75238,"shelter-cove-north-mendocino","","zone"],
++  ["g238007","Windermere Point","Point","Sonoma",-123.26779,38.52547,"bodega-point-reyes","","check"],
++  ["g238049","Winter Island","Island","Contra Costa",-121.84857,38.04214,"","","check"],
++  ["g238138","Woodley Island","Island","Humboldt",-124.16062,40.80957,"humboldt-bay-cape-mendocino","",""],
++  ["g238197","Wrights Beach","Beach","Sonoma",-123.09889,38.40519,"bodega-point-reyes","",""],
++  ["g238389","Abalone Cove","Cove","Los Angeles",-118.38091,33.73891,"santa-monica-palos-verdes","","zone"],
++  ["g238390","Abalone Point","Point","Los Angeles",-118.31702,33.34336,"outer-islands-borderland","catalina","zone"],
++  ["g238391","Abalone Point","Point","Orange",-117.8195,33.55391,"san-pedro-orange-county","","zone"],
++  ["g238410","Adams Cove","Cove","Santa Barbara",-120.44043,34.02972,"channel-islands-north","miguel","zone"],
++  ["g238446","Agua Hedionda","Cove","San Diego",-117.32761,33.14225,"san-diego","",""],
++  ["g238469","Alamitos Bay","Cove","Los Angeles",-118.11812,33.74974,"san-pedro-orange-county","",""],
++  ["g238478","Alamos Anchorage","Cove","Santa Barbara",-119.77096,33.96112,"channel-islands-north","cruz",""],
++  ["g238481","Albert Anchorage","Cove","Santa Barbara",-119.69902,33.97028,"channel-islands-north","cruz",""],
++  ["g238515","Aliso Beach","Beach","Orange",-117.75255,33.51003,"san-pedro-orange-county","","zone"],
++  ["g238521","Aliso Point","Point","Orange",-117.75117,33.50697,"san-pedro-orange-county","","zone"],
++  ["g238537","Alligator Rock","Island","San Diego",-117.2642,32.74227,"san-diego","",""],
++  ["g238599","Anaheim Bay","Cove","Orange",-118.08729,33.73168,"san-pedro-orange-county","",""],
++  ["g238684","Arch Beach","Beach","Orange",-117.76478,33.52169,"san-pedro-orange-county","","zone"],
++  ["g238686","Arch Point","Point","Santa Barbara",-119.02871,33.48808,"outer-islands-borderland","barbara",""],
++  ["g238729","Arrow Point","Point","Los Angeles",-118.53925,33.47753,"outer-islands-borderland","catalina","zone"],
++  ["g238848","Avila Rock","Island","San Luis Obispo",-120.72434,35.17053,"morro-bay","",""],
++  ["g238884","Bahia Point","Point","San Diego",-117.2467,32.7756,"san-diego","",""],
++  ["g238908","Balboa","Town","Orange",-117.9002,33.60277,"san-pedro-orange-county","",""],
++  ["g238909","Balboa Beach","Beach","Orange",-117.90155,33.60054,"san-pedro-orange-county","",""],
++  ["g238910","Balboa Island","Town","Orange",-117.89306,33.60639,"san-pedro-orange-county","",""],
++  ["g238941","Ballast Point","Point","San Diego",-117.24031,32.68644,"san-diego","",""],
++  ["g238942","Ballast Point","Point","Los Angeles",-118.50536,33.43114,"outer-islands-borderland","catalina","zone"],
++  ["g238965","Bannings Beach","Beach","Los Angeles",-118.35368,33.37475,"outer-islands-borderland","catalina",""],
++  ["g239048","Batiquitos Lagoon","Cove","San Diego",-117.29318,33.08925,"san-diego","","zone"],
++  ["g239056","Bay Island","Island","Orange",-117.905,33.607,"san-pedro-orange-county","",""],
++  ["g239058","Bay Point","Point","Santa Barbara",-120.31875,34.04194,"channel-islands-north","miguel","zone"],
++  ["g239063","Baywood Park","Town","San Luis Obispo",-120.83518,35.32636,"morro-bay","",""],
++  ["g239066","Beacon Bay","Cove","Orange",-117.89583,33.60998,"san-pedro-orange-county","",""],
++  ["g239148","Bee Rock","Island","Santa Barbara",-120.21291,33.94944,"channel-islands-north","rosa",""],
++  ["g239213","Ben Weston Beach","Beach","Los Angeles",-118.48508,33.36197,"outer-islands-borderland","catalina",""],
++  ["g239214","Ben Weston Point","Point","Los Angeles",-118.48897,33.35725,"outer-islands-borderland","catalina",""],
++  ["g239301","Big Rock Beach","Beach","Los Angeles",-118.61536,34.03723,"santa-monica-palos-verdes","",""],
++  ["g239331","Binnacle Rock","Island","Los Angeles",-118.33424,33.30086,"outer-islands-borderland","catalina",""],
++  ["g239338","Bird Rock","Island","San Diego",-117.2742,32.81421,"san-diego","","zone"],
++  ["g239339","Bird Rock","Island","San Luis Obispo",-120.68379,35.14859,"morro-bay","",""],
++  ["g239439","Black Point","Point","Los Angeles",-118.58008,33.4753,"outer-islands-borderland","catalina",""],
++  ["g239440","Black Point","Point","Santa Barbara",-119.88707,34.03723,"channel-islands-north","cruz",""],
++  ["g239444","Black Rock","Island","San Luis Obispo",-120.92407,35.44414,"morro-bay","",""],
++  ["g239493","Blue Cavern Point","Point","Los Angeles",-118.4773,33.44808,"outer-islands-borderland","catalina","zone"],
++  ["g239513","Bluff Cove","Cove","Los Angeles",-118.40896,33.79252,"santa-monica-palos-verdes","",""],
++  ["g239535","Bolsa Bay","Cove","Orange",-118.05367,33.70307,"san-pedro-orange-county","","zone"],
++  ["g239557","Bonita Cove","Cove","San Diego",-117.24809,32.76894,"san-diego","",""],
++  ["g239567","Boomer Beach","Beach","San Diego",-117.2742,32.85005,"san-diego","","zone"],
++  ["g239615","Bowen Point","Point","Santa Barbara",-119.72096,33.95973,"channel-islands-north","cruz",""],
++  ["g239665","Breaker Point","Point","San Luis Obispo",-121.31798,35.74386,"south-big-sur-san-simeon","",""],
++  ["g239796","Buena Vista Lagoon","Cove","San Diego",-117.3503,33.17266,"san-diego","",""],
++  ["g239956","Cabrillo Harbor","Cove","Los Angeles",-118.40424,33.4203,"outer-islands-borderland","catalina",""],
++  ["g239968","Cactus Bay","Cove","Los Angeles",-118.59647,33.46586,"outer-islands-borderland","catalina",""],
++  ["g239973","Cactus Point","Point","Orange",-117.77172,33.52697,"san-pedro-orange-county","","zone"],
++  ["g240061","Cambria Rock","Island","San Luis Obispo",-121.12242,35.57025,"cambria-san-simeon","","zone"],
++  ["g240130","Can Rock","Island","Santa Barbara",-120.34042,34.05472,"channel-islands-north","miguel","zone"],
++  ["g240268","Carrington Point","Point","Santa Barbara",-120.04319,34.03611,"channel-islands-north","rosa","zone"],
++  ["g240339","Castle Rock","Island","Santa Barbara",-120.4371,34.055,"channel-islands-north","miguel",""],
++  ["g240340","Castle Rock","Island","Monterey",-121.90857,36.37496,"monterey-point-sur","",""],
++  ["g240352","Cat Rock","Island","Ventura",-119.42289,34.00417,"channel-islands-north","anacapa","zone"],
++  ["g240353","Catalina Harbor","Cove","Los Angeles",-118.50675,33.43058,"outer-islands-borderland","catalina","zone"],
++  ["g240372","Cavern Point","Point","Santa Barbara",-119.56346,34.05556,"channel-islands-north","cruz","zone"],
++  ["g240374","Cayucos Point","Point","San Luis Obispo",-120.94018,35.44636,"morro-bay","",""],
++  ["g240510","Cheneys Point","Point","Orange",-117.78061,33.53697,"san-pedro-orange-county","","zone"],
++  ["g240520","Cherry Cove","Cove","Los Angeles",-118.50175,33.45142,"outer-islands-borderland","catalina","zone"],
++  ["g240552","China Harbor","Cove","San Luis Obispo",-120.99269,35.46164,"morro-bay","",""],
++  ["g240556","China Point","Point","Los Angeles",-118.46786,33.32892,"outer-islands-borderland","catalina","zone"],
++  ["g240560","Chinese Harbor","Cove","Santa Barbara",-119.61068,34.02639,"channel-islands-north","cruz",""],
++  ["g240702","Clifton","Town","Los Angeles",-118.37972,33.8275,"santa-monica-palos-verdes","",""],
++  ["g240719","Cluster Point","Point","Santa Barbara",-120.17958,33.92472,"channel-islands-north","rosa",""],
++  ["g240734","Coati Point","Point","Santa Barbara",-120.04291,34.02806,"channel-islands-north","rosa","zone"],
++  ["g240739","Coche Point","Point","Santa Barbara",-119.60901,34.03695,"channel-islands-north","cruz",""],
++  ["g240831","Americas Cup Harbor","Cove","San Diego",-117.22504,32.72144,"san-diego","",""],
++  ["g240852","Coney Island","Island","Orange",-117.8921,33.61896,"san-pedro-orange-county","","zone"],
++  ["g240942","Corral Point","Point","Santa Barbara",-120.04513,34.02306,"channel-islands-north","rosa","zone"],
++  ["g241083","Crescent Bay","Cove","Orange",-117.80228,33.54558,"san-pedro-orange-county","","zone"],
++  ["g241114","Crook Point","Point","Santa Barbara",-120.35876,34.01389,"channel-islands-north","miguel",""],
++  ["g241130","Crown Cove","Cove","San Diego",-117.14142,32.63672,"san-diego","",""],
++  ["g241188","Cuyler Harbor","Cove","Santa Barbara",-120.35292,34.05083,"channel-islands-north","miguel",""],
++  ["g241241","Dana Cove","Cove","Orange",-117.70477,33.46225,"san-pedro-orange-county","",""],
++  ["g241300","De Anza Cove","Cove","San Diego",-117.21254,32.79533,"san-diego","",""],
++  ["g241423","Descanso Bay","Cove","Los Angeles",-118.32674,33.35058,"outer-islands-borderland","catalina","zone"],
++  ["g241481","Diablo Anchorage","Cove","Santa Barbara",-119.76652,34.05639,"channel-islands-north","cruz",""],
++  ["g241483","Diablo Point","Point","Santa Barbara",-119.7593,34.05862,"channel-islands-north","cruz",""],
++  ["g241581","Double Rock","Island","San Luis Obispo",-120.81435,35.18692,"morro-bay","",""],
++  ["g241717","Eagle Rock","Island","Los Angeles",-118.60592,33.47253,"outer-islands-borderland","catalina",""],
++  ["g241737","East Beach","Beach","Santa Barbara",-119.66402,34.41666,"santa-barbara-channel","",""],
++  ["g241782","East Point","Point","Santa Barbara",-119.96818,33.94278,"channel-islands-north","cruz",""],
++  ["g241882","El Carmel Point","Point","San Diego",-117.24726,32.77894,"san-diego","",""],
++  ["g241994","Emerald Bay","Cove","Los Angeles",-118.52536,33.46558,"outer-islands-borderland","catalina","zone"],
++  ["g242022","Empire Landing","Beach","Los Angeles",-118.43452,33.42697,"outer-islands-borderland","catalina",""],
++  ["g242028","Enchanted Cove","Cove","San Diego",-117.21615,32.77533,"san-diego","",""],
++  ["g242056","Escondido Beach","Beach","Los Angeles",-118.76842,34.02473,"santa-monica-palos-verdes","",""],
++  ["g242135","Fairbank Point","Point","San Luis Obispo",-120.84518,35.35164,"morro-bay","","zone"],
++  ["g242165","False Point","Point","San Diego",-117.26698,32.80755,"san-diego","","zone"],
++  ["g242228","Fiesta Bay","Cove","San Diego",-117.22476,32.78783,"san-diego","",""],
++  ["g242229","Fiesta Island","Island","San Diego",-117.21948,32.77866,"san-diego","",""],
++  ["g242278","Fisherman Point","Point","San Diego",-117.2367,32.71783,"san-diego","",""],
++  ["g242280","Fishermans Cove","Cove","Los Angeles",-118.48397,33.44475,"outer-islands-borderland","catalina","zone"],
++  ["g242294","Flat Rock Point","Point","Los Angeles",-118.40813,33.79696,"santa-monica-palos-verdes","",""],
++  ["g242359","Ford Point","Point","Santa Barbara",-120.04902,33.91528,"channel-islands-north","rosa",""],
++  ["g242371","Forney Cove","Cove","Santa Barbara",-119.91707,34.05778,"channel-islands-north","cruz",""],
++  ["g242375","Fort Rosecrans","Town","San Diego",-117.24615,32.68422,"san-diego","",""],
++  ["g242391","Fossil Point","Point","San Luis Obispo",-120.72517,35.17498,"morro-bay","",""],
++  ["g242416","Fourth of July Cove","Cove","Los Angeles",-118.49952,33.44753,"outer-islands-borderland","catalina",""],
++  ["g242460","Fraser Point","Point","Santa Barbara",-119.93013,34.06,"channel-islands-north","cruz",""],
++  ["g242469","Island Freeman","Island","Los Angeles",-118.16257,33.74113,"san-pedro-orange-county","",""],
++  ["g242520","Frog Rock","Island","Los Angeles",-118.33452,33.36058,"outer-islands-borderland","catalina",""],
++  ["g242531","Frys Harbor","Cove","Santa Barbara",-119.75485,34.05473,"channel-islands-north","cruz",""],
++  ["g242577","Gallagher Beach","Beach","Los Angeles",-118.34869,33.37058,"outer-islands-borderland","catalina",""],
++  ["g242753","Glorietta Bay","Cove","San Diego",-117.17253,32.67783,"san-diego","",""],
++  ["g242758","Goat Harbor","Cove","Los Angeles",-118.39535,33.41669,"outer-islands-borderland","catalina","zone"],
++  ["g242775","Goff Island","Point","Orange",-117.76033,33.51419,"san-pedro-orange-county","","zone"],
++  ["g242830","Goldfish Point","Point","San Diego",-117.26948,32.85005,"san-diego","","zone"],
++  ["g243043","Island Grissom","Island","Los Angeles",-118.18146,33.75919,"san-pedro-orange-county","",""],
++  ["g243083","Gull Island","Island","Santa Barbara",-119.82541,33.95056,"channel-islands-north","cruz","zone"],
++  ["g243122","Halfway Rock","Island","Orange",-117.77728,33.53058,"san-pedro-orange-county","","zone"],
++  ["g243141","Hamilton Beach","Beach","Los Angeles",-118.32952,33.35392,"outer-islands-borderland","catalina",""],
++  ["g243200","Harbor Island","Island","San Diego",-117.20642,32.72533,"san-diego","",""],
++  ["g243201","Harbor Island","Island","Orange",-117.90252,33.61048,"san-pedro-orange-county","",""],
++  ["g243222","Hare Rock","Island","Santa Barbara",-120.35542,34.06527,"channel-islands-north","miguel","zone"],
++  ["g243247","Harris Point","Point","Santa Barbara",-120.3682,34.07611,"channel-islands-north","miguel","zone"],
++  ["g243359","Hen Rock","Island","Los Angeles",-118.36674,33.40058,"outer-islands-borderland","catalina",""],
++  ["g243412","Hidden Anchorage","Cove","San Diego",-117.22087,32.77116,"san-diego","",""],
++  ["g243517","Hog Island","Island","Orange",-118.07284,33.73196,"san-pedro-orange-county","",""],
++  ["g243825","Indian Point","Point","San Diego",-117.14281,32.6895,"san-diego","",""],
++  ["g243831","Indian Rock","Island","Los Angeles",-118.5273,33.46808,"outer-islands-borderland","catalina","zone"],
++  ["g243861","Inner Harbor","Cove","Los Angeles",-118.2234,33.76919,"san-pedro-orange-county","",""],
++  ["g243865","Inspiration Point","Point","Los Angeles",-118.36924,33.73668,"santa-monica-palos-verdes","",""],
++  ["g243882","Iron Bound Bay","Cove","Los Angeles",-118.57508,33.44697,"outer-islands-borderland","catalina",""],
++  ["g244062","Jewfish Point","Point","Los Angeles",-118.30313,33.32003,"outer-islands-borderland","catalina",""],
++  ["g244116","Johnsons Landing","Beach","Los Angeles",-118.53203,33.46864,"outer-islands-borderland","catalina","zone"],
++  ["g244117","Johnsons Lee","Cove","Santa Barbara",-120.10874,33.89973,"channel-islands-north","rosa",""],
++  ["g244162","Judge Rock","Island","Santa Barbara",-120.35542,34.05,"channel-islands-north","miguel",""],
++  ["g244163","Judith Rock","Island","Santa Barbara",-120.4221,34.02555,"channel-islands-north","miguel","zone"],
++  ["g244199","Kasler Point","Point","Monterey",-121.9169,36.41107,"monterey-point-sur","",""],
++  ["g244230","Kelp Point","Point","Los Angeles",-118.54425,33.43364,"outer-islands-borderland","catalina",""],
++  ["g244294","Kid Rock","Island","Santa Barbara",-120.33153,34.06027,"channel-islands-north","miguel","zone"],
++  ["g244331","Kinton Point","Point","Santa Barbara",-119.88707,34.00889,"channel-islands-north","cruz",""],
++  ["g244397","La Cruz Rock","Island","San Luis Obispo",-121.31243,35.70719,"south-big-sur-san-simeon","","zone"],
++  ["g244409","La Jolla Bay","Cove","San Diego",-117.2642,32.85366,"san-diego","","zone"],
++  ["g244420","La Jolla Shores Beach","Beach","San Diego",-117.25531,32.86144,"san-diego","","zone"],
++  ["g244492","Ladys Harbor","Cove","Santa Barbara",-119.78846,34.05695,"channel-islands-north","cruz",""],
++  ["g244504","Laguna Harbor","Cove","Santa Barbara",-119.79652,33.96167,"channel-islands-north","cruz",""],
++  ["g244512","Laguna Point","Point","Ventura",-119.10899,34.09501,"santa-barbara-channel","",""],
++  ["g244631","Las Tunas Beach","Beach","Los Angeles",-118.59369,34.03945,"santa-monica-palos-verdes","",""],
++  ["g244704","Lechuza Point","Point","Los Angeles",-118.86176,34.03445,"santa-monica-palos-verdes","","zone"],
++  ["g244889","Lion Rock","Island","San Luis Obispo",-120.87268,35.21775,"morro-bay","","zone"],
++  ["g244914","Little Gibraltar","Island","Los Angeles",-118.4048,33.42142,"outer-islands-borderland","catalina",""],
++  ["g244916","Little Harbor","Cove","Los Angeles",-118.47647,33.38392,"outer-islands-borderland","catalina",""],
++  ["g244993","Lobos Rocks","Island","Monterey",-121.93718,36.45552,"monterey-point-sur","",""],
++  ["g244994","Lobster Bay","Cove","Los Angeles",-118.52564,33.42947,"outer-islands-borderland","catalina",""],
++  ["g244995","Lobster Point","Point","Los Angeles",-118.51536,33.42225,"outer-islands-borderland","catalina",""],
++  ["g245055","Long Beach Middle Harbor","Cove","Los Angeles",-118.22285,33.74891,"san-pedro-orange-county","",""],
++  ["g245078","Long Point","Point","Los Angeles",-118.39757,33.73641,"santa-monica-palos-verdes","","zone"],
++  ["g245119","Lorenzo Beach","Beach","Los Angeles",-118.56647,33.47364,"outer-islands-borderland","catalina",""],
++  ["g245183","Los Osos","Town","San Luis Obispo",-120.8324,35.31109,"morro-bay","",""],
++  ["g245298","Lunada Bay","Cove","Los Angeles",-118.42507,33.77002,"santa-monica-palos-verdes","",""],
++  ["g245383","Mahou Riviera","Town","Los Angeles",-118.80648,34.01334,"santa-monica-palos-verdes","",""],
++  ["g245404","Malaga Cove","Cove","Los Angeles",-118.39452,33.80418,"santa-monica-palos-verdes","",""],
++  ["g245420","Malva Real Anchorage","Cove","Santa Barbara",-119.81207,33.96167,"channel-islands-north","cruz","zone"],
++  ["g245493","March Rock","Island","Santa Barbara",-120.36904,34.07361,"channel-islands-north","miguel","zone"],
++  ["g245518","Mariners Basin","Cove","San Diego",-117.24837,32.76449,"san-diego","",""],
++  ["g245519","Mariners Point","Point","San Diego",-117.24643,32.76394,"san-diego","",""],
++  ["g245849","Middle Anchorage","Cove","Santa Barbara",-119.55179,34.00139,"channel-islands-north","cruz",""],
++  ["g245866","Middle Ground Island","Island","Solano",-121.98135,38.0627,"","","check"],
++  ["g245878","Middle Rock","Island","Santa Barbara",-120.34515,34.05472,"channel-islands-north","miguel","zone"],
++  ["g245991","Mission Bay","Cove","San Diego",-117.2342,32.77922,"san-diego","",""],
++  ["g246017","Mission Point","Point","San Diego",-117.24615,32.76172,"san-diego","",""],
++  ["g246173","Moonstone Beach","Beach","Los Angeles",-118.36785,33.38892,"outer-islands-borderland","catalina",""],
++  ["g246205","Mormon Island","Island","Los Angeles",-118.26424,33.75974,"santa-monica-palos-verdes","",""],
++  ["g246233","Morse Point","Point","Santa Barbara",-119.84846,33.96778,"channel-islands-north","cruz","zone"],
++  ["g246336","Mugu Lagoon","Cove","Ventura",-119.10854,34.10235,"santa-barbara-channel","",""],
++  ["g246400","Mussel Point","Point","Santa Barbara",-120.6649,34.93026,"point-arguello-conception","",""],
++  ["g246515","Newport Bay","Cove","Orange",-117.90917,33.60833,"san-pedro-orange-county","",""],
++  ["g246516","Newport Beach","Beach","Orange",-117.91898,33.60459,"san-pedro-orange-county","",""],
++  ["g246519","Newport Island","Island","Orange",-117.93346,33.61925,"san-pedro-orange-county","",""],
++  ["g246539","Nifty Rock","Island","Santa Barbara",-120.36015,34.07277,"channel-islands-north","miguel","zone"],
++  ["g246599","North Cove","Cove","San Diego",-117.23837,32.77699,"san-diego","",""],
++  ["g246639","North Island","Island","San Diego",-117.1992,32.69727,"san-diego","",""],
++  ["g246669","Northwest Anchorage","Cove","Santa Barbara",-120.04902,34.01556,"channel-islands-north","rosa","zone"],
++  ["g246804","Ocean Park","Town","Los Angeles",-118.48369,34.00223,"santa-monica-palos-verdes","",""],
++  ["g246969","Ormond Beach","Beach","Ventura",-119.18427,34.13695,"santa-barbara-channel","",""],
++  ["g247000","Otay","Town","San Diego",-117.06447,32.59478,"san-diego","",""],
++  ["g247036","Outer Harbor","Cove","Los Angeles",-118.19368,33.73613,"san-pedro-orange-county","",""],
++  ["g247282","Parsons Landing","Beach","Los Angeles",-118.55175,33.4728,"outer-islands-borderland","catalina",""],
++  ["g247344","Pecho Rock","Island","San Luis Obispo",-120.81657,35.17942,"morro-bay","",""],
++  ["g247358","Pelican Bay","Cove","Santa Barbara",-119.70207,34.03361,"channel-islands-north","cruz",""],
++  ["g247360","Pelican Point","Point","Orange",-117.85394,33.57975,"san-pedro-orange-county","","zone"],
++  ["g247387","Perez Cove","Cove","San Diego",-117.23115,32.76755,"san-diego","",""],
++  ["g247458","Pierpont Bay","Cove","Ventura",-119.289,34.26889,"santa-barbara-channel","",""],
++  ["g247475","Pin Rock","Island","Los Angeles",-118.50647,33.42531,"outer-islands-borderland","catalina","zone"],
++  ["g247602","Platts Harbor","Cove","Santa Barbara",-119.73513,34.0475,"channel-islands-north","cruz",""],
++  ["g247603","Playa del Rey","Town","Los Angeles",-118.44563,33.9489,"santa-monica-palos-verdes","",""],
++  ["g247631","Point Arguello","Point","Santa Barbara",-120.65073,34.57721,"point-arguello-conception","","zone"],
++  ["g247632","Point Bennett","Point","Santa Barbara",-120.4521,34.03,"channel-islands-north","miguel","zone"],
++  ["g247633","Point Buchon","Point","San Luis Obispo",-120.89907,35.25525,"morro-bay","","zone"],
++  ["g247636","Point Hueneme","Point","Ventura",-119.2165,34.14639,"santa-barbara-channel","",""],
++  ["g247637","Point La Jolla","Point","San Diego",-117.27309,32.85116,"san-diego","","zone"],
++  ["g247642","Point Medanos","Point","San Diego",-117.25393,32.75922,"san-diego","",""],
++  ["g247643","Point Mugu","Point","Ventura",-119.06094,34.08556,"santa-barbara-channel","",""],
++  ["g247644","Point Pedernales","Point","Santa Barbara",-120.64184,34.60415,"point-arguello-conception","","zone"],
++  ["g247645","Point Sal","Point","Santa Barbara",-120.67045,34.90303,"point-arguello-conception","",""],
++  ["g247648","Point San Luis","Point","San Luis Obispo",-120.75823,35.16081,"morro-bay","",""],
++  ["g247649","Point Sierra Nevada","Point","San Luis Obispo",-121.31548,35.71386,"south-big-sur-san-simeon","","zone"],
++  ["g247650","Point Sur","Point","Monterey",-121.8994,36.30524,"big-sur-coast","","check"],
++  ["g247705","Portuguese Bend","Cove","Los Angeles",-118.36146,33.73557,"santa-monica-palos-verdes","",""],
++  ["g247713","Portuguese Point","Point","Los Angeles",-118.37396,33.73724,"santa-monica-palos-verdes","","zone"],
++  ["g247715","Posa Anchorage","Cove","Santa Barbara",-119.86902,33.97973,"channel-islands-north","cruz",""],
++  ["g247790","Prince Island","Island","Santa Barbara",-120.33348,34.05805,"channel-islands-north","miguel","zone"],
++  ["g247793","Prisoners Harbor","Cove","Santa Barbara",-119.68485,34.02139,"channel-islands-north","cruz",""],
++  ["g247824","Punta Arena","Point","Santa Barbara",-119.81791,33.96001,"channel-islands-north","cruz","zone"],
++  ["g247834","Purisima Point","Point","Santa Barbara",-120.63656,34.75609,"point-arguello-conception","",""],
++  ["g247892","Quivira Basin","Cove","San Diego",-117.23865,32.76227,"san-diego","",""],
++  ["g248028","Recreation Point","Point","Orange",-117.79255,33.54308,"san-pedro-orange-county","","zone"],
++  ["g248111","Reef Point","Point","Orange",-117.83339,33.56586,"san-pedro-orange-county","","zone"],
++  ["g248136","Resort Point","Point","Los Angeles",-118.42369,33.76696,"santa-monica-palos-verdes","",""],
++  ["g248155","Ribbon Beach","Beach","Los Angeles",-118.57953,33.44975,"outer-islands-borderland","catalina",""],
++  ["g248198","Rincon Beach","Beach","Ventura",-119.40706,34.33555,"santa-barbara-channel","",""],
++  ["g248203","Rincon Point","Point","Ventura",-119.47845,34.37333,"santa-barbara-channel","",""],
++  ["g248315","Rocky Point","Point","San Diego",-117.27532,32.84921,"san-diego","",""],
++  ["g248317","Rocky Point","Point","Santa Barbara",-120.63962,34.56387,"point-arguello-conception","","zone"],
++  ["g248318","Rocky Point","Point","Monterey",-121.9144,36.40302,"monterey-point-sur","",""],
++  ["g248382","Rose Inlet","Cove","San Diego",-117.22131,32.79917,"san-diego","",""],
++  ["g248520","Sail Bay","Cove","San Diego",-117.24643,32.78866,"san-diego","",""],
++  ["g248767","Salta Verde Point","Point","Los Angeles",-118.42313,33.3167,"outer-islands-borderland","catalina",""],
++  ["g248820","San Diego Bay","Cove","San Diego",-117.1342,32.65005,"san-diego","",""],
++  ["g248882","San Juan Cove","Cove","San Diego",-117.24948,32.78033,"san-diego","",""],
++  ["g248886","San Juan Rocks","Island","Orange",-117.71616,33.45864,"san-pedro-orange-county","","zone"],
++  ["g248899","San Luis Obispo Bay","Cove","San Luis Obispo",-120.72656,35.16609,"morro-bay","",""],
++  ["g248922","San Mateo Point","Point","Orange",-117.5956,33.38642,"san-pedro-orange-county","",""],
++  ["g248923","San Mateo Rocks","Island","Orange",-117.61727,33.40475,"san-pedro-orange-county","",""],
++  ["g248951","San Pedro Bay","Cove","Los Angeles",-118.2009,33.73335,"san-pedro-orange-county","",""],
++  ["g248955","San Pedro Point","Point","Santa Barbara",-119.52151,34.03417,"channel-islands-north","cruz",""],
++  ["g248966","San Simeon","Town","San Luis Obispo",-121.19075,35.64386,"cambria-san-simeon","",""],
++  ["g248967","San Simeon Bay","Cove","San Luis Obispo",-121.18881,35.63969,"cambria-san-simeon","",""],
++  ["g248970","San Simeon Point","Point","San Luis Obispo",-121.19492,35.63608,"cambria-san-simeon","",""],
++  ["g249013","Sandstone Point","Point","Santa Barbara",-119.55984,33.99584,"channel-islands-north","cruz",""],
++  ["g249017","Sandy Point","Point","Santa Barbara",-120.24903,34.00139,"channel-islands-north","rosa",""],
++  ["g249039","Santa Barbara Cove","Cove","San Diego",-117.24809,32.77616,"san-diego","",""],
++  ["g249047","Santa Barbara Point","Point","Santa Barbara",-119.70236,34.39778,"santa-barbara-channel","",""],
++  ["g249053","Santa Clara Cove","Cove","San Diego",-117.25059,32.78449,"san-diego","",""],
++  ["g249056","Santa Clara Point","Point","San Diego",-117.24893,32.78338,"san-diego","",""],
++  ["g249242","Seal Rock","Island","San Diego",-117.27865,32.84699,"san-diego","",""],
++  ["g249243","Seal Rocks","Island","Los Angeles",-118.30702,33.30725,"outer-islands-borderland","catalina",""],
++  ["g249275","Sentinel Rock","Island","Los Angeles",-118.48564,33.37281,"outer-islands-borderland","catalina",""],
++  ["g249338","Shag Rock","Island","Santa Barbara",-119.03621,33.48697,"outer-islands-borderland","barbara",""],
++  ["g249387","Shelter Island","Island","San Diego",-117.23448,32.71283,"san-diego","",""],
++  ["g249490","Silver Strand","Point","San Diego",-117.17003,32.67089,"san-diego","",""],
++  ["g249514","Simonton Cove","Cove","Santa Barbara",-120.3871,34.05805,"channel-islands-north","miguel","zone"],
++  ["g249538","Ski Beach","Beach","San Diego",-117.23337,32.7756,"san-diego","",""],
++  ["g249539","Ski Islands","Island","San Diego",-117.22754,32.78616,"san-diego","",""],
++  ["g249547","Skunk Point","Point","Santa Barbara",-119.97846,33.98306,"channel-islands-north","cruz","zone"],
++  ["g249587","Smith Island","Island","Los Angeles",-118.27702,33.75196,"santa-monica-palos-verdes","",""],
++  ["g249588","Smith Island","Island","San Luis Obispo",-120.75462,35.16248,"morro-bay","",""],
++  ["g249615","Smugglers Cove","Cove","Santa Barbara",-119.54207,34.02,"channel-islands-north","cruz",""],
++  ["g249634","Soberanes Point","Point","Monterey",-121.92884,36.4483,"monterey-point-sur","",""],
++  ["g249691","South Cove","Cove","San Diego",-117.23754,32.77144,"san-diego","",""],
++  ["g249751","South Point","Point","Santa Barbara",-120.11513,33.89445,"channel-islands-north","rosa","zone"],
++  ["g249752","South Point","Point","San Luis Obispo",-120.67378,35.15331,"morro-bay","",""],
++  ["g249764","Southeast Anchorage","Cove","Santa Barbara",-120.00568,33.98139,"channel-islands-north","rosa",""],
++  ["g249766","Southeast Rock Auxiliary","Island","Los Angeles",-118.3273,33.29725,"outer-islands-borderland","catalina",""],
++  ["g249876","Star Bay","Cove","Los Angeles",-118.59008,33.46114,"outer-islands-borderland","catalina",""],
++  ["g249963","Stony Point","Point","San Diego",-117.22976,32.77033,"san-diego","",""],
++  ["g249964","Stony Point","Point","Los Angeles",-118.55703,33.47475,"outer-islands-borderland","catalina",""],
++  ["g250025","Sugarloaf Point","Point","Orange",-117.76422,33.52003,"san-pedro-orange-county","","zone"],
++  ["g250032","Sullivans Beach","Beach","Los Angeles",-118.52286,33.46169,"outer-islands-borderland","catalina","zone"],
++  ["g250129","Sunset Point","Point","San Diego",-117.23781,32.76755,"san-diego","",""],
++  ["g250152","Surf","Town","Santa Barbara",-120.6035,34.68443,"point-arguello-conception","","zone"],
++  ["g250372","La Jolla Cove","Cove","San Diego",-117.27143,32.8506,"san-diego","","zone"],
++  ["g250539","Topanga Beach","Town","Los Angeles",-118.57953,34.04001,"santa-monica-palos-verdes","",""],
++  ["g250552","Torrance County Beach","Beach","Los Angeles",-118.39174,33.81085,"santa-monica-palos-verdes","",""],
++  ["g250595","Trancas Beach","Beach","Los Angeles",-118.84954,34.03306,"santa-monica-palos-verdes","","zone"],
++  ["g250750","Twin Points","Point","Orange",-117.79978,33.54503,"san-pedro-orange-county","","zone"],
++  ["g250751","Twin Rocks","Island","Los Angeles",-118.38924,33.41781,"outer-islands-borderland","catalina","zone"],
++  ["g250765","Two Rock Point","Point","Orange",-117.80422,33.54614,"san-pedro-orange-county","","zone"],
++  ["g250769","Tyler Bight","Cove","Santa Barbara",-120.41265,34.03083,"channel-islands-north","miguel",""],
++  ["g250849","Upper Newport Bay","Cove","Orange",-117.88672,33.64224,"san-pedro-orange-county","","zone"],
++  ["g250873","Vacation Isle","Island","San Diego",-117.23615,32.77477,"san-diego","",""],
++  ["g250908","Valley Anchorage","Cove","Santa Barbara",-119.66513,33.98473,"channel-islands-north","cruz",""],
++  ["g250970","Venice Beach","Beach","Los Angeles",-118.46675,33.9764,"santa-monica-palos-verdes","",""],
++  ["g250980","Ventura Cove","Point","San Diego",-117.24448,32.77199,"san-diego","",""],
++  ["g250983","Ventura Point","Point","San Diego",-117.24337,32.77033,"san-diego","",""],
++  ["g250985","Ventura Rocks","Island","Monterey",-121.90746,36.34302,"monterey-point-sur","",""],
++  ["g251024","Victoria Beach","Beach","Orange",-117.76117,33.51697,"san-pedro-orange-county","","zone"],
++  ["g251312","Leadbetter Beach","Beach","Santa Barbara",-119.6993,34.40111,"santa-barbara-channel","",""],
++  ["g251368","West Point","Point","Santa Barbara",-119.9193,34.0775,"channel-islands-north","cruz",""],
++  ["g251425","Westward Beach","Beach","Los Angeles",-118.81481,34.00834,"santa-monica-palos-verdes","","zone"],
++  ["g251432","Whale Rock","Island","Los Angeles",-118.56064,33.43253,"outer-islands-borderland","catalina",""],
++  ["g251433","Whale View Point","Point","San Diego",-117.28032,32.84366,"san-diego","",""],
++  ["g251463","White Cove","Cove","Los Angeles",-118.36841,33.39197,"outer-islands-borderland","catalina",""],
++  ["g251479","White Point","Point","San Luis Obispo",-120.84435,35.34664,"morro-bay","","zone"],
++  ["g251481","White Rock","Island","Santa Barbara",-119.72124,33.95917,"channel-islands-north","cruz",""],
++  ["g251482","White Rock","Island","San Luis Obispo",-120.70962,35.16359,"morro-bay","",""],
++  ["g251483","White Rock","Island","San Luis Obispo",-121.08797,35.53303,"cambria-san-simeon","","zone"],
++  ["g251498","White Point","Point","Los Angeles",-118.31702,33.71419,"santa-monica-palos-verdes","",""],
++  ["g251668","Willows Anchorage","Cove","Santa Barbara",-119.74846,33.96195,"channel-islands-north","cruz",""],
++  ["g251799","Woods Cove","Cove","Orange",-117.77005,33.52614,"san-pedro-orange-county","","zone"],
++  ["g251839","Yankee Point","Point","Monterey",-121.94495,36.49218,"monterey-point-sur","","zone"],
++  ["g251841","Yankee Point Rock","Island","Monterey",-121.94746,36.49052,"monterey-point-sur","","zone"],
++  ["g251856","Yellowbanks Anchorage","Cove","Santa Barbara",-119.54596,34.01195,"channel-islands-north","cruz",""],
++  ["g251919","Zuñiga Point","Point","San Diego",-117.22976,32.68366,"san-diego","",""],
++  ["g252107","Lash Lighter Basin","Cove","San Francisco",-122.37192,37.73882,"","","check"],
++  ["g252129","Moonstone Cove","Cove","Los Angeles",-118.36757,33.38947,"outer-islands-borderland","catalina",""],
++  ["g252133","Los Angeles Harbor","Cove","Los Angeles",-118.26757,33.70974,"santa-monica-palos-verdes","",""],
++  ["g252150","India Basin","Cove","San Francisco",-122.37053,37.73604,"","","check"],
++  ["g252173","Marshall Beach","Beach","Marin",-122.915,38.16242,"bodega-point-reyes","",""],
++  ["g252215","Queensway Bay","Cove","Los Angeles",-118.19674,33.75835,"san-pedro-orange-county","",""],
++  ["g252236","Tomales Beach","Beach","Marin",-122.92305,38.17298,"bodega-point-reyes","",""],
++  ["g252237","Tinkers Harbor","Cove","Santa Barbara",-119.70013,34.03278,"channel-islands-north","cruz",""],
++  ["g252243","Willow Cove","Cove","Los Angeles",-118.35591,33.37753,"outer-islands-borderland","catalina",""],
++  ["g252279","Palos Verdes Point","Point","Los Angeles",-118.42813,33.7739,"santa-monica-palos-verdes","",""],
++  ["g252347","Gashouse Cove","Cove","San Francisco",-122.43303,37.80604,"","","check"],
++  ["g252351","Winslow Cove","Cove","Marin",-122.42692,37.87076,"","","check"],
++  ["g252390","Weston Beach","Beach","Monterey",-121.9444,36.51246,"monterey-point-sur","","zone"],
++  ["g252391","Whalers Cove","Cove","Monterey",-121.93857,36.51996,"monterey-point-sur","","zone"],
++  ["g252396","Pebble Beach","Beach","Monterey",-121.94746,36.56663,"monterey-point-sur","","zone"],
++  ["g252413","Kirby Beach","Beach","Marin",-122.48997,37.82659,"","","check"],
++  ["g252417","China Beach","Beach","San Francisco",-122.48858,37.78993,"","","check"],
++  ["g252677","Fort Ross","Town","Sonoma",-123.24362,38.51408,"bodega-point-reyes","","check"],
++  ["g252713","Kibesillah","Town","Mendocino",-123.77779,39.59016,"shelter-cove-north-mendocino","",""],
++  ["g252731","Majors","Town","Santa Cruz",-122.1433,36.98245,"santa-cruz-monterey-bay","",""],
++  ["g252775","Reynolds","Town","Marin",-122.88305,38.14825,"bodega-point-reyes","",""],
++  ["g252807","Stewarts Point","Town","Sonoma",-123.39918,38.65186,"point-arena-bodega","","zone"],
++  ["g252829","Wheeler","Town","Mendocino",-123.91114,39.88543,"shelter-cove-north-mendocino","",""],
++  ["g252831","Whitesboro","Town","Mendocino",-123.76446,39.21462,"fort-bragg-point-arena","",""],
++  ["g252843","Alsace","Town","Los Angeles",-118.41563,33.97862,"santa-monica-palos-verdes","",""],
++  ["g252848","Baroda","Town","Santa Barbara",-120.59267,34.68665,"point-arguello-conception","",""],
++  ["g252865","Callender","Town","San Luis Obispo",-120.59628,35.05303,"morro-bay","",""],
++  ["g252874","Concepcion","Town","Santa Barbara",-120.45488,34.4536,"point-arguello-conception","",""],
++  ["g253248","West End","Point","Los Angeles",-118.60647,33.47919,"outer-islands-borderland","catalina",""],
++  ["g253270","Three Arch Bay","Cove","Orange",-117.73533,33.48781,"san-pedro-orange-county","","zone"],
++  ["g253277","Coronado Cays","Island","San Diego",-117.13698,32.62755,"san-diego","",""],
++  ["g253278","Crown Island","Island","San Diego",-117.13364,32.63172,"san-diego","",""],
++  ["g253286","North San Diego Bay","Cove","San Diego",-117.19448,32.71838,"san-diego","",""],
++  ["g253290","Gull Rock","Island","Santa Barbara",-120.34876,34.04777,"channel-islands-north","miguel",""],
++  ["g253292","Lido Peninsula","Point","Orange",-117.92561,33.61252,"san-pedro-orange-county","",""],
++  ["g253293","Promontory Point","Point","Orange",-117.89617,33.6128,"san-pedro-orange-county","",""],
++  ["g253297","Promontory Bay","Cove","Orange",-117.89756,33.61141,"san-pedro-orange-county","",""],
++  ["g253301","Balboa Coves","Cove","Orange",-117.93367,33.61974,"san-pedro-orange-county","",""],
++  ["g253302","Bay Shores","Town","Orange",-117.91089,33.61474,"san-pedro-orange-county","",""],
++  ["g253303","Blue Banks Anchorage","Cove","Santa Barbara",-119.67222,33.97972,"channel-islands-north","cruz",""],
++  ["g253307","Clover Rock","Island","Santa Barbara",-120.34459,34.05111,"channel-islands-north","miguel","zone"],
++  ["g253311","White Rock","Island","Los Angeles",-118.32702,33.35281,"outer-islands-borderland","catalina",""],
++  ["g253312","Cabrillo Peninsula","Point","Los Angeles",-118.32174,33.34419,"outer-islands-borderland","catalina","zone"],
++  ["g253313","Lovers Cove","Cove","Los Angeles",-118.31952,33.34336,"outer-islands-borderland","catalina","zone"],
++  ["g253323","San Martin Rock","Island","Monterey",-121.46605,35.88802,"south-big-sur-san-simeon","",""],
++  ["g253328","Whaleboat Rock","Island","Monterey",-121.44771,35.87274,"south-big-sur-san-simeon","",""],
++  ["g253339","North Point","Point","Santa Barbara",-120.64517,34.58165,"point-arguello-conception","","zone"],
++  ["g253340","Cojo Anchorage","Cove","Santa Barbara",-120.44322,34.45054,"santa-barbara-channel","","check"],
++  ["g253342","Oxnard Shores","Town","Ventura",-119.2415,34.19084,"santa-barbara-channel","",""],
++  ["g253344","Edgecliff Point","Point","Santa Barbara",-119.63763,34.41722,"santa-barbara-channel","",""],
++  ["g253345","Seabright","Town","Santa Cruz",-122.00774,36.96606,"santa-cruz-monterey-bay","",""],
++  ["g253366","South San Diego Bay","Cove","San Diego",-117.13642,32.66089,"san-diego","",""],
++  ["g253370","Kelham Beach","Beach","Marin",-122.8161,37.99242,"bodega-point-reyes","",""],
++  ["g253698","Duxbury Point","Point","Marin",-122.7011,37.89409,"point-reyes-pigeon","","zone"],
++  ["g253734","Palmers Point","Point","Humboldt",-124.16507,41.12985,"trinidad-klamath","",""],
++  ["g253743","Sue-meg Point","Point","Humboldt",-124.15951,41.13596,"trinidad-klamath","",""],
++  ["g253756","Pinnacle Point","Point","Monterey",-121.95496,36.52413,"monterey-point-sur","","zone"],
++  ["g253764","Point Año Nuevo","Point","San Mateo",-122.33025,37.113,"santa-cruz-monterey-bay","","zone"],
++  ["g253765","Point Arena","Point","Mendocino",-123.74141,38.95574,"point-arena-bodega","","zone"],
++  ["g253767","Point Bonita","Point","Marin",-122.52859,37.81604,"point-reyes-pigeon","",""],
++  ["g253768","Point Cabrillo","Point","Monterey",-121.9044,36.62163,"monterey-point-sur","","check"],
++  ["g253771","Point Joe","Point","Monterey",-121.95634,36.61024,"monterey-point-sur","","zone"],
++  ["g253772","Point Montara","Point","San Mateo",-122.5197,37.53661,"point-reyes-pigeon","","zone"],
++  ["g253774","Point Reyes Beach","Beach","Marin",-122.97333,38.08326,"bodega-point-reyes","",""],
++  ["g253776","Point Saint George","Point","Del Norte",-124.25314,41.78234,"crescent-city","",""],
++  ["g253806","Pyramid Rock","Island","San Francisco",-122.50664,37.78965,"point-reyes-pigeon","",""],
++  ["g253831","Sea Lion Rock","Island","Mendocino",-123.8403,39.76015,"shelter-cove-north-mendocino","","zone"],
++  ["g253832","Sea Lion Rock","Island","Humboldt",-124.35366,40.30958,"humboldt-bay-cape-mendocino","",""],
++  ["g253833","Sea Lion Rocks","Island","Monterey",-121.9594,36.51663,"monterey-point-sur","","zone"],
++  ["g253847","Sharp Point","Point","Humboldt",-124.10952,41.23596,"trinidad-klamath","",""],
++  ["g253893","Ryer Island","Island","Solano",-122.01441,38.0827,"","","check"],
++  ["g253911","Soquel Cove","Cove","Santa Cruz",-121.93079,36.96578,"santa-cruz-monterey-bay","",""],
++  ["g253913","Soquel Point","Point","Santa Cruz",-121.97579,36.95412,"santa-cruz-monterey-bay","",""],
++  ["g253940","Sugarloaf Island","Island","Humboldt",-124.41367,40.43874,"humboldt-bay-cape-mendocino","","zone"],
++  ["g253949","Sunset Point","Point","Monterey",-121.97079,36.56941,"monterey-point-sur","",""],
++  ["g254001","Dana Point","Point","Orange",-117.71505,33.46058,"san-pedro-orange-county","","zone"],
++  ["g254013","Point De Anza","Point","San Diego",-117.21198,32.79394,"san-diego","",""],
++  ["g254053","Dume Cove","Cove","Los Angeles",-118.80148,34.00473,"santa-monica-palos-verdes","","zone"],
++  ["g254125","Paradise Cove","Cove","Los Angeles",-118.78426,34.02084,"santa-monica-palos-verdes","",""],
++  ["g254154","Pitas Point","Point","Ventura",-119.38845,34.31944,"santa-barbara-channel","",""],
++  ["g254157","Point Castillo","Point","Santa Barbara",-119.69208,34.40277,"santa-barbara-channel","",""],
++  ["g254158","Point Conception","Point","Santa Barbara",-120.47155,34.4486,"point-arguello-conception","","check"],
++  ["g254159","Point Dume","Point","Los Angeles",-118.8062,34.00167,"santa-monica-palos-verdes","","zone"],
++  ["g254160","Point Estero","Point","San Luis Obispo",-121.00213,35.46303,"morro-bay","",""],
++  ["g254161","Point Piedras Blancas","Point","San Luis Obispo",-121.28437,35.66664,"south-big-sur-san-simeon","","zone"],
++  ["g254162","Point Vicente","Point","Los Angeles",-118.41091,33.74113,"santa-monica-palos-verdes","","zone"],
++  ["g254168","Potato Harbor","Cove","Santa Barbara",-119.59429,34.04834,"channel-islands-north","cruz",""],
++  ["g254174","Profile Point","Point","Santa Barbara",-119.86235,34.07167,"channel-islands-north","cruz","zone"],
++  ["g254178","Punta Gorda","Point","Ventura",-119.44178,34.35666,"santa-barbara-channel","",""],
++  ["g254227","Scorpion Anchorage","Cove","Santa Barbara",-119.5529,34.04806,"channel-islands-north","cruz","zone"],
++  ["g254228","Sea Cliff","Town","Ventura",-119.41817,34.34444,"santa-barbara-channel","",""],
++  ["g254274","Solromar","Town","Ventura",-118.95371,34.05001,"santa-monica-palos-verdes","","park"],
++  ["g254319","Sutil Island","Island","Santa Barbara",-119.04816,33.46391,"outer-islands-borderland","barbara",""],
++  ["g254347","Moonstone Beach","Beach","Humboldt",-124.11229,41.03012,"trinidad-klamath","",""],
++  ["g254349","False Klamath","Town","Del Norte",-124.09535,41.59179,"crescent-city","",""],
++  ["g254353","Sail Rock","Island","Mendocino",-123.61251,38.82435,"point-arena-bodega","",""],
++  ["g254354","Elk Rock","Island","Mendocino",-123.71557,39.10907,"fort-bragg-point-arena","",""],
++  ["g254539","Beaver Point","Point","Mendocino",-123.81863,39.406,"fort-bragg-point-arena","",""],
++  ["g254542","Dolphin Cove","Cove","Mendocino",-123.79502,39.43045,"fort-bragg-point-arena","",""],
++  ["g254566","Año Nuevo Bay","Cove","San Mateo",-122.31525,37.1105,"santa-cruz-monterey-bay","","zone"],
++  ["g254568","Año Nuevo Island","Island","San Mateo",-122.33775,37.10856,"santa-cruz-monterey-bay","","zone"],
++  ["g254580","Ayala Cove","Cove","Marin",-122.43775,37.86771,"","","check"],
++  ["g254584","Baker Beach","Beach","San Francisco",-122.48331,37.79437,"","","check"],
++  ["g254597","Bell Point","Point","Mendocino",-123.78641,39.62683,"shelter-cove-north-mendocino","",""],
++  ["g254636","Point Blunt Rock","Island","San Francisco",-122.41831,37.85215,"","","check"],
++  ["g254638","Bodega Bay","Cove","Marin",-123.00611,38.27353,"bodega-point-reyes","",""],
++  ["g254639","Bodega Harbor","Cove","Sonoma",-123.04778,38.32353,"bodega-point-reyes","",""],
++  ["g254642","Bolinas Bay","Cove","Marin",-122.66609,37.89326,"point-reyes-pigeon","",""],
++  ["g254656","Bourns Rock","Island","Mendocino",-123.55723,38.7788,"point-arena-bodega","",""],
++  ["g254675","Buhne Point","Point","Humboldt",-124.21451,40.74207,"humboldt-bay-cape-mendocino","",""],
++  ["g254693","Camel Rock","Island","Humboldt",-124.13424,41.04985,"trinidad-klamath","",""],
++  ["g254709","Cape Mendocino","Point","Humboldt",-124.4095,40.44013,"humboldt-bay-cape-mendocino","","zone"],
++  ["g254710","Cape Vizcaino","Point","Mendocino",-123.83196,39.7271,"shelter-cove-north-mendocino","","zone"],
++  ["g254713","Carmel Point","Point","Monterey",-121.93301,36.54357,"monterey-point-sur","","zone"],
++  ["g254769","Commodore Jones Point","Point","Solano",-122.17413,38.05881,"","","check"],
++  ["g254783","Cottaneva Rock","Island","Mendocino",-123.83169,39.72182,"shelter-cove-north-mendocino","",""],
++  ["g254801","Cuffeys Cove","Cove","Mendocino",-123.73113,39.14101,"fort-bragg-point-arena","",""],
++  ["g254802","Cypress Point","Point","Monterey",-121.97857,36.57996,"monterey-point-sur","",""],
++  ["g254811","Indian Island","Island","Humboldt",-124.1684,40.8129,"humboldt-bay-cape-mendocino","",""],
++  ["g254831","Iversen Point","Point","Mendocino",-123.64696,38.84685,"point-arena-bodega","","zone"],
++  ["g254857","Point Knox","Point","Marin",-122.44303,37.85604,"","","check"],
++  ["g255158","Trinidad Head","Point","Humboldt",-124.1534,41.05374,"trinidad-klamath","",""],
++  ["g255234","Whitesboro Cove","Cove","Mendocino",-123.77279,39.2174,"fort-bragg-point-arena","",""],
++  ["g255339","Avalon Bay","Cove","Los Angeles",-118.32424,33.34558,"outer-islands-borderland","catalina","zone"],
++  ["g255343","Avila Beach","Town","San Luis Obispo",-120.73184,35.17997,"morro-bay","",""],
++  ["g255358","Bird Rock","Island","Los Angeles",-118.48702,33.45142,"outer-islands-borderland","catalina","zone"],
++  ["g255374","Brockway Point","Point","Santa Barbara",-120.14763,34.02472,"channel-islands-north","rosa",""],
++  ["g255391","Button Shell Beach","Beach","Los Angeles",-118.36896,33.40503,"outer-islands-borderland","catalina","zone"],
++  ["g255419","Cape Cortes","Point","Los Angeles",-118.53341,33.42892,"outer-islands-borderland","catalina",""],
++  ["g255420","Capistrano Bight","Cove","Orange",-117.65088,33.43336,"san-pedro-orange-county","",""],
++  ["g255432","Casino Point","Point","Los Angeles",-118.32479,33.34864,"outer-islands-borderland","catalina","zone"],
++  ["g255464","Island Chaffee","Island","Los Angeles",-118.13895,33.73974,"san-pedro-orange-county","",""],
++  ["g255475","Church Rock","Island","Los Angeles",-118.32702,33.29697,"outer-islands-borderland","catalina",""],
++  ["g255484","Coches Prietos Anchorage","Cove","Santa Barbara",-119.70513,33.96751,"channel-islands-north","cruz",""],
++  ["g255500","Hurricane Point","Point","Monterey",-121.90579,36.35663,"monterey-point-sur","",""],
++  ["g255618","Linda Isle","Island","Orange",-117.90367,33.61391,"san-pedro-orange-county","",""],
++  ["g255619","Lion Rock","Island","Santa Barbara",-120.66601,34.89914,"point-arguello-conception","",""],
++  ["g255620","Lion Head","Point","Los Angeles",-118.50175,33.45308,"outer-islands-borderland","catalina","zone"],
++  ["g255631","Long Point","Point","Los Angeles",-118.36646,33.40642,"outer-islands-borderland","catalina","zone"],
++  ["g255642","Morro Bay","Cove","San Luis Obispo",-120.85129,35.33775,"morro-bay","","zone"],
++  ["g255653","Mussel Rock","Point","Santa Barbara",-120.66379,34.92887,"point-arguello-conception","",""],
++  ["g255744","Terminal Island","Island","Los Angeles",-118.24806,33.75694,"santa-monica-palos-verdes","","check"],
++  ["g255809","Twin Harbors","Cove","Santa Barbara",-119.71541,34.04417,"channel-islands-north","cruz",""],
++  ["g255872","Toyon Bay","Cove","Los Angeles",-118.35368,33.37503,"outer-islands-borderland","catalina",""],
++  ["g255903","Blacks Beach","Beach","San Diego",-117.25365,32.89255,"san-diego","",""],
++  ["g255917","Broadmoor","Town","San Mateo",-122.48278,37.68667,"point-reyes-pigeon","",""],
++  ["g255967","Rancho Palos Verdes","Town","Los Angeles",-118.38702,33.74446,"santa-monica-palos-verdes","",""],
++  ["g256031","Amarillo Beach","Beach","Los Angeles",-118.7062,34.02973,"santa-monica-palos-verdes","",""],
++  ["g256037","Carbon Beach","Beach","Los Angeles",-118.6587,34.0389,"santa-monica-palos-verdes","",""],
++  ["g256043","Corral Beach","Beach","Los Angeles",-118.73314,34.03306,"santa-monica-palos-verdes","",""],
++  ["g256051","Kellers Shelter","Cove","Los Angeles",-118.67536,34.03584,"santa-monica-palos-verdes","",""],
++  ["g256052","La Costa Beach","Beach","Los Angeles",-118.64231,34.03779,"santa-monica-palos-verdes","",""],
++  ["g256061","Malibu Point","Point","Los Angeles",-118.68231,34.03112,"santa-monica-palos-verdes","",""],
++  ["g256071","Puerco Beach","Beach","Los Angeles",-118.7187,34.0314,"santa-monica-palos-verdes","",""],
++  ["g260043","False Klamath Cove","Cove","Del Norte",-124.10174,41.60012,"crescent-city","",""],
++  ["g260044","False Klamath Rock","Island","Del Norte",-124.11174,41.59428,"crescent-city","","zone"],
++  ["g265041","Prince Island","Island","Del Norte",-124.21592,41.95122,"crescent-city","",""],
++  ["g269015","White Rock","Island","Del Norte",-124.08563,41.51512,"trinidad-klamath","",""],
++  ["g269215","Wilson Rock","Island","Del Norte",-124.11341,41.59762,"crescent-city","",""],
++  ["g269866","Bird Rock","Island","Monterey",-121.45271,35.87524,"south-big-sur-san-simeon","",""],
++  ["g270515","Coal Oil Point","Point","Santa Barbara",-119.87819,34.40722,"santa-barbara-channel","","zone"],
++  ["g270594","Cooper Point","Point","Monterey",-121.83801,36.24969,"big-sur-coast","","zone"],
++  ["g270892","Dolan Rock","Island","Monterey",-121.61828,36.08468,"big-sur-coast","","zone"],
++  ["g271081","Estero Bay","Cove","San Luis Obispo",-120.93018,35.42942,"morro-bay","",""],
++  ["g271123","Fernald Point","Point","Santa Barbara",-119.62013,34.41889,"santa-barbara-channel","",""],
++  ["g271263","Gamboa Point","Point","Monterey",-121.59105,36.04968,"big-sur-coast","","zone"],
++  ["g271346","Goleta Point","Point","Santa Barbara",-119.84403,34.40444,"santa-barbara-channel","","zone"],
++  ["g271364","Gorda","Town","Monterey",-121.46882,35.93246,"south-big-sur-san-simeon","","check"],
++  ["g271378","Government Point","Point","Santa Barbara",-120.45292,34.4428,"santa-barbara-channel","","zone"],
++  ["g271443","Grimes Point","Point","Monterey",-121.73801,36.20496,"big-sur-coast","",""],
++  ["g271496","Harlan Rock","Island","Monterey",-121.53522,36.01107,"big-sur-coast","",""],
++  ["g271951","Lafler Rock","Island","Monterey",-121.72717,36.19857,"big-sur-coast","",""],
++  ["g272208","Loon Point","Point","Santa Barbara",-119.57624,34.41277,"santa-barbara-channel","",""],
++  ["g272210","Lopez Point","Point","Monterey",-121.56744,36.02052,"big-sur-coast","",""],
++  ["g272211","Lopez Rock","Island","Monterey",-121.58022,36.02635,"big-sur-coast","",""],
++  ["g272401","McWay Rocks","Island","Monterey",-121.67884,36.16302,"big-sur-coast","",""],
++  ["g272424","Mescalitan Island","Island","Santa Barbara",-119.83347,34.42166,"santa-barbara-channel","","zone"],
++  ["g272884","Partington Point","Point","Monterey",-121.698,36.17524,"big-sur-coast","",""],
++  ["g272937","Pfeiffer Beach","Beach","Monterey",-121.81745,36.23857,"big-sur-coast","",""],
++  ["g272941","Pfeiffer Point","Point","Monterey",-121.81468,36.23552,"big-sur-coast","",""],
++  ["g272943","Pfeiffer Rock","Island","Monterey",-121.81162,36.23274,"big-sur-coast","",""],
++  ["g273051","Plaskett Rock","Island","Monterey",-121.47799,35.9208,"south-big-sur-san-simeon","","check"],
++  ["g273163","Ragged Point","Point","Monterey",-121.32771,35.75969,"south-big-sur-san-simeon","",""],
++  ["g273504","Cape San Martin","Point","Monterey",-121.46299,35.88885,"south-big-sur-san-simeon","",""],
++  ["g273531","Sand Point","Point","Santa Barbara",-119.53679,34.39611,"santa-barbara-channel","",""],
++  ["g273877","Square Black Rock","Island","Monterey",-121.60772,36.07274,"big-sur-coast","","zone"],
++  ["g274575","Wreck Beach","Beach","Monterey",-121.79912,36.23469,"big-sur-coast","",""],
++  ["g276897","Star Rock","Island","Del Norte",-124.29147,41.77484,"crescent-city","",""],
++  ["g276899","North West Seal Rock","Island","Del Norte",-124.37731,41.83734,"crescent-city","",""],
++  ["g2772543","Collins Island","Island","Orange",-117.90024,33.60858,"san-pedro-orange-county","",""],
++  ["g277447","Partington Cove","Cove","Monterey",-121.69773,36.17496,"big-sur-coast","",""],
++  ["g277472","Benicia","Town","Solano",-122.15858,38.04937,"","","check"],
++  ["g277476","Bolinas","Town","Marin",-122.68637,37.90937,"point-reyes-pigeon","",""],
++  ["g277486","Castroville","Town","Monterey",-121.758,36.76579,"santa-cruz-monterey-bay","",""],
++  ["g277494","Crescent City","Town","Del Norte",-124.20175,41.75595,"crescent-city","",""],
++  ["g277495","Crockett","Town","Contra Costa",-122.21302,38.05242,"","","check"],
++  ["g277507","Elkhorn","Town","Monterey",-121.7405,36.8244,"santa-cruz-monterey-bay","","zone"],
++  ["g277528","Half Moon Bay","Town","San Mateo",-122.42859,37.46355,"point-reyes-pigeon","",""],
++  ["g277534","Klamath","Town","Del Norte",-124.03841,41.52651,"crescent-city","","check"],
++  ["g277553","Martinez","Town","Contra Costa",-122.13413,38.01937,"","","check"],
++  ["g277558","Montara","Town","San Mateo",-122.51609,37.54216,"point-reyes-pigeon","","zone"],
++  ["g277593","San Francisco","Town","San Francisco",-122.41944,37.775,"","","check"],
++  ["g277597","Sausalito","Town","Marin",-122.48528,37.85917,"","","check"],
++  ["g277605","Eureka","Town","Humboldt",-124.16367,40.80207,"humboldt-bay-cape-mendocino","",""],
++  ["g277613","Pacifica","Town","San Mateo",-122.48692,37.61382,"point-reyes-pigeon","",""],
++  ["g2830198","Aramai Point","Point","San Mateo",-122.5006,37.60743,"point-reyes-pigeon","",""],
++  ["isthmus-cove","Isthmus Cove","Cove","Los Angeles",-118.49536,33.44336,"outer-islands-borderland","catalina",""],
++  ["leo-carrillo","Leo Carrillo State Park","Beach","Los Angeles",-118.93704,34.04334,"santa-monica-palos-verdes","","park"],
++  ["p1","Adorni Center Pier","Pier","Humboldt",-124.16131,40.80618,"humboldt-bay-cape-mendocino","",""],
++  ["p10","Belmont Pier, Long Beach","Pier","Los Angeles",-118.148,33.75829,"san-pedro-orange-county","",""],
++  ["p100","Redwood City Pier","Pier","San Mateo",-122.21358,37.50456,"","","check"],
++  ["p101","Coyote Point Jetty","Jetty","San Mateo",-122.31663,37.59143,"","","check"],
++  ["p102","Oyster Point Pier","Pier","San Mateo",-122.37407,37.66193,"","","check"],
++  ["p103","Sierra Point Pier","Pier","San Mateo",-122.38111,37.6776,"","","check"],
++  ["p104","Candlestick Fishing Pier","Pier","San Francisco",-122.37455,37.70815,"","","check"],
++  ["p105","Islais Creek Pier","Pier","San Francisco",-122.38803,37.74698,"point-reyes-pigeon","",""],
++  ["p106","Agua Vista Pier","Pier","San Francisco",-122.38595,37.76609,"point-reyes-pigeon","",""],
++  ["p107","South Beach Harbor Pier","Pier","San Francisco",-122.3861,37.77842,"","","check"],
++  ["p108","Pier 14","Pier","San Francisco",-122.39062,37.79398,"","","check"],
++  ["p109","Pier 7","Pier","San Francisco",-122.39558,37.79938,"","","check"],
++  ["p11","Bodega Bay North Jetty","Jetty","Sonoma",-123.05242,38.30584,"bodega-point-reyes","",""],
++  ["p110","Pier 45","Pier","San Francisco",-122.41994,37.81086,"","","check"],
++  ["p111","Fort Mason Pier 3","Pier","San Francisco",-122.43024,37.80842,"","","check"],
++  ["p112","Fort Mason Pier 2","Pier","San Francisco",-122.43138,37.80821,"","","check"],
++  ["p113","Saint Francis Jetty","Jetty","San Francisco",-122.44155,37.80808,"","","check"],
++  ["p114","Veteran's Pier","Pier","Alameda",-122.23699,37.74799,"","","check"],
++  ["p115","Union Point Park Pier","Pier","Alameda",-122.24181,37.77604,"","","check"],
++  ["p116","San Antonio North (Best Western) Pier","Pier","Alameda",-122.24735,37.78612,"","","check"],
++  ["p117","Webster St. (Jack London) Pier","Pier","Alameda",-122.27399,37.79247,"","","check"],
++  ["p118","Acqua Hotel Pier","Pier","Marin",-122.51871,37.8882,"point-reyes-pigeon","",""],
++  ["p119","Barbara and Jay Vincent Park Pier","Pier","Contra Costa",-122.35183,37.90863,"","","check"],
++  ["p12","Bodega Bay South Jetty","Jetty","Sonoma",-123.05393,38.30455,"bodega-point-reyes","",""],
++  ["p120","Barbara and Jay Vincent Park Jetty","Jetty","Contra Costa",-122.35344,37.90766,"","","check"],
++  ["p121","John J Sheridan Pier","Pier","Contra Costa",-122.36055,37.90945,"","","check"],
++  ["p122","Benicia Point Fishing Pier","Pier","Solano",-122.16508,38.04438,"","","check"],
++  ["p123","9th Street Pier, Benicia","Pier","Solano",-122.17466,38.05786,"","","check"],
++  ["p124","Vallejo Launch Ramp Fishing Pier","Pier","Solano",-122.25799,38.09546,"","","check"],
++  ["p125","Vallejo Waterfront (Independence Park)","Pier","Solano",-122.26163,38.0983,"","","check"],
++  ["p126","Cullinan Ranch Fishing Pier","Pier","Solano",-122.34431,38.13686,"","","check"],
++  ["p127","Shollenberger Pier","Pier","Sonoma",-122.60516,38.2232,"","","check"],
++  ["p128","Point Arena Pier","Pier","Mendocino",-123.71051,38.91455,"point-arena-bodega","",""],
++  ["p129","Noyo River Jetty","Jetty","Mendocino",-123.81005,39.42812,"fort-bragg-point-arena","",""],
++  ["p13","Cabrillo Mole, Catalina Island","Pier","Los Angeles",-118.32138,33.34438,"outer-islands-borderland","catalina","zone"],
++  ["p130","Bimla Rhinehart Vista Point","Pier","San Francisco",-122.35865,37.81419,"","","check"],
++  ["p131","Pacifica Pier","Pier","San Mateo",-122.49486,37.63342,"point-reyes-pigeon","","listed"],
++  ["p132","San Francisco Municipal Wharf \"Muni\" Pier","Pier","San Francisco",-122.42613,37.81028,"","","listed"],
++  ["p14","Capitola Wharf","Pier","Santa Cruz",-121.95372,36.97115,"santa-cruz-monterey-bay","",""],
++  ["p15","Cayucos Pier","Pier","San Luis Obispo",-120.90627,35.44888,"morro-bay","",""],
++  ["p16","Crystal Pier (Pacific Beach)","Pier","San Diego",-117.257,32.79626,"san-diego","",""],
++  ["p17","Cuttings Wharf","Pier","Napa",-122.30789,38.22612,"","","check"],
++  ["p18","Dana Point Harbor Pier","Pier","Orange",-117.70623,33.46242,"san-pedro-orange-county","","zone"],
++  ["p19","Dana Point Jetty","Jetty","Orange",-117.70642,33.45965,"san-pedro-orange-county","","zone"],
++  ["p2","Alameda Rock Wall","Pier","Alameda",-122.29122,37.7687,"","","check"],
++  ["p20","Dana Point Jetty South","Jetty","Orange",-117.68984,33.45849,"san-pedro-orange-county","",""],
++  ["p21","Del Norte Street Pier","Pier","Humboldt",-124.18727,40.79071,"humboldt-bay-cape-mendocino","",""],
++  ["p22","Doolittle Drive Pier","Pier","Alameda",-122.20978,37.7311,"","","check"],
++  ["p23","Dumbarton Pier","Pier","Alameda",-122.11123,37.5105,"","","check"],
++  ["p24","Eckley Pier","Pier","Contra Costa",-122.20169,38.05386,"","","check"],
++  ["p25","Elephant Rock Pier","Pier","Marin",-122.45058,37.87213,"","","check"],
++  ["p26","Embarcadero Pier","Pier","San Diego",-117.16462,32.70334,"san-diego","",""],
++  ["p27","Emeryville Marina Pier","Pier","Alameda",-122.31281,37.8422,"","","check"],
++  ["p28","Estuary Park Pier","Pier","Alameda",-122.26697,37.78925,"","","check"],
++  ["p29","Ferry Point Pier","Pier","Contra Costa",-122.39068,37.90929,"","","check"],
++  ["p3","Alamitos Bay (72nd Street) Jetty West","Jetty","Los Angeles",-118.11791,33.74352,"san-pedro-orange-county","",""],
++  ["p30","Fort Baker Jetty","Jetty","Marin",-122.47351,37.83202,"","","check"],
++  ["p31","Fort Baker Pier","Pier","Marin",-122.4777,37.8319,"","","check"],
++  ["p32","Goleta Pier","Pier","Santa Barbara",-119.8289,34.4167,"santa-barbara-channel","","zone"],
++  ["p33","Harford Pier, Port San Luis","Pier","San Luis Obispo",-120.75597,35.17099,"morro-bay","",""],
++  ["p34","Hermosa Beach Pier","Pier","Los Angeles",-118.40241,33.86178,"santa-monica-palos-verdes","",""],
++  ["p35","Humboldt Bay North Jetty","Jetty","Humboldt",-124.2352,40.76612,"humboldt-bay-cape-mendocino","",""],
++  ["p36","Humboldt Bay South Jetty","Jetty","Humboldt",-124.23758,40.75934,"humboldt-bay-cape-mendocino","",""],
++  ["p37","Huntington Beach Pier","Pier","Orange",-118.00297,33.65627,"san-pedro-orange-county","",""],
++  ["p38","Imperial Beach Pier","Pier","San Diego",-117.13296,32.57955,"san-diego","",""],
++  ["p39","J Street Marina, Chula Vista, Pier","Pier","San Diego",-117.10554,32.62453,"san-diego","",""],
++  ["p4","Alamitos Bay Jetty East","Jetty","Los Angeles",-118.11466,33.74539,"san-pedro-orange-county","",""],
++  ["p40","Malibu Pier","Pier","Los Angeles",-118.67657,34.03712,"santa-monica-palos-verdes","",""],
++  ["p41","Manhattan Beach Pier","Pier","Los Angeles",-118.4124,33.8842,"santa-monica-palos-verdes","",""],
++  ["p42","Martinez Marina Pier","Pier","Contra Costa",-122.13956,38.02718,"","","check"],
++  ["p43","McNears Beach County Park Pier","Pier","Marin",-122.45044,37.99197,"","","check"],
++  ["p44","Mission Bay Jetty North","Jetty","San Diego",-117.25421,32.75912,"san-diego","",""],
++  ["p45","Monterey Coast Guard Breakwater","Jetty","Monterey",-121.89414,36.60938,"monterey-point-sur","","zone"],
++  ["p46","Monterey Municipal Wharf 2","Pier","Monterey",-121.88965,36.60203,"monterey-point-sur","",""],
++  ["p47","Morro Bay North Jetty","Jetty","San Luis Obispo",-120.86932,35.36766,"morro-bay","","zone"],
++  ["p48","Morro Bay South Jetty","Jetty","San Luis Obispo",-120.86196,35.3607,"morro-bay","","zone"],
++  ["p49","Moss Landing Breakwater North","Jetty","Monterey",-121.7896,36.80778,"santa-cruz-monterey-bay","",""],
++  ["p5","Arrowhead Marsh/MLK Pier","Pier","Alameda",-122.20883,37.74272,"","","check"],
++  ["p50","Moss Landing Breakwater South","Jetty","Monterey",-121.78896,36.80618,"santa-cruz-monterey-bay","",""],
++  ["p51","Newport Beach Pier","Pier","Orange",-117.92932,33.60737,"san-pedro-orange-county","",""],
++  ["p52","Newport Harbor North Jetty","Jetty","Orange",-117.88111,33.59333,"san-pedro-orange-county","",""],
++  ["p53","Newport Harbor South Jetty","Jetty","Orange",-117.8775,33.59194,"san-pedro-orange-county","","zone"],
++  ["p54","Ocean Beach Pier","Pier","San Diego",-117.25351,32.74711,"san-diego","","listed"],
++  ["p55","Oceanside Harbor Pier","Pier","San Diego",-117.39435,33.20801,"san-diego","",""],
++  ["p56","Oceanside Pier","Pier","San Diego",-117.38484,33.19406,"san-diego","","west"],
++  ["p57","Paradise Beach County Park Pier","Pier","Marin",-122.45623,37.89405,"","","check"],
++  ["p58","Pepper Park, National City, Pier","Pier","San Diego",-117.11215,32.64932,"san-diego","",""],
++  ["p59","Pier J Fishing Pier South","Pier","Los Angeles",-118.18768,33.74271,"san-pedro-orange-county","",""],
++  ["p6","Avalon Pier, Catalina Island","Pier","Los Angeles",-118.32499,33.34368,"outer-islands-borderland","catalina",""],
++  ["p60","Halfmoon Bay Jetty West","Jetty","San Mateo",-122.4949,37.49529,"point-reyes-pigeon","",""],
++  ["p61","Pillar Point Harbor Fishing Pier","Pier","San Mateo",-122.48541,37.50214,"point-reyes-pigeon","",""],
++  ["p62","Pismo Beach Pier","Pier","San Luis Obispo",-120.6435,35.1386,"morro-bay","",""],
++  ["p63","Port Hueneme Pier","Pier","Ventura",-119.19391,34.14176,"santa-barbara-channel","",""],
++  ["p64","Port View Park Pier","Pier","Alameda",-122.33946,37.80397,"","","check"],
++  ["p65","Pt. Pinole Pier","Pier","Contra Costa",-122.36453,38.01267,"","","check"],
++  ["p66","Redondo Beach Pier","Pier","Los Angeles",-118.39279,33.83961,"santa-monica-palos-verdes","",""],
++  ["p67","Redondo Beach/King Harbor Breakwater","Jetty","Los Angeles",-118.39948,33.85043,"santa-monica-palos-verdes","",""],
++  ["p68","San Antonio Pier","Pier","Alameda",-122.24485,37.78426,"","","check"],
++  ["p69","San Clemente Pier","Pier","Orange",-117.62026,33.41954,"san-pedro-orange-county","",""],
++  ["p7","Avila Pier","Pier","San Luis Obispo",-120.73438,35.17855,"morro-bay","","listed"],
++  ["p70","San Leandro Marina Pier","Pier","Alameda",-122.19145,37.69541,"","","listed"],
++  ["p71","San Simeon Pier","Pier","San Luis Obispo",-121.18758,35.64295,"cambria-san-simeon","",""],
++  ["p72","Santa Barbara Breakwater","Jetty","Santa Barbara",-119.69179,34.40309,"santa-barbara-channel","",""],
++  ["p73","Santa Cruz Harbor Breakwater East","Jetty","Santa Cruz",-122.00126,36.96147,"santa-cruz-monterey-bay","",""],
++  ["p74","Santa Cruz Harbor Breakwater West","Jetty","Santa Cruz",-122.00222,36.96073,"santa-cruz-monterey-bay","",""],
++  ["p75","Santa Cruz Wharf","Pier","Santa Cruz",-122.023,36.9623,"santa-cruz-monterey-bay","",""],
++  ["p76","Santa Monica Pier","Pier","Los Angeles",-118.4968,34.00988,"santa-monica-palos-verdes","",""],
++  ["p77","Seal Beach Pier","Pier","Orange",-118.1068,33.7387,"san-pedro-orange-county","",""],
++  ["p78","Shelter Island Pier","Pier","San Diego",-117.22832,32.71171,"san-diego","",""],
++  ["p79","Shoreline Village Pier 1","Pier","Los Angeles",-118.19045,33.75774,"san-pedro-orange-county","",""],
++  ["p8","B St. Pier","Pier","Del Norte",-124.19712,41.74368,"crescent-city","",""],
++  ["p80","Shoreline Village Pier 2","Pier","Los Angeles",-118.18931,33.75722,"san-pedro-orange-county","",""],
++  ["p81","Shoreline Village Pier 3","Pier","Los Angeles",-118.18804,33.75672,"san-pedro-orange-county","",""],
++  ["p82","Spud Point Public Pier","Pier","Sonoma",-123.05643,38.32723,"bodega-point-reyes","",""],
++  ["p83","Stearn's Wharf","Pier","Santa Barbara",-119.68883,34.41192,"santa-barbara-channel","",""],
++  ["p84","Torpedo Wharf (Fort Point) Pier","Pier","San Francisco",-122.4706,37.8086,"","","check"],
++  ["p85","Venice Pier","Pier","Los Angeles",-118.46783,33.9785,"santa-monica-palos-verdes","",""],
++  ["p86","Ventura Pier","Pier","Ventura",-119.29075,34.27553,"santa-barbara-channel","","ventura"],
++  ["p87","Oceanside Jetty East","Jetty","San Diego",-117.39925,33.20688,"san-diego","",""],
++  ["p88","Pier J Fishing Pier North","Pier","Los Angeles",-118.18884,33.74587,"san-pedro-orange-county","",""],
++  ["p89","Halfmoon Bay Jetty East","Jetty","San Mateo",-122.47514,37.49969,"point-reyes-pigeon","",""],
++  ["p9","Balboa Pier, Newport","Pier","Orange",-117.9003,33.60022,"san-pedro-orange-county","",""],
++  ["p90","Cabrillo Beach Fishing Pier","Pier","Los Angeles",-118.27715,33.70836,"santa-monica-palos-verdes","",""],
++  ["p91","Coronado Fishing Pier","Pier","San Diego",-117.16987,32.69956,"san-diego","",""],
++  ["p92","Shoreline Aquatic Park Pier 1","Pier","Los Angeles",-118.19724,33.76026,"san-pedro-orange-county","",""],
++  ["p93","Shoreline Aquatic Park Pier 2","Pier","Los Angeles",-118.19494,33.75972,"san-pedro-orange-county","",""],
++  ["p94","Marina Del Rey South Jetty","Jetty","Los Angeles",-118.45636,33.9623,"santa-monica-palos-verdes","",""],
++  ["p95","Marina Del Rey North Jetty","Jetty","Los Angeles",-118.46064,33.96334,"santa-monica-palos-verdes","",""],
++  ["p96","Port San Luis Breakwater","Jetty","San Luis Obispo",-120.75246,35.15794,"morro-bay","",""],
++  ["p97","Morro Bay North T-Pier","Pier","San Luis Obispo",-120.85822,35.37076,"morro-bay","","zone"],
++  ["p98","Morro Bay South T-Pier","Pier","San Luis Obispo",-120.85568,35.36955,"morro-bay","","zone"],
++  ["p99","Anchor Memorial Park Pier","Pier","San Luis Obispo",-120.85434,35.36754,"morro-bay","","zone"],
++  ["pismo-beach","Pismo Beach","Town","San Luis Obispo",-120.64128,35.14275,"morro-bay","",""],
++  ["san-miguel-island","San Miguel Island","Island","Santa Barbara",-120.37543,34.03972,"channel-islands-north","miguel",""],
++  ["santa-barbara-island","Santa Barbara Island","Island","Santa Barbara",-119.03621,33.47558,"outer-islands-borderland","barbara",""],
++  ["santa-cruz-island","Santa Cruz Island","Island","Santa Barbara",-119.84374,34.04028,"channel-islands-north","cruz",""],
++  ["santa-rosa-island","Santa Rosa Island","Island","Santa Barbara",-120.10096,33.95,"channel-islands-north","rosa",""],
++  ["two-harbors","Two Harbors","Harbor","Los Angeles",-118.49925,33.44003,"outer-islands-borderland","catalina",""],
++];
+
++const clean=s=>s.normalize('NFD').replace(/[\u0300-\u036f']/g,'').toLowerCase()
++  .replace(/harbour/g,'harbor').replace(/[^a-z0-9]+/g,' ').trim();
++// A name or an MPA screen cannot establish public access. Link only
++// individually matched directory entries to these IDs (18 Dec 2026).
++// CDFW ds3090 IDs also on the agency's public fishing pier list.
++const publicPiers=new Set([
++  'p1','p2','p5','p6','p7','p8','p9','p10','p13','p14','p15','p16','p17','p18','p21','p22','p23','p24','p25','p26','p27','p28','p29','p31',
++  'p32','p33','p34','p37','p38','p39','p40','p41','p42','p43','p46','p51','p54','p55','p56','p57','p58','p59','p61','p62','p63','p64','p65','p66',
++  'p68','p69','p71','p75','p76','p77','p78','p79','p80','p81','p82','p83','p84','p85','p86','p88','p90','p91','p92','p93','p97','p98','p99','p100',
++  'p102','p103','p105','p106','p107','p108','p109','p110','p111','p112','p114','p115','p116','p117','p118','p119','p121','p122','p123','p124','p125','p126','p127','p128',
++]);
++// Coastal Commission public beach access records, not viewpoints or
++// namesakes. Values are AccessPoints OBJECTIDs, not GNIS feature IDs.
++const publicBeaches=new Map([
++  ['c1412',1412],['c1432',1432],['c1446',1446],['g1666467',157],
++  ['g1702455',56],['g1702476',1586],['g1702477',1533],['g1702488',1500],
++  ['g1702505',1502],['g1702601',1319],['g1702617',1387],['g1702656',1206],
++  ['g1702721',1416],['g1702726',1422],['g1702923',1018],['g1723221',364],
++  ['g1723226',367],['g1723227',368],['g1723236',396],['g1723238',405],
++  ['g1723288',471],['g1723292',461],['g1723295',539],['g1723301',598],
++  ['g1723312',534],['g1723314',568],['g1723315',586],['g1800713',376],
++  ['g2043480',935],['g2125155',977],['g220501',318],['g221361',306],
++  ['g221715',559],['g222723',492],['g223537',251],['g228309',363],
++  ['g229285',401],['g229754',308],['g229920',446],['g232947',153],
++  ['g236111',404],['g237043',493],['g238469',1244],['g239557',1526],
++  ['g241300',1535],['g242056',1061],['g245404',1166],['g246969',1028],
++  ['g249538',1532],['g250552',1164],['g251312',925],['g252173',360],
++  ['g254125',1060],['g272937',727],['isthmus-cove',1263],
++]);
++function approachSource(id){
++  if(publicPiers.has(id))return 'CDFW '+id.slice(1);
++  if(publicBeaches.has(id))return 'CCC '+publicBeaches.get(id);
++  if(id==='g249615')return 'NPS trail';
++  return '';
++}
++export const coastSites=names.map(([id,name,type,county,x,y,region,island,caution])=>
++  ({id,name,type,county,xy:[x,y],region,island,caution,access:approachSource(id)}));
++const index=new Map(coastSites.map(p=>[p.id,p]));
++export const lookup=id=>index.get(id);
++const aliases={
++  'two-harbors':'Two Harbors Catalina Island Isthmus kayak dive site ferry service',
++  avalon:'Avalon Harbor Catalina Island ferry mooring service',
++  c1432:'Tamarack beach parking',
++  'leo-carrillo':'Leo Carrillo State Beach Sequit Point Malibu',
++  g1703078:'Coralina Cove Montana de Oro',
++  g1703090:'Spooners Cove Montana de Oro',
++  'pismo-beach':'Pismo Beach Pismo State Beach',
++  'santa-cruz-island':'Santa Cruz Island Channel Islands park'
++};
++// Two labels at the same stretch of beach should not fill two
++// places on a shortlist. Keep every original ID for direct links.
++const beachRefs=new Map([['g1702717','c1412'],['g1702475','g1869806']]);
++export function distinctSite(p,origin){
++  return !beachRefs.has(p.id) && p.id!==(beachRefs.get(origin.id) || origin.id);
++}
++// Oceanside Harbor Beach already matches Harbor Beach. Coronado City
++// Beach and Central Beach are different names worth finding separately.
++const keys=coastSites.filter(p=>p.id!=='g1702717').map(p=>{
++  const key=clean(p.name);
++  const terms=clean([key,Object.hasOwn(aliases,p.id)?aliases[p.id]:'',p.type,
++    p.county,p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':''].join(' '));
++  return {p,key,terms};
++});
++export function searchCoast(query){
++  const q=clean(query.slice(0,90));
++  if(q.length<2)return [];
++  const words=q.split(' ');
++  return keys.flatMap(({p,key,terms})=>{
++    if(!words.every(w=>terms.includes(w)))return [];
++    const rank=key===q?0:q==='catalina' && ['avalon','two-harbors'].includes(p.id)?1:
++      key.startsWith(q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:5;
++    return [{p,rank}];
++  }).sort((a,b)=>a.rank-b.rank || Number(!!b.p.region)-Number(!!a.p.region) ||
++    a.p.name.length-b.p.name.length || a.p.name.localeCompare(b.p.name)).slice(0,12).map(r=>r.p);
++}
+--- a/style.css
++++ b/style.css
+@@ -108,2 +108,21 @@
+ .directory-head{color:#476667;margin:2px 2px 4px;text-wrap:balance}
++.islands,.islands a,.coast-plan>.link{display:flex;align-items:center;min-height:44px;gap:10px;font-size:14px}
++.islands{justify-content:space-evenly}
++.coast-results.port-stack{margin:0 auto 12px}
++.coast-results button.row{flex-direction:row;align-items:center;border:0;border-radius:0}
++.coast-results button.row span{padding:0;width:auto}
++.coast-results button.row .symbol{flex:0 0 42px}
++.coast-results button.row+.row{border-top:1px solid var(--edge)}
++.coast-results~.depart{margin-bottom:12px}
++.coast-plan .eyebrow{color:var(--sea);margin-bottom:6px}
++.coast-plan #water-plan,.coast-plan .fine,.coast-plan .adverse{margin-top:16px}
++#water-plan{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
++#water-plan .seg,#water-plan .port-stack{margin:0}
++#water-plan .row{padding-inline:9px}
++#water-plan .days button{min-height:48px}
++.coast-plan summary{cursor:pointer;padding-block:12px;color:var(--sea);font-weight:700}
++.coast-picker a{text-decoration:none}
++.coast-score,.coast-plan .adverse{border-radius:12px;padding:12px;background:var(--soft);margin-bottom:8px;font-size:14px}
++.coast-plan .adverse{background:#fff0d1;color:#783510;font-weight:650}
++.coast-plan h2{margin-bottom:6px}
+ .empty{padding:14px 20px;text-align:center}
+--- a/dive.js
++++ b/dive.js
+@@ -15,3 +15,2 @@
+ const other={
+-  'morro-bay':[['Spooners Cove',[-120.88851,35.27558],'Use the marked beach approach. Coralina Cove access is closed.',park+'592']],
+   'port-san-luis':[['Olde Port Beach',[-120.748499,35.178455],'Keep clear of boat channels, piers and launch traffic. Check local limits.','https://www.portsanluis.com/2202/Boating-and-Watersports']]
+@@ -183,2 +182,4 @@
+     return {title:'Dive areas',content:html`${top}
++      ${ctx.place.id==='morro-bay' && html`<p class="score-cap">Skip Spooners Cove and Corallina Cove until
++        ${external(park+'592','State Parks')} confirms reopening. High-surf notice on Dec 18, 2026 at Spooners.</p>`}
+       ${best && html`<p>Compare ${best.letter} first for the mapped bottom and swell direction. Confirm shelter and access in person.</p>`}
