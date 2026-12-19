@@ -1,0 +1,415 @@
+--- a/picker.js
++++ b/picker.js
+@@ -106,2 +106,3 @@
+       <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${hint}" value="${search}"></label>
++      ${guestOnly && !planTarget && html`<a data-pick-coast href="#coast:map:${place?.region||(ctx.coast==='South'?'san-diego':ctx.coast==='North'?'crescent-city':'morro-bay')}">${icon('map',17)} Pick on the map</a>`}
+       <div id="directory">${directory(ctx)}</div>
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -1 +1,300 @@
++// A picker over the existing regional overview. A pin is one world pixel
++// (about 60 metres). Keep it in the fragment, away from requests and storage.
++import {html,icon,external} from './ui.js';
++import {coastSites,lookup} from './coast-names.js';
+
++const world=256*2**11;
++const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
++const latitude=y=>180/Math.PI*Math.atan(Math.sinh(Math.PI*(1-2*y/world)));
++const metres=lat=>40075017*Math.cos(lat*Math.PI/180)/world;
++/** @param {number[]} point @param {number[]} frame @returns {[number,number]} */
++export function project([lon,lat],[x,y]){
++  return [(lon+180)/360*world-x,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*world/2-y];
++}
++const rings=rows=>Array.isArray(rows) && rows.length>0 && rows.every(r=>Array.isArray(r) &&
++  r.length>=6 && !(r.length%2) && r.every(Number.isFinite));
++// The survey and exclusions are immutable for this build. Reuse only
++// the last region in this page, never a forecast or a failed read.
++let overview;
++export function chart(region,load){
++  if(overview?.region===region && overview.load===load)return overview.request;
++  const request=readChart(region,load);
++  overview={region,load,request};
++  request.catch(()=>{if(overview?.request===request)overview=undefined;});
++  return request;
++}
++async function readChart(region,load){
++  const path='/rebuild-a/9ba2424af790d98fda2a/maps/'+region;
++  const [m,h]=await Promise.all([load(path+'.json'),load(path+'.habitat.json')]);
++  if(m?.id!==region || h?.id!==region || !Array.isArray(m.frame) || m.frame.length!==4 ||
++    !m.frame.every(Number.isInteger) || !rings(m.rings) || !h.exclusions?.ds582 || !rings(h.exclusions.rings))
++    throw Error('Missing shoreline or restrictions');
++  return {...m,exclusions:h.exclusions};
++}
++
++// Accept land just beside the water and keep a margin around restrictions,
++// including polygon edges. Even-odd for the survey, union for exclusions.
++function covers(rows,x,y,margin,union){
++  let covered=false;
++  for(const line of rows){
++    let inside=false;
++    for(let i=0,j=line.length-2;i<line.length;j=i,i+=2){
++      const a=line[i],b=line[i+1],dx=line[j]-a,dy=line[j+1]-b;
++      if((b>y)!==(line[j+1]>y) && x<a+dx*(y-b)/dy)inside=!inside;
++      const t=clamp(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1),0,1);
++      if((x-a-t*dx)**2+(y-b-t*dy)**2<=margin**2)return true;
++    }
++    if(inside && union)return true;
++    if(inside)covered=!covered;
++  }
++  return covered;
++}
++
++export function pinAt(m,x,y){
++  const [ox,oy,w,h]=m.frame;
++  if(!Number.isInteger(x)||!Number.isInteger(y)||x<=0||x>=w||y<=0||y>=h)return;
++  const lat=latitude(oy+y),lon=(ox+x)*360/world-180;
++  const unit=metres(lat);
++  if(!covers(m.rings,x,y,1000/unit,false))return;
++  const distance=p=>{
++    const [a,b]=project(p.xy,m.frame);
++    return Math.hypot(x-a,y-b)*unit;
++  };
++  let away=Infinity,landmark;
++  for(const p of coastSites){
++    if(p.region!==m.id)continue;
++    const d=distance(p);
++    if(d<away){landmark=p;away=d;}
++  }
++  if(!landmark)return;
++  // Some overviews extend past the public coast into other islands,
++  // inland bays or offshore water. Never attribute those to an island
++  // landing or service operator based solely on nearest-neighbour distance.
++  const island=lon> -118.70 && lon< -118.24 && lat>33.26 && lat<33.52?'catalina':
++    lon> -119.12 && lon< -118.98 && lat>33.42 && lat<33.56?'barbara':
++    lon> -120.57 && lon< -119.31 && lat>33.86 && lat<34.13?
++      (lon< -120.28?'miguel':lon< -119.98?'rosa':lon< -119.49?'cruz':'anacapa'):'';
++  const unconfirmed=island!==landmark.island || lat<33.39 && lon< -118.3 && !island ||
++    lon>= -123.2 && lon<= -122.95 && lat>=37.62 && lat<=37.85 ||
++    lon> -122.38 && lat>37.36 && lat<38.19 || lat<32.53 || lat>42;
++  // A closure at a nearby approach can overlap a protected area.
++  // Keep both warnings when selecting the pin or reopening the link.
++  const protectedWater=covers(m.exclusions.rings,x,y,320/unit,true) ||
++    away<200 && landmark.caution==='zone';
++  const caution=distance(lookup('leo-carrillo'))<=3600?'park':
++    distance(lookup('g1703090'))<=640 || distance(lookup('g1703078'))<=640?'notice':
++    distance(lookup('p86'))<=650?'ventura':distance(lookup('p56'))<=650?'west':
++    distance(lookup('p69'))<=650?'damage':
++    away<200 && landmark.caution==='listed'?'listed':protectedWater?'zone':
++    unconfirmed || Math.min(x,y,w-x,h-y)<6 || away>24000?'check':
++    away<200?landmark.caution:'';
++  // A nearby lot closure concerns parking only. Keep the chosen coordinates
++  // and do not infer the status of a different beach or the harbor pier.
++  const tamarack=distance(lookup('c1432'))<=480;
++  const ref=away<160?'Near ':Math.max(.1,away/1609.344).toFixed(1)+' mi from ';
++  return {id:'pin-'+m.id+'-'+(ox+x)+'-'+(oy+y),region:m.id,name:ref+landmark.name,
++    type:'Map pin',county:landmark.county,island:unconfirmed?'':island,xy:[lon,lat],caution,protectedWater,unconfirmed,tamarack};
++}
++export async function resolvePin(id,places,load){
++  const match=id.match(/^pin-([a-z-]+)-([89]\d{4})-([12]\d{5})$/);
++  if(!match || !places.areas.some(p=>p.region===match[1]))return;
++  const m=await chart(match[1],load);
++  const pin=pinAt(m,+match[2]-m.frame[0],+match[3]-m.frame[1]);
++  if(pin?.id===id)return pin;
++}
++
++function path(rings){
++  const p=new Path2D();
++  for(const line of rings){
++    p.moveTo(line[0],line[1]);
++    for(let i=2;i<line.length;i+=2)p.lineTo(line[i],line[i+1]);
++    p.closePath();
++  }
++  return p;
++}
++function labels(g,sites,screen,width,height,marker){
++  g.font='700 12px DM, sans-serif';
++  const busy=[[0,height-47,102,height],[width-62,height-114,width,height]];
++  if(marker)busy.push([marker[0]-24,marker[1]-42,marker[0]+24,marker[1]+15]);
++  for(const p of sites){
++    const [x,y]=screen(p.pos);
++    if(x<9||x>width-9||y<20||y>height-18)continue;
++    const name=p.name.replace(', Catalina Island','');
++    const w=g.measureText(name).width;
++    const left=x+w+17<width?x+8:x-w-8;
++    const lo=Math.min(left,x)-7,hi=Math.max(x,left+w)+7;
++    if(lo<0 || hi>width || busy.some(([l,t,r,b])=>l<=hi && r>=lo && t<=y+15 && b>=y-15))continue;
++    busy.push([lo,y-16,hi,y+16]);
++    g.fillStyle='#093d4a';g.strokeStyle='#fffef0';g.lineWidth=3.2;g.lineJoin='round';
++    g.beginPath();g.arc(x,y,3,0,Math.PI*2);g.stroke();g.fill();
++    g.strokeText(name,left,y+4);g.fillText(name,left,y+4);
++    if(busy.length>15)break;
++  }
++}
++let saved;
++function pick(canvas,m,image,focus,info,use,plus,minus,ports){
++  const [,,w,h]=m.frame;
++  const g=canvas.getContext('2d');
++  const water=path(m.rings),protection=path(m.exclusions.rings);
++  const order=['Harbor','Town','Island','Pier','Beach','Cove'];
++  const names=ports.map(p=>p.name.split(' · ')[0]);
++  const sites=coastSites.filter(p=>p.region===m.id).map(p=>({
++    name:p.name,pos:project(p.xy,m.frame),rank:p.type==='Town' && names.includes(p.name)?-1:
++      order.includes(p.type)?order.indexOf(p.type):order.length
++  })).sort((a,b)=>a.rank-b.rank || a.name.length-b.name.length);
++  const key=location.hash;
++  let pin=focus?.id?pinAt(m,...project(focus.xy,m.frame).map(Math.round)):undefined;
++  let [cx,cy]=project(focus.xy,m.frame);
++  let zoom=pin?4:1,scale=1,width=0,height=0,drag,cursor;
++  if(saved?.key===key)({pin,cx,cy,zoom}=saved);
++  const screen=p=>[width/2+(p[0]-cx)*scale,height/2+(p[1]-cy)*scale];
++  const reverse=(x,y)=>[cx+(x-width/2)/scale,cy+(y-height/2)/scale];
++  function draw(){
++    if(!canvas.isConnected)return;
++    const ratio=Math.min(2,window.devicePixelRatio||1);
++    width=canvas.clientWidth;height=canvas.clientHeight;
++    if(!width || !height)return;
++    const pw=Math.round(width*ratio),ph=Math.round(height*ratio);
++    if(canvas.width!==pw || canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
++    scale=Math.max(width/w,height/h)*zoom;
++    const a=width/(2*scale),b=height/(2*scale);
++    cx=clamp(cx,a,w-a);cy=clamp(cy,b,h-b);
++    const marker=pin?screen(project(pin.xy,m.frame)):null;
++    g.setTransform(ratio,0,0,ratio,0,0);
++    g.fillStyle='#f4efdc';g.fillRect(0,0,width,height);g.save();
++    g.translate(width/2,height/2);g.scale(scale,scale);g.translate(-cx,-cy);
++    g.clip(water,'evenodd');g.fillStyle='#44788b';g.fillRect(0,0,w,h);g.drawImage(image,0,0,w,h);
++    g.fillStyle='#cc511750';g.strokeStyle='#b34019';g.lineWidth=1.4/scale;
++    g.fill(protection);g.stroke(protection);g.restore();
++    labels(g,sites,screen,width,height,marker);
++    if(cursor && !marker){
++      const [x,y]=screen(cursor);
++      g.beginPath();g.arc(x,y,7,0,2*Math.PI);
++      g.lineWidth=3;g.strokeStyle='#902b18';g.stroke();
++    }
++    if(marker){
++      g.save();g.translate(marker[0],marker[1]);
++      g.lineWidth=2;g.strokeStyle='white';g.fillStyle='#062f39';
++      g.beginPath();g.moveTo(0,0);g.arc(0,-20,13,Math.PI*.73,Math.PI*2.27);
++      g.closePath();g.fill();g.stroke();
++      g.fillStyle='#ffcf75';g.beginPath();g.arc(0,-20,5,0,Math.PI*2);g.fill();g.restore();
++    }
++    const mi=70/scale*metres(latitude(m.frame[1]+cy))/1609.344;
++    g.fillStyle='#062f39df';g.beginPath();g.roundRect(10,height-43,88,33,7);g.fill();
++    g.fillStyle='white';g.fillRect(19,height-19,70,2);
++    g.fillText('≈ '+mi.toFixed(1)+' mi',21,height-25);
++    minus.disabled=zoom<=1;plus.disabled=zoom>=16;
++    const visible=marker && marker[0]>=0 && marker[0]<=width && marker[1]>=0 && marker[1]<=height;
++    use.disabled=!visible;
++    const pier=pin?.caution==='west'?'Oceanside Pier':pin?.caution==='ventura'?'Ventura Pier':'';
++    const label=!pin?(cursor?'Choose a point in the water or along the shore.':
++      focus?.id?'No pin here. Choose nearby water.':'Tap the coast to drop a pin'):
++      !visible?'Pin out of view. Tap to drop another.':
++      pin.name+(pin.caution==='park'?' · State Park closed':pin.caution==='zone'?'':
++        pier?' · '+(pin.name.includes(pier)?'Pier':pier)+' partly closed':
++        pin.caution==='damage'?' · Check San Clemente Pier after storm damage':
++        pin.caution==='notice'?' · Closure notice for Spooners and Corallina coves':pin.caution==='listed'?' · Listed closed':
++        pin.caution?' · Access unverified':'')+
++      (pin.tamarack?' · Tamarack lot closed':'')+(pin.protectedWater?' · Check protected water':'');
++    if(label!==info.textContent)info.textContent=label;
++    saved={key,cx,cy,zoom,pin};
++  }
++  function select(x,y,follow=false){
++    cursor=[x,y];
++    pin=pinAt(m,Math.round(x),Math.round(y));
++    if(follow){cx=x;cy=y;}
++    draw();
++  }
++  function magnify(factor){
++    if(pin && !use.disabled)[cx,cy]=project(pin.xy,m.frame);
++    zoom=clamp(zoom*factor,1,16);draw();
++  }
++  minus.onclick=()=>magnify(.5);
++  plus.onclick=()=>magnify(2);
++  use.onclick=()=>{if(pin && !use.disabled)location.hash='#coast:'+pin.id;};
++  canvas.onpointerdown=e=>{
++    if(!e.isPrimary||e.button!==0)return;
++    canvas.setPointerCapture(e.pointerId);
++    drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx,cy,moved:false};
++  };
++  canvas.onpointermove=e=>{
++    if(drag?.id!==e.pointerId)return;
++    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
++    if(!drag.moved && Math.hypot(dx,dy)<6)return;
++    drag.moved=true;
++    cx=drag.cx-dx/scale;cy=drag.cy-dy/scale;draw();
++  };
++  canvas.onpointerup=e=>{
++    if(drag?.id!==e.pointerId)return;
++    if(!drag.moved){
++      const r=canvas.getBoundingClientRect();
++      const [x,y]=reverse(e.clientX-r.left,e.clientY-r.top);
++      select(x,y);
++    }
++    drag=undefined;
++  };
++  canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=undefined;};
++  canvas.onkeydown=e=>{
++    if(e.key==='Enter'){e.preventDefault();use.click();return;}
++    if(e.key==='+'||e.key==='-'){e.preventDefault();magnify(e.key==='+'?2:.5);return;}
++    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
++    e.preventDefault();
++    const [x,y]=pin && !use.disabled?project(pin.xy,m.frame):!pin && cursor?cursor:[cx,cy];
++    const n=e.shiftKey?1:Math.max(1,Math.round(12/scale));
++    select(clamp(x+n*Number(e.key==='ArrowRight')-n*Number(e.key==='ArrowLeft'),1,w-1),
++      clamp(y+n*Number(e.key==='ArrowDown')-n*Number(e.key==='ArrowUp'),1,h-1),true);
++  };
++  const observer=new ResizeObserver(()=>{if(!canvas.isConnected)observer.disconnect();else draw();});
++  observer.observe(canvas);
++  draw();
++}
++
++export async function openPinMap(root,places,load,active,credits){
++  const [,,id,origin,extra]=location.hash.split(':');
++  const selected=places.areas.find(p=>p.region===id);
++  if(!selected || extra!==undefined)throw Error('Unknown map');
++  const initial=origin?.startsWith('pin-')?await resolvePin(origin,places,load):lookup(origin);
++  if(!active())return;
++  if(origin!==undefined && initial?.region!==id)throw Error('Unknown place');
++  const focus=id==='outer-islands-borderland'?lookup('two-harbors'):null;
++  const image=new Image();
++  image.src='/rebuild-a/9ba2424af790d98fda2a/maps/'+id+'.webp';
++  const [m,{shelf}]=await Promise.all([chart(id,load),import('./shelf.js'),image.decode()]);
++  if(!active())return;
++  const island=p=>['outer-islands-borderland','channel-islands-north'].includes(p.region);
++  document.title=selected.name+' · Pick on map · SkipperCast';
++  document.body.className='picking';
++  root.innerHTML=String(html`<main class="pin-map coast-plan" id="main">
++    <div class="section-line"><a href="/rebuild-a/9ba2424af790d98fda2a/?view=places">${icon('back',16)} All places</a>
++      <span class="eyebrow">California</span></div>
++    <h1>Pick on the map</h1>
++    <select aria-label="Map region" id="pin-region">
++      ${['North','Central','South','Islands'].map(b=>html`<optgroup label="${b}">
++        ${places.areas.filter(p=>(island(p)?'Islands':p.group)===b).map(p=>html`<option
++          value="${p.region}" ${p.region===id && html`selected`}>${p.region==='outer-islands-borderland'?'Catalina & outer islands':p.name}</option>`)}
++      </optgroup>`)}
++    </select>
++    <div class="pin-view">
++      <canvas id="drop-pin" tabindex="0" role="application" data-region="${id}" aria-label="Tap the coast or use arrow keys to move a pin. Press Enter to choose."></canvas>
++      <button type="button" class="circle" id="pin-plus" aria-label="Zoom in">${icon('plus')}</button>
++      <button type="button" class="circle" id="pin-minus" aria-label="Zoom out">${icon('minus')}</button>
++    </div>
++    <h2 role="status" id="pin-label">Tap the coast to drop a pin</h2>
++    <p>Drag to explore. Orange marks possible restrictions.</p>
++    <button class="primary" id="use-pin" disabled>Use this pin ${icon('arrow',16)}</button>
++    <small>Approximate destination only. Confirm local access and ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','current rules')}.</small>
++    <details class="fine"><summary>Map sources</summary>
++      <p>NOAA NGS CUSP shoreline. Historical depth shading. Blank areas can lack data. Not for navigation.</p>
++      ${m.survey.map(s=>html`<p>${s.credit} · ${s.dates.join(', ')} · ${s.datum}. ${external(s.terms,s.license)}</p>`)}
++      <p>CDFW Marine Region GIS Lab · ds582, clipped. Includes ${external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA exclusions')} in the south.
++        Checked ${m.exclusions.geaChecked}. Boundaries may have changed.</p>
++    </details>
++    ${credits}
++  </main>`);
++  const el=id=>root.querySelector('#'+id);
++  const menu=el('pin-region');
++  menu.onchange=()=>{location.hash='#coast:map:'+menu.value;};
++  pick(el('drop-pin'),m,shelf(image),initial||{xy:(focus||selected).xy},
++    el('pin-label'),el('use-pin'),el('pin-plus'),el('pin-minus'),places.ports);
++  window.scrollTo(0,0);
++}
+--- a/coast.js
++++ b/coast.js
+@@ -38,3 +38,3 @@
+ export function nearby(spot,mode,target=''){
+-  if(!spot.region)return [];
++  if(!spot.region || spot.unconfirmed)return [];
+   const shore=mode==='Shore';
+@@ -47,5 +47,6 @@
+
+-export function readTrip(hash,now){
++/** @param {ReturnType<typeof import('./coast-map.js').pinAt>} [pin] */
++export function readTrip(hash,now,pin){
+   const [key,id,mode,day,time,target,extra]=hash.split(':');
+-  const spot=lookup(id);
++  const spot=pin && pin.id===id?pin:lookup(id);
+   if(key!=='#coast' || !spot || extra!==undefined || mode!==undefined && !styles.some(([m])=>m===mode) ||
+@@ -85,4 +86,7 @@
+ const link=(p,mode='',day='',slot=0,target='')=>'#coast:'+p.id+(mode?':'+mode:'')+(day?':'+day+':'+slot+(target?':'+target:''):'');
+-const lead=p=>p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':p.county+' County';
++const lead=p=>p.unconfirmed?'Regional waters':p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':p.county+' County';
+ function warning(p){
++  if(p.caution==='damage')return html`<p class="adverse">San Clemente Pier access unconfirmed.
++    The city reported ${external('https://www.sanclemente.gov/AgendaCenter/ViewFile/Item/2428?fileID=14787#page=2','storm damage')} in December 2026.
++    Check ${external('https://www.sanclemente.gov/Facilities/Facility/Details/Pier-13','pier updates')} and posted limits.</p>`;
+   if(p.caution==='ventura')return html`<p class="adverse">Ventura Pier is closed beyond Beach House Fish.
+@@ -91,4 +95,2 @@
+     Check ${external('https://www.ci.oceanside.ca.us/government/public-works/beaches-pier/pier','city updates')} before heading out.</p>`;
+-  if(p.id==='c1432')return html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
+-    Check ${external('https://www.parks.ca.gov/?page_id=653','State Parks')} for access updates.</p>`;
+   if(p.caution==='park')return html`<p class="adverse">Leo Carrillo State Park is closed. Skip this entry and check
+@@ -100,3 +102,3 @@
+   if(p.caution)return html`<p class="adverse">Access and protected water unverified. Forecast reference only.</p>`;
+-  if(!p.access && ['Beach','Cove','Pier'].includes(p.type))return html`<p class="caption">Forecast reference only. Public access unconfirmed.</p>`;
++  if(p.id!=='c1432' && !p.access && ['Beach','Cove','Pier'].includes(p.type))return html`<p class="caption">Forecast reference only. Public access unconfirmed.</p>`;
+   return '';
+@@ -240,3 +242,12 @@
+ export async function openCoast(root,places,load,active){
+-  const trip=readTrip(location.hash,nowSec());
++  const id=location.hash.split(':')[1];
++  let pin;
++  if(id==='map' || id.startsWith('pin-')){
++    const {openPinMap,resolvePin}=await import('./coast-map.js');
++    if(!active())return;
++    if(id==='map')return openPinMap(root,places,load,active,credits);
++    pin=await resolvePin(id,places,load);
++    if(!active())return;
++  }
++  const trip=readTrip(location.hash,nowSec(),pin);
+   if(!trip)throw Error('Invalid coast link');
+@@ -250,3 +261,4 @@
+     <section class="choose coast-plan">
+-      <a class="link" href="/rebuild-a/9ba2424af790d98fda2a/?view=places">${icon('back',16)} All places</a>
++      <div class="section-line"><a class="link" href="/rebuild-a/9ba2424af790d98fda2a/?view=places">${icon('back',16)} All places</a>
++        ${area && html`<a class="link" href="#coast:map:${area.region}:${spot.id}">${icon('map',16)} Pick on map</a>`}</div>
+       <div class="eyebrow">${lead(spot)} · ${spot.type}</div>
+@@ -254,2 +266,6 @@
+       ${warning(spot)}
++      ${pin?.protectedWater && pin.caution!=='zone' && warning({caution:'zone'})}
++      ${(spot.id==='c1432'||pin?.tamarack) && html`<p class="adverse">Tamarack lot closed to vehicles as of Dec 18, 2026.
++        Check ${external('https://www.parks.ca.gov/?page_id=653','State Parks')} for access updates.</p>`}
++      ${pin && html`<p>Approximate destination. Check local access before setting out.</p>`}
+       <div id="water-plan">${!area?html`<p>This place is outside our coastal forecast area.</p>`:
+@@ -284,3 +300,4 @@
+     const booking=mode==='Charter';
+-    const services=access(trip,result);
++    const limited='unconfirmed' in spot && spot.unconfirmed;
++    const services=limited?'':access(trip,result);
+     const entry=approach(spot);
+@@ -290,3 +307,3 @@
+       ${entry && html`<section class="card inset"><h2>Access</h2>${entry}</section>`}
+-      ${mode!=='Boat' && !booking && compare(trip,result)}
++      ${mode!=='Boat' && !booking && !limited && compare(trip,result)}
+       ${!booking && services}`);
+--- a/style.css
++++ b/style.css
+@@ -127,2 +127,11 @@
+ .coast-plan h2{margin-bottom:6px}
++[data-pick-coast],.coast-plan>.section-line a{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;margin:0;text-decoration:none}
++[data-pick-coast]{justify-content:center;margin:4px auto -10px}
++.pin-map{width:min(100%,920px);min-height:100dvh;margin:auto;background:var(--fog);padding:12px var(--pad) 45px}
++.pin-map select{width:100%;font:inherit;font-weight:700;color:inherit;background:white;border:1px solid var(--edge);border-radius:12px;padding:10px;min-height:48px;margin:14px auto 10px}
++.pin-view{position:relative;margin-bottom:18px}
++#drop-pin{display:block;touch-action:none;width:100%;height:clamp(255px,100svh - 397px,580px);border-radius:20px;cursor:crosshair}
++.pin-view .circle{position:absolute;right:12px;bottom:12px}
++#pin-plus{bottom:64px}
++#use-pin{width:100%;min-height:50px;margin:14px auto 8px}
+ .empty{padding:14px 20px;text-align:center}
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1464,3 +1464,3 @@
+   ["p68","San Antonio Pier","Pier","Alameda",-122.24485,37.78426,"","","check"],
+-  ["p69","San Clemente Pier","Pier","Orange",-117.62026,33.41954,"san-pedro-orange-county","",""],
++  ["p69","San Clemente Pier","Pier","Orange",-117.62026,33.41954,"san-pedro-orange-county","","damage"],
+   ["p7","Avila Pier","Pier","San Luis Obispo",-120.73438,35.17855,"morro-bay","","listed"],
+--- a/app.js
++++ b/app.js
+@@ -140,2 +140,5 @@
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
++// A directory link can change the fragment while those imports are in
++// flight. Before the directory arrives, start() reads the latest URL.
++window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
+ load(placesURL).then(start).catch(fail);
+@@ -1060,3 +1063,2 @@
+ }
+-window.addEventListener('popstate',()=>route().catch(fail));
+ window.addEventListener('online',()=>void reconnect());

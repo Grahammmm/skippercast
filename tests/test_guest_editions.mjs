@@ -125,7 +125,7 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const trip=await size(scripts);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
-  for(const name of ['picker','coast','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
+  for(const name of ['picker','coast','coast-map','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
@@ -202,6 +202,38 @@ test('the coastal rock overview extends the map without modifying any survey cel
   for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
 });
 
+test('an optional destination map reopens coastal pins in all 21 regions without routing to a port',async()=>{
+  assert.ok(file('coast-map'),'the map picker is an optional guest module');
+  const {chart,project,pinAt,resolvePin}=await load('coast-map');
+  const {lookup}=await load('coast-names');
+  const {nearby,readTrip}=await load('coast');
+  const places=await data('places');
+  const json=async path=>{
+    assert.ok(path.startsWith(scope+'maps/'),'use the same guest version for the shoreline and exclusions');
+    return JSON.parse(await read(new URL('client'+path,kit)));
+  };
+  assert.equal(places.areas.length,21);
+  for(const a of places.areas){
+    const m=await chart(a.region,json);
+    const xy=a.region==='outer-islands-borderland'?lookup('two-harbors').xy:a.xy;
+    const pin=pinAt(m,...project(xy,m.frame).map(Math.round));
+    assert.ok(pin,a.region);
+    assert.deepEqual(await resolvePin(pin.id,places,json),pin);
+    assert.equal(readTrip('#coast:'+pin.id+':Shore',0,pin).spot.id,pin.id);
+    assert.ok(nearby(pin,'Shore').every(p=>p.access && !p.caution && p.island===pin.island));
+  }
+  const m=await chart('morro-bay',json);
+  const edge=pinAt(m,...project(lookup('g247633').xy,m.frame).map(Math.round));
+  assert.ok(edge.protectedWater && edge.caution==='notice','keep overlapping warnings');
+  const pier=lookup('p69'),orange=await chart(pier.region,json);
+  const [x,y]=project(pier.xy,orange.frame).map(Math.round);
+  assert.ok(!nearby(lookup('g1661376'),'Shore').some(p=>p.id===pier.id),'check access after storm damage');
+  assert.equal(pinAt(orange,x-4,y).caution,'damage');
+  assert.equal(lookup('p55').caution,'','do not transfer the beachfront closure to the harbor pier');
+  assert.equal(await resolvePin('pin-unknown-81000-212345',places,()=>assert.fail('unexpected fetch')),undefined);
+  await assert.rejects(chart(m.id,path=>path.endsWith('.habitat.json')?null:json(path)));
+});
+
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
   const {searchCoast,lookup}=await load('coast-names');
   const {nearby}=await load('coast');
@@ -248,7 +280,7 @@ test('only the picker installs with Trip and visited coastal search and estimate
   events.install({waitUntil:p=>{task=p;}});await task;
   assert.ok(added.includes(scope+file('app')));
   assert.ok(added.includes(scope+file('picker')));
-  for(const id of ['coast','coast-names'])assert.ok(!added.includes(scope+file(id)));
+  for(const id of ['coast','coast-names','coast-map'])assert.ok(!added.includes(scope+file(id)));
   assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
   assert.deepEqual(calls,[]);
   const get=async id=>{
@@ -262,11 +294,11 @@ test('only the picker installs with Trip and visited coastal search and estimate
   bad=false;
   for(const connected of [true,false]){
     online=connected;
-    for(const id of ['seabed','estimated-central','coast-names','coast'])
+    for(const id of ['seabed','estimated-central','coast-names','coast','coast-map'])
       assert.equal(await (await get(id)).text(),await read(join(root,file(id))));
-    assert.equal(store.size,4);
+    assert.equal(store.size,5);
   }
-  assert.deepEqual(calls,['estimated-central','seabed','estimated-central','coast-names','coast'].map(id=>scope+file(id)));
+  assert.deepEqual(calls,['estimated-central','seabed','estimated-central','coast-names','coast','coast-map'].map(id=>scope+file(id)));
   assert.equal((await get('estimated-north')).status,503);
 });
 
@@ -762,7 +794,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['picker','coast-names','coast','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['picker','coast-names','coast','coast-map','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
