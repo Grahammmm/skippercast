@@ -4,6 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -97,6 +99,104 @@ class LifecycleRuleTests(unittest.TestCase):
     def test_deploy_applies_the_rules(self):
         deploy = (ROOT / 'scripts' / 'cloudflare_deploy.sh').read_text()
         self.assertIn('scripts/r2_lifecycle.py --bucket "$BUCKET"', deploy)
+
+    def test_feed_bucket_default_is_unchanged(self):
+        seen = []
+        env = {'CLOUDFLARE_API_TOKEN': 't', 'CLOUDFLARE_ACCOUNT_ID': 'a'}
+        with mock.patch.dict(os.environ, env), mock.patch('subprocess.run', lambda c: seen.append(c) or mock.Mock(returncode=0)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop('R2_BUCKET', None)
+            self.assertEqual(r2_lifecycle.main([]), 0)
+            os.environ['R2_BUCKET'] = 'feeds-from-env'
+            self.assertEqual(r2_lifecycle.main([]), 0)
+        self.assertEqual([c[5] for c in seen], ['skippercast-feeds', 'feeds-from-env'])
+
+
+class BackupLifecycleTests(unittest.TestCase):
+    """The private backup bucket: every deploy writes a full D1 export to d1/; it must expire."""
+
+    def setUp(self):
+        self.config = r2_lifecycle.backup_rules()
+
+    def test_d1_exports_expire_after_thirty_days(self):
+        rule = next(r for r in self.config['rules'] if r['conditions'].get('prefix') == 'd1/')
+        self.assertEqual(rule['id'], 'd1-exports')
+        self.assertTrue(rule['enabled'])
+        self.assertEqual(rule['deleteObjectsTransition']['condition'], {'type': 'Age', 'maxAge': 30 * 86400})
+
+    def test_only_the_exports_expire(self):
+        # secrets/vapid.json (the Web Push pair) lives in the same bucket and must never expire.
+        deleting = [r for r in self.config['rules'] if 'deleteObjectsTransition' in r]
+        self.assertEqual([r['conditions'] for r in deleting], [{'prefix': 'd1/'}])
+        self.assertEqual(len({r['id'] for r in self.config['rules']}), len(self.config['rules']))
+        default = next(r for r in self.config['rules'] if r['id'] == 'Default Multipart Abort Rule')
+        self.assertEqual(default['conditions'], {})
+        self.assertNotIn('deleteObjectsTransition', default)
+
+    def test_the_deploy_writes_exports_under_the_expiring_prefix(self):
+        deploy = (ROOT / 'scripts' / 'cloudflare_deploy.sh').read_text()
+        self.assertIn('r2 object put "$BACKUP_BUCKET/d1/$stamp-', deploy)
+        self.assertIn('BACKUP_BUCKET=${R2_BACKUP_BUCKET:-skippercast-backups}', deploy)
+        self.assertEqual(r2_lifecycle.BACKUP_BUCKET, 'skippercast-backups')
+
+    def test_print_shows_the_backup_rules(self):
+        out = io.StringIO()
+        with mock.patch('subprocess.run') as run, contextlib.redirect_stdout(out):
+            self.assertEqual(r2_lifecycle.main(['--backups', '--print']), 0)
+        run.assert_not_called()
+        self.assertEqual(json.loads(out.getvalue()), self.config)
+
+    def test_apply_targets_the_backup_bucket(self):
+        seen = []
+
+        def fake_run(command):
+            seen.append((command[5], json.loads(Path(command[command.index('--file') + 1]).read_text())))
+            return mock.Mock(returncode=0)
+        env = {'CLOUDFLARE_API_TOKEN': 't', 'CLOUDFLARE_ACCOUNT_ID': 'a'}
+        with mock.patch.dict(os.environ, env), mock.patch('subprocess.run', fake_run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop('R2_BACKUP_BUCKET', None)
+            os.environ['R2_BUCKET'] = 'feeds-must-not-be-used'
+            self.assertEqual(r2_lifecycle.main(['--backups']), 0)
+            os.environ['R2_BACKUP_BUCKET'] = 'backups-from-env'
+            self.assertEqual(r2_lifecycle.main(['--backups']), 0)
+            self.assertEqual(r2_lifecycle.main(['--backups', '--bucket', 'named']), 0)
+        self.assertEqual([bucket for bucket, _ in seen], ['skippercast-backups', 'backups-from-env', 'named'])
+        self.assertTrue(all(config == self.config for _, config in seen))
+
+    def run_deploy_slice(self, lifecycle_status):
+        # The deploy's backup-bucket block, from creating the bucket to the export stamp, with stub tools.
+        source = (ROOT / 'scripts/cloudflare_deploy.sh').read_text()
+        start = source.index('if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET"',
+                             source.index('echo "D1 restore bookmark before migrations'))
+        end = source.index('stamp=$(date -u ', start)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'bin').mkdir()
+            stub = folder / 'bin' / 'python3'
+            stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{folder}/calls"\nexit {lifecycle_status}\n')
+            stub.chmod(0o755)
+            script = folder / 'slice.sh'
+            script.write_text('set -euo pipefail\nWRANGLER=true\nBACKUP_BUCKET=fixture-private\n'
+                              + source[start:end] + 'printf "%s\\n" exported\n')
+            result = subprocess.run(['bash', str(script)], cwd=tmp, text=True, capture_output=True, timeout=10,
+                                    env={'PATH': f'{folder}/bin:{os.defpath}'})
+            calls = (folder / 'calls').read_text().splitlines() if (folder / 'calls').exists() else []
+        return result, calls
+
+    def test_deploy_applies_the_backup_rules_before_the_export(self):
+        result, calls = self.run_deploy_slice(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ['scripts/r2_lifecycle.py --backups --bucket fixture-private'])
+        self.assertIn('exported', result.stdout)
+        self.assertNotIn('::warning', result.stdout)
+
+    def test_a_failed_rule_update_warns_and_the_deploy_continues(self):
+        result, calls = self.run_deploy_slice(1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(calls), 1)
+        self.assertIn('::warning title=R2 lifecycle::backup export expiry not applied to fixture-private', result.stdout)
+        self.assertIn('exported', result.stdout)
 
 
 if __name__ == '__main__':

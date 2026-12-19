@@ -45,7 +45,7 @@ Migrations are forward-only. Prefer a new corrective migration in a PR. If data 
 
 1. Find the bookmark in the deploy log ("D1 restore bookmark before migrations").
 2. Restore: `npx --yes wrangler@4.142.0 d1 time-travel restore skippercast --bookmark <bookmark> --config wrangler.deploy.jsonc` (create the config with the real database id from `wrangler d1 list`).
-3. If Time Travel is out of its retention window, download the export from `skippercast-backups/d1/` and import it into a fresh database with `wrangler d1 execute <db> --remote --file <export.sql>`, then point the binding at it.
+3. If Time Travel is out of its retention window, download the export from `skippercast-backups/d1/` (kept 30 days after upload) and import it into a fresh database with `wrangler d1 execute <db> --remote --file <export.sql>`, then point the binding at it.
 4. Roll the Worker back to the version matching that schema (above).
 
 Never download exports to a shared machine or attach them to issues: they contain users' trips and push endpoints.

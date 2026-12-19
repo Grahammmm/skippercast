@@ -148,6 +148,11 @@ echo "D1 restore bookmark before migrations: ${bookmark:-unavailable}"
 if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET" 2>&1); then
   echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BACKUP_BUCKET"; exit 1; }
 fi
+# The exports expire D1_EXPORT_DAYS after upload (lifecycle rule on d1/ only), so an
+# erased account or a row past its retention period leaves the backups within that time.
+if ! python3 scripts/r2_lifecycle.py --backups --bucket "$BACKUP_BUCKET"; then
+  echo "::warning title=R2 lifecycle::backup export expiry not applied to $BACKUP_BUCKET (see docs/operations/runbooks/d1-restore.md)"
+fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 # Wrangler can print a signed export URL on either stream. Never forward or
 # persist its diagnostics in Actions; log only the failed stage.
