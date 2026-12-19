@@ -297,7 +297,7 @@ test('Pismo Pier uses its own shore waves and opens the same trip at Port San Lu
   assert.equal(nearHour(coastalPoint(feed,result.place,now),start,now),undefined);
 });
 
-test('coastal dive filters use the current guest chart, public approaches and exclusion layer',async()=>{
+test('coastal dive comparisons use the guest chart and restrictions without promising entry',async()=>{
   assert.ok(file('coast-dive'),'optional guest depth comparison');
   const {diveCharts,compareDepths,waveExposure}=await load('coast-dive');
   const {lookup}=await load('coast-names');
@@ -319,11 +319,15 @@ test('coastal dive filters use the current guest chart, public approaches and ex
     const picks=(limit,reach=500)=>compareDepths(survey,p,limit,reach,trip.target);
     const [self,...nearby]=picks(depth);
     assert.deepEqual([self.spot.id,self.reading.feet,self.reading.yards],[id,depth,yards]);
-    assert.ok(self.source.credit && nearby.every(q=>q.spot.access && !q.spot.caution));
+    assert.ok(self.source.credit && nearby.every(q=>!q.spot.caution && q.spot.region===p.region &&
+      q.spot.island===p.island && q.reading.feet<=depth && q.reading.yards<=500));
     assert.ok(!picks(5).some(q=>q.spot.id===id));
     assert.equal(picks(depth,100).some(q=>q.spot.id===id),yards<=100);
     if(id==='g256043'){
-      assert.deepEqual(nearby.map(q=>q.spot.id),['g242056','g254125']);
+      assert.deepEqual(nearby.map(q=>q.spot.id),['g256031','g242056']);
+      assert.equal(nearby[0].spot.access,'');
+      assert.equal(nearby[1].spot.access,'CCC 1061');
+      assert.equal(lookup('g254125').caution,'zone','protected water near the listed approach');
       const area=places.areas.find(a=>a.region===p.region);
       const waveFrom=[0,3600,7200].map(t=>[start+t,180]);
       const state={start,recent:true,metrics:{wave:1},point:{waveFrom,seaKm:{[area.id]:2}}};
@@ -333,7 +337,7 @@ test('coastal dive filters use the current guest chart, public approaches and ex
       assert.equal(exposed(),null);
     }
   }
-  for(const id of ['g224133','g253313','g1872393','g1703090','p71','g248967']){
+  for(const id of ['g224133','g253313','g1872393','g1703090','p71','g248967','g1702709','p16','g238389']){
     const p=lookup(id),survey=await diveCharts(p.region,json);
     assert.deepEqual(compareDepths(survey,p,50,500,'halibut'),[]);
   }
@@ -515,7 +519,17 @@ test('the destination map reopens coastal pins in all 21 regions without routing
     assert.ok(pin,a.region);
     assert.deepEqual(await resolvePin(pin.id,places,json),pin);
     assert.equal(readTrip('#coast:'+pin.id+':Shore',0,pin).spot.id,pin.id);
-    assert.ok(nearby(pin,'Shore').every(p=>p.access && !p.caution && p.island===pin.island));
+    assert.ok(nearby(pin,'Shore').every(p=>!p.caution && p.island===pin.island && p.miles<=24));
+  }
+  for(const [id,match] of [['p16',/Crystal Pier closed/],['p32',/Goleta Pier/],['p40',/Malibu Pier/],
+    ['g1702709',/lower beaches closed/],['g238389',/Sacred Cove/],['g1702474',/Dec 15/]]){
+    const site=lookup(id),map=await chart(site.region,json);
+    const spot=pinAt(map,...project(site.xy,map.frame).map(Math.round));
+    assert.ok(spot.caution && site.caution,id);
+    assert.match(spot.notice.title,match);
+    assert.equal(spot.notice.url,site.notice.url);
+    if(site.caution==='zone')assert.ok(spot.protectedWater,id);
+    assert.deepEqual(await resolvePin(spot.id,places,json),spot);
   }
   const m=await chart('morro-bay',json);
   const edge=pinAt(m,...project(lookup('g247633').xy,m.frame).map(Math.round));
@@ -540,11 +554,20 @@ test('coastal place names preserve islands, distinguish piers and keep closed pl
   assert.equal(lookup('g1869806').caution,'');
   for(const mode of ['Shore','Spearfishing','Kayak']){
     const options=nearby(lookup('g1660513'),mode,'surfperch');
-    assert.ok(!options.some(p=>p.id==='g1869806'),'no public approach at this reference');
+    assert.equal(options.find(p=>p.id==='g1869806')?.access,'','no public approach claimed for Central Beach');
     assert.ok(options.some(p=>p.id==='g1702476' && p.access==='CCC 1586'));
-    assert.ok(options.every(p=>p.access && !p.caution));
+    assert.ok(options.every(p=>!p.caution && p.id!=='g1702475'));
   }
-  assert.equal(nearby(lookup('avalon'),'Shore')[0].access,'CDFW 6');
+  assert.equal(lookup('p6').access,'CDFW 6');
+  assert.ok(!nearby(lookup('avalon'),'Shore').some(p=>p.id==='p6'));
+  for(const id of ['g1661167','g248520']){
+    const choices=nearby(lookup(id),'Shore','halibut');
+    assert.equal(choices.length,3);
+    assert.ok(!choices.some(p=>p.id==='p16'),'Crystal Pier is listed but closed');
+  }
+  for(const id of ['p8','g1702455'])assert.ok(nearby(lookup(id),'Shore').some(p=>!p.access),id);
+  assert.equal(searchCoast('Royal Palms')[0].id,'g1702709');
+  assert.ok(!lookup('g251479').notice,'White Point in San Luis Obispo');
   assert.deepEqual(nearby(lookup('anacapa-island'),'Shore'),[]);
   const island=nearby(lookup('two-harbors'),'Shore');
   assert.ok(island.length && island.every(p=>p.island==='catalina' && !p.caution));
@@ -574,6 +597,10 @@ test('the Shore card keeps access limits beside the forecast after the heading s
     return shore;
   };
   for(const [id,notice] of [['leo-carrillo',/Leo Carrillo State Park is closed.*Skip this entry/s],
+    ['p16',/Crystal Pier closed for repairs.*protected water/s],['p32',/Goleta Pier.*limited.*hoist is closed/s],
+    ['g1702709',/Royal Palms lower beaches closed.*upper lot remain open/s],['g254159',/Point Dume access road closed to vehicles/],
+    ['g238389',/Sacred Cove beaches closed/],['g224133',/Gerstle Cove boat launch closed.*no-take/s],
+    ['g1873509',/no beach or ocean access/],['p76',/Dec 18, 2026.*water contact.*100 yards.*Santa Monica Pier/s],
     ['p86',/Ventura Pier is closed beyond Beach House Fish/],['p69',/San Clemente Pier access unconfirmed/],
     ['p97',/Near or inside protected water/],['p71',/San Simeon Pier and the lower parking lot/]]){
     const html=card(id);
@@ -582,7 +609,8 @@ test('the Shore card keeps access limits beside the forecast after the heading s
     assert.doesNotMatch(html,/on arrival|open sections|Check local signs|data-shore-target|coast-score/);
   }
   assert.match(card('g247633',{caution:'notice',protectedWater:true}),/Corallina Cove access is closed.*Near or inside protected water/s);
-  assert.match(card('g1869806'),/Public access unconfirmed/);
+  assert.match(card('g1869806'),/Check access and private property.*Public access unconfirmed/s);
+  assert.doesNotMatch(card('p76'),/Pier closed|deck closed/i);
   assert.doesNotMatch(card('g1869806'),/on arrival|Check local signs/);
   assert.match(card('c1432'),/Tamarack lot closed to vehicles.*coast-score.*data-shore-target/s);
   assert.doesNotMatch(card('p55'),/west end|lot closed/);
