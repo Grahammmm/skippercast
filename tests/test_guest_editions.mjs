@@ -202,6 +202,33 @@ test('the coastal rock overview extends the map without modifying any survey cel
   for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
 });
 
+test('Pismo Pier uses its own shore waves and opens the same trip at Port San Luis',async()=>{
+  const {readTrip,forecast,serviceTrip}=await load('coast');
+  const {coastalPoint,nearHour}=await load('conditions');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-13',start=windowStart(day,7),now=start-3600;
+  places.targets=tripCatalog((await data('guide')).species,true);
+  const trip=readTrip('#coast:p62:Shore:'+day+':7',now);
+  const result=forecast(places,trip,null,now,false);
+  const port=scope+'?place=port-san-luis&view=port#seeDay:port:Shore:'+day+':7';
+  assert.equal(serviceTrip(trip,result),port+':halibut');
+  assert.equal(serviceTrip(trip,{...result,service:{...result.service,group:'unknown'}}),port);
+  assert.equal(serviceTrip({...trip,mode:'Kayak'},result),'','the old port route would open Boat');
+  const iso=t=>new Date(t*1000).toISOString();
+  const issuedAt=iso(now-18*3600),fetchedAt=iso(now-12*3600);
+  const hours=[0,3].map(i=>({at:iso(start+i*3600),waveFt:i?4:2,periodS:i?10:12,qualityFlag:1,secondaryFlag:0}));
+  const row={id:'SL097',sourceId:'cdip-SL097',name:'Pismo Beach Pier',lat:35.13593,lon:-120.6609,issuedAt,fetchedAt,hours};
+  const feed={region_id:'morro-bay',source_id:'cdip-mop',schema_version:1,generated_at:fetchedAt,nearshore:[row],
+    sources:[{id:row.sourceId,issuedAt,kind:'forecast',outcome:'ok'}]};
+  const grid=coastalPoint(feed,result.place,now);
+  assert.deepEqual(nearHour(grid,start,now),{feet:4,period:12,from:null});
+  assert.equal(nearHour(grid,start,now+1),undefined);
+  assert.equal(coastalPoint(feed,result.service,now),undefined,'the service harbor has a separate station');
+  hours[1].secondaryFlag=1;
+  assert.equal(nearHour(coastalPoint(feed,result.place,now),start,now),undefined);
+});
+
 test('coastal dive filters use the current guest chart, public approaches and exclusion layer',async()=>{
   assert.ok(file('coast-dive'),'optional guest depth comparison');
   const {diveCharts,compareDepths,waveExposure}=await load('coast-dive');
