@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open a saved Port link to see the same forecast as on Trip. Shore and Spearfishing show nearshore waves separately from offshore seas. Charter shows the passenger forecast. Regional warnings stay visible as readings arrive and on pictures shared from the map.
+
 - When the app switches to a backup forecast, unexpired marine bulletins appear first. Open the notice to check each zone, including earlier bulletins. An expired advisory no longer supplies the end time for a boat trip.
 
 - Check the port forecast and come back to the same boat, hours and group estimate. The boat guide also shows your chosen fare example. Private quotes, extra costs and boarding questions stay on the original page.
