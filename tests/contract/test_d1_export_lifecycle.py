@@ -60,26 +60,60 @@ class ExportLifecycleTests(unittest.TestCase):
             'deleteObjectsTransition': {'condition': {'type': 'Age', 'maxAge': 7776000}},
         })
 
-    def test_add_once_and_read_back_unchanged_neighbors(self):
-        before = BANNER + DEFAULT + '\n\n' + OTHER
-        after = BANNER + '\n\n'.join([EXPIRE, OTHER, DEFAULT]) + '\n'
-        self.invoke(APPLY, before, 'unreported', after)
-        self.assertEqual(self.commands(), [
-            ['list', 'skippercast-backups'],
-            ['add', 'skippercast-backups', 'd1-deploy-exports', 'd1/', '--expire-days', '90'],
-            ['list', 'skippercast-backups'],
-        ])
-        for args in (APPLY, ['--check']):
-            self.invoke(args, after)
+    def test_only_lists_the_existing_rules(self):
+        for rules in [EXPIRE, '\n\n'.join([EXPIRE, OTHER, DEFAULT])]:
+            out, err = self.invoke(['--check'], BANNER + rules + '\n')
+            self.assertIn('90 days', out)
+            self.assertFalse(err)
             self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
 
-    def test_empty_bucket_requires_owner_apply(self):
-        self.invoke(['--check'], EMPTY, status=1)
-        self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
-        self.invoke(APPLY, EMPTY, '', BANNER + EXPIRE)
-        self.assertEqual(len(self.commands()), 3)
+    def test_empty_or_unrelated_rules_fail_without_writing(self):
+        for body in [EMPTY, BANNER + OTHER]:
+            out, err = self.invoke(['--check'], body, status=1)
+            self.assertFalse(out)
+            self.assertIn('absent', err)
+            self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
 
-    def test_refuse_mismatches_overlap_and_ambiguous_output_before_writing(self):
+    def test_concurrent_neighbor_cannot_be_lost_to_a_stale_writer(self):
+        # Simulate the old add operation. A second writer can commit OTHER
+        # after Wrangler reads the bucket, but before its replacement PUT.
+        # Losing OTHER still passes a before + EXPIRE comparison.
+        rules = [DEFAULT]
+        actions = []
+
+        def interleave(argv, **kwargs):
+            action = argv[4]
+            actions.append(action)
+            snapshot = list(rules)
+            if action == 'add':
+                rules.append(OTHER)
+                rules[:] = snapshot + [EXPIRE]
+            return subprocess.CompletedProcess(argv, 0, BANNER + '\n\n'.join(snapshot))
+
+        self.call.side_effect = interleave
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                status = d1.main(APPLY)
+            except SystemExit as refused:
+                status = refused.code
+        self.assertEqual(actions, [], (actions, rules, status))
+        self.assertEqual(status, 2)
+        self.assertEqual(rules, [DEFAULT])
+
+        # An actual read can itself be stale. No PUT is allowed in response.
+        def racing_list(argv, **kwargs):
+            result = interleave(argv, **kwargs)
+            if argv[4] == 'list' and OTHER not in rules:
+                rules.append(OTHER)
+            return result
+
+        self.call.side_effect = racing_list
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(d1.main(['--check']), 1)
+        self.assertEqual(actions, ['list'])
+        self.assertEqual(rules, [DEFAULT, OTHER])
+
+    def test_refuse_mismatches_overlap_and_ambiguous_output(self):
         cases = ['', BANNER, BANNER.replace('backups', 'feeds') + DEFAULT,
                  BANNER + EXPIRE.replace('Yes', 'No'), BANNER + EXPIRE.replace('90', '30'),
                  BANNER + EXPIRE.replace('d1/', 'different/'), BANNER + EXPIRE + '\n\n' + EXPIRE,
@@ -88,27 +122,21 @@ class ExportLifecycleTests(unittest.TestCase):
                   for prefix in ['(all prefixes)', 'd', 'd1', 'd1/', 'd1/2026', '']]
         for case in cases:
             with self.subTest(case=case):
-                self.invoke(APPLY, case, status=1)
+                self.invoke(['--check'], case, status=1)
                 self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
 
-    def test_missing_or_changed_rules_after_add_fail(self):
-        for after in [DEFAULT, EXPIRE, DEFAULT.replace('7 days', '2 days') + '\n\n' + EXPIRE]:
-            self.invoke(APPLY, BANNER + DEFAULT, '', BANNER + after, status=1)
-            self.assertEqual([c[0] for c in self.commands()], ['list', 'add', 'list'])
+    def test_failed_list_does_not_disclose_output(self):
+        failure = subprocess.CalledProcessError(1, ['wrangler'], output='raw diagnostics')
+        out, err = self.invoke(['--check'], failure, status=1)
+        self.assertNotIn('raw diagnostics', out + err)
+        self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
 
-    def test_failure_at_each_step_stops_without_disclosing_output(self):
-        for prefix in ([], [EMPTY], [EMPTY, 'raw diagnostics']):
-            failure = subprocess.CalledProcessError(1, ['wrangler'], output='raw diagnostics')
-            out, err = self.invoke(APPLY, *prefix, failure, status=1)
-            self.assertNotIn('raw diagnostics', out + err)
-            self.assertEqual(len(self.commands()), len(prefix) + 1)
-
-    def test_missing_tool_or_timeout_stops_and_requires_readback(self):
+    def test_missing_tool_or_timeout_stops_without_a_retry(self):
         for problem in [FileNotFoundError(), subprocess.TimeoutExpired('wrangler', 60)]:
-            out, err = self.invoke(APPLY, EMPTY, problem, status=1)
+            out, err = self.invoke(['--check'], problem, status=1)
             self.assertFalse(out)
-            self.assertIn('Check the bucket before retrying', err)
-            self.assertEqual([c[0] for c in self.commands()], ['list', 'add'])
+            self.assertIn('Could not confirm', err)
+            self.assertEqual(self.commands(), [['list', 'skippercast-backups']])
 
     def test_correct_name_alone_is_not_verification(self):
         for rule in [EXPIRE.replace('d1/', '(all prefixes)'), EXPIRE.replace('90', '30'),
@@ -121,7 +149,7 @@ class ExportLifecycleTests(unittest.TestCase):
         for key, value in [('R2_BUCKET', 'skippercast-backups'), ('R2_BACKUP_BUCKET', 'skippercast-feeds'),
                            ('R2_BACKUP_BUCKET', 'another-private-bucket')]:
             with patch.dict(os.environ, {key: value}):
-                self.invoke(APPLY, status=1)
+                self.invoke(['--check'], status=1)
                 self.call.assert_not_called()
 
     def test_no_bucket_override_or_implicit_write(self):

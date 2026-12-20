@@ -1,7 +1,7 @@
-"""Owner-only lifecycle for private D1 deploy exports. No arguments prints the rule offline.
+"""Read-only lifecycle check for private D1 deploy exports. No arguments prints the rule offline.
 
 Run from the repository root with python3 -B -m scripts.d1_export_lifecycle.
-See docs/operations/runbooks/d1-restore.md before using either connected mode.
+See docs/operations/runbooks/d1-restore.md before using the owner-only --check.
 """
 import argparse
 import json
@@ -25,22 +25,24 @@ class Stop(Exception):
     """A lifecycle check failed. Diagnostics deliberately omit command output."""
 
 
-def lifecycle(action, *args):
+def listing():
+    # Even a named Wrangler add replaces the complete ruleset. A second
+    # writer between its GET and PUT can disappear without a trace on readback.
     try:
         result = subprocess.run(
-            [str(WRANGLER), 'r2', 'bucket', 'lifecycle', action, BUCKET, *args],
+            [str(WRANGLER), 'r2', 'bucket', 'lifecycle', 'list', BUCKET],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, check=True, timeout=60,
         )
     except (OSError, subprocess.SubprocessError, UnicodeError):
-        raise Stop(f'Could not confirm lifecycle {action}. Check the bucket before retrying.') from None
+        raise Stop('Could not confirm the lifecycle listing. Inspect the bucket before retrying.') from None
     return result.stdout
 
 
 def read_rules():
     # Pinned Wrangler prints labelled records, with no JSON flag. Fail closed
     # on a changed format or a partial list. Never pass parsed text to a command.
-    output = lifecycle('list')
+    output = listing()
     parts = output.split(f"Listing lifecycle rules for bucket '{BUCKET}'...\n")
     if len(parts) != 2:
         raise Stop('Unrecognized lifecycle listing.')
@@ -68,31 +70,22 @@ def read_rules():
     return rules
 
 
-def run(apply):
+def check():
     if os.environ.get('R2_BACKUP_BUCKET', BUCKET) != BUCKET or os.environ.get('R2_BUCKET') == BUCKET:
         raise Stop('Unexpected bucket settings. Confirm the private deploy destination.')
-    before = read_rules()
-    if NAME not in before:
-        if not apply:
-            raise Stop('Deploy export expiry is absent.')
-        # add preserves the other rules. Never replace a bucket with a one-rule file.
-        lifecycle('add', NAME, PREFIX, '--expire-days', str(DAYS))
-        if read_rules() != {**before, NAME: EXPECTED}:
-            raise Stop('Lifecycle readback differs. Inspect the bucket before retrying.')
-    print(f'Verified {BUCKET}/{PREFIX} expiry at {DAYS} days.')
+    if NAME not in read_rules():
+        raise Stop('Deploy export expiry is absent.')
+    print(f'Listing shows {BUCKET}/{PREFIX} expiry at {DAYS} days. Confirm actual expiry separately.')
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--check', action='store_true', help='owner only, verify lifecycle settings')
-    mode.add_argument('--apply', choices=[BUCKET], help='owner only, add the rule if absent, then verify')
-    args = parser.parse_args(argv)
-    if not (args.check or args.apply):
+    parser.add_argument('--check', action='store_true', help='owner only, read the current lifecycle listing')
+    if not parser.parse_args(argv).check:
         print(json.dumps(expire(NAME, PREFIX, DAYS), indent=2))
         return 0
     try:
-        run(bool(args.apply))
+        check()
     except Stop as error:
         print(error, file=sys.stderr)
         return 1
