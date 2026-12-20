@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SkipperCast opens in Spanish if your browser lists Spanish before English. The language you choose on this device takes priority. A shared link can still open in its own language for one visit.
+
 - Share a plotted boat day from Trip with the launch, stops, speed and return time included. Choose “Share forecast only” to leave the route out. Back, reload and a language change keep the plotted day on this visit.
 
 - When you show a boat plan on the map, Trip and Port now check marine alerts through the same return deadline. Fishing and comfort scores still show the hours they cover.

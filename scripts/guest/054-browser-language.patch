@@ -1,0 +1,27 @@
+--- a/places.js
++++ b/places.js
+@@ -25,7 +25,20 @@
+
++// A link chooses this visit only. With no saved choice, follow the first
++// supported language in browser order, including regional variants.
++export function initialLanguage(langs,saved,browser){
++  if(langs.length)return langs.length===1 && langs[0]==='es'?'es':'en';
++  if(saved==='es' || saved==='en')return saved;
++  const {languages,language}=browser||{};
++  for(const tag of languages?.length?languages:[language]){
++    const code=tag?.toLowerCase().split('-')[0];
++    if(code==='es' || code==='en')return code;
++  }
++  return 'en';
++}
++
+ export async function loadLanguage(){
+-  const url=new URL(location.href),langs=url.searchParams.getAll('lang');
+-  let lang=langs.length===1?langs[0]:'en';
+-  if(!langs.length)try{lang=localStorage.getItem(preference)||'en';}catch{ /* Default to English. */ }
+-  if(lang==='es'){
++  const langs=new URL(location.href).searchParams.getAll('lang');
++  let saved;
++  if(!langs.length)try{saved=localStorage.getItem(preference);}catch{ /* Storage can be blocked. */ }
++  if(initialLanguage(langs,saved,guestOnly?navigator:null)==='es'){
+     try{useSpanish(await import('./spanish.js'));}catch{

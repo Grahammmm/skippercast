@@ -875,6 +875,35 @@ test('select alerts for the chosen hours before showing regional notices or expi
   assert.match(draw(),/Window ended/);
 });
 
+test('the guest uses browser order only when the link and device give no language',async()=>{
+  const entry=file('places');
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[entry],write:false,bundle:true,
+    format:'cjs',define:{'import.meta.url':JSON.stringify(pathToFileURL(join(root,entry)).href)}});
+  const spanish=['fr-CA','es-MX','en'],english=['en-US','es'];
+  for(const [languages,choice,query,expected] of [
+    [spanish,null,'','es'],[english,null,'','en'],[['fr-CA'],null,'','en'],
+    [spanish,'en','','en'],[english,'es','','es'],
+    [spanish,'es','?lang=en','en'],[english,'en','?lang=es','es'],
+    [spanish,'blocked','','es'],[spanish,null,'?lang=es&lang=en','en']
+  ]){
+    const module={exports:{}},documentElement={hasAttribute:k=>k==='data-guest-only'};
+    const location=new URL('https://example.org'+scope+query);
+    let writes=0;
+    const localStorage={getItem(key){
+      assert.equal(key,'rebuild-a-language-v1');
+      if(choice==='blocked')throw Error('Storage unavailable');
+      return choice;
+    },setItem(){writes++;}};
+    const history={replaceState(_state,_title,url){location.href=url.href;}};
+    runInNewContext(outputFiles[0].text,{module,URL,location,history,localStorage,navigator:{languages},
+      document:{documentElement,querySelector:()=>null}});
+    assert.equal(await module.exports.loadLanguage(),true);
+    assert.equal(documentElement.lang,expected);
+    assert.equal(writes,0);
+    if(!query)assert.equal(location.search,expected==='es'?'?lang=es':'');
+  }
+});
+
 test('a copied trip and each alternate override either language preference for this visit only',async()=>{
   const {loadLanguage,pageLanguage}=await load('places');
   const {useSpanish}=await load('ui');
@@ -1386,6 +1415,11 @@ test('the new app loads its own stylesheet online and offline while guides keep 
   const css = await read(join(root,style));
   assert.equal(style,'style.' + createHash('sha256').update(css).digest('hex').slice(0,16) + '.css');
   assert.match(css,/\.days \[data-limited\] strong::before/);
+  // A tab open before language detection still asks for this exact sheet.
+  const prior='style.990a0791b4764a55.css';
+  assert.ok(edition.staticFiles.includes(prior));
+  const before=await read(join(root,prior));
+  assert.equal(prior,'style.'+createHash('sha256').update(before).digest('hex').slice(0,16)+'.css');
   assert.equal(await read(join(root,'style.css')),await read(new URL('client'+scope+'style.css',kit)));
 });
 
