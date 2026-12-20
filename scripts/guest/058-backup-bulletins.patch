@@ -1,0 +1,89 @@
+--- a/app.js
++++ b/app.js
+@@ -602,3 +602,3 @@
+     for(const e of known?.events||[])if(e.until>nowSec() && !zone.events.some(
+-      a=>a.name===e.name && a.from===e.from && a.until===e.until))zone.events.push(e);
++      a=>a.name===e.name && a.from===e.from && a.until===e.until && a.expires===e.expires))zone.events.push(e);
+   }
+--- a/conditions.js
++++ b/conditions.js
+@@ -187,2 +187,7 @@
+
++function bulletinNames(warnings){
++  const unexpired=warnings.filter(e=>!e.expired);
++  return [...new Set((unexpired.length?unexpired:warnings).map(e=>e.name))].map(hazard).join(' · ');
++}
++
+ // Preferences for planning. Neither a charter rating nor a dive score
+@@ -201,3 +206,4 @@
+     const title=bulletin?'Check your sailing':comfortScore==null?'Ask the landing':rough?'A rougher ride':roll?'Some roll likely':'Lighter seas';
+-    const reason=bulletin?tr('Ask your captain about the {0} before traveling.',hazard(bulletin)):
++    const reason=bulletin?tr(state.warnings[0].expired?'Check for updates on the {0} before leaving.':
++      'Ask your captain about the {0} before traveling.',bulletinNames(state.warnings)):
+       !m || check?tr('Confirm the sailing and latest conditions with the landing.'):
+@@ -264,3 +270,3 @@
+   const dive=mode==='Spearfishing',ref=guide.access[place.id],{buoy,color,grid}=d;
+-  const warning=r.warnings.length?row('warnings','warning',hazard(r.warnings[0].name),r.checked?'Marine waters':'Recheck marine bulletins'):
++  const warning=r.warnings.length?row('warnings','warning',bulletinNames(r.warnings),r.checked?'Marine waters':'Recheck marine bulletins'):
+     !r.checked?row('warnings','warning','Check marine bulletins'):'';
+--- a/day.js
++++ b/day.js
+@@ -79,2 +79,6 @@
+
++// A backup lacks a fresh check even when a bulletin has time left.
++// Keep the expired rows for the notice and all rating checks.
++export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
++
+ /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
+@@ -90,3 +94,4 @@
+       if (e.from < start + duration*3600 && e.until > start) {
+-        warnings.push({...e, zone:code, stale:e.expires <= now || !fresh(z.checked,now,6)});
++        const expired=e.expires<=now;
++        warnings.push({...e, zone:code, expired, stale:expired || !fresh(z.checked,now,6)});
+       }
+@@ -95,3 +100,3 @@
+   }
+-  return {warnings,checked};
++  return {warnings:warnings.sort(bulletinPriority),checked};
+ }
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,2 +1,2 @@
+-import {timeline,assess,clock,checkZones,nowSec,shortDay,hourLabel,windowStart} from './day.js';
++import {timeline,assess,clock,checkZones,bulletinPriority,nowSec,shortDay,hourLabel,windowStart} from './day.js';
+ import {html,icon,external,fishName,tr,hazard} from './ui.js';
+@@ -101,3 +101,3 @@
+     for(const e of row?.warnings||[]){
+-      if(e.from<=back && e.until>start)alerts.set([e.name,e.from,e.until].join('/'),e);
++      if(e.from<=back && e.until>start)alerts.set([e.zone,e.name,e.from,e.until,e.expired].join('/'),e);
+     }
+@@ -154,3 +154,3 @@
+   for(let h=hour(t);h<=back;h+=3600)check(at(launch,h));
+-  const events=[...alerts.values()].sort((a,b)=>a.from-b.from || a.until-b.until);
++  const events=[...alerts.values()].sort(boatOrder);
+   const warning=[...new Set(events.map(e=>e.name))].join(' · ') || null;
+@@ -182,5 +182,17 @@
+ // Keep the itinerary and the chart on the same Pacific clock.
++const boatOrder=(a,b)=>bulletinPriority(a,b) || a.from-b.from || a.until-b.until;
+ function alertTimes(events,start,back) {
+-  return [...new Set(events.map(e=>hazard(e.name)+(e.from>start?tr(' from {0}',clock(e.from)):'')+
+-    (e.until<=back?tr(' until {0}',clock(e.until)):'')))].join(' · ');
++  // An expired bulletin does not establish a cutoff for the crew.
++  // Keep its caution if the newer interval covers only part of the trip.
++  const lines=new Set();
++  for(const e of events){
++    if(e.expired){
++      const related=events.filter(a=>!a.expired && a.name===e.name);
++      if(!related.some(a=>a.zone===e.zone && a.from<=Math.max(start,e.from) &&
++          (a.until>=e.until || a.until>back)))
++        lines.add((related.length && e.zone?e.zone:hazard(e.name))+' ('+tr('Recheck')+')');
++    }else lines.add(hazard(e.name)+(e.from>start?tr(' from {0}',clock(e.from)):'')+
++      (e.until<=back?tr(' until {0}',clock(e.until)):''));
++  }
++  return [...lines].join(' · ');
+ }
+@@ -196,3 +208,3 @@
+   const returnAt=r.start+(plan.back-slot)*3600;
+-  const events=alerts.warnings.sort((a,b)=>a.from-b.from || a.until-b.until);
++  const events=alerts.warnings.sort(boatOrder);
+   const extra=matching && plan.route?.warning?.split(' · ').filter(n=>!events.some(e=>e.name===n)) || [];

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the app switches to a backup forecast, unexpired marine bulletins appear first. Open the notice to check each zone, including earlier bulletins. An expired advisory no longer supplies the end time for a boat trip.
+
 - Check the port forecast and come back to the same boat, hours and group estimate. The boat guide also shows your chosen fare example. Private quotes, extra costs and boarding questions stay on the original page.
 
 - Pick a stop order for your boat day and keep it when you change the launch, speed or return time. If the order is unavailable, choose a new one before sharing. Leave it on Automatic for updated suggestions.

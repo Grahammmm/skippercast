@@ -978,6 +978,48 @@ test('a copied trip and each alternate override either language preference for t
   }
 });
 
+test('a backup puts the unexpired warning first in both languages and retains both zone histories',async()=>{
+  const {hazard,useSpanish}=await load('ui');
+  const {warnings}=await load('views');
+  const {assess,windowStart}=await load('day');
+  const {rate,card}=await load('conditions');
+  const {boatNotice}=await load('itinerary');
+  const start=windowStart('2026-12-21',7),now=start-3600;
+  const watch={name:'Gale Watch',from:start-86400,until:start+86400,expires:now};
+  const gale={...watch,name:'Gale Warning',from:start-3600,expires:now+1};
+  const area={name:'Morro Bay',region:'morro-bay',zones:['PZZ645','PZZ670']};
+  const zones=area.zones.map(zone=>({zone,checked:null,events:[watch,gale]}));
+  const c={now,area,place:{id:area.region,region:area.region},mode:'Charter',slot:7,
+    guide:{access:{}},pack:{id:area.region,zones,recovery:true}};
+  try{
+    for(const language of [undefined,await load('spanish')]){
+      useSpanish(language);
+      const r={...assess(c,start,3),slot:c.slot};
+      const style=rate(c,r,3);
+      assert.equal(r.checked,false);
+      assert.equal(style.comfortScore,null);
+      assert.equal(r.warnings.length,4);
+      const state={...c,r:{...r,style,reason:style.reason}};
+      for(const text of [style.reason,String(card(state))]){
+        assert.ok(text.includes(hazard(gale.name)));
+        assert.ok(!text.includes(hazard(watch.name)));
+      }
+      const detail=String(warnings(state));
+      assert.match(detail,/PZZ645.*Gale Warning.*PZZ670.*Gale Warning.*PZZ645.*Gale Watch.*PZZ670.*Gale Watch/s);
+      assert.match(detail,language?/boletín venció/:/Bulletin expired/);
+    }
+  }finally{useSpanish(undefined);}
+  const short={...watch,name:'Small Craft Advisory',until:start+7200};
+  zones[0].events=[short,{...gale,name:short.name}];
+  zones[1].events=[];
+  const boat={...c,mode:'Boat',r:{start},itinerary:{back:12}};
+  const notice=boatNotice(boat);
+  assert.equal(notice.reason,'Small Craft Advisory');
+  assert.equal(notice.checked,false);
+  assert.equal(notice.warnings.length,2);
+  assert.equal(boatNotice({...boat,now:now+1}).reason,'Small Craft Advisory (Recheck)');
+});
+
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
   const {hazard,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');
