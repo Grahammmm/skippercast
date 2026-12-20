@@ -1,0 +1,99 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -234,3 +234,3 @@
+
+-function routeCard(plan,ramp,route,index){
++function routeCard(plan,ramp,route,preferred){
+   const {stops,legs,arrive,directional}=route;
+@@ -238,3 +238,3 @@
+   return html`${caution && html`<p class="score-cap"><strong>${tr('Draft only.')}</strong> ${caution}</p>`}
+-    <div class="run-header"><b>${tr(index?'Alternate order':directional?'Based on conditions':'Based on distance')}</b>
++    <div class="run-header"><b>${tr(preferred?'Your order':directional?'Based on conditions':'Based on distance')}</b>
+       <span>${route.minutes} ${tr('min underway')}</span></div>
+@@ -286,3 +286,7 @@
+   if(!route)return null;
+-  return {key:itineraryKey(ctx),notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown:true,code,picks};
++  // A link represents the order the sender shared. A redraw of this same
++  // local trip can also carry an unpinned, automatically ranked suggestion.
++  const key=itineraryKey(ctx),prior=ctx.itinerary;
++  const preferred=prior?.key===key && prior.code===code?prior.preferred:order;
++  return {key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown:true,code,picks,preferred};
+ }
+@@ -325,3 +329,6 @@
+     const output=editor.querySelector('[data-day-output]');
+-    const refresh=(order='')=>{
++    const arrows=order=>order.split('').join(' → ');
++    const shown=!!old?.shown;
++    let preferred=old?.preferred;
++    const refresh=()=>{
+       const ramp=ramps.find(p=>p.id===read('launch')),back=read('back'),speed=read('speed');
+@@ -330,18 +337,29 @@
+       const routes=orderDay(plan,ramp,points,at);
+-      const index=Math.max(0,routes.findIndex(d=>d.order===order)),route=routes[index];
++      const first=routes[0];
++      const route=preferred?routes.find(d=>d.order===preferred):first;
++      const compare=()=>field('Stop order','order',[
++        ...(!route?[['',tr('Choose an order')]]:[]),
++        ['auto',tr('Automatic · {0}',arrows(first.order))],
++        ...routes.map(d=>[d.order,arrows(d.order)+tr(' · back ')+clock(d.arrive)])
++      ],route?preferred||'auto':'');
+       if(!route){
++        // Keep the choice while editing. Never draw or offer a substitute
++        // until the crew has picked one, even when an extra stop now fits.
+         ctx.itinerary=undefined;trace(null);
+-        output.innerHTML=String(html`<p class="score-cap">${tr('No stop fits with the return reserve. Try a later return.')}</p>`);
++        const reason=!first?tr('No stop fits with the return reserve. Try a later return.'):
++          first.order.length>preferred.length?
++            tr('The new plan includes more stops. Choose an order or change the settings to keep {0}.',arrows(preferred)):
++            tr('{0} won’t fit with 30 minutes in reserve. Adjust the trip or choose another order.',arrows(preferred));
++        output.innerHTML=String(html`<p class="score-cap">${reason}</p>${first && compare()}`);
+         return;
+       }
+-      const shown=!!ctx.itinerary?.shown && ctx.itinerary.key===key;
+-      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown,code:routeCode(ramp,back,speed,route.order,picks,frame)};
++      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown,preferred,
++        code:routeCode(ramp,back,speed,route.order,picks,frame)};
+       const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
+       if(shown)highlight(false);
+-      output.innerHTML=String(html`<button class="primary" data-do="dismiss" data-trace>${tr('Show {0} on map',route.order.split('').join(' → '))} ${icon('map',18)}</button>
++      output.innerHTML=String(html`${(routes.length>1 || preferred) && html`<div class="run-fields">${compare()}</div>`}
++        <button class="primary" data-do="dismiss" data-trace>${tr('Show {0} on map',arrows(route.order))} ${icon('map',18)}</button>
+         <small>${tr('R marks your launch. Dashes show estimated runs, with gaps at land and mapped restrictions.')}</small>
+         <button class="link" data-do="saveTrip" data-share-route>${icon('share',16)} ${tr('Share this plan')}</button>
+-        ${routeCard(plan,ramp,route,index)}
+-        ${routes.length>1 && field('Compare orders','order',routes.map((d,i)=>[d.order,
+-          (i?'':tr('First · '))+d.order.split('').join(' → ')+tr(' · back ')+clock(d.arrive)]),route.order)}
++        ${routeCard(plan,ramp,route,preferred)}
+         <button class="link" data-do="pin:list">${tr('Compare all spots')} ${icon('next',16)}</button>
+@@ -356,6 +374,7 @@
+     };
+-    refresh(old?.route.order);
++    refresh();
+     editor.onchange=e=>{
+       const choose=e.target.name==='order';
+-      refresh(choose?e.target.value:'');
++      if(choose && e.target.value)preferred=e.target.value==='auto'?undefined:e.target.value;
++      refresh();
+       if(choose)editor.querySelector('[name=order]')?.focus({preventScroll:true});
+--- a/spanish.js
++++ b/spanish.js
+@@ -1305,3 +1305,3 @@
+   "Spot {0}": "Punto {0}",
+-  "Alternate order": "Orden alternativo",
++  "Your order": "Tu orden",
+   "Based on conditions": "Según las condiciones",
+@@ -1324,3 +1324,3 @@
+   "Launch": "Rampa",
+-  "Back by": "Regreso a más tardar",
++  "Back by": "Límite de regreso",
+   "Cruise": "Velocidad",
+@@ -1330,4 +1330,7 @@
+   "Share this plan": "Compartir este plan",
+-  "Compare orders": "Comparar el orden de las paradas",
+-  "First · ": "Primera opción · ",
++  "Stop order": "Orden de las paradas",
++  "Choose an order": "Elige un orden",
++  "Automatic · {0}": "Automático · {0}",
++  "The new plan includes more stops. Choose an order or change the settings to keep {0}.": "El nuevo plan incluye más paradas. Elige un orden o ajusta el viaje para mantener {0}.",
++  "{0} won’t fit with 30 minutes in reserve. Adjust the trip or choose another order.": "No hay tiempo para {0} con 30 minutos de reserva. Ajusta el viaje o elige otro orden.",
+   " · back ": " · regreso a las ",

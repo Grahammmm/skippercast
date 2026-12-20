@@ -101,6 +101,13 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.equal(copy.speed, 18);
   assert.equal(copy.back, 15);
   assert.equal(copy.route.order, 'CBA');
+  assert.equal(copy.preferred, 'CBA');
+  // An existing automatic plan stays automatic on a local redraw. A new
+  // recipient keeps the sent order even if the forecast has re-ranked it.
+  const auto = {...copy, preferred: undefined};
+  const redraw = itinerary => restoreCourse({...state, itinerary}, code, list, frame, start - 1, () => null);
+  assert.equal(redraw(auto).preferred, undefined);
+  assert.equal(redraw({...auto, code: code.replace('CBA', 'ABC')}).preferred, 'CBA');
   assert.equal(copy.route.complete, false);
   assert.deepEqual(copy.route.stops.map(s => s.x), [209,311,265]);
   assert.equal(read(list.slice(1)), null);
