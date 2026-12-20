@@ -282,6 +282,25 @@ test('the coastal rock overview extends the map without modifying any survey cel
   for(const key of ['rock','soft'])assert.deepEqual(estimates(shape,span,{...empty,[key]:[0,0,1,1]}),[3,1,1,1]);
 });
 
+test('a Pismo Beach Pier method comparison keeps the outing and names a supported target',async()=>{
+  const {readTrip,methodChoices}=await load('coast');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places');
+  places.targets=tripCatalog(places.targets,true);
+  const day='2026-12-21',now=windowStart(day,7);
+  const menu=readTrip('#coast:p62:choose:Shore:'+day+':13:surfperch',now);
+  assert.ok(menu?.choosing);
+  const choices=methodChoices(places,menu);
+  assert.equal(choices.find(c=>c.key==='Shore').href,'#coast:p62:Shore:'+day+':13:surfperch');
+  const boat=choices.find(c=>c.key==='Boat');
+  assert.equal(boat.card.id,'reef-fish');
+  assert.equal(boat.href,'#coast:p62:Boat:'+day+':13:reef-fish');
+  const both=readTrip('#coast:avalon:choose:Charter:'+day+':10:yellowtail',now);
+  assert.equal(methodChoices(places,both).find(c=>c.key==='Boat').href,'#coast:avalon:Boat:'+day+':10:yellowtail');
+  assert.equal(readTrip('#coast:p62',now).mode,undefined);
+});
+
 test('Pismo Pier uses its own shore waves and opens the same trip at Port San Luis',async()=>{
   const {readTrip,forecast,serviceTrip}=await load('coast');
   const {coastalPoint,nearHour}=await load('conditions');
