@@ -70,7 +70,18 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 ## Recovery points
 
 1. **D1 Time Travel** (always on): restore to any minute inside the retention window. Wrangler's help says "within the last 30 days"; Cloudflare documents a shorter window on the Workers Free plan, so check the plan before relying on an older point.
-2. **Pre-migration exports** (after PR #26, [P0-03], merges): `scripts/cloudflare_deploy.sh` logs `D1 restore bookmark before migrations: <bookmark>` and uploads `wrangler d1 export` output to the private bucket `skippercast-backups` at `d1/<UTC stamp>-<commit>.sql`. PR #26 also adds the runbook `docs/operations/runbooks/rollback-release.md` for rolling back the Worker code together with a migration.
+2. **Pre-migration exports**. Before migrations, `scripts/cloudflare_deploy.sh` logs `D1 restore bookmark before migrations: <bookmark>` and uploads a private export at `skippercast-backups/d1/<UTC stamp>-<commit>.sql` by default. See [release rollback](rollback-release.md) when reverting the Worker with a migration.
+
+### Deploy export expiry (owner only)
+
+The target is 90 days from upload for objects under `d1/` in the private backup bucket. This is separate from Time Travel and the feed bucket. Deploys do not set this rule. Until the owner verifies it, treat expiry as unconfirmed. Never use the feed lifecycle command or a whole-bucket `set` for these exports.
+
+1. From the repository root, run `python3 -B -m scripts.d1_export_lifecycle` to inspect the single rule offline. Its age is 7,776,000 seconds. Use the repository's locked deployment tools.
+2. In the intended account, confirm the deploy uses `skippercast-backups` and only deploy exports use `d1/`. Check for holds or a custom destination. Stop on either. [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) also affect existing objects. Older exports can become eligible immediately. Deletion is asynchronous and irreversible.
+3. Keep other lifecycle edits paused through verification. Run `python3 -B -m scripts.d1_export_lifecycle --check`. If verified, go to step 4. **Only if the rule is absent** and the scope is confirmed, run `python3 -B -m scripts.d1_export_lifecycle --apply skippercast-backups` once. It uses [Wrangler lifecycle add](https://developers.cloudflare.com/workers/wrangler/commands/r2/#r2-bucket-lifecycle-add) and checks all listed rules again. If a check fails, inspect settings before any retry. An overlapping or mismatched rule needs owner review.
+4. Run `python3 -B -m scripts.d1_export_lifecycle --check` again. Confirm the enabled rule, `d1/`, 90 days and unchanged neighboring rules in the dashboard. A successful check verifies the setting only. After lifecycle processing, the owner must also confirm that no over-age exports remain. Record only the verification time, scope and result. Recheck if the bucket is recreated. Never attach account details, object names, exports or command output.
+
+To stop future expiry, confirm the exact rule and remove only `d1-deploy-exports` in that bucket. Verify it is absent and other rules remain. Reverting a deploy does not remove the rule or recover expired objects.
 
 ## Detect
 
