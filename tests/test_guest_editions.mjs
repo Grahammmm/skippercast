@@ -1587,12 +1587,40 @@ test('the actual guest keeps four styles, two redirects and the same departure t
     assert.deepEqual(modes,['Shore','Spearfishing','Boat','Charter']);
     assert.deepEqual(['Pier','Kayak','Spearfishing','private'].map(fishingStyle),['Shore','Boat','Spearfishing','']);
     const {highlights}=await take('highlights');
-    const [{ports},guide]=await Promise.all(['places','guide'].map(data));
-    const place=ports.find(p=>p.id==='morro-bay');
+    const [places,guide]=await Promise.all(['places','guide'].map(data));
+    const place=places.ports.find(p=>p.id==='morro-bay');
     for(const mode of modes){
       const card=String(highlights({mode,place,guide,day:'2026-12-18',slot:10,target:'reef-fish'}));
       for(const key of ['endeavor','near-morro-bay'])
         assert.ok(card.includes('href="'+scope+'boats/'+key+'#from=morro-bay:'+mode+':2026-12-18:10:reef-fish"'));
+    }
+    // A saved Port link may open before its style forecast arrives.
+    // Keep the warning visible, but wait for the right outlook.
+    const {port,warnings}=await take('views'),{outlook,windowStart}=await take('day');
+    const {copy:picture}=await take('share-image');
+    const styleGuide=await take('conditions'),area=places.areas.find(a=>a.region===place.region);
+    const day='2026-12-18',slot=10,start=windowStart(day,slot),now=start-3600;
+    const event={name:'Gale Warning',from:now,until:start+10800,expires:start+10800};
+    const hours=[0,1,2].map(i=>[start+3600*i,4,6,90,14,10,8,19,9000]);
+    const pack={id:place.region,saved:now,points:{[place.point]:{hours,windAt:now,seaAt:now}},buoys:[],
+      zones:area.zones.map(zone=>({zone,checked:now,events:[event]}))};
+    for(const mode of ['Shore','Spearfishing','Charter']){
+      const c={places,place,area,guide,day,slot,now,pack,view:'port',mode,target:'reef-fish'};
+      const initial=String(port({...c,r:outlook(c)}));
+      assert.match(initial,/Check local conditions/);
+      assert.doesNotMatch(initial,/wind and sea forecast|Fishing outlook/);
+      const ready={...c,styleGuide,r:outlook({...c,styleGuide})};
+      const text=String(port(ready));
+      assert.match(text,/class="notice"[^>]*>[^<]*Gale Warning/);
+      const post=picture({...ready,view:'map'});
+      assert.match(post.message,/Gale Warning/);
+      if(mode==='Shore')assert.ok(post.message.includes(ready.r.reason));
+      assert.match(text,/Fishing outlook/);
+      if(mode==='Charter'){
+        for(const html of [initial,text])assert.match(html,/Ask your captain about the Gale Warning before leaving/);
+        assert.match(text,/wind and sea forecast/);
+      }else assert.match(text,/Nearshore waves unavailable\. Offshore seas up to 14 ft/);
+      assert.match(String(warnings(ready)),/PZZ645.*Gale Warning.*PZZ670.*Gale Warning/s);
     }
   }finally{
     if(prior)Object.defineProperty(globalThis,'document',prior);
