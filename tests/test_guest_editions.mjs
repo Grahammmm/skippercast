@@ -863,6 +863,54 @@ test('select alerts for the chosen hours before showing regional notices or expi
   assert.match(draw(),/Window ended/);
 });
 
+test('a copied trip and each alternate override either language preference for this visit only',async()=>{
+  const {loadLanguage,pageLanguage}=await load('places');
+  const {useSpanish}=await load('ui');
+  const {address,restoreLink}=await load('sharing');
+  const {planPath}=await load('views');
+  const ctx={place:{id:'morro-bay'},mode:'Boat',view:'map',heat:true,day:'2026-12-18',slot:7,target:'reef-fish'};
+  const origin='https://example.org',links={};
+  const globals=['document','location','localStorage','history'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]);
+  const stub=(key,value)=>Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});
+  let preference,writes=0;
+  const visit=async(url,expected)=>{
+    useSpanish(undefined);
+    stub('location',new URL(url,origin));
+    assert.equal(await loadLanguage(),true);
+    assert.equal(document.documentElement.lang,expected);
+  };
+  try{
+    stub('document',{documentElement:{},querySelector:()=>null,head:{querySelector:selector=>({
+      isConnected:true,setAttribute(name,value){if(name==='href')links[selector]=value;}
+    })}});
+    stub('localStorage',{getItem:k=>k==='rebuild-a-language-v1'?preference:null,setItem(){writes++;}});
+    stub('history',{replaceState(_state,_title,url){stub('location',url);}});
+    for(preference of ['es','en'])for(const lang of ['en','es']){
+      await visit('/?lang='+lang,lang);
+      const trip=new URL(address(ctx),origin);
+      await visit(trip,lang);
+      const hash=trip.hash;
+      trip.hash='';
+      assert.equal(restoreLink(trip),hash);
+      await visit(trip,lang);
+      await visit(planPath(ctx),lang);
+      pageLanguage(ctx);
+      const path=origin+scope+'?place=morro-bay&view=map&layer=species&lang=';
+      assert.equal(links['link[rel="canonical"]'],path+lang);
+      for(const code of ['en','es']){
+        const href=links['link[rel="alternate"][hreflang="'+code+'"]'];
+        assert.equal(href,path+code);
+        await visit(href,code);
+      }
+      await visit('/?view=places',preference);
+      assert.equal(writes,0);
+    }
+  }finally{
+    useSpanish(undefined);
+    for(const [key,old] of globals)if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key];
+  }
+});
+
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
   const {hazard,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');
@@ -877,14 +925,14 @@ test('changing language keeps the hours, zone and official name of a marine warn
   const render=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:ctx.slot}}));
   const link=()=>new URL(address(ctx),'https://sc.test');
   const en=link();
-  assert.equal(en.searchParams.has('lang'),false);
+  assert.equal(en.searchParams.get('lang'),'en');
   assert.match(render(),/PZZ645.*Gale Warning.*10:00 am PT.*2:00 pm PT.*expires.*1:00 pm PT/s);
   try{
     useSpanish(await load('spanish'));
     const es=link();
     assert.equal(es.searchParams.get('lang'),'es');
     assert.equal(new URL(planPath(ctx),'https://sc.test').searchParams.get('lang'),'es');
-    es.searchParams.delete('lang');
+    es.searchParams.set('lang','en');
     assert.equal(es.href,en.href);
     assert.equal(hazard('Gale Watch'),'Vigilancia de galerna');
     assert.equal(hazard('High Surf Advisory'),'Advertencia de oleaje alto');
@@ -1047,7 +1095,7 @@ test('reopen a trip without its fragment, reject a contradictory copy and omit p
   const {address,restoreLink}=await load('sharing');
   const trip={place:'morro-bay',mode:'Shore',day:'2026-12-18',slot:7,target:'surfperch',notes:'private'};
   const link=new URL(address(trip),'https://example.org');
-  assert.equal(link.search,'?place=morro-bay&card=Shore.2026-12-18.7.surfperch');
+  assert.equal(link.search,'?place=morro-bay&lang=en&card=Shore.2026-12-18.7.surfperch');
   const hash=link.hash;
   assert.equal(hash,'#seeDay:trip:Shore:2026-12-18:7:surfperch');
   assert.equal(restoreLink(link),hash);
@@ -1356,7 +1404,7 @@ test('a returned plan uses the chosen port, species, day, hour, view and layer o
     note:'other data',member:null,heat:false,pin:{start:start+10800}};
   for(const [view,query] of [['trip',''],['port','&view=port'],['map','&view=map&layer=base']]){
     const link=planPath({...ctx,view});
-    assert.equal(link,scope+'?place=morro-bay'+query+'#seeDay:'+view+':Boat:2026-12-18:10:reef-fish');
+    assert.equal(link,scope+'?place=morro-bay'+query+'&lang=en#seeDay:'+view+':Boat:2026-12-18:10:reef-fish');
   }
   const end=start+10800;
   assert.equal(expiredPlan(ctx,end-1),false);
@@ -1630,7 +1678,7 @@ test('the packaged guest picker can hide habitat without changing the fish or de
         assert.doesNotMatch(picker,/setTarget:lobster/);
         assert.equal(picker.includes('setTarget:'+target+'" aria-pressed="true"'),heat);
         assert.match(String(panel('habitat',full)),/protected areas/);
-        assert.ok(planPath(full).endsWith('layer='+(heat?'species':'base')+'#seeDay:map:Shore:2026-12-18:10:'+target));
+        assert.ok(planPath(full).endsWith('layer='+(heat?'species':'base')+'&lang=en#seeDay:map:Shore:2026-12-18:10:'+target));
       }
     }
   }finally{

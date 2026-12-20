@@ -16,10 +16,14 @@ export function guestDocument(html,url,directory,base=site+url.pathname){
     if(view==='map')clean.set('layer',p.get('layer')==='base'?'base':'species');
   }
   const enURL=attr(base+(clean.size?'?'+clean:''));
+  clean.set('lang','en');
+  const english=attr(base+'?'+clean);
   clean.set('lang','es');
   const esURL=attr(base+'?'+clean);
-  const links='<link rel="canonical" href="'+(es?esURL:enURL)+'">\n'+
-    '<link rel="alternate" hreflang="en" href="'+enURL+'">\n'+
+  const explicit=p.getAll('lang').length===1 && p.get('lang')==='en';
+  const canonical=es?esURL:explicit?english:enURL;
+  const links='<link rel="canonical" href="'+canonical+'">\n'+
+    '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
     '<link rel="alternate" hreflang="es" href="'+esURL+'">\n';
   const page=html.replace('</head>',()=>links+'</head>');
   if(!es)return page;

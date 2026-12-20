@@ -29,9 +29,10 @@ test('a shared route has a single preview with the actual plan, and ordinary pag
   assert.equal(html.split('name="twitter:card"').length,2);
   for(const suffix of ['','?place=morro-bay']){
     const plain=await (await read(suffix)).text(),en=base+suffix;
-    const es=en+(suffix?'&amp;':'?')+'lang=es';
+    const prefix=en+(suffix?'&amp;':'?')+'lang=';
+    const english=prefix+'en',es=prefix+'es';
     assert.equal(plain,edition.html.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
-      '<link rel="alternate" hreflang="en" href="'+en+'">\n'+
+      '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
       '<link rel="alternate" hreflang="es" href="'+es+'">\n</head>'));
   }
   assert.equal(await (await read(plan,'bridge')).text(),edition.html);
@@ -45,7 +46,7 @@ test('a Spanish trip keeps language links free of trip choices and uses the veri
   const en=base+'?place=morro-bay&amp;view=map&amp;layer=species',es=en+'&amp;lang=es';
   assert.deepEqual([...html.matchAll(/<link rel="(?:canonical|alternate)"[^>]+>/g)].map(m=>m[0]),[
     '<link rel="canonical" href="'+es+'">',
-    '<link rel="alternate" hreflang="en" href="'+en+'">',
+    '<link rel="alternate" hreflang="en" href="'+en+'&amp;lang=en">',
     '<link rel="alternate" hreflang="es" href="'+es+'">']);
   assert.match(html,/Morro Bay · Ruta en lancha/);
   assert.match(html,/og:locale" content="es_US"/);

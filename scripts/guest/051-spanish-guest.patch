@@ -1623,7 +1623,7 @@
        ${guestOnly && legalLinks()}
 --- a/places.js
 +++ b/places.js
-@@ -1,2 +1,64 @@
+@@ -1,2 +1,68 @@
 -import {reef,html,postcard,guestOnly} from './ui.js';
 +import {reef,html,postcard,guestOnly,spanish,useSpanish,tr} from './ui.js';
 +
@@ -1677,9 +1677,13 @@
 +    if(ctx.view!=='trip')url.searchParams.set('view',ctx.view);
 +    if(ctx.view==='map')url.searchParams.set('layer',ctx.heat?'species':'base');
 +  }
++  const plain=url.href;
++  url.searchParams.set('lang','en');
 +  const english=url.href;
 +  url.searchParams.set('lang','es');
-+  for(const [rel,code,href] of [['canonical','',spanish()?url.href:english],
++  const explicit=requested.getAll('lang').length===1 && requested.get('lang')==='en';
++  const canonical=spanish()?url.href:explicit?english:plain;
++  for(const [rel,code,href] of [['canonical','',canonical],
 +      ['alternate','en',english],['alternate','es',url.href]]){
 +    const link=document.head.querySelector('link[rel="'+rel+'"]'+(code?'[hreflang="'+code+'"]':'')) || document.createElement('link');
 +    link.setAttribute('rel',rel);
@@ -1689,7 +1693,7 @@
 +  }
 +}
 
-@@ -57,3 +119,3 @@
+@@ -57,3 +123,3 @@
  export const thumbnail=p=>postcard('ivory-'+p.id,true);
 -export const legalLinks=()=>html`<p class="legal-links"><a href="/privacy">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/licenses.html">Licenses</a> · <a href="/sources">Sources</a></p>`;
 +export const legalLinks=()=>html`<p class="legal-links"><a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a> · <a href="/sources">${tr('Sources')}</a></p>`;
@@ -4508,7 +4512,7 @@
  // Only public selections are copied. Build clean addresses for a guest,
 @@ -549,2 +549,3 @@
    if(plan)params.set('plan',plan.code);
-+  if(spanish())params.set('lang','es');
++  params.set('lang',spanish()?'es':'en');
    return '/rebuild-a/9ba2424af790d98fda2a/?'+params+'#'+['seeDay',view,mode,day,slot,target].join(':');
 @@ -560,15 +561,15 @@
      ${tripSummary(nice(ctx.place),r.start,ctx.slot,ctx.mode,r.card)}
@@ -4545,7 +4549,7 @@
        }
 @@ -598,2 +599,3 @@
        url.searchParams.set('place',place.id);
-+      if(spanish())url.searchParams.set('lang','es');
++      url.searchParams.set('lang',spanish()?'es':'en');
        url.hash=['seeDay','trip',ctx.mode,ctx.day,ctx.slot,ctx.target].join(':');
 @@ -602,14 +604,14 @@
          <textarea id="trip-link" aria-labelledby="sheet-title" rows="3" readonly>${url.href}</textarea>

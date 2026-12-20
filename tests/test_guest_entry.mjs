@@ -8,7 +8,7 @@ const {scope, directory} = edition;
 const origin = 'https://skippercast.com';
 const englishShell = edition.html.replace('</head>',
   '<link rel="canonical" href="'+origin+scope+'">\n'+
-  '<link rel="alternate" hreflang="en" href="'+origin+scope+'">\n'+
+  '<link rel="alternate" hreflang="en" href="'+origin+scope+'?lang=en">\n'+
   '<link rel="alternate" hreflang="es" href="'+origin+scope+'?lang=es">\n</head>');
 const request = (path, mode = 'navigate', accept = 'text/html') =>
   new Request(new URL(path, origin), {headers: {'Sec-Fetch-Mode': mode, Accept: accept}});
@@ -57,6 +57,7 @@ test('a port or area shortcut opens its requested guest view without taking over
     ['?place=monterey&view=map&layer=base'],
     ['?place=morro-bay&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx'],
     ['?place=san-diego&card=Shore.2026-12-18.7.surfperch'],
+    ['?place=san-diego&lang=en&card=Shore.2026-12-18.7.surfperch'],
     ['?place=san-diego&mode=Pier'], ['?place=monterey&mode=Kayak'],
     ...directory.ports.flatMap(p => ['port', 'trip', 'map'].map(view => ['?place='+p.id+'&view='+view])),
     ...directory.areas.map(a => ['?place='+a.id+'&view=map'])
