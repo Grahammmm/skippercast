@@ -269,6 +269,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref codex/seafloor-ledger-refresh
+      # Offline checks do not include DCO. Pass the action's exact head to the
+      # required sign-off job, even if the CI dispatch failed (as budget-drift.yml does).
+      - name: Check sign-off on the proposed ledger change
+        if: ${{ !cancelled() && (steps.ledger-pr.outputs.pull-request-operation == 'created' || steps.ledger-pr.outputs.pull-request-operation == 'updated') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.ledger-pr.outputs.pull-request-number }}
+          HEAD: ${{ steps.ledger-pr.outputs.pull-request-head-sha }}
+        run: gh workflow run dco.yml --repo "$GITHUB_REPOSITORY" --ref codex/seafloor-ledger-refresh -f "pr=$PR" -f "head=$HEAD"
+      # No change against main means main already holds this ledger, so an open
+      # bot PR left by an earlier run (e.g. a failed screen refresh) is stale.
+      - name: Close a stale ledger PR when nothing changed
+        if: github.ref == 'refs/heads/main' && steps.reconcile.outputs.data_changed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr list --repo "$GITHUB_REPOSITORY" --head codex/seafloor-ledger-refresh --base main --state open \
+            --json number,author,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false and .author.login == "app/github-actions") | .number' > "$RUNNER_TEMP/stale-ledger-prs"
+          while read -r pr; do
+            gh pr close "$pr" --repo "$GITHUB_REPOSITORY" --comment "Stale: seafloor run $RUN_URL found no ledger change against main, so main already holds the current ledger."
+          done < "$RUNNER_TEMP/stale-ledger-prs"
 
       - name: Surface incomplete reaches after preserving successful work
         if: always() && steps.reconcile.outcome == 'success'
