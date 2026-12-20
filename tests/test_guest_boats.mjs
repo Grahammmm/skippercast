@@ -82,6 +82,17 @@ test('only reviewed charter pages use the scoped guest router and survive shared
       const newport=visit('newport-beach');
       assert.match(newport,/boats\/patriot-newport#from=newport-beach:Charter/);
       assert.doesNotMatch(newport,/&amp;(?:day|resume|adults)=/);
+      const direct=group=>'boats/endeavor#from=morro-bay:Charter:2026-12-21:10:halibut'+group+'"';
+      for(const [id,trip,group] of [
+        ['avenger','&day=2&ride=90','&adults=3&rods=1&kits=2'],
+        ['bent-rod','&limit=4','&rod=1&tackle=1'],
+        ['avenger','&ride=45','']
+      ]){
+        globalThis.history.state={sailing:{port:'morro-bay',id,choices:trip+group}};
+        const morro=visit('morro-bay');
+        assert.ok(morro.includes(direct(group.replaceAll('&','&amp;'))),id+' group on Endeavor');
+        assert.ok(morro.includes(('&resume='+id+trip+group+'"').replaceAll('&','&amp;')));
+      }
       globalThis.history.state=null;
       assert.doesNotMatch(visit('port-san-luis'),/&amp;(?:day|resume|adults)=/);
     }finally{
