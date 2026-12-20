@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Region links on the Coverage page now open that area in the current app instead of the older map. Southern California, which has no single area, opens the place list.
+
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.

@@ -264,3 +264,13 @@ test('guest data keeps the forecast but withholds a clear when regional storage 
   assert.equal((await again()).status,503);
   assert.equal((await read()).status,503);
 });
+
+// F01 (duet #239): the exact shared link from the first-run review keeps its place and view.
+test('F01: a shared Morro Bay port link opens Morro Bay, not a saved port', async () => {
+  const worker = frontDoor({fetch: () => assert.fail('shared link fell through to the legacy app')}, edition, 'candidate');
+  for (const query of ['?place=morro-bay&view=port', '?view=port&place=morro-bay']) {
+    const response = await worker.fetch(request('/' + query));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), scope + '?place=morro-bay&view=port');
+  }
+});
