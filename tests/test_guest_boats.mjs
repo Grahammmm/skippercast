@@ -66,12 +66,36 @@ test('only reviewed charter pages use the scoped guest router and survive shared
       }
     }
   });
+  await t.test('a Port visit restores the selected sailing only on that vessel',async()=>{
+    const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
+    const {highlights}=await import(join(root,edition.staticFiles.findLast(p=>/^highlights\.[a-f0-9]+\.js$/.test(p))));
+    const data=async id=>JSON.parse(await read(new URL('client'+scope+'data/'+id+'.json',kit)));
+    const [places,guide]=await Promise.all(['places','guide'].map(data));
+    const visit=port=>String(highlights({guide,place:places.ports.find(p=>p.id===port),
+      mode:'Charter',day:'2026-12-21',slot:10,target:'halibut'}));
+    const old=Object.getOwnPropertyDescriptor(globalThis,'history');
+    try{
+      globalThis.history={state:{sailing:{port:'port-san-luis',id:'patriot',choices:'&day=1&adults=3'}}};
+      const avila=visit('port-san-luis');
+      assert.ok(avila.includes('boats/patriot#from=port-san-luis:Charter:2026-12-21:10:halibut&amp;day=1&amp;adults=3"'));
+      assert.ok(avila.includes('halibut&amp;resume=patriot&amp;day=1&amp;adults=3"'));
+      const newport=visit('newport-beach');
+      assert.match(newport,/boats\/patriot-newport#from=newport-beach:Charter/);
+      assert.doesNotMatch(newport,/&amp;(?:day|resume|adults)=/);
+      globalThis.history.state=null;
+      assert.doesNotMatch(visit('port-san-luis'),/&amp;(?:day|resume|adults)=/);
+    }finally{
+      if(old)Object.defineProperty(globalThis,'history',old);
+      else delete globalThis.history;
+    }
+  });
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,124);
+  assert.equal(keys.length,125);
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,4);
+  assert.equal(calculators.length,5);
+  assert.ok(calculators.includes('boats/day-7fd35ca06e4a8318.js'));
   assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
   const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
   assert.equal(sheets.length,2);
@@ -87,6 +111,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   assert.equal(pages.length,52);
   assert.doesNotMatch(edition.sw,/\/boats\//);
   const all=await read(join(root,'boats/all.html'));
+  for(const page of [all,await read(join(root,'boats/near-port-san-luis.html'))])
+    assert.ok(page.includes('data-examples="[[19,420,360,9342],[18,420,480,11418]]"'));
   let landings=0;
   const byPort=new Map([...all.matchAll(/data-port="([^"]+)"\s+data-targets="([^"]+)"/g)]
     .map(([,port,list])=>[port,list.split(' ')]));
@@ -98,7 +124,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   for(const {id} of edition.directory.ports)assert.ok(pages.includes('boats/near-'+id));
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
-    assert.doesNotMatch(html,/day-(?:f875782734a3d9db|6521150abbcbbcc3)\.js/);
+    assert.doesNotMatch(html,/day-(?:7fd35ca06e4a8318|f875782734a3d9db|6521150abbcbbcc3)\.js/);
     assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);

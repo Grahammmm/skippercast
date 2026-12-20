@@ -44,7 +44,7 @@ export async function addGuestBoats(dist){
   // Open profiles can still request a previous script or sheet. Walk
   // backwards from the current asset, checking each retained digest.
   const retained={
-    js:['c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db'],
+    js:['7fd35ca06e4a8318','c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db'],
     css:['efeb171771e1aeaf']
   };
   for(const [ext,ids] of Object.entries(retained)){
