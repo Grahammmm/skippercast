@@ -160,20 +160,20 @@ test('a shared stop uses the itinerary hours, leg and warning through the return
   assert.deepEqual(plan.visit(ctx,stop,true,start-1),visit);
 });
 
-test('the guest score excludes actual gaps without dropping the regional warning',async()=>{
+test('planned stops keep regional warnings, skip forecast gaps and link the named target',async()=>{
   const {orderDay,tripHours,scheduledStop,itineraryKey}=await load('itinerary');
   const {windowStart}=await load('day');
   const {spotInfo,driftWindow}=await load('spot-info');
   const day='2026-12-20',start=windowStart(day,10),now=start-3600,back=start+18000;
-  const card={id:'reef-fish',name:'Reef fish'},area={region:'test',zones:['a']};
+  const reef={id:'reef-fish',name:'Reef fish'},area={region:'test',zones:['a']};
   const place={id:'monterey',name:'Monterey',region:'test',point:'p',center:[-121.89,36.6]};
   const ramp={letter:'R',xy:place.center,name:'Launch'},mark={letter:'A',x:4,y:5,xy:[-121.89,36.65]};
-  const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
   const hours=Array.from({length:6},(_,i)=>[start+i*3600,6,10,220,2.5,12,2.2,11,8000]);
   const events=[{name:'Gale Watch',from:start,until:back,expires:back}];
-  function render(hours){
+  function render(hours,card=reef){
+    const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
     const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events}],points:{p:{windAt:now,seaAt:now,hours}}};
-    const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:'rock',guide:{species:[card]},r:{start,card}};
+    const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:card.id==='reef-fish'?'rock':'soft',guide:{species:[card]},r:{start,card}};
     const route=orderDay({start,back,speed:12},ramp,[mark],tripHours(ctx))[0];
     ctx.itinerary={key:itineraryKey(ctx),shown:true,ramp,route,speed:12};
     const stop=scheduledStop(ctx,mark,false,now);
@@ -192,6 +192,20 @@ test('the guest score excludes actual gaps without dropping the regional warning
   assert.match(partial.html,/11:00 am – 12:00 pm · unrated · check forecast/);
   assert.equal(partial.stop.score,Math.round(10*valid.reduce((s,r)=>s+r.score,0)/valid.length)/10);
   assert.equal(render([]).stop.score,null);
+
+  assert.match(full.html,/Groundfish-Summary/);
+  assert.doesNotMatch(full.html,/Health-Advisories/);
+  const crab=render(hours,{id:'dungeness',name:'Dungeness crab'}).html;
+  assert.match(crab,/Dungeness crab · Planned stop/);
+  assert.doesNotMatch(crab,/Groundfish-Summary/);
+  assert.ok(crab.includes('href="'+scope+'species/dungeness"'));
+  assert.ok(crab.includes('https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories'));
+  assert.ok(crab.includes('https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs#recreational'));
+  assert.ok(crab.includes('https://wildlife.ca.gov/Conservation/Marine/MPAs/'));
+  assert.match(crab,/Not for navigation/);
+  const sand=render(hours,{id:'halibut',name:'California halibut'}).html;
+  assert.ok(sand.includes('href="https://wildlife.ca.gov/Fishing/Ocean"'));
+  assert.doesNotMatch(sand,/Groundfish-Summary|Health-Advisories|species\/dungeness/);
 });
 
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{

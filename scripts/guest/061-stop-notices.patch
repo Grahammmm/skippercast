@@ -1,0 +1,48 @@
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -5,3 +5,3 @@
+ import {readCurrent,driftExample} from './current.js';
+-import {nice,html,mapName,external,icon,fishName,tr} from './ui.js';
++import {nice,html,mapName,external,icon,fishName,reef,tr} from './ui.js';
+ function bestHours(context,targets,day){
+@@ -24,3 +24,3 @@
+
+-const groundfish='https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
++const ocean='https://wildlife.ca.gov/Fishing/Ocean';
+ const forecastNote='Spots share the nearest forecast in this region. Ties favor more of this bottom, then a shorter distance.';
+@@ -215,2 +215,26 @@
+
++// A rocky patch can be a seabass target. Follow the fish named in the
++// detail, and use the general lookup for a mixed habitat outlook.
++function spotRules(target){
++  const marine='https://wildlife.ca.gov/Conservation/Marine';
++  const protectedAreas=marine+'/MPAs/';
++  const caution=tr('No spot guarantees access or a catch.');
++  if(target==='reef-fish' || reef.includes(target) || target==='kelp-greenling'){
++    return html`<p>${tr('Check')} ${external(ocean+'/Regulations/Groundfish-Summary','current groundfish rules')}${tr(' and ')}${external(protectedAreas,'protected areas')}. ${caution}</p>`;
++  }
++  const crab=target==='dungeness';
++  const rules=crab?
++    external(marine+'/Invertebrates/Crabs#recreational','Current CDFW rules'):
++    external(ocean,'Current ocean rules');
++  return html`${crab && html`<div class="health-check">
++      <strong>${tr('Dungeness crab')}</strong>
++      <div>${external(ocean+'/Health-Advisories','Latest health notices at CDFW')}</div>
++      <a href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness" target="_blank" rel="noopener noreferrer">${tr('Health closure in the dated guide')} ${icon('open',15)}</a>
++    </div>`}
++    <div class="map-limits">
++      <div>${rules}${external(protectedAreas,'Protected areas')}</div>
++      <p>${caution}</p>
++    </div>`;
++}
++
+ export function spotInfo(ctx,spot,data=undefined,frame=undefined) {
+@@ -220,2 +244,3 @@
+   const cards=members.map(m=>ctx.guide.species.find(s=>s.id===m.target));
++  const target=spot.letter?ctx.r.card?.id:cards.length===1?cards[0]?.id:undefined;
+   const advisory=warning || (ctx.offline?tr('Saved copy. Check marine alerts when you reconnect.'):null);
+@@ -250,3 +275,3 @@
+     </details>`}
+-    <p>${tr('Check')} ${external(groundfish,'current groundfish rules')}${tr(' and ')}${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected areas')}. ${tr('No spot guarantees access or a catch.')}</p>
++    ${spotRules(target)}
+     ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">${tr(stop?'Back to plan':'Plan a boat day')} ${icon('next',16)}</button>`}
