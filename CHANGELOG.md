@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share a plotted boat day from Trip with the launch, stops, speed and return time included. Choose “Share forecast only” to leave the route out. Back, reload and a language change keep the plotted day on this visit.
+
 - When you show a boat plan on the map, Trip and Port now check marine alerts through the same return deadline. Fishing and comfort scores still show the hours they cover.
 
 - Choose Español to plan a fishing trip, check marine warnings and share a route in Spanish. The switch remembers your choice on this device. Opening someone else’s link keeps your usual language for your next visit.

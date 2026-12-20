@@ -105,6 +105,18 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.deepEqual(copy.route.stops.map(s => s.x), [209,311,265]);
   assert.equal(read(list.slice(1)), null);
   assert.equal(read(list, start + 1), null);
+
+  // A captain forwarding the day from Trip should see the same route as the crew.
+  const {shareSelection,planPath}=await load('views'), {address,restoreLink}=await load('sharing');
+  const trip={...state,view:'trip',itinerary:copy,now:start-1};
+  const link=new URL(address(shareSelection(trip)),'https://example.test');
+  assert.equal(link.searchParams.get('plan'),code);
+  link.hash='';
+  assert.equal(restoreLink(link),'#seeDay:map:Boat:2026-12-18:7:reef-fish');
+  assert.doesNotMatch(planPath(trip),/plan=/);
+  assert.doesNotMatch(address(shareSelection(trip,true)),/plan=/);
+  assert.doesNotMatch(address(shareSelection({...trip,slot:10})),/plan=/);
+  assert.doesNotMatch(address(shareSelection({...trip,itinerary:{...copy,shown:false}})),/plan=/);
 });
 
 test('a shared stop uses the itinerary hours, leg and warning through the return',async()=>{

@@ -1,0 +1,174 @@
+--- a/app.js
++++ b/app.js
+@@ -148,3 +148,3 @@
+ }).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,friendStamp,comparison,forecastResult,forecastClock,mapClock},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock},
+   {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+@@ -233,3 +233,7 @@
+ // Back. Never put the flag on the saved departure or an unrelated entry.
+-const visitState=()=>c.fromCard?{fromCard:true}:null;
++function visitState(){
++  const plan=guestOnly && c.view!=='map' && shownPlan(c);
++  if(plan)return {fromCard:!!c.fromCard,boat:[plan.key,plan.code]};
++  return c.fromCard?{fromCard:true}:null;
++}
+ function keepAddress(){
+@@ -258,2 +262,3 @@
+ }
++let sharing=c;
+ function show(key,keepDate=false) {
+@@ -270,4 +275,12 @@
+   if(key==='scores' || key==='comfort')rememberFish(c.target);
++  const save=guestOnly && key==='saveTrip';
++  const manual=key==='tripLink' && activePanel==='saveTrip';
+   activePanel=key;
+-  dialog.innerHTML=String(panel(key,c));
++  const paint=selection=>{
++    sharing=selection;
++    dialog.innerHTML=String(panel(key,sharing));
++    if(save)c.sharing?.mount(dialog,sharing);
++  };
++  if(save)offerTrip(c,dialog,paint);
++  else paint(manual?sharing:c);
+   if (!dialog.open) dialog.showModal();
+@@ -281,3 +294,2 @@
+   if(key==='tripLink'||key==='savedLink')selectTripLink();
+-  if(guestOnly && key==='saveTrip')c.sharing?.mount(dialog,c);
+   if(key==='hours'){
+@@ -440,4 +452,5 @@
+   if(c.guide)c.pin=c.member?undefined:readPin();
++  const tab=incoming?.tab;
+   document.title=c.view==='places'?'SkipperCast · Fishing forecasts, tides and maps':nice(c.place)+' · '+screens[c.view][1]+' | SkipperCast';
+-  if(spanish())document.title=(c.view==='places'?tr('Fishing in California'):nice(c.place)+' · '+tr(screens[c.view][1]))+' | SkipperCast';
++  if(spanish() || tab)document.title=(c.view==='places'?tr('Fishing in California'):nice(c.place)+' · '+tr(screens[tab||c.view][1]))+' | SkipperCast';
+   pageLanguage(c);
+@@ -445,3 +458,3 @@
+   const opening=c.view==='map' && root.querySelector('[data-plan-loading]');
+-  root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews));
++  root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews,!!tab));
+   const finish=opening?c.sharing?.chartOpening(opening,c):undefined;
+@@ -463,2 +476,10 @@
+     const warn=key=>{
++      if(tab){
++        c.view=tab;
++        incoming=c.itinerary=undefined;
++        // A connection failure is retryable. Discard invalid stops.
++        if(key==='courseMissing')keepAddress();
++        render(true);
++        return show(key);
++      }
+       // Preserve a missing course across redraws until the address or trip changes.
+@@ -472,3 +493,3 @@
+       const changed=(failed=false)=>{
+-        if(page!==generation)return;
++        if(page!==generation || tab)return;
+         mapClock(c,root.querySelector('.map-clock'));
+@@ -485,2 +506,7 @@
+         stopMap=map.dispose; zoom=map.zoom; marks=map.picks;
++        if(tab){
++          if(!activePlan(c))return warn('courseMissing');
++          incoming=undefined;
++          return navigate(tab,true);
++        }
+         if(framed?.page===page){
+@@ -856,3 +882,3 @@
+     case 'sharePlan': case 'copyPlan': case 'copyPin':
+-      if(guestOnly)void c.sharing?.send(key,c,dialog,readPin,current,show);
++      if(guestOnly)void c.sharing?.send(key,sharing,dialog,readPin,current,show);
+       return;
+@@ -918,5 +944,13 @@
+       }
+-      if(guestOnly && fromAddress && c.day===day && value==='map'){
+-        const code=new URL(location.href).searchParams.get('plan');
+-        if(code!==null)incoming={code,path:planPath({...c,view:'map'})};
++      if(guestOnly && fromAddress && c.day===day){
++        // A local visit remembers only the public code. Recheck the same
++        // survey, launch, return and departure as a freshly opened link.
++        const kept=history.state?.boat;
++        const code=value==='map'?new URL(location.href).searchParams.get('plan'):
++          mode==='Boat' && c.place && kept?.[0]===[c.place.id,day,c.slot,target].join(':')?kept[1]:null;
++        if(code!=null){
++          if(value!=='map')c.heat=true;
++          incoming={code,path:planPath({...c,view:'map'}),tab:value==='map'?null:value};
++          return navigate('map',true);
++        }
+       }
+@@ -1038,3 +1072,5 @@
+   }
+-  if (open && changed && open!=='spot') show(open);
++  // A refresh must not switch a forecast-only copy back to a full plan.
++  if (open && changed && open!=='spot' && !(c.view==='trip' && shownPlan(c) &&
++    (open==='saveTrip' || open==='tripLink'))) show(open);
+ }
+--- a/places.js
++++ b/places.js
+@@ -18,3 +18,7 @@
+   }catch{ /* Keep the explicit language even when storage is blocked. */ }
+-  location.assign(url);
++  // Keep this visit's checked route on Trip or Port across a translation.
++  if(guestOnly && history.state?.boat && url.pathname===location.pathname){
++    history.replaceState(history.state,'',url);
++    location.reload();
++  }else location.assign(url);
+ }
+--- a/spanish.js
++++ b/spanish.js
+@@ -456,2 +456,4 @@
+   "Share this boat plan": "Compartir esta ruta en lancha",
++  "Share forecast only": "Compartir solo el pronóstico",
++  "Include boat plan": "Incluir la ruta en lancha",
+   "Share this port": "Compartir este puerto",
+--- a/views.js
++++ b/views.js
+@@ -440,5 +440,5 @@
+
+-export function shell(ctx,local) {
++export function shell(ctx,local,checking=false) {
+   const view = {trip, port, map:mapView}[ctx.view] || local[ctx.view];
+-  return html`<div class="shell screen-${ctx.view}">${top(ctx)}
++  const screen=html`<div class="shell screen-${ctx.view}">${top(ctx)}
+     <main id="main">${ctx.view!=='trip' && !['map','chat'].includes(ctx.view) && snapshot(ctx)}
+@@ -446,2 +446,6 @@
+     ${view(ctx)}</main>${tabs(ctx)}</div>`;
++  // Build the chart for validation without exposing a different tab or
++  // the short departure window while its stops are still being checked.
++  return checking?html`<div class="splash" role="status"><h1>${nice(ctx.place)}</h1>
++    <p>${tr('Checking the shared stops…')}</p></div><div hidden>${screen}</div>`:screen;
+ }
+@@ -543,3 +547,3 @@
+ // never carrying over arbitrary parameters, access questions or notes.
+-function shownPlan(ctx){
++export function shownPlan(ctx){
+   const {place,mode,day,slot,target,view,heat,itinerary:t}=ctx;
+@@ -551,2 +555,8 @@
+ }
++// A Trip address stays a forecast. Explicitly sharing its plotted day opens
++// the checked course on Map, without inheriting a camera or a close-up.
++export function shareSelection(ctx,forecast=false){
++  return !forecast && ctx.view==='trip' && shownPlan(ctx)?
++    {...ctx,view:'map',closeUp:undefined,mapCamera:undefined}:ctx;
++}
+ export function planPath(ctx){
+@@ -565,2 +575,21 @@
+ }
++// Keep the two choices local to the open sheet. Changing the link never
++// hides the plotted course or changes what the captain sees on Trip.
++export function offerTrip(ctx,dialog,paint){
++  if(ctx.view!=='trip' || !shownPlan(ctx))return paint(ctx);
++  function select(forecast,focus){
++    paint(shareSelection(ctx,forecast));
++    const actions=dialog.querySelector('.plan-actions');
++    if(!actions)return;
++    const choice=document.createElement('button');
++    choice.type='button';
++    choice.className='link';
++    choice.textContent=tr(forecast?'Include boat plan':'Share forecast only');
++    choice.onclick=()=>select(!forecast,true);
++    actions.before(choice);
++    if(focus){dialog.scrollTop=0;choice.focus();}
++  }
++  select(false,false);
++}
++
+ function guestSave(ctx){
