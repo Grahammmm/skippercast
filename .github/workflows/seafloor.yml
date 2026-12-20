@@ -279,7 +279,8 @@ jobs:
           HEAD: ${{ steps.ledger-pr.outputs.pull-request-head-sha }}
         run: gh workflow run dco.yml --repo "$GITHUB_REPOSITORY" --ref codex/seafloor-ledger-refresh -f "pr=$PR" -f "head=$HEAD"
       # An open bot PR left by an earlier run (e.g. a failed screen refresh) is
-      # closed only when this complete run reconciled every reach it changes.
+      # closed only when this complete run reconciled every reach it changes, by a
+      # leased delete of its branch at exactly the judged head (checkout's token).
       - name: Close a ledger PR this run proves superseded
         if: github.ref == 'refs/heads/main' && steps.reconcile.outputs.data_changed == 'false'
         env:

@@ -5,8 +5,13 @@ A PR is superseded only when the run was complete (no failures, publication job
 success) and every reach whose data differs between the PR head and the reconciled
 ledger was in this run's batch; anything else (a scoped run that did not touch the
 PR's reach, a failed or partial run, a top-level difference) keeps the PR open.
-The close is bound to the head that was judged: if the head moved by the time the
-PR is closed, the PR is reopened and left for the next run.
+The close is a compare-and-swap at the write boundary: it deletes the PR's head
+branch only if the branch still points at the judged head (git's leased delete is
+checked by the server inside its ref update), and GitHub closes a PR whose head
+branch is deleted. A push that lands first makes the delete fail and keeps the PR;
+a push after it recreates the branch, which never re-attaches to the closed PR, so
+no closed PR ever carries an unjudged head. The stale comment is posted only after
+the delete succeeded.
 """
 import argparse
 import json
@@ -68,17 +73,21 @@ def main(argv=None):
         if reason:
             print(f'Keeping #{number} at {head}: {reason}.')
             continue
-        gh('pr', 'close', number, '--repo', args.repo, '--comment',
-           f'Stale: seafloor run {args.run_url} reconciled every reach this PR changes at {head} '
-           'and found main already current.')
-        moved = json.loads(gh('pr', 'view', number, '--repo', args.repo, '--json', 'headRefOid'))['headRefOid']
-        if moved != head:
-            gh('pr', 'reopen', number, '--repo', args.repo, '--comment',
-               f'Reopened: the head moved from {head} to {moved} while seafloor run {args.run_url} judged it; '
-               'the new head was not checked.')
-            print(f'Reopened #{number}: head moved to {moved}.')
-        else:
-            print(f'Closed #{number} at {head}.')
+        ref = f'refs/heads/{BRANCH}'
+        push = subprocess.run(['git', 'push', '--porcelain', f'--force-with-lease={ref}:{head}', 'origin', f':{ref}'],
+                              capture_output=True, text=True)
+        if push.returncode:
+            print(f'::warning::Keeping #{number}: {BRANCH} is no longer {head} or could not be updated; '
+                  f'nothing was closed.\n{push.stdout}{push.stderr}')
+            continue
+        print(f'Closed #{number} by deleting {BRANCH} at {head}.')
+        try:
+            gh('pr', 'comment', number, '--repo', args.repo, '--body',
+               f'Stale: seafloor run {args.run_url} reconciled every reach this PR changes at {head} '
+               'and found main already current, so it deleted the branch at exactly that head. '
+               'A later push to the branch is a new proposal and gets a new PR.')
+        except subprocess.CalledProcessError as error:
+            print(f'::warning::#{number} is closed at {head} but the stale comment failed: {error.stderr}')
     return 0
 
 
