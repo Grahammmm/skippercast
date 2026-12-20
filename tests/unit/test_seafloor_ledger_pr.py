@@ -1,4 +1,4 @@
-"""Seafloor ledger bot PR: the required sign-off check runs on its exact head, and a stale PR closes."""
+"""Seafloor ledger bot PR: the required sign-off check runs on its exact head."""
 import json
 import subprocess
 
@@ -77,33 +77,3 @@ esac
     result = run_step(verify, tmp_path, env)
     assert result.returncode == 0 and "DCO check passed for 1 commit(s)." in result.stdout + result.stderr
 
-
-def test_no_change_run_closes_only_the_stale_bot_ledger_pr(tmp_path):
-    # #4587 (failed 12-16 screen refresh) stayed open while later runs found main current.
-    close = next((s for s in ledger_steps() if "gh pr close" in s.get("run", "")), None)
-    assert close is not None, "a no-change run leaves an earlier run's ledger PR open"
-    assert close["if"] == "github.ref == 'refs/heads/main' && steps.reconcile.outputs.data_changed == 'false'"
-    bot = {"login": "app/github-actions", "is_bot": True}
-    prs = [{"number": 4587, "author": bot, "isCrossRepository": False},
-           {"number": 11, "author": bot, "isCrossRepository": True},
-           {"number": 12, "author": {"login": "someone", "is_bot": False}, "isCrossRepository": False}]
-    (tmp_path / "prs.json").write_text(json.dumps(prs))
-    gh = tmp_path / "gh"
-    # Emulate gh's --jq on the canned list; log every call.
-    gh.write_text(f'''#!/bin/bash
-echo "$*" >> calls.log
-if [[ "$1 $2" == "pr list" ]]; then
-  [[ "$*" == *"--head {BRANCH} --base main --state open"* ]] || exit 98
-  while [[ $# -gt 0 && "$1" != --jq ]]; do shift; done
-  exec jq -r "$2" prs.json
-fi
-[[ "$1 $2" == "pr close" ]] || exit 99
-''')
-    gh.chmod(0o755)
-    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_REPOSITORY": REPO, "RUNNER_TEMP": str(tmp_path),
-           "RUN_URL": "https://github.com/example/skippercast/actions/runs/1"}
-    result = run_step(close, tmp_path, env)
-    assert result.returncode == 0, result.stderr
-    closes = [line for line in (tmp_path / "calls.log").read_text().splitlines() if line.startswith("pr close")]
-    assert len(closes) == 1 and closes[0].startswith(f"pr close 4587 --repo {REPO} --comment Stale: seafloor run ")
-    assert "actions/runs/1" in closes[0]

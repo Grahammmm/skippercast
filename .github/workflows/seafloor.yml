@@ -278,20 +278,15 @@ jobs:
           PR: ${{ steps.ledger-pr.outputs.pull-request-number }}
           HEAD: ${{ steps.ledger-pr.outputs.pull-request-head-sha }}
         run: gh workflow run dco.yml --repo "$GITHUB_REPOSITORY" --ref codex/seafloor-ledger-refresh -f "pr=$PR" -f "head=$HEAD"
-      # No change against main means main already holds this ledger, so an open
-      # bot PR left by an earlier run (e.g. a failed screen refresh) is stale.
-      - name: Close a stale ledger PR when nothing changed
+      # An open bot PR left by an earlier run (e.g. a failed screen refresh) is
+      # closed only when this complete run reconciled every reach it changes.
+      - name: Close a ledger PR this run proves superseded
         if: github.ref == 'refs/heads/main' && steps.reconcile.outputs.data_changed == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          gh pr list --repo "$GITHUB_REPOSITORY" --head codex/seafloor-ledger-refresh --base main --state open \
-            --json number,author,isCrossRepository \
-            --jq '.[] | select(.isCrossRepository == false and .author.login == "app/github-actions") | .number' > "$RUNNER_TEMP/stale-ledger-prs"
-          while read -r pr; do
-            gh pr close "$pr" --repo "$GITHUB_REPOSITORY" --comment "Stale: seafloor run $RUN_URL found no ledger change against main, so main already holds the current ledger."
-          done < "$RUNNER_TEMP/stale-ledger-prs"
+          PUBLICATION_RESULT: ${{ needs.publish.result }}
+        run: python scripts/seafloor_stale_ledger_pr.py --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" --publication-result "$PUBLICATION_RESULT"
 
       - name: Surface incomplete reaches after preserving successful work
         if: always() && steps.reconcile.outcome == 'success'
