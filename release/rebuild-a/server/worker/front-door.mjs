@@ -60,7 +60,13 @@ export function frontDoor(legacy,edition,entry='bridge'){
     // and every existing map and document handler. Never pick a replacement port.
     if(!path.startsWith(namespace)){
       if(get && url.origin===origin){
-        if(path==='/' && !url.search && primary && navigation(request))return redirect(scope);
+        if(primary && navigation(request)){
+          if(path==='/'){
+            const query=planSearch(url,directory);
+            if(query!==undefined)return redirect(scope+query);
+            if(url.search==='?view=map' && allowed.has('coverage'))return redirect(scope+'coverage');
+          }
+        }
         if(path==='/terms'||path==='/licenses')return redirect(path+'.html');
       }
       return legacy.fetch(request,env,ctx);
