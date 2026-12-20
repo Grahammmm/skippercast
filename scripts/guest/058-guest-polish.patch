@@ -1,0 +1,90 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -3,2 +3,6 @@
+ import {districtFor,peakMonths} from './outlook.js';
++// RecFIN survey districts in words a guest recognizes (AGE-6431 F12). The RecFIN link names the survey.
++const coasts={Redwood:'Del Norte–Humboldt coast',Wine:'Mendocino–Sonoma coast','Bay Area':'Bay Area coast',
++  Central:'Central Coast',Channel:'Santa Barbara–Ventura coast',South:'Southern California coast'};
++const coastFor=district=>tr(coasts[district]||'California coast');
+ 
+@@ -64,5 +68,5 @@
+         <span><strong>${annual.boats}</strong> ${tr('boats reported')}</span></div>` :
+-      local ? html`<p>${tr('About')} <b>${round(local.estimate)} ${tr('cabezon')}</b> ${tr('caught across the {0} district, including releases, in {1}.',local.district,local.year)}</p>
++      local ? html`<p>${tr('About')} <b>${round(local.estimate)} ${tr('cabezon')}</b> ${tr('caught on the {0}, including releases, in {1}.',coastFor(local.district),local.year)}</p>
+         <small>${tr('All fishing styles · no port fleet count')}</small>` : html`<p>${tr('No annual estimate for this port.')}</p>`}
+-    <div class="peak-label">${tr(annual?'Top tracked species':'Species to explore')} · ${tr('{0} district peaks',districtFor(place))}</div>
++    <div class="peak-label">${tr(annual?'Top tracked species':'Species to explore')} · ${tr('peak months on the {0}',coastFor(districtFor(place)))}</div>
+     <div class="species-tiles">${leaders(ctx).map(card=>{
+@@ -89,3 +93,3 @@
+     <h3>${months?tr('Peak months · {0}',monthsText(months)):tr('Regional season')}</h3>
+-    <p>${months?tr('{0} district, 2021–25. Check openings and local rules.',districtFor(ctx.place)):tr('Too few local estimates to compare months.')}</p>
++    <p>${months?tr('Survey estimates for the {0}, 2021–25. Check openings and local rules.',coastFor(districtFor(ctx.place))):tr('Too few local estimates to compare months.')}</p>
+     <h3>${tr('Habitat')}</h3><p>${tr(card.habitat.value)} ${tr(card.depth?.value)}</p>
+--- a/spanish.js
++++ b/spanish.js
+@@ -1626,2 +1626,17 @@
+   "NEARBY DEPTHS": "PROFUNDIDADES CERCANAS",
++  // AGE-6431 · Coast names for survey districts, and the About lead.
++  "Del Norte–Humboldt coast": "costa de Del Norte–Humboldt",
++  "Mendocino–Sonoma coast": "costa de Mendocino–Sonoma",
++  "Bay Area coast": "costa del Área de la Bahía",
++  "Central Coast": "Costa Central",
++  "Santa Barbara–Ventura coast": "costa de Santa Bárbara–Ventura",
++  "Southern California coast": "costa del sur de California",
++  "California coast": "costa de California",
++  "caught on the {0}, including releases, in {1}.": "capturados en la {0} en {1}, incluidos los que se devolvieron al agua.",
++  "peak months on the {0}": "meses de mayor actividad en la {0}",
++  "Survey estimates for the {0}, 2021–25. Check openings and local rules.": "Estimaciones de la encuesta para la {0}, 2021–25. Revisa las fechas de apertura y las normas locales.",
++  "SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.": "SkipperCast te ayuda a planear una salida de pesca en la costa de California. Reúne en un solo lugar los pronósticos, las mareas, los reportes de captura y las normas de pesca de cada puerto.",
++  "Help:": "Ayuda:",
++  "how the scores work": "cómo funcionan las puntuaciones",
++  "current CDFW rules": "normas vigentes del CDFW",
+   // End of guest copy.
+--- a/style.css
++++ b/style.css
+@@ -92,3 +92,3 @@
+ .section-line h2{min-width:0}
+-.section-line>.link{margin-block:-10px}
++.section-line>.link{margin-block:-10px;min-width:44px;justify-content:center}
+ .seg{display:flex;align-items:stretch;padding:4px;gap:3px;background:#e3eae5;border-radius:14px}
+@@ -203,3 +203,3 @@
+ .legal-links{text-align:center;font-size:13px}
+-.legal-links a{display:inline-block;padding:12px 3px}
++.legal-links a{display:inline-block;min-height:44px;padding:12px 3px}
+ @media(max-width:350px){
+@@ -566,3 +566,3 @@
+ #trip-link:focus{outline:3px solid #de8722;outline-offset:2px}
+-.sheet-content .external{display:inline-flex;gap:5px;align-items:center;padding:4px 2px}
++.sheet-content .external{display:inline-flex;gap:5px;align-items:center;min-height:44px;padding:4px 2px}
+ .sheet-content h3:first-child{margin-top:5px}
+@@ -671,3 +671,3 @@
+ 
+-.boat-list a{display:flex;align-items:center;gap:12px;margin-top:14px;color:var(--ink);text-decoration:none}
++.boat-list a{display:flex;align-items:center;gap:12px;min-height:44px;margin-top:14px;color:var(--ink);text-decoration:none}
+ .boat-list img{width:35%;height:auto;border-radius:12px}
+@@ -920 +920,16 @@
+ .picture [hidden]{display:none}
++/* AGE-6431 F25: a 44 px hit area for every guest control at phone width. Inline
++   text links only gain padding, so the words do not move. Class rules win. */
++summary{min-height:44px;padding-block:11px}
++:where(#root a.external,#root p>a,#sheet a.external,#sheet details>a,#sheet p>a){padding-block:14px}
++/* AGE-6431 F29: the first paint shows the shape of a trip while it loads. */
++.splash::after{content:"";width:min(100%,360px);height:210px;border-radius:22px;background:
++  linear-gradient(var(--edge) 0 0) 20px 24px/45% 14px no-repeat,linear-gradient(var(--edge) 0 0) 20px 54px/70% 10px no-repeat,
++  linear-gradient(var(--edge) 0 0) 20px 104px/25% 44px no-repeat,linear-gradient(var(--edge) 0 0) 50% 104px/25% 44px no-repeat,
++  linear-gradient(var(--edge) 0 0) calc(100% - 20px) 104px/25% 44px no-repeat,linear-gradient(var(--edge) 0 0) 20px 170px/55% 12px no-repeat,var(--paper);
++  box-shadow:0 2px 21px #072f3912;animation:splash-wait 1.4s ease-in-out infinite alternate}
++.splash p::after{content:"";display:block;width:120px;height:4px;margin:12px auto 0;border-radius:2px;
++  background:linear-gradient(90deg,var(--sea) 0 40%,var(--edge) 40%) 0 0/250% 100%;animation:splash-bar 1.1s linear infinite}
++@keyframes splash-wait{to{opacity:.55}}
++@keyframes splash-bar{to{background-position:-150% 0}}
++@media (prefers-reduced-motion:reduce){.splash::after,.splash p::after{animation:none}}
+--- a/views.js
++++ b/views.js
+@@ -496,3 +496,5 @@
+     `;
+-  return html`<h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
++  return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.')}</p>
++    <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
++    <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
+     <p>${tr(ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.')}</p>

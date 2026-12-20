@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Small links, buttons and expandable rows on the guest Trip, Port, Places and About screens are easier to tap. While a port opens, the page shows an outline of the trip instead of a blank screen. Port highlights name the coast (for example the Mendocino–Sonoma coast), not the survey district. About now starts with a short description of SkipperCast and where to find help. A port without listed boats explains why and points to its local operators.
+
 - Check the port forecast and come back to the same boat, hours and group estimate. The boat guide also shows your chosen fare example. Private quotes, extra costs and boarding questions stay on the original page.
 
 - Pick a stop order for your boat day and keep it when you change the launch, speed or return time. If the order is unavailable, choose a new one before sharing. Leave it on Automatic for updated suggestions.

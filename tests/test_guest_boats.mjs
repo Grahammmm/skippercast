@@ -135,6 +135,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
       landings++;
       assert.equal(picture,origin+scope+'art/coasts/ivory-'+key.slice('boats/near-'.length)+'.webp');
       assert.match(html,/Local operators/);
+      // AGE-6431 F10: an operator list without boats says why and what to do next.
+      assert.match(html,/We don’t list individual [^<]+ boats yet\. Book through one of these local operators instead\./);
       assert.match(html,/href="https:\/\//);
       assert.doesNotMatch(html,/data-cents|price=|fare example/);
     }else assert.ok(picture.startsWith(origin+scope+'boats/'));
