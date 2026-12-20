@@ -207,7 +207,8 @@ function collection(boats,p,assets,targets){
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
       <small>${b.examples?'Dec '+b.examples[0][0]+', 2026 · '+b.examples[0][2]/60+' hours · '+usd(b.examples[0][3])+' per adult':b.trips[0]}</small>
-      <small hidden data-cents="${b.examples?.[0][3]||0}" data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
+      <small hidden data-cents="${b.examples?.[0][3]||0}" data-examples="${JSON.stringify(b.examples||[])}"
+        data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 

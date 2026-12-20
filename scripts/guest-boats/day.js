@@ -54,6 +54,8 @@ function returnTrip(){
   return from;
 }
 const from=returnTrip();
+const forecast=document.querySelector('a[href*="view=port"]');
+const returnTo=forecast?.getAttribute('href');
 const integer=(key,max,state=args)=>{
   const text=state.get(key);
   return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
@@ -69,7 +71,13 @@ function missing(rods,kits){
 }
 function groupFare(el,group){
   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
-  const {max,cents,gear}=el.dataset;
+  const {gear}=el.dataset;
+  const max=group.get('limit')||el.dataset.max;
+  const sample=JSON.parse(el.dataset.examples||'[]')[integer('day',2,group)];
+  const cents=sample?.[3]||el.dataset.cents;
+  if(sample && group.has('day')){
+    el.previousElementSibling.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
+  }
   const rentals=gear==='1'?rods*1500+kits*1000:0;
   const party=count+(count===1?' adult':' adults');
   const note=count>Number(max)?'Up to '+max+' adults':Number(cents)?
@@ -78,22 +86,35 @@ function groupFare(el,group){
   el.textContent=[note,gear==='0' && missing(rods,kits)].filter(Boolean).join(' · ');
   el.hidden=false;
 }
-// Comparing boats keeps party size and rental quantities, never a
-// private price, access question, assumed ride length or sailing index.
+// The whole group can compare boats. Only the original vessel can
+// resume its example, ride time and trip length. Never copy raw input.
 function compare(state){
   const group=new URLSearchParams();
   for(const key of ['adults','rod','rods','tackle','kits']){
     const v=state.get(key);
     if(/^[1-9]\d?$/.test(v))group.set(key,v);
   }
-  if(from)group.set('from',from);
+  const id=byId('party')?location.pathname.split('/').at(-1):state.get('resume');
+  const same=new URLSearchParams(group);
+  if(integer('day',2,state))same.set('day',state.get('day'));
+  if(['30','45','60','75','90','120'].includes(state.get('ride')))same.set('ride',state.get('ride'));
+  if(id==='bent-rod' && ['4','5'].includes(state.get('limit')))same.set('limit',state.get('limit'));
+  const resume=id && /^[a-z][a-z0-9-]{1,47}$/.test(id) && same.size;
+  if(forecast)forecast.setAttribute('href',returnTo+(resume?'!resume='+id+'&'+same:''));
+  if(from){
+    group.set('from',from);
+    same.set('from',from);
+  }
+  const directory=new URLSearchParams(resume?same:group);
+  if(resume)directory.set('resume',id);
   for(const a of all('a[href]')){
     const url=new URL(a.href);
     if(url.origin!==location.origin || !url.pathname.startsWith(new URL('.',location.href).pathname))continue;
-    const next=new URLSearchParams(group);
     const card=a.querySelector('[data-gear]');
+    const match=resume && url.pathname.split('/').at(-1)===id;
+    const next=new URLSearchParams(card?(match?same:group):directory);
     if(card){
-      groupFare(card,group);
+      groupFare(card,next);
       if(from){
         const [port,mode,day,time,fish]=from.split(':');
         if(port!==a.dataset.port){
@@ -104,7 +125,7 @@ function compare(state){
     }
     a.hash=next.toString();
   }
-  return group;
+  return directory;
 }
 let publicLink=location.origin+location.pathname;
 const filter=byId('port-filter');
