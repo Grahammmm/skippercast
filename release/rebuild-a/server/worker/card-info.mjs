@@ -5,11 +5,34 @@ import {targets,ramps,totals,pacific} from './card-data.mjs';
 const hour=3600,months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const weekdays='Sun Mon Tue Wed Thu Fri Sat'.split(' ');
 const clock=n=>(n%12||12)+(n<12?' am':' pm');
+// The isolated social-card worker has no client imports. Machine-drafted
+// labels must agree with the reviewed guest glossary (see share-card tests).
+const spanish={
+  'Boat':'Lancha', 'Shore':'Orilla',
+  'Charter':'Barco de pesca', 'Spearfishing':'Pesca submarina',
+  'Seafloor':'Fondo marino', 'Reef fish':'Peces de arrecife',
+  'Rockfish':'Rocote', 'Lingcod':'Bacalao largo',
+  'California halibut':'Lenguado de California', 'White seabass':'Lubina blanca',
+  'Calico bass':'Cabrilla de algas', 'Surfperch':'Perca de superficie',
+  'Striped bass':'Lubina rayada', 'California yellowtail':'Jurel (yellowtail)',
+  'Dungeness crab':'Cangrejo Dungeness', 'California spiny lobster':'Langosta espinosa de California',
+  'Cabezon':'Cabezón', 'Kelp greenling':'Greenling de algas',
+  'Pacific bluefin tuna':'Atún aleta azul del Pacífico', 'Pacific bonito':'Bonito del Pacífico',
+  'North':'Norte', 'Central':'Centro',
+  'South':'Sur', 'Small Craft Advisory':'Advertencia para embarcaciones pequeñas',
+  'Gale Watch':'Vigilancia de galerna', 'Gale Warning':'Aviso de galerna',
+  'Storm Watch':'Vigilancia de tormenta', 'Storm Warning':'Aviso de tormenta',
+  'Hazardous Seas Warning':'Aviso de mares peligrosos', 'Hazardous Seas Watch':'Vigilancia de mares peligrosos',
+  'Marine alert':'Alerta marina',
+};
+const localName=(es,key)=>es && Object.hasOwn(spanish,key)?spanish[key]:key;
 let local;
 export function decodeCard(url,directory){
   const p=url.searchParams,key=p.get('card');
   if(!key || key.length>110 || url.search.length>300 || url.search!=='?'+p || p.size!==new Set(p.keys()).size ||
-    [...p.keys()].some(k=>!['place','view','layer','plan','card'].includes(k)))return;
+    p.has('lang') && !['es','en'].includes(p.get('lang')) ||
+    [...p.keys()].some(k=>!['place','view','layer','plan','card','lang'].includes(k)))return;
+  const es=p.get('lang')==='es';
   const place=[...directory.areas,...directory.ports].find(s=>s.id===p.get('place'));
   const area=place && directory.areas.find(a=>a.region===place.region);
   if(!area)return;
@@ -24,7 +47,8 @@ export function decodeCard(url,directory){
   const dt=new Date(day+'T20:00:00Z');
   if(!Number.isFinite(dt.getTime()) || dt.toISOString().slice(0,10)!==day)return;
   const slot=Number(start);
-  const when=weekdays[dt.getUTCDay()]+', '+months[dt.getUTCMonth()]+' '+dt.getUTCDate()+', '+dt.getUTCFullYear();
+  const when=es?dt.toLocaleDateString('es-US',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):
+    weekdays[dt.getUTCDay()]+', '+months[dt.getUTCMonth()]+' '+dt.getUTCDate()+', '+dt.getUTCFullYear();
   let back=slot+3,order,ramp,speed,mark;
   if(p.has('plan')){
     const code=p.get('plan');
@@ -47,21 +71,44 @@ export function decodeCard(url,directory){
     }else if(order || !/^m1-\d{1,7}-\d{1,7}-[1-9]\d{1,6}$/.test(frame))return;
   }
   // Only daylight hours after either Pacific clock transition are selectable.
-  let wall=pacific.findLast(([since])=>since<=day)?.[1];
+  const offset=pacific.findLast(([since])=>typeof since==='string' && since<=day)?.[1];
+  let wall=typeof offset==='number'?offset:undefined;
   if(wall==null){
     local??=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'});
     wall=Number(local.format(dt));
   }
   const at=dt.getTime()/1000+(slot-wall)*hour;
-  const date=when+' · '+clock(slot)+' – '+clock(back)+' PT';
-  const fish=base?'Seafloor':choice[1];
+  const time=n=>es?n+':00':clock(n);
+  const date=when+' · '+time(slot)+' – '+time(back)+' PT';
+  const fish=localName(es,base?'Seafloor':choice[1]);
   const name=place.name.split(/ · | \/ /)[0];
-  return {place,area,view,mode,target,map,base,fish,name,at,date,back,slot,duration:back-slot,order,ramp,speed,mark};
+  return {place,area,view,mode,target,map,base,fish,name,at,date,back,slot,duration:back-slot,order,ramp,speed,mark,es};
 }
 
 export function details(input){
   const {view,fish,mode,name,date,order,ramp,speed,mark,base,place}=input;
   const fleet=view==='port' && totals.find(([id])=>id===place.id);
+  if(input.es){
+    const style=localName(true,mode);
+    const label=mark?'Punto '+mark:order?'Ruta en lancha':view==='port'?'Datos del puerto':view==='map'?'Mapa de la costa':'Salida · '+style;
+    const badge=mark?'PUNTO '+mark:order?'RUTA':view==='port'?'PUERTO':view==='map'?'MAPA':style.toUpperCase();
+    let subject=base?'Fondo marino y batimetría':'Pronóstico de pesca · '+style;
+    let detail='Compara horarios y revisa las condiciones actuales.';
+    if(order){
+      subject=ramp;detail=speed+' kt · Ida y vuelta · No usar para navegar';
+    }else if(fleet){
+      subject='≈'+Number(fleet[3]).toLocaleString('es-US')+' peces retenidos en barcos de pesca en '+fleet[2];
+      detail='CDFW · Flota de la zona de '+localName(true,fleet[1]);
+    }else if(view==='map'){
+      if(mark)subject='Punto '+mark+' · '+fish;
+      else if(!base)subject=style+' · '+fish;
+      detail=mode==='Shore'?'Revisa el acceso, el oleaje y las restricciones vigentes.':
+        'Revisa el mapa y las restricciones vigentes. No usar para navegar.';
+    }else if(view==='port')subject='Condiciones y acceso al puerto';
+    const preview=order?'Desde '+ramp+' · '+order.split('').join(' → '):subject;
+    return {place:name,badge,fish,date,order,subject,detail,title:name+' · '+label+' | SkipperCast',
+      description:[date,fish,preview,detail].join(' · ')};
+  }
   const badge=mark?'SPOT '+mark:order?'BOAT PLAN':view==='port'?'PORT GUIDE':view==='map'?'COAST MAP':mode.toUpperCase();
   const label=mark?'Spot '+mark:order?'Boat plan':view==='port'?'Port highlights':view==='map'?'Coast map':mode+' trip';
   let subject=base?'Seafloor and survey detail':mode+' fishing outlook';
@@ -89,14 +136,14 @@ const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 // Use the selected public reference only. Never rate or clear the route.
 // Shore inputs deliberately exclude offshore seas and marine advisories.
 export function outlook(input,pack,now,verified=pack){
-  const {area,place,mode,at,duration}=input;
+  const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
   // A plan promises to check the return hour too. Standard forecast cards
   // describe just the three hourly intervals starting at the chosen time.
   const included=t=>input.order?t<=end:t<end;
-  const unknown={note:shore?'Check wind, surf and local access':'Check weather and marine alerts'};
-  if(now>=end)return {note:'Past departure · Choose a new time',alert:true};
-  if(now>at)return {note:'Already started · Check the latest conditions',alert:true};
+  const unknown={note:es?(shore?'Revisa el viento, el oleaje y el acceso local':'Revisa el tiempo y las alertas marinas'):shore?'Check wind, surf and local access':'Check weather and marine alerts'};
+  if(now>=end)return {note:es?'Salida pasada · Elige otra hora':'Past departure · Choose a new time',alert:true};
+  if(now>at)return {note:es?'Ya empezó · Revisa las condiciones actuales':'Already started · Check the latest conditions',alert:true};
   const valid=p=>p?.id===area.region && Number.isFinite(p.saved) && p.saved<=now;
   const alerts=[];
   let expired=false;
@@ -113,10 +160,15 @@ export function outlook(input,pack,now,verified=pack){
   }
   if(alerts.length){
     const names=[...new Set(alerts.sort((a,b)=>a.from-b.from).map(e=>e.name))];
+    if(es){
+      const note=names.map(name=>localName(true,name)).join(' · ')+
+        (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
+      return {alert:true,note:note.length>85?'Varias alertas marinas · Revisa todas las horas':note};
+    }
     const note=names.join(' · ')+(expired?' · Recheck alerts':names.length===1?' · Recheck before leaving':'');
     return {alert:true,note:note.length>58?'Multiple marine alerts · Recheck all hours':note};
   }
-  if(expired)return {alert:true,note:'Recheck the last marine alert'};
+  if(expired)return {alert:true,note:es?'Vuelve a revisar la última alerta marina':'Recheck the last marine alert'};
   if(!valid(pack) || !recent(pack.saved,now,18))return unknown;
   const p=pack.points?.[place.point];
   const near=mode==='Spearfishing' || shore;
@@ -131,6 +183,8 @@ export function outlook(input,pack,now,verified=pack){
     wind=Math.max(wind,found[0][1]);
     if(!near)sea=Math.max(sea,found[0][4]);
   }
+  if(es)return {note:'Viento de hasta '+Math.ceil(wind)+' kt · '+(near?(shore?'Revisa el oleaje':'Revisa la entrada y la visibilidad'):
+    'Olas de hasta '+(Math.ceil(sea*10)/10)+' ft · Revisa las alertas')};
   return {note:'Wind to '+Math.ceil(wind)+' kt · '+(near?(shore?'Check surf':'Check entry and visibility'):
     'Seas to '+(Math.ceil(sea*10)/10)+' ft · Check alerts')};
 }

@@ -193,7 +193,7 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const trip=await size(scripts);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
-  for(const name of ['picker','coast','coast-map','coast-dive','paddle','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
+  for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
@@ -617,7 +617,7 @@ test('the Shore card keeps access limits beside the forecast after the heading s
   assert.match(card('p62'),/open sections.*Addie Street.*data-shore-target/s);
 });
 
-test('only the picker installs with Trip and visited coastal search and estimates work offline',async()=>{
+test('the picker and language install with Trip and visited coastal search and estimates work offline',async()=>{
   const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
   const caches={open:async()=>({
@@ -636,9 +636,14 @@ test('only the picker installs with Trip and visited coastal search and estimate
   events.install({waitUntil:p=>{task=p;}});await task;
   assert.ok(added.includes(scope+file('app')));
   assert.ok(added.includes(scope+file('picker')));
+  assert.ok(added.includes(scope+file('spanish')));
+  assert.ok(added.includes(scope+file('source-links')));
+  assert.ok(added.includes(scope+'source-links.js'));
+  assert.ok(!edition.html.includes(file('spanish')));
+  assert.ok(!edition.html.includes(scope+'friend.js'));
+  assert.deepEqual(calls,[]);
   for(const id of ['coast','coast-names','coast-map','coast-dive','paddle'])assert.ok(!added.includes(scope+file(id)));
   assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
-  assert.deepEqual(calls,[]);
   const get=async id=>{
     let response;
     events.fetch({request:new Request(origin+scope+file(id)),respondWith:p=>{response=p;}});
@@ -656,6 +661,50 @@ test('only the picker installs with Trip and visited coastal search and estimate
   }
   assert.deepEqual(calls,['estimated-central','seabed','estimated-central','coast-names','coast','coast-map','coast-dive','paddle'].map(id=>scope+file(id)));
   assert.equal((await get('estimated-north')).status,503);
+  const reply=[];
+  events.message({data:{region:'morro-bay',saved:222,attempt:3},source:{postMessage:value=>reply.push(value)},
+    waitUntil:p=>{task=p;}});
+  await task;
+  assert.deepEqual({...reply[0]},{region:'morro-bay',saved:222,ready:false,attempt:3});
+});
+
+test('a pending map retry survives an older controlling worker without taking credit for its earlier save',async()=>{
+  const app=await read(join(root,file('app')));
+  const receiver=app.match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
+  const send=app.match(/function storeRegion\(region\) \{[\s\S]*?\n\}/)[0];
+  for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
+    const events={},sent=[],messages=[],origin='https://sc.test',region='morro-bay',saved=222;
+    const worker={scriptURL:origin+scope+'sw.js',postMessage:q=>sent.push(q)};
+    const sw={controller:worker,addEventListener:(k,f)=>{events[k]=f;}};
+    const c={pack:{id:region,saved},regionReady:null};
+    const attempt=runInNewContext(receiver+'\n'+send+`
+      manual=>{storeRegion(c.pack.id);if(manual)saveNotice={attempt:saveId,text:''};}`,{
+      c,navigator:{serviceWorker:sw},guestOnly:true,location:{origin},URL,activePanel:null,
+      tr:text=>text,message:t=>messages.push(t),window:{addEventListener(){}},
+      document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}
+    });
+    const reply=(i,ok,source=worker)=>events.message({source,data:{region,saved,ready:ok,...(tagged?{attempt:sent[i].attempt}:{})}});
+    attempt(false);reply(0,false);
+    assert.equal(c.regionReady,false);
+    attempt(true);reply(1,!ready,{});
+    assert.equal(messages.length,0);
+    reply(1,ready);
+    assert.equal(c.regionReady,ready);
+    const expected=ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.';
+    assert.deepEqual(messages,[expected]);
+    c.regionReady=null;
+    attempt(false);attempt(true);
+    for(const i of olderFirst?[2,3]:[3,2])reply(i,i===3?ready:!ready);
+    if(!tagged){
+      assert.equal(c.regionReady,null);
+      assert.equal(messages.length,1);
+      assert.equal(sent.length,5);
+      assert.equal(sent[4].attempt,sent[3].attempt);
+      reply(4,ready);
+    }else assert.equal(sent.length,4);
+    assert.equal(c.regionReady,ready);
+    assert.deepEqual(messages,[expected,expected]);
+  }
 });
 
 test('wide guest charts keep measured index contours and preserve empty relief pixels',async()=>{
@@ -812,6 +861,37 @@ test('select alerts for the chosen hours before showing regional notices or expi
   assert.match(draw(),/need a fresh check/);
   ctx.now=start+10800;
   assert.match(draw(),/Window ended/);
+});
+
+test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
+  const {hazard,useSpanish}=await load('ui');
+  const {warnings,planPath}=await load('views');
+  const {address}=await load('sharing');
+  const {assess,windowStart}=await load('day');
+  const day='2026-12-20',start=windowStart(day,10),now=start-3600;
+  const event={from:start,until:start+14400,expires:start+10800,name:'Gale Warning'};
+  const zones=[{zone:'PZZ645',checked:now,events:[event]}];
+  const area={name:'Morro Bay',region:'morro-bay',zones:['PZZ645']};
+  const ctx={now,area,mode:'Boat',place:{id:area.region,region:area.region},target:'reef-fish',
+    day,slot:10,view:'trip',pack:{id:area.region,zones}};
+  const render=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:ctx.slot}}));
+  const link=()=>new URL(address(ctx),'https://sc.test');
+  const en=link();
+  assert.equal(en.searchParams.has('lang'),false);
+  assert.match(render(),/PZZ645.*Gale Warning.*10:00 am PT.*2:00 pm PT.*expires.*1:00 pm PT/s);
+  try{
+    useSpanish(await load('spanish'));
+    const es=link();
+    assert.equal(es.searchParams.get('lang'),'es');
+    assert.equal(new URL(planPath(ctx),'https://sc.test').searchParams.get('lang'),'es');
+    es.searchParams.delete('lang');
+    assert.equal(es.href,en.href);
+    assert.equal(hazard('Gale Watch'),'Vigilancia de galerna');
+    assert.equal(hazard('High Surf Advisory'),'Advertencia de oleaje alto');
+    assert.equal(hazard('Other advisory'),'Other advisory');
+    assert.match(render(),/PZZ645.*Aviso de galerna.*\(Gale Warning\).*10:00 PT.*14:00 PT.*vence.*13:00 PT/s);
+    assert.match(render(),/no autorizan la salida/);
+  }finally{useSpanish(undefined);}
 });
 
 test('a shared camera or reef angle is bounded by this chart and current candidates',async()=>{
@@ -1210,7 +1290,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (!['picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -1423,6 +1503,19 @@ test('offline second tab can fall back to the earlier cached chart with its own 
   await writeFile(offline, (await read(fixture)).replace(file('map'),'missing.js'));
   const open = (await import(pathToFileURL(offline))).load;
   assert.equal(await open(controller, cache), await load('map',previous));
+  // A saved chart returns tags created by its own UI module. The sheet
+  // must keep its headings, and keep escaping text supplied by the feed.
+  const {html,useChartTemplates}=await load('ui');
+  const unsafe='<b>name</b>';
+  for(const chart of edition.staticFiles.filter(f=>/^map(?:\.[a-f0-9]{16})?\.js$/.test(f) && f!==file('map'))){
+    const url=pathToFileURL(join(root,chart));
+    const ui=(await read(url)).match(/from '\.\/(ui(?:\.[a-f0-9]{16})?\.js)'/)[1];
+    const {html:old}=await import(new URL(ui,url));
+    assert.equal(await open(controller,{match:async name=>name===url.href}),await import(url));
+    assert.equal(String(html`${old`<h3>${unsafe}</h3>`}`),'<h3>&lt;b&gt;name&lt;/b&gt;</h3>',chart);
+  }
+  assert.equal(String(html`${{text:unsafe,toString:()=>unsafe}}`),'&lt;b&gt;name&lt;/b&gt;');
+  await assert.rejects(useChartTemplates('../ui.js'),/Unknown chart/);
   await assert.rejects(open({},cache), /missing.js/);
   await assert.rejects(open(controller,{match:async () => false}), /missing.js/);
 });
