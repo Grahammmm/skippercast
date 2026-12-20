@@ -1069,6 +1069,27 @@ test('plan and downloadable image retain the alert covering the return',async()=
   const summary=active.split('Change departure')[0];
   assert.match(summary,/Small Craft Advisory until 6:00 pm · Gale Watch from 6:00 pm · Storm Watch from 7:00 pm/);
   assert.doesNotMatch(active,/Too late|Before/);
+  // The same itinerary remains on screen when the crew checks Trip or Port.
+  const {planPath}=await load('views');
+  const {useSpanish}=await load('ui');
+  try{
+    for(const lang of [undefined,await load('spanish')]){
+      useSpanish(lang);
+      const ordered=String(warnings(chart));
+      for(const view of ['trip','port']){
+        const tab={...chart,view};
+        assert.equal(String(warnings(tab)),ordered);
+        assert.doesNotMatch(planPath(tab),/[?&]plan=/);
+        for(const mismatch of [{mode:'Shore'},{view:'map',heat:false},{day:'2026-12-21'},
+          {slot:10},{target:'halibut'},{place:{...chart.place,id:'avila'}},
+          {itinerary:{...tab.itinerary,shown:false}},{itinerary:undefined}]){
+          const other={...tab,...mismatch};
+          assert.equal(String(warnings(other)),String(warnings({...other,itinerary:undefined})));
+          assert.doesNotMatch(String(warnings(other)).split('<details')[0],/Gale Watch|Storm Watch/);
+        }
+      }
+    }
+  }finally{useSpanish(undefined);}
   events[1].from-=1800;
   assert.match(notice()[0],/Gale Watch from 5:30 pm/);
   assert.match(other,/Too late.*Before/s);
