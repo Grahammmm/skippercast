@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
+
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.

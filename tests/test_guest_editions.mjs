@@ -427,6 +427,9 @@ test('the first action opens the pin map and only a chosen style skips the quest
   const ctx={places:edition.directory,search:'',list:'ports',coast:'Central',mode:'Boat'};
   const first=String(welcome(ctx,true));
   assert.match(first,/data-pick-coast href="#coast:map:morro-bay".*Drop a pin.*id="search"/s);
+  // A new guest learns what this is and that it is free before choosing, with Drop a pin still first.
+  assert.match(first,/Drop a pin.*<p class="intro">Free wind, wave, tide and fishing forecasts for the California coast\. No account needed\.<\/p>.*id="search"/s);
+  assert.doesNotMatch(String(welcome({...ctx,planTarget:{id:'halibut',name:'California halibut',region_groups:['South']}},true)),/class="intro"/);
   let href;
   const anchor={setAttribute:(key,value)=>{if(key==='href')href=value;}};
   const picker={querySelector:s=>s==='[data-pick-coast]'?anchor:null,querySelectorAll:()=>[]};
