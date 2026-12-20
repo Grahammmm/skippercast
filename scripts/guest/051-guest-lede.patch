@@ -1,0 +1,6 @@
+--- a/picker.js
++++ b/picker.js
+@@ -122,2 +122,3 @@
+       <h1>${planTarget?'Plan for '+fishName(planTarget):place?'Change your spot':'Plan a fishing trip'}</h1>
++      ${guestOnly && !planTarget && !place && html`<p class="lede">Free wind, waves, tides and fishing scores for the California coast. No account needed.</p>`}
+       ${planTarget?html`<div class="section-line guide-target">

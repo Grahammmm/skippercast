@@ -439,6 +439,25 @@ test('the first action opens the pin map and only a chosen style skips the quest
   assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
 });
 
+// F03 (duet #239): a new guest learns what SkipperCast is before the first action.
+test('the first guest screen says what SkipperCast is, above Drop a pin',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  const picker=guest=>{
+    const module={exports:{}};
+    runInNewContext(outputFiles[0].text,{module,document:{documentElement:{hasAttribute:k=>guest && k==='data-guest-only'}}});
+    return module.exports;
+  };
+  const ctx={places:edition.directory,search:'',list:'ports',coast:'Central',mode:'Boat'};
+  const lede='<p class="lede">Free wind, waves, tides and fishing scores for the California coast. No account needed.</p>';
+  const first=String(picker(true).welcome(ctx,true));
+  assert.match(first,/<h1>Plan a fishing trip<\/h1>\s*<p class="lede">[^<]+<\/p>\s*<a class="primary" data-pick-coast /);
+  assert.ok(first.includes(lede));
+  assert.equal(first.split('class="lede"').length,2);
+  // Changing spot, planning a species or the private build keep their own lines.
+  assert.doesNotMatch(String(picker(true).welcome({...ctx,place:edition.directory.ports[0]})),/class="lede"/);
+  assert.doesNotMatch(String(picker(false).welcome(ctx,true)),/class="lede"/);
+});
+
 test('move a kayak pin without coastal observations or a silent change of launch',async()=>{
   const {pinLink,readTrip,readPinMap}=await load('coast');
   const {resolvePin}=await load('coast-map');
