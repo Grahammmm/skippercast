@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reopen a fishing method at a beach, pier or map pin without losing the day, departure or fish. If you switch to a method with different targets, the menu shows the new fish before you choose.
+
 - SkipperCast opens in Spanish if your browser lists Spanish before English. The language you choose on this device takes priority. A shared link can still open in its own language for one visit.
 
 - Share a plotted boat day from Trip with the launch, stops, speed and return time included. Choose “Share forecast only” to leave the route out. Back, reload and a language change keep the plotted day on this visit.
