@@ -1,0 +1,8 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -56,3 +56,4 @@
+   const samePort=sailing && sailing.port===place.id;
+-  const direct=samePort && sailing.id===boat?.[0]?sailing.choices:'';
++  const direct=!samePort?'':sailing.id===boat?.[0]?sailing.choices:
++    (sailing.choices.match(/&(?:adults|rods?|tackle|kits)=\d+/g)||[]).join('');
+   const directory=samePort?'&resume='+sailing.id+sailing.choices:'';
