@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose Español to plan a fishing trip, check marine warnings and share a route in Spanish. The switch remembers your choice on this device. Opening someone else’s link keeps your usual language for your next visit.
+
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.

@@ -1,7 +1,7 @@
 // One front door. Both immutable releases carry the same two clients.
 // No flag in a request, cookie, account, database or live control plane can switch the entry.
 import {regionalReads,preserveWarnings} from './regions.mjs';
-import {shareHTML,renderPicture} from './share-card.mjs';
+import {guestDocument,shareHTML,renderPicture} from './share-card.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
@@ -28,6 +28,12 @@ function reply(request,edition,body,status,headers={}){
 // directory selection. Leave the fragment for the browser to inherit.
 function planSearch({search,searchParams:p},directory){
   if(!search || search==='?view=places')return search;
+  const lang=p.get('lang');
+  if(p.has('lang')){
+    if(!['en','es'].includes(lang) || p.getAll('lang').length!==1)return;
+    if(p.size===1)return '?lang='+lang;
+    if(p.size===2 && p.get('view')==='places')return '?view=places&lang='+lang;
+  }
   const place=p.get('place'),view=p.get('view'),layer=p.get('layer');
   if(!place || ![...directory.areas,...directory.ports||[]].some(a=>a.id===place) ||
     (view!==null && !['trip','port','map'].includes(view)) ||
@@ -39,6 +45,7 @@ function planSearch({search,searchParams:p},directory){
   if(view==='map' && layer==='species' && /^v1-[1-9]\d{0,3}-(9|1\d)-(8|12|18)-[ABC]{1,3}(-[a-z0-9]{8}){1,3}$/.test(plan))clean.set('plan',plan);
   const mode=p.get('mode');
   if(mode && /^(pier|kayak)$/i.test(mode))clean.set('mode',mode);
+  if(lang)clean.set('lang',lang);
   const card=p.get('card');
   if(!mode && card && card.length<=110 && /^(Boat|Shore|Spearfishing|Charter)\.20\d\d-\d\d-\d\d\.(7|10|13)\.[a-z-]{1,25}(\.(m1-\d{1,7}-\d{1,7}-[1-9]\d{1,6}|s1-[ABCPS1-9]-\d{1,7}-\d{1,7}-(x|\d{1,4})))?$/.test(card))clean.set('card',card);
   if(p.size===clean.size)return '?'+clean;
@@ -90,7 +97,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      const page=primary && url.searchParams.has('card')?shareHTML(url,edition):edition.html;
+      const html=primary?guestDocument(edition.html,url,directory):edition.html;
+      const page=primary && url.searchParams.has('card')?shareHTML(url,{...edition,html}):html;
       return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
     }
     if(primary && key==='share.png'){

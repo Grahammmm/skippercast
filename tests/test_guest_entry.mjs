@@ -6,6 +6,10 @@ import {advisories} from '../release/rebuild-a/server/tools/feeds.mjs';
 
 const {scope, directory} = edition;
 const origin = 'https://skippercast.com';
+const englishShell = edition.html.replace('</head>',
+  '<link rel="canonical" href="'+origin+scope+'">\n'+
+  '<link rel="alternate" hreflang="en" href="'+origin+scope+'?lang=en">\n'+
+  '<link rel="alternate" hreflang="es" href="'+origin+scope+'?lang=es">\n</head>');
 const request = (path, mode = 'navigate', accept = 'text/html') =>
   new Request(new URL(path, origin), {headers: {'Sec-Fetch-Mode': mode, Accept: accept}});
 
@@ -32,7 +36,7 @@ test('only a primary home navigation switches, and a connected guest launch hono
     await original(request('/report'));
     const shell = await worker.fetch(request(scope, 'same-origin', '*/*'));
     assert.match(shell.headers.get('x-robots-tag'), /noindex/);
-    assert.equal(await shell.text(), edition.html);
+    assert.equal(await shell.text(), entry==='candidate'?englishShell:edition.html);
     const sw = await worker.fetch(request(scope + 'sw.js'));
     assert.equal(sw.headers.get('service-worker-allowed'), scope);
     assert.equal(await sw.text(), edition.sw);
@@ -46,11 +50,14 @@ test('a port or area shortcut opens its requested guest view without taking over
   const legacy = {fetch: req => new Response(req.url, {status: 202})};
   const worker = frontDoor(legacy, edition, 'candidate'), undo = frontDoor(legacy, edition);
   const paths = [
+    ['?lang=es'], ['?lang=en'], ['?view=places&lang=es'], ['?place=morro-bay&lang=es'],
+    ['?lang=es&place=san-diego&view=port','?place=san-diego&view=port&lang=es'],
     ['?view=map', 'coverage'], ['?view=places', '?view=places'],
     ['?view=port&place=san-diego', '?place=san-diego&view=port'],
     ['?place=monterey&view=map&layer=base'],
     ['?place=morro-bay&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx'],
     ['?place=san-diego&card=Shore.2026-12-18.7.surfperch'],
+    ['?place=san-diego&lang=en&card=Shore.2026-12-18.7.surfperch'],
     ['?place=san-diego&mode=Pier'], ['?place=monterey&mode=Kayak'],
     ...directory.ports.flatMap(p => ['port', 'trip', 'map'].map(view => ['?place='+p.id+'&view='+view])),
     ...directory.areas.map(a => ['?place='+a.id+'&view=map'])
@@ -68,7 +75,7 @@ test('a port or area shortcut opens its requested guest view without taking over
     for (const req of [request(path, 'same-origin', '*/*'), new Request(origin+path, {method:'POST', headers:{Accept:'text/html'}})])
       assert.equal((await worker.fetch(req)).status, 202);
   }
-  for (const path of ['/?place=unknown', '/?place=monterey&view=chat', '/?place=monterey&note=example',
+  for (const path of ['/?lang=es&lang=en', '/?lang=fr', '/?lang=es&note=test', '/?place=unknown', '/?place=monterey&view=chat', '/?place=monterey&note=example',
     '/?view=map&item=example', '/?place=san-diego&place=monterey', '/?place=san-diego&view=map&view=port',
     '/?place=morro-bay&view=port&layer=base', '/?place=monterey&view=map&plan=incomplete',
     '/map?region=morro-bay', '/map?region=southern-california', '/map?region=monterey-point-sur&profile=shore',
@@ -84,7 +91,7 @@ test('a port or area shortcut opens its requested guest view without taking over
 test('returning from old guest scopes never forwards a private field or an unknown port', async () => {
   const prior='/rebuild-a/11111111111111111111/';
   const worker=frontDoor({fetch:()=>assert.fail('unexpected passthrough')},edition,'candidate');
-  for(const view of ['','&view=port','&view=map&layer=base','&view=map&layer=species','&mode=Pier','&view=map&mode=kayak',
+  for(const view of ['','&lang=es','&view=port','&view=map&layer=base','&view=map&layer=species','&mode=Pier','&view=map&mode=kayak',
     '&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx',
     '&card=Shore.2026-12-18.7.surfperch',
     '&view=map&layer=species&card=Boat.2026-12-18.10.reef-fish.s1-A-1208765-353210-400',
@@ -120,7 +127,7 @@ test('only guest documents request no-transform while redirects and scripts keep
     const worker = frontDoor({}, edition, entry);
     const read = (key, fill = false) => worker.fetch(
       fill ? request(scope + key, 'same-origin', '*/*') : request(scope + key), {ASSETS});
-    for (const [key, body] of [['', edition.html], ['coverage', '<h1>Coverage</h1>']]) {
+    for (const [key, body] of [['', entry==='candidate'?englishShell:edition.html], ['coverage', '<h1>Coverage</h1>']]) {
       for (const fill of [false, true]) {
         const response = await read(key, fill);
         if (!fill && entry === 'bridge') {
