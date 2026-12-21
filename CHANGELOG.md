@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- From Jan 1, 2027, boat answers for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
+
 - Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
 
 - Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
