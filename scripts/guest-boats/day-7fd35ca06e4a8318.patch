@@ -1,0 +1,57 @@
+--- a/day.js
++++ b/day.js
+@@ -56,4 +56,2 @@
+ const from=returnTrip();
+-const forecast=document.querySelector('a[href*="view=port"]');
+-const returnTo=forecast?.getAttribute('href');
+ const integer=(key,max,state=args)=>{
+@@ -73,9 +71,3 @@
+   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
+-  const {gear}=el.dataset;
+-  const max=group.get('limit')||el.dataset.max;
+-  const sample=JSON.parse(el.dataset.examples||'[]')[integer('day',2,group)];
+-  const cents=sample?.[3]||el.dataset.cents;
+-  if(sample && group.has('day')){
+-    el.previousElementSibling.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
+-  }
++  const {max,cents,gear}=el.dataset;
+   const rentals=gear==='1'?rods*1500+kits*1000:0;
+@@ -88,4 +80,4 @@
+ }
+-// The whole group can compare boats. Only the original vessel can
+-// resume its example, ride time and trip length. Never copy raw input.
++// Comparing boats keeps party size and rental quantities, never a
++// private price, access question, assumed ride length or sailing index.
+ function compare(state){
+@@ -96,15 +88,3 @@
+   }
+-  const id=byId('party')?location.pathname.split('/').at(-1):state.get('resume');
+-  const same=new URLSearchParams(group);
+-  if(integer('day',2,state))same.set('day',state.get('day'));
+-  if(['30','45','60','75','90','120'].includes(state.get('ride')))same.set('ride',state.get('ride'));
+-  if(id==='bent-rod' && ['4','5'].includes(state.get('limit')))same.set('limit',state.get('limit'));
+-  const resume=id && /^[a-z][a-z0-9-]{1,47}$/.test(id) && same.size;
+-  if(forecast)forecast.setAttribute('href',returnTo+(resume?'!resume='+id+'&'+same:''));
+-  if(from){
+-    group.set('from',from);
+-    same.set('from',from);
+-  }
+-  const directory=new URLSearchParams(resume?same:group);
+-  if(resume)directory.set('resume',id);
++  if(from)group.set('from',from);
+   for(const a of all('a[href]')){
+@@ -112,7 +92,6 @@
+     if(url.origin!==location.origin || !url.pathname.startsWith(new URL('.',location.href).pathname))continue;
++    const next=new URLSearchParams(group);
+     const card=a.querySelector('[data-gear]');
+-    const match=resume && url.pathname.split('/').at(-1)===id;
+-    const next=new URLSearchParams(card?(match?same:group):directory);
+     if(card){
+-      groupFare(card,next);
++      groupFare(card,group);
+       if(from){
+@@ -127,3 +106,3 @@
+   }
+-  return directory;
++  return group;
+ }

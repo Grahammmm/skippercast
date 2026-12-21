@@ -35,7 +35,7 @@ test('Cast Eye masters, all three ICO frames and PNG sizes match the page links'
   dimensions(await web('apple-touch-icon.png'),180);
 });
 
-test('guest branding retains the existing install, noindex, saved guides and old immutable files',async t => {
+test('guest branding keeps install identity, noindex, saved guides and original icon addresses',async t => {
   const dist = await mkdtemp(join(tmpdir(),'cast-eye-'));
   t.after(() => rm(dist,{recursive:true,force:true}));
   const root = join(dist,'client',scope), entry = join(dist,'server/edition.mjs');
@@ -43,7 +43,8 @@ test('guest branding retains the existing install, noindex, saved guides and old
   await cp(new URL('server/edition.mjs',kit),entry);
   await cp(new URL('client'+scope,kit),root,{
     recursive:true,
-    filter:path=>!path.split('/').at(-1).includes('.') || /\.(html|webmanifest)$/.test(path)
+    filter:path=>!path.split('/').at(-1).includes('.') || /\.(html|webmanifest)$/.test(path) ||
+      /\/art\/(mark\.svg|icon-192\.png|icon-512\.png|mask-512\.png)$/.test(path)
   });
   const oldManifest = await read(join(root,'app.webmanifest'));
   await addGuestBrand(dist);
@@ -54,6 +55,22 @@ test('guest branding retains the existing install, noindex, saved guides and old
   assert.equal(chart.split('art/coasts/small/ivory-').length-1,39);
   assert.equal(chart.split('art/coasts/small/').length-1,39);
   assert.equal(await read(join(root,'app.webmanifest')),oldManifest);
+  // Fresh requests from the original guest manifest and saved pages
+  // get the same artwork as new installs, at their existing URLs.
+  const legacy = JSON.parse(oldManifest);
+  assert.deepEqual(legacy.icons.map(icon=>icon.src),
+    ['icon-192.png','icon-512.png','mask-512.png'].map(name=>scope+'art/'+name));
+  for (const [name,approved] of Object.entries({
+    'mark.svg':'app-icon.svg', 'icon-192.png':'app-icon-192.png',
+    'icon-512.png':'app-icon-512.png', 'mask-512.png':'app-icon-maskable-512.png'
+  })) {
+    const key = 'art/'+name;
+    assert.equal(edition.staticFiles.filter(entry=>entry===key).length,1);
+    const bytes = await readFile(join(root,key));
+    assert.ok(bytes.equals(await web(approved)),name+' must serve Cast Eye');
+    const icon = legacy.icons.find(row=>row.src===scope+key);
+    if (icon) dimensions(bytes,Number(icon.sizes.split('x')[0]));
+  }
   assert.match(edition.html,/<meta name="robots" content="noindex,nofollow,noarchive">/);
   assert.match(edition.html,/<title>SkipperCast · Fishing forecasts, tides and maps<\/title>/);
   assert.doesNotMatch(edition.html,/Central Coast|California fishing windows/);

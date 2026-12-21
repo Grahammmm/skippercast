@@ -4,6 +4,52 @@
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
+- When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
+
+- Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
+
+- Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
+
+- Adorni Center Pier and Spud Point Pier now open with the outer coast in view. The chart and shared pictures explain where bay detail is missing. Tapping a pin opens its card once, even when a link appears under your finger.
+
+- Draft boat plans now keep their warning in shared pictures and clips, including when a check is missing for the return. Spanish plans also describe the launch equipment in Spanish.
+
+- Follow a second link to the same charter boat to see and share that example. Back and Forward restore the matching fare, gear, hours and forecast. Private costs and questions stay out of the next example.
+
+- Shared boat pages and lists now wait for your group and trip before showing a fare. Boat details and operator links stay available if the calculator cannot load.
+
+- Pictures of a fishing spot now show its local forecast. At access-only shore points, the picture explains the restriction and leaves out the scores.
+
+- Share a single boat stop and its three-hour forecast. Choose Include boat plan to send all the stops and times, even before drawing the route.
+
+- Share the group, rentals and selected sailing from a charter list. Personal extras and travel details stay out of the link.
+
+- Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
+
+- Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
+
+- Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
+
+- Compare boats from Port with the same passengers and rental gear. The featured boat and the area directory now use the same group. Each boat keeps its own sailing options.
+
+- Open a saved Port link to see the same forecast as on Trip. Shore and Spearfishing show nearshore waves separately from offshore seas. Charter shows the passenger forecast. Regional warnings stay visible as readings arrive and on pictures shared from the map.
+
+- When the app switches to a backup forecast, unexpired marine bulletins appear first. Open the notice to check each zone, including earlier bulletins. An expired advisory no longer supplies the end time for a boat trip.
+
+- Check the port forecast and come back to the same boat, hours and group estimate. The boat guide also shows your chosen fare example. Private quotes, extra costs and boarding questions stay on the original page.
+
+- Pick a stop order for your boat day and keep it when you change the launch, speed or return time. If the order is unavailable, choose a new one before sharing. Leave it on Automatic for updated suggestions.
+
+- Reopen a fishing method at a beach, pier or map pin without losing the day, departure or fish. If you switch to a method with different targets, the menu shows the new fish before you choose.
+
+- SkipperCast opens in Spanish if your browser lists Spanish before English. The language you choose on this device takes priority. A shared link can still open in its own language for one visit.
+
+- Share a plotted boat day from Trip with the launch, stops, speed and return time included. Choose “Share forecast only” to leave the route out. Back, reload and a language change keep the plotted day on this visit.
+
+- When you show a boat plan on the map, Trip and Port now check marine alerts through the same return deadline. Fishing and comfort scores still show the hours they cover.
+
+- Choose Español to plan a fishing trip, check marine warnings and share a route in Spanish. The switch remembers your choice on this device. Opening someone else’s link keeps your usual language for your next visit.
+
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.

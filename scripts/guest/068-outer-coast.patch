@@ -1,0 +1,65 @@
+--- a/map.js
++++ b/map.js
+@@ -153,2 +153,8 @@
+   const holder=el('spots');
++  // After a captured release clicks the pin, a second tap can land on a
++  // link in its new card. Releases on the button still need a native click.
++  let activated=false;
++  holder.ontouchstart=()=>{activated=false;};
++  holder.onclick=e=>{if(!e.isTrusted)activated=true;};
++  holder.ontouchend=e=>{if(activated && e.cancelable)e.preventDefault();};
+   const panels=[sheet,...document.querySelectorAll('#ocean :is(.map-buttons,.north,.scale,.nav-warning,.area-key)')];
+@@ -158,2 +164,12 @@
+   const picks=spots?.picks;
++  const pier=ctx.mode==='Shore' && shore?.picks.find(p=>p.letter==='P');
++  if(pier){
++    // A simplified coastline can leave an inner bay pier on a blank patch.
++    // Test the drawn water and a 1 km margin without moving the reference.
++    g.save();g.resetTransform();g.setLineDash([]);g.lineJoin='round';
++    g.lineWidth=2000/mpp(pier.y);
++    manifest.outerCoast=!g.isPointInPath(coast,pier.x,pier.y,'evenodd') &&
++      !g.isPointInStroke(coast,pier.x,pier.y);
++    g.restore();
++  }
+   let aim=(!ctx.mapCamera || ctx.focusGroup) && shore?.opening;
+@@ -182,4 +198,7 @@
+       const point=shore.picks.find(p=>p.letter===key);
+-      if(point)center(point.x,point.y,shore.span||1800);
+-      return shore.card(key);
++      const outer=manifest.outerCoast && point===pier;
++      if(point)center(point.x,point.y,outer?15000:shore.span||1800);
++      const card=await shore.card(key);
++      if(outer && card)return {...card,content:html`<p class="score-cap">${tr('The bay shoreline is missing here. P marks the meeting point.')}</p>${card.content}`};
++      return card;
+     }
+@@ -223,3 +242,4 @@
+   const beach=sheet.querySelector('.beach-access span')?.textContent;
+-  const note=beach===spots?.note?'':spots?.note;
++  const original=beach===spots?.note?'':spots?.note;
++  const note=manifest.outerCoast?[original,tr('Outer coast only')].filter(Boolean).join(' · '):original;
+   const keyButton=el('legend');
+--- a/share-image.js
++++ b/share-image.js
+@@ -21,2 +21,3 @@
+   const limited=mode==='Shore' && (point?.limited || point?.outside);
++  const outer=map && mode==='Shore' && ctx.mapData?.outerCoast && (!point || point.letter==='P');
+   const fish=map && !ctx.heat?tr('Seafloor'):fishName(r.card);
+@@ -27,3 +28,4 @@
+   const detail=annual?tr('{0} area · CDFW {1}',tr(annual.group),annual.year):
+-    plan?plan.ramp.name+'   ·   '+plan.speed+' kt':tr(mode)+'   /   '+fish+(local?'   ·   '+tr('{0} forecast',local.station):'');
++    plan?plan.ramp.name+'   ·   '+plan.speed+' kt':tr(mode)+'   /   '+fish+(local?'   ·   '+tr('{0} forecast',local.station):'')+
++      (outer?'   ·   '+tr('Outer coast only'):'');
+   const val=r.comfortScore??r.estimate?.score;
+@@ -307,3 +309,4 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+-  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.draft,d.detail,marks,facts,d.condition,d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
++  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.draft,d.detail,marks,facts,
++    d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
+   return canvas;
+--- a/spanish.js
++++ b/spanish.js
+@@ -1417,2 +1417,4 @@
+   "Access only · mapped restriction": "Solo acceso · hay una restricción en el mapa",
++  "Outer coast only": "Solo costa exterior",
++  "The bay shoreline is missing here. P marks the meeting point.": "No se muestra la orilla de la bahía. La P señala el punto de encuentro.",
+   "Sandy surf zone for {0}": "Zona de rompiente con fondo de arena para {0}",

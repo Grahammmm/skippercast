@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Budget drift pull request number
+        description: Bot pull request number (budget drift or seafloor ledger)
         required: true
         type: string
       head:
-        description: Exact head emitted by the budget drift refresh
+        description: Exact head emitted by the bot refresh
         required: true
         type: string
   # Merge queue: sign-off is a required check, so it must report on the queued
@@ -42,7 +42,7 @@ jobs:
       - name: Merge queue group (commits were checked on each pull request)
         if: github.event_name == 'merge_group'
         run: echo "::notice title=DCO::sign-off was checked on each queued pull request's head"
-      - name: Resolve the dispatched budget drift pull request
+      - name: Resolve the dispatched bot pull request
         id: bot-pr
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -50,16 +50,18 @@ jobs:
           PR: ${{ inputs.pr }}
           HEAD: ${{ inputs.head }}
         run: |
+          # Only the two bot branches whose GITHUB_TOKEN pushes start no pull_request run.
           # Dispatch resolves the ref at receipt time, so refuse a moved branch
           # even if the PR API could otherwise supply a valid commit list.
-          if [[ "$GITHUB_REF" != refs/heads/bot/budget-drift || ! "$PR" =~ ^[1-9][0-9]*$ ||
-                ! "$HEAD" =~ ^[0-9a-f]{40}$ || "$HEAD" != "$GITHUB_SHA" ]]; then
-            echo '::error::DCO dispatch does not match the refreshed budget drift ref and head.'
+          BRANCH="${GITHUB_REF#refs/heads/}"
+          if [[ ( "$GITHUB_REF" != refs/heads/bot/budget-drift && "$GITHUB_REF" != refs/heads/codex/seafloor-ledger-refresh ) ||
+                ! "$PR" =~ ^[1-9][0-9]*$ || ! "$HEAD" =~ ^[0-9a-f]{40}$ || "$HEAD" != "$GITHUB_SHA" ]]; then
+            echo '::error::DCO dispatch does not match a refreshed bot ref and head.'
             exit 1
           fi
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" | jq -er \
-            --arg repo "$GITHUB_REPOSITORY" --arg head "$HEAD" '
-              select(.state == "open" and .head.ref == "bot/budget-drift" and .head.sha == $head
+            --arg repo "$GITHUB_REPOSITORY" --arg head "$HEAD" --arg branch "$BRANCH" '
+              select(.state == "open" and .head.ref == $branch and .head.sha == $head
                      and .head.repo.full_name == $repo and .head.repo.fork == false
                      and .base.ref == "main" and .base.repo.full_name == $repo
                      and (.base.sha | test("^[0-9a-f]{40}$")) and .commits > 0)

@@ -1,0 +1,77 @@
+--- a/views.js
++++ b/views.js
+@@ -115,12 +115,17 @@
+ function decision(ctx) {
+-  const {r} = ctx;
+-  const phase=windowPhase(r,ctx.now);
+-  const hazard = (ctx.mode!=='Shore' && r.warnings.length>0) || r.title==='Above comfort limits';
+-  const issue = forecastIssue(ctx);
++  const {r}=ctx, notice=marine(ctx), hours=notice.tripHours;
++  const phase=windowPhase(notice,ctx.now);
++  const title=hours?(!notice.checked && notice.draft==='Marine alert'?'Recheck the warning':notice.draft || 'Check before you go'):
++    r.title==='Window started'?phase:r.title;
++  const hazard=hours?notice.draft:(ctx.mode!=='Shore' && r.warnings.length>0) || r.title==='Above comfort limits';
++  const issue=forecastIssue(ctx);
+   const fish=r.fishing.score, comfort=r.comfortScore??r.estimate?.score;
+   return html`<section class="decision">${postcard('ivory-'+ctx.place.id,false,false)}
+-    <div class="hero-top">${issue && issue!==r.title ? html`<strong class="data-warning">${tr(issue)}</strong>` : html`<span class="eyebrow">${tr('Should I go?')}</span>`}
+-      <button data-do="window" class="when"><span>${windowLabel(r.slot)} PT${phase && r.title!=='Window started' && html`<br>${tr(phase)}`}</span> ${icon('down',14)}</button></div>
+-    <h1>${tr(r.title==='Window started'?phase:r.title)}</h1>
+-    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${r.reason}</span>${icon('next',15)}</button>
++    <div class="hero-top">${issue && issue!==title ? html`<strong class="data-warning">${tr(issue)}</strong>` : html`<span class="eyebrow">${tr(hours?'Boat day':'Should I go?')}</span>`}
++      <button data-do="${hours?'dayPlan':'window'}" class="when"><span>${hours || windowLabel(r.slot)} PT${phase && title!==phase && html`<br>${tr(phase)}`}</span> ${icon('down',14)}</button></div>
++    <h1>${tr(title)}</h1>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${notice.reason}</span>${icon('next',15)}</button>
++    ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
++      ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
++        html`<div class="data-warning">${r.reason}</div>`}`}
+     <div class="scores">
+@@ -346,3 +351,3 @@
+ export function port(ctx) {
+-  const boats=charterExamples(ctx);
++  const boats=charterExamples(ctx), notice=marine(ctx);
+   return html`<section class="port-lead">${postcard('ivory-'+ctx.place.id,false,false)}<h1>${ctx.place.name}</h1>
+@@ -352,3 +357,3 @@
+     <div class="stack port-stack">
+-    <button class="notice" data-do="warnings">${shortDay(ctx.r.start)} · ${windowSummary(ctx.r,ctx.now,ctx.r.warnings.length?ctx.r.reason:ctx.r.title)} ${icon('next',15)}</button>
++    <button class="notice" data-do="warnings">${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)} ${icon('next',15)}</button>
+     ${forecastReference(ctx)}${highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
+@@ -370,3 +375,4 @@
+ const alertNames=alerts=>[...new Set(alerts.map(e=>e.name))].map(hazard).join(' · ');
+-const marine=ctx=>activePlan(ctx)?.notice(ctx) ?? ctx.r;
++// A shown route keeps its warning hours on Trip and Port. Only a species map can carry a route in its URL.
++const marine=ctx=>shownPlan(ctx)?.notice(ctx) ?? ctx.r;
+ /** @param {Element|null} [button] */
+@@ -452,4 +458,4 @@
+ }
+-export function warnings(ctx) {
+-  const r=marine(ctx), phase=windowPhase(r,ctx.now);
++export function warnings(ctx,r=marine(ctx)) {
++  const phase=windowPhase(r,ctx.now);
+   const zones=ctx.pack?.zones||[];
+@@ -537,7 +543,10 @@
+ // never carrying over arbitrary parameters, access questions or notes.
+-export function activePlan(ctx){
++function shownPlan(ctx){
+   const {place,mode,day,slot,target,view,heat,itinerary:t}=ctx;
+-  if(view==='map' && heat && mode==='Boat' && t?.shown &&
++  if(heat && mode==='Boat' && t?.shown && ['map','trip','port'].includes(view) &&
+     t.key===[place.id,day,slot,target].join(':'))return t;
+ }
++export function activePlan(ctx){
++  if(ctx.view==='map')return shownPlan(ctx);
++}
+ export function planPath(ctx){
+@@ -646,3 +655,3 @@
+       return sheet('Departure window',html`
+-      ${ctx.view==='map' && alerts.warnings.length>0 && row('warnings','warning',
++      ${(ctx.view==='map' || alerts.tripHours) && alerts.warnings.length>0 && row('warnings','warning',
+         alertNames(alerts.warnings),alerts.tripHours || 'Check marine notice')}
+@@ -686,3 +695,6 @@
+     }
+-    case 'warnings': return sheet(windowPhase(r,ctx.now)?'Recheck conditions':'Check before leaving',warnings(ctx));
++    case 'warnings': {
++      const notice=marine(ctx);
++      return sheet(windowPhase(notice,ctx.now)?'Recheck conditions':'Check before leaving',warnings(ctx,notice));
++    }
+     case 'sources': return sheet(guestOnly?'About SkipperCast':'Sources & limits',sources(ctx));

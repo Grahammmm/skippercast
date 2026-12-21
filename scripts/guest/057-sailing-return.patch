@@ -1,0 +1,51 @@
+--- a/app.js
++++ b/app.js
+@@ -235,4 +235,5 @@
+   const plan=guestOnly && c.view!=='map' && shownPlan(c);
+-  if(plan)return {fromCard:!!c.fromCard,boat:[plan.key,plan.code]};
+-  return c.fromCard?{fromCard:true}:null;
++  const state=plan?{fromCard:!!c.fromCard,boat:[plan.key,plan.code]}:c.fromCard?{fromCard:true}:null;
++  const sailing=guestOnly && history.state?.sailing;
++  return sailing && c.view!=='places' && sailing.port===c.place?.id?{...state,sailing}:state;
+ }
+@@ -693,2 +694,19 @@
+ }
++// Only hand public calculator selections back to this Port visit. Remove
++// the suffix before processing the forecast, even if a choice is invalid.
++function readSailing(url){
++  const port=url.searchParams.get('place');
++  if(!port || url.searchParams.get('view')!=='port' || url.searchParams.has('plan'))return;
++  const [anchor,tail,extra]=url.hash.split('!resume=');
++  if(tail===undefined || !/^#(boats|seeDay:port:(Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(7|10|13):[a-z-]{1,48})$/.test(anchor))return;
++  const parts=/^([a-z][a-z0-9-]{1,47})((?:&(?:day=[12]|ride=(?:30|45|60|75|90|120)|limit=[45]|(?:adults|rods|kits)=[1-9]\d?|(?:rod|tackle)=1)){1,6})$/.exec(tail);
++  let state=null;
++  if(parts && extra===undefined){
++    const [,id,choices]=parts,keys=new URLSearchParams(choices.slice(1));
++    if(new Set(keys.keys()).size===keys.size && !(keys.has('rod') && keys.has('rods')) && !(keys.has('tackle') && keys.has('kits')))
++      state={sailing:{port,id,choices}};
++  }
++  url.hash=anchor;
++  history.replaceState(state,'',url);
++}
+ async function route() {
+@@ -697,2 +715,3 @@
+   const card=guestOnly && url.searchParams.has('card');
++  if(guestOnly && !card)readSailing(url);
+   c.fromCard=guestOnly && !card && history.state?.fromCard===true;
+--- a/highlights.js
++++ b/highlights.js
+@@ -54,2 +54,6 @@
+   const trip=guestOnly && interactive?'#from='+[place.id,ctx.mode,ctx.day,ctx.slot,ctx.target].join(':'):'';
++  const sailing=trip && globalThis.history?.state?.sailing;
++  const samePort=sailing && sailing.port===place.id;
++  const direct=samePort && sailing.id===boat?.[0]?sailing.choices:'';
++  const directory=samePort?'&resume='+sailing.id+sailing.choices:'';
+   return html`<section class="card inset highlights">
+@@ -70,5 +74,5 @@
+     ${interactive && !guide.examples && html`<div id="boats" class="boat-list">
+-      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}${trip}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
++      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}${trip}${direct}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
+         <div><strong>${boat[1]}</strong><small>${tr('See a fishing day')}</small></div>${icon('next',17)}</a>`}
+-      <a href="/rebuild-a/9ba2424af790d98fda2a/boats/near-${place.id}${trip}">${tr(boat?'Explore boats in this area':'Find local charters')} ${icon('arrow',18)}</a></div>`}
++      <a href="/rebuild-a/9ba2424af790d98fda2a/boats/near-${place.id}${trip}${directory}">${tr(boat?'Explore boats in this area':'Find local charters')} ${icon('arrow',18)}</a></div>`}
+   </section>`;

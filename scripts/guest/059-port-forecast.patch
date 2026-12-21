@@ -1,0 +1,137 @@
+--- a/app.js
++++ b/app.js
+@@ -411,2 +411,4 @@
+ let paintedForecast='',paintedAt=0,stylePending=false;
++// render() can open the directory before the planner imports resolve.
++function styleView(){return !placing && (c.view==='trip' || c.view==='port');}
+ function loadStyle(){
+@@ -415,4 +417,4 @@
+   const ready=()=>{
+-    if(c.mode==='Boat' || c.view!=='trip')return;
+-    if(dialog.open)dialog.addEventListener('close',()=>{if(!dialog.open && c.view==='trip')render();},{once:true});
++    if(c.mode==='Boat' || !styleView())return;
++    if(dialog.open)dialog.addEventListener('close',()=>{if(!dialog.open && styleView())render();},{once:true});
+     else render();
+@@ -451,3 +453,3 @@
+   }
+-  if(c.view==='trip')loadStyle();
++  if(styleView())loadStyle();
+   if(c.guide)c.pin=c.member?undefined:readPin();
+@@ -683,3 +685,3 @@
+   else if(!location.hash.startsWith('#seeDay:') && !(guestOnly && new URL(location.href).searchParams.has('mode')))void save('visit');
+-  if (back) { c.view=view; render(true); } else navigate(view);
++  if(!back)navigate(view);
+   if(forSpecies && forSpecies===c.target)rememberFish(c.target);
+@@ -777,5 +779,10 @@
+   if((card || c.fromCard) && view==='map')c.sharing?.opening(root,place,url);
+-  if (c.place?.id===place.id && !placing) { c.view=view; render(true); }
+-  else await choose(place,view,true);
++  if(c.place!==place || placing)await choose(place,view,true);
+   if(c.place!==place || placing)return;
++  c.view=view;
++  // A saved Port link chooses its own day and method. Do not first
++  // render or fetch conditions for the device default.
++  const [jump,frame,extra]=url.hash.slice(1).split('~');
++  const portLink=guestOnly && view==='port' && jump.startsWith('seeDay:port:') && frame===undefined;
++  if(!portLink)render(true);
+   if(oldStyle){
+@@ -784,3 +791,2 @@
+   }
+-  const [jump,frame,extra]=url.hash.slice(1).split('~');
+   if(jump.startsWith('seeDay:')){
+@@ -793,4 +799,6 @@
+       (!guestOnly&&jump.startsWith('seeDay:port:')) || !/^seeDay:(map|trip|port):[a-zA-Z]+:20\d\d-\d\d-\d\d:(7|10|13)(:[a-z-]+)?$/.test(jump) ||
+-      (target && targetFor(place,target)!==target))show('linkMissing');
+-    else {
++      (target && targetFor(place,target)!==target)){
++      if(portLink)render(true);
++      show('linkMissing');
++    }else {
+       if(card){
+--- a/conditions.js
++++ b/conditions.js
+@@ -261,7 +261,15 @@
+
++// Keep regional warnings independent of the Shore weather sentence.
++export function portWarning({warnings,checked},mode){
++  const label=!checked || warnings.some(e=>e.stale)?'Check for updates on the {0} before leaving.':
++    mode==='Charter'?'Ask your captain about the {0} before leaving.':
++    mode==='Spearfishing'?'Check the {0} and watch the entry with your buddy.':'Check the {0} for these waters.';
++  return tr(label,bulletinNames(warnings));
++}
+ export function summary({r,place,mode}){
+   const d=r.style,km=r.point?.seaKm?.[place.id];
++  const status=checking(place)?tr('Checking the nearshore wave model…')+' ':!d.grid && tr('Nearshore waves unavailable. ');
+   return html`<p class="caption">${tr(mode)} · ${d.grid?.name||place.station}</p>
+     ${readings(d)}
+-    <p class="caption">${!d.grid && tr('Nearshore waves unavailable. ')}${tr('Offshore seas')}${Number.isFinite(km) && tr(' ({0} km away)',km)}${Number.isFinite(r.metrics?.wave)?tr(' up to {0} ft',decimal(r.metrics.wave)):tr(' unavailable')}${tr('. Check breaking waves at the entry.')}</p>`;
++    <p class="caption">${status}${tr('Offshore seas')}${Number.isFinite(km) && tr(' ({0} km away)',km)}${Number.isFinite(r.metrics?.wave)?tr(' up to {0} ft',decimal(r.metrics.wave)):tr(' unavailable')}${tr('. Check breaking waves at the entry.')}</p>`;
+ }
+--- a/share-image.js
++++ b/share-image.js
+@@ -1,3 +1,3 @@
+-import {clock,dateKey,shortDay,format,hourLabel,nowSec,windowLabel,windowStart} from './day.js';
+-import {nice,fishName,tr,hazard} from './ui.js';
++import {clock,dateKey,shortDay,format,hourLabel,nowSec,outlook,windowLabel,windowStart} from './day.js';
++import {nice,fishName,tr,hazard,guestOnly} from './ui.js';
+ import {paintDepth} from './depth.js';
+@@ -7,2 +7,9 @@
+ const width=1080;
++function forecastMessage(ctx){
++  const {r,mode}=ctx;
++  if(!r.style || !r.warnings.length)return r.reason;
++  const warning=ctx.styleGuide.portWarning(r,mode);
++  return mode==='Shore'?warning+' '+r.reason:warning;
++}
++
+ export function copy(ctx,plan){
+@@ -26,3 +33,3 @@
+     route && !route.complete?'Some hours are missing. Recheck all legs before leaving.':
+-    route?tr('Lowest hourly comfort is {0} out of 10. Recheck all legs and the return.',route.worst):r.reason;
++    route?tr('Lowest hourly comfort is {0} out of 10. Recheck all legs and the return.',route.worst):forecastMessage(ctx);
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:tr(message),map,
+@@ -161,2 +168,10 @@
+ export async function render(ctx,plan,height,cues){
++  // A shared Map can open before Port or Trip loads the local forecast.
++  // Wait for the same readings without changing the tab under the sheet.
++  if(guestOnly && !plan && ctx.mode!=='Boat' && !ctx.offline){
++    ctx={...ctx};
++    ctx.styleGuide??=await import('./conditions.js');
++    await ctx.styleGuide.load(ctx.place,ctx.mode,ctx.now,()=>{});
++    ctx.r=outlook(ctx);
++  }
+   const d=copy(ctx,plan),story=height===1920;
+@@ -256,3 +271,3 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+-  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.detail,marks,facts,d.condition,d.flags,d.message,caution].filter(Boolean).join('. '));
++  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.detail,marks,facts,d.condition,d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
+   return canvas;
+--- a/views.js
++++ b/views.js
+@@ -350,2 +350,10 @@
+ }
++function portOutlook(ctx){
++  // Wait for the selected style. A complete card would make the fallback
++  // score and headline look like the local or passenger forecast.
++  if(guestOnly && ctx.mode!=='Boat' && !ctx.r.style)
++    return html`<p class="caption">${tr(ctx.mode)} · ${tr('Check local conditions')}</p>`;
++  return html`<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${fishName(ctx.r.card)} ${icon('info',16)}</button>
++    ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}`;
++}
+ export function port(ctx) {
+@@ -363,4 +371,3 @@
+     <section class="card inset summary"><div class="section-line"><h2>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)}</h2><button class="link" data-do="view:trip">${tr('Trip')} ${icon('next',15)}</button></div>
+-      <button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${fishName(ctx.r.card)} ${icon('info',16)}</button>
+-      ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}</section>
++      ${portOutlook(ctx)}</section>
+     ${tides(ctx)}${rules(ctx)}
+@@ -376,3 +383,8 @@
+ // A shown route keeps its warning hours on Trip and Port. Only a species map can carry a route in its URL.
+-const marine=ctx=>shownPlan(ctx)?.notice(ctx) ?? ctx.r;
++function marine(ctx){
++  const {r,view,mode}=ctx;
++  if(view==='port' && r.style && r.warnings.length)
++    return {...r,reason:ctx.styleGuide.portWarning(r,mode)};
++  return shownPlan(ctx)?.notice(ctx) ?? r;
++}
+ /** @param {Element|null} [button] */

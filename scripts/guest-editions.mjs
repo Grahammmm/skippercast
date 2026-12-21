@@ -5,11 +5,12 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
+import {parseSync} from 'vite';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','052-guest-intro.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch','070-crab-guide.patch','071-guest-intro.patch'];
 // Dependencies before importers. No map data, private features or worker code.
-const modules = ['ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
-const additions = new Set(['picker', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
+const modules = ['spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
+const additions = new Set(['picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
 const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
@@ -69,18 +70,87 @@ async function originals(root, edition) {
   return source;
 }
 
-function chartLoader(app, edition) {
+// An older chart's tagged templates come from a different module instance.
+// Register that exact prototype on fallback only. Never use a text field,
+// a class name or the presence of markup as evidence that it is safe HTML.
+function chartTemplates(source) {
+  return replace(source, 'if (value instanceof Fragment)', 'if (value instanceof Fragment || (value && savedTypes.has(Object.getPrototypeOf(value))))') + `
+const savedTypes = new Set();
+export async function useChartTemplates(file) {
+  if (!/^ui(?:\\.[0-9a-f]{16})?\\.js$/.test(file)) throw Error('Unknown chart templates');
+  const {html:tag} = await import(new URL(file, import.meta.url).href);
+  savedTypes.add(Object.getPrototypeOf(tag\`\`));
+}
+`;
+}
+
+// Older scoped workers do not echo the attempt number. Attribute a lone
+// reply to its sender. If downloads overlap, let all of them finish and
+// ask that same worker once for the latest region, never guess their order.
+function saveReplies(app) {
+  const start = 'let saveId=0,saveNotice=null;';
+  let text = replace(app, start, start + `
+const downloads=new WeakMap();
+function saveRegion(worker,data){
+  let regions=downloads.get(worker);
+  if(!regions)downloads.set(worker,regions=new Map());
+  const prior=regions.get(data.region);
+  regions.set(data.region,{data,count:1+(prior?.count||0),overlap:!!prior});
+  worker.postMessage(data);
+}
+function saveReply(worker,answer){
+  if(typeof answer?.ready!=='boolean')return;
+  const regions=downloads.get(worker),pending=regions?.get(answer.region);
+  if(!pending)return;
+  pending.count--;
+  if(!pending.count)regions.delete(answer.region);
+  if(answer.attempt!=null)return answer.attempt;
+  if(!pending.overlap)return pending.data.attempt;
+  if(!pending.count && pending.data.attempt===saveId)saveRegion(worker,pending.data);
+}`);
+  text = replace(text, 'active.postMessage(data);', 'saveRegion(active,data);');
+  const controller = 'if(guestOnly && source!==sw.controller)return;';
+  text = replace(text, controller, controller + '\n    const attempt=saveReply(source,data);');
+  return replace(text,
+    'if(data.saved===c.pack.saved && (data.attempt!=null || !saveNotice))offlineSave(data.ready===true,data.attempt);',
+    'if(data.saved===c.pack.saved && attempt!=null)offlineSave(data.ready,attempt);');
+}
+
+// Keep the entry under the Trip transport budget as it gains references
+// to older charts. Strip only standalone JS notes in the generated copy.
+// Preserve newlines, directives, legal notices and every string literal.
+export function compactEntry(body) {
+  const {comments,errors} = parseSync('app.js',body);
+  if (errors.length) throw Error('Invalid guest entry');
+  let result = '', cursor = 0;
+  for (const {type,start,end,value} of comments) {
+    if (type !== 'Line' || !value.startsWith(' ') || /[@!#©]|copyright|licen[cs]e|attribution|https?:|SPDX/i.test(value)) continue;
+    if (body.slice(start,end) !== '//' + value || body.slice(body.lastIndexOf('\n',start-1)+1,start).trim()) continue;
+    result += body.slice(cursor,start);
+    cursor = end;
+  }
+  return result + body.slice(cursor);
+}
+
+function chartLoader(app, edition, templates) {
   // A new tab may go offline while an older worker is still in control.
   // Try the current chart first. Only fall back to a previously shipped
   // chart already on the device. Each chart imports its own matching pins.
   const prior = edition.staticFiles.filter(f => /^map(?:\.[a-f0-9]{16})?\.js$/.test(f)).reverse();
+  const choices = templates ? prior.map(file => [file,templates.get(file)]) : prior;
+  const onHit = templates ? `{
+          const chart = await import(url.href);
+          const {useChartTemplates} = await import('./ui.js');
+          await useChartTemplates(ui);
+          return chart;
+        }` : 'return import(url.href);';
   const loader = `async function loadChart() {
   try { return (await Promise.all([import('./map.js'),import('./spots.js')]))[0]; }
   catch (error) {
     if (navigator.serviceWorker?.controller) {
-      for (const file of ${JSON.stringify(prior)}) {
+      for (const ${templates ? '[file,ui]' : 'file'} of ${JSON.stringify(choices)}) {
         const url = new URL(file,import.meta.url);
-        if (await caches.match(url.href)) return import(url.href);
+        if (await caches.match(url.href)) ${onHit}
       }
     }
     throw error;
@@ -127,36 +197,53 @@ export async function addGuestEditions(dist) {
       edition.staticFiles.push(prefix + 'ivory-' + id + '.webp');
     }
   }
+  // The read-only link helpers now have a versioned URL. Preload that
+  // dependency directly. The old placeholder imports the unversioned copy.
+  edition.html = replace(edition.html, edition.scope + 'friend.js"', edition.scope + 'source-links.js"');
   const source = await originals(root, edition);
+  const oldLinks = source['source-links.js'];
   const oldDepth = source['depth.js'], oldSeasons = source['catalog/seasons.js'];
+  // Both original numbered charts predate versioned UI modules.
+  const templates = new Map(edition.staticFiles.filter(f => /^map(?:\.[a-f0-9]{16})?\.js$/.test(f)).map(f => [f,'ui.js']));
   let style = sheet;
   for (const delta of editions) {
     const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
-    const names = {}, app = chartLoader(source['app.js'], edition);
+    const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null);
     for (const id of modules) {
       // Older charts and trips import the original files. Preserve every
       // byte of those releases until each input first changes.
+      if (id === 'source-links' && source['source-links.js'] === oldLinks) continue;
       if (id === 'depth' && source['depth.js'] === oldDepth) continue;
       if (id === 'catalog/seasons' && source['catalog/seasons.js'] === oldSeasons) continue;
       const previous = active(edition,id);
       let body = id === 'app' ? app : source[id + '.js'];
       if (!previous && additions.has(id) && body === '\n') continue;
+      if (delta >= '051-' && id === 'app') body = saveReplies(body);
+      if (delta >= '064-' && id === 'app') body = compactEntry(body);
+      if (delta >= '051-' && id === 'ui') body = chartTemplates(body);
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
       }
       // Compact day for the shared-route reader and the view code for
       // the larger coast illustrations. Keep preceding addresses intact.
-      if ((delta >= '019-' && id === 'day') || (delta >= '033-' && ['views','places'].includes(id))) {
+      // Fit route sharing into the Trip budget. Apply the same UTF-8
+      // minification to the outlook only from the new edition onward.
+      if ((delta >= '053-' && id === 'outlook') ||
+          (delta >= '051-' && ['source-links','ui','highlights','connect','spanish'].includes(id))) {
+        body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',minify:true,legalComments:'inline'})).code;
+      } else if ((delta >= '019-' && id === 'day') || (delta >= '033-' && ['views','places'].includes(id))) {
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,legalComments:'inline'})).code;
       }
       const name = names[id] = id + '.' + hash(body) + '.js';
+      if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;
       await writeFile(join(root,name), body, {flag:'wx'});
       edition.staticFiles.push(name);
       if (optional.includes(id)) continue;
-      if (!previous && additions.has(id)) {
-        // Cache it with the shell, without adding a startup preload.
+      if ((!previous && additions.has(id)) || (id === 'source-links' && previous === 'source-links.js')) {
+        // Preserve the placeholder's original dependency in the offline shell too.
+        if (id === 'source-links') edition.html = replace(edition.html, edition.scope + previous + '"', edition.scope + name + '"');
         const pin = "'/how-we-score', '/style.css',";
         edition.sw = replace(edition.sw, pin, pin + " '/" + name + "',");
         continue;
@@ -166,23 +253,34 @@ export async function addGuestEditions(dist) {
     }
     // Guides and the offline fallback documents still load /style.css.
     // Keep it in the shell, and cache one additional sheet for the app.
-    if (source[sheet] !== prior) {
-      const name = 'style.' + hash(source[sheet]) + '.css';
-      await writeFile(join(root,name), source[sheet], {flag:'wx'});
-      edition.staticFiles.push(name);
-      edition.html = replace(edition.html, edition.scope + style + '"', edition.scope + name + '"');
-      if (style === sheet) {
-        const guides = "'/how-we-score', '/style.css',";
-        edition.sw = replace(edition.sw, guides, guides + " '/" + name + "',");
-      } else {
-        edition.sw = replace(edition.sw, "'/" + style + "'", "'/" + name + "'");
+    // Make room for browser language selection in the first Trip download.
+    // Keep the source for later patches and all earlier sheets for saved tabs.
+    if (source[sheet] !== prior || delta === '054-browser-language.patch') {
+      const css = delta < '054-' ? source[sheet] :
+        (await transform(source[sheet], {loader:'css',charset:'utf8',minifyWhitespace:true,legalComments:'inline'})).code;
+      const name = 'style.' + hash(css) + '.css';
+      // A whitespace-only patch may leave the served sheet unchanged.
+      if (name !== style) {
+        await writeFile(join(root,name), css, {flag:'wx'});
+        edition.staticFiles.push(name);
+        edition.html = replace(edition.html, edition.scope + style + '"', edition.scope + name + '"');
+        if (style === sheet) {
+          const guides = "'/how-we-score', '/style.css',";
+          edition.sw = replace(edition.sw, guides, guides + " '/" + name + "',");
+        } else {
+          edition.sw = replace(edition.sw, "'/" + style + "'", "'/" + name + "'");
+        }
+        style = name;
       }
-      style = name;
     }
     const version = hash(app + names.app + source[guide] + (style === sheet ? '' : style));
     const old = edition.sw.match(/const name = prefix \+ '[a-f0-9]{16}';/)[0];
     edition.sw = replace(edition.sw, old, "const name = prefix + '" + version + "';");
   }
+  // Both a refresh and Save can wait for the same forecast. The matching
+  // reply resolves the pending save message in the selected language.
+  edition.sw = replace(edition.sw, 'postMessage({region:id,saved:displayed,ready})',
+    'postMessage({region:id,saved:displayed,ready,attempt:event.data.attempt})');
   // Keep the large directory and estimates out of the Trip install. Like a visited guide,
   // each module can reopen from the current scoped cache after use.
   const paths = optional.map(id => {

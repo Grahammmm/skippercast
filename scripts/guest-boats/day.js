@@ -17,12 +17,15 @@ const announce=message=>{
 };
 
 async function copy(text,manual){
+  const visit=args;
   try{
     await navigator.clipboard.writeText(text);
-    announce(manual?'Questions copied':'Link copied');
+    if(visit===args)announce(manual?'Questions copied':'Link copied');
   }catch{
+    if(visit!==args)return;
     const box=manual||document.createElement('textarea');
     if(!manual){
+      box.id='link-copy';
       box.setAttribute('aria-label','Boat link to copy');
       byId('share').after(box);
       box.addEventListener('blur',()=>box.remove(),{once:true});
@@ -37,7 +40,6 @@ async function copy(text,manual){
 
 // A local comparison carries the forecast. A boat-only share stays
 // separate unless the visitor chooses to include that forecast.
-const args=new URLSearchParams(location.hash.slice(1));
 function returnTrip(){
   const from=args.get('from');
   if(args.getAll('from').length!==1 ||
@@ -53,7 +55,15 @@ function returnTrip(){
   }
   return from;
 }
-const from=returnTrip();
+const forecast=document.querySelector('a[href*="view=port"]');
+const landing=forecast?.getAttribute('href');
+let args,from,returnTo;
+function readTrip(){
+  args=new URLSearchParams(location.hash.slice(1));
+  if(forecast)forecast.setAttribute('href',landing);
+  from=returnTrip();
+  returnTo=forecast?.getAttribute('href');
+}
 const integer=(key,max,state=args)=>{
   const text=state.get(key);
   return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
@@ -69,7 +79,17 @@ function missing(rods,kits){
 }
 function groupFare(el,group){
   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
-  const {max,cents,gear}=el.dataset;
+  const {gear}=el.dataset;
+  const max=group.get('limit')||el.dataset.max;
+  const examples=JSON.parse(el.dataset.examples||'[]');
+  const sample=examples[integer('day',2,group)]||examples[0];
+  const cents=sample?.[3]||el.dataset.cents;
+  const label=el.previousElementSibling;
+  if(sample){
+    const price=money.format(cents/100);
+    const fare=sample===examples[0]?price.replace(/\.00$/,''):price;
+    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+fare+' per adult';
+  }
   const rentals=gear==='1'?rods*1500+kits*1000:0;
   const party=count+(count===1?' adult':' adults');
   const note=count>Number(max)?'Up to '+max+' adults':Number(cents)?
@@ -78,22 +98,35 @@ function groupFare(el,group){
   el.textContent=[note,gear==='0' && missing(rods,kits)].filter(Boolean).join(' · ');
   el.hidden=false;
 }
-// Comparing boats keeps party size and rental quantities, never a
-// private price, access question, assumed ride length or sailing index.
+// The whole group can compare boats. Only the original vessel can
+// resume its example, ride time and trip length. Never copy raw input.
 function compare(state){
   const group=new URLSearchParams();
   for(const key of ['adults','rod','rods','tackle','kits']){
     const v=state.get(key);
     if(/^[1-9]\d?$/.test(v))group.set(key,v);
   }
-  if(from)group.set('from',from);
+  const id=byId('party')?location.pathname.split('/').at(-1):state.get('resume');
+  const same=new URLSearchParams(group);
+  if(integer('day',2,state))same.set('day',state.get('day'));
+  if(['30','45','60','75','90','120'].includes(state.get('ride')))same.set('ride',state.get('ride'));
+  if(id==='bent-rod' && ['4','5'].includes(state.get('limit')))same.set('limit',state.get('limit'));
+  const resume=id && /^[a-z][a-z0-9-]{1,47}$/.test(id) && same.size;
+  if(forecast)forecast.setAttribute('href',returnTo+(resume?'!resume='+id+'&'+same:''));
+  if(from){
+    group.set('from',from);
+    same.set('from',from);
+  }
+  const directory=new URLSearchParams(resume?same:group);
+  if(resume)directory.set('resume',id);
   for(const a of all('a[href]')){
     const url=new URL(a.href);
     if(url.origin!==location.origin || !url.pathname.startsWith(new URL('.',location.href).pathname))continue;
-    const next=new URLSearchParams(group);
     const card=a.querySelector('[data-gear]');
+    const match=resume && url.pathname.split('/').at(-1)===id;
+    const next=new URLSearchParams(card?(match?same:group):directory);
     if(card){
-      groupFare(card,group);
+      groupFare(card,next);
       if(from){
         const [port,mode,day,time,fish]=from.split(':');
         if(port!==a.dataset.port){
@@ -104,34 +137,60 @@ function compare(state){
     }
     a.hash=next.toString();
   }
-  return group;
+  return directory;
 }
 let publicLink=location.origin+location.pathname;
 const filter=byId('port-filter');
-if(filter){
-  filter.hidden=false;
-  const place=filter.querySelector('select');
-  if([...place.options].some(o=>o.value===args.get('area')))place.value=args.get('area');
+// Share just the comparison on screen. Keep local travel and forecast
+// details off the public directory link. Never include an unknown boat.
+function directoryLink(state){
+  const link=new URL(location.pathname,location.origin);
+  const shown=new URLSearchParams();
+  if(state.has('area'))shown.set('area',state.get('area'));
+  const count=integer('adults',99,state)||2;
+  if(count!==2)shown.set('adults',count);
+  const [rods,kits]=requested(state,count);
+  if(rods)shown.set('rods',rods);
+  if(kits)shown.set('kits',kits);
+  const id=state.get('resume');
+  const card=id && all('a.card[data-place]').find(a=>!a.hidden && new URL(a.href).pathname.split('/').at(-1)===id);
+  if(card){
+    const day=integer('day',2,state);
+    const sample=JSON.parse(card.querySelector('[data-gear]').dataset.examples||'[]')[day];
+    const limit=id==='bent-rod' && state.get('limit');
+    if(day && sample)shown.set('day',day);
+    if(limit)shown.set('limit',limit);
+    if(day && sample || limit)shown.set('resume',id);
+  }
+  link.hash=shown.toString();
+  return link.href;
+}
+function directory(){
+  const place=filter?.querySelector('select');
   const update=()=>{
-    all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
-    const area=new URLSearchParams();
-    if(place.value)area.set('area',place.value);
-    publicLink=location.origin+location.pathname+(area.size?'#'+area:'');
     const state=compare(args);
-    if(place.value)state.set('area',place.value);
-    history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+    if(place){
+      all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
+      if(place.value)state.set('area',place.value);
+      history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+    }
+    publicLink=directoryLink(state);
   };
-  place.onchange=update;
+  if(place){
+    filter.hidden=false;
+    place.value=[...place.options].some(o=>o.value===args.get('area'))?args.get('area'):'';
+    place.onchange=update;
+  }
   update();
 }
 async function share(url){
+  const visit=args;
   if(navigator.share){
     try{await navigator.share({title:document.title,url});return;}
     catch(error){if(error.name==='AbortError')return;}
   }
-  await copy(url);
+  if(visit===args)await copy(url);
 }
-byId('share').hidden=false;
 byId('share').onclick=()=>share(publicLink);
 
 const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+(m<720?' am':' pm');
@@ -141,17 +200,12 @@ function planner(){
   const program=byId('program'),extra=byId('extras');
   const combined=byId('share-trip'),drop=byId('drop');
   byId('share').append(' boat');
-  if(from && document.querySelector('a.row[href*="#seeDay:port:"]')){
-    const [,mode,date,slot]=from.split(':');
-    combined.textContent='Share boat and '+mode+' forecast · '+date.slice(5).replace('-','/')+' · '+clock(Number(slot)*60)+' PT';
-    combined.hidden=false;
-  }
+  const ride=byId('ride');
+  let sizes,choice;
   if(drop)drop.onclick=()=>{
     for(const key of ['rod','rods','tackle','kits'])args.delete(key);
     update();
   };
-  if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
-  let sizes={rods:integer('rods',99),kits:integer('kits',99)};
   function rental(check,key,count,state){
     if(!check)return 0;
     const item=byId(key);
@@ -168,12 +222,6 @@ function planner(){
     else state.set(check.id,'1');
     return sizes[key] || count;
   }
-  let choice=integer('day',offers.length-1);
-  party.value=String(integer('adults',99)||2);
-  if(rod)rod.checked=args.get('rod')==='1' || sizes.rods>0;
-  if(tackle)tackle.checked=args.get('tackle')==='1' || sizes.kits>0;
-  const ride=byId('ride');
-  if(ride && [...ride.options].some(o=>o.value===args.get('ride')))ride.value=args.get('ride');
   function update(){
     const offer=offers[choice]?.dataset, count=party.valueAsNumber;
     if(program){
@@ -258,7 +306,51 @@ function planner(){
     byId('copy').disabled=!selected().length;
   };
   byId('copy').onclick=()=>copy(selected().join('\n'),byId('manual'));
-  update();
+
+  // A link to another example on this boat keeps the same document.
+  // Treat the incoming choices like a fresh visit, including on Back.
+  return ()=>{
+    extra.value='';
+    if(price)price.value='';
+    for(const menu of [program,unit,ride]){
+      if(menu)menu.value=(menu.querySelector('option[selected]')||menu.options[0]).value;
+    }
+    byId('edit').open=!offers.length;
+    all('#questions input').forEach(item=>item.checked=false);
+    byId('questions').onchange();
+    combined.hidden=true;
+    combined.textContent='Share boat and forecast';
+    if(from && document.querySelector('a.row[href*="#seeDay:port:"]')){
+      const [,mode,date,slot]=from.split(':');
+      combined.textContent='Share boat and '+mode+' forecast · '+date.slice(5).replace('-','/')+' · '+clock(Number(slot)*60)+' PT';
+      combined.hidden=false;
+    }
+    if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
+    sizes={rods:integer('rods',99),kits:integer('kits',99)};
+    // Rebuild quantities even if the party size stayed the same.
+    byId('rods')?.replaceChildren();
+    byId('kits')?.replaceChildren();
+    choice=integer('day',offers.length-1);
+    party.value=String(integer('adults',99)||2);
+    if(rod)rod.checked=args.get('rod')==='1' || sizes.rods>0;
+    if(tackle)tackle.checked=args.get('tackle')==='1' || sizes.kits>0;
+    if(ride && [...ride.options].some(o=>o.value===args.get('ride')))ride.value=args.get('ride');
+    update();
+  };
 }
-if(byId('party'))planner();
-else if(!filter)compare(args);
+const show=byId('party')?planner():directory;
+function openLink(){
+  readTrip();
+  byId('status').textContent='';
+  // Let a focused copy box remove itself on blur before removing
+  // any unfocused fallback left by the previous link.
+  byId('link-copy')?.blur();
+  byId('link-copy')?.remove();
+  show();
+}
+// Only the browser sees the choices in a shared link. Keep prices,
+// controls and times out of the first paint until those choices apply.
+openLink();
+for(const el of all('[data-pending]'))el.hidden=true;
+for(const el of all('[data-ready],#share'))el.hidden=false;
+addEventListener('hashchange',openLink);

@@ -1,0 +1,57 @@
+--- a/share-image.js
++++ b/share-image.js
+@@ -7,6 +7,5 @@
+ const width=1080;
+-function forecastMessage(ctx){
+-  const {r,mode}=ctx;
++function forecastMessage({mode,styleGuide},r){
+   if(!r.style || !r.warnings.length)return r.reason;
+-  const warning=ctx.styleGuide.portWarning(r,mode);
++  const warning=styleGuide.portWarning(r,mode);
+   return mode==='Shore'?warning+' '+r.reason:warning;
+@@ -15,4 +14,9 @@
+ export function copy(ctx,plan){
+-  const {r,mode,place}=ctx,annual=ctx.view==='port' && ctx.guide.history[place.id];
+-  const map=ctx.view==='map',point=map && ctx.closeUp;
++  const {mode,place}=ctx,annual=ctx.view==='port' && ctx.guide.history[place.id];
++  const map=ctx.view==='map',point=map && !plan && ctx.closeUp;
++  // Take only the public station from the ranking. Use the current window,
++  // bulletin and readings even when the spot also belongs to a boat day.
++  const local=point?.rating?.context?.place;
++  const r=local?outlook({...ctx,place:{...place,point:local.point,station:local.station,xy:local.xy}}):ctx.r;
++  const limited=mode==='Shore' && (point?.limited || point?.outside);
+   const fish=map && !ctx.heat?tr('Seafloor'):fishName(r.card);
+@@ -23,3 +27,3 @@
+   const detail=annual?tr('{0} area · CDFW {1}',tr(annual.group),annual.year):
+-    plan?plan.ramp.name+'   ·   '+plan.speed+' kt':tr(mode)+'   /   '+fish;
++    plan?plan.ramp.name+'   ·   '+plan.speed+' kt':tr(mode)+'   /   '+fish+(local?'   ·   '+tr('{0} forecast',local.station):'');
+   const val=r.comfortScore??r.estimate?.score;
+@@ -33,3 +37,3 @@
+     route && !route.complete?'Some hours are missing. Recheck all legs before leaving.':
+-    route?tr('Lowest hourly comfort is {0} out of 10. Recheck all legs and the return.',route.worst):forecastMessage(ctx);
++    route?tr('Lowest hourly comfort is {0} out of 10. Recheck all legs and the return.',route.worst):forecastMessage(ctx,r);
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:tr(message),map,
+@@ -37,3 +41,6 @@
+       route?(route.complete?'Whole day outlook':'Check the route'):r.title),
+-    fishing:r.fishing.score,comfort:val,comfortLabel:tr(r.estimate && r.comfortScore==null?'Est. comfort':r.style?.label||'Comfort'),
++    limit:limited && tr(point.outside?'Outside this chart · access only':'Access only · mapped restriction'),
++    advice:limited && tr('No fishing recommendation here.'),
++    fishing:limited?null:r.fishing.score,comfort:limited?null:val,
++    comfortLabel:tr(r.estimate && r.comfortScore==null?'Est. comfort':r.style?.label||'Comfort'),
+     catchTotal:annual?annual.kept.toLocaleString('en-US'):null,
+@@ -259,2 +266,5 @@
+     });
++  }else if(d.limit){
++    label(d.limit,90,y+80,52,gold,780,900);
++    label(d.advice,90,y+145,43,paper,620,900);
+   }else{
+@@ -282,2 +292,3 @@
+     [order,...d.visits.map(v=>tr('{0} arrive {1}, leave {2}',v.letter,v.in,v.out)),d.estimate].filter(Boolean).join('. '):
++    d.limit?d.limit+'. '+d.advice.replace(/\.$/,''):
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+--- a/spanish.js
++++ b/spanish.js
+@@ -1421,2 +1421,3 @@
+   "for your target. No fishing recommendation here.": "para la especie que buscas. Aquí no damos recomendaciones de pesca.",
++  "No fishing recommendation here.": "Aquí no damos recomendaciones de pesca.",
+   "{0} ft waves near {1}. Check breakers at the beach.": "Olas de {0} ft cerca de {1}. Comprueba cómo rompen las olas en la playa.",
