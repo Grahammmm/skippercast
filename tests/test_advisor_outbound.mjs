@@ -30,7 +30,7 @@ const T0 = Date.parse('2026-10-05T17:00:00Z');
 const HOUR = 3600000, DAY = 24 * HOUR;
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const iso = ms => new Date(ms).toISOString();
-const settings = advisorSettings({});
+const settings = advisorSettings({ADVISOR_COLD_INVITES: 'true'});
 const quiet = async fn => { const saved = {log: console.log, warn: console.warn, error: console.error}, lines = []; console.log = console.warn = console.error = (...a) => lines.push(a.join(' ')); try { return {value: await fn(), lines}; } finally { Object.assign(console, saved); } };
 let uniq = 0;
 function recorder() { const sent = []; return {sent, name: 'bluebubbles', async send(m) { sent.push(structuredClone(m)); return {providerId: `rec-${++uniq}`, status: 'sent'}; }}; }
@@ -41,16 +41,16 @@ const hashOf = n => phoneHash(keys, number(n));
 
 function setup(env = {}) {
   const {sql, db} = advisorDatabase();
-  return {sql, db, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ...env}};
+  return {sql, db, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ADVISOR_COLD_INVITES: 'true', ...env}};
 }
 function addContact(sql, c) {
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,web_session,channel,role,language,boat_id,status,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'en',?,?,?,?,?)`)
     .run(c.id, c.phone_hash ?? null, c.phone_enc ?? null, c.web_session ?? null, c.channel ?? 'imessage', c.role ?? 'angler', c.boat_id ?? null, c.status ?? 'active', iso(T0), iso(T0), iso(T0));
 }
 let seq = 0;
-function inbound(sql, contact, at = T0, body = 'x') {
+function inbound(sql, contact, at = T0, body = 'x', channel = 'imessage') {
   const id = `in${++seq}`;
-  sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,?,'in','imessage',?,'queued',?)`).run(id, contact, body, iso(at));
+  sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,?,'in',?,?,'queued',?)`).run(id, contact, channel, body, iso(at));
   return id;
 }
 /** One message from `contact` whose turn returns `actions`, applied by the consumer; the texts the channel got. */
@@ -94,7 +94,7 @@ dbTest('guard: stopped and blocked numbers are refused; the global cold cap coun
   addContact(sql, {id: 'warm', phone_hash: await hashOf(3)});
   inbound(sql, 'warm', T0 - DAY);
   for (const n of [1, 2]) assert.deepEqual(await guard.checkOutbound(db, settings, {kind: 'crew_invite', recipientHash: await hashOf(n), origin: 'x', now: T0}), {ok: false, reason: 'stopped'});
-  const tight = {globalDailyCold: 1};
+  const tight = {globalDailyCold: 1, coldInvites: true};
   const cold = await guard.checkOutbound(db, tight, {kind: 'admin_invite', recipientHash: await hashOf(4), origin: 'admin', now: T0});
   assert.equal(cold.cold, true); await cold.commit();
   assert.deepEqual(await guard.checkOutbound(db, tight, {kind: 'admin_invite', recipientHash: await hashOf(5), origin: 'admin', now: T0}), {ok: false, reason: 'global'});
@@ -115,6 +115,93 @@ dbTest('guard: per requester and per client address a day', async () => {
   for (let i = 0; i < guard.IP_PER_DAY; i++) await (await guard.checkOutbound(db, settings, {kind: 'link_code', recipientHash: await hashOf(n++), origin: `visitor${i}`, ipHash: 'ip-1', now: T0})).commit();
   assert.deepEqual(await guard.checkOutbound(db, settings, {kind: 'link_code', recipientHash: await hashOf(n++), origin: 'visitor-new', ipHash: 'ip-1', now: T0}), {ok: false, reason: 'ip'});
   assert.equal((await guard.checkOutbound(db, settings, {kind: 'link_code', recipientHash: await hashOf(n++), origin: 'visitor-new', ipHash: 'ip-2', now: T0})).ok, true);
+});
+
+// AGE-6621: an invitation needs the person's own first text unless the owner turns cold invites on.
+dbTest('cold invites are off by default: crew and skipper invites need an earlier text; a code the visitor asked for does not', async () => {
+  const {inviteSkipper} = await import('../server/advisor/admin/skippers.ts');
+  const {sql, db, env} = setup({ADVISOR_COLD_INVITES: undefined});
+  const off = advisorSettings(env);
+  const ask = async (kind, n) => guard.checkOutbound(db, off, {kind, recipientHash: await hashOf(n), origin: 'o', now: T0});
+  // A contact row alone is not consent: a web visitor can create one by typing somebody's number.
+  addContact(sql, {id: 'row-only', phone_hash: await hashOf(601)});
+  // Nor is a web chat: linking a browser moves its messages to the number's contact.
+  addContact(sql, {id: 'chatted', phone_hash: await hashOf(603)});
+  inbound(sql, 'chatted', T0 - DAY, 'x', 'web');
+  addContact(sql, {id: 'texted', phone_hash: await hashOf(602), phone_enc: await encryptPhone(keys, number(602))});
+  inbound(sql, 'texted', T0 - DAY);
+  for (const kind of ['crew_invite', 'admin_invite']) {
+    for (const n of [600, 601, 603]) assert.deepEqual(await ask(kind, n), {ok: false, reason: 'cold'}, `${kind} ${n}`);
+    assert.equal((await ask(kind, 602)).ok, true, `${kind}: they texted us`);
+  }
+  assert.equal((await ask('link_code', 600)).ok, true);
+  // Through the real callers: nothing is texted or stored for the new number, and the admin hears why.
+  const sent = [];
+  const deps = {sendsEnabled: true, send: async (contact, _in, _index, text) => { sent.push([contact.id, text]); return 1; }};
+  const invite = n => quiet(() => inviteSkipper(env, {phone: number(n), by: 'admin-1', now: T0}, deps));
+  const before = sql.prepare('SELECT COUNT(*) n FROM advisor_contacts').get().n;
+  const {value: refused, lines} = await invite(600);
+  assert.equal(refused.status, 'conflict'); assert.match(refused.error, /never texted SkipperCast/);
+  assert.ok(lines.some(l => l.includes('advisor_outbound_refused') && l.includes('cold')));
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_contacts').get().n, before);
+  assert.deepEqual(sent, []);
+  assert.equal((await invite(602)).value.status, 'ok');
+  assert.deepEqual(sent.map(([id]) => id), ['texted']);
+  // The consumer's crew path, from a verified boat's owner: silence for the new number, one invitation for the other.
+  addContact(sql, {id: 'owner', phone_hash: 'h-owner', phone_enc: 'E-owner', role: 'skipper', boat_id: 'b1'});
+  sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,owner_contact_id,status,created_at,updated_at) VALUES('b1','boat-b1','Test Boat','morro-bay','morro-bay','owner','verified',?,?)`).run(iso(T0), iso(T0));
+  const crew = async n => apply(env, sql, 'owner', [{type: 'crew_add', boatId: 'b1', phoneHash: await hashOf(n), phoneEnc: await encryptPhone(keys, number(n))}]);
+  assert.deepEqual(await crew(600), []);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_contacts WHERE phone_hash=?').get(await hashOf(600)).n, 0);
+  assert.equal((await crew(602)).length, 1);
+});
+
+dbTest('cold invites off: an invitation held or failed while they were on is not sent later, nor one to a contact erased meanwhile; a refusal uses up no invite', async () => {
+  const {inviteSkipper, INVITES_PER_DAY} = await import('../server/advisor/admin/skippers.ts');
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {teamSender} = await import('../server/advisor/consumer.ts');
+  const relay = (sql, state) => sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .run(RELAY_KEY, JSON.stringify({state, failures: 0, checked_at: iso(T0), last_ok_at: null}), iso(T0));
+  const invite = (env, n, ch) => quiet(() => inviteSkipper(env, {phone: number(n), by: 'admin-1', now: T0},
+    {sendsEnabled: true, send: teamSender(env, {channelFor: () => ch, now: () => T0, sleep: async () => {}})})).then(x => x.value);
+  const out = sql => sql.prepare("SELECT status,error FROM advisor_messages WHERE direction='out'").all().map(r => [r.status, r.error]);
+  for (const later of [undefined, 'true']) {
+    const sent = later ? 1 : 0, label = later ? 'still on' : 'turned off';
+    // Held while the relay was down.
+    const held = setup(), one = recorder(), after = {...held.env, ADVISOR_COLD_INVITES: later};
+    relay(held.sql, 'down');
+    await invite(held.env, 620, one);
+    assert.deepEqual(out(held.sql), [['held', 'relay-down']]);
+    relay(held.sql, 'up');
+    await quiet(() => releaseHeld(after, {channelFor: () => one, sleep: async () => {}}, T0 + 60000));
+    assert.equal(one.sent.length, sent, `held, then ${label}`);
+    if (!later) assert.deepEqual(out(held.sql), [['failed', 'cold']]);
+    // Failed at the provider; the admin presses Invite again the same day.
+    const failed = setup(), two = recorder();
+    await invite(failed.env, 621, {name: 'bluebubbles', send: async () => ({providerId: null, status: 'failed', error: 'test'})});
+    await invite({...failed.env, ADVISOR_COLD_INVITES: later}, 621, two);
+    assert.equal(two.sent.length, sent, `failed, then ${label}`);
+  }
+  // "Forget me" commits after the guard found their text and before the invitation stores the contact again.
+  const {sql, db, env} = setup({ADVISOR_COLD_INVITES: undefined}), ch = recorder();
+  addContact(sql, {id: 'leaving', phone_hash: await hashOf(622), phone_enc: await encryptPhone(keys, number(622))});
+  inbound(sql, 'leaving', T0 - DAY);
+  let erased = false;
+  env.DB = {...db, prepare(query) {
+    const statement = db.prepare(query);
+    if (erased || !/^INSERT INTO advisor_contacts/.test(query)) return statement;
+    return {...statement, bind(...args) { const bound = statement.bind(...args); return {...bound, first: async () => { erased = true; await forgetContact(db, undefined, 'leaving', new Date(T0)); return bound.first(); }}; }};
+  }};
+  await invite(env, 622, ch);
+  assert.ok(erased);
+  assert.deepEqual(ch.sent, [], 'nothing after "forget me"');
+  // A day of refusals leaves the admin's own limit untouched.
+  const quota = setup({ADVISOR_COLD_INVITES: undefined}), warm = recorder();
+  for (let i = 0; i < INVITES_PER_DAY; i++) assert.match((await invite(quota.env, 640 + i, warm)).error, /never texted/);
+  addContact(quota.sql, {id: 'texted', phone_hash: await hashOf(639), phone_enc: await encryptPhone(keys, number(639))});
+  inbound(quota.sql, 'texted', T0 - DAY);
+  assert.equal((await invite(quota.env, 639, warm)).status, 'ok');
+  assert.equal(warm.sent.length, 1);
 });
 
 test('ipHash: keyed, 32 hex characters, never the address', async () => {
@@ -246,7 +333,7 @@ dbTest('race: the per-visitor (link codes 3) and per-address (5) caps hold; coun
 
 dbTest('race: the cold cap (1) starts one text to new numbers; a warm number never touches the global row', async () => {
   const {sql, db: raw} = setup(), db = d1(sql, raw);
-  const tight = {globalDailyCold: 1};
+  const tight = {globalDailyCold: 1, coldInvites: true};
   addContact(sql, {id: 'warm', phone_hash: await hashOf(939)});
   inbound(sql, 'warm', T0 - DAY);
   const asks = await Promise.all([930, 931, 932].map(async n => { const h = await hashOf(n); return () => guard.checkOutbound(db, tight, {kind: 'admin_invite', recipientHash: h, origin: `a${n}`, now: T0}); }));

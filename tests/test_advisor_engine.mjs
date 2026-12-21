@@ -394,6 +394,7 @@ dbTest('text admin fallback: only the configured admin-test contact, only ok/no 
 dbTest('notifyAdmin texts the admin-test contact for new skipper and media reviews only, once per review', async () => {
   const {sql, db, env} = setup({contact: {id: ADMIN_ID, role: 'admin-test'}, env: {ADVISOR_ADMIN_CONTACT_ID: ADMIN_ID}});
   const angler = 'c2', at = iso(T0);
+  inbound(sql, 'hi', {contact: ADMIN_ID, status: 'done', ago: 60});
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(angler, 'h2', 'ENC2', 'imessage', at, at, at);
   const msg = inbound(sql, 'photo', {contact: angler, status: 'queued'});
   const ch = recorder();

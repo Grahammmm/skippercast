@@ -120,7 +120,7 @@ import {flowKey, isVerified, crewDeclined, readCrewInvite, crewInviteKey, crewDe
 import type {CrewInvite} from './intake/skippers.ts';
 import {MAX_CREW} from './tools/add_crew.ts';
 // Hardening: the guard on texts we start to numbers that did not text us first.
-import {checkOutbound} from './outbound-guard.ts';
+import {checkOutbound, hasTexted} from './outbound-guard.ts';
 // TA-I2: reports, the media queue and the one-time lines.
 import {insertDraft, publishReport, withdrawReport, applyEdit, postsFor, ONCE_PREFIX} from './intake/reports.ts';
 // TA-I3: the AC-1 offer state and the angler's shared photo.
@@ -245,13 +245,23 @@ async function finishRevoke(env: Env, deps: ConsumerDeps, row: AdvisorMessageRow
   if (contact) await applyActions(env, deps, contact, row, work);
 }
 
-/** Send a claimed row through the adapter, if the contact still is as this turn read it, and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
-async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>, until: number): Promise<SendResult> {
+/**
+ * Send a claimed row through the adapter, if the contact still is as this turn read it, and normalise the outcome. A throw is
+ * 'unknown' (the provider may have accepted it), except a stub adapter's. `code`: the web phone-link code, the one text a number
+ * may get before it has ever texted us.
+ */
+async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>, until: number, code = false): Promise<SendResult> {
   const to = address(contact);
   if (contact.status === 'blocked') return {providerId: null, status: 'failed', error: 'blocked'};
   if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
+  // Every text passes here, so an invitation held or failed while ADVISOR_COLD_INVITES was on is not sent once it is off, nor
+  // one to a contact that "forget me" erased and the invitation stored again (AGE-6621).
+  if (!code && contact.phone_enc && adapter.name !== 'web' && !advisorSettings(env).coldInvites) {
+    const texted = await hasTexted(env.DB!, contact.id).catch(() => null);
+    if (!texted) return {providerId: null, status: 'failed', error: texted === null ? 'status-unread' : 'cold'};
+  }
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
   // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks `left` again right
   // before every provider call: it marks the text as being handed over, only while the status still is the one in hand, and
@@ -580,7 +590,7 @@ async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactR
     SELECT ?,?,'out',?,?,'sending',?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
     .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at, isoAt(until), phone.id).run();
   if (!inserted.meta.changes) return 0;
-  const result = await deliver(env, deps, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})}, until);
+  const result = await deliver(env, deps, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})}, until, true);
   if (await recordResult(db, deps, id, result, until)) return 1;
   return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
 }
