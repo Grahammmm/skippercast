@@ -199,3 +199,69 @@ dbTest('the same webhook five times at once, and its queue message twice, is one
   assert.equal(l.sent.filter(body => body === t('en', 'help')).length, 1);
   assert.equal(l.sent.filter(body => body === t('en', 'welcome')).length, 1);
 });
+
+// AGE-6621 (duet #321): FORGET ME after STOP.
+const optOut = l => ({...l.sql.prepare('SELECT * FROM advisor_contacts').get()});
+
+dbTest('FORGET ME after STOP erases at once and silently, in every wording, and the number stays opted out', async () => {
+  for (const [word, vars, name] of [['FORGET ME', {}, 'bluebubbles'], ['delete my data', {}, 'bluebubbles'], ['olvídame', {}, 'bluebubbles'], ['borra mis datos', {ADVISOR_CHANNEL: 'twilio'}, 'twilio']]) {
+    const l = line(vars);
+    l.channel.name = name;
+    await l.say('HELP');
+    l.sql.prepare("UPDATE advisor_contacts SET display_name='Sam Example',home_port='morro-bay',language='es',web_session='websession-hash',targets_json='[\"lingcod\"]'").run();
+    await l.say('STOP');
+    const {id, phone_hash, phone_enc} = l.contact();
+    assert.deepEqual(await l.say(word), [], `${word}: nothing is sent`);
+    assert.deepEqual(traces(l.sql, [id, phone_enc, '5555550101', 'Sam Example', 'morro-bay', 'websession-hash', 'lingcod']), [], word);
+    assert.deepEqual(traces(l.sql, [phone_hash]), ['advisor_contacts'], `${word}: only the opt-out record keeps the keyed hash`);
+    const {id: newId, last_seen_at, created_at, updated_at, ...row} = optOut(l);
+    assert.notEqual(newId, id);
+    assert.deepEqual(row, {phone_hash, phone_enc: null, web_session: null, ig_sid: null, channel: 'sms', role: 'angler', boat_id: null, display_name: null, language: 'en',
+      home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null}, word);
+    for (const kind of ['link_code', 'crew_invite', 'admin_invite'])
+      assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind, recipientHash: phone_hash, origin: 'someone', now: l.clock()}), {ok: false, reason: 'stopped'}, `${kind} after ${word}`);
+    // Still silent, still erasable, and START works as for anyone who stopped.
+    assert.deepEqual(await l.say('what is biting?'), []);
+    assert.deepEqual(await l.say(word), []);
+    assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 0, `${word} again`);
+    assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+    assert.equal(l.contact().status, 'active');
+  }
+});
+
+dbTest('DELETE after STOP erases only when we asked for it within the last 24 hours', async () => {
+  for (const [name, before, erased] of [
+    ['asked, then STOP', async l => { await l.say('forget me'); await l.say('STOP'); }, true],
+    ['asked, then STOP and a question', async l => { await l.say('forget me'); await l.say('STOP'); await l.say('what is biting?'); }, true],
+    ['never asked', async l => { await l.say('STOP'); }, false],
+    ['asked, went on talking, then STOP', async l => { await l.say('forget me'); await l.say('HELP'); await l.say('STOP'); }, false],
+    ['asked more than a day ago', async l => { await l.say('forget me'); await l.say('STOP'); l.wait(DAY); }, false],
+  ]) {
+    const l = line();
+    await l.say('HELP');
+    const {id} = l.contact();
+    await before(l);
+    assert.deepEqual(await l.say('DELETE'), [], name);
+    assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_contacts WHERE id=?').get(id).n, erased ? 0 : 1, name);
+    assert.equal(optOut(l).status, 'stopped', name);
+  }
+});
+
+dbTest('a STOP that lands while DELETE is being handled survives the erase', async () => {
+  const l = line();
+  await l.say('HELP');
+  await l.say('forget me');
+  await l.say('DELETE', {handler: async input => { const result = await runTurn(input); l.sql.prepare("UPDATE advisor_contacts SET status='stopped'").run(); return result; }});
+  assert.deepEqual([optOut(l).status, optOut(l).phone_enc], ['stopped', null]);
+});
+
+dbTest('a public Instagram comment never erases, and an erased Instagram or web contact leaves no row', async () => {
+  for (const [channel, column, left] of [['instagram_comment', 'ig_sid', 1], ['instagram_dm', 'ig_sid', 0], ['web', 'web_session', 0]]) {
+    const l = line(), at = iso(T0);
+    l.sql.prepare(`INSERT INTO advisor_contacts(id,${column},channel,status,last_seen_at,created_at,updated_at) VALUES('c1','17841400000000001',?,'stopped',?,?,?)`).run(channel === 'web' ? 'web' : 'instagram_dm', at, at, at);
+    l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('m1','c1','in',?,'forget me','queued',?)").run(channel, at);
+    await l.deliver('m1');
+    assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_contacts').get().n, left, channel);
+    assert.deepEqual(l.sent, [], channel);
+  }
+});

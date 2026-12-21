@@ -132,7 +132,8 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
     if (!keys) throw Error('phone keys are required for a number');
     const number = requireE164(who.e164), channel = who.channel || 'sms';
     const row = await db.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)
-      ON CONFLICT(phone_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at,updated_at=excluded.updated_at,channel=excluded.channel RETURNING *`)
+      ON CONFLICT(phone_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at,updated_at=excluded.updated_at,channel=excluded.channel,
+        phone_enc=COALESCE(advisor_contacts.phone_enc,excluded.phone_enc) RETURNING *`)   // null only on an opt-out record (forgetContact): START needs the number to answer
       .bind(randomId(), await phoneHash(keys, number), await encryptPhone(keys, number), channel, at, at, at).first<AdvisorContactRow>();
     return row!;
   }
@@ -187,9 +188,11 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
  * owner_contact_id, and the admin queue gets a 'skipper' review 'owner_forgotten'.
  * TA-S1: social posts of its photos that never went out are deleted with their
  * reviews and cached caption lines (a posted one stays: the record of what was
- * published). The contact row goes last. The job_state keys named by its id (flow, web phone link, block,
+ * published). The contact row goes last; a stopped number's row is emptied instead
+ * (AGE-6621): under a new id it keeps the keyed hash and 'stopped', nothing else, so
+ * an erase does not undo the STOP. The job_state keys named by its id (flow, web phone link, block,
  * share, crew invitation) and any web visitor's pending link to its number go in the same batch. The
- * caller sends the confirmation text before this.
+ * caller sends the confirmation text before this (none to a stopped contact).
  */
 export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined, contactId: string, now: Date = new Date()): Promise<ForgetResult> {
   const id = requireId(contactId), at = now.toISOString();
@@ -210,7 +213,7 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     db.prepare('DELETE FROM advisor_messages WHERE contact_id=?').bind(id),
     db.prepare('UPDATE advisor_reports SET contact_id=NULL,updated_at=? WHERE contact_id=?').bind(at, id),
     db.prepare('UPDATE advisor_boats SET owner_contact_id=NULL,updated_at=? WHERE owner_contact_id=?').bind(at, id),
-    db.prepare('DELETE FROM advisor_contacts WHERE id=?').bind(id),
+    db.prepare("DELETE FROM advisor_contacts WHERE id=? AND NOT (status='stopped' AND phone_hash IS NOT NULL)").bind(id),
     // TA-I3: the AC-1 share offer names one of the contact's photos (intake/anglers.ts shareKey).
     db.prepare('DELETE FROM job_state WHERE key=?').bind(`advisor.share.${id}`),
     // TA-A1: the one-time home-port question after a daily answer (answers/reports.ts homePortOnceKey).
@@ -242,9 +245,14 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   statements.push(db.prepare('DELETE FROM job_state WHERE key IN (?,?,?)').bind(`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.block.${id}`),
     db.prepare(`DELETE FROM job_state WHERE key LIKE 'advisor.link.%'
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
+  // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP
+  // that landed after the caller read the contact still counts.
+  statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,phone_enc=NULL,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
+    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
+    WHERE id=?`).bind(randomId(), at, at, at, id));
   const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0);
   const n = (i: number) => changes[i] ?? 0;
-  return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8), posts: postIds.length ? n(12) : 0, r2Objects};
+  return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8) + n(changes.length - 1), posts: postIds.length ? n(12) : 0, r2Objects};
 }
 
 /**
