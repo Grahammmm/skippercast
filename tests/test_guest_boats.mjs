@@ -103,9 +103,10 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,127);
+  assert.equal(keys.length,129);
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,7);
+  assert.equal(calculators.length,8);
+  assert.ok(calculators.includes('boats/day-f2b16d5b2b91958d.js'));
   assert.ok(calculators.includes('boats/day-d8f19c48aa8d888b.js'));
   assert.ok(calculators.includes('boats/day-61e98c835b7bfaef.js'));
   const script=await read(new URL('../scripts/guest-boats/day.js',import.meta.url));
@@ -113,7 +114,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   assert.ok(calculators.includes('boats/day-7fd35ca06e4a8318.js'));
   assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
   const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
-  assert.equal(sheets.length,2);
+  assert.equal(sheets.length,3);
+  assert.ok(sheets.includes('boats/day-6b0abad2473bd4f1.css'));
   assert.ok(sheets.includes('boats/day-efeb171771e1aeaf.css'));
   assert.ok(calculators.includes('boats/day-f875782734a3d9db.js'));
   assert.ok(calculators.includes('boats/day-6521150abbcbbcc3.js'));
@@ -142,6 +144,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
     assert.doesNotMatch(html,/day-(?:7fd35ca06e4a8318|f875782734a3d9db|6521150abbcbbcc3)\.js/);
     assert.doesNotMatch(html,/day-(?:d8f19c48aa8d888b|61e98c835b7bfaef)\.js/);
     assert.ok(html.includes(current),key);
+    assert.doesNotMatch(html,/day-(?:f2b16d5b2b91958d|6b0abad2473bd4f1)\./);
     assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);
@@ -159,7 +162,19 @@ test('only reviewed charter pages use the scoped guest router and survive shared
     assert.ok(edition.staticFiles.includes(picture.slice((origin+scope).length)));
     for(const [,path] of html.matchAll(/(?:href|src)="([^"]+)"/g))
       assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye') || path.startsWith('#'),path);
-    if(key==='boats/all'||key.startsWith('boats/near-'))continue;
+    if(key==='boats/all'||key.startsWith('boats/near-')){
+      if(!local){
+        assert.match(html,/data-pending/);
+        assert.doesNotMatch(html,/\$[0-9,.]+ per adult/);
+      }
+      continue;
+    }
+    // A copied example can be for a different sailing and group.
+    assert.match(html,/class="quote"[^>]*data-ready hidden/);
+    assert.match(html,/data-pending[\s\S]*reload with JavaScript enabled/);
+    assert.doesNotMatch(html,/Estimate for 2 adults|hours on the water/);
+    assert.match(html,/id="start">Depart<\/b>/);
+    assert.match(html,/id="end">Return<\/b>/);
     assert.ok(all.includes('href="'+scope+key+'"'));
     assert.match(html,/art\/coasts\/ivory-[a-z-]+\.webp/);
     assert.match(html,/Check trips with the operator/);
@@ -171,7 +186,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
     }
     if(key==='boats/sunny-day'){
       assert.match(html,/id="party"[^>]*max="4"/);
-      assert.match(html,/id="length">8 hours/);
+      assert.match(html,/id="length"><\/span>/);
+      assert.match(html,/data-duration="480"/);
       assert.match(html,/id="ride"/);
     }
     if(key==='boats/bent-rod'){
@@ -194,5 +210,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   const page=await visit(saved.headers.get('Location'));
   assert.equal(page.status,200);
   assert.equal(page.headers.get('Cache-Control'),'no-store, no-transform');
-  assert.match(await page.text(),/\$93\.42 per adult/);
+  const savedPage=await page.text();
+  assert.match(savedPage,/data-day="21" data-start="480" data-duration="360" data-cents="9342"/);
+  assert.match(savedPage,/class="quote"[^>]*data-ready hidden/);
+  assert.doesNotMatch(savedPage,/\$93\.42 per adult/);
 });

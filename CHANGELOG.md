@@ -4,6 +4,8 @@
 
 - Follow a second link to the same charter boat to see and share that example. Back and Forward restore the matching fare, gear, hours and forecast. Private costs and questions stay out of the next example.
 
+- Shared boat pages and lists now wait for your group and trip before showing a fare. Boat details and operator links stay available if the calculator cannot load.
+
 - Pictures of a fishing spot now show its local forecast. At access-only shore points, the picture explains the restriction and leaves out the scores.
 
 - Share a single boat stop and its three-hour forecast. Choose Include boat plan to send all the stops and times, even before drawing the route.
