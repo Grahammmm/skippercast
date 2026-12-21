@@ -1,6 +1,7 @@
 // SCA-095: exercise the real advisor entry points against a cold packaged client.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
@@ -16,6 +17,9 @@ const RAW = ['admin.css', 'chat.css', 'my-data.js', 'pages.css', 'upload.css', '
 const HASHED = /^\/assets\/.+\.[0-9a-f]{10}\.[a-z0-9]+$/;
 const PAGES = ['admin.html', 'chat.html', 'my-data.html', 'upload.html'];
 const STABLE = ['/vendor/simplewebauthn-browser-14.0.0/index.umd.min.js', '/downloads/spot-notes.html', '/sw.js'];
+// The whole dist/BingSiteAuth.xml as committed; a deliberate new file from Bing changes this digest too.
+const BING_SHA256 = '592f2d94c1093cfa780b2c1420824b88c54f15218e0719b23bc862e3c80687ac';
+const BING_XML = /^<\?xml version="1\.0"\?>\s*<users>\s*<user>[0-9A-F]{32}<\/user>\s*<\/users>\s*$/;
 
 function resources(html, path) {
   const base = html.includes('<base href="/">') ? ORIGIN : new URL(path, ORIGIN);
@@ -28,7 +32,7 @@ test('the advisor release omits the six raw inputs without losing their consumer
   t.after(() => rm(out, {recursive: true, force: true}));
   // Leave bulky, unrelated static trees out of this test, but run the normal copy/stamp path.
   const {manifest, shells, buildId} = await buildClient({root: DIST, out,
-    copy: name => ['advisor', 'vendor', 'downloads', 'sw.js', 'robots.txt'].includes(name)});
+    copy: name => ['advisor', 'vendor', 'downloads', 'sw.js', 'robots.txt', 'BingSiteAuth.xml'].includes(name)});
   const ASSETS = {async fetch(request) {
     const path = new URL(request.url).pathname;
     // The assets host serves fingerprinted HTML without its .html suffix.
@@ -71,6 +75,18 @@ test('the advisor release omits the six raw inputs without losing their consumer
     const on = await worker.fetch(request, {ASSETS, DB: db, PUBLIC_PAGES_ENABLED: 'true'});
     assert.equal(on.status, 200);
     assert.match(await on.text(), /^Sitemap: https:\/\/skippercast\.com\/sitemap-advisor\.xml$/m);
+  });
+
+  // AGE-3645: compare booleans and a digest only, so a failure never prints the verification value.
+  await t.test('the Bing verification file is packaged and served at the exact root URL with the issued bytes', async () => {
+    const path = '/BingSiteAuth.xml', request = new Request(ORIGIN + path);
+    for (const env of [{ASSETS}, {ASSETS, DB: db, TEXT_ADVISOR_ENABLED: 'true', PUBLIC_PAGES_ENABLED: 'true'}]) {
+      const response = await worker.fetch(request, env);
+      assert.equal(response.status, 200);
+      const body = Buffer.from(await response.arrayBuffer());
+      assert.ok(BING_XML.test(body.toString()), 'one <users><user> document with a 32-digit hex value');
+      assert.ok(createHash('sha256').update(body).digest('hex') === BING_SHA256, 'the served bytes are the file Bing issued');
+    }
   });
 
   await t.test('built advisor HTML and server-rendered routes load existing hashed JS/CSS', async () => {
