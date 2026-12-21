@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add readable pages for eight California fish at /species/<name>: when and where to fish for each, every rule row with its CDFW source and checked date, the map regions that cover it, and a link into the planner.
+
 - Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
 
 - Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.

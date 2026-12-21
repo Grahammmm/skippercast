@@ -10,6 +10,8 @@ import {isDeepStrictEqual} from 'node:util';
 const dist = new URL('../dist/', import.meta.url);
 const read = name => readFileSync(new URL(name, dist), 'utf8');
 const ORIGIN = 'https://skippercast.com';
+// AGE-3645: the species answer pages, rendered by the worker into the same shell (server/species-answers.ts).
+const SPECIES_PAGES = ['california-halibut', 'white-seabass', 'lingcod', 'rockfish', 'calico-bass', 'yellowtail', 'striped-bass', 'chinook-salmon'].map(s => `/species/${s}`);
 const head = html => html.split('</head>')[0];
 const meta = (html, attr, key) => [...head(html).matchAll(new RegExp(`<meta ${attr}="${key}" content="([^"]*)"`, 'g'))].map(m => m[1]);
 const SNAPSHOT = new URL('./fixtures/search-surface.json', import.meta.url);
@@ -88,7 +90,7 @@ test('robots.txt allows crawling and names the sitemap; the sitemap lists only i
   for (const alias of ['/coverage.html', '/skill.html']) assert.ok(!locs.includes(`${ORIGIN}${alias}`), `${alias} is not listed; the page is served at its extensionless path`);
   // Every entry is a page in dist (by its served path) or a server-rendered public page, and none is noindex.
   const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html'};
-  const serverPages = new Set(['/report', '/about', '/methodology']);
+  const serverPages = new Set(['/report', '/about', '/methodology', ...SPECIES_PAGES]);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${ORIGIN}/`), loc);
     const path = loc.slice(ORIGIN.length);
@@ -133,7 +135,9 @@ test('each public page has one consistent answer, address and link preview witho
   for (const url of sitemap) {
     const path = new URL(url).pathname;
     const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
-    const page = SERVER_PAGES.includes(path)
+    const species = SPECIES_PAGES.includes(path) ? await import('../server/species-answers.ts') : null;
+    const page = species ? species.answerHtml(species.answerPage(path.split('/')[2], {}), read('coast-readable.html'))
+      : SERVER_PAGES.includes(path)
       ? await (await serveCoastPage(new Request('https://alternate.example' + path + '?region=unknown&target=example'), {
           template: read('coast-readable.html'), regions: {}, publicOrigin: 'https://alternate.example',
           fetcher: async () => { throw Error('offline'); },

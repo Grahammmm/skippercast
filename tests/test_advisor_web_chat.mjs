@@ -427,7 +427,8 @@ test('P1: the admit call keeps the Origin check and the advisor switch', async (
 // ---- fishing friend slice P2: the private preview keeps every other advisor surface dark ----
 
 // Each path with what it answers with the advisor on and no invite (no DB, number or token here), so the 404 is the gate's.
-const PREVIEW_DARK = {'/text': 503, '/contact.vcf': 503, '/qr/text.svg': 200, '/ports/morro-bay': 503, '/species/lingcod': 503, '/boats/some-boat': 503,
+// AGE-3645: /species/lingcod is one of the eight species answer pages, which answer whenever the advisor's own pages are dark.
+const PREVIEW_DARK = {'/text': 503, '/contact.vcf': 503, '/qr/text.svg': 200, '/ports/morro-bay': 503, '/species/vermilion': 503, '/boats/some-boat': 503,
   '/sitemap-advisor.xml': 503, '/u': 404, '/u/abc': 404, '/my-data': 404, '/media/abc.jpg': 404, '/api/advisor/export/abc': 404};
 const PREVIEW_DARK_POST = {'/api/advisor/inbound/twilio/abc': 401, '/api/advisor/inbound/meta': 401, '/api/advisor/upload': 404, '/api/advisor/export': 404};
 
