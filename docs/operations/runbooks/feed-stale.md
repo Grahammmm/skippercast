@@ -77,7 +77,7 @@ The daily feed is stale past its own `schedule.max_delay_hours` (36 hours today)
    The first cycle starts immediately; a normal cycle takes a few minutes, and up to about 15 when the intelligence stage runs.
 2. **Fix forward on `main`.** Open a PR that fixes the failing test or source adapter (or, for a single broken provider, makes the adapter record the source as `failed` instead of raising, the existing fail-closed pattern of `source()` in `src/skippercast/pipeline/collect.py`). Never skip or weaken a live test to get the feed out. After merge, a push that touches the pipeline runs one cycle; then restart the chain (Fix 1).
 3. **Credentials or R2:** follow [R2 outage](r2-outage.md) or [secrets rotation](secrets-rotation.md), then Fix 1.
-4. **Other feeds.** The same pattern applies to the daily `data` feed (`.github/workflows/daily-data.yml`, 4:17 a.m. Pacific; restart with `gh workflow run daily-data.yml --ref main`) and forecast tiles (`gh workflow run forecast-tiles.yml --ref main -f force=true`). Check their age with:
+4. **Other feeds.** The same pattern applies to the daily `data` feed (`.github/workflows/daily-data.yml`, 4:17 a.m. Pacific, and whenever the hourly check finds the feed over 4.5 hours old, at most every 3 hours; `scripts/request_daily_refresh.py`; restart with `gh workflow run daily-data.yml --ref main`) and forecast tiles (`gh workflow run forecast-tiles.yml --ref main -f force=true`). Check their age with:
    ```bash
    curl -fsS "$SITE/feeds/data/latest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("completed_at"))'
    curl -fsS "$SITE/feeds/forecasts/gfs_global/manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("cycle_iso"))'
