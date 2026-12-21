@@ -1162,11 +1162,25 @@ test('changing language keeps the hours, zone and official name of a marine warn
     es.searchParams.set('lang','en');
     assert.equal(es.href,en.href);
     assert.equal(hazard('Gale Watch'),'Vigilancia de galerna');
-    assert.equal(hazard('High Surf Advisory'),'Advertencia de oleaje alto');
+    assert.equal(hazard('High Surf Advisory'),'Advertencia de fuerte oleaje');
     assert.equal(hazard('Other advisory'),'Other advisory');
     assert.match(render(),/PZZ645.*Aviso de galerna.*\(Gale Warning\).*10:00 PT.*14:00 PT.*vence.*13:00 PT/s);
     assert.match(render(),/no autorizan la salida/);
   }finally{useSpanish(undefined);}
+});
+
+test('a Spanish guest reads the same hazard name in the guest app and on a port page',async()=>{
+  const {PAGES_COPY}=await import('../web/advisor/copy.ts');
+  const {hazards,copy}=await load('spanish');
+  const ports=PAGES_COPY.es.portAdvisory.events;
+  const shared=Object.entries(hazards).filter(([name])=>Object.hasOwn(ports,name.toLowerCase()));
+  assert.ok(shared.length>=13,`${shared.length} names in both`);
+  for(const [name,es] of shared)assert.equal(es.toLowerCase(),ports[name.toLowerCase()].replace(/^una? /,''),name);
+  // Surf closures and names the port pages lack follow the same wording. Dive surge is "vaivén"; "resaca" is a rip current.
+  for(const [en,es] of [...Object.entries(hazards),...Object.entries(copy)]){
+    assert.doesNotMatch(es,/oleaje alto/i,en);
+    if(!/rip current/i.test(en))assert.doesNotMatch(es,/resaca/i,en);
+  }
 });
 
 test('a shared camera or reef angle is bounded by this chart and current candidates',async()=>{

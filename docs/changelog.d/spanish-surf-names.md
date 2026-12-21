@@ -1,0 +1,1 @@
+- Spanish: the guest app and the port pages now use the same name for high surf ("aviso de fuerte oleaje").
