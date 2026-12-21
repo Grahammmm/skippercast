@@ -376,7 +376,7 @@ member's consent:
   {skipper} invited you to join {boat} as crew: your count boards and catch
   photos would post under the boat. Reply YES to join or NO to decline. Reply
   STOP to opt out." (Spanish: "… Responde SÍ para unirte o NO para rechazar.
-  Responde STOP para salir."). Nothing else changes: the contact's `role`,
+  Responde STOP para darte de baja."). Nothing else changes: the contact's `role`,
   `boat_id` and any crew link to another boat stay as they were, and its photos
   are its own until it accepts.
 - **Nothing is said about the number.** The tool's result is the same for any

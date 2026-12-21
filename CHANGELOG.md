@@ -6,6 +6,8 @@
 
 - Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
 
+- Screen readers on the Spanish guest pages now read English rule and source titles, such as "Title 14 CCR sections …", in English.
+
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
 - The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.
@@ -14,7 +16,7 @@
 
 - Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
 
-- A slow ocean data provider can no longer hold up the day's forecasts, tides and advisories. Its layer keeps the last good copy, with its date, until the next daily update.
+- Marine forecasts that the National Weather Service updates or corrects during the day, such as for a new gale warning, now replace the earlier text.
 
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
@@ -61,6 +63,8 @@
 - Choose Español to plan a fishing trip, check marine warnings and share a route in Spanish. The switch remembers your choice on this device. Opening someone else’s link keeps your usual language for your next visit.
 
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
+
+- A slow ocean data provider can no longer hold up the day's forecasts, tides and advisories. Its layer keeps the last good copy, with its date, until the next daily update.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.
 

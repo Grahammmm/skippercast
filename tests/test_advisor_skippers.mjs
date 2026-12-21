@@ -708,6 +708,6 @@ test('every TA-I1 string has English and Spanish, and the 05 wording is exact', 
   assert.equal(t('en', 'register_done', {name: 'Sea Example', slug: 'sea-example'}), "Got it. Sea Example is set up. Your reports will show on skippercast.com/boats/sea-example once the team confirms the boat, usually same day. Text me a photo of today's count board whenever you're in.");
   assert.equal(t('en', 'consent_ask', {name: 'Sea Example'}), 'One more thing: OK for SkipperCast to post your photos and videos on our Instagram and Facebook, always credited and tagged to Sea Example? Reply YES.');
   assert.equal(t('en', 'crew_invite', {skipper: 'Dave', boat: 'Sea Example'}), 'SkipperCast here. Dave invited you to join Sea Example as crew: your count boards and catch photos would post under the boat. Reply YES to join or NO to decline. Reply STOP to opt out.');
-  assert.match(t('es', 'crew_invite', {skipper: 'Dave', boat: 'Sea Example'}), /Responde SÍ para unirte o NO para rechazar\. Responde STOP para salir\.$/, 'the Spanish invite asks for SÍ and keeps the STOP line');
+  assert.match(t('es', 'crew_invite', {skipper: 'Dave', boat: 'Sea Example'}), /Responde SÍ para unirte o NO para rechazar\. Responde STOP para darte de baja\.$/, 'the Spanish invite asks for SÍ and keeps the STOP line');
   assert.equal(t('en', 'boat_verified', {name: 'Sea Example', slug: 'sea-example'}), 'Sea Example is verified. Your page: skippercast.com/boats/sea-example');
 });
