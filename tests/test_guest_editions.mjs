@@ -1422,6 +1422,22 @@ test('the score, its explanation and the map picker use the same forecast',async
   for(const z of pack.zones)z.events=[];
   ctx.r=outlook(ctx);
   assert.doesNotMatch(String(panel('window',ctx)),/data-do="warnings"/);
+
+  // A poster used to rate a restricted pier and give every patch the port score.
+  const {copy}=await load('share-image');
+  const pier=copy({...ctx,mode:'Shore',heat:true,spot:{title:'P · Pier'},closeUp:{letter:'P',limited:true}});
+  assert.equal(pier.limit,'Access only · mapped restriction');
+  assert.equal(pier.fishing,null);
+  assert.match(pier.advice,/No fishing recommendation/);
+  const local={...place,station:'North Point',point:'outer'};
+  pack.points.outer={...point,hours:hours.map(([t])=>[t,26,31,220,5,9,3,11,9000])};
+  const rating={context:{place:local}};
+  const patch=copy({...ctx,heat:true,spot:{title:'Spot B'},closeUp:{letter:'B',rating}});
+  const expected=outlook({...ctx,place:local});
+  assert.notEqual(ctx.r.fishing.score,expected.fishing.score);
+  assert.equal(patch.fishing,expected.fishing.score);
+  assert.equal(patch.comfort,expected.comfortScore);
+  assert.match(patch.detail,/North Point forecast/);
   Object.assign(ctx,{mode:'Shore',target:'surfperch'});
   const score=wind=>{
     point.coast=hours.map(([t])=>[t,wind,wind,0]);
