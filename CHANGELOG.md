@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- Do not add lines here. Add docs/changelog.d/<slug>.md in your PR: docs/operations/release-process.md -->
+
 ## Unreleased
 
 - Voice control can now press the guest language button by saying what it shows ("ES" or "EN").

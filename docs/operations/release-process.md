@@ -8,10 +8,12 @@ Cut a release after merging a user-facing change (AGENTS.md → Releases), or at
 
 ## Keeping the changelog
 
-Every PR with a user-facing or operational change adds one line under `## Unreleased` in [CHANGELOG.md](../../CHANGELOG.md):
+Every PR with a user-facing or operational change adds one new file in `docs/changelog.d/`, holding one `- ` line. Name it after the change, in lowercase letters, digits and hyphens. Do not edit [CHANGELOG.md](../../CHANGELOG.md): two open PRs that both add a line there conflict, and GitHub ignores `merge=union`.
 
-- **User-facing lines** go directly under `## Unreleased`: one line per change, written for someone using the app.
-- **Pipeline, CI, research and infrastructure lines** go under `### Internal`.
+- **User-facing notes** are `docs/changelog.d/<slug>.md`: one line per change, written for someone using the app.
+- **Pipeline, CI, research and infrastructure notes** are `docs/changelog.d/<slug>.internal.md`.
+
+`python3 scripts/changelog_collect.py --check` checks the notes; CI runs the same check.
 
 ## Steps
 
@@ -22,7 +24,7 @@ Every PR with a user-facing or operational change adds one line under `## Unrele
    - `server/routes/public.ts` → the `version` reported by `/api/health`.
 
    `tests/contract/test_versions.py` fails if the first three and the newest CHANGELOG heading disagree.
-2. **Cut the changelog** in the same PR: rename `## Unreleased` to `## X.Y.Z — YYYY-MM-DD`, keep its `### Internal` subsection, and add a new empty `## Unreleased` above it. Check the notes with `python3 scripts/changelog_section.py vX.Y.Z`.
+2. **Cut the changelog** in the same PR: run `python3 scripts/changelog_collect.py`, which moves every note into `## Unreleased` and deletes the note files. Then rename `## Unreleased` to `## X.Y.Z — YYYY-MM-DD`, keep its `### Internal` subsection, and add a new empty `## Unreleased` above it. Check the notes with `python3 scripts/changelog_section.py vX.Y.Z`.
 3. **Merge** after CI passes.
 4. **Tag the merge commit** (annotated) and push the tag:
 
