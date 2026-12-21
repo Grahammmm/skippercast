@@ -28,6 +28,8 @@ const importer = await import('../scripts/advisor/import-rules.mjs');
 const {everyRowLegal} = await import('../server/advisor/score/legal.ts');
 const {lookupGateRules} = await import('../server/advisor/answers/rules.ts');
 const {answerFor} = await import('../server/advisor/answers/fishid.ts');
+const {getRules, fitRules, rulesForDay} = await import('../server/advisor/tools/get_rules.ts');
+const {lookupRules} = await import('../server/advisor/answers/rules.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const noon = day => Date.parse(`${day}T20:00:00Z`);
@@ -118,3 +120,84 @@ for (const feed of [false, true]) {
     }
   });
 }
+
+// #4676 RETURN 2: the text advisor's get_rules. It clips area_notes to 280 (or 100) characters, which cut off "2026 only."
+// and the 2027 warning, and passed season_open/season_close through with stale computed from today only, so a 2027-04-15
+// rules question got an unqualified Apr 1 - Dec 31 lingcod season with stale: false. Now a "2026 only." row is left out
+// on a 2027 trip day (the note says why and to double-check), the rows beside it read stale, and an in-year row carries
+// only_year whole. End to end on the real approved rows, with a 2026 control.
+const getRulesFor = (db, region, species_key, date) =>
+  getRules.run({region, species_key, date}, {db, now: noon('2026-12-21'), contact: {home_port: region}, settings: {}});
+const SEASON_2026 = /Apr 1 - Dec 31|April 1 through December 31|Apr 1 - Sep 30|Oct 1 - Dec 31|2026 only\./;
+
+for (const feed of [false, true]) {
+  dbTest(`get_rules (${feed ? 'feed + dataset' : 'dataset only'}): no 2026-only boat season reaches a 2027 rules answer`, async t => {
+    const {sql, db} = approved(feed);
+    t.after(() => sql.close());
+    let marked2026 = 0;
+    for (const region of AREAS) {
+      for (const key of ['lingcod', 'rockfish', 'cabezon']) {
+        // Central lingcod and cabezon have only the statewide row under their own key (their area season is the rockfish
+        // host row, which get_rules does not read for them): nothing 2026-only to leave out there.
+        const lapses = (await lookupRules(db, {region, speciesKey: key, now: noon('2026-12-21')})).some(r => /2026 only\.$/.test(r.area_notes ?? ''));
+        for (const day of ['2027-04-15', '2027-11-15']) {
+          const {result} = await getRulesFor(db, region, key, day);
+          const text = JSON.stringify(result);
+          assert.ok(result.rules.every(r => r.only_year === undefined), `${key} ${region} ${day}: no 2026-only row`);
+          assert.doesNotMatch(text.replace(/"note":"[^"]*"/, ''), SEASON_2026, `${key} ${region} ${day}: ${text}`);
+          if (!lapses) continue;
+          assert.equal(result.any_stale, true, `${key} ${region} ${day}`);
+          assert.ok(result.rules.every(r => r.stale), `${key} ${region} ${day}: every row left reads stale`);
+          assert.match(result.note, new RegExp(`reviewed for 2026 only (is|are) left out: no season is confirmed for ${day}`), `${key} ${region} ${day}`);
+          assert.match(result.note, /double-check with CDFW/, `${key} ${region} ${day}`);
+        }
+        // The 2026 control: the same question on a 2026 day still gets the reviewed 2026 season, marked only_year 2026.
+        const {result: now} = await getRulesFor(db, region, key, '2026-12-20');
+        const own = now.rules.filter(r => r.only_year === 2026);
+        // get_rules sends a species' first 6 rows (MAX_RULES): every 2026-only row among them arrives marked.
+        const first = (await lookupRules(db, {region, speciesKey: key, now: noon('2026-12-21')})).slice(0, 6);
+        const sig = r => [r.species_label ?? r.label, r.season_open, r.season_close, r.source_url, r.bag_notes?.slice(0, 40)].join('|');
+        const sent = new Set(now.rules.map(sig));
+        const expected = first.filter(r => /2026 only\.$/.test(r.area_notes ?? '') && sent.has(sig(r)));
+        assert.equal(own.length, expected.length, `${key} ${region} 2026-12-20 (${now.rules_not_shown ?? 0} rows not shown)`);
+        marked2026 += own.length;
+        assert.ok(own.every(r => r.stale === false && (r.season_open || r.area_notes)), `${key} ${region} 2026-12-20`);
+        assert.doesNotMatch(now.note, /left out/, `${key} ${region} 2026-12-20`);
+        if (own.length) assert.match(now.note, /only_year: that row holds in that year only/, `${key} ${region} 2026-12-20`);
+      }
+    }
+    assert.ok(marked2026 >= 8, `${marked2026} 2026-only rows quoted on 2026 days, marked only_year`);
+    // The case the RETURN names: Northern lingcod on 2027-04-15, against 2026-12-20.
+    const {result: apr} = await getRulesFor(db, 'crescent-city', 'lingcod', '2027-04-15');
+    assert.ok(!apr.rules.some(r => r.season_open === '04-01' && r.season_close === '12-31'), JSON.stringify(apr.rules));
+    const {result: dec} = await getRulesFor(db, 'crescent-city', 'lingcod', '2026-12-20');
+    const season = dec.rules.find(r => r.season_open === '04-01' && r.season_close === '12-31');
+    assert.ok(season, JSON.stringify(dec.rules.map(r => r.label)));
+    assert.deepEqual([season.only_year, season.stale], [2026, false]);
+    // In the closure itself (2027-01-15) the recurring Jan 1 - Mar 31 boat closure row (a rockfish row naming lingcod) is
+    // still quoted, not marked stale, while the 2026-only open season row beside it is left out.
+    const jan = rulesForDay(await lookupRules(db, {region: 'crescent-city', speciesKey: 'rockfish', now: noon('2026-12-21')}), '2027-01-15');
+    const closure = jan.rules.find(r => /Closed window: 01-01 to 03-31\./.test(r.area_notes ?? ''));
+    assert.ok(closure && closure.stale === false, JSON.stringify(jan.rules.map(r => [r.species_label, r.stale])));
+    assert.ok(jan.lapsed.some(r => /boat open season/.test(r.species_label)), JSON.stringify(jan.lapsed.map(r => r.species_label)));
+    assert.match((await getRulesFor(db, 'crescent-city', 'rockfish', '2027-01-15')).result.note, /reviewed for 2026 only is left out/);
+  });
+}
+
+dbTest('get_rules: only_year survives the 280- and 100-character clips; the 2026-only rows leave the 2027 table under any budget', async t => {
+  const {sql, db} = approved(false);
+  t.after(() => sql.close());
+  const all = await lookupRules(db, {region: 'crescent-city', speciesKey: 'lingcod', now: noon('2026-12-21')});
+  const marked = all.filter(r => /2026 only\.$/.test(r.area_notes ?? ''));
+  assert.ok(marked.length > 0 && marked.every(r => r.area_notes.length > 280), 'the marker sits past both clips');
+  const make = (rows, cut) => ({rules: rows, cut});
+  for (const budget of [undefined, JSON.stringify(fitRules(make, all)).length - 1]) {
+    const sent = fitRules(make, rulesForDay(all, '2026-12-20').rules, budget);
+    const kept = sent.rules.filter(r => r.only_year === 2026);
+    assert.equal(kept.length, marked.length, `budget ${budget}`);
+    assert.ok(kept.every(r => r.area_notes.length <= (budget ? 100 : 280) && !/2026 only\./.test(r.area_notes)), `budget ${budget}: clipped, yet marked 2026`);
+  }
+  const later = rulesForDay(all, '2027-04-15');
+  assert.equal(later.lapsed.length, marked.length);
+  assert.ok(later.rules.every(r => !/2026 only\./.test(r.area_notes ?? '') && r.stale), 'every row left is stale');
+});
