@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
 
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
