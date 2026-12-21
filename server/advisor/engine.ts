@@ -35,7 +35,7 @@ import {inBetaScope} from './gate.ts';
 import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
-import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
+import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
 import {t, both} from './strings.ts';
 import type {StringKey} from './strings.ts';
@@ -368,6 +368,7 @@ function advisoryOf(result: unknown): {line: string; events: string[]} | null {
 // ---- the turn ----------------------------------------------------------------------------
 
 const SPANISH_COMMANDS = new Set(['alto', 'parar', 'empezar', 'ayuda', 'olvídame', 'olvidame', 'borra mis datos', 'borrar', 'mis datos', 'mándame un enlace', 'mandame un enlace', 'enlace']);
+const spanishCommand = (text: string): boolean => SPANISH_COMMANDS.has(normalizeCommand(text)) || optOutLanguage(text) === 'es';
 
 /**
  * The engine. See the file header for the stages. TA-S6: an Instagram DM's
@@ -430,7 +431,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const scope = betaScope(env);
   let outsideScope = false;
   if (scope.regions || scope.langs) {
-    const reply = chooseLanguage(contact.language, (command && SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) ?? detectLanguage(text), null).reply;
+    const reply = chooseLanguage(contact.language, (command && spanishCommand(text) ? 'es' : null) ?? detectLanguage(text), null).reply;
     outsideScope = !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
   }
   // Opt-out and privacy controls are not pilot features. Keep their confirmations and
@@ -458,7 +459,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
 
   // Language (FC-6): the reply follows this message; the stored language follows two in a row.
-  const commandLanguage: Language | null = command ? (SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) : null;
+  const commandLanguage: Language | null = command && spanishCommand(text) ? 'es' : null;
   const detected = commandLanguage ?? detectLanguage(text);
   const language: Language = chooseLanguage(contact.language, detected, null).reply;
   const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));

@@ -50,7 +50,8 @@ export type Command = 'stop' | 'start' | 'help' | 'forget' | 'delete' | 'export'
  * forget-me prompt asks for it). `revoke` is one of the seven opt-out words US
  * rules name (47 CFR 64.1200(a)(10)); from a boat's owner it also withdraws the
  * photo consent (engine.ts). Not STOP words: `cancelar` withdraws a pending
- * report (intake/reports.ts), and `baja` is also where someone fishes.
+ * report (intake/reports.ts), and `baja` is also where someone fishes. An
+ * opt-out in other words is STOP too (OPT_OUT below).
  */
 export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
   stop: 'stop', stopall: 'stop', unsubscribe: 'stop', cancel: 'stop', end: 'stop', quit: 'stop', alto: 'stop', parar: 'stop',
@@ -67,10 +68,49 @@ export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
 /** The text as commands compare it: trimmed, lower-cased, inner spaces collapsed, trailing . ! removed. */
 export const normalizeCommand = (text: string): string => String(text ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!¡]+$/u, '').replace(/^¡/u, '').trim();
 
+/**
+ * Opt-outs in other words, by language. US rules count any reply a reasonable person would take for one (47 CFR
+ * 64.1200(a)(10)), and our Spanish texts themselves say "darte de baja". The whole message has to be the request, so
+ * "stop by the dock" and "no más viento" stay fishing talk, and "stop posting my photos" stays about the photos.
+ */
+const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
+  en: [
+    /^(?:stop|unsubscribe|opt out)$/,                     // with a "please", which optOutLanguage drops
+    /^(?:stop|quit) (?:texting|messaging|contacting)(?: me| us)?(?: any ?more| again)?$/,
+    /^(?:stop|quit) sending(?: me| us)?(?: these| any| any more| more| all| your| the)? (?:texts?|messages?|sms)(?: any ?more)?$/,
+    /^stop (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
+    /^(?:dont|do not) (?:text|message|contact) (?:me|us)(?: any ?more| again| ever again)?$/,
+    /^no more (?:texts?|messages?|sms)$/,
+    /^(?:i want to |i would like to |id like to )(?:stop|unsubscribe|opt out)$/,
+    /^(?:unsubscribe me|opt me out|remove me|remove my number|leave me alone)$/,
+    /^(?:remove me from|take me off) (?:this|the|your) list$/,
+  ],
+  es: [
+    /^(?:alto|parar)$/,
+    /^(?:quiero |quisiera )?(?:darme|dame|deme|denme|dar|darse) de baja$/,
+    /^(?:deja|deje|dejen|para|pare|paren) de (?:escribirme|textearme)$/,
+    /^(?:deja|deje|dejen|para|pare|paren) de (?:mandarme|enviarme|mandar|enviar) (?:mas )?(?:mensajes|textos|sms)$/,
+    /^(?:ya )?no me (?:escribas|escriba|escriban)(?: mas| nunca mas)?$/,
+    /^(?:ya )?no me (?:mandes|mande|manden|envies|envie|envien) (?:mas|nada mas|(?:mas )?(?:mensajes|textos|sms)(?: mas)?)$/,
+    /^(?:ya )?no (?:quiero )?(?:recibir )?mas (?:mensajes|textos|sms)$/,
+    /^(?:ya )?no quiero (?:recibir )?(?:mensajes|textos|sms)$/,
+  ],
+};
+const POLITE_START = /^(?:(?:please|pls|plz|just|por favor) )+/, POLITE_END = /(?: (?:please|pls|plz|now|thanks|thank you|por favor|gracias))+$/;
+
+/** The language of an opt-out in other words, or null when the message is not one. A question never is. */
+export function optOutLanguage(text: string): 'en' | 'es' | null {
+  const value = String(text ?? '');
+  if (value.length > 100 || value.includes('?')) return null;
+  const words = value.normalize('NFD').replace(/[\p{M}'\u2019]+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(POLITE_START, '').replace(POLITE_END, '');
+  return OPT_OUT.es.some(p => p.test(words)) ? 'es' : OPT_OUT.en.some(p => p.test(words)) ? 'en' : null;
+}
+
 /** The command this message is, or null. */
 export function parseCommand(text: string): Command | null {
   const key = normalizeCommand(text);
-  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : null;
+  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : optOutLanguage(text) ? 'stop' : null;
 }
 
 /** The STOP words Twilio answers itself by default: these whole words, English only (03 § Twilio adapter). */

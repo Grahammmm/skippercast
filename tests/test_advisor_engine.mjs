@@ -22,7 +22,7 @@ globalThis.BUILD_ID = 'build-test';
 const engine = await import('../server/advisor/engine.ts');
 const {runTurn, engineHandler, rulesGuard, statesRuleNumber, stripMarkdown, capReply, buildMessages, STAGE_TWO_FLOWS, MAX_TOOL_ROUNDS, MAX_TOKENS, TEMPERATURE} = engine;
 const {systemPrompt} = await import('../server/advisor/prompts/system.ts');
-const {detectLanguage, chooseLanguage, parseCommand, COMMANDS} = await import('../server/advisor/intents.ts');
+const {detectLanguage, chooseLanguage, parseCommand, optOutLanguage, COMMANDS} = await import('../server/advisor/intents.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {consumeAdvisor, runInline, notifyAdmin, ADVISOR_QUEUE_NAME, SEND_MS, SEND_SKEW_MS, STOP_POLL_MS} = await import('../server/advisor/consumer.ts');
 const {t} = await import('../server/advisor/strings.ts');
@@ -201,8 +201,24 @@ test('commands table: every 04 word in en and es, exact match after trim and low
   for (const w of ['stop', 'quit', 'end', 'revoke', 'opt out', 'cancel', 'unsubscribe']) assert.equal(parseCommand(w), 'stop', w);
   // These already mean something else (a report withdrawn, a place).
   for (const w of ['cancelar', 'baja']) assert.equal(parseCommand(w), null, w);
-  for (const w of ['stop please', 'help me rig for lingcod', 'stopping by', 'yes I want to go Saturday', '', 'end of the season']) assert.equal(parseCommand(w), null, w);
+  for (const w of ['help me rig for lingcod', 'stopping by', 'yes I want to go Saturday', '', 'end of the season']) assert.equal(parseCommand(w), null, w);
   assert.ok(Object.keys(COMMANDS).length >= 25);
+});
+
+test('an opt-out in other words is STOP; fishing talk, photo consent and questions with the same words are not', () => {
+  const optOut = {
+    en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
+      'do not contact me', 'No more texts.', 'I want to unsubscribe', 'unsubscribe me', 'please opt me out', 'remove me from your list', 'Take me off this list', 'leave me alone'],
+    es: ['Darme de baja', 'quiero darme de baja', 'dame de baja por favor', 'Alto, por favor', 'Deja de escribirme', 'dejen de mandarme mensajes', 'No me escribas más', 'no me mandes mas mensajes',
+      'ya no me envíen mensajes', 'No más mensajes', 'no quiero recibir más mensajes', 'Ya no quiero mensajes'],
+  };
+  for (const [language, texts] of Object.entries(optOut)) for (const text of texts) {
+    assert.equal(parseCommand(text), 'stop', text);
+    assert.equal(optOutLanguage(text), language, text);
+  }
+  for (const text of ['stop by the dock at noon', 'where do I stop for bait', 'no more wind please', 'no more rockfish', 'stop sending the rockfish report to my deckhand', "don't stop texting me",
+    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
+    'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '']) assert.equal(parseCommand(text), null, text);
 });
 
 dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word for word)', async () => {
@@ -227,7 +243,7 @@ dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word
   for (const w of ['stop', 'STOP ', 'Unsubscribe', 'optout', 'REVOKE']) assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, w))).actions,
     [{type: 'set_status', status: 'stopped'}, ...(w === 'REVOKE' ? [{type: 'photos_revoke'}] : [])], w);
   // AGE-6621: it does not know the Spanish words, two words or a full stop, so silence here would be the only answer.
-  for (const [w, l] of [['alto', 'es'], ['PARAR', 'es'], ['opt out', 'en'], ['Stop.', 'en']])
+  for (const [w, l] of [['alto', 'es'], ['PARAR', 'es'], ['opt out', 'en'], ['Stop.', 'en'], ['Please stop texting me', 'en'], ['Darme de baja', 'es']])
     assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, w))).actions, [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: t(l, 'stop_done')}], w);
   // "yes" is START only for a stopped contact; otherwise it is an ordinary message.
   const active = setup();
