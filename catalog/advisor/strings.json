@@ -31,8 +31,8 @@
       "es": "No puedo preparar tus datos en este momento. Inténtalo más tarde."
     },
     "capped": {
-      "en": "You've hit today's limit with me. Back tomorrow, or see {{link:{target}}}",
-      "es": "Llegaste al límite de hoy conmigo. Vuelve mañana, o mira {{link:{target}}}"
+      "en": "You've reached today's message limit. Ask again tomorrow, or see {{link:{target}}}",
+      "es": "Llegaste al límite de mensajes de hoy. Pregunta otra vez mañana, o mira {{link:{target}}}"
     },
     "global_cap": {
       "en": "I'm swamped right now. Try again in a bit, or see {{link:home}}",
@@ -196,7 +196,7 @@
     },
     "crew_invite": {
       "en": "SkipperCast here. {skipper} invited you to join {boat} as crew: your count boards and catch photos would post under the boat. Reply YES to join or NO to decline. Reply STOP to opt out.",
-      "es": "Aquí SkipperCast. {skipper} te invitó a unirte a {boat} como tripulante: tus pizarras y fotos de la pesca saldrían a nombre del barco. Responde SÍ para unirte o NO para rechazar. Responde STOP para salir."
+      "es": "Aquí SkipperCast. {skipper} te invitó a unirte a {boat} como tripulante: tus pizarras y fotos de la pesca saldrían a nombre del barco. Responde SÍ para unirte o NO para rechazar. Responde STOP para darte de baja."
     },
     "crew_joined": {
       "en": "You're on the {boat} crew. Text me the day's count board or catch photos and they'll post under the boat.",
@@ -216,11 +216,11 @@
     },
     "skipper_invite": {
       "en": "Hi, this is SkipperCast, the fishing report line. The team would like your boat on SkipperCast: text me your count board and your reports go up on skippercast.com, credited to the boat. Reply STOP to opt out.",
-      "es": "Hola, soy SkipperCast, la línea de reportes de pesca. Al equipo le gustaría tener tu barco en SkipperCast: mándame la pizarra del día y tus reportes salen en skippercast.com, a nombre del barco. Responde STOP para salir."
+      "es": "Hola, soy SkipperCast, la línea de reportes de pesca. Al equipo le gustaría tener tu barco en SkipperCast: mándame la pizarra del día y tus reportes salen en skippercast.com, a nombre del barco. Responde STOP para darte de baja."
     },
     "skipper_invite_boat": {
       "en": "Hi, this is SkipperCast, the fishing report line. The team would like {boat} on SkipperCast: text me your count board and your reports go up on skippercast.com, credited to the boat. Reply STOP to opt out.",
-      "es": "Hola, soy SkipperCast, la línea de reportes de pesca. Al equipo le gustaría tener {boat} en SkipperCast: mándame la pizarra del día y tus reportes salen en skippercast.com, a nombre del barco. Responde STOP para salir."
+      "es": "Hola, soy SkipperCast, la línea de reportes de pesca. Al equipo le gustaría tener {boat} en SkipperCast: mándame la pizarra del día y tus reportes salen en skippercast.com, a nombre del barco. Responde STOP para darte de baja."
     },
     "boat_verified": {
       "en": "{name} is verified. Your page: skippercast.com/boats/{slug}",
