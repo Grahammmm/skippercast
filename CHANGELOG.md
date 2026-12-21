@@ -4,6 +4,8 @@
 
 - From Jan 1, 2027, boat answers, photo ID replies, text rules answers and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
 
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
 - The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.
