@@ -38,6 +38,21 @@ test('a shared route has a single preview with the actual plan, and ordinary pag
   assert.equal(await (await read(plan,'bridge')).text(),edition.html);
 });
 
+test('a crab spot carries one dated caution alongside access or navigation details',async()=>{
+  for(const [style,letter] of [['Shore','P'],['Boat','A']]){
+    const query='?place=morro-bay&view=map&layer=species&card='+style+'.2026-12-23.10.dungeness.s1-'+letter+'-123-456-x';
+    for(const lang of ['en','es']){
+      const response=await worker('candidate').fetch(new Request(base+query+'&lang='+lang),{ASSETS:silent});
+      const html=await response.text();
+      const alt=html.match(/property="og:image:alt" content="([^"]+)"/)[1];
+      assert.match(alt,lang==='es'?/guía fechada.*cierre sanitario.*CDFW/i:/dated guide.*health closure.*CDFW/i);
+      assert.equal(alt.match(/CDFW/g).length,1);
+      assert.ok(alt.includes((lang==='es'?'Punto ':'Spot ')+letter));
+      assert.match(alt,style==='Shore'?/acceso|access/:/navigation|navegar/);
+    }
+  }
+});
+
 test('a Spanish trip keeps language links free of trip choices and uses the verified return warning',async()=>{
   const read=async query=>worker('candidate').fetch(new Request(base+query),{ASSETS:silent});
   const query=plan+'&lang=es',page=await read(query),html=await page.text();

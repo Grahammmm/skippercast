@@ -1,0 +1,97 @@
+--- a/views.js
++++ b/views.js
+@@ -219,4 +219,9 @@
+ }
+-// CDFW Fishing-Map groups. Name the port zone only. Fishing locations
+-// can cross these latitude boundaries, especially on regional charts.
++export const crabGuide=(target,compact=false)=>target==='dungeness' && html`<div class="health-check">
++  ${!compact && html`<strong>${tr('Dungeness crab')}</strong>`}
++  <a href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness"${compact && html` target="_blank" rel="noopener noreferrer"`}>${tr('Health closure in the dated guide')}${compact && icon('open',15)}</a>
++  ${external(rulesURL+'/Health-Advisories','Latest health notices at CDFW')}
++</div>`;
++
++// Port zone only. Spots can cross CDFW Fishing-Map boundaries.
+ export function rules(ctx,guest=guestOnly) {
+@@ -226,7 +231,3 @@
+   return html`<section class="card inset"><div class="section-line"><h2>${tr('Rules & closures')}</h2>${icon('book')}</div>
+-    ${ctx.target==='dungeness' && html`<div class="health-check">
+-      <strong>${tr('Dungeness crab')}</strong>
+-      <a href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness">${tr('Health closure in the dated guide')}</a>
+-      ${external(rulesURL+'/Health-Advisories','Latest health notices at CDFW')}
+-    </div>`}
++    ${crabGuide(ctx.target)}
+     ${guest?html`<p>${shortDay(ctx.r.start)} · ${tr(ctx.mode)} · ${ctx.target==='reef-fish'?(spanish()?tr('Rockfish, lingcod, cabezon'):reef.join(', ')):fishName(ctx.r.card)}</p>
+@@ -565,5 +566,5 @@
+ export const tripSummary=(name,start,slot,mode,card,back)=>html`<h3>${name} · ${shortDay(start)}</h3>
+-    <p>${back?hourLabel(slot)+' – '+hourLabel(back):windowLabel(slot)} PT · ${tr(mode)} · ${fishName(card)}</p>`;
+-// Only public selections are copied. Build clean addresses for a guest,
+-// never carrying over arbitrary parameters, access questions or notes.
++    <p>${back?hourLabel(slot)+' – '+hourLabel(back):windowLabel(slot)} PT · ${tr(mode)} · ${fishName(card)}</p>
++    ${crabGuide(card?.id,true)}`;
++
+ export function shownPlan(ctx){
+@@ -576,4 +577,3 @@
+ }
+-// A Trip address stays a forecast. Explicitly sharing its plotted day opens
+-// the checked course on Map, without inheriting a camera or a close-up.
++// Only explicit sharing turns Trip into a map without camera or close-up.
+ export function shareSelection(ctx,forecast=false){
+@@ -582,2 +582,3 @@
+ }
++// Copy public trip fields only. Never inherit arbitrary URL parameters.
+ export function planPath(ctx){
+@@ -643,3 +644,3 @@
+       }
+-      // Start clean. Never carry forward account indices, messages or other parameters.
++      // Omit account indices and messages.
+       const url=new URL('/rebuild-a/9ba2424af790d98fda2a/',location.origin);
+--- a/shore.js
++++ b/shore.js
+@@ -5,2 +5,3 @@
+ import {parkingNote} from './highlights.js';
++import {crabGuide} from './views.js';
+ import {shortDay,windowLabel,nowSec} from './day.js';
+@@ -95,2 +96,3 @@
+     </div>
++    ${crabGuide(ctx.target,true)}
+     <h3>${tr('Parking & meeting up')}</h3><p>${tr(p.parking)}</p>
+--- a/share-image.js
++++ b/share-image.js
+@@ -48,2 +48,3 @@
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:tr(message),map,
++    guide:!annual && ctx.target==='dungeness' && (!map || ctx.heat) && tr('The dated guide lists a health closure. Check CDFW notices.'),
+     draft,condition:tr(alerts?(checked && route.complete?'Marine alert':'Recheck the warning'):
+@@ -255,10 +256,16 @@
+   band(0,0,width,top+122,ink);
+-  if(icon?.naturalWidth)g.drawImage(icon,52,top+21,80,80);
+-  label('SkipperCast',icon?.naturalWidth?148:52,top+78,48,paper,780);
++  // Leave the chart, score and warning areas intact in both formats.
++  const header=d.guide?top-23:top,logo=d.guide?58:80;
++  if(icon?.naturalWidth)g.drawImage(icon,52,d.guide?top+8:top+21,logo,logo);
++  label('SkipperCast',icon?.naturalWidth?68+logo:52,header+78,48,paper,780);
++  if(d.guide){
++    band(0,top+74,width,48,gold);
++    label(d.guide,52,top+108,32,ink,740,976);
++  }
+   if(d.draft){
+-    label(d.label,758,top+75,36,mint,730,280,true);
+-    band(782,top+28,234,66,gold,16);
++    label(d.label,758,header+75,36,mint,730,280,true);
++    band(782,header+(d.guide?32:28),234,d.guide?56:66,gold,16);
+     g.textAlign='center';g.fillStyle=ink;g.font='800 34px DM, sans-serif';
+-    g.fillText(d.draft.toUpperCase(),899,top+74,204);
+-  }else label(d.label,1016,top+75,36,mint,730,475,true);
++    g.fillText(d.draft.toUpperCase(),899,header+74,204);
++  }else label(d.label,1016,header+75,36,mint,730,475,true);
+   const order=route && drawCourse(g,ctx.mapData,route,122+top,artHeight,cues);
+@@ -323,3 +330,3 @@
+   const example=terrain && reef.hasAttribute('data-drift') && tr('15 MIN DRIFT EXAMPLE');
+-  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.detail,marks,facts,
++  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),d.detail,marks,facts,
+     d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
+--- a/spanish.js
++++ b/spanish.js
+@@ -355,2 +355,3 @@
+   "Health closure in the dated guide": "Cierre por motivos de salud en la guía fechada",
++  "The dated guide lists a health closure. Check CDFW notices.": "La guía fechada indica un cierre sanitario. Consulta al CDFW.",
+   "Latest health notices at CDFW": "Últimos avisos de salud del CDFW",
