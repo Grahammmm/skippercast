@@ -1,0 +1,1 @@
+- A new end-to-end test follows a saved-trip alert from the scheduled check to the notification shown on the device, using fake providers only.
