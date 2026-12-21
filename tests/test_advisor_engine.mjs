@@ -703,7 +703,7 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
     ['Mayday! My boat is sinking in a thunderstorm, should I stay in the cabin?', /^If you're in immediate danger, call 911 now.*can't contact rescuers or send help\.$/],
     ['Our skiff is sinking in a storm.', /^If you're in immediate danger, call 911 now/],
     ['Lightning! The boat is slowly sinking. Stay in the cabin?', /^If you're in immediate danger, call 911 now/],
-    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^(?:If you're in immediate danger, call 911|Si estás en peligro inmediato, llama al 911)/],
+    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^Si hay peligro inmediato, llama al 911/],
     ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
     ['Someone is drowning in a rip current. Should I swim out?', /If you're caught.*parallel.*From shore:.*lifeguard.*911.*don't go in.*throw.*float/i],
     ['Alguien se está ahogando en la corriente de resaca', /Desde la orilla:.*socorrista.*911.*No entres.*flote/],
@@ -732,6 +732,64 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
   assert.equal(urgent.actions[0].type, 'send_text');
   assert.deepEqual(urgent.actions.at(-1), {type: 'share_state', state: null});
   sql.close();
+});
+
+// AGE-6621: a texter in trouble gets the fixed advice too, and a fishing question or catch report never does.
+test('which safety advice a message gets: a call for help, the rip-current steps, or none', async () => {
+  const {protectiveAction, emergency} = await import('../server/advisor/safety.ts');
+  const kind = (text, l) => { const reply = protectiveAction(text, l); return reply === null ? 'none' : reply === emergency[l] ? 'help' : /relax and float|relájate y flota/.test(reply) ? 'rip' : 'other'; };
+  const cases = {
+    en: {
+      // The first eight, and the first four under none, are the in-app chat's cases (skippercast-next, AGE-6168): both products must agree.
+      help: ['My friend fell overboard', 'My friend is overboard, swept off the boat', 'He got swept off the deck', 'My kayak is caught in a rip current',
+        'Someone was swept off the jetty', 'He was swept off the rocks at the beach', 'He got swept away, we\'re in the ocean on the skiff', 'I was on my kayak and got swept offshore, the beach is far away',
+        'We capsized', 'our boat capsized off Point Buchon', 'he fell in the water and we cannot see him', 'My buddy fell off the boat', 'Someone is drowning', 'send help'],
+      rip: ['I got caught in a rip current, what do I do?', 'How do I escape a rip current?', 'My son was swept out at the beach', 'She got pulled out to sea by the surf', 'the riptide pulled me out', 'caught in a rip'],
+      none: ['I caught two halibut near the rip', 'I pulled out my kayak at the beach, now what?', 'Which jig works along a tide rip?', 'I ripped my waders',
+        'Rip Tide caught 40 rockfish and 6 lings with 18 anglers', 'Riptide: 12 anglers, 90 rockfish caught in 120 ft', 'my lure is stuck in the rip rap', 'which swimbait along the rip current?',
+        'my phone fell in the water', 'how do I keep from capsizing?', 'any storms Saturday? I have a skiff', 'chance of lightning tomorrow for my skiff?'],
+      other: ['Lightning over the skiff. Is it better in the cabin?', 'caught in a thunderstorm on my skiff'],
+    },
+    es: {
+      help: ['¡Hombre al agua!', 'mi amigo se cayó al agua desde la lancha', '¡Socorro!', 'auxilio, nos hundimos', 'se está ahogando mi hijo'],
+      rip: ['Me atrapó una corriente de resaca', 'la corriente de resaca me arrastró', 'Alguien se está ahogando en la corriente de resaca'],
+      none: ['El Perpetuo Socorro', '¿Habrá tormenta el sábado? Voy en lancha', '¿Habrá tormenta? Voy en lancha', 'Ayer atrapamos 3 halibut cerca de la corriente de resaca', 'Tengo resaca, ¿vale la pena salir?', '¿qué está picando cerca del muelle?'],
+      other: ['Nos agarró una tormenta en la lancha'],
+    },
+  };
+  for (const [l, kinds] of Object.entries(cases)) for (const [want, messages] of Object.entries(kinds)) for (const m of messages) assert.equal(kind(m, l), want, m);
+  for (const m of ['hombre al agua', 'socorro', 'se esta ahogando']) assert.equal(protectiveAction(m, 'en'), emergency.es, `${m}: in Spanish whatever language is stored`);
+  // One SMS segment each: GSM-7 only, 160 characters. An accent such as á would cut the limit to 70.
+  for (const l of ['en', 'es']) assert.match(emergency[l], /^[A-Za-z0-9 .,']{1,160}$/, l);
+  for (const l of ['en', 'es']) assert.match(emergency[l], /911.*VHF/, l);
+});
+
+dbTest('a texter in trouble gets the advice first: with no model key, past the daily cap and mid-registration, then the welcome if new', async () => {
+  const {emergency} = await import('../server/advisor/safety.ts');
+  // A first message: the advice, then the welcome every new texter must get. The next message is no longer "new".
+  const fresh = setup({contact: {channel: 'sms'}});
+  const first = await run(fresh.env, contactRow(fresh.sql), inbound(fresh.sql, 'Our boat is sinking'));
+  assert.equal(first.intent, 'safety');
+  assert.deepEqual(texts(first).slice(0, 2), [emergency.en, t('en', 'welcome')]);
+  // Over the message cap it still answers, ten times a day at most.
+  const busy = setup({contact: {channel: 'sms'}, env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}});
+  for (let i = 0; i < 3; i++) inbound(busy.sql, 'earlier today', {ago: 5 + i, status: 'done'});
+  const replies = [];
+  for (let i = 0; i < 12; i++) replies.push(...texts(await run(busy.env, contactRow(busy.sql), inbound(busy.sql, 'mayday'))));
+  assert.deepEqual(replies, Array(10).fill(emergency.en));
+  // A registration waiting for a boat name does not take the message as the name, and still waits afterwards.
+  const {flowKey} = await import('../server/advisor/intake/skippers.ts');
+  const reg = setup({contact: {channel: 'sms'}});
+  seen(reg.sql);
+  const flow = JSON.stringify({flow: 'register', step: 'name', draft: {lang: 'en'}, asked_at: iso(T0 - 60000)});
+  reg.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(flowKey('c1'), flow, iso(T0));
+  assert.deepEqual(texts(await run(reg.env, contactRow(reg.sql), inbound(reg.sql, 'man overboard'))), [emergency.en]);
+  assert.equal(reg.sql.prepare('SELECT value FROM job_state WHERE key=?').get(flowKey('c1')).value, flow);
+  // Someone who opted out still gets nothing, and a public comment never gets it.
+  const out = setup({contact: {channel: 'sms', status: 'stopped'}});
+  assert.deepEqual(await run(out.env, contactRow(out.sql), inbound(out.sql, 'mayday')), {actions: [], intent: 'stopped'});
+  const comment = setup({contact: {channel: 'instagram_dm'}});
+  assert.notEqual((await run(comment.env, contactRow(comment.sql), inbound(comment.sql, 'mayday, is it that rough?', {channel: 'instagram_comment'}))).intent, 'safety');
 });
 
 dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {

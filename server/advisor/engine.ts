@@ -85,8 +85,10 @@ export const LIST_INTENTS: ReadonlySet<string> = new Set(['trips']);
 export const COMMENT_TOOLS: ReadonlySet<string> = new Set(['get_port_report', 'get_conditions', 'get_rules', 'get_species', 'get_strategy', 'get_trips']);
 /** TA-S6: every third Instagram DM reply ends with the "continue by text" line (09 § Inbox). */
 export const TEXT_NUDGE_EVERY = 3;
-/** Replies that never carry it: commands, guards and caps. */
-const NO_NUDGE: ReadonlySet<string> = new Set(['stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
+/** Fixed safety replies per contact a day, so they cannot be used to run up messages past the cap (AGE-6621). */
+const MAX_SAFETY_A_DAY = 10;
+/** Replies that never carry it: safety advice, commands, guards and caps. */
+const NO_NUDGE: ReadonlySet<string> = new Set(['safety', 'stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
 
 /** TA-S6: a contact known only by its Instagram id (a DM or a comment), with no number to text. */
 export const isInstagramOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_session' | 'ig_sid'>): boolean => !contact.phone_enc && !contact.web_session && Boolean(contact.ig_sid);
@@ -508,8 +510,14 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // DELETE without a pending FORGET ME is not a command; do not fall through to chat outside the pilot.
   if (outsideScope) return done([], 'out_of_scope');
 
-  // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
+  // Someone in trouble (AGE-6621): fixed advice (safety.ts) with no model call, on every channel but a public comment. It comes
+  // before the caps, and before a pending intake flow can mistake a short distress message for a name or photo credit. A new
+  // texter still gets the welcome, after it: the next message is no longer the first.
   const sent = await messagesToday(db, contact, now);
+  const guidance = comment ? null : protectiveAction(text, language);
+  if (guidance && await countToday(db, `advisor-safety:${contact.id}`, now) <= MAX_SAFETY_A_DAY) return done([textAction(settings, guidance), ...languageUpdate, ...welcomeFirst()], 'safety');
+
+  // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
   if (sent > settings.dailyMessagesPerContact) {
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
     return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
@@ -530,11 +538,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([...welcomeFirst(), ...languageUpdate, textAction(settings, link)], 'upload_link');
   }
 
-  // Private preview: after commands and caps, before a pending intake flow
-  // can mistake a short distress message for a name or photo credit.
   const preview = web && webInviteOn(env);
-  const guidance = preview && protectiveAction(text, language);
-  if (guidance) return done([textAction(settings, guidance), ...languageUpdate], 'safety');
 
   // Stage 2: deterministic flows (not for a public comment, TA-S6).
   const flow: FlowContext = {env, contact, message, now, deps, signal, settings, language, text, media, db, carry: []};

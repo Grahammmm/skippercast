@@ -271,6 +271,14 @@ and the web chat route). Where the code differs from the text above:
   (keys `advisor-llm:<contact>:<day>` and `global:advisor-llm:<day>`, UTC
   day). Each capped reply goes out once a day; the global one ("swamped")
   every time.
+- **Someone in trouble** (AGE-6621). After the commands and before the daily
+  message cap, `safety.ts` `protectiveAction` looks for a call for help, a
+  person carried out by a rip current, or a storm over a small boat. The answer
+  is a fixed text (NWS steps, or 911 and VHF channel 16) with intent `safety`
+  and no model call, so it also works without an API key and in the middle of a
+  registration. At most ten a day per contact, even past the cap. It applies to
+  texts, DMs and the web chat, not to public comments. A new texter gets the
+  welcome after it. A stopped contact still gets nothing.
 - **Group chats** never reach the engine: the adapters drop them (03 §
   BlueBubbles "As built"), so stage 0 step 4 has no code.
 - **No API key.** Without `ANTHROPIC_API_KEY` the model turn answers the
