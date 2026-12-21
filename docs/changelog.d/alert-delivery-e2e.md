@@ -1,1 +1,1 @@
-- A new end-to-end test follows a saved-trip alert from the scheduled check to the notification shown on the device, using fake providers only.
+- A saved-trip alert that reached your phone is no longer marked as failed, or followed by a false "missed" alert, when two checks run at the same moment. A new end-to-end test follows an alert from the scheduled check to the device, using fake providers only.

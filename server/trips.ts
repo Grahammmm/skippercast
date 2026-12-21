@@ -112,6 +112,11 @@ export async function sendPush(env:Env,s:SubscriptionRow,data:{title:string;body
 export function retryable(status:string,httpStatus:number|null,attempt:number):boolean{
   return status==='failed'&&(httpStatus===429||httpStatus!==null&&httpStatus>=500&&httpStatus<=599)&&attempt<3;
 }
+/** The event as stored now, not as this caller read it: true once any caller delivered it, or the angler read it. */
+async function reached(env:Env,id:string):Promise<boolean>{
+  const event=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();
+  return event?.status==='delivered'||event?.status==='read';
+}
 async function deliver(env:Env,event:AlertEventRow,retryOnly=false):Promise<boolean>{
   const subscriptions=(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(event.owner).all<SubscriptionRow>()).results;
   if(subscriptions.length&&!pushConfigured(env)){
@@ -139,8 +144,9 @@ async function deliver(env:Env,event:AlertEventRow,retryOnly=false):Promise<bool
     if(status==='accepted')delivered=true;else if(retryable(status,httpStatus,last+1))retry=true;
   }
   if(retryOnly)return delivered; // Receipt updates must not touch read state or the first delivery time.
-  if(delivered)await db(env).prepare('UPDATE alert_events SET status=?,delivered_at=? WHERE id=?').bind('delivered',new Date().toISOString(),event.id).run();
-  else if(!retry)await db(env).prepare('UPDATE alert_events SET status=? WHERE id=?').bind(subscriptions.length?'held':'in-app',event.id).run();
+  if(delivered)await db(env).prepare("UPDATE alert_events SET status=?,delivered_at=? WHERE id=? AND status<>'read'").bind('delivered',new Date().toISOString(),event.id).run();
+  // Another caller (the manual job and the queue can overlap) may have delivered this event since it was read here.
+  else if(!retry)await db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND status='pending'").bind(subscriptions.length?'held':'in-app',event.id).run();
   return delivered;
 }
 // Retention: expired rate-limit rows, sessions and sign-in challenges, 90-day
@@ -218,7 +224,7 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
     // A final still 'pending' (push retrying, or no VAPID pair) gets one more send within its 3 tries;
     // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
     const pending=prior?.status==='pending';
-    if(pending&&await deliver(env,prior)){await db(env).prepare('UPDATE trips SET final_delivered_at=? WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();return {outcome:'delivered',created:false};}
+    if(pending&&(await deliver(env,prior)||await reached(env,prior.id))){await db(env).prepare('UPDATE trips SET final_delivered_at=? WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();return {outcome:'delivered',created:false};}
     missed=missedFinal(trip,today,region.timezone,prior?.status??null,pending);
   }
   const pointConfig=region.forecast_points.find(p=>p.id===trip.point), zones=region.contexts?.[pointConfig?.context??'']?.marine_zones||region.marine_zones;
@@ -238,6 +244,8 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   if(accepted){await db(env).prepare('UPDATE trips SET last_assessment=?,final_delivered_at=? WHERE id=?').bind(JSON.stringify(assessment),final||missed?new Date(now).toISOString():null,trip.id).run();return {outcome:'delivered',created};}
   const receipt=(await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>())!;
   if(receipt.status==='in-app'){await db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=?').bind(JSON.stringify(assessment),trip.id).run();return {outcome:'in_app',created};}
+  // Delivered by an overlapping caller, which also saves the assessment.
+  if(receipt.status==='delivered'||receipt.status==='read')return {outcome:'delivered',created};
   return {outcome:'held',created};
 }
 

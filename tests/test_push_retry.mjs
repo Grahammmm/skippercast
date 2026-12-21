@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
-const {checkOwnerTrips, retryable} = await import('../server/trips.ts');
+const {checkOwnerTrips, checkTrips, retryable} = await import('../server/trips.ts');
 const {hash} = await import('../server/http.ts');
 
 function database() {
@@ -33,7 +33,7 @@ const DAY = '2026-11-12', SAVED = '2026-11-10T20:00:00.000Z', EVENING = Date.par
 const PUSH = 'https://fcm.googleapis.com/fcm/send/';
 
 // `replies[sub]` lists what the push service answers to each send to that subscription:
-// a status number, or 'timeout' for a network error. Feeds are unavailable (503).
+// a status number (or a promise of one, to hold the send open), or 'timeout' for a network error. Feeds are unavailable (503).
 async function scenario(replies, run) {
   const {sql, adapter} = database(), original = globalThis.fetch, env = {DB: adapter, ...await vapid()}, pushes = [];
   sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-1', 'alice', 'morro-bay', 'north', 'reef', DAY, 7, 13, 8, 12, 3, SAVED);
@@ -46,11 +46,11 @@ async function scenario(replies, run) {
     const sub = String(url).slice(PUSH.length), reply = replies[sub][pushes.filter(p => p === sub).length];
     pushes.push(sub);
     if (reply === 'timeout' || reply === undefined) throw new DOMException('timed out', 'TimeoutError');
-    return new Response(null, {status: reply});
+    return new Response(null, {status: await reply});
   };
   const eventId = await hash('trip-1:final');
   const receipt = async (sub, n) => sql.prepare('SELECT status,http_status FROM delivery_receipts WHERE id=?').get(await hash(eventId + ':' + sub + (n > 1 ? ':' + n : ''))) || null;
-  const ctx = {sql, eventId, pushes, receipt,
+  const ctx = {sql, env, eventId, pushes, receipt,
     check: () => checkOwnerTrips(env, 'alice', EVENING, new Map()),
     event: () => sql.prepare('SELECT status FROM alert_events WHERE id=?').get(eventId)?.status,
     receipts: () => sql.prepare('SELECT COUNT(*) AS n FROM delivery_receipts').get().n,
@@ -133,3 +133,68 @@ test('two subscriptions, one 400 and one 503: pending while one can retry, held 
   await check();assert.equal(event(), 'held');assert.equal(pushes.length, 4);
   await check();assert.equal(pushes.length, 4);
 }));
+
+// The manual job (checkTrips) and the queue consumer (checkOwnerTrips) can check one trip at the same time. Fixed order:
+// A claims the receipt and its push stays open; B finds the claim and stops just before its own write to the event;
+// A's push is accepted and A finishes; `between` runs; B goes on. Returns [A's result, B's result].
+async function overlap({t, env, now, accept, between = () => {}}) {
+  t.mock.timers.enable({apis: ['Date'], now});   // checkTrips reads the clock itself
+  const arrived = Promise.withResolvers(), resume = Promise.withResolvers();
+  const paused = {...env.DB, prepare(query) {
+    const statement = env.DB.prepare(query);
+    if (!query.startsWith('UPDATE alert_events')) return statement;
+    const run = statement.run;
+    statement.run = async function () { arrived.resolve(); await resume.promise; return run.call(this); };
+    return statement;
+  }};
+  const claimed = () => env.DB.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='sending'").first();
+  const a = checkTrips(env);
+  while (!(await claimed()).n) await new Promise(setImmediate);
+  const b = checkOwnerTrips({...env, DB: paused}, 'alice', now, new Map());
+  await arrived.promise;
+  accept(201);
+  const first = await a;
+  await between();
+  resume.resolve();
+  return [first, await b];
+}
+
+for (const [name, final] of [['delivered', 'delivered'], ['delivered and then read', 'read']]) {
+  test(`overlapping checks: an alert ${name} is not put back to held by the caller that lost the claim`, async t => {
+    const push = Promise.withResolvers();
+    await scenario({'sub-1': [push.promise]}, async ({sql, env, eventId, pushes, event, receipts, finalAt}) => {
+      const [a, b] = await overlap({t, env, now: EVENING, accept: push.resolve, between: () => {
+        assert.equal(event(), 'delivered');
+        if (final === 'read') sql.prepare("UPDATE alert_events SET status='read' WHERE id=?").run(eventId);
+      }});
+      assert.equal(event(), final);
+      assert.deepEqual([a.delivered, a.held], [1, 0]);
+      assert.deepEqual([b.delivered, b.held], [1, 0], 'the late caller reports what happened, not a failure');
+      assert.equal(pushes.length, 1);assert.equal(receipts(), 1);assert.ok(finalAt());
+    });
+  });
+}
+
+test('overlapping checks on the trip date: a final another caller delivered is not reported as missed', async t => {
+  const push = Promise.withResolvers();
+  await scenario({'sub-1': [push.promise, 201]}, async ({sql, env, eventId, pushes, event, finalAt}) => {
+    sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
+    const [, b] = await overlap({t, env, now: Date.parse('2026-11-12T17:00:00Z'), accept: push.resolve});
+    assert.equal(event(), 'delivered');
+    assert.equal(b.delivered, 1);
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM alert_events').get().n, 1, 'no missed-final alert');
+    assert.equal(pushes.length, 1);assert.ok(finalAt());
+  });
+});
+
+test('an alert the angler reads while its push is still open stays read once the push is accepted', async () => {
+  const push = Promise.withResolvers();
+  await scenario({'sub-1': [push.promise]}, async ({sql, eventId, pushes, check, event}) => {
+    const checking = check();
+    while (!pushes.length) await new Promise(setImmediate);
+    sql.prepare("UPDATE alert_events SET status='read' WHERE id=?").run(eventId);
+    push.resolve(201);
+    assert.equal((await checking).delivered, 1);
+    assert.equal(event(), 'read');
+  });
+});
