@@ -1411,6 +1411,34 @@ test('all 39 coast illustrations keep both old sizes and use the new addresses i
   for(const id of ['views','places','share-image'])assert.ok((await read(join(root,file(id)))).includes('ivory-'),id);
 });
 
+test('a shared depth picture keeps the compass and key inside the frame',async t=>{
+  const {render}=await load('share-image');
+  const relief={width:960,height:592,hasAttribute:name=>name==='data-drift',
+    getAttribute:()=>'Spot A · Surveyed bottom · 25 to 114 ft'};
+  const noop=()=>{},views=[];
+  const pen={save:noop,restore:noop,beginPath:noop,roundRect:noop,clip:noop,fill:noop,fillRect:noop,
+    rect:(x,y,w,h)=>{pen.crop=[y,y+h];},measureText:()=>({width:50}),fillText:noop,
+    drawImage:(src,...args)=>{if(src===relief && args.length===4)views.push(args);}};
+  const image={getContext:()=>pen,setAttribute:(k,v)=>{image[k]=v;}};
+  class Icon{naturalWidth=80;async decode(){}}
+  assert.equal(typeof document,'undefined');
+  assert.equal(typeof HTMLImageElement,'undefined');
+  t.after(()=>{delete globalThis.document;delete globalThis.HTMLImageElement;});
+  globalThis.HTMLImageElement=Icon;
+  globalThis.document={fonts:{ready:Promise.resolve()},querySelector:()=>new Icon(),createElement:()=>image};
+  const ctx={view:'map',mode:'Boat',place:{name:'Morro Bay'},slot:7,heat:true,
+    spot:{title:'Spot A'},closeUp:{letter:'A',relief},
+    r:{start:1797948000,card:{name:'Reef fish'},fishing:{score:4},comfortScore:5,reason:'Check back.',title:'Breezy'}};
+  for(const height of [1350,1920]){
+    const card=await render(ctx,null,height);
+    assert.equal(views.length,1);
+    const [x,y,w,h]=views.pop();
+    assert.ok(x>=0 && x+w<=1080 && y>=pen.crop[0] && y+h<=pen.crop[1]);
+    assert.equal(w*592,h*960);
+    assert.match(card['aria-label'],/25 to 114 ft.*15 MIN DRIFT EXAMPLE.*Not for navigation/);
+  }
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');

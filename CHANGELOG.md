@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
+
 - Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
 
 - Adorni Center Pier and Spud Point Pier now open with the outer coast in view. The chart and shared pictures explain where bay detail is missing. Tapping a pin opens its card once, even when a link appears under your finger.
