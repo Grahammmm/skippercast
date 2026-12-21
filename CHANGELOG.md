@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
+
 - Adorni Center Pier and Spud Point Pier now open with the outer coast in view. The chart and shared pictures explain where bay detail is missing. Tapping a pin opens its card once, even when a link appears under your finger.
 
 - Draft boat plans now keep their warning in shared pictures and clips, including when a check is missing for the return. Spanish plans also describe the launch equipment in Spanish.

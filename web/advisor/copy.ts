@@ -508,7 +508,7 @@ export interface PageCopy {
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
   speciesTitle: (name: string, catches: boolean) => string;
-  speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean, catches: boolean) => string;
+  speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
   rulesHeading: string; rulesNone: string; underReview: string; underReviewNote: string; groupRule: (label: string) => string; regionRule: (region: string) => string;
@@ -647,7 +647,7 @@ const PAGES_EN: PageCopy = {
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
   speciesRecognize: name => `How to recognize ${name}.`,
-  speciesPointer: (rules, catches) => `${rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.'}${catches ? ' See which ports have recent skipper reports.' : ''}`,
+  speciesPointer: rules => rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.',
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
   idHeading: 'How to tell it apart',
   lookalikesHeading: 'Often confused with',
@@ -842,7 +842,7 @@ const PAGES_ES: PageCopy = {
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
   speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
-  speciesPointer: (rules, catches) => `${rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.'}${catches ? ' Mira qué puertos tienen reportes recientes.' : ''}`,
+  speciesPointer: rules => rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.',
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,
   idHeading: 'Cómo distinguirlo',
   lookalikesHeading: 'Se confunde con',
