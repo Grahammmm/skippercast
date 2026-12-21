@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- Do not add lines here. Add docs/changelog.d/<slug>.md in your PR: docs/operations/release-process.md -->
+
 ## Unreleased
 
 - From Jan 1, 2027, boat answers, photo ID replies, text rules answers and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.

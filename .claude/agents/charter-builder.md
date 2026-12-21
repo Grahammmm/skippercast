@@ -31,8 +31,8 @@ blocked, stop and say why instead of widening it.
   repository.
 - Never weaken a check, mark a failing test expected, or delete a test to
   get green.
-- Material user-facing changes get a line under `## Unreleased` in
-  `CHANGELOG.md`.
+- Material user-facing changes get a new note file,
+  `docs/changelog.d/<slug>.md`; never edit `CHANGELOG.md`.
 
 ## Before opening the PR
 
