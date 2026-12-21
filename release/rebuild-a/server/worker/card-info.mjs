@@ -16,8 +16,10 @@ const spanish={
   'Calico bass':'Cabrilla de algas', 'Surfperch':'Perca de superficie',
   'Striped bass':'Lubina rayada', 'California yellowtail':'Jurel (yellowtail)',
   'Dungeness crab':'Cangrejo Dungeness', 'California spiny lobster':'Langosta espinosa de California',
+  'The dated guide lists a health closure. Check CDFW notices.':'La guía fechada indica un cierre sanitario. Consulta al CDFW.',
   'Cabezon':'Cabezón', 'Kelp greenling':'Greenling de algas',
   'Pacific bluefin tuna':'Atún aleta azul del Pacífico', 'Pacific bonito':'Bonito del Pacífico',
+  'Port San Luis · hoist':'Port San Luis · grúa', 'Shelter Cove · tractor':'Shelter Cove · rampa con tractor',
   'North':'Norte', 'Central':'Centro',
   'South':'Sur', 'Small Craft Advisory':'Advertencia para embarcaciones pequeñas',
   'Gale Watch':'Vigilancia de galerna', 'Gale Warning':'Aviso de galerna',
@@ -57,7 +59,7 @@ export function decodeCard(url,directory){
     const launch=ramps.find(([port,n])=>port===place.id && n===Number(id));
     if(!launch || Number(hour)<slot+2 || new Set(ids).size!==ids.length ||
       new Set(letters).size!==letters.length || [...letters].some(l=>'ABC'.indexOf(l)>=ids.length))return;
-    back=Number(hour);order=letters;ramp=launch[2];speed=Number(kt);
+    back=Number(hour);order=letters;ramp=localName(es,launch[2]);speed=Number(kt);
   }
   if(frame!==undefined){
     if(!map)return;
@@ -88,6 +90,10 @@ export function decodeCard(url,directory){
 export function details(input){
   const {view,fish,mode,name,date,order,ramp,speed,mark,base,place}=input;
   const fleet=view==='port' && totals.find(([id])=>id===place.id);
+  // The badge names the spot and the date row already names the species.
+  const guide=mark && !order && input.target==='dungeness' && localName(input.es,
+    'The dated guide lists a health closure. Check CDFW notices.');
+  const summary=(label,preview,detail)=>[date,fish,guide?label:preview,guide?guide+' '+detail:detail].join(' · ');
   if(input.es){
     const style=localName(true,mode);
     const label=mark?'Punto '+mark:order?'Ruta en lancha':view==='port'?'Datos del puerto':view==='map'?'Mapa de la costa':'Salida · '+style;
@@ -100,14 +106,14 @@ export function details(input){
       subject='≈'+Number(fleet[3]).toLocaleString('es-US')+' peces retenidos en barcos de pesca en '+fleet[2];
       detail='CDFW · Flota de la zona de '+localName(true,fleet[1]);
     }else if(view==='map'){
-      if(mark)subject='Punto '+mark+' · '+fish;
+      if(mark)subject=guide || 'Punto '+mark+' · '+fish;
       else if(!base)subject=style+' · '+fish;
       detail=mode==='Shore'?'Revisa el acceso, el oleaje y las restricciones vigentes.':
         'Revisa el mapa y las restricciones vigentes. No usar para navegar.';
     }else if(view==='port')subject='Condiciones y acceso al puerto';
     const preview=order?'Desde '+ramp+' · '+order.split('').join(' → '):subject;
     return {place:name,badge,fish,date,order,subject,detail,title:name+' · '+label+' | SkipperCast',
-      description:[date,fish,preview,detail].join(' · ')};
+      description:summary(label,preview,detail)};
   }
   const badge=mark?'SPOT '+mark:order?'BOAT PLAN':view==='port'?'PORT GUIDE':view==='map'?'COAST MAP':mode.toUpperCase();
   const label=mark?'Spot '+mark:order?'Boat plan':view==='port'?'Port highlights':view==='map'?'Coast map':mode+' trip';
@@ -119,14 +125,14 @@ export function details(input){
     subject='≈'+String(fleet[3]).replace(/\B(?=(\d{3})+(?!\d))/g,',')+' fish kept on charters in '+fleet[2];
     detail='CDFW · '+fleet[1]+' area fleet';
   }else if(view==='map'){
-    if(mark)subject='Spot '+mark+' · '+fish;
+    if(mark)subject=guide || 'Spot '+mark+' · '+fish;
     else if(!base)subject=mode+' · '+fish;
     detail=mode==='Shore'?'Check local access, surf and current restrictions.':
       'Review the map and current restrictions. Not for navigation.';
   }else if(view==='port')subject='Port conditions and access';
   const title=name+' · '+label+' | SkipperCast';
   const preview=order?'From '+ramp+' · '+order.split('').join(' → '):subject;
-  const description=[date,fish,preview,detail].join(' · ');
+  const description=summary(label,preview,detail);
   return {place:name,badge,fish,date,order,subject,detail,title,description};
 }
 

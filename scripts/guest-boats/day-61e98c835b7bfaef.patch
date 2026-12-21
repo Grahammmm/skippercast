@@ -1,0 +1,97 @@
+--- a/day.js
++++ b/day.js
+@@ -39,2 +39,3 @@
+ // separate unless the visitor chooses to include that forecast.
++const args=new URLSearchParams(location.hash.slice(1));
+ function returnTrip(){
+@@ -54,11 +55,5 @@
+ }
++const from=returnTrip();
+ const forecast=document.querySelector('a[href*="view=port"]');
+-const landing=forecast?.getAttribute('href');
+-let args,from,returnTo;
+-function readTrip(){
+-  args=new URLSearchParams(location.hash.slice(1));
+-  if(forecast)forecast.setAttribute('href',landing);
+-  from=returnTrip();
+-  returnTo=forecast?.getAttribute('href');
+-}
++const returnTo=forecast?.getAttribute('href');
+ const integer=(key,max,state=args)=>{
+@@ -76,3 +71,2 @@
+ }
+-const sampleLabels=new WeakMap();
+ function groupFare(el,group){
+@@ -83,7 +77,5 @@
+   const cents=sample?.[3]||el.dataset.cents;
+-  const label=el.previousElementSibling;
+   if(sample && group.has('day')){
+-    if(!sampleLabels.has(el))sampleLabels.set(el,label.textContent);
+-    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
+-  }else if(sampleLabels.has(el))label.textContent=sampleLabels.get(el);
++    el.previousElementSibling.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
++  }
+   const rentals=gear==='1'?rods*1500+kits*1000:0;
+@@ -139,42 +131,16 @@
+ const filter=byId('port-filter');
+-// Share just the comparison on screen. Keep local travel and forecast
+-// details off the public directory link. Never include an unknown boat.
+-function directoryLink(state){
+-  const link=new URL(location.pathname,location.origin);
+-  const shown=new URLSearchParams();
+-  if(state.has('area'))shown.set('area',state.get('area'));
+-  const count=integer('adults',99,state)||2;
+-  if(count!==2)shown.set('adults',count);
+-  const [rods,kits]=requested(state,count);
+-  if(rods)shown.set('rods',rods);
+-  if(kits)shown.set('kits',kits);
+-  const id=state.get('resume');
+-  const card=id && all('a.card[data-place]').find(a=>!a.hidden && new URL(a.href).pathname.split('/').at(-1)===id);
+-  if(card){
+-    const day=integer('day',2,state);
+-    const sample=JSON.parse(card.querySelector('[data-gear]').dataset.examples||'[]')[day];
+-    const limit=id==='bent-rod' && state.get('limit');
+-    if(day && sample)shown.set('day',day);
+-    if(limit)shown.set('limit',limit);
+-    if(day && sample || limit)shown.set('resume',id);
+-  }
+-  link.hash=shown.toString();
+-  return link.href;
+-}
+-function directory(){
+-  const place=filter?.querySelector('select');
++if(filter){
++  filter.hidden=false;
++  const place=filter.querySelector('select');
++  if([...place.options].some(o=>o.value===args.get('area')))place.value=args.get('area');
+   const update=()=>{
++    all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
++    const area=new URLSearchParams();
++    if(place.value)area.set('area',place.value);
++    publicLink=location.origin+location.pathname+(area.size?'#'+area:'');
+     const state=compare(args);
+-    if(place){
+-      all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
+-      if(place.value)state.set('area',place.value);
+-      history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+-    }
+-    publicLink=directoryLink(state);
++    if(place.value)state.set('area',place.value);
++    history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+   };
+-  if(place){
+-    filter.hidden=false;
+-    place.value=[...place.options].some(o=>o.value===args.get('area'))?args.get('area'):'';
+-    place.onchange=update;
+-  }
++  place.onchange=update;
+   update();
+@@ -317,7 +283,3 @@
+ }
+-readTrip();
+ if(byId('party'))planner();
+-else{
+-  directory();
+-  addEventListener('hashchange',()=>{readTrip();directory();});
+-}
++else if(!filter)compare(args);

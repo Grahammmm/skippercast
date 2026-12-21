@@ -1,0 +1,252 @@
+--- a/app.js
++++ b/app.js
+@@ -263,3 +263,22 @@
+ }
+-let sharing=c;
++let sharing=c,sending,shareId;
++// A clipboard prompt can outlive the sheet that requested it.
++async function sendLink(key,request){
++  const status=dialog.querySelector('#share-status');
++  if(!dialog.open || !status)return;
++  // Native sharing requires the original tap. Leave any pending copy intact.
++  if(sending && key==='sharePlan' && typeof navigator.share==='function'){
++    status.textContent=tr('Finish the previous share first.');
++    return;
++  }
++  shareId=request;
++  const active=()=>shareId===request && dialog.open && status.isConnected;
++  if(sending){
++    status.textContent=tr('Waiting to copy…');
++    await sending;
++    if(!active())return;
++  }
++  sending=c.sharing?.send(key,sharing,dialog,readPin,current,panel=>{if(active())show(panel);});
++  try{await sending;}finally{sending=null;}
++}
+ function show(key,keepDate=false) {
+@@ -909,3 +928,3 @@
+     case 'sharePlan': case 'copyPlan': case 'copyPin':
+-      if(guestOnly)void c.sharing?.send(key,sharing,dialog,readPin,current,show);
++      if(guestOnly)void sendLink(key,request);
+       return;
+@@ -1085,2 +1104,7 @@
+     !!root.querySelector('.offline')!==c.offline;
++  if(changed && c.closeUp && ['saveTrip','tripLink'].includes(activePanel)){
++    closePanel();
++    dialog.replaceChildren();
++    message('Map refreshed. Reopen the spot to share.');
++  }
+   const open=activePanel;
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,2 +1,2 @@
+-import {timeline,assess,clock,checkZones,bulletinPriority,nowSec,shortDay,hourLabel,windowStart} from './day.js';
++import {timeline,assess,clock,checkZones,bulletinPriority,nowSec,shortDay,hourLabel,windowLabel,windowStart} from './day.js';
+ import {html,icon,external,fishName,tr,hazard} from './ui.js';
+@@ -246,2 +246,48 @@
+
++// A scheduled spot has two different forecasts. Keep the three-hour point
++// separate from the full boat day, even if the map already shows the route.
++export function spotChoices(ctx){
++  const {itinerary,closeUp,spot,now}=ctx;
++  const draft=spot?.draft;
++  const mapData=draft?{...ctx.mapData,poster:draft}:ctx.mapData;
++  // With an unplotted day outside the editor the ordinary chart is still clean.
++  const point={...ctx,mapData,itinerary:undefined,pointOnly:!!(mapData?.poster || itinerary?.shown)};
++  const stop=ctx.heat && scheduledStop(ctx,closeUp,!!draft,now);
++  if(!stop)return {point};
++  const plan={...ctx,mapData,itinerary:{...itinerary,shown:true},
++    closeUp:undefined,turn:undefined,mapCamera:undefined};
++  return {point,plan,hours:clock(stop.arrive)+' – '+clock(stop.leave)};
++}
++
++// Picking a link must not hide the course, move the map or plot a draft.
++function offerBoat(ctx,dialog,paint,day){
++  const {point,plan,hours}=day?{point:ctx,plan:day}:spotChoices(ctx);
++  function select(single,focus){
++    paint(single?point:plan);
++    const actions=dialog.querySelector('.plan-actions');
++    if(!actions)return;
++    if(single && !day){
++      const note=document.createElement('small');
++      note.textContent=tr('Three-hour forecast only. No route or stop times.');
++      actions.before(note);
++      if(!plan)return;
++    }
++    const choice=document.createElement('button');
++    choice.type='button';
++    choice.className=day?'link':'row';
++    choice.dataset.switchShare=single?'plan':'single';
++    if(day)choice.textContent=tr(single?'Include boat plan':'Share forecast only');
++    else{
++      const title=single?tr('Include boat plan'):tr('Share only {0}',ctx.spot.title);
++      const note=single?ctx.spot.title+' · '+hours:windowLabel(ctx.slot);
++      choice.innerHTML=String(html`<span class="symbol">${icon(single?'Boat':'pin')}</span>
++        <span><strong>${title}</strong><small>${note} PT</small></span>${icon('next',18)}`);
++    }
++    choice.onclick=()=>select(!single,true);
++    actions.before(choice);
++    if(focus){dialog.scrollTop=0;choice.focus();}
++  }
++  select(!day,false);
++}
++
+ function routeCard(plan,ramp,route,preferred){
+@@ -302,3 +348,3 @@
+   const preferred=prior?.key===key && prior.code===code?prior.preferred:order;
+-  return {key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown:true,code,picks,preferred};
++  return {key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown:true,code,picks,preferred};
+ }
+@@ -367,3 +413,3 @@
+       }
+-      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,ramp,back,speed,route,shown,preferred,
++      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown,preferred,
+         code:routeCode(ramp,back,speed,route.order,picks,frame)};
+--- a/map.js
++++ b/map.js
+@@ -134,7 +134,8 @@
+   const colors=available.map(key=>grid(habitat[key],w,h,key==='soft'));
+-  const planner=code!=null?await import('./itinerary.js'):null;
++  let planner=code!=null?await import('./itinerary.js'):null;
+   if(!isCurrent())return;
+   let received;
+-  const restore=planner && (cells=>{
+-    received=planner.restoreCourse(ctx,code,cells,manifest.frame);
++  const fromLink=planner?.restoreCourse;
++  const restore=fromLink && (cells=>{
++    received=fromLink(ctx,code,cells,manifest.frame);
+     return received?.picks;
+@@ -160,2 +161,3 @@
+   const toFrame=xy=>project(xy,manifest.frame);
++  const poster=course=>({course,coast,protectedWater,image,lines});
+   let course;
+@@ -164,3 +166,3 @@
+     course=plan;
+-    manifest.poster=plan?{course,coast,protectedWater,image,lines}:null;
++    manifest.poster=plan?poster(course):null;
+     holder.dataset.first=plan?.order[0]||'A';
+@@ -184,4 +186,4 @@
+     if(key==='plan' && ctx.mode==='Boat' && picks && place.center){
+-      const {designer}=await import('./itinerary.js');
+-      if(isCurrent() && !stale())return designer(ctx,picks,manifest.frame,toFrame,trace);
++      planner??=await import('./itinerary.js');
++      if(isCurrent() && !stale())return planner.designer(ctx,picks,manifest.frame,toFrame,trace);
+       return;
+@@ -209,5 +211,11 @@
+     };
+-    if(cell.letter && !depthSet)
+-      return detail.onDepth(ctx,cell.letter,depth,card,()=>disposed || !isCurrent() || stale());
+-    return card();
++    const spot=cell.letter && !depthSet?
++      detail.onDepth(ctx,cell.letter,depth,card,()=>disposed || !isCurrent() || stale()):card();
++    // Only a stop opened from the editor can offer an unplotted draft.
++    // Prepare the same geometry as Show on map without changing the chart.
++    if(editing && ctx.itinerary && !ctx.itinerary.shown){
++      const draft=planner?.savedCourse({...ctx,itinerary:{...ctx.itinerary,shown:true}},picks,toFrame);
++      if(draft)return {...spot,draft:poster(draft)};
++    }
++    return spot;
+   };
+--- a/share-image.js
++++ b/share-image.js
+@@ -125,5 +125,5 @@
+ // Reuse the chart's own land and protected-water clips. Never take a page snapshot.
+-function drawCourse(g,chart,route,y,h,cues){
++function drawCourse(g,chart,route,y,h,cues,point){
+   const {course,coast,protectedWater,image,lines}=chart.poster;
+-  if(course.order!==route.order || !protectedWater)return '';
++  if(!protectedWater || !point && course.order!==route.order)return '';
+   const [, ,w,b]=chart.frame;
+@@ -131,6 +131,6 @@
+   const cols=width/factor,rows=h/factor;
+-  const axis=k=>course.path.map(p=>p[k]);
++  const axis=k=>point?[k?point.y:point.x]:course.path.map(p=>p[k]);
+   const x=axis(0),z=axis(1);
+   const west=Math.min(...x),east=Math.max(...x),north=Math.min(...z),south=Math.max(...z);
+-  const scale=Math.min((cols-90)/Math.max(1,east-west),(rows-82)/Math.max(1,south-north));
++  const scale=point?cols/180:Math.min((cols-90)/Math.max(1,east-west),(rows-82)/Math.max(1,south-north));
+   const left=(east+west-cols/scale)/2,top=(north+south-rows/scale)/2;
+@@ -149,4 +149,5 @@
+   g.restore();
+-  course.paint(g,view,coast,protectedWater);
+-  const pins=course.pins(g,{picks:route.stops,name:p=>p.letter},view);
++  if(!point)course.paint(g,view,coast,protectedWater);
++  const pins=point?[{name:point.letter,rect:{x:cols/2-22,y:rows/2-22}}]:
++    course.pins(g,{picks:route.stops,name:p=>p.letter},view);
+   if(cues)for(const {rect,name} of pins)cues.push({name,x:(rect.x+22)*factor,y:y+(rect.y+22)*factor});
+@@ -155,3 +156,3 @@
+     g.beginPath();g.arc(x,y,19,0,Math.PI*2);
+-    g.fillStyle=name===course.order[0]?gold:paper;g.fill();
++    g.fillStyle=point || name===course.order[0]?gold:paper;g.fill();
+     g.lineWidth=3;g.strokeStyle=ink;g.stroke();
+@@ -161,2 +162,3 @@
+   g.restore();
++  if(point)return ''; // The heading already names the single spot.
+   return pins.length===route.stops.length?tr('Launch → {0} → launch',pins.map(p=>p.name).join(' → ')):'';
+@@ -183,5 +185,10 @@
+   let icon=brand instanceof HTMLImageElement?brand:null;
+-  const reef=ctx.closeUp?.relief;
++  // A plotted canvas contains the whole route. A relief arrow may use
++  // the scheduled stop's hour. Neither belongs in a point-only picture.
++  const relief=ctx.closeUp?.relief;
++  const reef=ctx.pointOnly && relief?.hasAttribute('data-drift')?null:relief;
+   const route=!reef && plan && ctx.mapData?.poster && plan.route;
+-  const source=reef || route || (!plan && d.map && document.querySelector('#chart')) || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/ivory-'+ctx.place.id+'.webp');
++  const point=!reef && ctx.pointOnly && ctx.mapData?.poster?.protectedWater && ctx.closeUp;
++  const chart=!reef && !plan && !ctx.pointOnly && d.map && document.querySelector('#chart');
++  const source=reef || route || point || chart || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/ivory-'+ctx.place.id+'.webp');
+   await Promise.all([document.fonts.ready,icon?.decode().catch(()=>{})]);
+@@ -224,3 +231,4 @@
+   const order=route && drawCourse(g,ctx.mapData,route,122+top,artHeight,cues);
+-  const marks=!route && drawMedia(g,source,122+top,artHeight,d.map && !reef,ctx.closeUp?.letter);
++  const marks=point?drawCourse(g,ctx.mapData,null,122+top,artHeight,null,point):
++    !route && drawMedia(g,source,122+top,artHeight,!!chart,ctx.closeUp?.letter);
+   if(!source)label(d.fish,60,top+335,74,mint,700);
+--- a/spanish.js
++++ b/spanish.js
+@@ -376,2 +376,3 @@
+   "Trip link": "Enlace de la salida",
++  "Copy link manually": "Copiar enlace a mano",
+   "Open a trip first.": "Abre una salida primero.",
+@@ -453,2 +454,4 @@
+   "Saved trip changed. Reopen Share to check it.": "Cambió la salida guardada. Vuelve a abrir Compartir para revisarla.",
++  "Waiting to copy…": "Esperando para copiar…",
++  "Finish the previous share first.": "Termina de compartir el enlace anterior.",
+   "Link copied": "Enlace copiado",
+@@ -458,2 +461,5 @@
+   "Include boat plan": "Incluir la ruta en lancha",
++  "Share only {0}": "Compartir solo {0}",
++  "Three-hour forecast only. No route or stop times.": "Pronóstico de tres horas, sin ruta ni horarios de las paradas.",
++  "Map refreshed. Reopen the spot to share.": "Mapa actualizado. Vuelve a abrir el punto para compartirlo.",
+   "Share this port": "Compartir este puerto",
+--- a/views.js
++++ b/views.js
+@@ -596,19 +596,7 @@
+ }
+-// Keep the two choices local to the open sheet. Changing the link never
+-// hides the plotted course or changes what the captain sees on Trip.
+ export function offerTrip(ctx,dialog,paint){
+-  if(ctx.view!=='trip' || !shownPlan(ctx))return paint(ctx);
+-  function select(forecast,focus){
+-    paint(shareSelection(ctx,forecast));
+-    const actions=dialog.querySelector('.plan-actions');
+-    if(!actions)return;
+-    const choice=document.createElement('button');
+-    choice.type='button';
+-    choice.className='link';
+-    choice.textContent=tr(forecast?'Include boat plan':'Share forecast only');
+-    choice.onclick=()=>select(!forecast,true);
+-    actions.before(choice);
+-    if(focus){dialog.scrollTop=0;choice.focus();}
+-  }
+-  select(false,false);
++  const trip=ctx.view==='trip' && shownPlan(ctx);
++  if(trip || ctx.view==='map' && ctx.mode==='Boat' && ctx.closeUp && ctx.itinerary)
++    return ctx.itinerary.offerBoat(ctx,dialog,paint,trip && shareSelection(ctx));
++  paint(ctx);
+ }
+@@ -652,3 +640,3 @@
+         const href=new URL(ctx.sharing.address(selection),location.origin).href;
+-        return sheet('Trip link',html`<textarea id="trip-link" aria-labelledby="sheet-title" rows="4" readonly>${href}</textarea>
++        return sheet('Copy link manually',html`<textarea id="trip-link" aria-labelledby="sheet-title" rows="4" readonly>${href}</textarea>
+           <button class="link" data-do="selectLink">${tr('Select whole link')}</button>`);

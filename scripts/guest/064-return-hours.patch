@@ -1,0 +1,98 @@
+--- a/style.css
++++ b/style.css
+@@ -384,3 +384,3 @@
+ .selected-hours{margin-top:4px;font-size:14px}
+-.hourly-table{position:relative;isolation:isolate;overflow:auto;max-height:clamp(242px,46dvh,440px);margin:12px -8px;border:1px solid var(--edge);border-radius:12px}
++.hourly-table{position:relative;isolation:isolate;overflow:auto;overflow-anchor:none;max-height:clamp(242px,46dvh,440px);margin:12px -8px;border:1px solid var(--edge);border-radius:12px}
+ .hourly-table:focus-visible{outline:3px solid #de8722;outline-offset:2px}
+@@ -391,3 +391,3 @@
+ .hourly-table .chosen th{background:var(--soft)}
+-.hourly-table thead th{top:0;z-index:2;background:#ecf2ee;white-space:nowrap}
++.hourly-table thead th{top:0;z-index:2;background:#ecf2ee;text-wrap:balance}
+ .hourly-table thead th:first-child{left:0;z-index:3}
+@@ -396,2 +396,4 @@
+   .plot{font-size:15px}
++}
++@media(max-width:410px){
+   .hourly-table th,.hourly-table td{padding-inline:3px}
+@@ -402,3 +404,3 @@
+   dialog:has(.hourly-table) .sheet-content{padding-top:0}
+-  .hourly-table th,.hourly-table td{padding-block:3px}
++  .hourly-table thead th{padding-block:3px}
+ }
+--- a/views.js
++++ b/views.js
+@@ -114,4 +114,4 @@
+ }
+-function decision(ctx) {
+-  const {r}=ctx, notice=marine(ctx), hours=notice.tripHours;
++function decision(ctx,notice) {
++  const {r}=ctx, hours=notice.tripHours;
+   const phase=windowPhase(notice,ctx.now);
+@@ -149,3 +149,9 @@
+
+-function chart(ctx) {
++// Include the hour of the last leg. The next interval starts at the
++// deadline. Notices separately check the return instant itself.
++function selectedHours({r},notice){
++  return {until:notice.returnAt??r.start+10800,label:notice.tripHours || windowLabel(r.slot)};
++}
++function chart(ctx,notice) {
++  const {until,label}=selectedHours(ctx,notice);
+   const {r}=ctx;
+@@ -154,2 +160,3 @@
+   const highlight=day.findIndex(h=>h.t===r.start);
++  const end=day.filter(h=>h.t<until).length;
+   const noRating=day.every(h=>h.comfort===null);
+@@ -158,4 +165,4 @@
+     <div class="chart-key">${!noRating && html`<span>${tr('Comfort')}</span>`}<span class="fish-key">${tr('Fishing')}</span><span>${shortDay(r.start)} PT</span></div>
+-    <svg class="plot" viewBox="0 0 322 130" role="img" aria-label="${tr('{0} Pacific time. {1} shaded. {2} Fishing outlook for all {3} hours. See Hourly for details.',shortDay(r.start),windowLabel(r.slot),tr(noRating?'No rated comfort hours.':'Hourly comfort out of ten.'),day.length)}">
+-      ${highlight>=0 && html`<rect x="${x(highlight)}" width="${x(highlight+3)-x(highlight)}" y="3" height="102" rx="5" fill="#d9f0e9"/>`}
++    <svg class="plot" viewBox="0 0 322 130" role="img" aria-label="${tr('{0} Pacific time. {1} shaded. {2} Fishing outlook for all {3} hours. See Hourly for details.',shortDay(r.start),label,tr(noRating?'No rated comfort hours.':'Hourly comfort out of ten.'),day.length)}">
++      ${highlight>=0 && html`<rect x="${x(highlight)}" width="${x(end)-x(highlight)}" y="3" height="102" rx="5" fill="#d9f0e9"/>`}
+       ${[0,5,10].map(n=>html`<line x1="29" y1="${y(n)}" x2="303" y2="${y(n)}" stroke="#d6e1de"/>
+@@ -166,5 +173,6 @@
+     </svg>
+-    <div class="chart-note"><span>${windowLabel(r.slot)} PT</span><span>${tr(noRating?(r.estimate?'Estimated for window only':'Comfort unavailable'):day.some(h=>h.comfort===null)?'Comfort gaps · see Hourly':'Each score out of 10')}</span></div>
++    <div class="chart-note"><span>${label} PT</span><span>${tr(noRating?(r.estimate?'Estimated for window only':'Comfort unavailable'):day.some(h=>h.comfort===null)?'Comfort gaps · see Hourly':'Each score out of 10')}</span></div>
+     <p class="caption">${tr('Wind · 1 kt ≈ 1.15 mph. Period is the time between wave crests.')}</p>
+     ${(!r.style||ctx.mode==='Charter') && html`<h2 class="station">${ctx.place.station}</h2>
++    ${notice.tripHours && html`<p class="caption">${tr('Departure window')} · ${windowLabel(r.slot)} PT</p>`}
+     ${r.backup ? html`<p>${tr('See the backup forecast for this window. The chart uses the main forecast only.')}</p>` : r.metrics ? html`${metrics(r)}
+@@ -312,2 +320,3 @@
+ export function trip(ctx) {
++  const notice=marine(ctx);
+   return html`<div class="trip-head">${dates(ctx)}${controls(ctx)}
+@@ -315,5 +324,5 @@
+     <button class="skip" data-do="mainTabs">${tr('Jump to main tabs')}</button>
+-    ${decision(ctx)}${snapshot(ctx,true)}<aside class="since-look" aria-live="polite" hidden></aside></div>
++    ${decision(ctx,notice)}${snapshot(ctx,true)}<aside class="since-look" aria-live="polite" hidden></aside></div>
+     <div class="stack">${guestOnly && ctx.mode==='Boat' && ctx.place.center && html`<div class="card">${row('dayPlan','Boat','Plan a boat day','Choose a launch and return time')}</div>`}
+-    ${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx)}${chart(ctx)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
++    ${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx)}${chart(ctx,notice)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
+     ${!guestOnly && html`<div class="card">${row('view:chat','chat','Ask Fishing Friend')}</div>`}</div>`;
+@@ -370,3 +379,3 @@
+       ${icon('next',17)}</a>`}
+-    <section class="card inset summary"><div class="section-line"><h2>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)}</h2><button class="link" data-do="view:trip">${tr('Trip')} ${icon('next',15)}</button></div>
++    <section class="card inset summary"><div class="section-line"><h2>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)}${notice.tripHours && html`<br>${tr('Departure window')}`}</h2><button class="link" data-do="view:trip">${tr('Trip')} ${icon('next',15)}</button></div>
+       ${portOutlook(ctx)}</section>
+@@ -705,6 +714,8 @@
+     }
+-    case 'hours': if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx)));
++    case 'hours': {
++      if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx)));
++      const {label,until}=selectedHours(ctx,marine(ctx));
+       return sheet(r.previous?'Earlier forecast':'Hourly forecast',html`
+       <h3>${place.station}</h3>
+-      <div class="selected-hours">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</div>
++      <div class="selected-hours">${shortDay(r.start)} · ${label} PT</div>
+       ${forecastReference(ctx)}
+@@ -715,3 +726,3 @@
+         <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust · kt')}</th><th scope="col">${tr('Sea')}<br>ft / s</th><th scope="col">${tr('Swell')}<br>ft / s</th><th scope="col">${tr('Comfort')}<br>/10</th><th scope="col">${tr('Fishing')}<br>/10</th></tr></thead>
+-        <tbody>${timeline(ctx).map(h=>html`<tr class="${h.t>=r.start && h.t<r.start+10800?'chosen':''}">
++        <tbody>${timeline(ctx).map(h=>html`<tr class="${h.t>=r.start && h.t<until?'chosen':''}">
+           <th scope="row">${format(h.t,{hour:'numeric',timeZoneName:'short'}).replace(' ','').replace('AM','am').replace('PM','pm')}</th>
+@@ -722,2 +733,3 @@
+       ${snapshot(ctx)}${row('scores','info','How scores work')}`);
++    }
+     case 'comfort':

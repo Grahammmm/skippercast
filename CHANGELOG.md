@@ -4,6 +4,38 @@
 
 - Small links, buttons and expandable rows on the guest Trip, Port, Places and About screens are easier to tap. While a port opens, the page shows an outline of the trip instead of a blank screen. Port highlights name the coast (for example the Mendocino–Sonoma coast), not the survey district. About now starts with a short description of SkipperCast and where to find help. A port without listed boats explains why and points to its local operators.
 
+- When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
+
+- Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
+
+- Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
+
+- Adorni Center Pier and Spud Point Pier now open with the outer coast in view. The chart and shared pictures explain where bay detail is missing. Tapping a pin opens its card once, even when a link appears under your finger.
+
+- Draft boat plans now keep their warning in shared pictures and clips, including when a check is missing for the return. Spanish plans also describe the launch equipment in Spanish.
+
+- Follow a second link to the same charter boat to see and share that example. Back and Forward restore the matching fare, gear, hours and forecast. Private costs and questions stay out of the next example.
+
+- Shared boat pages and lists now wait for your group and trip before showing a fare. Boat details and operator links stay available if the calculator cannot load.
+
+- Pictures of a fishing spot now show its local forecast. At access-only shore points, the picture explains the restriction and leaves out the scores.
+
+- Share a single boat stop and its three-hour forecast. Choose Include boat plan to send all the stops and times, even before drawing the route.
+
+- Share the group, rentals and selected sailing from a charter list. Personal extras and travel details stay out of the link.
+
+- Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
+
+- Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
+
+- Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
+
+- Compare boats from Port with the same passengers and rental gear. The featured boat and the area directory now use the same group. Each boat keeps its own sailing options.
+
+- Open a saved Port link to see the same forecast as on Trip. Shore and Spearfishing show nearshore waves separately from offshore seas. Charter shows the passenger forecast. Regional warnings stay visible as readings arrive and on pictures shared from the map.
+
+- When the app switches to a backup forecast, unexpired marine bulletins appear first. Open the notice to check each zone, including earlier bulletins. An expired advisory no longer supplies the end time for a boat trip.
+
 - Check the port forecast and come back to the same boat, hours and group estimate. The boat guide also shows your chosen fare example. Private quotes, extra costs and boarding questions stay on the original page.
 
 - Pick a stop order for your boat day and keep it when you change the launch, speed or return time. If the order is unavailable, choose a new one before sharing. Leave it on Automatic for updated suggestions.
