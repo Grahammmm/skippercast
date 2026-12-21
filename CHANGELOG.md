@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share the group, rentals and selected sailing from a charter list. Personal extras and travel details stay out of the link.
+
 - Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
 
 - Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
