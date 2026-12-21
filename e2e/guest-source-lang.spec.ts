@@ -62,3 +62,18 @@ test('an English trip marks no source title', async ({page}, info) => {
   await expect(page.locator('a.external', {hasText: /^Title 14 CCR sections/}).first()).toBeAttached();
   await expect(page.locator('a.external[lang], span[lang="en"]')).toHaveCount(0);
 });
+
+test('the Spanish closure warning on Ventura shore access is not marked English', async ({page}, info) => {
+  const size = SIZES[info.project.name];
+  test.skip(!size, 'Phone and desktop widths only');
+  await page.setViewportSize(size);
+  const scope = await guest(page);
+  await page.goto(scope + '?view=port&place=ventura&lang=es');
+  await expect(page.locator('.splash')).toHaveCount(0);
+  const link = page.locator('.access-row a.external', {hasText: 'comprueba el cierre'});
+  await expect(link).toHaveCount(1);
+  await expect(link).not.toHaveAttribute('lang', /.*/);
+  const name = link.locator('span[lang="en"]');
+  await expect(name).toHaveCount(1);
+  await expect(name).not.toContainText('comprueba');
+});

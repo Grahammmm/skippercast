@@ -2123,6 +2123,12 @@ test('a Spanish guest marks untranslated English source titles as English',async
     // So is a label the caller already translated, with or without template values.
     assert.doesNotMatch(String(external(rule,tr('Drop a pin'))),/lang=/);
     assert.doesNotMatch(String(external(rule,tr('Opening {0}…','Morro Bay'))),/lang=/);
+    // A translated warning joined to an English name stays Spanish; only the name is marked.
+    const {access}=await data('guide'),shore=access.ventura.shore;
+    const warned=String(external(shore.url,tr(shore.name)+tr(' · check closure')));
+    assert.doesNotMatch(warned,/<a[^>]*lang=/);
+    assert.ok(warned.includes(`<span lang="en">${shore.name}</span> · comprueba el cierre <svg`),warned);
+    assert.match(String(external('not-a-link','Pier <b> · Beach')),/^<span lang="en">Pier &lt;b&gt; · Beach<\/span>$/);
   }finally{useSpanish(undefined);}
   assert.doesNotMatch(String(external(rule,title)),/lang=/);
 });
