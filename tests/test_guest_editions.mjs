@@ -1441,6 +1441,18 @@ test('the score, its explanation and the map picker use the same forecast',async
   assert.equal(pier.limit,'Access only · mapped restriction');
   assert.equal(pier.fishing,null);
   assert.match(pier.advice,/No fishing recommendation/);
+
+  // A pier without a bay shoreline can look landlocked in an exported chart.
+  const bay={...ctx,view:'map',mode:'Shore',heat:true,mapData:{outerCoast:true},spot:{title:'P · Adorni Center Pier'}};
+  assert.match(copy(bay).detail,/Outer coast only/);
+  assert.doesNotMatch(pier.detail,/Outer coast only/);
+  assert.doesNotMatch(copy({...bay,closeUp:{letter:'S'}}).detail,/Outer coast only/);
+  const {useSpanish}=await load('ui');
+  try{
+    useSpanish(await load('spanish'));
+    assert.match(copy({...bay,closeUp:{letter:'P'}}).detail,/Solo costa exterior/);
+  }finally{useSpanish(undefined);}
+
   const local={...place,station:'North Point',point:'outer'};
   pack.points.outer={...point,hours:hours.map(([t])=>[t,26,31,220,5,9,3,11,9000])};
   const rating={context:{place:local}};
