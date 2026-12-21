@@ -1,0 +1,39 @@
+--- a/ui.js
++++ b/ui.js
+@@ -20,12 +20,20 @@
+ // out of the catalog. A translation is still text, escaped by html like any value.
+ /** @type {typeof import('./spanish.js') | undefined} */
+ let catalog;
+-export function useSpanish(words){catalog=words;}
++// Text tr() really translated. A label in neither the catalog nor this set is
++// shown in English on a Spanish page, such as a rule or source title.
++let translated=new Set();
++export function useSpanish(words){catalog=words;translated=new Set();}
+ export const spanish=()=>!!catalog;
+ export function tr(key,...values){
+-  const text=catalog && Object.hasOwn(catalog.copy,key)?catalog.copy[key]:key;
+-  return values.length?text.replace(/\{(\d+)\}/g,(_,i)=>values[i]):text;
++  const known=!!catalog && Object.hasOwn(catalog.copy,key);
++  const text=known?catalog.copy[key]:key;
++  const result=values.length?text.replace(/\{(\d+)\}/g,(_,i)=>values[i]):text;
++  if(known && translated.size<5000)translated.add(result);
++  return result;
+ }
++// WCAG 3.1.2: mark English text inside a Spanish page so it is read in English.
++const english=label=>!!catalog && typeof label==='string' && !Object.hasOwn(catalog.copy,label) && !translated.has(label);
+ // Never infer a hazard from a partial match. Keep unknown names verbatim.
+ export const hazard=name=>catalog && Object.hasOwn(catalog.hazards,name)?catalog.hazards[name]:name;
+ export const screens = { trip:['home','Trip'], port:['port','Port'], map:['map','Map'],
+@@ -76,8 +84,10 @@
+   return html`<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+ }
+ export function external(url,label) {
+-  if (typeof url !== 'string' || !url.startsWith('https://')) return html`<span>${tr(label)}</span>`;
+-  return html`<a class="external" href="${url}" target="_blank" rel="noopener noreferrer">${tr(label)} ${icon('open',15)}</a>`;
++  const lang=english(label)?'en':null;
++  if (typeof url !== 'string' || !url.startsWith('https://')) return lang?html`<span lang="en">${label}</span>`:html`<span>${tr(label)}</span>`;
++  return lang?html`<a class="external" lang="en" href="${url}" target="_blank" rel="noopener noreferrer">${label} ${icon('open',15)}</a>`:
++    html`<a class="external" href="${url}" target="_blank" rel="noopener noreferrer">${tr(label)} ${icon('open',15)}</a>`;
+ }
+ export function brand() {
+   return html`<div class="brand"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye.svg" width="38" height="38" alt="">SkipperCast</div>`;

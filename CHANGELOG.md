@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Screen readers on the Spanish guest pages now read English rule and source titles, such as "Title 14 CCR sections …", in English.
+
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
 
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
