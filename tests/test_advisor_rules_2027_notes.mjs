@@ -21,6 +21,8 @@ const noon = day => Date.parse(`${day}T20:00:00Z`);
 
 const table = JSON.parse(readFileSync(new URL('../catalog/advisor/ca-rules-2026.json', import.meta.url)));
 const rows = id => table.filter(r => r.id === id);
+const INSEASON = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason';
+const CRAB_SOURCE = /^CDFW Ocean Sport Fishing In-Season Changes: recreational crab trap prohibition ends 8:01 a\.m\. Jan 2, 2027/;
 
 test('white seabass: 28 in TL only from Jan 1, 2027; the alternate length only through 2026; size and bag unchanged', () => {
   const wsb = rows('ca-wsb-white-seabass-statewide-all-2026');
@@ -46,6 +48,11 @@ test('crab traps: the ocean trap ban ends 8:01 a.m. Jan 2, 2027; the domoic acid
     // #4677 RETURN 1: no unconditional prohibition is left: every trap ban sentence carries its Jan 2 end.
     for (const field of ['species_label', 'bag_notes', 'gear_notes']) assert.match(r[field], /until 8:01 a\.m\. Jan 2, 2027/, `${r.jurisdiction} ${field}`);
     assert.doesNotMatch(`${r.bag_notes} ${r.gear_notes}`, /prohibited(?! until)|banned(?! until)/, r.jurisdiction);
+    // #4677 RETURN 3: the row cites the Dec 18 in-season notice the Jan 2 end comes from, with the day it was read; the
+    // October declaration that began the prohibition stays named in area_notes.
+    assert.deepEqual([r.source_url, r.checked], [INSEASON, '2026-12-20'], r.jurisdiction);
+    assert.match(r.source_name, /^CDFW Ocean Sport Fishing In-Season Changes: recreational crab trap prohibition ends 8:01 a\.m\. Jan 2, 2027 \(notice of Dec 18, 2026\)$/, r.jurisdiction);
+    assert.match(r.area_notes, /The trap prohibition itself: CDFW Director's Declaration .*DocumentID=247860 \(read 2026-12-06\)\.$/, r.jurisdiction);
   }
 });
 
@@ -84,6 +91,10 @@ dbTest('get_rules delivers the crab trap ban end (8:01 a.m. Jan 2, 2027) and the
       assert.match(trap.area_notes, /^Trap ban ends 8:01 a\.m\. Jan 2, 2027/, `${region} ${date}`);
       assert.match(trap.gear_notes, /^Separate domoic acid closure, Reading Rock to Cape Mendocino, stays until CDFW lifts it\./, `${region} ${date}`);
       assert.doesNotMatch(JSON.stringify(trap), /Traps prohibited;/, 'no unconditional prohibition reaches the reader');
+      // #4677 RETURN 3: the citation the reader gets (source fields are never clipped) is the notice the end comes from.
+      assert.deepEqual([trap.source_url, trap.checked], [INSEASON, '2026-12-20'], `${region} ${date}`);
+      assert.match(trap.source_name, CRAB_SOURCE, `${region} ${date}`);
+      assert.ok(trap.area_notes.length <= 280, 'the 280 clip applied');
     }
   }
   // Under budget pressure (100-character notes) the end date and the separate closure still arrive.
@@ -95,6 +106,12 @@ dbTest('get_rules delivers the crab trap ban end (8:01 a.m. Jan 2, 2027) and the
   assert.match(trap.area_notes, /^Trap ban ends 8:01 a\.m\. Jan 2, 2027/, trap.area_notes);
   assert.match(trap.gear_notes, /domoic acid closure, Reading Rock to Cape Mendocino/, trap.gear_notes);
   assert.ok(trap.area_notes.length <= 100 && trap.gear_notes.length <= 100, 'the short clip applied');
+  assert.deepEqual([trap.source_url, trap.checked], [INSEASON, '2026-12-20'], 'the citation survives the short budget');
+  assert.match(trap.source_name, CRAB_SOURCE);
+  // Import: the dataset row the deploy seeds carries the same citation and check day.
+  const seeded = sql.prepare("SELECT DISTINCT source_url, source_name, substr(reviewed_at, 1, 10) AS day FROM advisor_rules WHERE species_label LIKE 'Crab trap prohibition%'").all();
+  assert.deepEqual(seeded.map(r => [r.source_url, r.day]), [[INSEASON, '2026-12-20']]);
+  assert.match(seeded[0].source_name, CRAB_SOURCE);
 });
 
 dbTest('get_rules cites the approved 2027 white seabass language (DocumentID 247915, checked 2026-12-20) through the import', async t => {
