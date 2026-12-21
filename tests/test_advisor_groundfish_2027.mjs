@@ -148,7 +148,7 @@ for (const feed of [false, true]) {
           if (!lapses) continue;
           assert.equal(result.any_stale, true, `${key} ${region} ${day}`);
           assert.ok(result.rules.every(r => r.stale), `${key} ${region} ${day}: every row left reads stale`);
-          assert.match(result.note, new RegExp(`reviewed for 2026 only (is|are) left out: no season is confirmed for ${day}`), `${key} ${region} ${day}`);
+          assert.match(result.note, new RegExp(`season rows? reviewed for 2026 only (is|are) left out: no season is confirmed for ${day}`), `${key} ${region} ${day}`);
           assert.match(result.note, /double-check with CDFW/, `${key} ${region} ${day}`);
         }
         // The 2026 control: the same question on a 2026 day still gets the reviewed 2026 season, marked only_year 2026.
@@ -180,7 +180,7 @@ for (const feed of [false, true]) {
     const closure = jan.rules.find(r => /Closed window: 01-01 to 03-31\./.test(r.area_notes ?? ''));
     assert.ok(closure && closure.stale === false, JSON.stringify(jan.rules.map(r => [r.species_label, r.stale])));
     assert.ok(jan.lapsed.some(r => /boat open season/.test(r.species_label)), JSON.stringify(jan.lapsed.map(r => r.species_label)));
-    assert.match((await getRulesFor(db, 'crescent-city', 'rockfish', '2027-01-15')).result.note, /reviewed for 2026 only is left out/);
+    assert.match((await getRulesFor(db, 'crescent-city', 'rockfish', '2027-01-15')).result.note, /1 season row reviewed for 2026 only is left out/);
   });
 }
 
@@ -200,4 +200,43 @@ dbTest('get_rules: only_year survives the 280- and 100-character clips; the 2026
   const later = rulesForDay(all, '2027-04-15');
   assert.equal(later.lapsed.length, marked.length);
   assert.ok(later.rules.every(r => !/2026 only\./.test(r.area_notes ?? '') && r.stale), 'every row left is stale');
+});
+
+// #4676 RETURN 3: only season rows lapse. A "2026 only." row that states no season (a bag, size or no-take restriction) is
+// kept on a 2027 day with its source, as stale and reviewed_for 2026, and the note says it is not a season and never that
+// it ended. The real giant sea bass rows (bag 0: no take, return incidental fish immediately), in every area.
+dbTest('get_rules keeps the giant sea bass no-take rule, with its source, on 2027 days (reviewed_for 2026, double-check)', async t => {
+  const {sql, db} = approved(false);
+  t.after(() => sql.close());
+  for (const region of AREAS) {
+    for (const day of ['2027-01-15', '2027-04-15', '2027-11-15']) {
+      const {result} = await getRulesFor(db, region, 'giant-sea-bass', day);
+      const gsb = result.rules.find(r => r.species_key === 'giant-sea-bass' && r.bag_limit === 0);
+      assert.ok(gsb, `${region} ${day}: the no-take row reaches the reader (${JSON.stringify(result.rules.map(r => r.label))})`);
+      assert.match(gsb.bag_notes, /^No take off California\. Immediately return incidental giant \(black\) sea bass/, `${region} ${day}`);
+      assert.equal(gsb.source_url, 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985', `${region} ${day}`);
+      assert.deepEqual([gsb.stale, gsb.reviewed_for, gsb.only_year], [true, 2026, undefined], `${region} ${day}`);
+      assert.equal(result.any_stale, true);
+      assert.match(result.note, /reviewed_for: a limit or no-take rule last reviewed for that year, not a season/, `${region} ${day}`);
+      assert.match(result.note, /never say it has ended or no longer applies/);
+      assert.doesNotMatch(result.note, /left out|season for that day is not confirmed|only_year/, `${region} ${day}: ${result.note}`);
+      assert.equal(result.rules_not_shown, undefined);
+    }
+    // 2026 control: the same row, current, marked only_year 2026.
+    const {result: now} = await getRulesFor(db, region, 'giant-sea-bass', '2026-12-20');
+    const gsb = now.rules.find(r => r.species_key === 'giant-sea-bass' && r.bag_limit === 0);
+    assert.deepEqual([gsb.stale, gsb.only_year, gsb.reviewed_for], [false, 2026, undefined], region);
+    assert.doesNotMatch(now.note, /reviewed_for|left out/);
+  }
+  // Under the short budget too (100-character notes) the prohibition, its source and reviewed_for arrive.
+  const all = await lookupRules(db, {region: 'morro-bay', speciesKey: 'giant-sea-bass', now: noon('2026-12-21')});
+  const day = rulesForDay(all, '2027-04-15');
+  assert.equal(day.lapsed.length, 0, 'a restriction is never a lapsed season');
+  const make = (rows, cut) => ({rules: rows, cut});
+  const short = fitRules(make, day.rules, JSON.stringify(fitRules(make, day.rules)).length - 1);
+  const gsb = short.rules.find(r => r.bag_limit === 0);
+  assert.ok(gsb && gsb.reviewed_for === 2026 && gsb.stale && gsb.bag_notes.length <= 100 && /^No take/.test(gsb.bag_notes), JSON.stringify(short));
+  // A season row next to a kept restriction still lapses: Southern rockfish on 2027-04-15 leaves out its 2026 windows.
+  const rock = rulesForDay(await lookupRules(db, {region: 'southern-california', speciesKey: 'rockfish', now: noon('2026-12-21')}), '2027-04-15');
+  assert.ok(rock.lapsed.length >= 4 && rock.lapsed.every(r => r.season_open !== null || /Closed window:/.test(r.area_notes)));
 });
