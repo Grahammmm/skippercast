@@ -487,8 +487,10 @@ message, so the handler runs on both channels (Twilio's docs, 2026-12-21; see
 03 § Twilio adapter, "As built"). As built (AGE-6621): the status is saved
 before the one confirmation goes out, and every send reads the status again, so
 an answer being written when someone opts out is not sent (its row is `failed`,
-error `stopped`). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off,
-and so is what a boat owner's REVOKE withdraws (05 § Consent).
+error `stopped`). A text already with the provider cannot be called back: our
+confirmation waits for it (rows still `sending`, at most 45 s), so nothing
+follows the confirmation. STOP is also saved while `ADVISOR_REPLIES_ENABLED`
+is off, and so is what a boat owner's REVOKE withdraws (05 § Consent).
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2
 first (originals under `advisor/media/<contact_id>/`, each of its media's

@@ -53,7 +53,7 @@ import type {PendingLink} from './tools/offer_text_link.ts';
 import {sha256} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
-import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, stopActions, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
+import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, revokeByText, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
@@ -438,8 +438,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
   if (contact.status === 'stopped') {
-    // No outbound of any kind until START (02 § STOP).
-    if (command !== 'start') return done([], 'stopped');
+    // No outbound of any kind until START (02 § STOP). A boat owner's REVOKE still withdraws the photo consent: it may be the
+    // retry of a turn that saved the stop and then failed, or follow an earlier STOP.
+    if (command !== 'start') return done(command === 'stop' && message.channel !== 'instagram_comment' ? await revokeByText(db, contact, text, now) : [], 'stopped');
   }
   // TA-S6 (09 § Inbox): a comment is answered once. A keyword gets its private reply; with public replies on, a
   // question goes to the model below for one public reply; anything else gets nothing. Commands and the
@@ -663,8 +664,9 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
       // Twilio answers its own STOP words on SMS and refuses our confirmation (21610), so it is skipped for those
       // (03 § Twilio "As built"). It does not know ALTO or PARAR unless the owner adds them, so we confirm them.
       const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(c.message.body ?? '');
-      // The stop is saved before our confirmation goes out: no other turn may text this person meanwhile (consumer.ts deliver).
-      return {actions: [...await stopActions(c.db, contact, c.message.body ?? '', c.now), ...(answered ? [] : [say('stop_done')])], intent: 'stop'};
+      // The stop is saved first: no other turn may text this person while our confirmation goes out (consumer.ts deliver), and
+      // photo work that fails cannot undo it.
+      return {actions: [{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...await revokeByText(c.db, contact, c.message.body ?? '', c.now)], intent: 'stop'};
     }
     case 'start':
       if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};
