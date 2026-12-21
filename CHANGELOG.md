@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In Spanish, marine alerts now use the National Weather Service's own Spanish names (aviso de galerna, advertencia de fuerte oleaje), dive surge reads "vaivén" instead of "resaca" (a rip current), kelp greenling is "molva de kelp", and charter boats are "barco chárter".
+
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
 
 - Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
