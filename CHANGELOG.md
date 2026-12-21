@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Text Advisor (preview): the HELP and welcome texts now state message frequency and data rates, the STOP reply names SkipperCast, and the erase-my-data text gives its 24-hour window, in English and Spanish. The advisor never gives a safety all-clear, never acts as a navigation aid and never calls the service free. Several Spanish texts read more naturally.
+
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
 - The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.

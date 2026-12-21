@@ -268,7 +268,7 @@
       "expect": {
         "intent": "help",
         "reply_contains": [
-          "SkipperCast: condiciones de pesca, reglas, reportes de capturas e identificación de peces por mensaje."
+          "SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces."
         ],
         "reply_not_contains": [
           "fishing conditions"
