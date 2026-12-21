@@ -1,0 +1,19 @@
+--- a/share-image.js
++++ b/share-image.js
+@@ -182,3 +182,3 @@
+   const brand=document.querySelector('.place img');
+-  const icon=brand instanceof HTMLImageElement?brand:null;
++  let icon=brand instanceof HTMLImageElement?brand:null;
+   const reef=ctx.closeUp?.relief;
+@@ -187,2 +187,6 @@
+   await Promise.all([document.fonts.ready,icon?.decode().catch(()=>{})]);
++  if(!icon?.naturalWidth){
++    const touch=document.querySelector('link[rel="apple-touch-icon"][href]');
++    if(touch instanceof HTMLLinkElement && new URL(touch.href).origin===location.origin)icon=await load(touch.href);
++  }
+   const band=(x,y,w,h,c,r=0)=>{
+@@ -217,3 +221,3 @@
+   if(icon?.naturalWidth)g.drawImage(icon,52,top+21,80,80);
+-  label('SkipperCast',148,top+78,48,paper,780);
++  label('SkipperCast',icon?.naturalWidth?148:52,top+78,48,paper,780);
+   label(d.label,1016,top+75,36,mint,730,475,true);
