@@ -6,13 +6,15 @@
 //   3. plan a boat trip: the boat-day planner routes the first leg around mapped boundaries, and with no weather routing
 //      the share is blocked ("Comparison only. No schedule or sharing.");
 //   4. plan a charter: Charter → Morro Bay says ask the landing, and the fleet leads to the port's boats;
-//   5. open a shared link: a boat guide link keeps the party and rental gear; an expired shared boat plan asks to recheck;
+//   5. open a shared link: a boat guide link keeps the party and rental gear; a boat plan opens as it was sent, shows a
+//      Gale Warning issued since, and asks to recheck once its departure has passed;
 //   6. Spanish first screen (?lang=es);
 //   7. port page → boat profile;
-//   8. the share picture carries the day's warnings.
+//   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
 import {test, expect} from './fixtures.ts';
-import {serveGuest, sideScroll} from './guest-edition.ts';
+import {GUEST_START, serveBoatRouting, serveGuest, sideScroll} from './guest-edition.ts';
+import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 const DAY = '2026-12-18';
@@ -87,7 +89,7 @@ test.describe('guest AAA journeys', () => {
     await expect(page.getByRole('link', {name: 'Explore boats in this area'})).toHaveAttribute('href', /boats\/near-morro-bay#from=morro-bay:Charter:/);
   });
 
-  test('open a shared link: the party and gear come back; an expired boat plan asks to recheck', async ({page}) => {
+  test('open a shared link: the party and gear come back', async ({page}) => {
     // A boat guide link as "Share boat" hands it on, with 3 adults and 1 rod rental.
     await page.goto(scope + `boats/endeavor#adults=3&rods=1&from=morro-bay%3ACharter%3A${DAY}%3A7%3Areef-fish`);
     const estimate = page.getByRole('region', {name: 'Trip estimate'});
@@ -100,11 +102,51 @@ test.describe('guest AAA journeys', () => {
     await expect(estimate).toContainText('Confirm seats, fees and changes with the operator.');
     // The way back keeps the same party.
     await expect(page.getByRole('link', {name: /Morro Bay boats/})).toHaveAttribute('href', /adults=3&rods=1/);
-    // A shared boat-day plan whose stops no longer hold is never shown as current: it asks to recheck.
-    await page.goto(scope + `?place=morro-bay&view=map&layer=species&plan=v1-1465-17-18-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx#seeDay:map:Boat:${DAY}:7:reef-fish`);
+  });
+
+  test('open a shared boat plan: as sent, under a new Gale Warning, and after its departure', async ({page, context}) => {
+    const bulletins: GuestBulletins = {warning: null};
+    scope = await serveGuest(page, bulletins);
+    await serveBoatRouting(page);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Share a real plan, so that the link below is one the edition made itself.
+    await page.goto(scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:10:reef-fish`);
+    await page.getByRole('button', {name: /^Plan a boat day/}).click();
+    await page.getByRole('dialog', {name: 'Plan a boat day'}).getByRole('button', {name: 'Share this plan'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Share this boat plan'});
+    const order = (await sheet.getByText(/ · Morro Bay Public Launch · 12 kt$/).innerText()).split(' · ')[0]!;
+    expect(order).toMatch(/^[ABC]( → [ABC])*$/);
+    await sheet.getByRole('button', {name: 'Copy link'}).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('plan=v1-');
+    const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+    const open = async () => { await page.goto('about:blank'); await page.goto(link.pathname + link.search + link.hash); };
     const recheck = page.getByRole('dialog', {name: 'Recheck the stops'});
+    const main = page.getByRole('main'), route = main.getByText(order, {exact: true});
+
+    // While it is current, the link opens the same stops, with no caution.
+    await open();
+    await expect(route).toBeVisible();
+    await expect(main).toContainText('Weather used on all legs');
+    await expect(main).not.toContainText('Draft');
+    await expect(recheck).toHaveCount(0);
+
+    // A Gale Warning issued after it was sent: the stops are a draft under the warning, and cannot be shared on.
+    bulletins.warning = 'Gale Warning';
+    await open();
+    await expect(route).toBeVisible();
+    await expect(main).toContainText('Draft · Gale Warning');
+    await page.getByRole('button', {name: 'Share or save map'}).click();
+    const blocked = page.getByRole('dialog', {name: 'Comparison only'});
+    await expect(blocked).toContainText('Gale Warning');
+    await expect(blocked.getByRole('button', {name: /Copy link|^Share /})).toHaveCount(0);
+
+    // The same link, half an hour after its 10 am departure: no stops, only the way to a new plan.
+    bulletins.warning = null;
+    await page.clock.setFixedTime(new Date((GUEST_START + 3.5 * 3600) * 1000));
+    await open();
     await expect(recheck).toBeVisible();
-    await expect(recheck).toContainText('Choose a new plan for the current conditions.');
+    await expect(recheck).toContainText('This plan has expired or the stops are no longer available. Choose a new plan for the current conditions.');
+    await expect(route).toHaveCount(0);
     await expect(page.getByRole('group', {name: 'Ranked fishing spots'}).getByRole('button')).toHaveCount(0);
   });
 
@@ -151,5 +193,33 @@ test.describe('guest AAA journeys', () => {
     expect(words).toContain('Check local conditions and current rules.');
     await expect(sheet.getByRole('status').filter({hasText: /1080 × 1350 · PNG/})).toBeVisible();
     await expect(sheet.getByRole('button', {name: 'Download PNG'})).toBeEnabled();
+  });
+
+  test('an active Gale Warning is on a shared trip and drawn on its picture', async ({page}) => {
+    // Keep what is drawn on each canvas: the text alternative is written separately, so it cannot vouch for the picture.
+    await page.addInitScript(() => {
+      const drawn = new WeakMap<HTMLCanvasElement, string[]>(), draw = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (...args) {
+        drawn.set(this.canvas, [...drawn.get(this.canvas) ?? [], args[0]]);
+        return draw.apply(this, args);
+      };
+      Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
+    });
+    scope = await serveGuest(page, {warning: 'Gale Warning'});
+    const caution = 'The Gale Warning makes this a poor time to head out by boat.';
+    await page.goto(scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:7:reef-fish`);
+    await expect(page.getByRole('main')).toContainText(caution);
+    await page.getByRole('button', {name: 'Share or save trip'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Share this trip'});
+    await sheet.locator('summary').filter({hasText: 'Share an image'}).click();
+    for (const [format, size] of [['Post · 4:5', '1080 × 1350'], ['Story · 9:16', '1080 × 1920']] as const) {
+      await sheet.getByRole('button', {name: format}).click();
+      await expect(sheet.getByRole('status').filter({hasText: `${size} · PNG`})).toBeVisible();
+      const picture = sheet.getByRole('img', {name: /^Morro Bay\. /});
+      await expect(picture).toHaveAccessibleName(new RegExp(`Marine alert\\. ${caution}`));
+      const words = await picture.evaluate(canvas => (window as unknown as {drawnOn(c: Element): string}).drawnOn(canvas));
+      expect(words, format).toContain('Marine alert');
+      expect(words, format).toContain(caution);
+    }
   });
 });

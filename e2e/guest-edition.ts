@@ -3,6 +3,7 @@
 // and anything else under the scope answers 404. Extracted for the AAA journey pack (e2e/guest-journeys.spec.ts); the
 // same routing as e2e/guest-language-name.spec.ts, plus the boat guide pages (`boats/<id>` is served from `<id>.html`,
 // as the Worker's asset handling does).
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Page} from '@playwright/test';
@@ -18,10 +19,17 @@ export async function guestEdition(): Promise<GuestEdition & {html: string}> {
   return JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
 }
 
-/** Route the edition, fix the clock, and return the scope (`/rebuild-a/<build>/`). */
-export async function serveGuest(page: Page): Promise<string> {
+/** Morro Bay's marine zones: near shore, and Point Piedras Blancas to Point Arguello offshore (data/places.json). */
+const MORRO_BAY_ZONES = ['PZZ645', 'PZZ670'];
+/** What the saved forecast says about marine bulletins. Without it no zone was checked. Change `warning` and reload for a new bulletin. */
+export interface GuestBulletins {warning: string | null}
+
+/** Route the edition, fix the clock, and return the scope (`/rebuild-a/<build>/`). With `bulletins`, both Morro Bay zones were just checked. */
+export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promise<string> {
   const {scope, staticFiles, html} = await guestEdition();
   const start = GUEST_START;
+  const zones = () => bulletins ? MORRO_BAY_ZONES.map(zone => ({zone, checked: start - 3600,
+    events: bulletins.warning ? [{name: bulletins.warning, from: start - 7200, until: start + 43200, expires: start + 43200}] : []})) : [];
   await page.clock.setFixedTime(new Date((start - 3600) * 1000));
   await page.route('**' + scope + '**', async route => {
     const key = new URL(route.request().url()).pathname.slice(scope.length);
@@ -30,13 +38,49 @@ export async function serveGuest(page: Page): Promise<string> {
     if (region && !staticFiles.includes(key)) {
       // Light wind and small seas for twelve hours: [time, wind, gust, direction, seas, period, swell, swell period, visibility].
       const point = {seaAt: start - 3600, windAt: start - 3600, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
-      return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: [], tides: {}}});
+      return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: zones(), tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
     if (!key.includes('.')) return route.fulfill({path: join(dist, 'client', scope, key + '.html'), contentType: 'text/html'});
     return route.fulfill({path: join(dist, 'client', scope, key)});
   });
   return scope;
+}
+
+/**
+ * The public feeds the boat planner routes with, for Morro Bay: GFS wind and GFS-Wave seas (/api/forecast) and WCOFS
+ * surface current tiles, light and steady all day (values invented). Without this the planner gives a comparison only.
+ */
+export async function serveBoatRouting(page: Page): Promise<void> {
+  const region = 'morro-bay', saved = GUEST_START - 3600, issue = GUEST_START - 3 * 3600;
+  const iso = (t: number) => new Date(t * 1000).toISOString();
+  const time = Array.from({length: 16}, (_, i) => GUEST_START + i * 3600);
+  const model = (fields: [name: string, unit: string, value: number][]) => ({meta: {last_run_initialisation_time: issue, cycle_iso: iso(issue)}, data: [{
+    longitude: -120.95, latitude: 35.36, utc_offset_seconds: 0, hourly_units: {time: 'unixtime', ...Object.fromEntries(fields.map(([name, unit]) => [name, unit]))},
+    hourly: {time, ...Object.fromEntries(fields.map(([name, , value]) => [name, time.map(() => value)]))}}]});
+  await page.route(url => url.pathname === '/api/forecast', route => route.fulfill({json: {region_id: region, retrieved: saved * 1000, requested_points: [['north', 35.36, -120.95]], models: {
+    gfs_global: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6], ['wind_direction_10m', '°', 90], ['visibility', 'm', 20000]]),
+    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]])}}}));
+
+  const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], resolution_degrees = [0.04, 0.04];
+  const frames = [0, 1, 2, 3, 4, 5].map(i => GUEST_START + i * 10800);
+  const tiles = new Map<string, Buffer>(), records: object[] = [];
+  for (const [i, west] of [-121.4, -121, -120.6].entries()) for (const [j, south] of [34.8, 35.2, 35.6].entries()) {
+    const bounds = [west, south, west + 0.4, south + 0.4];
+    const cells = Array.from({length: 100}, (_, n) => [south + 0.02 + Math.floor(n / 10) * 0.04, west + 0.02 + (n % 10) * 0.04, 0.05, 0.05]);
+    const body = Buffer.from(JSON.stringify({schema_version: 1, region_id: region, layer_id: id, bounds, fields, resolution_degrees, frames: frames.map(t => ({time: t, cells}))}));
+    const sha256 = createHash('sha256').update(body).digest('hex'), path = `habitat-tiles/${id}--${i}-${j}-${sha256.slice(0, 16)}.json`;
+    tiles.set(path, body);
+    records.push({path, sha256, bounds, bytes: body.length});
+  }
+  const dynamics = {schema_version: 1, region_id: region, sources: {[id]: {status: 'ok', data_retrieved_at: iso(saved)}}, layers: {[id]: {id, status: 'ok', kind: 'forecast', surface_only: true,
+    max_age_hours: 36, issued_at: iso(issue), resolution_degrees, fields, frames: frames.map(t => ({time: t, valid_cells: 900})), tiles: records}}};
+  const root = `/feeds/conditions/regions/${region}/`;
+  await page.route(url => url.pathname.startsWith(root), route => {
+    const key = new URL(route.request().url()).pathname.slice(root.length), tile = tiles.get(key);
+    if (key === 'habitat-dynamics.json') return route.fulfill({json: dynamics});
+    return tile ? route.fulfill({contentType: 'application/json', body: tile}) : route.fulfill({status: 404});
+  });
 }
 
 /** True when the page scrolls sideways (a layout that does not fit the width). */
