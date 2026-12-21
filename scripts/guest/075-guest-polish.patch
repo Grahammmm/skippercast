@@ -1,0 +1,129 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -1,6 +1,10 @@
+ import {html,external,icon,fishName,fishArt,nice,guestOnly,tr} from './ui.js';
+ import {outlook,shortDay,substrate,windowLabel} from './day.js';
+ import {districtFor,peakMonths} from './outlook.js';
++// RecFIN survey districts in words a guest recognizes (AGE-6431 F12). The RecFIN link names the survey.
++const coasts={Redwood:'Del Norte–Humboldt coast',Wine:'Mendocino–Sonoma coast','Bay Area':'Bay Area coast',
++  Central:'Central Coast',Channel:'Santa Barbara–Ventura coast',South:'Southern California coast'};
++const coastFor=district=>tr(coasts[district]||'California coast');
+ 
+ const round=n=>n.toLocaleString('en-US');
+ const names={halibut:'Halibut','kelp-bass':'Calico bass','kelp-greenling':'Greenling','white-seabass':'White seabass'};
+@@ -63,9 +67,9 @@
+     ${annual ? html`<p class="fleet-area">${tr('{0} area · Full year {1}',annual.group,annual.year)}</p>
+       <div class="annual"><span><strong>≈${round(annual.kept)}</strong> ${tr('fish kept on charters')}</span>
+         <span><strong>${annual.boats}</strong> ${tr('boats reported')}</span></div>` :
+-      local ? html`<p>${tr('About')} <b>${round(local.estimate)} ${tr('cabezon')}</b> ${tr('caught across the {0} district, including releases, in {1}.',local.district,local.year)}</p>
++      local ? html`<p>${tr('About')} <b>${round(local.estimate)} ${tr('cabezon')}</b> ${tr('caught on the {0}, including releases, in {1}.',coastFor(local.district),local.year)}</p>
+         <small>${tr('All fishing styles · no port fleet count')}</small>` : html`<p>${tr('No annual estimate for this port.')}</p>`}
+-    <div class="peak-label">${tr(annual?'Top tracked species':'Species to explore')} · ${tr('{0} district peaks',districtFor(place))}</div>
++    <div class="peak-label">${tr(annual?'Top tracked species':'Species to explore')} · ${tr('peak months on the {0}',coastFor(districtFor(place)))}</div>
+     <div class="species-tiles">${leaders(ctx).map(card=>{
+       const inner=html`${fishArt(card.id)}<b>${short(card)}</b><span>${monthsText(peakMonths(place,card.id)) || tr('Months unknown')}</span>`;
+       return interactive?html`<button data-do="spotlight:${card.id}">${inner}</button>`:html`<div>${inner}</div>`;
+@@ -88,7 +92,7 @@
+     <p>${tr(r.fishing.source)} ${tr('· guide only')}</p>
+     ${r.comfort===null && html`<p class="score-cap">${r.reason}</p>`}
+     <h3>${months?tr('Peak months · {0}',monthsText(months)):tr('Regional season')}</h3>
+-    <p>${months?tr('{0} district, 2021–25. Check openings and local rules.',districtFor(ctx.place)):tr('Too few local estimates to compare months.')}</p>
++    <p>${months?tr('Survey estimates for the {0}, 2021–25. Check openings and local rules.',coastFor(districtFor(ctx.place))):tr('Too few local estimates to compare months.')}</p>
+     <h3>${tr('Habitat')}</h3><p>${tr(card.habitat.value)} ${tr(card.depth?.value)}</p>
+     ${external(card.habitat.sources[0],'Habitat source')}
+     ${substrate(card,ctx.mode)?html`<button class="primary" data-do="focusLayer:${id}">${tr('See habitat map')} ${icon('map',19)}</button>`:
+--- a/spanish.js
++++ b/spanish.js
+@@ -1699,5 +1699,20 @@
+   "USGS CoNED · {0} across. Heights exaggerated. Gaps are unknown.": "USGS CoNED · {0} de ancho. La altura está exagerada. Se desconocen los datos en los espacios vacíos.",
+   "15 MIN DRIFT EXAMPLE": "EJEMPLO DE DERIVA DE 15 MIN",
+   "NEARBY DEPTHS": "PROFUNDIDADES CERCANAS",
++  // AGE-6431 · Coast names for survey districts, and the About lead.
++  "Del Norte–Humboldt coast": "costa de Del Norte–Humboldt",
++  "Mendocino–Sonoma coast": "costa de Mendocino–Sonoma",
++  "Bay Area coast": "costa del Área de la Bahía",
++  "Central Coast": "Costa Central",
++  "Santa Barbara–Ventura coast": "costa de Santa Bárbara–Ventura",
++  "Southern California coast": "costa del sur de California",
++  "California coast": "costa de California",
++  "caught on the {0}, including releases, in {1}.": "capturados en la {0} en {1}, incluidos los que se devolvieron al agua.",
++  "peak months on the {0}": "meses de mayor actividad en la {0}",
++  "Survey estimates for the {0}, 2021–25. Check openings and local rules.": "Estimaciones de la encuesta para la {0}, 2021–25. Revisa las fechas de apertura y las normas locales.",
++  "SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.": "SkipperCast te ayuda a planear una salida de pesca en la costa de California. Reúne en un solo lugar los pronósticos, las mareas, los reportes de captura y las normas de pesca de cada puerto.",
++  "Help:": "Ayuda:",
++  "how the scores work": "cómo funcionan las puntuaciones",
++  "current CDFW rules": "normas vigentes del CDFW",
+   // End of guest copy.
+ };
+--- a/style.css
++++ b/style.css
+@@ -90,7 +90,7 @@
+ .option[aria-pressed=true] .icon:last-child{margin-left:auto}
+ .section-line,.brandline,.directory-head,.hero-top,.top,.place,.chat-context,.notice,.tools,.snapshot{display:flex;align-items:center;justify-content:space-between;gap:9px}
+ .section-line h2{min-width:0}
+-.section-line>.link{margin-block:-10px}
++.section-line>.link{margin-block:-10px;min-width:44px;justify-content:center}
+ .seg{display:flex;align-items:stretch;padding:4px;gap:3px;background:#e3eae5;border-radius:14px}
+ .seg button{flex:1;border-radius:11px;gap:7px;font-size:14px;color:#496269;min-height:38px}
+ .seg button[aria-pressed=true]{background:var(--deep);color:white;box-shadow:var(--shadow)}
+@@ -203,7 +203,7 @@
+   [data-guest-only] .depart button{flex:1 0 40%}
+ }
+ .legal-links{text-align:center;font-size:13px}
+-.legal-links a{display:inline-block;padding:12px 3px}
++.legal-links a{display:inline-block;min-height:44px;padding:12px 3px}
+ @media(max-width:350px){
+   [data-guest-only] .depart{gap:4px}
+   [data-guest-only] .depart button{letter-spacing:-.02em}
+@@ -568,7 +568,7 @@
+ .plan-actions [data-do=tripLink]{background:var(--soft);border-radius:99px;color:var(--sea)}
+ #trip-link{display:block;width:100%;color:var(--ink);font:inherit;line-height:1.4;background:var(--fog);border:1px solid var(--edge);border-radius:12px;padding:12px;resize:vertical;overflow-wrap:anywhere;field-sizing:content}
+ #trip-link:focus{outline:3px solid #de8722;outline-offset:2px}
+-.sheet-content .external{display:inline-flex;gap:5px;align-items:center;padding:4px 2px}
++.sheet-content .external{display:inline-flex;gap:5px;align-items:center;min-height:44px;padding:4px 2px}
+ .sheet-content h3:first-child{margin-top:5px}
+ .marine-check .external{min-height:44px}
+ .tide-check .external{display:inline-flex;align-items:center;gap:5px;min-height:44px}
+@@ -673,7 +673,7 @@
+   .tabs [data-do="view:alerts"]{font-size:11px}
+ }
+ 
+-.boat-list a{display:flex;align-items:center;gap:12px;margin-top:14px;color:var(--ink);text-decoration:none}
++.boat-list a{display:flex;align-items:center;gap:12px;min-height:44px;margin-top:14px;color:var(--ink);text-decoration:none}
+ .boat-list img{width:35%;height:auto;border-radius:12px}
+ .boat-list svg{margin-left:auto;color:var(--sea)}
+ .boat-list h2{font-size:18px}
+@@ -922,3 +922,20 @@
+ .picture [role=status]{text-align:center;font-size:13px}
+ .picture [data-download]{background:var(--soft);color:var(--sea)}
+ .picture [hidden]{display:none}
++/* AGE-6431 F25: a 44 px hit area for every guest control at phone width. Inline
++   text links only gain padding, so the words do not move. Class rules win. */
++summary{min-height:44px;padding-block:11px}
++:where(#root a.external,#root p>a,#sheet a.external,#sheet details>a,#sheet p>a){padding-block:14px}
++/* AGE-6431 F29: the first paint shows the shape of a trip while it loads. Only a
++   loading splash: a failure screen (Coast unavailable, Spanish not loaded) always
++   offers a button, and the no-script shell its link, so neither shows progress. */
++.splash:not(:has(button,noscript a))::after{content:"";width:min(100%,360px);height:210px;border-radius:22px;background:
++  linear-gradient(var(--edge) 0 0) 20px 24px/45% 14px no-repeat,linear-gradient(var(--edge) 0 0) 20px 54px/70% 10px no-repeat,
++  linear-gradient(var(--edge) 0 0) 20px 104px/25% 44px no-repeat,linear-gradient(var(--edge) 0 0) 50% 104px/25% 44px no-repeat,
++  linear-gradient(var(--edge) 0 0) calc(100% - 20px) 104px/25% 44px no-repeat,linear-gradient(var(--edge) 0 0) 20px 170px/55% 12px no-repeat,var(--paper);
++  box-shadow:0 2px 21px #072f3912;animation:splash-wait 1.4s ease-in-out infinite alternate}
++.splash:not(:has(button,noscript a)) p::after{content:"";display:block;width:120px;height:4px;margin:12px auto 0;border-radius:2px;
++  background:linear-gradient(90deg,var(--sea) 0 40%,var(--edge) 40%) 0 0/250% 100%;animation:splash-bar 1.1s linear infinite}
++@keyframes splash-wait{to{opacity:.55}}
++@keyframes splash-bar{to{background-position:-150% 0}}
++@media (prefers-reduced-motion:reduce){.splash::after,.splash p::after{animation:none}}
+--- a/views.js
++++ b/views.js
+@@ -516,7 +516,9 @@
+     ${r.buoys.length ? r.buoys.map(b=>html`<p>NDBC ${b.station} · ${stamp(b.time)}<br>${tr('Wind')} ${decimal(b.knots)} ${tr('kt · Waves')} ${decimal(b.feet)} ${tr('ft · Water')} ${decimal(b.fahrenheit)} °F</p>`) : html`<p>${tr('No recent buoy observation.')} ${ctx.pack?.buoys?.length?tr('Saved observations are out of date.'):''}</p>`}
+     ${external('https://www.ndbc.noaa.gov/','Buoy observations')}
+     `;
+-  return html`<h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
++  return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.')}</p>
++    <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
++    <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
+     <p>${tr(ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.')}</p>
+     ${guestOnly && html`<p>${tr('We combine public and partner data to help you plan. Check current rules, local conditions and access before you go.')}</p>`}
+     ${forecastReference(ctx)}
