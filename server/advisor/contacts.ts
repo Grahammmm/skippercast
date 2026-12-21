@@ -9,6 +9,7 @@
 // Storage is raw D1 statements, like server/auth.ts.
 import type {AdvisorContactRow, PhoneKeys} from './types.ts';
 import {hex, sha256, randomId} from './ids.ts';
+import {COMMAND_SQL, STOP_WORDS} from './intents.ts';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -132,8 +133,7 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
     if (!keys) throw Error('phone keys are required for a number');
     const number = requireE164(who.e164), channel = who.channel || 'sms';
     const row = await db.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)
-      ON CONFLICT(phone_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at,updated_at=excluded.updated_at,channel=excluded.channel,
-        phone_enc=COALESCE(advisor_contacts.phone_enc,excluded.phone_enc) RETURNING *`)   // null only on an opt-out record (forgetContact): START needs the number to answer
+      ON CONFLICT(phone_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at,updated_at=excluded.updated_at,channel=excluded.channel RETURNING *`)
       .bind(randomId(), await phoneHash(keys, number), await encryptPhone(keys, number), channel, at, at, at).first<AdvisorContactRow>();
     return row!;
   }
@@ -189,8 +189,10 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
  * TA-S1: social posts of its photos that never went out are deleted with their
  * reviews and cached caption lines (a posted one stays: the record of what was
  * published). The contact row goes last; a stopped number's row is emptied instead
- * (AGE-6621): under a new id it keeps the keyed hash and 'stopped', nothing else, so
- * an erase does not undo the STOP. The job_state keys named by its id (flow, web phone link, block,
+ * (AGE-6621): under a new id it keeps the encrypted number, its keyed hash and
+ * 'stopped', nothing else, so an erase does not undo the STOP, and a new
+ * ADVISOR_PHONE_KEY carries it over like any contact (scripts/advisor/rekey-phones.mjs).
+ * A STOP still waiting in the queue, or being handled, counts too. The job_state keys named by its id (flow, web phone link, block,
  * share, crew invitation) and any web visitor's pending link to its number go in the same batch. The
  * caller sends the confirmation text before this (none to a stopped contact).
  */
@@ -205,6 +207,9 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     for (const media of mediaIds) if (ID.test(media)) r2Objects += await deletePrefix(bucket, `advisor/derived/${media}/`);
   }
   const statements = [
+    // First, while the messages are still there: a STOP not yet applied would be deleted with them, and the opt-out lost.
+    db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages
+      WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment' AND status IN ('queued','processing') AND ${COMMAND_SQL} IN (${STOP_WORDS.map(() => '?').join(',')}))`).bind(id, id, ...STOP_WORDS),
     db.prepare(`DELETE FROM advisor_reviews WHERE ref_id=? OR ref_id IN (SELECT id FROM advisor_messages WHERE contact_id=?) OR ref_id IN (SELECT id FROM advisor_media WHERE contact_id=?)`).bind(id, id, id),
     db.prepare('DELETE FROM advisor_report_edits WHERE contact_id=?').bind(id),
     db.prepare('DELETE FROM advisor_crew WHERE contact_id=?').bind(id),
@@ -247,10 +252,10 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
   // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP
   // that landed after the caller read the contact still counts.
-  statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,phone_enc=NULL,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
+  statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
     language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
     WHERE id=?`).bind(randomId(), at, at, at, id));
-  const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0);
+  const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0).slice(1);   // without the waiting-STOP check
   const n = (i: number) => changes[i] ?? 0;
   return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8) + n(changes.length - 1), posts: postIds.length ? n(12) : 0, r2Objects};
 }

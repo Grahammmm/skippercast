@@ -513,9 +513,12 @@ After STOP (AGE-6621), `forget me` works without START: it erases at once and
 sends nothing, because we may not text a stopped number to ask or to confirm.
 `delete` works too when we asked for it within 24 hours before the STOP. The
 contact row of a stopped number is then emptied instead of deleted: under a new
-id it keeps only `phone_hash` and `status='stopped'`, so the erase does not undo
-the opt-out (`outbound-guard.ts` and the inbound path both read it). Their next
-text puts `phone_enc` back, and START then answers as usual. A web-only or
+id it keeps only `phone_hash`, `phone_enc` and `status='stopped'`, so the erase
+does not undo the opt-out (`outbound-guard.ts` and the inbound path both read
+it), a key rotation carries it over (`scripts/advisor/rekey-phones.mjs`) and
+START answers as usual. A STOP still waiting in the queue when the erase commits
+counts as well, and a text that arrives during the erase is stored under the
+contact that is left, never under the erased id (`inbound.ts`). A web-only or
 Instagram-only contact has no number we could text first, so its row is deleted.
 
 **"send me my data"**: writes the export to R2 and texts a signed link valid

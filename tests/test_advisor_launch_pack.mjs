@@ -19,6 +19,7 @@ const {consumeAdvisor, consumeAdvisorDeadLetters, notifyAdmin, releaseHeld, ADVI
 const {runTurn} = await import('../server/advisor/engine.ts');
 const {checkOutbound, coldKey} = await import('../server/advisor/outbound-guard.ts');
 const {deriveKeys, phoneHash} = await import('../server/advisor/contacts.ts');
+const {storeInbound} = await import('../server/advisor/inbound.ts');
 const {t} = await import('../server/advisor/strings.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -212,11 +213,11 @@ dbTest('FORGET ME after STOP erases at once and silently, in every wording, and 
     await l.say('STOP');
     const {id, phone_hash, phone_enc} = l.contact();
     assert.deepEqual(await l.say(word), [], `${word}: nothing is sent`);
-    assert.deepEqual(traces(l.sql, [id, phone_enc, '5555550101', 'Sam Example', 'morro-bay', 'websession-hash', 'lingcod']), [], word);
-    assert.deepEqual(traces(l.sql, [phone_hash]), ['advisor_contacts'], `${word}: only the opt-out record keeps the keyed hash`);
+    assert.deepEqual(traces(l.sql, [id, '5555550101', 'Sam Example', 'morro-bay', 'websession-hash', 'lingcod']), [], word);
+    assert.deepEqual(traces(l.sql, [phone_hash, phone_enc]), ['advisor_contacts'], `${word}: only the opt-out record keeps the number, encrypted`);
     const {id: newId, last_seen_at, created_at, updated_at, ...row} = optOut(l);
     assert.notEqual(newId, id);
-    assert.deepEqual(row, {phone_hash, phone_enc: null, web_session: null, ig_sid: null, channel: 'sms', role: 'angler', boat_id: null, display_name: null, language: 'en',
+    assert.deepEqual(row, {phone_hash, phone_enc, web_session: null, ig_sid: null, channel: 'sms', role: 'angler', boat_id: null, display_name: null, language: 'en',
       home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null}, word);
     for (const kind of ['link_code', 'crew_invite', 'admin_invite'])
       assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind, recipientHash: phone_hash, origin: 'someone', now: l.clock()}), {ok: false, reason: 'stopped'}, `${kind} after ${word}`);
@@ -252,7 +253,56 @@ dbTest('a STOP that lands while DELETE is being handled survives the erase', asy
   await l.say('HELP');
   await l.say('forget me');
   await l.say('DELETE', {handler: async input => { const result = await runTurn(input); l.sql.prepare("UPDATE advisor_contacts SET status='stopped'").run(); return result; }});
-  assert.deepEqual([optOut(l).status, optOut(l).phone_enc], ['stopped', null]);
+  assert.equal(optOut(l).status, 'stopped');
+});
+
+/** Post a text without draining the queue; returns its message id. */
+const arrive = async (l, body) => { l.wait(MINUTE); assert.equal((await l.post(l.webhook(body))).status, 200); return l.pending.pop(); };
+
+dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost', async () => {
+  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
+    const l = line(), name = `${body} ${status}`;
+    await l.say('HELP');
+    await l.say('forget me');
+    const {id, phone_hash} = l.contact(), erase = await arrive(l, 'DELETE'), stop = await arrive(l, body);
+    l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.clock() - 1000), erase);
+    l.sql.prepare('UPDATE advisor_messages SET status=?,created_at=? WHERE id=?').run(status, iso(l.clock()), stop);
+    // The engine reads the message before this one by time, so the erase must see FORGET ME as the last answered text.
+    l.sql.prepare("UPDATE advisor_messages SET intent='forget.ask' WHERE id=?").run(stop);
+    await l.deliver(erase);
+    const row = l.sql.prepare('SELECT id,status FROM advisor_contacts WHERE phone_hash=?').get(phone_hash);
+    assert.equal(row?.status ?? null, kept, name);
+    assert.notEqual(row?.id, id, name);
+    assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 0, name);
+    const from = l.sent.length;
+    await l.deliver(stop);   // its queue message arrives after the erase: the row is gone
+    assert.equal(l.sent.length, from, name);
+    if (kept) assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind: 'crew_invite', recipientHash: phone_hash, origin: 'x', now: l.clock()}), {ok: false, reason: 'stopped'}, name);
+  }
+});
+
+dbTest('a text that arrives while the erase commits is stored under the contact that is left, never the erased id', async () => {
+  for (const [status, kept] of [['stopped', 'stopped'], ['active', 'active']]) {
+    const l = line();
+    await l.say('HELP');
+    l.sql.prepare('UPDATE advisor_contacts SET status=?').run(status);
+    const {id, phone_hash} = l.contact(), {forgetContact} = await import('../server/advisor/contacts.ts');
+    // Erase between the inbound path's contact read and its write.
+    let once = true;
+    const env = {...l.env, DB: new Proxy(l.db, {get(db, key) {
+      if (key === 'batch') return async statements => { if (once) { once = false; await forgetContact(l.db, undefined, id, new Date(l.clock())); } return db.batch(statements); };
+      return typeof db[key] === 'function' ? db[key].bind(db) : db[key];
+    }})};
+    const message = {channel: 'imessage', providerId: 'RACE', from: PHONE, text: 'my boat is at the dock', receivedAt: iso(l.clock()), media: [{providerRef: 'ref', mime: 'image/jpeg', bytes: 1}]};
+    const stored = await storeInbound(env, message, new Date(l.clock()));
+    assert.equal(once, false);
+    assert.deepEqual(traces(l.sql, [id]), [], status);
+    const row = l.sql.prepare('SELECT * FROM advisor_contacts WHERE phone_hash=?').get(phone_hash);
+    assert.equal(row.status, kept);
+    assert.deepEqual({...l.sql.prepare('SELECT id,contact_id FROM advisor_messages').get()}, {id: stored, contact_id: row.id});
+    assert.equal(l.sql.prepare('SELECT contact_id FROM advisor_media').get().contact_id, row.id);
+    assert.equal(await storeInbound(env, message, new Date(l.clock())), null, 'a second delivery is still a duplicate');
+  }
 });
 
 dbTest('a public Instagram comment never erases, and an erased Instagram or web contact leaves no row', async () => {
