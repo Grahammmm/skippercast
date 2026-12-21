@@ -164,7 +164,7 @@ test('OptOutType: HELP Twilio answered is dropped; STOP is STOP under any keywor
   for (const word of ['HELP', 'AYUDA']) assert.equal((await parse(word)).text, word, `${word} without OptOutType is ours to answer`);
   for (const word of ['STOP', 'BAJA', 'no mas']) assert.equal((await parse(word, 'STOP')).text, 'STOP', word);
   assert.equal((await parse('Baja')).text, 'Baja', 'without OptOutType it is a place, not an opt-out');
-  assert.equal((await parse('REVOKE', 'STOP')).text, 'REVOKE', 'also withdraws a skipper\'s photo consent');
+  assert.equal((await parse('REVOKE', 'STOP')).text, 'REVOKE', 'the engine stops the contact and withdraws a boat owner\'s photo consent');
   assert.equal((await parse('YES', 'START')).text, 'YES', 'YES also confirms a report');
 });
 

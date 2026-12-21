@@ -201,9 +201,8 @@ omitted in the text for brevity.
     - Only Advanced Opt-Out adds `OptOutType`. The adapter drops
       `OptOutType=HELP`, so nobody gets the help text twice, and stores
       `OptOutType=STOP` as `STOP`, so a keyword added in the console stops the
-      contact here too. `REVOKE` keeps its text because a skipper also uses it
-      to withdraw photo consent (05); Twilio refuses our answer with 21610,
-      which stops the contact.
+      contact here too. `REVOKE` keeps its text: the engine stops the contact
+      and, for a boat's owner, withdraws the photo consent too (05).
     - The engine leaves out its STOP confirmation only for the words Twilio
       answers by default (`twilioConfirmsStop`). It confirms `ALTO`, `PARAR`
       and "opt out" itself. If Twilio did block the person, that send is

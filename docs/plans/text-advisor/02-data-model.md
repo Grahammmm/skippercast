@@ -484,7 +484,10 @@ the job throws so the slot is released (the next tick retries) and the cron's
 **STOP** (FC-4): `status='stopped'`; no outbound of any kind; an inbound
 `START` reactivates. Twilio enforces STOP on SMS itself and still forwards the
 message, so the handler runs on both channels (Twilio's docs, 2026-12-21; see
-03 § Twilio adapter, "As built").
+03 § Twilio adapter, "As built"). As built (AGE-6621): the status is saved
+before the one confirmation goes out, and every send reads the status again, so
+an answer being written when someone opts out is not sent (its row is `failed`,
+error `stopped`). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off.
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2
 first (originals under `advisor/media/<contact_id>/`, each of its media's

@@ -53,7 +53,7 @@ import type {PendingLink} from './tools/offer_text_link.ts';
 import {sha256} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
-import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
+import {SKIPPER_FLOWS, boatsForContact, consentState, ownedBoat, readFlow, readCrewInvite, revokeConsent, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
@@ -663,7 +663,11 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
       // Twilio answers its own STOP words on SMS and refuses our confirmation (21610), so it is skipped for those
       // (03 § Twilio "As built"). It does not know ALTO or PARAR unless the owner adds them, so we confirm them.
       const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(c.message.body ?? '');
-      return {actions: [...(answered ? [] : [say('stop_done')]), {type: 'set_status', status: 'stopped'}], intent: 'stop'};
+      // REVOKE can mean the texts or the photo consent, so a boat's owner gets both.
+      const boat = normalizeCommand(c.message.body ?? '') === 'revoke' ? await ownedBoat(c.db, contact) : null;
+      // The stop is saved before our confirmation goes out: no other turn may text this person meanwhile (consumer.ts deliver).
+      // It comes after the consent, because a retry finds the contact stopped and does nothing more.
+      return {actions: [...(boat ? revokeConsent(boat.id, c.now) : []), {type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')])], intent: 'stop'};
     }
     case 'start':
       if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};

@@ -92,6 +92,7 @@ import {channelFor as defaultChannelFor} from './channels/index.ts';
 import {webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
 import {t} from './strings.ts';
+import {parseCommand} from './intents.ts';
 import {cleanDisplayName} from './display-name.ts';
 import {localClock} from './cron.ts';
 import {outboundId, randomId} from './ids.ts';
@@ -206,6 +207,10 @@ async function deliver(env: Env, contact: AdvisorContactRow, adapter: OutboundCh
   if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
+  // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
+  // overlap (AGE-6621). The turn that applied the stop has 'stopped' in hand, so its one confirmation still goes out.
+  const current = (await env.DB!.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(contact.id).first<{status: string}>())?.status ?? 'no-contact';
+  if (current !== 'active' && current !== contact.status) return {providerId: null, status: 'failed', error: current};
   const outbound: OutboundMessage = {...message, to, ...(hint(contact.channel) ? {channelHint: hint(contact.channel)} : {})};
   return adapter.send(outbound, env).catch((error: unknown) => error instanceof ChannelNotImplemented
     ? {providerId: null, status: 'failed' as const, error: reason(error)}
@@ -844,7 +849,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const row = await inbound(db, id);
   if (!row || !['queued', 'processing'].includes(row.status)) { out.invalid++; message.ack(); return; }
   if (!advisorSettings(env).repliesEnabled) {
-    // The soft switch (04 stage 0): stored and acked, nothing sent, no model call.
+    // The soft switch (04 stage 0): stored and acked, nothing sent, no model call. A held message is never handled
+    // later, so an opt-out is saved now (AGE-6621).
+    if (row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop') await applyStop(db, row.contact_id, new Date(clock(deps)));
     await setStatus(db, id, 'held', ['queued', 'processing']);
     out.held++; message.ack(); turn(env, started, deps, message, 'held', 'held'); return;
   }

@@ -283,9 +283,8 @@ function drop(reason: string): 'ignore' { advisorLog('info', 'advisor_twilio_dro
  * message, and by then it has already replied:
  *   HELP  is dropped, so the person does not get the help text twice;
  *   STOP  reads as STOP whatever keyword the owner set up in the console, so
- *         the contact is stopped here too. REVOKE keeps its text: from a
- *         skipper it also withdraws the photo consent (intake/skippers.ts), and
- *         Twilio's refusal of our answer (21610) then stops the contact.
+ *         the contact is stopped here too. REVOKE keeps its text: the engine
+ *         stops the contact and withdraws a boat owner's photo consent too.
  */
 export function inboundFromParams(params: URLSearchParams, env: Env): InboundMessage[] | 'ignore' {
   // A status callback posted to the inbound URL, or anything that is not a received message.

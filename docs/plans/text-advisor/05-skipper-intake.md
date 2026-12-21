@@ -38,7 +38,7 @@ Instagram and Facebook, always credited and tagged to {name}? Reply YES."
 `yes`/`sí`/`ok` → `consent_photos_at`, `consent_message_id`. Any other reply
 → consent stays null; photos still become reports and boat-page content, but
 no social draft is created, and the engine says so once.
-"stop posting my photos" / "revoke" → `consent_revoked_at`, every `draft`
+"stop posting my photos" → `consent_revoked_at`, every `draft`
 or `approved` post for the boat is set `rejected`, posted ones stay (the
 runbook tells the admin how to delete on Meta by hand).
 
@@ -223,7 +223,8 @@ from the text above:
   active asks again when the last ask (or, with no record, the boat's
   creation) is 7 days old or more; the question is appended after the photo's
   reply. `post my photos` / `publica mis fotos` grants it at any time.
-  `revoke`, `stop posting my photos`, `no publiques`, … set
+  `stop posting my photos`, `no publiques`, … (and `revoke`, which also stops
+  all texts, because US rules count it as an opt-out; AGE-6621) set
   `consent_revoked_at` (the original consent stays on record) and emit
   `post_revoke`, which only logged until TA-S1; it now rejects the boat's draft
   and approved posts (09 § Drafts, As built (TA-S1)). Only the boat's owner can change consent; crew are told so.
