@@ -144,6 +144,64 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.doesNotMatch(address(shareSelection(trip,true)),/plan=/);
   assert.doesNotMatch(address(shareSelection({...trip,slot:10})),/plan=/);
   assert.doesNotMatch(address(shareSelection({...trip,itinerary:{...copy,shown:false}})),/plan=/);
+
+  // The crew can ask for B on its own. The default used to send the full course
+  // when plotted and gave no way to include an unplotted day from the editor.
+  const {offerTrip}=await load('views'),{spotChoices}=await load('itinerary');
+  const closeUp={letter:'B',x:311,y:519};
+  for(const shown of [true,false]){
+    const itinerary={...copy,shown};
+    const spot={title:'Spot B',draft:shown?undefined:{course:{order:'CBA'}}};
+    const sender={...state,itinerary,spot,closeUp,now:start-1,turn:94};
+    let first;
+    offerTrip(sender,{querySelector:()=>null},choice=>{first=choice;});
+    const single=new URL(address(first),'https://example.test');
+    assert.equal(single.searchParams.has('plan'),false);
+    assert.match(single.hash,/~s1-B-31100-51900-94$/);
+    const hash=single.hash;
+    single.hash='';
+    assert.equal(restoreLink(single),hash);
+    const {point,plan}=spotChoices(sender);
+    assert.equal(address(point),address(first));
+    assert.equal(address(plan),address(shareSelection(trip)));
+    assert.doesNotMatch(address(plan),/\.s1-|~s1-|\.m1-|~m1-/);
+    assert.equal(spotChoices({...sender,now:start+1}).plan,undefined);
+    assert.equal(spotChoices({...sender,closeUp:{...closeUp,x:310}}).plan,undefined);
+    assert.equal(itinerary.shown,shown);
+  }
+
+  // Dispatch through the installed app, including its share-menu state.
+  // The older permission prompt can finish after an immediate point copy.
+  const app=await readFile(join(root,file('app')),'utf8');
+  const menu=app.slice(app.indexOf('let sharing=c'),app.indexOf('function show(key'));
+  const actions=app.slice(app.indexOf("case 'sharePlan':"),app.indexOf("case 'selectLink':"));
+  const dialog={open:true,querySelector:()=>dialog.status};
+  const writes=[],pasted=[];
+  let grant;
+  const wait=new Promise(resolve=>{grant=resolve;});
+  const c={sharing:{async send(key,selection){
+    const url=address(selection);
+    writes.push(url);
+    if(writes.length===1)await wait;
+    pasted.push(url);
+  }}};
+  const copyFrom=runInNewContext(menu+`
+    (next,request)=>{
+      if(dialog.status)dialog.status.isConnected=false;
+      dialog.status={isConnected:true};
+      sharing=next;
+      const key='copyPlan';
+      switch(key){${actions}}
+    }`,{c,dialog,guestOnly:true,navigator:{},tr:text=>text,readPin:null,current:null,show:null});
+  const {point,plan}=spotChoices({...state,closeUp,spot:{title:'Spot B'},itinerary:copy,now:start-1});
+  copyFrom(plan,1);
+  copyFrom(point,2);
+  const started=writes.length;
+  grant();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(pasted.at(-1),address(point),'Only the point should be left on the clipboard');
+  assert.equal(started,1);
+  assert.deepEqual(pasted,[address(plan),address(point)]);
 });
 
 test('a shared stop uses the itinerary hours, leg and warning through the return',async()=>{
