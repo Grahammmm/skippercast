@@ -188,7 +188,7 @@ dbTest('web budget: ADVISOR_GLOBAL_DAILY_LLM_WEB stops web turns while texts kee
 
 test('commands table: every 04 word in en and es, exact match after trim and lower-case', () => {
   const table = {
-    stop: ['stop', 'STOP', ' Stop. ', 'stopall', 'unsubscribe', 'cancel', 'end', 'quit', 'alto', 'parar'],
+    stop: ['stop', 'STOP', ' Stop. ', 'stopall', 'unsubscribe', 'cancel', 'end', 'quit', 'optout', 'Opt out', 'opt-out', 'alto', 'parar'],
     start: ['start', 'unstop', 'yes', 'empezar'],
     help: ['help', 'HELP', 'ayuda', '?'],
     forget: ['forget me', 'Forget  me', 'delete my data', 'olvídame', 'borra mis datos'],
@@ -197,6 +197,8 @@ test('commands table: every 04 word in en and es, exact match after trim and low
     upload_link: ['send me a link', 'link'],
   };
   for (const [command, words] of Object.entries(table)) for (const w of words) assert.equal(parseCommand(w), command, w);
+  // AGE-6621: these already mean something else (a report withdrawn, photo consent withdrawn, a place).
+  for (const w of ['cancelar', 'revoke', 'baja']) assert.equal(parseCommand(w), null, w);
   for (const w of ['stop please', 'help me rig for lingcod', 'stopping by', 'yes I want to go Saturday', '', 'end of the season']) assert.equal(parseCommand(w), null, w);
   assert.ok(Object.keys(COMMANDS).length >= 25);
 });
@@ -218,9 +220,12 @@ dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word
   assert.equal(start.intent, 'start');
   assert.deepEqual(start.actions[0], {type: 'set_status', status: 'active'});
   assert.match(texts(start)[0], /Msg & data rates may apply\. Reply HELP for help, STOP to opt out\./);
-  // On Twilio SMS, Twilio confirms STOP itself and refuses ours (21610): only the status changes.
+  // On Twilio SMS, Twilio confirms its own STOP words and refuses ours (21610): only the status changes.
   const tw = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}});
-  assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, 'stop'))).actions, [{type: 'set_status', status: 'stopped'}]);
+  for (const w of ['stop', 'STOP ', 'Unsubscribe', 'optout']) assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, w))).actions, [{type: 'set_status', status: 'stopped'}], w);
+  // AGE-6621: it does not know the Spanish words, two words or a full stop, so silence here would be the only answer.
+  for (const [w, l] of [['alto', 'es'], ['PARAR', 'es'], ['opt out', 'en'], ['Stop.', 'en']])
+    assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, w))).actions, [{type: 'send_text', text: t(l, 'stop_done')}, {type: 'set_status', status: 'stopped'}], w);
   // "yes" is START only for a stopped contact; otherwise it is an ordinary message.
   const active = setup();
   seen(active.sql);

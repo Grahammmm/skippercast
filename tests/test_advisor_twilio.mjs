@@ -126,9 +126,9 @@ test('normalize: 401 for a wrong token, a signature for another host or a differ
 
 // ---- form parsing -----------------------------------------------------------------
 
-test('form parsing: a text, an MMS with NumMedia=2, STOP and HELP as plain text', async () => {
+test('form parsing: a text, an MMS with NumMedia=2, STOP as plain text', async () => {
   const env = {...ON, ...TW};
-  for (const name of ['inbound-text.json', 'inbound-mms.json', 'inbound-stop.json', 'inbound-help.json']) {
+  for (const name of ['inbound-text.json', 'inbound-mms.json', 'inbound-stop.json']) {
     const f = fixture(name), result = inboundFromParams(new URLSearchParams(f.params), env);
     assert.ok(Array.isArray(result), name);
     const [m] = result;
@@ -149,12 +149,31 @@ test('form parsing: a text, an MMS with NumMedia=2, STOP and HELP as plain text'
   assert.equal((await quiet(() => inboundFromParams(new URLSearchParams({...base, MessageSid: 'bogus', SmsMessageSid: 'bogus'}), env))).value, 'ignore');
 });
 
+// AGE-6621: Twilio sets OptOutType only when Advanced Opt-Out handled the message, after it has replied itself.
+test('OptOutType: HELP Twilio answered is dropped; STOP is STOP under any keyword; the rest keep their text', async () => {
+  const env = {...ON, ...TW}, base = fixture('inbound-help.json').params;
+  const parse = async (Body, OptOutType) => {
+    const {OptOutType: _, ...params} = base;
+    const {value, lines} = await quiet(() => inboundFromParams(new URLSearchParams({...params, Body, ...(OptOutType ? {OptOutType} : {})}), env));
+    return {text: value === 'ignore' ? null : value[0].text, lines};
+  };
+  const help = await parse('HELP', 'HELP');
+  assert.equal(help.text, null, 'our help text would be a second reply');
+  assert.ok(help.lines.some(l => l.includes('advisor_twilio_dropped') && l.includes('help-answered')));
+  assert.equal((await parse('AYUDA', 'HELP')).text, null, 'a Spanish help keyword set up in the console');
+  for (const word of ['HELP', 'AYUDA']) assert.equal((await parse(word)).text, word, `${word} without OptOutType is ours to answer`);
+  for (const word of ['STOP', 'BAJA', 'no mas']) assert.equal((await parse(word, 'STOP')).text, 'STOP', word);
+  assert.equal((await parse('Baja')).text, 'Baja', 'without OptOutType it is a place, not an opt-out');
+  assert.equal((await parse('REVOKE', 'STOP')).text, 'REVOKE', 'also withdraws a skipper\'s photo consent');
+  assert.equal((await parse('YES', 'START')).text, 'YES', 'YES also confirms a report');
+});
+
 // ---- inbound route ----------------------------------------------------------------
 
 const ASSETS = {fetch: async request => new Response(new URL(request.url).pathname, {status: 299})};
 function queue() { const sent = []; return {sent, async send(body) { sent.push(body); }}; }
 
-dbTest('inbound route: token, signature, TwiML reply; STOP and HELP stored as text for the engine; duplicates ignored', async () => {
+dbTest('inbound route: token, signature, TwiML reply; STOP stored as text for the engine; answered HELP and duplicates ignored', async () => {
   const {sql, db} = advisorDatabase(), q = queue(), env = {ASSETS, ...ON, ...TW, DB: db, ADVISOR_QUEUE: q};
   const {value: wrong, lines} = await quiet(() => worker.fetch(twilioRequest(inboundPath('wrong'), fixture('inbound-text.json').params, {signFor: `https://skippercast.com${inboundPath('wrong')}`}), env));
   assert.equal(wrong.status, 401); assert.ok(!lines.join('\n').includes(TOKEN));
@@ -168,9 +187,9 @@ dbTest('inbound route: token, signature, TwiML reply; STOP and HELP stored as te
     assert.equal(await response.text(), TWIML_EMPTY);
   }
   const rows = sql.prepare("SELECT * FROM advisor_messages WHERE direction='in' ORDER BY created_at, rowid").all();
-  assert.deepEqual(rows.map(r => [r.channel, r.body, r.status]), [['sms', fixture('inbound-text.json')._expect.text, 'queued'], ['sms', 'STOP', 'queued'], ['sms', 'HELP', 'queued'], ['sms', 'Count board from today', 'queued']]);
-  assert.deepEqual(rows.map(r => r.provider_id), ['inbound-text.json', 'inbound-stop.json', 'inbound-help.json', 'inbound-mms.json'].map(n => fixture(n).params.MessageSid));
-  assert.equal(q.sent.length, 4);
+  assert.deepEqual(rows.map(r => [r.channel, r.body, r.status]), [['sms', fixture('inbound-text.json')._expect.text, 'queued'], ['sms', 'STOP', 'queued'], ['sms', 'Count board from today', 'queued']]);
+  assert.deepEqual(rows.map(r => r.provider_id), ['inbound-text.json', 'inbound-stop.json', 'inbound-mms.json'].map(n => fixture(n).params.MessageSid));
+  assert.equal(q.sent.length, 3);
   const media = sql.prepare('SELECT * FROM advisor_media ORDER BY provider_ref').all();
   assert.deepEqual(media.map(m => [m.provider_ref, m.mime, m.r2_key, m.publish_state]).sort(),
     [[fixture('inbound-mms.json').params.MediaUrl0, 'image/jpeg', '', 'private'], [fixture('inbound-mms.json').params.MediaUrl1, 'image/png', '', 'private']].sort());
@@ -179,7 +198,7 @@ dbTest('inbound route: token, signature, TwiML reply; STOP and HELP stored as te
   // Twilio retries a webhook it thinks failed: the same MessageSid changes nothing.
   const {value: again} = await quiet(() => worker.fetch(twilioRequest(inboundPath(), fixture('inbound-text.json').params), env));
   assert.equal(again.status, 200); assert.equal(await again.text(), TWIML_EMPTY);
-  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 4); assert.equal(q.sent.length, 4);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 3); assert.equal(q.sent.length, 3);
   assert.equal((await worker.fetch(twilioRequest(inboundPath(), fixture('inbound-text.json').params), {ASSETS, DB: db})).status, 404, 'gated like every advisor path');
 });
 

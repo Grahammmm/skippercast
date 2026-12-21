@@ -277,9 +277,15 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
 function drop(reason: string): 'ignore' { advisorLog('info', 'advisor_twilio_dropped', {reason, count: 1}); return 'ignore'; }
 
 /**
- * Signed inbound parameters as one InboundMessage. STOP, HELP and every other
- * keyword arrive as plain text: whatever Twilio forwards reaches the engine,
- * which owns the STOP/START/HELP paths (OptOutType is not needed for that).
+ * Signed inbound parameters as one InboundMessage. Keywords arrive as plain
+ * text and reach the engine, which owns the STOP/START/HELP paths, with two
+ * exceptions. Twilio adds OptOutType only when Advanced Opt-Out handled the
+ * message, and by then it has already replied:
+ *   HELP  is dropped, so the person does not get the help text twice;
+ *   STOP  reads as STOP whatever keyword the owner set up in the console, so
+ *         the contact is stopped here too. REVOKE keeps its text: from a
+ *         skipper it also withdraws the photo consent (intake/skippers.ts), and
+ *         Twilio's refusal of our answer (21610) then stops the contact.
  */
 export function inboundFromParams(params: URLSearchParams, env: Env): InboundMessage[] | 'ignore' {
   // A status callback posted to the inbound URL, or anything that is not a received message.
@@ -290,7 +296,10 @@ export function inboundFromParams(params: URLSearchParams, env: Env): InboundMes
   if (!MESSAGE_SID.test(providerId)) return drop('no-sid');
   const from = e164(params.get('From'));
   if (!from) return drop('not-nanp');
-  const text = (params.get('Body') ?? '').trim();
+  const optOut = params.get('OptOutType');
+  if (optOut === 'HELP') return drop('help-answered');
+  const body = (params.get('Body') ?? '').trim();
+  const text = optOut === 'STOP' && !/^revoke$/i.test(body) ? 'STOP' : body;
   const count = Math.min(MAX_MEDIA_URLS, Math.max(0, Math.floor(Number(params.get('NumMedia') ?? 0)) || 0));
   const media: InboundMedia[] = [];
   for (let i = 0; i < count; i++) {

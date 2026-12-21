@@ -80,7 +80,7 @@ Twilio's console shows the port **Completed** and the number under Active Number
   ```
   with the same token as the BlueBubbles webhook. Use exactly `https://skippercast.com` (no `www`, no trailing slash): Twilio signs the URL it calls, and the Worker rebuilds it from `ADVISOR_PUBLIC_BASE`, so any other spelling fails the signature check with `401`. In the Messaging Service's **Integration** settings, choose **Defer to sender's webhook** (or put the same URL there): exactly one place should point Twilio at this URL.
 - [ ] **No status callback in the console.** The Worker sets `StatusCallback` on every message it sends (`/api/advisor/inbound/twilio-status/<token>`); leave the console's status callback fields empty.
-- [ ] **HELP auto-reply.** In the Messaging Service's **Opt-Out Management** (Advanced Opt-Out), set the HELP reply to the engine's help wording (keep the two identical; [§ HELP and STOP wording](#help-and-stop-wording)). Leave Twilio's STOP handling on: it is what carriers require, and the Worker relies on Twilio's error 21610 to stop a contact who opted out through Twilio.
+- [ ] **HELP auto-reply.** In the Messaging Service's **Opt-Out Management** (Advanced Opt-Out), set the HELP reply to the engine's help wording (keep the two identical; [§ HELP and STOP wording](#help-and-stop-wording)). Add Spanish under the language-specific keywords: opt-out `ALTO` and `PARAR`, opt-in `EMPEZAR`, help `AYUDA`, each with the engine's Spanish reply. Do not add `CANCELAR` (it withdraws a catch report). Remove `YES` from the opt-in keywords and `REVOKE` from the opt-out keywords: people answer YES to confirm a report, and skippers text REVOKE to withdraw photo consent. Turning Advanced Opt-Out on is one-way; only Twilio support can turn it off. Leave Twilio's STOP handling on: it is what carriers require, and the Worker relies on Twilio's error 21610 to stop a contact who opted out through Twilio.
 - [ ] **Set the sender secret:** `gh secret set TWILIO_FROM` and paste the number in E.164 (`+1` and ten digits). It reaches the Worker with the deploy below.
 - [ ] **Outbound check** from your laptop:
   ```bash
@@ -102,7 +102,7 @@ Twilio's console shows the port **Completed** and the number under Active Number
     "SELECT created_at, direction, channel, status, error FROM advisor_messages ORDER BY created_at DESC LIMIT 6"
   ```
   shows your `in` row on channel `sms` and an `out` row `sent`. An inbound text that got no reply before the switch was held; the next cron tick (15 minutes) sends it through Twilio if it is less than 6 hours old.
-- [ ] **STOP and HELP forwarding (record the answer).** From your phone, text `HELP`, then `STOP`, then `START`. Twilio auto-replies to HELP and STOP itself. Rerun the query above with `substr(body,1,10) AS body` added to the columns (your own texts only) and note which of `HELP`, `STOP` and `START` appear as `in` rows: those are the keywords Twilio also forwards to the webhook. Write the result, with the date, in [03 § Twilio adapter](../../plans/text-advisor/03-channels.md) under "STOP/HELP forwarding", and fix [02 § STOP](../../plans/text-advisor/02-data-model.md) if it says otherwise. Finish with `START` so your own number is not left opted out (Twilio refuses sends to an opted-out number with error 21610).
+- [ ] **STOP and HELP forwarding (record the answer).** From your phone, text `HELP`, then `STOP`, then `START`. Twilio auto-replies to HELP and STOP itself. Rerun the query above with `substr(body,1,10) AS body` added to the columns (your own texts only): `STOP` and `START` must appear as `in` rows. `HELP` must not, and your phone must show exactly one help reply (Twilio's; Workers Logs has `advisor_twilio_dropped` with `help-answered`). Repeat with `AYUDA`, then `ALTO`: one Spanish reply each. (`START` and `EMPEZAR` bring two: Twilio's line and our welcome.) Write the result, with the date, in [03 § Twilio adapter](../../plans/text-advisor/03-channels.md) under "STOP/HELP forwarding", and fix [02 § STOP](../../plans/text-advisor/02-data-model.md) if it says otherwise. Finish with `START` so your own number is not left opted out (Twilio refuses sends to an opted-out number with error 21610).
 
 If something goes wrong after the switch, do not set `ADVISOR_CHANNEL` back (the relay cannot send for a ported number). Set the repository variable `ADVISOR_REPLIES_ENABLED=false` and deploy: inbound texts are stored and held, nothing is sent, until you fix it and set it back to `true`.
 
@@ -149,8 +149,8 @@ Paste-ready text for the brand and campaign forms (step 0). Keep the wording tru
 
 **Opt-out and help keywords**
 
-- Opt-out: `STOP`, `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT` (and Spanish `ALTO`, `PARAR`). Opt back in: `START`, `UNSTOP`.
-- Help: `HELP` (and `AYUDA`).
+- Opt-out: `STOP`, `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`, `OPTOUT` (and Spanish `ALTO`, `PARAR`). Opt back in: `START`, `UNSTOP`.
+- Help: `HELP`, `INFO` (and `AYUDA`).
 
 **Message flow summary**
 

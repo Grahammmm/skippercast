@@ -35,7 +35,7 @@ import {inBetaScope} from './gate.ts';
 import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
-import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage} from './intents.ts';
+import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
 import {t, both} from './strings.ts';
 import type {StringKey} from './strings.ts';
@@ -660,9 +660,10 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
   const {contact, settings, language, say} = c;
   switch (command) {
     case 'stop': {
-      // Twilio answers STOP on SMS itself and refuses our confirmation (21610), so it is skipped there (03 § Twilio "As built").
-      const twilioSms = settings.channel === 'twilio' && contact.channel === 'sms';
-      return {actions: [...(twilioSms ? [] : [say('stop_done')]), {type: 'set_status', status: 'stopped'}], intent: 'stop'};
+      // Twilio answers its own STOP words on SMS and refuses our confirmation (21610), so it is skipped for those
+      // (03 § Twilio "As built"). It does not know ALTO or PARAR unless the owner adds them, so we confirm them.
+      const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(c.message.body ?? '');
+      return {actions: [...(answered ? [] : [say('stop_done')]), {type: 'set_status', status: 'stopped'}], intent: 'stop'};
     }
     case 'start':
       if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};
