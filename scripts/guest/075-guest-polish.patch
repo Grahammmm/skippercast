@@ -34,7 +34,7 @@
      ${substrate(card,ctx.mode)?html`<button class="primary" data-do="focusLayer:${id}">${tr('See habitat map')} ${icon('map',19)}</button>`:
 --- a/spanish.js
 +++ b/spanish.js
-@@ -1638,5 +1638,20 @@
+@@ -1698,5 +1698,20 @@
    "USGS CoNED · {0} across. Heights exaggerated. Gaps are unknown.": "USGS CoNED · {0} de ancho. La altura está exagerada. Se desconocen los datos en los espacios vacíos.",
    "15 MIN DRIFT EXAMPLE": "EJEMPLO DE DERIVA DE 15 MIN",
    "NEARBY DEPTHS": "PROFUNDIDADES CERCANAS",

@@ -4,7 +4,11 @@
 
 - Small links, buttons and expandable rows on the guest Trip, Port, Places and About screens are easier to tap. While a port opens, the page shows an outline of the trip instead of a blank screen. Port highlights name the coast (for example the Mendocino–Sonoma coast), not the survey district. About now starts with a short description of SkipperCast and where to find help. A port without listed boats explains why and points to its local operators.
 
+- The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.
+
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
+
+- Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
 
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
