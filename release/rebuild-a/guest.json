@@ -418,7 +418,7 @@
     "client/rebuild-a/9ba2424af790d98fda2a/art/coasts/small/shelter-cove.webp": "e092dfdc796b76a71b5bcfe8290a8ab588fe12c67c3e40715d7558c74a03ec98",
     "client/rebuild-a/9ba2424af790d98fda2a/art/coasts/small/ventura.webp": "36788a8cf4caaff16fd8aabf5c0df8c12950abf859802d837a426c9b9d06d620",
     "server/worker/share-card.mjs": "2d1b36661780d36143863b84bf8bd7eacf8763f0dedf4d2c52293cc15e11ed49",
-    "server/worker/card-info.mjs": "fd6c370efe998f387af16ee2c664a21b1bd7c42bdee2f6249214059ce4366e03",
+    "server/worker/card-info.mjs": "bcf0628b7a1c8b2ddca6aee0f3e938ce240ac14dfb9ecf02fd5e7b5f21ff5e0c",
     "server/worker/card-data.mjs": "7f9515b6aa13b34b101874a4e49b61f42e11ff338847411c9d6cbeac98a16417",
     "server/worker/card-layout.mjs": "7628134e09a0a974f08875517368be882cf5c9ebbd0e5034ba043458b11c472f",
     "server/worker/card-type.mjs": "41fb2334ea5212fcb23db578cff0c432d4b00858e42e6fdc9fea8e701b496278",

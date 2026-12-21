@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Draft boat plans now keep their warning in shared pictures and clips, including when a check is missing for the return. Spanish plans also describe the launch equipment in Spanish.
+
 - Follow a second link to the same charter boat to see and share that example. Back and Forward restore the matching fare, gear, hours and forecast. Private costs and questions stay out of the next example.
 
 - Shared boat pages and lists now wait for your group and trip before showing a fare. Boat details and operator links stay available if the calculator cannot load.

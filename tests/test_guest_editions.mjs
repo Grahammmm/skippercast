@@ -1190,8 +1190,18 @@ test('the share poster keeps the trip and aggregate fleet distinct and private f
     {letter:'C',arrive:start+1200,leave:start+5700},
     {letter:'A',arrive:start+6500,leave:start+12720}
   ]};
-  const plan={speed:18,back:12,route,ramp:{name:'Public launch'}};
-  const share=()=>copy({...context,view:'map'},plan);
+  const {boatNotice}=await load('itinerary');
+  const plan={speed:18,back:12,route,ramp:{name:'Public launch'},notice:boatNotice};
+  const area={region:'coast',zones:['Outer']};
+  const pack={id:area.region,zones:[{zone:'Outer',checked:start-200,events:[]}]};
+  const share=()=>copy({...context,view:'map',now:start,area,pack,
+    place:{...context.place,region:area.region},itinerary:plan},plan);
+  assert.equal(share().draft,'Draft');
+  assert.match(share().condition,/exceed the reference boat’s limits/);
+  assert.equal(trip.draft,'');
+  route.worst=3;
+  assert.equal(share().draft,'');
+  route.worst=2;
   assert.equal(share().estimate,'Est. return 11:28 am');
   assert.match(share().date,/Back by 12 pm PT/);
   assert.deepEqual(share().visits.map(s=>s.letter+': '+s.out),['C: 8:35 am','A: 10:32 am']);
@@ -1248,10 +1258,6 @@ test('plan and downloadable image retain the alert covering the return',async()=
   assert.equal(route.warning,'Small Craft Advisory · Gale Watch');
   assert.match(route.bulletin,/until 6:00 pm.*Gale Watch from 6:00 pm/);
   assert.equal(plan(back-3600).warning,route.warning);
-  const ctx={mode:'Boat',place:{name:'Morro Bay'},r:{start,checked:true,card:{name:'Reef fish'},fishing:{score:3}}};
-  const art=copy(ctx,{route,back:19,ramp,speed:12});
-  assert.match(art.message,/Small Craft Advisory · Gale Watch/);
-  assert.doesNotMatch(art.message,/Too late/);
   // On the chart, a 7 am–7 pm trip used to open only the 7–10 am notice.
   const {assess}=await load('day');
   const {warnings,mapClock}=await load('views');
@@ -1264,6 +1270,12 @@ test('plan and downloadable image retain the alert covering the return',async()=
     pack:{id:'coast',zones:[{zone:'Outer',checked:now,events}]}};
   chart.r={...assess(chart,start,3),slot:7};
   chart.itinerary={notice:boatNotice,shown:true,back:19,key:'morro-bay:2026-12-20:7:reef-fish',route};
+  const itinerary={...chart.itinerary,ramp,speed:12};
+  const art=copy({...chart,place:{...chart.place,name:'Morro Bay'},itinerary,
+    r:{...chart.r,card:{name:'Reef fish'},fishing:{score:3}}},itinerary);
+  assert.equal(art.draft,'Draft');
+  assert.match(art.message,/Small Craft Advisory · Gale Watch · Storm Watch/);
+  assert.doesNotMatch(art.message,/Too late|Before/);
   const notice=()=>String(warnings(chart)).split('Other times');
   const [active,other]=notice();
   assert.match(active,/7 am–7 pm PT.*Draft only.*During this trip.*Small Craft Advisory.*Gale Watch.*Storm Watch/s);
