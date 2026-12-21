@@ -276,7 +276,7 @@ test('status_page_spanish_english_names: published English names carry lang="en"
   const th = (name, lang) => `<th scope="row"${lang ? ' lang="en"' : ''}>${name}</th>`;
   for (const name of ['GOES East and West longwave infrared imagery (nowCOAST WMS time index)', 'Odd &lt;b&gt;&quot;name&quot;&lt;/b&gt; &amp; co',
     'NOAA wind forecast tiles', 'Forecast model tiles']) assert.ok(es.includes(th(name, true)), name);
-  for (const name of ['Fuente de condiciones en vivo', 'Boyas: Morro Bay', 'Informes de desembarques', 'Páginas de normas de pesca y áreas protegidas']) {
+  for (const name of ['Fuente de condiciones en vivo', 'Boyas: Morro Bay', 'Informes de desembarques', 'Páginas de reglas de pesca y áreas protegidas']) {
     assert.ok(es.includes(th(name, false)), `${name} is Spanish, not tagged English`);
   }
   assert.equal((es.match(/<th scope="row"/g) || []).length, (en.match(/<th scope="row"/g) || []).length, 'same row count in both languages');

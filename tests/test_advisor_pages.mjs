@@ -422,7 +422,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     const warning = await lead(url => url.endsWith('intelligence.json') ? null : deps.feeds(url));
     assert.match(warning, language === 'en' ? />Skip</ : />Mejor no</);
     assert.match(warning, /hidden data-port-expired="keep"/, 'keep the warning when the hourly outlook expires');
-    const gale = language === 'en' ? 'a gale warning offshore' : 'un aviso de vientos muy fuertes mar adentro';
+    const gale = language === 'en' ? 'a gale warning offshore' : 'un aviso de galerna mar adentro';
     assert.ok(later.includes(gale) && warning.includes(gale));
     // Both zones can carry the same named event at the same time.
     const coast = sources['alerts-PZZ645'].data;
@@ -431,7 +431,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     const both = (await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps)).body;
     const reason = both.split('id="today-title"')[1].split('</section>')[0];
     assert.ok(reason.includes(language === 'en' ? 'a gale warning along the coast and offshore' :
-      'un aviso de vientos muy fuertes en la costa y mar adentro'));
+      'un aviso de galerna en la costa y mar adentro'));
     for (const zone of ['PZZ645', 'PZZ670']) assert.ok(both.includes(zone + ' · Gale Warning'));
     coast.alerts = [{event: 'Small Craft Advisory', onset: iso(NOW + 600000), headline: 'DO NOT COPY'}];
     const mixedZones = await lead(deps.feeds);
@@ -448,12 +448,12 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     const same = await lead(deps.feeds);
     assert.ok(same.includes(language === 'en' ?
       'a gale warning and a small craft advisory along the coast and offshore' :
-      'un aviso de vientos muy fuertes y una advertencia para embarcaciones pequeñas en la costa y mar adentro'));
+      'un aviso de galerna y una advertencia para embarcaciones pequeñas en la costa y mar adentro'));
     assert.doesNotMatch(same, /DO NOT COPY/);
     coast.alerts = [];
     offshore.alerts = [{event: 'Gale Watch'}];
     const watch = await lead(deps.feeds);
-    assert.ok(watch.includes(language === 'en' ? 'a gale watch offshore' : 'una alerta por posibles vientos muy fuertes mar adentro'));
+    assert.ok(watch.includes(language === 'en' ? 'a gale watch offshore' : 'una vigilancia de galerna mar adentro'));
     assert.doesNotMatch(watch, /gale warning|aviso de vientos/i);
     offshore.alerts = [{event: 'Special Marine Warning'}];
     assert.ok((await lead(deps.feeds)).includes(language === 'en' ?
