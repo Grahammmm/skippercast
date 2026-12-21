@@ -6,7 +6,8 @@
     <meta name="description" content="Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go." />
     <title>SkipperCast · Fishing forecasts, tides and maps</title>
     <!-- Search and link previews (docs/web-app.md#search-and-link-previews): one canonical home, the share card v1's dist/index.html carried until FE-61,
-         and WebSite and Organization structured data (Google reads the site name from WebSite on the home page). The JSON-LD block is data, not script,
+         and WebSite, Organization (logo and social profiles) and WebApplication structured data (Google reads the site name from WebSite on the home page;
+         no price or offer claims). The JSON-LD block is data, not script,
          so the CSP's script-src does not apply to it. -->
     <link rel="canonical" href="https://skippercast.com/" />
     <meta property="og:type" content="website" />
@@ -28,7 +29,12 @@
     <script type="application/ld+json">
       [
         {"@context": "https://schema.org", "@type": "WebSite", "name": "SkipperCast", "url": "https://skippercast.com/"},
-        {"@context": "https://schema.org", "@type": "Organization", "name": "SkipperCast", "url": "https://skippercast.com/", "logo": "https://skippercast.com/app-icon-512.png"}
+        {"@context": "https://schema.org", "@type": "Organization", "@id": "https://skippercast.com/#organization", "name": "SkipperCast", "url": "https://skippercast.com/", "logo": "https://skippercast.com/app-icon-512.png",
+         "sameAs": ["https://www.instagram.com/skippercast.app/", "https://www.facebook.com/profile.php?id=61596800830715", "https://alternativeto.net/software/skippercast/"]},
+        {"@context": "https://schema.org", "@type": "WebApplication", "name": "SkipperCast", "url": "https://skippercast.com/",
+         "description": "Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go.",
+         "applicationCategory": "SportsApplication", "operatingSystem": "Web", "browserRequirements": "Requires JavaScript.",
+         "publisher": {"@id": "https://skippercast.com/#organization"}}
       ]
     </script>
     <!-- Cast Eye. Keep the existing manifest identity and theme. -->

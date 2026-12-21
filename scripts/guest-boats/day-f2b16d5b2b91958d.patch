@@ -1,0 +1,35 @@
+--- a/day.js
++++ b/day.js
+@@ -79,2 +79,3 @@
+ }
++const sampleLabels=new WeakMap();
+ function groupFare(el,group){
+@@ -83,11 +84,9 @@
+   const max=group.get('limit')||el.dataset.max;
+-  const examples=JSON.parse(el.dataset.examples||'[]');
+-  const sample=examples[integer('day',2,group)]||examples[0];
++  const sample=JSON.parse(el.dataset.examples||'[]')[integer('day',2,group)];
+   const cents=sample?.[3]||el.dataset.cents;
+   const label=el.previousElementSibling;
+-  if(sample){
+-    const price=money.format(cents/100);
+-    const fare=sample===examples[0]?price.replace(/\.00$/,''):price;
+-    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+fare+' per adult';
+-  }
++  if(sample && group.has('day')){
++    if(!sampleLabels.has(el))sampleLabels.set(el,label.textContent);
++    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
++  }else if(sampleLabels.has(el))label.textContent=sampleLabels.get(el);
+   const rentals=gear==='1'?rods*1500+kits*1000:0;
+@@ -193,2 +192,3 @@
+ }
++byId('share').hidden=false;
+ byId('share').onclick=()=>share(publicLink);
+@@ -350,7 +350,3 @@
+ }
+-// Only the browser sees the choices in a shared link. Keep prices,
+-// controls and times out of the first paint until those choices apply.
+ openLink();
+-for(const el of all('[data-pending]'))el.hidden=true;
+-for(const el of all('[data-ready],#share'))el.hidden=false;
+ addEventListener('hashchange',openLink);
