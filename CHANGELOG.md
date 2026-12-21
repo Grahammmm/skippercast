@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.
+
 - Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
 
 - Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
