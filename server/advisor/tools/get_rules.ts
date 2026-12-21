@@ -5,7 +5,7 @@
 // empty list is still a real answer (the engine's rules guard counts any call
 // that is not an error or `unavailable`): the model then says to check CDFW.
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
-import {lookupRules, type Rule} from '../answers/rules.ts';
+import {closedWindow, evidenceLapsed, evidenceYear, lookupRules, outOfEvidenceYear, type Rule} from '../answers/rules.ts';
 import {contactRegion, rulesSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
@@ -18,13 +18,46 @@ const MAX_RULES = 6, NOTE = 280, SHORT_NOTE = 100;
 /** How to say a dated rule (slice 6b): in force through its date; after it, never "allowed now". */
 export const DATED_NOTE = 'dated_rules hold on day: mention each touching their trip (their fish\'s season; a shore, pier, kayak or near-shore gear rule). in_force: through valid_through. check_cdfw: it may have ended or been extended, check CDFW first; never say it is allowed now. extension: only what it says, never a newer limit. applies "may": only on the side of the line it names. review_required: "double-check" + the source.';
 const clip = (s: string | null, n: number): string | null => s && s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s;
-const row = (r: Rule, n: number) => ({
+/** A rule row as rulesForDay hands it on: `reviewed_for` marks a restriction kept on a day outside its "<year> only." year. */
+export type DayRule = Rule & {reviewed_for?: number};
+const row = (r: DayRule, n: number) => ({
   species_key: r.species_key, label: r.species_label, applies_as: r.applies_as,
   size_min_in: r.size_min_in, size_max_in: r.size_max_in, bag_limit: r.bag_limit, bag_notes: clip(r.bag_notes, n),
   season_open: r.season_open, season_close: r.season_close, depth_limit_ft: r.depth_limit_ft,
   area_notes: clip(r.area_notes, n), gear_notes: clip(r.gear_notes, n),
   source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10), review_due: r.review_due, stale: r.stale,
+  // AGE-915 (#4676 RETURN 2): "<year> only." ends area_notes, past both clips; the field carries it whole. On a day in
+  // another year a kept restriction carries reviewed_for instead (RETURN 3): it is not said to hold only in that year.
+  ...(r.reviewed_for ? {reviewed_for: r.reviewed_for} : evidenceYear(r) ? {only_year: Number(evidenceYear(r))} : {}),
 });
+/** How to say a row the table reviewed for one year only (only_year), a restriction last reviewed for another year
+ * (reviewed_for), and season rows left out because the trip day is in another year. */
+export const ONLY_YEAR_NOTE = 'only_year: that row holds in that year only.';
+export const REVIEWED_FOR_NOTE = 'reviewed_for: a limit or no-take rule last reviewed for that year, not a season: quote it with its source and "double-check"; never say it has ended or no longer applies.';
+export const lapsedNote = (n: number, years: string, day: string) =>
+  `${n} season row${n > 1 ? 's' : ''} reviewed for ${years} only ${n > 1 ? 'are' : 'is'} left out: no season is confirmed for ${day} in this table. Say the season for that day is not confirmed, double-check with CDFW and give the link; never quote a ${years} season for it.`;
+
+/** Whether a row states a season: open or close bounds, or a named closed window ("Closed window: ..."). */
+const statesWindow = (r: Rule): boolean => r.season_open !== null || r.season_close !== null || closedWindow(r) !== null;
+
+/**
+ * The rows get_rules may quote for a trip day (AGE-915, #4676 RETURN 2 and 3). On a day in another year than its
+ * "<year> only." marker:
+ * - a season row (bounds or a closed window) is left out: its season is not evidence for that day, and its label and
+ *   notes word that year's window; every other row of the same level then reads stale, as fishid.ts evidenceLapsed does
+ *   for the photo reply, except a closure in force on the day (the recurring Jan 1 - Mar 31 boat closure);
+ * - any other row (a bag, size or no-take restriction such as giant sea bass: bag 0, return incidental fish) is kept,
+ *   with its source, as stale and reviewed_for that year: a prohibition is never dropped for being last reviewed in 2026.
+ */
+export function rulesForDay(rules: Rule[], day: string): {rules: DayRule[]; lapsed: Rule[]} {
+  const old = rules.filter(r => outOfEvidenceYear(r, day));
+  if (!old.length) return {rules, lapsed: []};
+  const lapsed = old.filter(statesWindow);
+  const kept = rules.filter(r => !lapsed.includes(r)).map((r): DayRule => old.includes(r)
+    ? {...r, stale: true, reviewed_for: Number(evidenceYear(r))}
+    : r.stale || !evidenceLapsed(lapsed, r, day) ? r : {...r, stale: true});
+  return {rules: kept, lapsed};
+}
 
 /**
  * Keep the whole get_rules result inside the engine's tool-result limit (engine.ts cuts longer JSON, which would not parse
@@ -64,21 +97,25 @@ export const getRules: AdvisorTool = {
     const named = {species_key: matched ?? species.slice(0, ASKED_MAX)};
     const wanted = typeof input.region === 'string' && regionConfig(input.region) ? input.region : contactRegion(ctx.contact, ctx.settings);
     const known = ALL_SPECIES_KEYS.has(canonicalSpecies(species));   // as links.ts linkPath('rules:<key>'): only a link that resolves
-    const rules = (await lookupRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now})).slice(0, MAX_RULES);
     // Rules that end on their own date (slice 6b) for the trip day, or today. They and the note come before the table rows,
     // and fitRules keeps the whole result inside the engine limit so neither is ever cut off.
     const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
+    const found = rulesForDay(await lookupRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now}), day);
+    const rules = found.rules.slice(0, MAX_RULES);
+    const years = [...new Set(found.lapsed.map(r => evidenceYear(r)!))].sort().join(' and ');
+    const yearNotes = [found.lapsed.length ? lapsedNote(found.lapsed.length, years, day) : '',
+      rules.some(r => !r.reviewed_for && evidenceYear(r)) ? ONLY_YEAR_NOTE : '', rules.some(r => r.reviewed_for) ? REVIEWED_FOR_NOTE : ''];
     const dated = datedRules(wanted, day, undefined, matched);
     // The region's named protected areas (slice 6c-1), only with settings.mpaNotice (no deployment sets it before slice
     // 6c-2's reply path); kept whole beside the dated rules, never cut for table rows. Off, the result is as before.
     const mpa = ctx.settings.mpaNotice === true ? mpaNotice(wanted) : null;
     const fixed = {...(dated.length ? {day, dated_rules: dated} : {}), ...(mpa ? {mpa_notice: mpa} : {})};
-    const anyStale = rules.some(r => r.stale);
+    const anyStale = found.lapsed.length > 0 || rules.some(r => r.stale);
     const link = known ? `{{link:rules:${species}}}` : '{{link:rules}}';
     // Last resort when even the zero-row result is too long: no rule shown, dated rules + notice + guidance + link kept whole.
     const noCall = (cut: number) => ({
       species_key: named.species_key, region: wanted, ...fixed,
-      note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.',
+      note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.', ...yearNotes,
         mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link, any_stale: anyStale, rules_not_shown: cut, rules: [],
     });
@@ -86,6 +123,7 @@ export const getRules: AdvisorTool = {
       ...named, region: wanted, ...fixed,
       note: [rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
         cut ? `${cut} more rule row${cut > 1 ? 's' : ''} not shown (too long to send): say there are more rules and give the link.` : '',
+        ...yearNotes,
         mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link,
       any_stale: anyStale,
