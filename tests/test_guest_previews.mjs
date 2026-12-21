@@ -49,6 +49,11 @@ test('a Spanish trip keeps language links free of trip choices and uses the veri
     '<link rel="alternate" hreflang="en" href="'+en+'&amp;lang=en">',
     '<link rel="alternate" hreflang="es" href="'+es+'">']);
   assert.match(html,/Morro Bay · Ruta en lancha/);
+  for(const [place,launch,esName,enName] of [['port-san-luis',1082,'grúa','hoist'],['shelter-cove',1311,'rampa con tractor','tractor']]){
+    const link=plan.replace('morro-bay',place).replace('1465',launch);
+    assert.ok((await (await read(link+'&lang=es')).text()).includes(' · '+esName));
+    assert.ok((await (await read(link)).text()).includes(' · '+enName));
+  }
   assert.match(html,/og:locale" content="es_US"/);
   assert.match(html,/7:00 – 12:00 PT/);
   assert.match(html,/No usar para navegar/);
