@@ -4,6 +4,8 @@
 
 - From Jan 1, 2027, boat answers, photo ID replies and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
 
+- When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
+
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
 - Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
