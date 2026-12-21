@@ -114,7 +114,7 @@ dbTest('stage 0: the daily message cap answers once a day and keeps the counter 
   inbound(sql, 'yesterday', {ago: 60 * 20, status: 'done'});   // 2026-10-02 21:00 local: not today
   const first = await run(env, contactRow(sql), inbound(sql, 'one more'));
   assert.equal(first.intent, 'capped');
-  assert.deepEqual(texts(first), ["You've hit today's limit with me. Back tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt"]);
+  assert.deepEqual(texts(first), ["You've reached today's message limit. Ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt"]);
   assert.deepEqual([contactRow(sql).messages_today, contactRow(sql).messages_day], [4, '2026-10-03']);
   const second = await run(env, contactRow(sql), inbound(sql, 'and another'));
   assert.deepEqual(second, {actions: [], intent: 'capped'}, 'the capped reply goes out once a day');

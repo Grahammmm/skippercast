@@ -59,13 +59,28 @@ for (const seed of ['dataset', 'feed+dataset']) {
     const openDays = seed === 'dataset';
 
     for (const key of ['cabezon', 'kelp-greenling', 'rock-greenling']) {
-      for (const day of ['2026-12-20', '2027-01-15']) {
+      // The Oct 1 - Mar 31 own-row closure is "2026 only." (#4676): in Jan 2027 the area's Jan 1 - Mar 31 closure (confirmed
+      // for 2027) is quoted instead. Either way the day reads closed from a boat, never open.
+      for (const [day, window] of [['2026-12-20', 'Oct 1 to Mar 31'], ['2027-01-15', 'Jan 1 to Mar 31']]) {
         const text = await reply('southern-california', key, day);
-        assert.match(text, /closed from a boat Oct 1 to Mar 31/, `${key} ${day}: ${text}`);
+        if (key === 'rock-greenling' && day.startsWith('2027')) {
+          // Rock greenling has no host row binding (only lingcod, cabezon and kelp greenling do), so with its own 2026 window
+          // lapsed the reply says double-check, and planning never reads the day as plainly open.
+          assert.match(text, /due for review, so double-check with CDFW/, `${key} ${day}: ${text}`);
+          const s = await brief('southern-california', key, day);
+          assert.ok(s.status !== 'open' || s.stale, `${key} ${day}: ${s.line}`);
+          continue;
+        }
+        assert.match(text, new RegExp(`closed from a boat ${window}`), `${key} ${day}: ${text}`);
         assert.doesNotMatch(text, /open all year/, `${key} ${day}`);
-        await limited('southern-california', key, day, 'Oct 1 to Mar 31');
+        await limited('southern-california', key, day, window);
       }
-      if (openDays) assert.equal(await season('southern-california', key, '2027-05-15'), 'open', `${key} in May`);
+      // In May 2027 the 2026 boat season ("2026 only.") has lapsed (#4676): planning flags the day for review, never a plain open.
+      if (openDays) {
+        const may = await brief('southern-california', key, '2027-05-15');
+        assert.equal(may.stale, true, `${key} in May 2027: ${may.line}`);
+        assert.equal(await season('southern-california', key, '2026-05-15'), 'open', `${key} in May 2026`);
+      }
     }
     for (const region of REGIONS) {
       const text = await reply(region, 'lingcod', '2027-01-15');

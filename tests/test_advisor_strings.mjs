@@ -42,6 +42,17 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
   assert.match(t('es', 'stop_done'), /^SkipperCast: te diste de baja/);
 });
 
+// AGE-6621 (duet #283, #300): the owner approves the wording before launch.
+test('HELP names SkipperCast, STOP and a contact; the STOP reply says how to return; every opt-out line reads the same', () => {
+  for (const l of LANGUAGES) {
+    assert.match(t(l, 'help'), /^SkipperCast\b.*\bSTOP\b.*skippercast\.com$/, l);
+    assert.match(t(l, 'stop_done'), /\bSTART\b/, l);
+  }
+  const optOut = Object.entries(STRINGS).filter(([, entry]) => entry.en.includes('STOP to opt out'));
+  for (const key of ['welcome', 'crew_invite', 'skipper_invite', 'skipper_invite_boat']) assert.ok(optOut.some(([k]) => k === key), key);
+  for (const [key, entry] of optOut) assert.match(entry.es, /\bSTOP para darte de baja\b/, `${key}.es`);
+});
+
 test('links: every placeholder kind, ?s=txt, one link at most, unknown ones dropped', () => {
   const base = 'https://skippercast.com';
   assert.equal(linkPath('port:morro-bay'), '/ports/morro-bay?s=txt');
