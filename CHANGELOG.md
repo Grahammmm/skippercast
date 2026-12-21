@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
+
 - Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
 
 - Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
