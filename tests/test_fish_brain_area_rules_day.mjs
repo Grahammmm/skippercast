@@ -64,11 +64,12 @@ dbTest('the real table, every row approved: southern white seabass is open all y
   // reads closed or double-check: CDFW 14 CCR 28.35 "(b) Season: Open all year", only the bag drops Mar 15-Jun 15. The
   // rows fall due for review 90 days after their check (2027-03-06), so the spring days are read as if re-confirmed.
   sql.exec("UPDATE advisor_rules SET review_due = '2027-12-31' WHERE species_key = 'white-seabass'");
-  for (const iso of ['2026-12-13T18:00:00Z', '2027-03-14T18:00:00Z', '2027-04-15T18:00:00Z', '2027-06-15T18:00:00Z']) {
+  // The statewide row cites the approved 2027 language read 2026-12-20 (#4677), so the December day is after that check.
+  for (const iso of ['2026-12-21T18:00:00Z', '2027-03-14T18:00:00Z', '2027-04-15T18:00:00Z', '2027-06-15T18:00:00Z']) {
     const south = await at('san-diego', iso);
     assert.deepEqual([south.rows, ...south.days], [2, 'open', 'open'], `${iso}: the 3-fish row and the spring sub-rule`);
   }
-  assert.deepEqual((await at('morro-bay', '2026-12-13T18:00:00Z')).days, ['open', 'open'], 'the central 3-fish row is a season');
+  assert.deepEqual((await at('morro-bay', '2026-12-21T18:00:00Z')).days, ['open', 'open'], 'the central 3-fish row is a season');
   // The southern copy is the statewide row itself: the same fields as the central copy but the jurisdiction (the importer
   // gives each table row its own id).
   const copies = sql.prepare(`SELECT jurisdiction, species_label, size_min_in, bag_limit, bag_notes, season_open, season_close, area_notes,
