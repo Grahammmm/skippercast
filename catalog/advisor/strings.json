@@ -3,20 +3,20 @@
   "description": "Every user-facing string the Text Advisor engine sends without the model (docs/plans/text-advisor/04-advisor-engine.md), in English and Spanish. server/advisor/strings.ts t(language, key, vars) reads this file; {name} is a variable, {{link:...}} a placeholder server/advisor/links.ts resolves. tests/test_advisor_strings.mjs requires both languages for every key and the same variables in each. The help text is the wording of docs/operations/runbooks/advisor-port-to-twilio.md § HELP and STOP wording: change both together. The welcome carries the 10DLC promise (Msg & data rates, HELP, STOP).",
   "strings": {
     "welcome": {
-      "en": "SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
-      "es": "Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
+      "en": "SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+      "es": "Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
     },
     "help": {
-      "en": "SkipperCast: fishing conditions, rules, catch reports and fish IDs by text. Ask a question or send a photo. Text STOP to stop, FORGET ME to erase your data. Help and contact: skippercast.com",
-      "es": "SkipperCast: condiciones de pesca, reglas, reportes de capturas e identificación de peces por mensaje. Haz una pregunta o manda una foto. Escribe STOP para dejar de recibir mensajes, OLVÍDAME para borrar tus datos. Ayuda y contacto: skippercast.com"
+      "en": "SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com",
+      "es": "SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com"
     },
     "stop_done": {
-      "en": "Done. You won't hear from me unless you text START.",
-      "es": "Listo. No sabrás de mí a menos que escribas START."
+      "en": "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe.",
+      "es": "SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos."
     },
     "forget_ask": {
-      "en": "Reply DELETE to erase everything I have about this number. This can't be undone.",
-      "es": "Responde BORRAR para eliminar todo lo que tengo de este número. No se puede deshacer."
+      "en": "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone.",
+      "es": "Responde BORRAR en menos de 24 horas para eliminar todo lo que SkipperCast tiene de este número. No se puede deshacer."
     },
     "forget_done": {
       "en": "Done. Everything I had about this number is erased. Text me anytime to start fresh.",
@@ -260,7 +260,7 @@
     },
     "trip_overnight": {
       "en": "overnight",
-      "es": "nocturno"
+      "es": "toda la noche"
     },
     "report_posted": {
       "en": "Posted. {{link:boat:{slug}}}",
@@ -308,27 +308,27 @@
     },
     "photo_queued": {
       "en": "Nice. That's queued for the SkipperCast feed, tagged @{instagram}. Count board too?",
-      "es": "Buena. Está en la cola del feed de SkipperCast, etiquetada @{instagram}. ¿Y la pizarra de conteo?"
+      "es": "¡Buena foto! Está en la cola del feed de SkipperCast, etiquetando a @{instagram}. ¿Y la pizarra de conteo?"
     },
     "photo_queued_ask_handle": {
       "en": "Nice. That's queued for the SkipperCast feed. Text me the boat's Instagram handle (like @yourboat) so we can tag you. Count board too?",
-      "es": "Buena. Está en la cola del feed de SkipperCast. Mándame el Instagram del barco (como @tubarco) para etiquetarte. ¿Y la pizarra de conteo?"
+      "es": "¡Buena foto! Está en la cola del feed de SkipperCast. Mándame el Instagram del barco (como @tubarco) para etiquetarte. ¿Y la pizarra de conteo?"
     },
     "photo_queued_untagged": {
       "en": "Nice. That's queued for the SkipperCast feed, credited to the boat. Count board too?",
-      "es": "Buena. Está en la cola del feed de SkipperCast, con crédito al barco. ¿Y la pizarra de conteo?"
+      "es": "¡Buena foto! Está en la cola del feed de SkipperCast, con crédito al barco. ¿Y la pizarra de conteo?"
     },
     "video_queued": {
       "en": "Nice. That video is queued as a Reel for the SkipperCast feed, tagged @{instagram}.",
-      "es": "Buena. Ese video está en la cola como Reel del feed de SkipperCast, etiquetado @{instagram}."
+      "es": "¡Buen video! Está en la cola como Reel del feed de SkipperCast, etiquetando a @{instagram}."
     },
     "video_queued_ask_handle": {
       "en": "Nice. That video is queued as a Reel for the SkipperCast feed. Text me the boat's Instagram handle (like @yourboat) so we can tag you.",
-      "es": "Buena. Ese video está en la cola como Reel del feed de SkipperCast. Mándame el Instagram del barco (como @tubarco) para etiquetarte."
+      "es": "¡Buen video! Está en la cola como Reel del feed de SkipperCast. Mándame el Instagram del barco (como @tubarco) para etiquetarte."
     },
     "video_queued_untagged": {
       "en": "Nice. That video is queued as a Reel for the SkipperCast feed, credited to the boat.",
-      "es": "Buena. Ese video está en la cola como Reel del feed de SkipperCast, con crédito al barco."
+      "es": "¡Buen video! Está en la cola como Reel del feed de SkipperCast, con crédito al barco."
     },
     "photo_no_consent": {
       "en": "Thanks. Your photos stay off our social feeds until the boat's owner texts \"post my photos\". Count boards still become reports.",
@@ -416,7 +416,7 @@
     },
     "fishid_protected": {
       "en": "If it's a {names}, it must be released: use a descending device.",
-      "es": "Si es {names}, hay que liberarlo: usa un descendedor."
+      "es": "Si es {names}, hay que liberarlo: usa un dispositivo de descenso (descending device)."
     },
     "rule_size_min": {
       "en": "{n} in. minimum",
@@ -636,7 +636,7 @@
     },
     "planning_season_open_stale": {
       "en": "The {species} season shows open, but that rule is due for review, so double-check before you go: {link}",
-      "es": "La temporada de {species} aparece abierta, pero esa regla está en revisión, así que vuelve a revisarla antes de salir: {link}"
+      "es": "La temporada de {species} aparece abierta, pero esa regla está pendiente de revisión, confírmala antes de salir: {link}"
     },
     "planning_season_closed": {
       "en": "The {species} season is closed for that day: {link}",
@@ -644,7 +644,7 @@
     },
     "planning_season_closed_stale": {
       "en": "The {species} season shows closed for that day, but that rule is due for review, so double-check: {link}",
-      "es": "La temporada de {species} aparece cerrada para ese día, pero esa regla está en revisión, así que vuelve a revisarla: {link}"
+      "es": "La temporada de {species} aparece cerrada para ese día, pero esa regla está pendiente de revisión, confírmala: {link}"
     },
     "planning_season_limited": {
       "en": "The {species} season has a limited closure that day ({closure}); other fish, depths or ways of fishing may be open, so double-check before you go: {link}",
@@ -652,7 +652,7 @@
     },
     "planning_season_limited_stale": {
       "en": "The {species} season shows a limited closure that day ({closure}), but that rule is due for review, so double-check: {link}",
-      "es": "La temporada de {species} aparece con un cierre parcial ese día ({closure}), pero esa regla está en revisión, así que vuelve a revisarla: {link}"
+      "es": "La temporada de {species} aparece con un cierre parcial ese día ({closure}), pero esa regla está pendiente de revisión, confírmala: {link}"
     },
     "planning_season_none": {
       "en": "I have no reviewed rule for {species}, so check the current CDFW rules: {link}",
