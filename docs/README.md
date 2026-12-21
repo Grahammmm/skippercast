@@ -139,6 +139,7 @@ One page per guarded behaviour in the coast tools and the fleet and advisor code
 | [operations/runners.md](operations/runners.md) | GitHub Actions job inventory for capacity planning: public hosted jobs versus private fleet jobs and their runner assignments (old cost figures are historical assumptions) |
 | [operations/cost-ceiling.md](operations/cost-ceiling.md) | The Worker's daily R2 read ceiling and per-caller limits, and what the site serves past them |
 | [operations/perf-budget.md](operations/perf-budget.md) | Size budget: the pull request check on first-load and brief data file sizes |
+| [operations/lighthouse-budget.md](operations/lighthouse-budget.md) | Lighthouse size budget: what each main page loads on a phone, checked in the browser tier |
 | [operations/station-failover.md](operations/station-failover.md) | Ordered station priorities per role in `region.json` |
 | [operations/basemap-detail.md](operations/basemap-detail.md) | Trinidad–Klamath basemap detail box and zooms (R4-SC-12) |
 | [operations/coast-prefetch.md](operations/coast-prefetch.md) | Coast campaign raw prefetch runbook (its generated seed is marked incomplete; read the status first) |

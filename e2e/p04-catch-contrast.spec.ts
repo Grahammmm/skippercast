@@ -505,8 +505,10 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // #4581: Rebind the dependency refresh and regenerated pnpm lock; catch markup source, styles and contrast assertions are untouched.
   // AGE-5035 (#4584 lost the override): package.json only drops its "pnpm" overrides block, moved verbatim to
   // pnpm-workspace.yaml; no dependency pin changes and pnpm-lock.yaml is untouched. Rebind package.json only.
-  "package.json": "42a7b68a37f339a65a754584d28eddd160d36fa511f91125cf45c252f7350f5e",
-  "pnpm-lock.yaml": "fc64f8af24d6c0d93406a01171e748815216ad84b1de5bcef0ce355a265169b1",
+  // AGE-6673: adds the lighthouse dev dependency (e2e/lighthouse.spec.ts) and its lock entries. No existing package version
+  // moves, nothing of it reaches the build, and catch markup, styles and contrast assertions are untouched. Rebind both.
+  "package.json": "93f0a3ccd0ebc61ddb68a5c9a78c5c2669a263731a9a0740d937b1b05869ccf2",
+  "pnpm-lock.yaml": "effaa6f66b141ca223ddbcfc77fe96f43e84f03aea4e0d3ca8d7f7555871b212",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"
 };
 function qualifiedInputs() {

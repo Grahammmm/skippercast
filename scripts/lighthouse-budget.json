@@ -1,0 +1,71 @@
+{
+  "description": "Lighthouse size budgets at 390 px, checked by e2e/lighthouse.spec.ts. `main` is what main measured when `max` was set. To change one: docs/operations/lighthouse-budget.md.",
+  "pages": {
+    "guest": {
+      "main": {
+        "script_bytes": 159804,
+        "style_bytes": 59740,
+        "requests": 25
+      },
+      "max": {
+        "script_bytes": 168000,
+        "style_bytes": 63000,
+        "requests": 27
+      },
+      "history": [
+        {
+          "max": {
+            "script_bytes": 168000,
+            "style_bytes": 63000,
+            "requests": 27
+          },
+          "reason": "First budget: main 9c0f032 plus 5%, bytes rounded up to 1,000 (AGE-6673)."
+        }
+      ]
+    },
+    "landing": {
+      "main": {
+        "script_bytes": 1844616,
+        "style_bytes": 76243,
+        "requests": 147
+      },
+      "max": {
+        "script_bytes": 1937000,
+        "style_bytes": 81000,
+        "requests": 155
+      },
+      "history": [
+        {
+          "max": {
+            "script_bytes": 1937000,
+            "style_bytes": 81000,
+            "requests": 155
+          },
+          "reason": "First budget: main 9c0f032 plus 5%, bytes rounded up to 1,000 (AGE-6673)."
+        }
+      ]
+    },
+    "map": {
+      "main": {
+        "script_bytes": 2919982,
+        "style_bytes": 127980,
+        "requests": 117
+      },
+      "max": {
+        "script_bytes": 3066000,
+        "style_bytes": 135000,
+        "requests": 123
+      },
+      "history": [
+        {
+          "max": {
+            "script_bytes": 3066000,
+            "style_bytes": 135000,
+            "requests": 123
+          },
+          "reason": "First budget: main 9c0f032 plus 5%, bytes rounded up to 1,000 (AGE-6673)."
+        }
+      ]
+    }
+  }
+}
