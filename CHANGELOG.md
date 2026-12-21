@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Follow a second link to the same charter boat to see and share that example. Back and Forward restore the matching fare, gear, hours and forecast. Private costs and questions stay out of the next example.
+
 - Share the group, rentals and selected sailing from a charter list. Personal extras and travel details stay out of the link.
 
 - Highlight the planned boat day through the return on Trip and Hourly. The departure forecast keeps its own times.
