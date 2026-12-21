@@ -132,7 +132,8 @@ test.describe('the coverage drawing', () => {
     expect(hrefs.length).toBeGreaterThan(1);
     expect(hrefs.length).toBe(rects);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    for (const href of hrefs) expect(href).toMatch(/^\/map\?region=[a-z0-9-]+$/);
+    // F15 (duet #239): each region opens the guest app in the page's language, never the legacy /map.
+    for (const href of hrefs) expect(href).toMatch(/^\/\?(?:place=area-[a-z0-9-]+&view=map|view=places)&lang=en$/);
     // A ready depth pointer adds an in-row Sources link asynchronously. Check the real
     // tab order after those checks finish: region and Sources links, never a drawn box.
     const depthLabels = page.locator('#coverage-list [data-depth-region]');
@@ -142,7 +143,7 @@ test.describe('the coverage drawing', () => {
     await expect(sourceLinks).toHaveCount(1);
     const source = page.locator(`#coverage-list [data-depth-region="${ready}"] a`);
     await expect(source).toHaveAttribute('href', `/sources#region-${ready}`);
-    await expect(regionLinks.first()).toHaveAttribute('href', `/map?region=${ready}`);
+    await expect(regionLinks.first()).toHaveAttribute('href', `/?place=area-${ready}&view=map&lang=en`);
     const tabStops = await regionLinks.or(sourceLinks).all();
     await tabStops[0]!.focus();
     for (const stop of tabStops.slice(1)) {
