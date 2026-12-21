@@ -4,6 +4,10 @@
 
 - In Spanish, marine alerts now use the National Weather Service's own Spanish names (aviso de galerna, advertencia de fuerte oleaje), dive surge reads "vaivén" instead of "resaca" (a rip current), kelp greenling is "molva de kelp", and charter boats are "barco chárter".
 
+- Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
+
+- The rules table now notes three final changes for 2027. White seabass is 28 inches total length only from Jan 1. The ocean crab trap ban ends at 8:01 a.m. on Jan 2. Yelloweye and cowcod stay at zero, except 1 fish in federal waters in December.
+
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
 
 - Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
