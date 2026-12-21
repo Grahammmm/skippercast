@@ -23,8 +23,8 @@ In order; the first that applies ends the turn.
    model call, no reply (the soft kill switch, 11).
 1. `contact.status === 'blocked'` → drop silently.
 2. Daily cap (OP-3): `messages_today >= ADVISOR_DAILY_MESSAGES_PER_CONTACT`
-   → one reply per day: "You've hit today's limit with me. Back tomorrow, or
-   see skippercast.com/<port>." Record `intent = 'capped'`.
+   → one reply per day: "You've reached today's message limit. Ask again
+   tomorrow, or see skippercast.com/<port>." Record `intent = 'capped'`.
 3. Global LLM cap reached → "I'm swamped right now. Try again in a bit, or
    see skippercast.com." (`intent = 'global_cap'`). Checked with the same
    `request_limits` UPSERT…RETURNING idiom as `routes/boat.ts`.

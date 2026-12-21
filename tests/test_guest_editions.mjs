@@ -2139,6 +2139,35 @@ test('the Boat and Charter runs keep their caution even before opening any discl
   }
 });
 
+// AGE-6431 (duet #284, audit #262 finding 5): an English rule or source title on a
+// Spanish page is marked lang="en" (WCAG 3.1.2); translated labels, including ones the
+// caller already passed through tr(), stay in the page language.
+test('a Spanish guest marks untranslated English source titles as English',async()=>{
+  const {external,tr,useSpanish}=await load('ui');
+  const rule='https://wildlife.ca.gov/Fishing/Ocean/Regulations';
+  const title='Title 14 CCR sections 28.06 and 28.65 (emergency)';
+  assert.doesNotMatch(String(external(rule,title)),/lang=/,'English pages need no marking');
+  useSpanish(await load('spanish'));
+  try{
+    assert.match(String(external(rule,title)),/^<a class="external" lang="en" href="https:\/\/wildlife\.ca\.gov[^"]*"[^>]*>Title 14 CCR sections 28\.06 and 28\.65 \(emergency\) <svg/);
+    assert.match(String(external('not-a-link',title)),/^<span lang="en">Title 14/);
+    // A catalog label is translated and left unmarked.
+    const own=String(external(rule,'Current CDFW rules'));
+    assert.doesNotMatch(own,/lang=/);
+    assert.doesNotMatch(own,/Current CDFW rules/);
+    // So is a label the caller already translated, with or without template values.
+    assert.doesNotMatch(String(external(rule,tr('Drop a pin'))),/lang=/);
+    assert.doesNotMatch(String(external(rule,tr('Opening {0}…','Morro Bay'))),/lang=/);
+    // A translated warning joined to an English name stays Spanish; only the name is marked.
+    const {access}=await data('guide'),shore=access.ventura.shore;
+    const warned=String(external(shore.url,tr(shore.name)+tr(' · check closure')));
+    assert.doesNotMatch(warned,/<a[^>]*lang=/);
+    assert.ok(warned.includes(`<span lang="en">${shore.name}</span> · comprueba el cierre <svg`),warned);
+    assert.match(String(external('not-a-link','Pier <b> · Beach')),/^<span lang="en">Pier &lt;b&gt; · Beach<\/span>$/);
+  }finally{useSpanish(undefined);}
+  assert.doesNotMatch(String(external(rule,title)),/lang=/);
+});
+
 test('Port San Luis rounds the point on both the map and the share course, including without weather', async()=>{
   const {orderDay,launches,chartGrid,routeCard}=await load('itinerary');
   const {courseLayout}=await load('course');

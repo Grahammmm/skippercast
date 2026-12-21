@@ -9,7 +9,7 @@ import {jurisdictionFor} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
-import {bindsSpecies, NAMED_IN_LABEL} from '../score/legal.ts';
+import {bindsSpecies, isDate, NAMED_IN_LABEL} from '../score/legal.ts';
 
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
@@ -51,6 +51,42 @@ export function closedOn(row: Pick<RuleRow, 'area_notes'>, date: string): boolea
   return w.from <= w.to ? d >= w.from && d <= w.to : d >= w.from || d <= w.to;
 }
 
+/**
+ * Whether a row's dated bounds (YYYY-MM-DD) ended before this day: the published feed's white seabass row is dated
+ * 2026-01-01 to 2026-12-31, so on a 2027 day it has expired and says nothing about that day's season (#4544). Such a row
+ * is read only when no row states a season for the day, and then as due for a double-check (stale), never as a plain
+ * closure. A dated row whose season has not opened yet still reads closed; recurring (MM-DD) and unbounded rows never expire.
+ * A row with no bounds and no bag whose one statement is a dated closed window (closedWindow: the 2026 table's salmon
+ * closures, "Closed window: 2026-05-01 to 2026-05-15.") expires after that window too: it says nothing about a later day,
+ * so read as an unbounded row it made a 2027 salmon trip "show open" (AGE-915). A row marked "<year> only." expires
+ * outside that year, whatever its bounds.
+ */
+export function expired(r: Pick<RuleRow, 'season_open' | 'season_close' | 'bag_limit' | 'area_notes'>, date: string): boolean {
+  if (!isDate(date)) return false;
+  if (outOfEvidenceYear(r, date)) return true;
+  if (isDate(r.season_open) && isDate(r.season_close)) return date > r.season_close;
+  const w = r.season_open === null && r.season_close === null && r.bag_limit === null ? closedWindow(r) : null;
+  return Boolean(w && isDate(w.to) && date > w.to);
+}
+/**
+ * AGE-915 (#4676 RETURN): a row the table marks "<year> only." (the 2026 boat groundfish seasons, whose 2027 state text is
+ * not published) states nothing about a day in another year, as score/legal.ts inEvidenceYear reads it.
+ */
+export function outOfEvidenceYear(r: Pick<RuleRow, 'area_notes'>, date: string): boolean {
+  const year = evidenceYear(r);
+  return Boolean(year && isDate(date) && date.slice(0, 4) !== year);
+}
+/** The one year a row's evidence holds for ("<year> only." in area_notes), or null when the row names none. */
+export const evidenceYear = (r: Pick<RuleRow, 'area_notes'>): string | null => /\b(\d{4}) only\./.exec(r.area_notes ?? '')?.[1] ?? null;
+/**
+ * Whether the rows of this level include one that lapsed on this day ("<year> only." in another year): the season the table
+ * reviewed for the fish no longer holds, so a row that reads open or year-round is due for a double-check, not quoted as
+ * the day's rule. A current closure on the day (closedOn, not expired) is still quoted as it stands.
+ */
+export function evidenceLapsed(rules: readonly Rule[], row: Rule, date: string): boolean {
+  if (closedOn(row, date) && !expired(row, date)) return false;
+  return rules.some(r => r.applies_as === row.applies_as && outOfEvidenceYear(r, date));
+}
 /**
  * Active and review rows for a species in a region (and the jurisdiction's
  * '*' rows), never retired. A sub-species also gets its parent group's rows,

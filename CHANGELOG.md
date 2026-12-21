@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Region links on the Coverage page now open that area in the current app instead of the older map. Southern California, which has no single area, opens the place list. Both keep the language you chose on Coverage.
+- From Jan 1, 2027, boat answers, photo ID replies, text rules answers and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
+
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
+- Screen readers on the Spanish guest pages now read English rule and source titles, such as "Title 14 CCR sections …", in English.
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 

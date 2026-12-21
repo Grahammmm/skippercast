@@ -1,0 +1,15 @@
+--- a/places.js
++++ b/places.js
+@@ -2,9 +2,10 @@
+ 
+ const preference='rebuild-a-language-v1';
+ export function languageSwitch(compact=false) {
+-  const name=spanish()?'English':'Español';
++  const name=spanish()?'English':'Español',code=spanish()?'EN':'ES';
++  // WCAG 2.5.3: the accessible name starts with the visible text, so "ES" works by voice.
+   return html`<button class="language" data-do="language" lang="${spanish()?'en':'es'}"
+-    aria-label="${name}" title="${name}">${compact?(spanish()?'EN':'ES'):name}</button>`;
++    aria-label="${compact?code+', '+name:name}" title="${name}">${compact?code:name}</button>`;
+ }
+ 
+ // Only a switch changes the preference. A shared trip can choose a language
