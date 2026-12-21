@@ -94,6 +94,49 @@ The offline check rejects empty, partial and unexpected listings. It flags any e
 
 Verify actual disappearance after [lifecycle processing](https://developers.cloudflare.com/r2/buckets/object-lifecycles/). Check other destinations, old prefixes, copies from incidents, scratch databases, devices and provider retention separately. Record any gap. Keep expiry unconfirmed until the live checks pass.
 
+## Former texting test inventory
+
+Only the authorized owner can verify or remove real records. Work privately with delivery, publishing and retries stopped. Do not restart the relay or restore a backup to look for messages. Record the test period, stores and boundaries. Compare the current tables with the inventory in Diagnose. Investigate any difference before relying on the counts. For a notice about a minor, start with [the removal procedure](#a-notice-about-someone-under-18).
+
+Use the existing owner read channel to run this read-only query before and after cleanup. Keep the results private. It counts detached records and the Advisor part of two shared tables without returning names or individual totals.
+
+<!-- d1-restore:advisor-counts:start -->
+```sql
+SELECT 'advisor_contacts' AS table_name, COUNT(*) AS row_count FROM advisor_contacts
+UNION ALL SELECT 'advisor_boats' AS table_name, COUNT(*) AS row_count FROM advisor_boats
+UNION ALL SELECT 'advisor_crew' AS table_name, COUNT(*) AS row_count FROM advisor_crew
+UNION ALL SELECT 'advisor_messages' AS table_name, COUNT(*) AS row_count FROM advisor_messages
+UNION ALL SELECT 'advisor_media' AS table_name, COUNT(*) AS row_count FROM advisor_media
+UNION ALL SELECT 'advisor_reports' AS table_name, COUNT(*) AS row_count FROM advisor_reports
+UNION ALL SELECT 'advisor_report_edits' AS table_name, COUNT(*) AS row_count FROM advisor_report_edits
+UNION ALL SELECT 'advisor_reviews' AS table_name, COUNT(*) AS row_count FROM advisor_reviews
+UNION ALL SELECT 'advisor_review_events' AS table_name, COUNT(*) AS row_count FROM advisor_review_events
+UNION ALL SELECT 'advisor_trip_outcomes' AS table_name, COUNT(*) AS row_count FROM advisor_trip_outcomes
+UNION ALL SELECT 'advisor_rules' AS table_name, COUNT(*) AS row_count FROM advisor_rules
+UNION ALL SELECT 'advisor_daily_answers' AS table_name, COUNT(*) AS row_count FROM advisor_daily_answers
+UNION ALL SELECT 'advisor_posts' AS table_name, COUNT(*) AS row_count FROM advisor_posts
+UNION ALL SELECT 'advisor_post_stats' AS table_name, COUNT(*) AS row_count FROM advisor_post_stats
+UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state WHERE key GLOB 'advisor.*'
+UNION ALL SELECT 'fleet_trip_reports' AS table_name, COUNT(*) AS row_count FROM fleet_trip_reports WHERE report_kind='advisor';
+```
+<!-- d1-restore:advisor-counts:end -->
+
+Expect one row per `advisor_` table plus two shared counts. Zero contacts can coexist with messages. A nonzero count can include rules or unrelated work. Check the actual namespaces and references outside them. Never clear a table or bucket based on a count.
+
+1. **Trace before removing.** While links still exist, identify only the test material. Include detached boats and reports, crew, notes, edits, outcomes, cached answers, moderation history, posts in all states, captions, statistics, fleet pairings, pending jobs and retries. Review consent, blocked senders, opt-outs and other retention obligations separately. Keep relationship details inside the authorized system.
+2. **Account for copies.** Check every page of the media inventory under `advisor/`, including originals in `media/`, images and videos in `derived/`, graphics in `posts/` and files in `exports/`. Verify access before removing contact or media rows. Without the original media IDs, retrying the contact action can miss resized images even when the database counts look right. Reconcile orphaned files independently. Check unexpected prefixes, the relay phone and Mac, synced photos and messages, local files, logs, caches, public copies, hosting and messaging providers, other processors and recipients. Follow the backup expiry and restore steps separately.
+3. **Remove and verify.** For each verified item, list its copies and dependencies privately. Recheck ownership and scope immediately before using the matching removal control. Confirm files and derivatives are gone before discarding the references needed to find them. `forgetContact` can leave boats, reports, posted captions and graphics. Trace these separately. Where there is no control, require a reviewed, item-specific removal or redaction. Preserve unrelated rows and fields.
+4. **Reconcile.** Repeat the counts and trace. Check that the identified content and links are gone, unrelated records are unchanged and no retry or restore can bring the material back. An unavailable destination is an open gap.
+
+## A notice about someone under 18
+
+1. **Act on the notice.** The owner records receipt privately and stops further use or distribution of the affected material. Use the minimum existing information to locate it. Do not request identity documents, birth dates, private trip records or a new copy of a photo. Never disclose whether an account exists to an unverified reporter.
+2. **Confirm the match and scope.** A display name or a single search result is insufficient. Corroborate the record and reporter's authority for account actions through an established private channel. If the account is uncertain, keep it intact and request only the clarification needed to identify the affected material. Independently address clearly identified chats and pictures even without an account. Keep ambiguous cases open.
+3. **Remove the material.** Remove the identified chats, photos, attachments, metadata and derivatives using the [inventory and removal steps](#former-texting-test-inventory). Include quoted messages and files from another uploader. Preserve unrelated uploads. For a verified account removal use the full account batch in `server/routes/account.ts`. The sign-in helper alone misses related records. Trace delivery receipts before losing their parent links. Request removal from the relevant processors and recipients through approved channels and verify their responses.
+4. **Check again.** Verify each destination and any linked, cached or queued copy. Carry the removal into the independent record for [privacy after any restore](#privacy-after-any-restore). Check it before reopening. Restrict any exception or unresolved copy and name an owner and follow-up date. Do not mark the case complete while a copy remains unaccounted for.
+
+For either procedure, keep a dated private receipt of scope, aggregate before and after counts, destinations checked, removal and replay results, exceptions, owner and next review. Record only completion or the remaining gap on the issue. Do not attach messages, images, identifying details, object names, record links or per-boat figures.
+
 ## Detect
 
 ```bash
@@ -311,7 +354,7 @@ Complete these steps under isolation, including after Time Travel or undo. Use o
 
 1. Start from the recovered table counts before applying privacy changes. For Time Travel, verify the chosen point and migration history and record the isolated counts. If the old schema cannot support the current removal procedures, stop and obtain a reviewed way to apply them before continuing. Compare each restored table against trustworthy current state by owner, stable record identity, relationships and field values. An absent row, revoked permission, removed link, cleared field or change of owner needs a decision even if counts match. Reconcile later changes and requests up to the cutover. Reject ambiguous matches. Preserve later redactions and withdrawals.
 2. Reapply every confirmed removal in scope. For accounts use the full batch in `server/routes/account.ts` for `DELETE /api/privacy`, including dependent rows and the authentication statements. For individual removals follow the matching owner-scoped operations for trips and dependent alerts and receipts (`DELETE /api/trips`), private logs (`DELETE /api/catch-log/:id`), spots (`DELETE /api/spots/:id`), subscriptions (`DELETE /api/subscription`) and passkeys. Check for broken links against the independent record. For example, a delivery receipt whose alert is missing can survive the standard account batch. Resolve these exceptions individually. Revoke restored sessions and challenges. Do not reactivate old delivery permissions.
-3. Reapply chat, photo and former texting removals, including notices about minors. Check message content, attached files, links, report text, captions, moderation copies, caches, exports and pending jobs. `forgetContact` can leave detached reports and posts. Verify other stores and recipients separately. D1 does not restore media objects or retract messages. Do not reconnect deleted media or retry past sends.
+3. Reapply chat, photo and [former texting removals](#former-texting-test-inventory), including [notices about minors](#a-notice-about-someone-under-18). Check message content, attached files, links, report text, captions, moderation copies, caches, exports and pending jobs. `forgetContact` can leave detached reports and posts. Verify other stores and recipients separately. D1 does not restore media objects or retract messages. Do not reconnect deleted media or retry past sends.
 4. Apply the current retention rules in `server/trips.ts` and `server/advisor/retention.ts` under isolation. Do not start delivery jobs to trigger cleanup. Repeat bounded passes until there is no eligible backlog. Verify expired data and every affected record, relation and copy are absent or correctly redacted. Check for new requests again before opening.
 5. Reconcile the original counts with the reviewed changes by table. Save the resulting expected counts privately for Verify. Record only the window, aggregate actions and verification result in the incident. If any action or interval remains unverified, keep the target offline and escalate to the owner.
 
