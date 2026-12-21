@@ -58,6 +58,15 @@ class OldBackupTests(unittest.TestCase):
         self.assertEqual(verdict(source("a", 11, status="retained"))[2], ["observation"])
         self.assertEqual(verdict(source("a", 11, status="stale"))[2], ["observation"])
 
+    def test_a_region_without_a_glider_is_not_an_outage_but_a_failed_glider_read_is(self):
+        empty = {"gliders": [], "sample_at": None}
+        self.assertEqual(verdict(source("gliders", None, kind="glider", status="missing", data=empty)), (0, [], []))
+        for status in ("failed", "retained", "stale"):
+            self.assertIn(f"gliders (glider): {status}",
+                          verdict(source("gliders", None, kind="glider", status=status, data=empty))[1][1])
+        # A grid says missing when no cell in the region is usable: that is a gap.
+        self.assertIn("sst (grid): missing", verdict(source("sst", 1, kind="grid", status="missing"))[1][1])
+
 
 if __name__ == "__main__":
     unittest.main()

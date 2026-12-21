@@ -172,18 +172,22 @@ def glider_loader(bounds, now):
     def load(client):
         found = parsers.glider_deployments(client.get(parsers.glider_index_url(now, GLIDER_MAX_AGE)), bounds, now,
                                            GLIDER_MAX_AGE)
-        profiles, skipped = [], []
+        profiles, skipped, failed = [], [], []
         for dataset, newest in found:
             try:
                 profile = parsers.glider_profile(client.get(parsers.glider_rows_url(dataset, newest)), dataset,
                                                  bounds, now)
             except Exception as error:  # one glider's failed read leaves the others
-                skipped.append({"dataset": dataset, "reason": f"{type(error).__name__}: {str(error)[:160]}"})
+                reason = f"{type(error).__name__}: {str(error)[:160]}"
+                skipped.append({"dataset": dataset, "reason": reason})
+                failed.append(f"{dataset} ({reason})")
                 continue
             if profile:
                 profiles.append(profile)
             else:
                 skipped.append({"dataset": dataset, "reason": "no profile with readings inside the region"})
+        if failed and not profiles:  # one of these may be the glider in the region: a failed read, not an empty sea
+            raise ValueError("Gliders that could not be read: " + "; ".join(failed))
         return parsers.gliders(profiles, skipped)
     return load
 

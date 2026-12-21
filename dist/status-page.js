@@ -62,8 +62,9 @@ function feedRow(group, name, feed, expectedHours, now, lang = 'en') {
 }
 
 /** Not current service, as degraded_sources() in scripts/check_feed_freshness.py: any status but ok, or a backup
- * station standing in for its primary (fallback_for), which the checker reports as degraded service. */
-const notCurrent = s => s.status !== 'ok' || Boolean(s.fallback_for);
+* station standing in for its primary (fallback_for), which the checker reports as degraded service. A glider read
+* that worked and found no glider in the region is 'missing', and is not an outage. */
+const notCurrent = s => (s.status !== 'ok' && !(s.kind === 'glider' && s.status === 'missing')) || Boolean(s.fallback_for);
 const notCurrentLabel = (s, lang) => providerLabel(s.status !== 'ok' ? s.status || 'unknown' : 'backup station', lang);
 
 const sourcesOf = feed => Object.values(feed?.sources && typeof feed.sources === 'object' ? feed.sources : {}).filter(s => s && typeof s === 'object');

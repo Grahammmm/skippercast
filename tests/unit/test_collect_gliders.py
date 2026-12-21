@@ -143,6 +143,13 @@ def test_job_with_no_glider_in_the_region_is_missing_never_zero():
     assert {s['reason'] for s in result['data']['skipped']} == {'no profile with readings inside the region'}
 
 
+def test_an_empty_region_whose_glider_reads_failed_is_a_failed_read():
+    # The other glider had no profile here, so the one that could not be read may be the one in the region.
+    result, _ = run(MONTEREY, {'allDatasets': INDEX, 'sp055-': HEAD + SPRAY_UNITS, 'sp999-later': ValueError('boom')})
+    assert (result['status'], result['data']) == ('failed', None)
+    assert 'sp999-later' in result['issue'] and 'boom' in result['issue']
+
+
 @pytest.mark.parametrize('region', ['santa-cruz-monterey-bay', 'crescent-city'])
 def test_every_region_gets_the_gliders_job_on_the_polite_session(monkeypatch, region):
     seen = {}

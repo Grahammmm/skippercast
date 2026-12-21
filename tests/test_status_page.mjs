@@ -54,6 +54,18 @@ test('a constructed stale feed renders as stale, and so does a source the provid
   assert.match(html, /Provider data not current/);
 });
 
+test('a region without a glider is not an outage; a failed or old glider read, or a grid with no usable cells, is', () => {
+  const state = extra => {
+    const feeds = fresh();
+    feeds.data.sources.x = src('x', 'glider', {name: 'X', max_age_hours: 24, status: 'missing', data: {gliders: [], sample_at: null}, ...extra});
+    return byName(statusRows(feeds, NOW)).X;
+  };
+  assert.deepEqual([state({}).state, state({}).note], ['ok', '']);
+  assert.equal(state({last_success_at: hoursAgo(25)}).state, 'late');
+  for (const status of ['failed', 'retained', 'stale']) assert.equal(state({status}).state, 'degraded', status);
+  assert.equal(state({kind: 'grid'}).state, 'degraded');
+});
+
 test('a feed or region that cannot be read is shown as unreadable, never as fresh', () => {
   const feeds = fresh();
   feeds.conditions = null; feeds.data = null; feeds.regions['morro-bay'] = null;

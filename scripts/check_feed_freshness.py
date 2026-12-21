@@ -178,6 +178,8 @@ def degraded_sources(feed, critical_kinds=None):
                 status = "stale"
         if status == "ok" and not source.get("fallback_for"):
             continue
+        if status == "missing" and kind == "glider":  # the read worked and no glider is in the region: not an outage
+            continue
         rows.append({"id": source.get("id") or key, "status": status, "kind": kind,
                      "critical": kind in critical_kinds, "age_hours": age,
                      **({"station": source.get("station"), "fallback_for": source["fallback_for"]}
