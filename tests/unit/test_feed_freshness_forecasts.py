@@ -10,7 +10,7 @@ from scripts import feed_stale_alert as alert
 
 NOW = datetime(2026, 12, 21, 21, 0, tzinfo=timezone.utc)
 BASE = "https://site.example"
-MODELS = freshness.HEALTH["forecasts"]["models"]
+MODELS = freshness.FORECASTS["models"]
 
 
 def manifest(hours):

@@ -59,6 +59,7 @@ FEED_PATH = "/feeds/conditions/latest.json"
 FEED = RAW + "conditions/latest.json"
 ROOT = Path(__file__).resolve().parent.parent
 HEALTH_FILE = ROOT / "catalog" / "feed-health.json"
+FORECASTS_FILE = ROOT / "catalog" / "forecast-health.json"
 
 # PARTIAL never reaches the exit status: it marks a reported outage that does not fail the run.
 STALE, DEGRADED, PARTIAL = 1, 2, 4
@@ -72,6 +73,7 @@ def load_health(path=HEALTH_FILE):
 
 
 HEALTH = load_health()
+FORECASTS = load_health(FORECASTS_FILE)
 
 
 def public_url(base=None, path=FEED_PATH):
@@ -452,16 +454,15 @@ def run_all(base, now, fetch=fetch_json, live_max_age_hours=None, data_max_age_h
     return status, "\n\n".join(messages)
 
 
-def check_forecasts(base, now, fetch=fetch_json, health=None, events=None):
+def check_forecasts(base, now, fetch=fetch_json, events=None):
     """The age of each served forecast run. Return (status bits, message).
 
     STALE when every model of a kind is past its limit or unreadable, PARTIAL when some are. Each one appends its own
     stale_event, whose last_published is the model run time.
     """
-    config = (health or HEALTH)["forecasts"]
     lines, kinds = [], {}
-    for model, spec in config["models"].items():
-        manifest, error = fetched(public_url(base, "/feeds/" + config["path"].format(model=model)), fetch)
+    for model, spec in FORECASTS["models"].items():
+        manifest, error = fetched(public_url(base, "/feeds/" + FORECASTS["path"].format(model=model)), fetch)
         run, limit = parse_time(manifest.get("cycle_iso")) if isinstance(manifest, dict) else None, spec["max_run_age_hours"]
         label = f"Forecast {model} ({spec['label']})"
         if error is None and run is None:
