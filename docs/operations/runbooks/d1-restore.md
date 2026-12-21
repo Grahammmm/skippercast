@@ -84,6 +84,16 @@ The target is 90 days from upload for objects under `d1/` in the private backup 
 
 To stop future expiry the owner needs the same exclusive control. Remove only `d1-deploy-exports` in that bucket and confirm other rules remain. Reverting a deploy does not remove the rule or recover expired objects.
 
+### Check the age of the exports
+
+With deploys and bucket writers quiet, the owner checks the rule above and gets a fresh, private [ListObjectsV2](https://developers.cloudflare.com/r2/api/s3/api/) listing for exactly `skippercast-backups`, prefix `d1/`, using existing approved read access. Start at the beginning, without a delimiter, filters, grouping or a start key. Keep each [single response](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) intact. Follow each next cursor through the final page. Keep pagination separate. An automatically combined listing may omit fields this check needs.
+
+Pass the ordered pages as a single JSON array on standard input to `python3 -B -m scripts.d1_export_lifecycle --inventory` from the repository root. Retain `Name`, `Prefix`, `KeyCount`, `MaxKeys`, `IsTruncated`, any continuation fields and the `Contents` records with `Key`, `LastModified` (UTC ISO 8601) and `Size`. Only listing metadata is needed. Keep it local. Do not supply object bodies, authorization details or request headers. Only record the time, scope, total and result.
+
+The offline check rejects empty, partial and unexpected listings. It flags any export at least 90 days old using the earlier export stamp, including an older file uploaded again. Compare the newest stamp and revision with the last completed export. Check the counts and any gaps against successful uploads. If anything differs, repeat with a fresh complete listing. A check on saved pages cannot establish their freshness or prove what exists outside them.
+
+Verify actual disappearance after [lifecycle processing](https://developers.cloudflare.com/r2/buckets/object-lifecycles/). Check other destinations, old prefixes, copies from incidents, scratch databases, devices and provider retention separately. Record any gap. Keep expiry unconfirmed until the live checks pass.
+
 ## Detect
 
 ```bash
@@ -183,6 +193,14 @@ Prefer the least destructive option that works.
 
 **A. Forward fix (bad data from a migration, schema otherwise fine).** Write a corrective migration in a PR (`pnpm run db:generate` after editing `db/schema.ts`, or a hand-written SQL file in `drizzle/` with its journal entry). Never edit a migration that has already been applied.
 
+### Before restoring any copy
+
+For **B**, **C** and **Rollback**, isolate the destination from all readers, writers, scheduled work and outbound delivery first. Quarantine pending deliveries. Verify isolation. After the last write, preserve the original rollback bookmark and capture the latest one separately. Save current state. Keep independent records and comparison files access-restricted. Keep it closed through [privacy reconciliation](#privacy-after-any-restore) and verification. A database rollback can also revive deleted records. On a hosted restore require equivalent isolation and confirmation from the platform owner.
+
+The owner needs a complete, independent record of deletions, revocations and redactions from the earliest possible snapshot time through reopening. Include requests already pending at the snapshot. For a damaged database, preserve a trustworthy current comparison outside the restore target before overwriting anything. Where current state is incomplete, require an independent record covering the gap. Include self-service actions, mailbox notices, moderation, provider removals and expiry. An old mailbox or row counts alone cannot provide this history. The Worker has no comprehensive deletion journal.
+
+Never select a deploy export that has reached its 90-day deadline. If isolation or coverage is missing, stop before restoring. Use a forward fix or recover only independently verified nonpersonal data. Never put unknown personal data back into service. Do not rely on a public notice or on people repeating their requests.
+
 **B. Time Travel restore in place.** Restores the whole database, including `d1_migrations`, to the chosen point:
 
 ```bash
@@ -253,7 +271,7 @@ DROP TABLE IF EXISTS d1_migrations;
 
 There is no automatic remediation and no "ignore the extra table" step: escalate to the owner's review, fix the runbook or choose another recovery point.
 
-1. A recovery bookmark from Diagnose step 4 and a current confidential export of production (`$W d1 export skippercast --remote --output current-before-restore.sql`) exist.
+1. A verified pre-restore bookmark after the last write and a current confidential export of production (`$W d1 export skippercast --remote --output current-before-restore.sql`) exist.
 2. The export's source revision is known (`<stamp>-<commit>` in its name), its `d1_migrations` rows match the migration journal (`drizzle/meta/_journal.json`) at that commit, and the deployed Worker version matches that journal (see B).
 3. The table inventory is known: the production table list from Diagnose step 2 is the inventory plus internal tables, and every table the export creates is in the inventory.
 4. Writers and cron are quiet for the whole clear-and-load: the Worker's scheduled handler, the fleet activity and heartbeat pushes, the Text Advisor webhooks and any Actions job that calls the job endpoints are paused, and `wrangler tail` shows no writing requests.
@@ -273,36 +291,46 @@ $W d1 execute skippercast-restore-check --remote --file restore-counts.sql      
 
 `restore-counts.sql` and `restore-clear.sql` are the text between the markers above, copied as is. If the second load reports that a table already exists, a table is missing from the clear list: STOP as above. Delete the scratch database only after the owner has read the counts.
 
-When the rehearsal passes and every condition above holds, load the export into production. The bookmark from Diagnose step 4 undoes this if anything fails:
+When the rehearsal passes and every condition above holds, load the export into production. The verified pre-restore bookmark undoes this if anything fails:
 
 ```bash
 $W d1 execute skippercast --remote --yes --file restore-clear.sql
 $W d1 execute skippercast --remote --yes --file restore.sql
 $W d1 execute skippercast --remote --file restore-counts.sql
 $W d1 delete skippercast-restore-check
-rm restore.sql restore-clear.sql restore-counts.sql current-before-restore.sql
+# Keep the confidential comparison until reconciliation and verification are complete.
 ```
 
-The production counts must equal `expected-counts.txt` row for row; any difference is a failed restore (use the Rollback bookmark).
+Before processing any removals, production counts must match `expected-counts.txt` row for row. On any difference, stop and follow Rollback. Keep access closed.
 
 Never attach an export to an issue, a PR or a workflow artifact, and delete local copies when done: the repository is public and the export holds users' accounts, trips, catch logs, saved spots, advisor messages and push endpoints.
 
-**Privacy after any restore.** A restore to an earlier point brings back records that people deleted after that point (`DELETE /api/privacy`, `DELETE /api/trips`, `DELETE /api/catch-log/:id`, `DELETE /api/spots/:id`, `DELETE /api/subscription`, and Text Advisor "forget me" erasures). The Worker does not log who deleted what, so these cannot be replayed. Restore to the latest safe point, record the gap in the incident issue, and tell affected users if they can be identified. Media objects in R2 are not part of a D1 restore, and pushes or messages already sent stay sent.
+### Privacy after any restore
+
+Complete these steps under isolation, including after Time Travel or undo. Use only approved owner procedures against the isolated target. Never connect a rehearsal to live media or delivery services.
+
+1. Start from the recovered table counts before applying privacy changes. For Time Travel, verify the chosen point and migration history and record the isolated counts. If the old schema cannot support the current removal procedures, stop and obtain a reviewed way to apply them before continuing. Compare each restored table against trustworthy current state by owner, stable record identity, relationships and field values. An absent row, revoked permission, removed link, cleared field or change of owner needs a decision even if counts match. Reconcile later changes and requests up to the cutover. Reject ambiguous matches. Preserve later redactions and withdrawals.
+2. Reapply every confirmed removal in scope. For accounts use the full batch in `server/routes/account.ts` for `DELETE /api/privacy`, including dependent rows and the authentication statements. For individual removals follow the matching owner-scoped operations for trips and dependent alerts and receipts (`DELETE /api/trips`), private logs (`DELETE /api/catch-log/:id`), spots (`DELETE /api/spots/:id`), subscriptions (`DELETE /api/subscription`) and passkeys. Check for broken links against the independent record. For example, a delivery receipt whose alert is missing can survive the standard account batch. Resolve these exceptions individually. Revoke restored sessions and challenges. Do not reactivate old delivery permissions.
+3. Reapply chat, photo and former texting removals, including notices about minors. Check message content, attached files, links, report text, captions, moderation copies, caches, exports and pending jobs. `forgetContact` can leave detached reports and posts. Verify other stores and recipients separately. D1 does not restore media objects or retract messages. Do not reconnect deleted media or retry past sends.
+4. Apply the current retention rules in `server/trips.ts` and `server/advisor/retention.ts` under isolation. Do not start delivery jobs to trigger cleanup. Repeat bounded passes until there is no eligible backlog. Verify expired data and every affected record, relation and copy are absent or correctly redacted. Check for new requests again before opening.
+5. Reconcile the original counts with the reviewed changes by table. Save the resulting expected counts privately for Verify. Record only the window, aggregate actions and verification result in the incident. If any action or interval remains unverified, keep the target offline and escalate to the owner.
 
 ## Verify
 
-1. Run `restore-counts.sql` (Diagnose step 2): every inventory table is present, the counts equal the saved `expected-counts.txt` for the chosen recovery point, and `d1_migrations` lists every migration in `drizzle/meta/_journal.json`.
+1. Run `restore-counts.sql` (Diagnose step 2): every inventory table is present, the counts equal the expected counts after privacy reconciliation, and `d1_migrations` lists every migration in `drizzle/meta/_journal.json`.
 2. Migrations are in step with the repository (run at the repository root with a generated config; `wrangler.deploy.jsonc` is gitignored):
    ```bash
    DB_ID=$($W d1 list --json | python3 -c "import json,sys; print(next(r.get('uuid') or r.get('database_id') for r in json.load(sys.stdin) if r.get('name')=='skippercast'))")
    sed "s/00000000-0000-0000-0000-000000000000/$DB_ID/" wrangler.jsonc > wrangler.deploy.jsonc
    npx --yes wrangler@4.142.0 d1 migrations list skippercast --remote --config wrangler.deploy.jsonc   # expect no pending migrations
    ```
-3. `curl -sS "$SITE/api/session"` answers 200 and `wrangler tail` shows no new `dependency` errors.
+3. With access still isolated, use an owner-only probe of `/api/session`. Confirm HTTP 200 and no new dependency errors, without recording session details. If an isolated probe is unavailable, keep access closed.
+
+After successful verification, reconcile any final arrivals. If any action or evidence changed, repeat reconciliation and verification. Only then can the owner reopen access. Remove the local working copies, including the comparison export, under the approved cleanup procedure. Keep only the minimum incident record.
 
 ## Rollback
 
-Undo a restore with the bookmark saved in Diagnose step 4: `$W d1 time-travel restore skippercast --bookmark <that bookmark>`.
+Apply [the isolation and coverage rules](#before-restoring-any-copy) first. Undo a restore with the retained bookmark for the last verified pre-restore state: `$W d1 time-travel restore skippercast --bookmark <that bookmark>`. Repeat [privacy reconciliation](#privacy-after-any-restore) and Verify before restoring access.
 
 ## Escalate
 

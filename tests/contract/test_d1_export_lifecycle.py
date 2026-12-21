@@ -1,5 +1,6 @@
 """Offline tests for owner-managed expiry. Never invoke Wrangler or open a backup."""
 import contextlib
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -151,6 +152,77 @@ class ExportLifecycleTests(unittest.TestCase):
             with patch.dict(os.environ, {key: value}):
                 self.invoke(['--check'], status=1)
                 self.call.assert_not_called()
+
+    def test_owner_inventory_requires_complete_pages_and_checks_original_age(self):
+        utc = timezone.utc
+        now = datetime(2026, 12, 20, 18, 0, tzinfo=utc)
+
+        def row(age, *, reuploaded=False):
+            stamp = now - age
+            return {'Key': 'd1/' + stamp.strftime('%Y%m%dT%H%M%SZ') + '-' + 'b' * 40 + '.sql',
+                    'Size': 456, 'LastModified': (now if reuploaded else stamp).isoformat()}
+
+        def audit(data, *, fails=True):
+            buf = io.StringIO(data if isinstance(data, str) else json.dumps(data))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                if not fails:
+                    d1.inventory(buf, now)
+                    return out.getvalue()
+                with self.assertRaises(d1.Stop) as caught:
+                    d1.inventory(buf, now)
+            self.assertEqual(out.getvalue(), '')
+            self.assertNotIn('private', str(caught.exception))
+            self.assertNotIn('.sql', str(caught.exception))
+            return str(caught.exception)
+
+        cutoff = timedelta(days=90)
+        first = {'Name': d1.BUCKET, 'Prefix': 'd1/', 'MaxKeys': 1, 'KeyCount': 1, 'IsTruncated': True,
+                 'NextContinuationToken': 'page-b', 'Contents': [row(cutoff - timedelta(seconds=1))]}
+        last = {'Name': d1.BUCKET, 'Prefix': 'd1/', 'MaxKeys': 1, 'KeyCount': 1, 'IsTruncated': False,
+                'ContinuationToken': 'page-b', 'Contents': [row(timedelta(minutes=7))]}
+        self.assertIn('2 listed deploy exports, none reached 90 days', audit([first, last], fails=False))
+        for age in [cutoff, cutoff + timedelta(days=365)]:
+            for pos in [0, 1]:
+                pages = [first.copy(), last.copy()]
+                pages[pos]['Contents'] = [row(age, reuploaded=pos == 1)]
+                self.assertIn('1 of 2', audit(pages))
+        for invalid in [[], [first], [last], {}, None, '[', [first, last, last], [last, first],
+                        [first, dict(first, ContinuationToken='page-b'), last]]:
+            audit(invalid)
+        for change in [{'Contents': []}, {'Contents': first['Contents']}, {'Name': 'private'},
+                       {'Prefix': ''}, {'CommonPrefixes': []}, {'Delimiter': '/'}, {'StartAfter': 'x'},
+                       {'KeyCount': 2}, {'KeyCount': True}, {'MaxKeys': 0}, {'IsTruncated': 0},
+                       {'ContinuationToken': 'wrong'}, {'NextContinuationToken': ''}, {'NextToken': 'x'}]:
+            audit([first, last | change])
+        for change in [{'Key': 'private'}, {'Size': 0}, {'LastModified': 'yesterday'},
+                       {'LastModified': '2027-01-02T00:00:00Z'}, {'LastModified': '2020-01-02T00:00:00Z'}]:
+            audit([first, last | {'Contents': [last['Contents'][0] | change]}])
+        audit(json.dumps([first, last]).replace('"Name":', '"Name": "private", "Name":'))
+        self.call.assert_not_called()
+
+    def test_offline_inventory_uses_only_stdin_and_reports_no_object_names(self):
+        modified = datetime(2026, 12, 19, 18, 0, tzinfo=timezone.utc)
+        clock = self.enterContext(patch.object(d1, 'datetime', wraps=datetime))
+        clock.now.return_value = modified + timedelta(minutes=1)
+        key = 'd1/' + modified.strftime('%Y%m%dT%H%M%SZ') + '-local.sql'
+        page = {'Name': d1.BUCKET, 'Prefix': 'd1/', 'MaxKeys': 1000, 'KeyCount': 1, 'IsTruncated': False,
+                'Contents': [{'Key': key, 'Size': 5, 'LastModified': modified.strftime('%Y-%m-%dT%H:%M:%SZ')}]}
+        with patch.object(d1.sys, 'stdin', io.StringIO(json.dumps([page]))):
+            out, err = self.invoke(['--inventory'])
+        clock.now.assert_called_once_with(timezone.utc)
+        self.assertNotIn(key, out)
+        self.assertIn('1 listed', out)
+        self.assertFalse(err)
+        self.call.assert_not_called()
+        with patch.object(d1.sys, 'stdin', io.StringIO('private')):
+            out, err = self.invoke(['--inventory'], status=1)
+        self.assertFalse(out)
+        self.assertNotIn('private', err)
+        self.call.assert_not_called()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            d1.main(['--check', '--inventory'])
+        self.call.assert_not_called()
 
     def test_no_bucket_override_or_implicit_write(self):
         for args in (['--apply'], ['--apply', 'skippercast-feeds'], ['--a', 'skippercast-backups'],
