@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
 - Text Advisor (preview): the HELP and welcome texts now state message frequency and data rates, the STOP reply names SkipperCast, and the erase-my-data text gives its 24-hour window, in English and Spanish. The advisor never gives a safety all-clear, never acts as a navigation aid and never calls the service free. Several Spanish texts read more naturally.
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
