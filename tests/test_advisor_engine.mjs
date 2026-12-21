@@ -793,12 +793,16 @@ dbTest('consumer: REVOKE opts out like STOP: past the daily cap, with replies of
     assert.deepEqual(await go(s.sql, s.env, body), [], body);
     assert.equal(contactRow(s.sql).status, status, body);
   }
-  const {sql, env} = setup({contact: {channel: 'sms', role: 'skipper'}, env: twilio});
-  sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,owner_contact_id,status,consent_photos_at,created_at,updated_at) VALUES('b1','sea-example','Sea Example','morro-bay','morro-bay','c1','verified',?,?,?)`).run(iso(T0 - 86400000), iso(T0), iso(T0));
-  sql.prepare("UPDATE advisor_contacts SET boat_id='b1' WHERE id='c1'").run();
-  assert.deepEqual(await go(sql, env), []);
-  assert.equal(contactRow(sql).status, 'stopped');
-  assert.equal(sql.prepare("SELECT consent_revoked_at AS at FROM advisor_boats WHERE id='b1'").get().at, iso(T0));
+  // A message held while replies are off is never handled later, so the owner's consent is withdrawn then too. Only REVOKE does it.
+  for (const [name, env, body, revokedAt] of [['replies on', twilio, 'REVOKE', iso(T0)], ['replies off', {...twilio, ADVISOR_REPLIES_ENABLED: 'false'}, 'Revoke', iso(T0)],
+    ['replies off, STOP', {...twilio, ADVISOR_REPLIES_ENABLED: 'false'}, 'STOP', null]]) {
+    const s = setup({contact: {channel: 'sms', role: 'skipper'}, env});
+    s.sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,owner_contact_id,status,consent_photos_at,created_at,updated_at) VALUES('b1','sea-example','Sea Example','morro-bay','morro-bay','c1','verified',?,?,?)`).run(iso(T0 - 86400000), iso(T0), iso(T0));
+    s.sql.prepare("UPDATE advisor_contacts SET boat_id='b1' WHERE id='c1'").run();
+    assert.deepEqual(await go(s.sql, s.env, body), [], name);
+    assert.equal(contactRow(s.sql).status, 'stopped', name);
+    assert.equal(s.sql.prepare("SELECT consent_revoked_at AS at FROM advisor_boats WHERE id='b1'").get().at, revokedAt, name);
+  }
 });
 
 dbTest('consumer: forget sends the confirmation first, then deletes everything about the contact', async () => {

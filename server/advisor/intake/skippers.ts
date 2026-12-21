@@ -29,6 +29,7 @@ import type {StringKey} from '../strings.ts';
 import {resolveLinks, portRegion, portName, PORT_IDS} from '../links.ts';
 import {findPort, fold} from '../answers/resolve.ts';
 import {e164} from '../contacts.ts';
+import {normalizeCommand} from '../intents.ts';
 import {sha256} from '../ids.ts';
 import type {Action, AdvisorContactRow, AdvisorSettings, EngineResult, FlowState, Language, NewBoat} from '../types.ts';
 import type {Flow, FlowContext} from '../engine.ts';
@@ -182,6 +183,15 @@ export async function ownedBoat(db: D1Database, contact: Pick<AdvisorContactRow,
 /** What withdrawing photo consent changes: the boat, its unposted drafts, and the clock for asking again. */
 export const revokeConsent = (boatId: string, now: number): Action[] => [{type: 'consent', boatId, decision: 'revoke'}, {type: 'post_revoke', boatId},
   {type: 'flow_set', state: {flow: 'consent', step: 'revoked', draft: {boat_id: boatId}, asked_at: new Date(now).toISOString()}}];
+
+/**
+ * What a STOP changes, with replies on (engine.ts) or off (consumer.ts). REVOKE can mean the texts or the photo consent, so
+ * a boat's owner gets both. The status comes last, because a retry finds the contact stopped and does nothing more.
+ */
+export async function stopActions(db: D1Database, contact: AdvisorContactRow, text: string, now: number): Promise<Action[]> {
+  const boat = normalizeCommand(text) === 'revoke' ? await ownedBoat(db, contact) : null;
+  return [...(boat ? revokeConsent(boat.id, now) : []), {type: 'set_status', status: 'stopped'}];
+}
 
 /** True for a verified boat (05 § Verification): only these are named by the tools and listed by get_trips. */
 export const isVerified = (status: string | null | undefined): boolean => status === VERIFIED;

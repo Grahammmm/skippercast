@@ -109,7 +109,7 @@ import {ingestInboundMedia} from './media.ts';
 import {awaitingDerived, requestMediaJob} from './media.ts';
 import {fetchMediaByRef as adapterFetchMediaByRef} from './channels/index.ts';
 // TA-I1: the skipper flow's state key and the crew invite.
-import {flowKey, isVerified, crewDeclined, readCrewInvite, crewInviteKey, crewDeclineKey, CREW_INVITE_TTL_MS} from './intake/skippers.ts';
+import {flowKey, isVerified, crewDeclined, readCrewInvite, crewInviteKey, crewDeclineKey, stopActions, CREW_INVITE_TTL_MS} from './intake/skippers.ts';
 import type {CrewInvite} from './intake/skippers.ts';
 import {MAX_CREW} from './tools/add_crew.ts';
 // Hardening: the guard on texts we start to numbers that did not text us first.
@@ -851,7 +851,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   if (!advisorSettings(env).repliesEnabled) {
     // The soft switch (04 stage 0): stored and acked, nothing sent, no model call. A held message is never handled
     // later, so an opt-out is saved now (AGE-6621).
-    if (row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop') await applyStop(db, row.contact_id, new Date(clock(deps)));
+    if (row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop') {
+      const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
+      if (contact) await applyActions(env, deps, contact, row, await stopActions(db, contact, row.body ?? '', clock(deps)));
+    }
     await setStatus(db, id, 'held', ['queued', 'processing']);
     out.held++; message.ack(); turn(env, started, deps, message, 'held', 'held'); return;
   }
