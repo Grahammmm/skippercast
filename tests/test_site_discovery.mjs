@@ -42,6 +42,20 @@ test('the landing names one canonical home, a share card and the site name', () 
   assert.deepEqual(byType.WebSite, {'@context': 'https://schema.org', '@type': 'WebSite', name: 'SkipperCast', url: `${ORIGIN}/`});
   assert.equal(byType.Organization.url, `${ORIGIN}/`);
   assert.ok(existsSync(new URL(byType.Organization.logo.slice(ORIGIN.length + 1), dist)), byType.Organization.logo);
+  // AGE-3645 (duet #261): the logo, the official social profiles and the web app, with no price or offer claim.
+  assert.equal(byType.Organization.logo, `${ORIGIN}/app-icon-512.png`);
+  assert.deepEqual(byType.Organization.sameAs, ['https://www.instagram.com/skippercast.app/',
+    'https://www.facebook.com/profile.php?id=61596800830715', 'https://alternativeto.net/software/skippercast/']);
+  const app = byType.WebApplication;
+  assert.equal(app['@context'], 'https://schema.org');
+  assert.deepEqual([app.name, app.url, app.operatingSystem, app.applicationCategory], ['SkipperCast', `${ORIGIN}/`, 'Web', 'SportsApplication']);
+  assert.equal(app.description, description, 'the app description is the page description');
+  assert.deepEqual(app.publisher, {'@id': byType.Organization['@id']});
+  assert.equal(byType.Organization['@id'], `${ORIGIN}/#organization`);
+  assert.deepEqual(Object.keys(byType).sort(), ['Organization', 'WebApplication', 'WebSite']);
+  for (const item of ld) for (const key of ['offers', 'price', 'priceCurrency', 'isAccessibleForFree', 'aggregateRating'])
+    assert.ok(!(key in item), `${item['@type']} makes no ${key} claim`);
+  assert.doesNotMatch(JSON.stringify(ld), /\bfree\b/i);
 });
 
 test('the pages served at two paths each name one canonical; the map and private pages stay noindex', () => {
