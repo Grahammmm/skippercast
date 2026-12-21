@@ -4,6 +4,8 @@
 
 - When you share a Dungeness crab spot, the pictures and link preview now mention the dated health notice. Open the guide or current CDFW notices without losing the spot or share controls.
 
+- Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
+
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
 - Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
