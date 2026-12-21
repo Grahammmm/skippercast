@@ -72,8 +72,6 @@
 
 - Drop a pin from the start screen. Moving or confirming it keeps the fishing style, day, time and fish you chose. If a kayak launch no longer fits, you can choose another.
 
-- Daily ocean data, such as wave buoys, water level and river flow, now refreshes about every 5 hours instead of once a day.
-
 - Kayak pins and named launches now show the regional wind, gusts, seas, alerts and fishing outlook through your chosen return hour, including after reopening a link.
 
 - In a Boat plan, opening a reef keeps its scheduled time, fishing score, cruise speed and warning for the return. A drift example must fit inside that stop.
