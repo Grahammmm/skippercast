@@ -103,9 +103,12 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,125);
+  assert.equal(keys.length,126);
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,5);
+  assert.equal(calculators.length,6);
+  assert.ok(calculators.includes('boats/day-61e98c835b7bfaef.js'));
+  const script=await read(new URL('../scripts/guest-boats/day.js',import.meta.url));
+  const current='day-'+createHash('sha256').update(script).digest('hex').slice(0,16)+'.js';
   assert.ok(calculators.includes('boats/day-7fd35ca06e4a8318.js'));
   assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
   const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
@@ -136,6 +139,8 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
     assert.doesNotMatch(html,/day-(?:7fd35ca06e4a8318|f875782734a3d9db|6521150abbcbbcc3)\.js/);
+    assert.doesNotMatch(html,/day-61e98c835b7bfaef\.js/);
+    assert.ok(html.includes(current),key);
     assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
     assert.match(html,/cast-eye-touch\.png/);
     assert.match(html,/cast-eye-reverse\.svg/);
