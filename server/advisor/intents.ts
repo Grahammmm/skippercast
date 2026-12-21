@@ -63,9 +63,8 @@ export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
 /** The text as commands compare it: trimmed, lower-cased, inner spaces collapsed, trailing . ! removed. */
 export const normalizeCommand = (text: string): string => String(text ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!¡]+$/u, '').replace(/^¡/u, '').trim();
 
-/** The STOP words, and normalizeCommand for them in SQL (they are plain ASCII): forgetContact finds a waiting STOP inside its batch. */
-export const STOP_WORDS: readonly string[] = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
-export const COMMAND_SQL = "replace(trim(lower(body),' .!¡'||char(9,10,13)),'  ',' ')";
+/** The first word of each STOP command: any text parseCommand reads as STOP contains one of them. */
+export const STOP_STEMS: readonly string[] = [...new Set(Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop').map(word => word.split(' ')[0]!))];
 
 /** The command this message is, or null. */
 export function parseCommand(text: string): Command | null {

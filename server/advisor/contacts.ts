@@ -9,7 +9,7 @@
 // Storage is raw D1 statements, like server/auth.ts.
 import type {AdvisorContactRow, PhoneKeys} from './types.ts';
 import {hex, sha256, randomId} from './ids.ts';
-import {COMMAND_SQL, STOP_WORDS} from './intents.ts';
+import {parseCommand, STOP_STEMS} from './intents.ts';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -206,10 +206,15 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     r2Objects += await deletePrefix(bucket, `advisor/exports/${id}/`);
     for (const media of mediaIds) if (ID.test(media)) r2Objects += await deletePrefix(bucket, `advisor/derived/${media}/`);
   }
+  // The waiting texts the command parser says are not STOP. One that arrives after this read is judged in the batch, by
+  // whether it contains a STOP word at all: that can only honour an opt-out too readily, never miss one.
+  const WAITING = "m.contact_id=? AND m.direction='in' AND m.channel<>'instagram_comment' AND m.status IN ('queued','processing')";
+  const notStop = (await db.prepare(`SELECT m.id,m.body FROM advisor_messages m WHERE ${WAITING}`).bind(id).all<{id: string; body: string | null}>()).results
+    .filter(m => parseCommand(m.body ?? '') !== 'stop').map(m => m.id);
   const statements = [
     // First, while the messages are still there: a STOP not yet applied would be deleted with them, and the opt-out lost.
-    db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages
-      WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment' AND status IN ('queued','processing') AND ${COMMAND_SQL} IN (${STOP_WORDS.map(() => '?').join(',')}))`).bind(id, id, ...STOP_WORDS),
+    db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING}
+      AND m.id NOT IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(m.body),w.value)>0))`).bind(id, id, JSON.stringify(notStop), JSON.stringify(STOP_STEMS)),
     db.prepare(`DELETE FROM advisor_reviews WHERE ref_id=? OR ref_id IN (SELECT id FROM advisor_messages WHERE contact_id=?) OR ref_id IN (SELECT id FROM advisor_media WHERE contact_id=?)`).bind(id, id, id),
     db.prepare('DELETE FROM advisor_report_edits WHERE contact_id=?').bind(id),
     db.prepare('DELETE FROM advisor_crew WHERE contact_id=?').bind(id),

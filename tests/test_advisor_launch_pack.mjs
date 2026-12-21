@@ -260,7 +260,7 @@ dbTest('a STOP that lands while DELETE is being handled survives the erase', asy
 const arrive = async (l, body) => { l.wait(MINUTE); assert.equal((await l.post(l.webhook(body))).status, 200); return l.pending.pop(); };
 
 dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost', async () => {
-  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
+  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['STOP\u00a0', 'queued', 'stopped'], ['\u2003¡Alto!\ufeff', 'processing', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
     const l = line(), name = `${body} ${status}`;
     await l.say('HELP');
     await l.say('forget me');
@@ -278,6 +278,22 @@ dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost',
     await l.deliver(stop);   // its queue message arrives after the erase: the row is gone
     assert.equal(l.sent.length, from, name);
     if (kept) assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind: 'crew_invite', recipientHash: phone_hash, origin: 'x', now: l.clock()}), {ok: false, reason: 'stopped'}, name);
+  }
+});
+
+dbTest('every text the parser reads as STOP is found by the erase, even one that lands between its read and its batch', async () => {
+  const {COMMANDS, parseCommand} = await import('../server/advisor/intents.ts'), {forgetContact} = await import('../server/advisor/contacts.ts');
+  const words = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
+  const bodies = words.flatMap(word => [word, `\u00a0${word.toUpperCase()}\u202f`, `\u3000${word.replace(/ /g, '\u00a0 ')}.!`]);
+  for (const body of bodies) for (const late of [false, true]) {
+    assert.equal(parseCommand(body), 'stop', JSON.stringify(body));
+    const {sql, db} = advisorDatabase(), at = iso(T0);
+    sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES('c1','h','e','sms',?,?,?)").run(at, at, at);
+    const add = () => sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('s1','c1','in','sms',?,'queued',?)").run(body, at);
+    if (!late) add();
+    const raced = new Proxy(db, {get(d, key) { if (key === 'batch') return async s => { if (late) add(); return d.batch(s); }; return typeof d[key] === 'function' ? d[key].bind(d) : d[key]; }});
+    await forgetContact(raced, undefined, 'c1', new Date(T0));
+    assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE phone_hash='h'").get()?.status, 'stopped', `${JSON.stringify(body)} late=${late}`);
   }
 });
 
