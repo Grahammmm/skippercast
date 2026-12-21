@@ -89,26 +89,33 @@ dbTest('Southern rockfish: photo ID and planning keep the closure\'s fish and mo
   const jan = await reply('2027-01-15');
   assert.match(jan, /Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31/, jan);
   assert.doesNotMatch(jan, /\bopen\b/i, jan);
-  const oct = await reply('2027-10-15');
+  // The Oct-Dec nearshore closure row is "2026 only." (AGE-915, #4676): the photo ID reply quotes it in 2026, not in 2027.
+  const oct = await reply('2026-10-15');
   assert.match(oct, /Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31/, oct);
   assert.doesNotMatch(oct, /\bopen\b/i, oct);
+  assert.doesNotMatch(await reply('2027-10-15'), /Oct 1 to Dec 31/, 'a 2026-only closure is not quoted in 2027');
   for (const day of ['2027-04-15', '2027-08-15']) assert.doesNotMatch(await reply(day), /closed/i, day);
   assert.match(await reply('2027-01-15', 'es'), /Rockfish, lingcod, cabezon, greenlings: cerrada desde embarcación del 1 ene al 31 mar/);
 
-  // Boat versus shore/dive (January) and nearshore versus offshore (October): planning knows neither the mode nor the
+  // Boat versus shore/dive (January) and nearshore versus offshore (October 2026): planning knows neither the mode nor the
   // depth, so it says limited, names the closure, and never says the whole season is closed.
   const janSeason = await season(['2027-01-15']);
   assert.equal(janSeason.status, 'limited', janSeason.line);
   assert.match(janSeason.line, /limited closure that day \(Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31\)/, janSeason.line);
   assert.doesNotMatch(janSeason.line, /season is closed/, janSeason.line);
-  const octSeason = await season(['2027-10-15']);
+  const octSeason = await season(['2026-10-15']);
   assert.equal(octSeason.status, 'limited', octSeason.line);
   assert.match(octSeason.line, /\(Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31\)/, octSeason.line);
-  assert.equal((await season(['2027-09-30', '2027-10-01'])).status, 'limited', 'a trip that runs into the nearshore closure');
-  const esLine = (await season(['2027-10-15'], 'rockfish', 'es')).line;
+  assert.equal((await season(['2026-09-30', '2026-10-01'])).status, 'limited', 'a trip that runs into the nearshore closure');
+  const esLine = (await season(['2026-10-15'], 'rockfish', 'es')).line;
   assert.match(esLine, /cierre parcial ese día \(Nearshore rockfish, cabezon, greenlings: cerrada desde embarcación del 1 oct al 31 dic\)/, esLine);
-  assert.equal((await season(['2027-04-15'])).status, 'open');
-  assert.equal((await season(['2027-08-15'])).status, 'open');
+  // In 2027 the 2026-only boat rows have lapsed (#4676): no 2026 closure is named, and the day is due for a double-check.
+  for (const day of ['2027-04-15', '2027-08-15', '2027-10-15']) {
+    const later = await season([day]);
+    assert.deepEqual([later.status, later.stale], ['open', true], `${day}: ${later.line}`);
+    assert.doesNotMatch(later.line, /Oct 1 to Dec 31/, later.line);
+  }
+  assert.deepEqual([(await season(['2026-08-15'])).status, (await season(['2026-08-15'])).stale], ['open', false], '2026 as before');
 
   // A closure of boat, shore and pier with no row reading open that day (the statewide winter salmon closure) is closed.
   const salmon = await season(['2026-12-20'], 'salmon');

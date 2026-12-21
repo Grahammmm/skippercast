@@ -60,6 +60,8 @@ for (const feed of [false, true]) {
       assert.equal((await season(key, ['2027-04-01', '2027-03-31'])).status, 'limited', `${key}: the same trip, dates in reverse`);
     }
     assert.match(await reply('lingcod', '2027-01-15', 'es'), /cerrada desde embarcación del 1 ene al 31 mar/);
-    assert.match(await reply('lingcod', '2027-08-15'), /22 in\. minimum/, 'an own row is still quoted on an open date');
+    assert.match(await reply('lingcod', '2026-12-20'), /22 in\. minimum/, 'an own row is still quoted on an open date');
+    // In 2027 the reviewed 2026 boat season has lapsed ("2026 only.", #4676): the reply says double-check, with no numbers.
+    assert.match(await reply('lingcod', '2027-08-15'), /due for review, so double-check with CDFW/, 'a lapsed season is not quoted');
   });
 }

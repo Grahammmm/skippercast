@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- From Jan 1, 2027, boat answers for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
+- From Jan 1, 2027, boat answers, photo ID replies and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
 
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 

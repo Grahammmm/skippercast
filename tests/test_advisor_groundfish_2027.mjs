@@ -7,7 +7,8 @@
 // seeded as the deploy seeds it (with and without the published feed), every row approved:
 // (1) a 2027-01-15 boat answer for rockfish, lingcod and cabezon, in every groundfish area, is closed or double-check,
 // never open: the Fish Brain gate (every row, host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
-// gate reads double-check, never a 2026 window as open; 2026 boat days and 2027 shore days for rockfish are unchanged.
+// gate reads double-check, never a 2026 window as open, and the photo ID reply (Apr and Nov 2027) quotes no 2026 window
+// (fishid expired() honors "2026 only."); 2026 boat days, 2026 photo replies and 2027 shore days are unchanged.
 // Offline.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +35,9 @@ const word = r => r.closed?.length ? 'closed' : r.double_check?.length ? 'double
 const fishId = key => ({candidates: [{species_key: key, label: key, confidence: 0.95, cues: []}], needs_better_photo: false, reason: null,
   provider: 'claude', model: 'm', ms: 1});
 const FISH = ['rockfish', 'lingcod', 'cabezon'];
+// The 2026 boat season and closure windows of the "2026 only." rows, as the photo ID reply words them.
+const STALE = /this rule is due for review, so double-check with CDFW/;
+const WINDOWS_2026 = /open Apr 1 to (Dec 31|Sep 30|Jun 30)|open Jul 1 to Sep 30|open Oct 1 to Dec 31|closed from a boat Oct 1 to Dec 31/;
 
 function approved(feed) {
   const now = Date.parse('2026-12-20T18:00:00Z');
@@ -84,10 +88,27 @@ for (const feed of [false, true]) {
           assert.equal(on(day, 'boat'), 'double-check', `${key} ${region} ${day}: no 2027 state season reviewed`);
         }
         const text = (await answerFor(fishId(key), {db, region, now: noon('2027-01-15'), language: 'en'})).text;
-        // The photo ID reply names the day closed from a boat (the row's closed window). It still quotes that row's season
-        // words, which this data change does not reach (fishid reads no "2026 only."), but never says the day is open.
+        // The photo ID reply names the day closed from a boat (a current closure row), never the day open, and never a
+        // "2026 only." row's season words (fishid expired() reads the marker, #4676 RETURN).
         assert.match(text, /closed from a boat (Jan|Oct) 1 to Mar 31/, `${key} ${region} photo ID on 2027-01-15: ${text}`);
         assert.doesNotMatch(text, /open all year/i, `${key} ${region} photo ID on 2027-01-15: ${text}`);
+        assert.doesNotMatch(text, WINDOWS_2026, `${key} ${region} photo ID on 2027-01-15: ${text}`);
+        // From Apr 1, 2027 no 2026 boat season window or 2026 closure is quoted as current (Apr and Nov 2027).
+        for (const day of ['2027-04-15', '2027-11-15']) {
+          const later = (await answerFor(fishId(key), {db, region, now: noon(day), language: 'en'})).text;
+          assert.doesNotMatch(later, WINDOWS_2026, `${key} ${region} photo ID on ${day}: ${later}`);
+          assert.doesNotMatch(later, /closed from a boat/, `${key} ${region} photo ID on ${day}: ${later}`);
+          // The reviewed 2026 season lapsed: the reply quotes no numbers or season and says to double-check.
+          assert.match(later, STALE, `${key} ${region} photo ID on ${day}: ${later}`);
+          assert.doesNotMatch(later, /open all year|\bbag \d/, `${key} ${region} photo ID on ${day}: ${later}`);
+        }
+      }
+      // Unchanged in 2026: the Southern Oct-Dec nearshore boat closure and the Southern cabezon boat season still read.
+      if (region === 'southern-california') {
+        const dec = (await answerFor(fishId('rockfish'), {db, region, now: noon('2026-12-20'), language: 'en'})).text;
+        assert.match(dec, /closed from a boat Oct 1 to Dec 31/, `rockfish 2026-12-20: ${dec}`);
+        const cab = (await answerFor(fishId('cabezon'), {db, region, now: noon('2026-12-20'), language: 'en'})).text;
+        assert.match(cab, /open Apr 1 to Sep 30/, `cabezon 2026-12-20: ${cab}`);
       }
       // Unchanged: a 2026 boat day north of Point Conception, and rockfish from shore in 2027 (shore anglers are exempt).
       const rockfish = await lookupGateRules(db, {region, speciesKey: 'rockfish', now: noon('2026-12-20')});
