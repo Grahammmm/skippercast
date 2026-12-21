@@ -1,0 +1,10 @@
+{
+  "description": "How old a served forecast model's run may get before the app stops using it, read by scripts/check_feed_freshness.py. NOAA runs four times a day. ECMWF runs twice and each run arrives about 9 hours later, so its limit is longer. Every model of one kind past its limit fails the check; one alone is reported and opens its own issue. Kept apart from catalog/feed-health.json, which is bundled into the web pages: a monitoring limit must not change a pinned page build.",
+  "path": "forecasts/{model}/manifest.json",
+  "models": {
+    "gfs_global": {"label": "NOAA GFS wind", "kind": "wind", "max_run_age_hours": 18},
+    "ecmwf_ifs025": {"label": "ECMWF IFS wind", "kind": "wind", "max_run_age_hours": 24},
+    "ncep_gfswave016": {"label": "NOAA GFS Wave", "kind": "wave", "max_run_age_hours": 18},
+    "ecmwf_wam": {"label": "ECMWF WAM waves", "kind": "wave", "max_run_age_hours": 24}
+  }
+}

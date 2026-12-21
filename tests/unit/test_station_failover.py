@@ -254,7 +254,7 @@ class StationFailoverTests(TestCase):
         self.assertIn("backup 46299 for 46215", "\n".join(lines))
         with patch("scripts.check_feed_freshness.published_regions", return_value=[]), \
              self.assertRaises(SystemExit) as exit:
-            main([], now=NOW, fetch=lambda url: feed)
+            main([], now=NOW, fetch=lambda url: {"cycle_iso": NOW.isoformat()} if "/forecasts/" in url else feed)
         self.assertEqual(exit.exception.code, 0)
         feed["sources"]["buoy-x"].update(status="retained", data={"sample_at": "2026-09-01T00:00:00Z"})
         self.assertNotEqual(source_verdict(feed, 6, "Synthetic feed")[0] & FAILING, 0)

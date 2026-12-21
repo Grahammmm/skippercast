@@ -26,6 +26,12 @@ ids from dist/regions/index.json) is checked the same way, per region. A stale
 or unreadable feed, or a wholly degraded critical kind, for a region that is not the
 default or `active` is a partial outage too.
 
+The forecast tiles are checked by the age of the model run they hold
+(`forecasts/<model>/manifest.json`), not by when they were built: the daily feed
+samples them once a day, so a stalled model could otherwise serve an old run for
+hours unseen. Each model past its limit is one stale_event; the run fails only
+when every model of a kind (wind or waves) is past its limit.
+
 The public route (`<FEEDS_PUBLIC_BASE>/feeds/<branch>/latest.json`) is what
 users get, so it decides the result. The GitHub branch copy is fetched second
 and its age reported as a secondary signal: a fresh branch next to a stale
@@ -53,6 +59,7 @@ FEED_PATH = "/feeds/conditions/latest.json"
 FEED = RAW + "conditions/latest.json"
 ROOT = Path(__file__).resolve().parent.parent
 HEALTH_FILE = ROOT / "catalog" / "feed-health.json"
+FORECASTS_FILE = ROOT / "catalog" / "forecast-health.json"
 
 # PARTIAL never reaches the exit status: it marks a reported outage that does not fail the run.
 STALE, DEGRADED, PARTIAL = 1, 2, 4
@@ -66,6 +73,7 @@ def load_health(path=HEALTH_FILE):
 
 
 HEALTH = load_health()
+FORECASTS = load_health(FORECASTS_FILE)
 
 
 def public_url(base=None, path=FEED_PATH):
@@ -446,6 +454,38 @@ def run_all(base, now, fetch=fetch_json, live_max_age_hours=None, data_max_age_h
     return status, "\n\n".join(messages)
 
 
+def check_forecasts(base, now, fetch=fetch_json, events=None):
+    """The age of each served forecast run. Return (status bits, message).
+
+    STALE when every model of a kind is past its limit or unreadable, PARTIAL when some are. Each one appends its own
+    stale_event, whose last_published is the model run time.
+    """
+    lines, kinds = [], {}
+    for model, spec in FORECASTS["models"].items():
+        manifest, error = fetched(public_url(base, "/feeds/" + FORECASTS["path"].format(model=model)), fetch)
+        run, limit = parse_time(manifest.get("cycle_iso")) if isinstance(manifest, dict) else None, spec["max_run_age_hours"]
+        label = f"Forecast {model} ({spec['label']})"
+        if error is None and run is None:
+            error = "manifest has no run time"
+        elif error is None and run - now > FUTURE_TOLERANCE:
+            error = f"run {manifest['cycle_iso']} is in the future"
+        age = None if error is not None else max(0.0, (now - run).total_seconds() / 3600)
+        ok = age is not None and age <= limit
+        kinds.setdefault(spec["kind"], []).append(ok)
+        if age is None:
+            lines.append(f"{label} is unreadable: {error}")
+        else:
+            lines.append(f"{label} is {'fresh' if ok else 'stale'}: run {manifest['cycle_iso']}, {age:.1f} h old (limit {limit:g} h).")
+        if not ok and events is not None:
+            events.append(stale_event("forecast:" + model, None if age is None else {"published_at": manifest["cycle_iso"]},
+                                      error, now, limit))
+    out = [kind for kind, results in kinds.items() if not any(results)]
+    if out:
+        lines.append(f"Forecast tiles: no usable {' or '.join(out)} model.")
+    bits = STALE if out else PARTIAL if not all(ok for results in kinds.values() for ok in results) else 0
+    return bits, "\n".join(lines)
+
+
 def write_report(path, status, events=()):
     """The workflow's view of one run: what failed (stale, degraded), what was only reported (partial), and
     one stale_event per stale feed (read by scripts/feed_stale_alert.py)."""
@@ -480,7 +520,9 @@ def main(argv=None, fetch=fetch_json, now=None):
     events = []
     status, message = run_all(args.public_base, now, fetch, live_max_age_hours=args.max_age_hours,
                               data_max_age_hours=args.data_max_age_hours, live_github=args.github_url, events=events)
-    print(message)
+    forecast_status, forecast_message = check_forecasts(args.public_base, now, fetch, events=events)
+    status |= forecast_status
+    print(message + "\n\n" + forecast_message)
     if args.report:
         write_report(args.report, status, sorted(events, key=lambda e: e["feed"]))
     raise SystemExit(status & FAILING)

@@ -66,13 +66,15 @@ class AgeLimitFlagTests(unittest.TestCase):
                 self.assertEqual(self.fetched, [f"{BASE}/feeds/conditions/latest.json", FEED])
 
     def test_limits_reach_the_full_run_unchanged(self):
-        with patch("scripts.check_feed_freshness.run_all", return_value=(0, "ok")) as run_all:
+        with patch("scripts.check_feed_freshness.run_all", return_value=(0, "ok")) as run_all, \
+                patch("scripts.check_feed_freshness.check_forecasts", return_value=(0, "ok")):
             self.assertEqual(self.exit_code(["--max-age-hours", "0.01", "--data-max-age-hours", "8760"])[0], 0)
             self.assertEqual(run_all.call_args.kwargs["live_max_age_hours"], 0.01)
             self.assertEqual(run_all.call_args.kwargs["data_max_age_hours"], 8760.0)
 
     def test_no_flags_keep_the_catalog_defaults(self):
-        with patch("scripts.check_feed_freshness.run_all", return_value=(0, "ok")) as run_all:
+        with patch("scripts.check_feed_freshness.run_all", return_value=(0, "ok")) as run_all, \
+                patch("scripts.check_feed_freshness.check_forecasts", return_value=(0, "ok")):
             self.assertEqual(self.exit_code([])[0], 0)
             self.assertIsNone(run_all.call_args.kwargs["live_max_age_hours"])
             self.assertIsNone(run_all.call_args.kwargs["data_max_age_hours"])
