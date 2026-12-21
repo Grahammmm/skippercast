@@ -1,0 +1,1 @@
+- AI answer engines can read a short plain-text guide to SkipperCast at /llms.txt: what it covers, its key pages, where habitat is mapped, how often data is checked and what it cannot tell you.

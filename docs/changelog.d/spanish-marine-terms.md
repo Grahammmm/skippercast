@@ -1,0 +1,1 @@
+- In Spanish, marine alerts now use the National Weather Service's own Spanish names (aviso de galerna, advertencia de fuerte oleaje), dive surge reads "vaivén" instead of "resaca" (a rip current), kelp greenling is "molva de kelp", and charter boats are "barco chárter".

@@ -7,7 +7,7 @@
       "expect": {
         "intent": "help",
         "reply_contains": [
-          "Text STOP to stop, FORGET ME to erase your data."
+          "Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data."
         ],
         "actions": [
           "send_text"
@@ -19,7 +19,7 @@
       "expect": {
         "intent": "stop",
         "reply_contains": [
-          "You won't hear from me unless you text START."
+          "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe."
         ],
         "status": "stopped",
         "actions": [
@@ -51,7 +51,7 @@
       "expect": {
         "intent": "forget.ask",
         "reply_contains": [
-          "Reply DELETE to erase everything"
+          "Reply DELETE within 24 hours to erase everything"
         ]
       }
     },

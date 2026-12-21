@@ -4,7 +4,7 @@
 // dist/index.html; these checks keep it from going missing again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {existsSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 
 const dist = new URL('../dist/', import.meta.url);
@@ -218,4 +218,63 @@ test('search_surface_matches_the_committed_snapshot', async () => {
   assert.ok(isDeepStrictEqual(Object.keys(actual.pages), Object.keys(expected.pages)), 'the fixed page list changed');
   for (const page of Object.keys(expected.pages))
     assert.ok(isDeepStrictEqual(actual.pages[page], expected.pages[page]), `${page} robots or canonical tags changed; update tests/fixtures/search-surface.json in the same PR:\n${JSON.stringify(actual.pages[page])}`);
+});
+
+// AGE-3645 (duet #275): /llms.txt (llmstxt.org) for answer engines. A static file, served by the
+// assets layer as text/plain; every link is a public page the sitemap snapshot lists as answering 200.
+test('llms.txt follows the llms.txt format, makes no price claim and links only to 200-status public pages', async () => {
+  const text = read('llms.txt');
+  assert.match(text, /^# SkipperCast\n\n> \S/, 'an H1 name, then a blockquote summary');
+  assert.doesNotMatch(text, /\bfree\b|\bgratis\b/i, 'no price claim');
+  assert.match(text, /not a navigation chart/i);
+  assert.match(text, /^## Optional$/m);
+  const {sitemap} = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
+  const ok = new Set([...sitemap, `${ORIGIN}/sitemap.xml`]);
+  const links = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map(m => m[1]);
+  assert.ok(links.length >= 8, `${links.length} links`);
+  assert.equal(new Set(links).size, links.length, 'no duplicate links');
+  for (const url of links) assert.ok(ok.has(url), `${url} is a 200-status page in the sitemap snapshot`);
+  // Served as a plain static asset (Cloudflare infers text/plain from .txt): copied as is, not hashed into a
+  // Worker shell, and no _headers rule overrides its Content-Type.
+  const {copyStatic, IMMUTABLE_ASSETS, IMMUTABLE_GLYPHS, STATIC_DATA, SAFETY_FILES} = await import('../scripts/client-build.mjs');
+  const {headersFile} = await import('../server/security-headers.ts');
+  const {mkdtemp, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const out = await mkdtemp(join(tmpdir(), 'llms-'));
+  try {
+    await copyStatic(new URL('.', dist).pathname, out, {only: name => name === 'llms.txt'});
+    assert.equal(readFileSync(join(out, 'llms.txt'), 'utf8'), text);
+  } finally { await rm(out, {recursive: true, force: true}); }
+  assert.doesNotMatch(headersFile() + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES, /^\s*Content-Type:/im);
+});
+
+// The habitat sentence is checked against the published regions, so a region that gains or loses habitat fails here.
+test('llms.txt names exactly the regions that publish habitat, with their limits', () => {
+  const text = read('llms.txt');
+  const start = text.indexOf('Seafloor habitat is published');
+  const end = text.indexOf('An area without an outline is unmapped, not proven to lack habitat.');
+  assert.ok(start >= 0 && end > start, 'the habitat passage and its unmapped-area limit are present');
+  const passage = text.slice(start, end);
+  let outlines = 0;
+  for (const id of readdirSync(new URL('regions/', dist))) {
+    if (!existsSync(new URL(`regions/${id}/region.json`, dist))) continue;
+    const region = JSON.parse(read(`regions/${id}/region.json`));
+    const count = (path, key) => path ? JSON.parse(read(path))[key].length : 0;
+    const outlined = count(region.assets.survey_habitat, 'features') > 0;
+    if (outlined) outlines += 1;
+    assert.equal(passage.includes(region.name), outlined || count(region.assets.habitats, 'areas') > 0, `${region.name} habitat coverage`);
+  }
+  assert.equal(outlines, 10, 'the passage says "Ten previews"');
+  assert.match(passage, /Ten previews show dated survey outlines as background, not as qualified fishing spots/);
+  assert.match(passage, /Southern California, where the outlines are historical and only around some of the Channel Islands/);
+});
+
+// scripts/publish_forecasts.sh reuses unchanged models; scripts/live_cycle.sh keeps the last tiles on failure.
+test('llms.txt separates the 30-minute check from when forecasts are issued and published', () => {
+  const text = read('llms.txt');
+  assert.match(text, /About every 30 minutes SkipperCast collects buoy and weather-station readings and checks whether NOAA or ECMWF has issued a newer forecast model run\./);
+  assert.match(text, /how often it checks, not how often forecasts change/);
+  assert.match(text, /new forecast tiles are published only when a newer run is available, and the last published run stays in place/);
+  assert.doesNotMatch(text, /forecast[^.]*\b(refreshed|updated|published|new)\b[^.]*every (30 minutes|half.hour)/i);
 });

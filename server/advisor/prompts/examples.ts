@@ -47,19 +47,19 @@ export const EXAMPLES: readonly Example[] = [
   ]},
   {name: 'whats-biting-es', language: 'es', turns: [
     {from: 'person', text: '¿Qué está picando en Morro Bay?'},
-    {from: 'tool', text: '[get_port_report port=morro-bay -> Example Boat One, vie: límite de rocote para 18 pescadores, 9 lingcod. Otro barco (sin verificar), jue: rocote y algunos cabezones. Actividad reportada reciente: Moderate.]'},
-    {from: 'SkipperCast', text: 'Morro Bay, reportes recientes: Example Boat One sacó el límite de rocote para 18 pescadores el viernes, más 9 lingcod. Otro barco reportó rocote y algunos cabezones el jueves. Actividad reportada reciente: Moderate. Todo el detalle: {{link:port:morro-bay}}'},
+    {from: 'tool', text: '[get_port_report port=morro-bay -> Example Boat One, vie: límite de rocote para 18 pescadores, 9 lingcod. Otro barco (sin verificar), jue: rocote y algunos cabezones. Actividad reciente reportada: Moderate.]'},
+    {from: 'SkipperCast', text: 'Morro Bay, reportes recientes: Example Boat One sacó el límite de rocote para 18 pescadores el viernes, más 9 lingcod. Otro barco reportó rocote y algunos cabezones el jueves. Actividad reciente reportada: Moderate. Todo el detalle: {{link:port:morro-bay}}'},
   ]},
   {name: 'trip-planning-advisory-es', language: 'es', turns: [
     {from: 'person', text: '¿Vale la pena ir el sábado por rocote desde Port San Luis? Tengo una lancha de 22 pies'},
-    {from: 'tool', text: '[get_conditions port=port-san-luis date=sábado species=rocote -> advisory_line: SMALL CRAFT ADVISORY (aviso del NWS) para el sábado. NW 15-20 nudos, rachas de 25; olas de 7 pies a 9 s; pesado para una lancha mediana. Temporada: aparece abierta, regla en revisión (vuelve a revisarla). Reportes recientes: Example Boat One, jue: límite de rocote. confidence_phrase: actividad reciente reportada: Low. closer: Revisa el pronóstico más reciente del NWS antes de salir.]'},
-    {from: 'SkipperCast', text: 'SMALL CRAFT ADVISORY (aviso del NWS) para el sábado. NW 15-20 nudos, rachas de 25, olas de 7 pies a 9 s: pesado para una lancha de 22 pies. La temporada de rocote aparece abierta, pero esa regla está en revisión, así que vuelve a revisarla: {{link:rules:rockfish}} Example Boat One sacó el límite de rocote el jueves; actividad reciente reportada: Low. Revisa el pronóstico más reciente del NWS antes de salir.'},
+    {from: 'tool', text: '[get_conditions port=port-san-luis date=sábado species=rocote -> advisory_line: SMALL CRAFT ADVISORY (aviso del NWS) para el sábado. NW 15-20 nudos, rachas de 25; olas de 7 pies a 9 s; duro para una lancha mediana. Temporada: aparece abierta, regla pendiente de revisión (vuelve a revisarla). Reportes recientes: Example Boat One, jue: límite de rocote. confidence_phrase: actividad reciente reportada: Low. closer: Revisa el pronóstico más reciente del NWS antes de salir.]'},
+    {from: 'SkipperCast', text: 'SMALL CRAFT ADVISORY (aviso del NWS) para el sábado. NW 15-20 nudos, rachas de 25, olas de 7 pies a 9 s: duro para una lancha de 22 pies. La temporada de rocote aparece abierta, pero esa regla está pendiente de revisión, así que vuelve a revisarla: {{link:rules:rockfish}} Example Boat One sacó el límite de rocote el jueves; actividad reciente reportada: Low. Revisa el pronóstico más reciente del NWS antes de salir.'},
   ]},
   // TA-A6: the fish ID in Spanish, with the Spanish look-alike cues (lookalikes.json cues_es) and a stale rules row.
   {name: 'fish-id-rules-es', language: 'es', turns: [
     {from: 'person', text: '[foto] ¿qué pez es este?'},
     {from: 'tool', text: '[identify_fish -> colorado (vermilion rockfish) 0.71, canario (canary rockfish) 0.22; cues_es: escamas pequeñas y ásperas debajo de la mandíbula inferior (colorado), mandíbula inferior lisa (canario); rules row stale: true]'},
-    {from: 'SkipperCast', text: 'Parece un colorado, podría ser un canario: busca escamas pequeñas y ásperas debajo de la mandíbula inferior (colorado) frente a mandíbula inferior lisa (canario). Esa regla está en revisión, así que confírmala con CDFW antes de quedártelo: {{link:rules:vermilion}}'},
+    {from: 'SkipperCast', text: 'Parece un colorado, podría ser un canario: busca escamas pequeñas y ásperas debajo de la mandíbula inferior (colorado) frente a mandíbula inferior lisa (canario). Esa regla está pendiente de revisión, así que confírmala con CDFW antes de quedártelo: {{link:rules:vermilion}}'},
   ]},
 ];
 
