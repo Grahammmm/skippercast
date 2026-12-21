@@ -78,6 +78,8 @@ const assetPath = (name: string): string | null => {
 export type PageKind = 'port' | 'species' | 'boat' | 'missing';
 export interface Crumb {name: string; path: string | null}
 export type PageAbout = {type: 'Place'; name: string; region?: string; geo?: [number, number]} | {type: 'Thing'; name: string; alternateName?: string};
+/** One question and its answer, as the page shows them. */
+export interface PageQuestion {question: string; answer: string}
 export interface PageOptions {
   language: PageLanguage;
   kind: PageKind;
@@ -96,6 +98,8 @@ export interface PageOptions {
   ctaMessage?: string;
   /** What an indexable port or species page is about (the WebPage JSON-LD node); omitted: no node. */
   about?: PageAbout;
+  /** The questions the body shows (questions.ts), repeated as FAQPage JSON-LD on an indexable page. */
+  questions?: readonly PageQuestion[];
   /** false: the Text Advisor is off (a charter fleet page, CF-33), so no call to action and no chat island. Default true. */
   advisor?: boolean;
   body: Html;
@@ -179,6 +183,8 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
       ...(a.region ? {containedInPlace: {'@type': 'Place', name: a.region}} : {})}
       // Some fish have one name in both languages (Lingcod): an alternate equal to the name says nothing.
       : {'@type': 'Thing', name: a.name, ...(a.alternateName && a.alternateName.toLowerCase() !== a.name.toLowerCase() ? {alternateName: a.alternateName} : {})}});
+  if (page.questions?.length && !page.noindex) ld.push({'@context': 'https://schema.org', '@type': 'FAQPage', '@id': `${canonical}#questions`, url: canonical, inLanguage: page.language,
+    mainEntity: page.questions.map(q => ({'@type': 'Question', name: q.question, acceptedAnswer: {'@type': 'Answer', text: q.answer}}))});
   // The bare address answers in the visitor's language (pageLanguage), so it is the default for other languages.
   const indexed = page.kind === 'port' || page.kind === 'species';
   const doc = html`<!doctype html>

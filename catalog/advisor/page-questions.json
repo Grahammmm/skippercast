@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "description": "Common questions on the public port and species pages (server/advisor/pages/questions.ts). Each answer names the official page it came from, that page's own update date when it shows one (source.updated), the day we read it (checked) and the day it stops showing unless someone reads the source again (review_due). An answer goes only on the species or ports its source is about, and never on a release-only fish. No catch promises, safety clearances or price claims about SkipperCast.",
+  "questions": [
+    {
+      "id": "groundfish-hooks",
+      "species": [
+        "lingcod",
+        "rockfish",
+        "cabezon",
+        "kelp-greenling",
+        "vermilion",
+        "copper",
+        "bocaccio",
+        "chilipepper",
+        "black",
+        "blue",
+        "gopher"
+      ],
+      "question": {
+        "en": "How many hooks can I use on a rod?",
+        "es": "¿Cuántos anzuelos puedo usar en una caña?"
+      },
+      "answer": {
+        "en": "When rockfish, California scorpionfish, lingcod, cabezon or greenlings are aboard or in your possession, use only one line with no more than two hooks. San Francisco Bay allows one line with up to three hooks. Check current CDFW regulations.",
+        "es": "Cuando llevas a bordo o en tu poder rocote, pez escorpión de California, lingcod, cabezón o molva de kelp u otros greenlings, usa solo una línea con dos anzuelos como máximo. La Bahía de San Francisco permite una línea con hasta tres anzuelos. Consulta las reglas vigentes de CDFW."
+      },
+      "source": {
+        "name": "CDFW General Ocean Fishing Regulations, 14 CCR 28.65",
+        "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
+        "updated": "2026-07-24"
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "groundfish-boat-or-shore",
+      "species": [
+        "lingcod",
+        "rockfish",
+        "cabezon",
+        "kelp-greenling",
+        "vermilion",
+        "copper",
+        "bocaccio",
+        "chilipepper",
+        "black",
+        "blue",
+        "gopher"
+      ],
+      "question": {
+        "en": "Are groundfish fishing regulations different when fishing from a boat compared to fishing from shore?",
+        "es": "¿Son distintas las reglas para peces de fondo si pescas desde un barco o desde la costa?"
+      },
+      "answer": {
+        "en": "Yes. Some rules are the same, such as the limit on hooks per line when you target groundfish. Boat anglers also have depth limits and separate seasons. Check the CDFW Groundfish Summary for your area before you go.",
+        "es": "Sí. Algunas reglas son las mismas, como el límite de anzuelos por línea cuando buscas peces de fondo. Quienes pescan desde un barco también tienen límites de profundidad y temporadas aparte. Consulta el resumen de peces de fondo de CDFW para tu zona antes de salir."
+      },
+      "source": {
+        "name": "CDFW Marine Region FAQ",
+        "url": "https://wildlife.ca.gov/Regions/Marine/FAQ/boat-vs-shore-fishing",
+        "updated": "2025-02-06"
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "bluefin-limit",
+      "species": [
+        "bluefin"
+      ],
+      "question": {
+        "en": "What is the sport Pacific bluefin tuna bag limit?",
+        "es": "¿Cuál es el límite diario de atún aleta azul en la pesca deportiva?"
+      },
+      "answer": {
+        "en": "Two fish a day, in addition to the general daily limit of 20 finfish, wherever the bluefin were caught. Check current CDFW regulations, including the rules for declared multi-day trips.",
+        "es": "Dos peces al día, además del límite general de 20 peces al día, sin importar dónde los pescaste. Consulta las reglas vigentes de CDFW, incluidas las de viajes declarados de varios días."
+      },
+      "source": {
+        "name": "CDFW Marine Region FAQ, 14 CCR 28.38(b)",
+        "url": "https://wildlife.ca.gov/Regions/Marine/FAQ/general-commercial-and-recreational-recreational-what-is-the-sport-pacific-bluefin-tuna-bag-limit",
+        "updated": "2025-02-13"
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "lobster-opening-hoop-nets",
+      "species": [
+        "lobster"
+      ],
+      "question": {
+        "en": "Can I put my hoop nets in the water before lobster season opens?",
+        "es": "¿Puedo echar mis redes de aro al agua antes de que abra la temporada de langosta?"
+      },
+      "answer": {
+        "en": "No. Hoop nets cannot be deployed in the 24 hours before the recreational lobster season opens: from 6:00 p.m. Thursday to 5:59 p.m. on the Friday before the first Wednesday in October. Check current CDFW regulations.",
+        "es": "No. No se pueden echar redes de aro durante las 24 horas anteriores a la apertura de la temporada deportiva de langosta: desde las 6:00 p.m. del jueves hasta las 5:59 p.m. del viernes anterior al primer miércoles de octubre. Consulta las reglas vigentes de CDFW."
+      },
+      "source": {
+        "name": "CDFW Marine Region FAQ, 14 CCR 29.80",
+        "url": "https://wildlife.ca.gov/Regions/Marine/FAQ/select-species-of-interest-invertebrates-spiny-lobster-season-start-time",
+        "updated": "2024-06-05"
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "crab-pier-gear",
+      "species": [
+        "dungeness"
+      ],
+      "question": {
+        "en": "Can I fish two crab nets and two fishing poles at once from a pier?",
+        "es": "¿Puedo usar dos redes para cangrejo y dos cañas a la vez desde un muelle?"
+      },
+      "answer": {
+        "en": "No. On a public pier each person can have two pieces of gear out at most: two crab hoop nets (or traps where permitted), two poles or lines, or one of each. Check current CDFW regulations.",
+        "es": "No. En un muelle público cada persona puede tener dos equipos en uso como máximo: dos redes de aro para cangrejo (o trampas donde se permitan), dos cañas o líneas, o uno de cada uno. Consulta las reglas vigentes de CDFW."
+      },
+      "source": {
+        "name": "CDFW Marine Region FAQ",
+        "url": "https://wildlife.ca.gov/Regions/Marine/FAQ/general-commercial-and-recreational-recreational-allowable-gear-on-public-pier",
+        "updated": "2025-02-13"
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "ocean-enhancement",
+      "ports": [
+        "santa-barbara",
+        "ventura",
+        "marina-del-rey",
+        "long-beach",
+        "newport-beach",
+        "dana-point",
+        "oceanside",
+        "san-diego"
+      ],
+      "question": {
+        "en": "Do I need the Ocean Enhancement Validation here?",
+        "es": "¿Necesito aquí la validación Ocean Enhancement?"
+      },
+      "answer": {
+        "en": "Yes, with an annual sport fishing license: CDFW requires it to fish in ocean waters south of Point Arguello (Santa Barbara County). It is not required with a One or Two-Day Sport Fishing License.",
+        "es": "Sí, con una licencia anual de pesca deportiva: CDFW la exige para pescar en el mar al sur de Point Arguello (condado de Santa Bárbara). No hace falta con una licencia de uno o dos días."
+      },
+      "source": {
+        "name": "CDFW Fishing Licenses",
+        "url": "https://wildlife.ca.gov/Licensing/Fishing",
+        "updated": null
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "dana-point-mpa",
+      "ports": [
+        "dana-point"
+      ],
+      "question": {
+        "en": "Can I fish in the marine protected area at Dana Point?",
+        "es": "¿Puedo pescar en el área marina protegida de Dana Point?"
+      },
+      "answer": {
+        "en": "Some fishing is allowed in the Dana Point State Marine Conservation Area: finfish by hook-and-line or spearfishing, plus lobster and urchin. Taking marine life from tidepools is prohibited. Check the boundaries and current CDFW regulations before you fish.",
+        "es": "En el área Dana Point State Marine Conservation Area se permite cierta pesca deportiva: peces con anzuelo y línea o con arpón, además de langosta y erizo. Está prohibido sacar vida marina de las pozas de marea. Consulta los límites del área y las reglas vigentes de CDFW antes de pescar."
+      },
+      "source": {
+        "name": "CDFW Dana Point SMCA",
+        "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Dana-Point",
+        "updated": null
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    },
+    {
+      "id": "san-diego-ramps",
+      "ports": [
+        "san-diego"
+      ],
+      "question": {
+        "en": "Where can I launch a boat on San Diego Bay?",
+        "es": "¿Dónde puedo botar una lancha en la Bahía de San Diego?"
+      },
+      "answer": {
+        "en": "The Port of San Diego lists four boat ramps: Shelter Island, Glorietta Bay, National City and Chula Vista. The Port says there is no cost to launch at them.",
+        "es": "El Puerto de San Diego tiene cuatro rampas para lanchas: Shelter Island, Glorietta Bay, National City y Chula Vista. El Puerto dice que no cobra por botar en ellas."
+      },
+      "source": {
+        "name": "Port of San Diego",
+        "url": "https://www.portofsandiego.org/visit-waterfront/coming-going/boating/boat-launching-ramps",
+        "updated": null
+      },
+      "checked": "2026-12-21",
+      "review_due": "2027-03-21"
+    }
+  ]
+}
