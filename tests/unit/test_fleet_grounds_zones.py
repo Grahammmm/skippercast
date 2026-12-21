@@ -1,8 +1,9 @@
 """Pro Grounds zone map: fleet bands, suppression, differencing and the expected-effort score (spec 007, check 2).
 
 Contracts protected: no shown zone rests on fewer than 3 boats or 3 known owners (HOLDS H8; an unknown
-owner never counts as a distinct one); two shown zones can
-never be differenced down to one or two boats; a CRFS -9999 is unavailable, never a zero catch; a changed
+owner never counts as a distinct one, and stored matches are redone against one registry, so an older
+registry or match rule never adds a boat or an owner); every zone says its boats are only "likely"
+identified; two shown zones can never be differenced down to one or two boats; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
 """
@@ -150,10 +151,17 @@ class ZonesCommandTest(unittest.TestCase):
     def test_private_outputs_and_counts_only_summary(self):
         port = types.SimpleNamespace(id="harbor-a", point=PORT, region="area-1")
         region = types.SimpleNamespace(ports=(port,), seasons={"summer": (6, 7, 8), "winter": (12, 1, 2)})
-        rows = [{"date": "2026-07-0%d" % (i + 1), "boat": f"Boat {i}", "landing_slug": "l", "anglers": 10,
+        # The stored matches come from an older registry: four boats, four owners. The registry given to the
+        # build decides instead.
+        rows = [{"date": "2026-07-0%d" % (i + 1), "boat": f"Boat {i}", "boat_name": f"Boat {i}", "boat_slug": f"boat-{i}",
+                 "landing_slug": "l", "anglers": 10, "region": "Area", "state": "XX",
                  "trip_type": "1/2 Day Trip", "city": "Town A", "catches": [{"species": "Rockfish", "count": 30}],
-                 "match": {"matched": True, "vessel_id": f"vessel-{i}", "operator_id": f"owner-{i}"}}
+                 "match": {"matched": True, "vessel_id": f"old-vessel-{i}", "operator_id": f"old-owner-{i}"}}
                 for i in range(4)]
+
+        def registry(owners):
+            return {"vessels": [{"id": f"vessel-{i}", "name": f"Boat {i}", "landing_id": "l", "port_id": "harbor-a",
+                                 "length_ft": 50, "operator_id": owner} for i, owner in enumerate(owners)]}
         meta = {"fields": [{"name": n} for n in zones.CRFS_FIELDS], "name": "layer"}
         page = {"features": [feature("1-1", 35.0, -120.02)]}
 
@@ -162,7 +170,12 @@ class ZonesCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             counts_file = Path(tmp) / "counts-x.jsonl"
             counts_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
-            args = argparse.Namespace(region="XX", area="area-1", group="rcgl", crfs_source="crfs-test",
+            (Path(tmp) / "counts").mkdir()
+            (Path(tmp) / "counts" / "boat-pages.json").write_text(json.dumps(
+                {f"boat-{i}": {"checked": "2026-07-01", "length_ft": 51.0} for i in range(4)}))
+            registry_file = Path(tmp) / "registry.json"
+            registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-2", "owner-2"])))
+            args = argparse.Namespace(region="XX", registry=str(registry_file), area="area-1", group="rcgl", crfs_source="crfs-test",
                                       counts=[str(counts_file)], out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
                                     layer_url="https://example.test/FeatureServer/0")
@@ -175,10 +188,18 @@ class ZonesCommandTest(unittest.TestCase):
             doc = json.loads((Path(tmp) / "zones" / "zones-area-1-rcgl.json").read_text())
             self.assertNotIn("_trip_keys", doc["zones"][0])
             self.assertNotIn("vessel-", json.dumps(doc))
+            self.assertEqual((doc["zones"][0]["fleet"]["boats"], doc["zones"][0]["fleet"]["owners"],
+                              doc["zones"][0]["fleet"]["boat_identity"]), (4, 3, "likely"))
+            # The same rows, but this registry knows only two owners: nothing may be shown.
+            registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-1", "owner-1"])))
+            summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
+                                    layer_url="https://example.test/FeatureServer/0")
+            self.assertEqual((summary["zones"]["shown"], summary["trips_dropped_small_bands"]["summer"]), (0, 4))
 
     def test_privacy_floor_cannot_be_lowered(self):
         with self.assertRaises(SystemExit):
-            cli.main(["zones", "--region", "XX", "--area", "a", "--crfs-source", "s", "--min-boats", "2"])
+            cli.main(["zones", "--region", "XX", "--area", "a", "--crfs-source", "s", "--registry", "r.json",
+                      "--min-boats", "2"])
 
 
 if __name__ == "__main__":
