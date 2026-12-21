@@ -9,7 +9,7 @@ import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions, applyGuestDiff} from '../scripts/guest-editions.mjs';
+import {addGuestEditions, applyGuestDiff, compactEntry} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url);
@@ -36,6 +36,26 @@ before(async () => {
   edition = (await import(pathToFileURL(entry))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('entry compression leaves credits, strings and statement boundaries alone', () => {
+  const input = [
+    "const name = '🎣';",
+    '// Just a build note',
+    '// Copyright 2026',
+    '// @license Example',
+    '//! Preserve',
+    "const example = `first line",
+    '// keep this line of text',
+    "last line`;",
+    'function status() { return',
+    '  // Standalone comment',
+    '  42; }',
+    'globalThis.answer = [name, example, status()];'
+  ].join('\n');
+  const compact = compactEntry(input);
+  assert.equal(compact,input.replace('// Just a build note','').replace('// Standalone comment',''));
+  assert.deepEqual([...runInNewContext(compact,{})],['🎣','first line\n// keep this line of text\nlast line',undefined]);
+});
 
 test('the build rejects drift, out-of-scope files and truncated hunks', () => {
   const valid = '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-one\n+two\n';
@@ -1520,6 +1540,19 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   const selection = {place,places,area,guide,pack,day,slot,mode:'Boat',target:'lingcod',now};
   const ctx = {...selection,r:outlook(selection)};
   const start=windowStart(day,slot);
+  // A five-hour outing extends the selected interval past the three
+  // available departure samples. Keep the gaps visible through return.
+  const {boatNotice,itineraryKey}=await load('itinerary');
+  const plan={...ctx,heat:true,view:'trip'};
+  for(const [back,shown,count,label] of [[15,true,5,'10 am–3 pm'],[12,true,2,'10 am–12 pm'],[15,false,3,'10 am – 1 pm']]){
+    plan.itinerary={key:itineraryKey(plan),notice:boatNotice,back,shown,route:{complete:false}};
+    const hourly=String(panel('hours',plan));
+    const chart=String(trip(plan));
+    assert.equal((hourly.match(/<tr class="chosen">/g)||[]).length,count);
+    assert.ok(hourly.match(/<div class="selected-hours">.*?<\/div>/)[0].includes(label));
+    assert.ok(chart.match(/<svg class="plot".*?<\/svg>/s)[0].includes(label));
+    assert.equal(chart.includes('Departure window'),shown);
+  }
   for(const [elapsed,label] of [[0,'Today'],[1,'Began'],[10799,'Began'],[10800,'Past']]){
     const timed={...selection,now:start+elapsed};
     const shown={...timed,r:outlook(timed)};
