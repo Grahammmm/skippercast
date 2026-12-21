@@ -31,9 +31,12 @@ class GitHub:
         for run in runs:
             self.add(*run)
 
-    def add(self, hours, status="completed", event="schedule", jobs=RAN):
+    def add(self, hours, status="completed", event="schedule", jobs=RAN, started=None):
+        """A run created `hours` ago. Its jobs started then too, or `started` hours ago if it had to wait its turn."""
+        started = hours if started is None else started
         self.runs.append({"databaseId": 100 + len(self.runs), "event": event, "status": status,
-                          "createdAt": stamp(hours), "jobs": jobs})
+                          "createdAt": stamp(hours), "updatedAt": stamp(max(0, started - 0.2)),
+                          "jobs": [{**job, "startedAt": stamp(started)} for job in jobs]})
         return self.runs[-1]
 
     def __call__(self, *args):
@@ -84,6 +87,25 @@ class RequestDailyRefreshTests(unittest.TestCase):
     def test_a_failing_job_is_retried_every_three_hours_only(self):
         self.assertEqual(self.requests(20, (12,), (2.9,)), [])
         self.assertEqual(self.requests(20, (3.1,)), [REQUEST])
+
+    def test_the_three_hours_run_from_the_refresh_not_from_when_its_run_was_created(self):
+        # The run waited in the queue: created outside the three hours, but it read the providers inside them.
+        github = GitHub((9,))
+        github.add(3.1, started=0.3)
+        self.assertEqual(self.requests(9, github=github), [])
+        self.assertFalse(self.confirmed(github, github.add(0, "in_progress", "workflow_dispatch", [])))
+        # It waited, and that was long enough ago. It ended 2.9 hours ago, but it asked the providers before that.
+        github = GitHub((9,))
+        github.add(6, started=3.1)
+        self.assertEqual(self.requests(9, github=github), [REQUEST])
+        github.requests.clear()
+        self.assertTrue(self.confirmed(github, github.add(0, "in_progress", "workflow_dispatch", [])))
+
+    def test_a_refresh_without_a_start_time_starts_nothing(self):
+        github = GitHub((9,), (1,))
+        github.runs[-1]["jobs"][0]["startedAt"] = None
+        self.assertEqual(self.requests(9, github=github), [])
+        self.assertFalse(self.confirmed(github, github.add(0, "in_progress", "workflow_dispatch", [])))
 
     def test_only_a_run_that_reached_its_refresh_counts_as_an_attempt(self):
         self.assertEqual(self.requests(20, (12,), (2, "completed", "workflow_dispatch", LEFT_OUT)), [REQUEST])
