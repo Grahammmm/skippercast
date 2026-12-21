@@ -45,7 +45,8 @@ test('default-off gate, strict flag parsing and other advisor paths remain dark'
   try {
     for (const flag of [undefined, '', 'yes', '1', 'tru', 'false']) {
       assert.equal(publicPagesSettings({PUBLIC_PAGES_ENABLED: flag}).enabled, false);
-      for (const path of ['/ports/morro-bay', '/species/lingcod']) {
+      // AGE-3645: the eight species answer pages (/species/lingcod among them) answer while these pages are off; vermilion stays dark.
+      for (const path of ['/ports/morro-bay', '/species/vermilion']) {
         const r = await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag});
         assert.equal(r.status, 404, `${flag}: ${path}`);
         const payload = await r.json(); assert.equal(payload.error, 'Not found'); assert.equal(typeof payload.request_id, 'string');
