@@ -59,7 +59,7 @@
       "expect": {
         "intent": "capped",
         "reply_contains": [
-          "You've hit today's limit with me.",
+          "You've reached today's message limit.",
           "https://skippercast.com/ports/port-san-luis?s=txt"
         ]
       }
