@@ -37,7 +37,6 @@ async function copy(text,manual){
 
 // A local comparison carries the forecast. A boat-only share stays
 // separate unless the visitor chooses to include that forecast.
-const args=new URLSearchParams(location.hash.slice(1));
 function returnTrip(){
   const from=args.get('from');
   if(args.getAll('from').length!==1 ||
@@ -53,9 +52,15 @@ function returnTrip(){
   }
   return from;
 }
-const from=returnTrip();
 const forecast=document.querySelector('a[href*="view=port"]');
-const returnTo=forecast?.getAttribute('href');
+const landing=forecast?.getAttribute('href');
+let args,from,returnTo;
+function readTrip(){
+  args=new URLSearchParams(location.hash.slice(1));
+  if(forecast)forecast.setAttribute('href',landing);
+  from=returnTrip();
+  returnTo=forecast?.getAttribute('href');
+}
 const integer=(key,max,state=args)=>{
   const text=state.get(key);
   return /^\d{1,2}$/.test(text)&&Number(text)<=max?Number(text):0;
@@ -69,15 +74,18 @@ function missing(rods,kits){
   const items=[rods && rods+(rods===1?' rod':' rods'),kits && kits+(kits===1?' tackle kit':' tackle kits')].filter(Boolean);
   return items.length?items.join(', ')+' · price unknown · excluded':'';
 }
+const sampleLabels=new WeakMap();
 function groupFare(el,group){
   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
   const {gear}=el.dataset;
   const max=group.get('limit')||el.dataset.max;
   const sample=JSON.parse(el.dataset.examples||'[]')[integer('day',2,group)];
   const cents=sample?.[3]||el.dataset.cents;
+  const label=el.previousElementSibling;
   if(sample && group.has('day')){
-    el.previousElementSibling.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
-  }
+    if(!sampleLabels.has(el))sampleLabels.set(el,label.textContent);
+    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
+  }else if(sampleLabels.has(el))label.textContent=sampleLabels.get(el);
   const rentals=gear==='1'?rods*1500+kits*1000:0;
   const party=count+(count===1?' adult':' adults');
   const note=count>Number(max)?'Up to '+max+' adults':Number(cents)?
@@ -129,20 +137,46 @@ function compare(state){
 }
 let publicLink=location.origin+location.pathname;
 const filter=byId('port-filter');
-if(filter){
-  filter.hidden=false;
-  const place=filter.querySelector('select');
-  if([...place.options].some(o=>o.value===args.get('area')))place.value=args.get('area');
+// Share just the comparison on screen. Keep local travel and forecast
+// details off the public directory link. Never include an unknown boat.
+function directoryLink(state){
+  const link=new URL(location.pathname,location.origin);
+  const shown=new URLSearchParams();
+  if(state.has('area'))shown.set('area',state.get('area'));
+  const count=integer('adults',99,state)||2;
+  if(count!==2)shown.set('adults',count);
+  const [rods,kits]=requested(state,count);
+  if(rods)shown.set('rods',rods);
+  if(kits)shown.set('kits',kits);
+  const id=state.get('resume');
+  const card=id && all('a.card[data-place]').find(a=>!a.hidden && new URL(a.href).pathname.split('/').at(-1)===id);
+  if(card){
+    const day=integer('day',2,state);
+    const sample=JSON.parse(card.querySelector('[data-gear]').dataset.examples||'[]')[day];
+    const limit=id==='bent-rod' && state.get('limit');
+    if(day && sample)shown.set('day',day);
+    if(limit)shown.set('limit',limit);
+    if(day && sample || limit)shown.set('resume',id);
+  }
+  link.hash=shown.toString();
+  return link.href;
+}
+function directory(){
+  const place=filter?.querySelector('select');
   const update=()=>{
-    all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
-    const area=new URLSearchParams();
-    if(place.value)area.set('area',place.value);
-    publicLink=location.origin+location.pathname+(area.size?'#'+area:'');
     const state=compare(args);
-    if(place.value)state.set('area',place.value);
-    history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+    if(place){
+      all('[data-place]').forEach(a=>a.hidden=!!place.value && a.dataset.place!==place.value);
+      if(place.value)state.set('area',place.value);
+      history.replaceState(null,'',location.pathname+(state.size?'#'+state:''));
+    }
+    publicLink=directoryLink(state);
   };
-  place.onchange=update;
+  if(place){
+    filter.hidden=false;
+    place.value=[...place.options].some(o=>o.value===args.get('area'))?args.get('area'):'';
+    place.onchange=update;
+  }
   update();
 }
 async function share(url){
@@ -281,5 +315,9 @@ function planner(){
   byId('copy').onclick=()=>copy(selected().join('\n'),byId('manual'));
   update();
 }
+readTrip();
 if(byId('party'))planner();
-else if(!filter)compare(args);
+else{
+  directory();
+  addEventListener('hashchange',()=>{readTrip();directory();});
+}
