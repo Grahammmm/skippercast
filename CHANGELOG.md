@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Small links, buttons and expandable rows on the guest Trip, Port, Places and About screens are easier to tap. While a port opens, the page shows an outline of the trip instead of a blank screen. Port highlights name the coast (for example the Mendocino–Sonoma coast), not the survey district. About now starts with a short description of SkipperCast and where to find help. A port without listed boats explains why and points to its local operators.
+- From Jan 1, 2027, boat answers, photo ID replies, text rules answers and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
+
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
+- Screen readers on the Spanish guest pages now read English rule and source titles, such as "Title 14 CCR sections …", in English.
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
