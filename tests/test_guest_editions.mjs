@@ -564,13 +564,25 @@ test('the regional forecast on a kayak pin includes the return block and no late
 
 test('the first action opens the pin map and only a chosen style skips the question',async()=>{
   // The ordinary Node import has no guest document at module load time.
-  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  // Bundle the picker with its own UI instance so the Spanish catalog applies to it.
+  const {outputFiles}=await build({absWorkingDir:root,write:false,bundle:true,format:'cjs',
+    stdin:{resolveDir:root,contents:`export * from './${file('picker')}';export {useSpanish} from './${file('ui')}';`}});
   const module={exports:{}};
   runInNewContext(outputFiles[0].text,{module,document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
-  const {welcome,pickMode}=module.exports;
+  const {welcome,pickMode,useSpanish}=module.exports;
   const ctx={places:edition.directory,search:'',list:'ports',coast:'Central',mode:'Boat'};
   const first=String(welcome(ctx,true));
   assert.match(first,/data-pick-coast href="#coast:map:morro-bay".*Drop a pin.*id="search"/s);
+  // A new guest learns what this is and that it is free before choosing, with Drop a pin still first.
+  assert.match(first,/Drop a pin.*<p class="intro">Free wind, wave, tide and fishing forecasts for the California coast\. No account needed\.<\/p>.*id="search"/s);
+  assert.doesNotMatch(String(welcome({...ctx,planTarget:{id:'halibut',name:'California halibut',region_groups:['South']}},true)),/class="intro"/);
+  // A Spanish guest reads the same introduction in Spanish, after Marcar en el mapa.
+  useSpanish(await load('spanish'));
+  try{
+    const es=String(welcome(ctx,true));
+    assert.match(es,/Marcar en el mapa.*<p class="intro">Pronósticos gratuitos de viento, olas, mareas y pesca para la costa de California\. Sin necesidad de cuenta\.<\/p>.*id="search"/s);
+    assert.doesNotMatch(es,/Free wind/);
+  }finally{useSpanish(undefined);}
   let href;
   const anchor={setAttribute:(key,value)=>{if(key==='href')href=value;}};
   const picker={querySelector:s=>s==='[data-pick-coast]'?anchor:null,querySelectorAll:()=>[]};
