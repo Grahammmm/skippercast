@@ -4,7 +4,7 @@
 // dist/index.html; these checks keep it from going missing again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {existsSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 
 const dist = new URL('../dist/', import.meta.url);
@@ -247,4 +247,34 @@ test('llms.txt follows the llms.txt format, makes no price claim and links only 
     assert.equal(readFileSync(join(out, 'llms.txt'), 'utf8'), text);
   } finally { await rm(out, {recursive: true, force: true}); }
   assert.doesNotMatch(headersFile() + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES, /^\s*Content-Type:/im);
+});
+
+// The habitat sentence is checked against the published regions, so a region that gains or loses habitat fails here.
+test('llms.txt names exactly the regions that publish habitat, with their limits', () => {
+  const text = read('llms.txt');
+  const start = text.indexOf('Seafloor habitat is published');
+  const end = text.indexOf('An area without an outline is unmapped, not proven to lack habitat.');
+  assert.ok(start >= 0 && end > start, 'the habitat passage and its unmapped-area limit are present');
+  const passage = text.slice(start, end);
+  let outlines = 0;
+  for (const id of readdirSync(new URL('regions/', dist))) {
+    if (!existsSync(new URL(`regions/${id}/region.json`, dist))) continue;
+    const region = JSON.parse(read(`regions/${id}/region.json`));
+    const count = (path, key) => path ? JSON.parse(read(path))[key].length : 0;
+    const outlined = count(region.assets.survey_habitat, 'features') > 0;
+    if (outlined) outlines += 1;
+    assert.equal(passage.includes(region.name), outlined || count(region.assets.habitats, 'areas') > 0, `${region.name} habitat coverage`);
+  }
+  assert.equal(outlines, 10, 'the passage says "Ten previews"');
+  assert.match(passage, /Ten previews show dated survey outlines as background, not as qualified fishing spots/);
+  assert.match(passage, /Southern California, where the outlines are historical and only around some of the Channel Islands/);
+});
+
+// scripts/publish_forecasts.sh reuses unchanged models; scripts/live_cycle.sh keeps the last tiles on failure.
+test('llms.txt separates the 30-minute check from when forecasts are issued and published', () => {
+  const text = read('llms.txt');
+  assert.match(text, /About every 30 minutes SkipperCast collects buoy and weather-station readings and checks whether NOAA or ECMWF has issued a newer forecast model run\./);
+  assert.match(text, /how often it checks, not how often forecasts change/);
+  assert.match(text, /new forecast tiles are published only when a newer run is available, and the last published run stays in place/);
+  assert.doesNotMatch(text, /forecast[^.]*\b(refreshed|updated|published|new)\b[^.]*every (30 minutes|half.hour)/i);
 });

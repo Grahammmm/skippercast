@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- AI answer engines can read a short plain-text guide to SkipperCast at /llms.txt: what it covers, its key pages, how often data updates and what it cannot tell you.
+- AI answer engines can read a short plain-text guide to SkipperCast at /llms.txt: what it covers, its key pages, where habitat is mapped, how often data is checked and what it cannot tell you.
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
 
