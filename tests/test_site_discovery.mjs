@@ -219,3 +219,32 @@ test('search_surface_matches_the_committed_snapshot', async () => {
   for (const page of Object.keys(expected.pages))
     assert.ok(isDeepStrictEqual(actual.pages[page], expected.pages[page]), `${page} robots or canonical tags changed; update tests/fixtures/search-surface.json in the same PR:\n${JSON.stringify(actual.pages[page])}`);
 });
+
+// AGE-3645 (duet #275): /llms.txt (llmstxt.org) for answer engines. A static file, served by the
+// assets layer as text/plain; every link is a public page the sitemap snapshot lists as answering 200.
+test('llms.txt follows the llms.txt format, makes no price claim and links only to 200-status public pages', async () => {
+  const text = read('llms.txt');
+  assert.match(text, /^# SkipperCast\n\n> \S/, 'an H1 name, then a blockquote summary');
+  assert.doesNotMatch(text, /\bfree\b|\bgratis\b/i, 'no price claim');
+  assert.match(text, /not a navigation chart/i);
+  assert.match(text, /^## Optional$/m);
+  const {sitemap} = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
+  const ok = new Set([...sitemap, `${ORIGIN}/sitemap.xml`]);
+  const links = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map(m => m[1]);
+  assert.ok(links.length >= 8, `${links.length} links`);
+  assert.equal(new Set(links).size, links.length, 'no duplicate links');
+  for (const url of links) assert.ok(ok.has(url), `${url} is a 200-status page in the sitemap snapshot`);
+  // Served as a plain static asset (Cloudflare infers text/plain from .txt): copied as is, not hashed into a
+  // Worker shell, and no _headers rule overrides its Content-Type.
+  const {copyStatic, IMMUTABLE_ASSETS, IMMUTABLE_GLYPHS, STATIC_DATA, SAFETY_FILES} = await import('../scripts/client-build.mjs');
+  const {headersFile} = await import('../server/security-headers.ts');
+  const {mkdtemp, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const out = await mkdtemp(join(tmpdir(), 'llms-'));
+  try {
+    await copyStatic(new URL('.', dist).pathname, out, {only: name => name === 'llms.txt'});
+    assert.equal(readFileSync(join(out, 'llms.txt'), 'utf8'), text);
+  } finally { await rm(out, {recursive: true, force: true}); }
+  assert.doesNotMatch(headersFile() + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES, /^\s*Content-Type:/im);
+});

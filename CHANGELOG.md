@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI answer engines can read a short plain-text guide to SkipperCast at /llms.txt: what it covers, its key pages, how often data updates and what it cannot tell you.
+
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
 - Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.
