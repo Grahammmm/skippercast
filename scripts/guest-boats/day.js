@@ -17,12 +17,15 @@ const announce=message=>{
 };
 
 async function copy(text,manual){
+  const visit=args;
   try{
     await navigator.clipboard.writeText(text);
-    announce(manual?'Questions copied':'Link copied');
+    if(visit===args)announce(manual?'Questions copied':'Link copied');
   }catch{
+    if(visit!==args)return;
     const box=manual||document.createElement('textarea');
     if(!manual){
+      box.id='link-copy';
       box.setAttribute('aria-label','Boat link to copy');
       byId('share').after(box);
       box.addEventListener('blur',()=>box.remove(),{once:true});
@@ -180,11 +183,12 @@ function directory(){
   update();
 }
 async function share(url){
+  const visit=args;
   if(navigator.share){
     try{await navigator.share({title:document.title,url});return;}
     catch(error){if(error.name==='AbortError')return;}
   }
-  await copy(url);
+  if(visit===args)await copy(url);
 }
 byId('share').hidden=false;
 byId('share').onclick=()=>share(publicLink);
@@ -196,17 +200,12 @@ function planner(){
   const program=byId('program'),extra=byId('extras');
   const combined=byId('share-trip'),drop=byId('drop');
   byId('share').append(' boat');
-  if(from && document.querySelector('a.row[href*="#seeDay:port:"]')){
-    const [,mode,date,slot]=from.split(':');
-    combined.textContent='Share boat and '+mode+' forecast · '+date.slice(5).replace('-','/')+' · '+clock(Number(slot)*60)+' PT';
-    combined.hidden=false;
-  }
+  const ride=byId('ride');
+  let sizes,choice;
   if(drop)drop.onclick=()=>{
     for(const key of ['rod','rods','tackle','kits'])args.delete(key);
     update();
   };
-  if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
-  let sizes={rods:integer('rods',99),kits:integer('kits',99)};
   function rental(check,key,count,state){
     if(!check)return 0;
     const item=byId(key);
@@ -223,12 +222,6 @@ function planner(){
     else state.set(check.id,'1');
     return sizes[key] || count;
   }
-  let choice=integer('day',offers.length-1);
-  party.value=String(integer('adults',99)||2);
-  if(rod)rod.checked=args.get('rod')==='1' || sizes.rods>0;
-  if(tackle)tackle.checked=args.get('tackle')==='1' || sizes.kits>0;
-  const ride=byId('ride');
-  if(ride && [...ride.options].some(o=>o.value===args.get('ride')))ride.value=args.get('ride');
   function update(){
     const offer=offers[choice]?.dataset, count=party.valueAsNumber;
     if(program){
@@ -313,11 +306,47 @@ function planner(){
     byId('copy').disabled=!selected().length;
   };
   byId('copy').onclick=()=>copy(selected().join('\n'),byId('manual'));
-  update();
+
+  // A link to another example on this boat keeps the same document.
+  // Treat the incoming choices like a fresh visit, including on Back.
+  return ()=>{
+    extra.value='';
+    if(price)price.value='';
+    for(const menu of [program,unit,ride]){
+      if(menu)menu.value=(menu.querySelector('option[selected]')||menu.options[0]).value;
+    }
+    byId('edit').open=!offers.length;
+    all('#questions input').forEach(item=>item.checked=false);
+    byId('questions').onchange();
+    combined.hidden=true;
+    combined.textContent='Share boat and forecast';
+    if(from && document.querySelector('a.row[href*="#seeDay:port:"]')){
+      const [,mode,date,slot]=from.split(':');
+      combined.textContent='Share boat and '+mode+' forecast · '+date.slice(5).replace('-','/')+' · '+clock(Number(slot)*60)+' PT';
+      combined.hidden=false;
+    }
+    if(program && ['4','5','6'].includes(args.get('limit')))program.value=args.get('limit');
+    sizes={rods:integer('rods',99),kits:integer('kits',99)};
+    // Rebuild quantities even if the party size stayed the same.
+    byId('rods')?.replaceChildren();
+    byId('kits')?.replaceChildren();
+    choice=integer('day',offers.length-1);
+    party.value=String(integer('adults',99)||2);
+    if(rod)rod.checked=args.get('rod')==='1' || sizes.rods>0;
+    if(tackle)tackle.checked=args.get('tackle')==='1' || sizes.kits>0;
+    if(ride && [...ride.options].some(o=>o.value===args.get('ride')))ride.value=args.get('ride');
+    update();
+  };
 }
-readTrip();
-if(byId('party'))planner();
-else{
-  directory();
-  addEventListener('hashchange',()=>{readTrip();directory();});
+const show=byId('party')?planner():directory;
+function openLink(){
+  readTrip();
+  byId('status').textContent='';
+  // Let a focused copy box remove itself on blur before removing
+  // any unfocused fallback left by the previous link.
+  byId('link-copy')?.blur();
+  byId('link-copy')?.remove();
+  show();
 }
+openLink();
+addEventListener('hashchange',openLink);
