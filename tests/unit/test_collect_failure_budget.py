@@ -77,6 +77,8 @@ def test_a_hung_index_is_asked_once_across_regions_while_critical_sources_are_al
 
     original = collect.settings
     monkeypatch.setattr(collect, 'settings', lambda region: {**original(region), 'report_ports': {}})
+    # The real grid adapters need the GIS packages; a read through the same client is enough here.
+    monkeypatch.setattr(collect, 'grid_loader', lambda *_args: lambda client: client.get('https://example.gov/grid'))
     monkeypatch.setattr(collect.http, 'default_session', Down)
     monkeypatch.setattr(collect, 'client_factory', lambda session=None, cache=...: lambda now: collect.Client(now, session=Down()))
     feeds = [collect.collect(NOW, region_id=region) for region in REGIONS]
