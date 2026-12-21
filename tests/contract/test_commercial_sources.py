@@ -44,6 +44,16 @@ RUNTIME_HOSTS = {
     NOWCOAST_RUNTIME: 'noaa-goes-nowcoast',
 }
 
+# Same-origin feed paths whose files are third-party data the app reads at runtime (the self-hosted
+# Protomaps/OpenStreetMap basemap extract on R2, FE-10). A file that names the path is a usage of the source.
+RUNTIME_FEEDS = {
+    'feeds/tiles/basemap/': 'protomaps-basemap',
+}
+
+# Reviewed 3D seabed (relief) pointers: catalog/relief/<region>.json for a published region is the live relief
+# release (#298 gap 1). Each source the pointer lists, and each source behind a depth band, is a usage.
+RELIEF = 'catalog/relief'  # under ROOT, read at call time (scripts/build_sources_register.py swaps ROOT for fixtures)
+
 # If an asset's text contains one of these hosts, its mapping must name the
 # source, so a mapping cannot silently drift away from the data it describes.
 SENTINELS = {
@@ -154,6 +164,36 @@ KNOWN_BLOCKERS = {
     }),
 }
 
+# #315 (duet-hermes #298 gaps 1 and 2): the live relief releases and the self-hosted basemap, listed by the sources
+# their files name. Relief rows: source id -> regions whose reviewed pointer uses it.
+RELIEF_B8 = REGISTER_ROW + 'b8--3d-seabed-relief-sources-commercial-use-not-recorded'
+RELIEF_B3 = REGISTER_ROW + 'b3--csumb-co-produced-seafloor-data'
+_RELIEF_BLOCKERS = {
+    'noaa-bluetopo': (RELIEF_B8, ['big-sur-coast', 'bodega-point-reyes', 'cambria-san-simeon', 'channel-islands-north', 'crescent-city',
+        'fort-bragg-point-arena', 'humboldt-bay-cape-mendocino', 'monterey-point-sur', 'morro-bay', 'point-arena-bodega',
+        'point-arguello-conception', 'san-diego', 'santa-cruz-monterey-bay', 'shelter-cove-north-mendocino', 'south-big-sur-san-simeon',
+        'trinidad-klamath']),
+    'usgs-coned-ca-8657': (RELIEF_B8, ['big-sur-coast', 'cambria-san-simeon', 'monterey-point-sur', 'morro-bay', 'point-arguello-conception',
+        'point-reyes-pigeon', 'santa-barbara-channel', 'santa-cruz-monterey-bay', 'south-big-sur-san-simeon']),
+    'usgs-coned-ca-8658': (RELIEF_B8, ['channel-islands-north', 'outer-islands-borderland', 'point-arguello-conception', 'san-diego',
+        'san-pedro-orange-county', 'santa-barbara-channel', 'santa-monica-palos-verdes']),
+    'usgs-coned-ca-9181': (RELIEF_B8, ['bodega-point-reyes', 'crescent-city', 'fort-bragg-point-arena', 'humboldt-bay-cape-mendocino',
+        'point-arena-bodega', 'point-reyes-pigeon', 'shelter-cove-north-mendocino', 'trinidad-klamath']),
+    'noaa-cudem-ca-ninth-8483': (RELIEF_B8, ['monterey-point-sur', 'santa-cruz-monterey-bay']),
+    'usace-ncmp-ca-5189': (RELIEF_B8, ['monterey-point-sur']),
+    'usace-ncmp-ca-8482': (RELIEF_B8, ['morro-bay', 'trinidad-klamath']),
+    'noaa-morro-bay-topobathy-2022-9630': (RELIEF_B8, ['morro-bay']),
+    'usgs-drakes-bay-bathymetry': (RELIEF_B3, ['point-reyes-pigeon']),
+    'usgs-offshore-bolinas-bathymetry': (RELIEF_B3, ['point-reyes-pigeon']),
+    'usgs-offshore-half-moon-bay-bathymetry': (RELIEF_B3, ['point-reyes-pigeon']),
+    'usgs-offshore-pacifica-bathymetry': (RELIEF_B3, ['point-reyes-pigeon']),
+}
+for _ident, (_row, _regions) in _RELIEF_BLOCKERS.items():
+    KNOWN_BLOCKERS[_ident] = (_row, '2026-12-21', {f'catalog/relief/{r}.json' for r in _regions})
+KNOWN_BLOCKERS['protomaps-basemap'] = (REGISTER_ROW + 'b9--protomaps-basemap-extract-odbl-owner-to-confirm', '2026-12-21', {
+    'runtime:web/map/style.ts',
+})
+
 
 def catalog():
     return {s['id']: s for s in json.loads((ROOT / 'catalog/sources.json').read_text())['sources']}
@@ -211,7 +251,28 @@ def asset_sources(kind, path, cache):
 
 
 def runtime_sources(text):
-    return {ident for pattern, ident in RUNTIME_HOSTS.items() if pattern.search(text)}
+    return {ident for pattern, ident in RUNTIME_HOSTS.items() if pattern.search(text)} | \
+        {ident for path, ident in RUNTIME_FEEDS.items() if path in text}
+
+
+def relief_usages():
+    """(catalog/relief/<region>.json, source id) for every relief pointer: a pointer in catalog/relief is the reviewed,
+    live 3D seabed release for its region (catalog/relief/README.md), the same set scripts/build_sources_register.py
+    credits. The sources are the pointer's `sources` and the source behind each depth band. A file that is not a JSON
+    object is skipped here; the register build reports it."""
+    found = set()
+    for path in sorted((ROOT / RELIEF).glob('*.json')):
+        if path.name.endswith('.schema.json'):
+            continue
+        try:
+            pointer = json.loads(path.read_text(encoding='utf-8'))
+            ids = {entry['id'] for entry in pointer.get('sources', [])}
+            ids |= {band['source_id'] for band in (pointer.get('detail_summary') or {}).get('depth_bands', [])}
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+        label = path.relative_to(ROOT).as_posix()
+        found.update((label, ident) for ident in ids)
+    return found
 
 
 def usages():
@@ -266,6 +327,7 @@ def usages():
         text = path.read_text(encoding='utf-8')
         for ident in runtime_sources(text):
             found.add(('runtime:' + path.relative_to(ROOT).as_posix(), ident))
+    found |= relief_usages()
     return found, unmapped, cache
 
 
@@ -394,6 +456,48 @@ class CommercialSourceTests(unittest.TestCase):
                 self.assertIn(row.split('#', 1)[1], anchors)
                 self.assertRegex(listed, r'^\d{4}-\d{2}-\d{2}$')
                 self.assertIn(f'`{ident}`', text)
+
+    def test_relief_pointers_are_read(self):
+        # #298 gap 1: the live 3D seabed is part of the gate. Every reviewed pointer of a published region yields usages,
+        # and a pointer whose source is not cleared shows up as an offender (here: a synthetic pointer source).
+        relief = {label for label, _ in self.found if label.startswith('catalog/relief/')}
+        pointers = {p.relative_to(ROOT).as_posix() for p in (ROOT / RELIEF).glob('*.json') if not p.name.endswith('.schema.json')}
+        self.assertEqual(relief, pointers)
+        # Every depth band's source is one the pointer lists (so the Sources page, which reads `sources`, credits it).
+        for path in pointers:
+            pointer = json.loads((ROOT / path).read_text())
+            listed = {entry['id'] for entry in pointer['sources']}
+            with self.subTest(pointer=path):
+                self.assertLessEqual({b['source_id'] for b in pointer['detail_summary']['depth_bands']}, listed)
+        self.assertIn(('catalog/relief/point-reyes-pigeon.json', 'usgs-drakes-bay-bathymetry'), self.found)
+        self.assertIn(('catalog/relief/morro-bay.json', 'noaa-bluetopo'), self.found)
+        uncleared = CommercialSourceTests('test_non_commercial_sources_are_exactly_the_known_blockers')
+        uncleared.sources = self.sources
+        uncleared.found = self.found | {('catalog/relief/morro-bay.json', 'mbari-seafloor-mapping')}
+        with self.assertRaisesRegex(AssertionError, 'mbari-seafloor-mapping'):
+            uncleared.test_non_commercial_sources_are_exactly_the_known_blockers()
+
+    def test_basemap_feed_is_a_usage(self):
+        self.assertEqual(runtime_sources("const M = 'feeds/tiles/basemap/manifest.json';"), {'protomaps-basemap'})
+        self.assertIn(('runtime:web/map/style.ts', 'protomaps-basemap'), self.found)
+
+    def test_register_does_not_call_a_shipped_source_unshipped(self):
+        # #298 gap 2: a catalog row's "Where used in app" cell may not say none, not shipped or held for a source the
+        # gate finds in use, and must name at least one of its usages.
+        used = {}
+        for label, ident in self.found:
+            used.setdefault(ident, set()).add(label.removeprefix('runtime:'))
+        rows = [line for line in REGISTER.read_text().splitlines() if line.startswith('| ') and line.count(' | ') >= 7]
+        for line in rows:
+            cells = [c.strip() for c in line.strip('|').split(' | ')]
+            ident = cells[1].strip('`')
+            if ident not in used or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', ident):
+                continue
+            where = cells[5]
+            with self.subTest(source=ident):
+                self.assertNotRegex(where, r'(?i)^none\b|not (yet )?shipped|\bheld\b', f'{ident} ships: {sorted(used[ident])[:3]}')
+                self.assertTrue(any(u.split(':', 1)[-1] in where or u in where for u in used[ident]),
+                                f'{ident}: "Where used" names none of {sorted(used[ident])[:3]}')
 
     def test_register_lists_every_catalog_source(self):
         text = REGISTER.read_text()

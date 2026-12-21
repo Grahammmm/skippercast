@@ -321,6 +321,12 @@ def collect(root=ROOT):
             region_ids |= {ident for members in layers.values() for ident in members}
             live_regions[region['id']] = {'id': region['id'], 'name': region.get('name') or region['id'],
                                           'status': region['status'], 'layers': layers}
+        # #315: the contract scan now also reads the relief pointers (compared below against the depth-shading view by
+        # source) and same-origin feed paths (the basemap extract, not a page layer here); neither joins the
+        # region-asset comparison, so the page does not change.
+        feeds = set(contract.RUNTIME_FEEDS.values())
+        relief_found = {ident for label, ident in found if label.startswith('catalog/relief/')}
+        found = {(label, ident) for label, ident in found if not label.startswith('catalog/relief/') and ident not in feeds}
         runtime = {ident for label, ident in found if label.startswith('runtime:')}
 
     depth_inputs = ((DEPTH_SHADING, _relief_pointers(root)), (DEPTH_CONTOURS, _contour_sources(root)))
@@ -352,6 +358,7 @@ def collect(root=ROOT):
                     for layer, _ in depth_inputs for ident in region['layers'].get(layer, {})}
     # Depth usage is separate: an imported layer must not hide a mismatch on an ordinary asset.
     drift = ((region_ids | runtime) ^ expected) | {ident for _, _, ident in depth_layers ^ depth_usage}
+    drift |= relief_found ^ {ident for _, layer, ident in depth_usage if layer == DEPTH_SHADING}
     if drift:
         raise RegisterError('live usage disagrees with tests/contract/test_commercial_sources.py usages(): '
                             + ', '.join(sorted(drift)))

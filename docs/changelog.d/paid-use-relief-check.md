@@ -1,0 +1,1 @@
+- The paid-use rights check now reads the live 3D seabed (relief) releases and the self-hosted basemap, and the data-rights register lists where those sources ship (blockers B8 and B9).
