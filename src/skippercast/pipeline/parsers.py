@@ -397,7 +397,10 @@ def coastal_forecast(text, zone, tz):
     gust and seas numbers are read from the text; a number the text does not give stays None, never 0.
     """
     lines = [line.rstrip() for line in text.replace("\r", "").split("\n")]
-    wmo = next((m for m in (re.fullmatch(r"FZUS\d\d (K[A-Z]{3}) (\d{2})(\d{2})(\d{2})", l) for l in lines[:5]) if m), None)
+    # An updated (AAA), corrected (CCA) or late (RRA) bulletin carries a suffix after its time. Offices update when
+    # conditions change, so refusing the suffix dropped the newest text just when a warning was issued.
+    header = r"FZUS\d\d (K[A-Z]{3}) (\d{2})(\d{2})(\d{2})(?: (?:AA|CC|RR)[A-Z])?"
+    wmo = next((m for m in (re.fullmatch(header, l) for l in lines[:5]) if m), None)
     if not wmo or not any(l.startswith("CWF") for l in lines[:6]):
         raise ValueError("NWS coastal waters forecast not recognized")
     start, expiry = None, ""

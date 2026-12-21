@@ -338,7 +338,7 @@ test('lower_exposure_window_copy_en_es: every known label and reason in Spanish,
   assert.ok(!english.includes('lang="en"') && !english.includes('bar caution'), 'English keeps the first caveat only');
   try {
     language.value = 'es';
-    const labels = [['Lower surf & wind', 'Menor oleaje y viento'], ['Lower surge & wind', 'Menor resaca y viento'], ['Lower wind & seas', 'Menor viento y oleaje'], ['Lower wind & offshore seas', 'Menor viento y oleaje mar adentro'], ['Lower offshore exposure', 'Menor exposición mar adentro']];
+    const labels = [['Lower surf & wind', 'Menor oleaje y viento'], ['Lower surge & wind', 'Menor vaivén y viento'], ['Lower wind & seas', 'Menor viento y oleaje'], ['Lower wind & offshore seas', 'Menor viento y oleaje mar adentro'], ['Lower offshore exposure', 'Menor exposición mar adentro']];
     for (const [en, es] of labels) assert.ok(show(win(en, [])).includes(`${es}.`), en);
     for (const [en, es] of [['Harbor entrance and full return route need a separate check', 'La entrada del puerto'], ['Breaking surf and exact entry conditions are not measured', 'No se miden el oleaje'], ['Underwater visibility is not measured', 'No se mide la visibilidad']]) {
       const html = show(win('Lower surf & wind', [en]));
@@ -351,7 +351,7 @@ test('lower_exposure_window_copy_en_es: every known label and reason in Spanish,
     // Units: km/h and metres round UP (12 kt = 22.2 km/h, 18 kt = 33.3, 4 ft = 1.2192 m); Spanish uses a decimal comma.
     setUnits({wind: 'kmh', height: 'm'});
     assert.ok(show(win('Lower surf & wind', [own('wind 12 kt, gusts 18 kt, seas 4 ft')])).includes('Con tus límites (viento 23 km/h, ráfagas 34 km/h, oleaje 1,3 m)'));
-    assert.ok(show(win('Lower surf & wind', [own('wind 12 kt, gusts 18 kt, surf 3.5 ft, surge strong')])).includes('oleaje de rompiente 1,1 m, resaca fuerte)'));
+    assert.ok(show(win('Lower surf & wind', [own('wind 12 kt, gusts 18 kt, surf 3.5 ft, surge strong')])).includes('oleaje de rompiente 1,1 m, vaivén fuerte)'));
     language.value = 'en';
     assert.ok(show(win('Lower surf & wind', [own('wind 12 kt, gusts 18 kt, seas 4 ft')])).includes('Using your limits (wind 23 km/h, gusts 34 km/h, seas 1.3 m); the default'));
     setUnits({wind: 'mph', height: 'ft'});
@@ -382,8 +382,8 @@ test('limits_es_all_profiles_and_native_values: labels, hints, units and the tri
     assert.match(es.boat, /Velocidad de crucero/); assert.match(es.boat, /Horas que quiero pescar/);
     assert.match(es.boat, /\(nm, solo ida\)/); assert.match(es.boat, /línea recta desde el puerto, no una ruta/);
     assert.match(es.shore, /Orilla usa los límites predeterminados\./); assert.match(es.shore, /Oleaje de rompiente máximo/);
-    assert.match(es.spear, /Resaca máxima/); assert.match(es.spear, /<option[^>]*value="Low"[^>]*>Baja</); assert.match(es.spear, /value="Moderate"[^>]*>Moderada</); assert.match(es.spear, /value="Strong"[^>]*>Fuerte</);
-    assert.match(es.spear, /Predeterminado Moderada/); assert.match(es.spear, /Predeterminado 60 · 10–100 · se excluyen los lugares más profundos/);
+    assert.match(es.spear, /Vaivén máximo/); assert.match(es.spear, /<option[^>]*value="Low"[^>]*>Bajo</); assert.match(es.spear, /value="Moderate"[^>]*>Moderado</); assert.match(es.spear, /value="Strong"[^>]*>Fuerte</);
+    assert.match(es.spear, /Predeterminado Moderado/); assert.match(es.spear, /Predeterminado 60 · 10–100 · se excluyen los lugares más profundos/);
     assert.match(es.spear, /Inmersión más profunda/); assert.match(es.spear, /Sin definir/); assert.match(es.spear, /Un barco/);
     assert.ok(!es.spear.includes('Distancia máxima a nado'), 'the swim field shows only when diving from shore');
     assert.match(es.kayak, /Kayak usa los límites predeterminados\./);

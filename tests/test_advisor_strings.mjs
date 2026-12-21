@@ -38,8 +38,8 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
   assert.match(welcome, /^SkipperCast here\./);
   const runbook = readFileSync(new URL('../docs/operations/runbooks/advisor-port-to-twilio.md', import.meta.url), 'utf8');
   assert.equal(t('en', 'help'), /### HELP and STOP wording[\s\S]*?\n> (.+)\n/.exec(runbook)[1]);
-  assert.equal(t('en', 'stop_done'), "Done. You won't hear from me unless you text START.");
-  assert.match(t('es', 'stop_done'), /^Listo/);
+  assert.equal(t('en', 'stop_done'), "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe.");
+  assert.match(t('es', 'stop_done'), /^SkipperCast: te diste de baja/);
 });
 
 // AGE-6621 (duet #283, #300): the owner approves the wording before launch.
@@ -246,4 +246,32 @@ test('Spanish: every region target has a name in both languages for the daily an
   for (const target of targets) assert.ok(Object.hasOwn(TARGET_WORDS, target) || SAME_WORD.includes(target), `${target} has a name in strings.json`);
   assert.deepEqual(['salmon', 'pacific-halibut', 'halibut', 'albacore', 'bluefin'].map(k => targetWords(k, 'es')), ['salmón', 'halibut del Pacífico', 'halibut', 'albacora', 'atún aleta azul']);
   assert.equal(targetWords('pacific-halibut', 'en'), 'Pacific halibut');
+});
+
+// AGE-6621 (duet #283, #295): the disclosures a texting campaign needs, in both languages. The owner approves the wording before launch.
+test('HELP and the welcome carry message frequency, rates and STOP; the STOP reply names SkipperCast', () => {
+  for (const key of ['help', 'welcome']) {
+    assert.match(t('en', key), /^SkipperCast\b.*Msg frequency varies\. Msg & data rates may apply\..*\bSTOP to opt out\b/, key);
+    assert.match(t('es', key), /SkipperCast\b.*La frecuencia de mensajes varía\. Pueden aplicarse tarifas de mensajes y datos\..*\bSTOP para darte de baja\b/, key);
+  }
+  for (const l of LANGUAGES) assert.match(t(l, 'stop_done'), /^SkipperCast: .*\bSTART\b/, l);
+  for (const [key, entry] of Object.entries(STRINGS)) for (const l of LANGUAGES) assert.doesNotMatch(entry[l], /\bfree\b|\bgratis\b/i, `${key}.${l}: never called free`);
+});
+
+test('forget_ask states the window the engine keeps', async () => {
+  const {FORGET_WINDOW_MS} = await import('../server/advisor/engine.ts');
+  const hours = FORGET_WINDOW_MS / 3600000;
+  assert.ok(t('en', 'forget_ask').startsWith(`Reply DELETE within ${hours} hours to erase`));
+  assert.ok(t('es', 'forget_ask').startsWith(`Responde BORRAR en menos de ${hours} horas para eliminar`));
+});
+
+// SMS segments: GSM-7 is 160 characters, or 153 each when split; one character outside it (á, í, ó, ú) makes the text UCS-2: 70, or 67 each.
+test('the compliance texts cost no more SMS segments than before AGE-6621', () => {
+  const GSM = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà]*$/;
+  const segments = text => {
+    const [one, many] = GSM.test(text) ? [160, 153] : [70, 67];
+    return text.length <= one ? 1 : Math.ceil(text.length / many);
+  };
+  const most = {help: [2, 4], welcome: [2, 4], stop_done: [1, 1], forget_ask: [1, 2]};
+  for (const [key, limits] of Object.entries(most)) LANGUAGES.forEach((l, i) => assert.ok(segments(t(l, key)) <= limits[i], `${key}.${l}: ${segments(t(l, key))} segments`));
 });

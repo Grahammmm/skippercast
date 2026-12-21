@@ -67,6 +67,15 @@ def test_coastal_forecast_dates_the_zone_segment_in_utc():
     assert p[0]['text'] == 'N wind 10 to 20 kt. Gusts to 25 kt. Seas 9 to 11 ft. Wave Detail: N 2 ft at 5 seconds and NW 10 ft at 15 seconds.'
 
 
+@pytest.mark.parametrize('suffix', ['AAA', 'AAB', 'CCA', 'RRA'])
+def test_an_updated_corrected_or_late_bulletin_is_read(suffix):
+    # KLOX updated both Morro Bay zones for a gale warning on 2026-12-21 ("FZUS56 KLOX 211635 AAA"); the daily feed kept
+    # the previous day's text instead.
+    text = PZZ670.replace('FZUS56 KLOX 082216', 'FZUS56 KLOX 082216 ' + suffix).replace(
+        'Coastal Waters Forecast for California', 'Coastal Waters Forecast for California...UPDATED')
+    assert parsers.coastal_forecast(text, 'PZZ670', LA) == parsers.coastal_forecast(PZZ670, 'PZZ670', LA)
+
+
 def test_coastal_forecast_multi_zone_ugc_gaps_dst_and_missing_numbers():
     # A segment for a UGC range, issued at noon with TONIGHT first (as San Diego does), across the 2027-11-07 fall back:
     # TONIGHT is 18:00 PDT (01:00Z) to 06:00 PST (14:00Z), 13 h. "Seas" left out of SUN stays None; the "..." inside a
@@ -131,6 +140,8 @@ def test_coastal_forecast_one_sided_amounts_in_a_product():
 
 def test_coastal_forecast_bad_products_fail():
     for bad in [PZZ670.replace('FZUS56 KLOX 082216', 'FZUS56 KLOX 090216'),  # header disagrees with the issuance
+                PZZ670.replace('FZUS56 KLOX 082216', 'FZUS56 KLOX 090216 AAA'),  # so does an updated one
+                PZZ670.replace('FZUS56 KLOX 082216', 'FZUS56 KLOX 082216 XYZ'),  # not a WMO suffix
                 PZZ670.replace('.WED...', '.THU...'),  # weekday does not fall on its date
                 PZZ670.replace('216 PM PST', '216 PM EST'),  # unknown zone abbreviation
                 PZZ670.replace('PZZ670-091130-', 'PZZ670-091130'),  # UGC line without its end

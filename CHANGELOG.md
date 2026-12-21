@@ -16,6 +16,8 @@
 
 - Boat plans now estimate distances around mapped obstacles, including Point San Luis. The planner checks weather through the return and explains when it can only compare distances. Use current charts for navigation.
 
+- Marine forecasts that the National Weather Service updates or corrects during the day, such as for a new gale warning, now replace the earlier text.
+
 - Pictures of a 3D spot now keep north, both ends of the depth scale and the drift example label in view, even after you turn the chart.
 
 - Gated species guides keep identification details and the rules link in search descriptions when recent skipper reports appear. Long titles leave the report mention to the page itself.

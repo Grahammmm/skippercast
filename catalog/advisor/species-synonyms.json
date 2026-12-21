@@ -13,7 +13,8 @@
       ],
       "es": [
         "lingcod",
-        "bacalao lingcod"
+        "bacalao lingcod",
+        "bacalao largo"
       ]
     },
     "rockfish": {
@@ -156,7 +157,11 @@
         "greenlings",
         "kelp greenling"
       ],
-      "es": []
+      "es": [
+        "molva de kelp",
+        "molva",
+        "molvas"
+      ]
     },
     "halibut": {
       "en": [

@@ -214,9 +214,9 @@ dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word
   assert.deepEqual(h, {actions: [{type: 'send_text', text: help}], intent: 'help'});
   assert.equal(t('en', 'help'), help);
   const s = await run(env, contactRow(sql), inbound(sql, 'STOP'));
-  assert.deepEqual(s, {actions: [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: "Done. You won't hear from me unless you text START."}], intent: 'stop'});
+  assert.deepEqual(s, {actions: [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe."}], intent: 'stop'});
   const es = await run(env, contactRow(sql), inbound(sql, 'alto'));
-  assert.equal(texts(es)[0], 'Listo. No sabrás de mí a menos que escribas START.', 'a Spanish command answers in Spanish');
+  assert.equal(texts(es)[0], 'SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos.', 'a Spanish command answers in Spanish');
   sql.prepare("UPDATE advisor_contacts SET status='stopped'").run();
   const start = await run(env, contactRow(sql), inbound(sql, 'START'));
   assert.equal(start.intent, 'start');
@@ -238,7 +238,7 @@ dbTest('forget me asks; DELETE within a day runs forget; DELETE out of the blue 
   const {sql, env} = setup();
   seen(sql);
   const ask = await run(env, contactRow(sql), inbound(sql, 'forget me', {ago: 5}));
-  assert.deepEqual(ask, {actions: [{type: 'send_text', text: "Reply DELETE to erase everything I have about this number. This can't be undone."}], intent: 'forget.ask'});
+  assert.deepEqual(ask, {actions: [{type: 'send_text', text: "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone."}], intent: 'forget.ask'});
   sql.prepare("UPDATE advisor_messages SET intent='forget.ask' WHERE body='forget me'").run();
   assert.deepEqual(await run(env, contactRow(sql), inbound(sql, 'DELETE')), {actions: [{type: 'forget', language: 'en'}], intent: 'forget'});
   const other = setup();
@@ -719,7 +719,7 @@ dbTest('consumer: STOP then START through the engine; nothing is sent while stop
   const go = async body => { const m = inbound(sql, body, {status: 'queued'}); await quiet(() => consumeAdvisor(batchOf(m.id), env, {channel: ch, handler: engineHandler, now: () => T0})); return m; };
   await go('STOP');
   assert.equal(contactRow(sql).status, 'stopped');
-  assert.deepEqual(ch.sent.map(m => m.text), ["Done. You won't hear from me unless you text START."]);
+  assert.deepEqual(ch.sent.map(m => m.text), ["SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe."]);
   await go('what is biting');
   assert.equal(ch.sent.length, 1, 'silence while stopped');
   await go('START');
