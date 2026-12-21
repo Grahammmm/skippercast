@@ -469,7 +469,13 @@ dbTest('health: relay state, queued messages older than 2 minutes, held outbound
   assert.equal(h.reviews.open, 1);
   assert.equal(h.media_jobs.pending, 3, 'the queued and the sideways image and the graphic; not the derived one or a private upright one');
   assert.deepEqual(h.meta, {configured: false, quota_usage: null, quota_total: null, checked_at: null, error: null}, 'no META_* secrets: no Meta call (test_advisor_meta.mjs covers the quota)');
-  assert.deepEqual([h.enabled, h.replies_enabled, h.channel], [true, true, 'bluebubbles']);
+  assert.deepEqual([h.enabled, h.replies_enabled, h.channel, h.social_enabled], [true, true, 'bluebubbles', false]);
+  // AGE-6621: what answering a text needs, as yes or no, never a value.
+  const twilio = {ADVISOR_CHANNEL: 'twilio', ADVISOR_NUMBER: '+15555550199', ADVISOR_WEBHOOK_TOKEN: 'w'.repeat(43), TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`, TWILIO_AUTH_TOKEN: 'tw-PLACEHOLDER', TWILIO_FROM: '+15555550199'};
+  const texting = async extra => { const body = await (await get(real, {...env, ...twilio, ...extra}, '/api/admin/health', ADMIN)).text(); for (const secret of ['tw-PLACEHOLDER', 'inv-PLACEHOLDER', 'wwww', '5550199', '000000']) assert.ok(!body.includes(secret), secret); return JSON.parse(body).texting; };
+  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: 'pk', ADVISOR_WEB_INVITE: 'inv-PLACEHOLDER'}), {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true});
+  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: '', ADVISOR_WEBHOOK_TOKEN: '', TWILIO_AUTH_TOKEN: '', TWILIO_FROM: '+15555550100'}), {phone_key: false, webhook_token: false, twilio: false, same_number: false, web_chat_private: false});
+  assert.equal((await texting({ADVISOR_NUMBER: '', TWILIO_FROM: ''})).same_number, false, 'two missing numbers are not the same number');
 });
 
 // ---- the client's keys and strings ---------------------------------------------------------

@@ -95,14 +95,14 @@ which it never prints):
 SKIPPERCAST_SESSION=<__Host-sc_session cookie value> node scripts/advisor/preflight.mjs [--stage dark] [--local]
 ```
 
-`node scripts/advisor/preflight.mjs --report` (same session, `--stage` and `--local` options) prints all 18 rows below and every § Owner to-do item as `pass`, `fail`, `blocked` (needs the admin session) or `owner-only` (a by-hand step), each with the check or step it used, from this table.
+`node scripts/advisor/preflight.mjs --report` (same session, `--stage` and `--local` options) prints all 19 rows below and every § Owner to-do item as `pass`, `fail`, `blocked` (needs the admin session) or `owner-only` (a by-hand step), each with the check or step it used, from this table.
 
 | # | Item | How to verify | Reference |
 | --- | --- | --- | --- |
 | 1 | Every Text Advisor PR merged (#277, #278, #279 and TA-P1) and `main` deployed | preflight: `/api/health` answers with a build; by hand: the last **Deploy to Cloudflare** run is green on the merge commit | [AGENTS.md § Releases](../../../AGENTS.md#releases) |
-| 2 | Advisor switched on (`ENABLE_ADVISOR`, `TEXT_ADVISOR_ENABLED`) | preflight: `/api/advisor/health` 200 with `enabled: true` | § Flip order |
-| 3 | Relay up; `relay-check.mjs` PASS on three consecutive days; no `advisor_relay_down` in 72 h | preflight: relay `up`; by hand: `relay-check.mjs` once a day, Workers Logs filter `advisor_relay_down` | [relay setup § 11](../../operations/runbooks/advisor-relay-setup.md#11-run-the-relay-check), [relay down](../../operations/runbooks/advisor-relay-down.md) |
-| 4 | Secrets and variables set | preflight: `/contact.vcf` 200 (`ADVISOR_NUMBER`), `/text` redirects to `sms:`, admin health `meta.configured`, the vision chain has `claude`; by hand: `gh secret list`, `gh variable list` against § Owner to-do, D and E | § Owner to-do |
+| 2 | Advisor switched on (`ENABLE_ADVISOR`, `TEXT_ADVISOR_ENABLED`) for every region and language, with the old web chat still private | preflight: `/api/advisor/health` 200 with `enabled: true`; admin health `beta` has no region or language list and `texting.web_chat_private` is true | § Flip order |
+| 3 | The channel in use works. Twilio: the keys are set and replies come from `ADVISOR_NUMBER`. Mac relay: up, `relay-check.mjs` PASS on three consecutive days, no `advisor_relay_down` in 72 h | preflight: admin health `texting` (Twilio) or relay `up`; by hand: Twilio, `relay-check.mjs --twilio` and one reply each to HELP, AYUDA, STOP and ALTO. Mac relay, `relay-check.mjs` once a day and the Workers Logs filter `advisor_relay_down` | [Twilio setup § 7](../../operations/runbooks/advisor-twilio-setup.md#7-test-from-a-phone), [relay setup § 11](../../operations/runbooks/advisor-relay-setup.md#11-run-the-relay-check), [relay down](../../operations/runbooks/advisor-relay-down.md) |
+| 4 | Secrets and variables set | preflight: `/contact.vcf` 200 (`ADVISOR_NUMBER`), `/text` redirects to `sms:`, admin health has the model key (`vision` claude `configured`), the phone key and the webhook token, and `meta.configured` once `ADVISOR_SOCIAL_ENABLED` is on; by hand: `gh secret list`, `gh variable list` against § Owner to-do, D and E | § Owner to-do |
 | 5 | Replies on (off in the dark stage); the queue healthy | preflight: admin health `replies_enabled`, `queue.stale_queued` 0, `queue.held_outbound` 0 | [queue stuck](../../operations/runbooks/advisor-queue-stuck.md) |
 | 6 | Rules: every non-retired row for `rockfish`, `lingcod`, `cabezon`, `halibut`, `salmon`, `dungeness`, `white-seabass`, `yelloweye`, `cowcod`, `canary` in `california-central` (Morro Bay and Port San Luis) is `active`, not due, reviewed in the last 30 days, with an https source; the owner read each against its CDFW page | preflight: `GET /api/admin/rules?jurisdiction=california-central`; by hand: Admin › Rules | 02 § advisor_rules, 08 § As built (TA-A4) |
 | 7 | Wording reviewed by the owner | by hand: § Owner to-do, G; the output of `scripts/advisor/eval.mjs` read in full | `scripts/advisor/eval.mjs` |
@@ -110,13 +110,14 @@ SKIPPERCAST_SESSION=<__Host-sc_session cookie value> node scripts/advisor/prefli
 | 9 | Golden conversations 1–9 green | preflight `--local`, or CI on `main` (`tests/test_advisor_engine.mjs`) | § Engine golden conversations |
 | 10 | Admin: the owner has the role, approves one review on production, and receives the admin-test text | preflight: the session reads admin health; by hand: § Owner to-do, H | 08 § Admin |
 | 11 | Skippers: 3–5 invited (boat names in § Pilot, never numbers), each with a verified boat and its page | preflight: `GET /api/admin/boats` (verified boats, consent) and each `/boats/<slug>` 200 | 05, 08 § As built (TA-W3) |
-| 12 | Instagram and Facebook: name, bio, link and highlights live; one test post published and deleted; the publishing quota on health | preflight: admin health `meta` quota; by hand: the profile and the test post | 09 § Setup, § Instagram profile |
+| 12 | Instagram and Facebook: name, bio, link and highlights live; one test post published and deleted; the publishing quota on health | preflight: admin health `meta` quota, only once `ADVISOR_SOCIAL_ENABLED` is on (texting does not need it); by hand: the profile and the test post | 09 § Setup, § Instagram profile |
 | 13 | Media job: nothing pending; the last `advisor-media` run green; a Story image rendered from a test board; ffmpeg on the runner | preflight: admin health `media_jobs.pending` 0; by hand: Actions › advisor-media | [runners](../../operations/runners.md) |
-| 14 | Runbooks present: relay setup, relay down, port to Twilio, Meta App Review, queue stuck | preflight (files in the checkout) | [runbooks](../../operations/runbooks/) |
-| 15 | Privacy: the notice states the retention; SEND ME MY DATA and FORGET ME + DELETE tested end to end from the owner's phone; `check_repository.py` green | preflight: `/privacy.html` has the retention paragraph; by hand: § Owner to-do, H; CI | 02 § Retention and deletion |
+| 14 | Runbooks present: relay setup, relay down, Twilio setup, port to Twilio, Meta App Review, queue stuck | preflight (files in the checkout) | [runbooks](../../operations/runbooks/) |
+| 15 | Privacy: the privacy and terms pages cover texting; SEND ME MY DATA and FORGET ME + DELETE tested end to end from the owner's phone; `check_repository.py` green | preflight: `/privacy.html` says mobile numbers are not sold and gives the 180 and 90 day periods, `/terms.html` has message frequency, rates, STOP and HELP; by hand: § Owner to-do, H; CI | 02 § Retention and deletion |
 | 16 | TA-C5 merged: the threat model's Text Advisor section, the fixture privacy scan in `check_repository.py`, the data-rights rows; its § 9.10 risks each fixed or accepted by the owner | preflight: `docs/legal/threat-model.md` has a Text Advisor section; CI: `check_repository.py` green; by hand: § Owner to-do, A | 10 § TA-C5, [threat model § 9](../../legal/threat-model.md#9-text-advisor) |
-| 17 | Legal copy approved by the owner and counsel | by hand: § Owner to-do, F | `dist/privacy.html#text-advisor` |
-| 18 | `CHANGELOG.md` line and a release tag | by hand: tag `v0.4.0` on the launch commit | [AGENTS.md § Releases](../../../AGENTS.md#releases) |
+| 17 | Legal copy approved by the owner and counsel | by hand: § Owner to-do, F | the privacy and terms pages |
+| 18 | `CHANGELOG.md` line and a release tag | by hand: tag the launch commit with the next free version | [release process](../../operations/release-process.md) |
+| 19 | Pages that text replies link to are public | preflight: `/ports/morro-bay` and `/species/rockfish` answer 200 (`PUBLIC_PAGES_ENABLED`) | § Flip order |
 
 As of TA-P1 (2026-10-04), item 16 failed: TA-C5 was not built. TA-C5 (branch
 `claude/ta-c5`) adds the threat model's § 9, the fixture privacy scan and the
@@ -146,7 +147,7 @@ accounts, devices, money, approval or judgment.
 - [ ] B2. SC-5 auto-publish: `ADVISOR_AUTO_PUBLISH_AFTER` defaults to 5 (the offer after five clean reports, 00 D7), while 00 D3 and 10 § TA-I2 keep SC-5 off for the MVP. Keep it off with `ADVISOR_AUTO_PUBLISH_AFTER=0` (recommended), or leave the default.
 - [ ] B3. BlueBubbles Private API (typing indicators and read receipts; needs SIP partly off on the Mac): off unless you want it (relay setup step 6.6).
 - [ ] B4. Booking links: `get_trips` returns the raw `booking_url`, but replies carry only placeholder links, so the advisor points to the boat page (06 § As built (TA-A5)). Accept, or ask for a booking-link placeholder.
-- [ ] B5. Twilio readiness (TA-O3: account, 10DLC brand and campaign): now, or only if the relay fails (relay down § When to stop fixing the relay). Not a launch blocker.
+- [ ] B5. The channel at launch: a new Twilio number ([Twilio setup](../../operations/runbooks/advisor-twilio-setup.md), recommended 2026-12-21 in AGE-6621: it is registered for automated texts and no Mac or iPhone has to stay on), or the Mac relay (00 D1), whose carrier and Apple terms are for personal use. With Twilio, skip C except Instagram and Facebook.
 - [ ] B7. Workers Logs: the BlueBubbles webhook token is in its URL path (BlueBubbles cannot send a header), and Workers Logs' per-request invocation record has the URL as its message. Set `WORKERS_INVOCATION_LOGS=false` (recommended once the advisor is on: our own log lines stay; you lose only the automatic one-line-per-request record for the whole site), or keep it and keep Cloudflare account membership to yourself ([threat model § 9.1](../../legal/threat-model.md#91-inbound-webhooks)).
 - [ ] B6. Posts stay approved by hand (09: auto-approval is a later decision), and `ADVISOR_INBOX_PUBLIC_REPLIES` (answers under comments) waits for App Review. No action unless you want a change.
 
@@ -160,7 +161,7 @@ accounts, devices, money, approval or judgment.
 - [ ] The named Cloudflare Tunnel `relay.skippercast.com`, its Access application and service token; `cloudflared` under launchd.
 - [ ] The BlueBubbles webhook `https://skippercast.com/api/advisor/inbound/bluebubbles/<ADVISOR_WEBHOOK_TOKEN>` (events `new-message`, `updated-message`, `message-send-error`, `new-server`).
 - [ ] `node scripts/advisor/relay-check.mjs --to <your mobile>` ends `PASS` with one blue and one green text; then once a day for three days.
-- [ ] The self-hosted runner (`DATA_RUNNER`) with `pip install -e ".[advisor]"` and **ffmpeg and ffprobe** on its `PATH` ([runners](../../operations/runners.md)); without ffmpeg no video can be approved or posted.
+- [x] Photo and video processing: nothing to set up. `advisor-media.yml` runs on GitHub's own runner and installs ffmpeg itself ([runners](../../operations/runners.md)).
 - [ ] Instagram `@skippercast` as a **Business** account; a Facebook Page "SkipperCast" linked to it; the Meta developer app "SkipperCast Publisher" (Business type; Instagram Graph API, Webhooks, Facebook Login for Business; you as admin; Development mode).
 
 ### D. Secrets (`gh secret set NAME`, the value on standard input)
@@ -174,20 +175,21 @@ accounts, devices, money, approval or judgment.
 - [ ] `WATCHDOG_GITHUB_TOKEN`: not a repo secret yet; add it with Actions read and write, so the Worker can dispatch `advisor-media.yml`.
 - [ ] `CF_ANALYTICS_TOKEN` (Account Analytics: Read) for the admin Funnel.
 - [ ] `META_APP_ID` and `META_APP_SECRET`; then `node scripts/advisor/meta-token.mjs --token-file "$TOKEN_FILE"` for `META_PAGE_ID`, `META_PAGE_TOKEN` and `META_IG_USER_ID`. For `META_PAGE_TOKEN`, import from the file without displaying it, then remove the file ([09 § Setup](09-social.md#setup-owner-tasks-ta-o4-ta-o5-engineering-provides-scriptsadvisormeta-tokenmjs)). `META_VERIFY_TOKEN` is a long random string for the inbox webhook.
-- [ ] Only with B5: `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (`TWILIO_FROM` only after a port).
+- [ ] With Twilio (B5): `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (the same number as `ADVISOR_NUMBER`; for a number being ported, only after the port).
 
 ### E. Variables (`gh variable set NAME --body VALUE`)
 
 - [ ] `ADVISOR_NUMBER` (`+1` and ten digits).
+- [ ] With Twilio (B5): `ADVISOR_CHANNEL` `twilio`. While the web chat stays private (`ADVISOR_WEB_INVITE` set): `ADVISOR_TEXTING_OPEN` `true`, or no text is answered.
 - [ ] B2: `ADVISOR_AUTO_PUBLISH_AFTER` `0`. B1 (optional): `ADVISOR_VISION_PROVIDERS` `claude`. B3: `BLUEBUBBLES_PRIVATE_API` `true` only if you enabled it.
 - [ ] Leave the cap variables unset: the defaults are the pilot caps (item 8). The hardening adds three, also best left at their defaults: `ADVISOR_GLOBAL_DAILY_COLD` (50 texts a day we start to numbers that never texted us: web link codes, crew invitations, admin invites), `ADVISOR_GLOBAL_DAILY_LLM_WEB` (400 of the 2,000 daily model calls for the web chat) and `ADVISOR_DAILY_LLM_PER_IP` (30 web model calls per address a day).
 - [ ] B7: `WORKERS_INVOCATION_LOGS` `false` if you chose it.
-- [x] `DATA_RUNNER` is set (the data jobs use it).
+- [x] `DATA_RUNNER`: not needed for texting.
 - [ ] The switches only in the order of § Flip order; `ADVISOR_ADMIN_CONTACT_ID` in H.
 
 ### F. Legal copy
 
-- [ ] The privacy notice's Text Advisor section (`dist/privacy.html#text-advisor`, with the retention paragraph TA-P1 added): approve it with counsel; the page-wide "Draft — pending review by counsel" banner stays until counsel signs off.
+- [ ] The texting sections of the privacy and terms pages. The section TA-P1 added was removed on 2026-11-12 (a4cc58fef72), so both must be written again, approved with counsel and live before Twilio reviews the campaign; the page-wide "Draft — pending review by counsel" banner stays until counsel signs off.
 - [ ] TA-C5's threat model section and data-rights rows, once built.
 - [ ] Later: the Meta App Review usage text ([App Review runbook § 6](../../operations/runbooks/advisor-meta-app-review.md)); with B5, the 10DLC campaign text ([port runbook § 10DLC package](../../operations/runbooks/advisor-port-to-twilio.md#10dlc-package)).
 
@@ -221,7 +223,7 @@ accounts, devices, money, approval or judgment.
 - [ ] Seed one review: text "I run the Test Boat out of Morro Bay" and answer its questions; the admin-test text arrives; reject the registration in Admin › Queue (a rejected boat has no page).
 - [ ] Invite 3–5 skippers (Admin › Skippers › Invite; each texts SkipperCast first, unless you set `ADVISOR_COLD_INVITES` to `true`); each finishes registration and photo consent by text; verify each boat; write the boat names in § Pilot. Crew: once a boat is verified, its owner texts "add my deckhand <number>"; the deckhand joins only by replying YES.
 - [ ] The Instagram profile live (name, bio, the link `https://skippercast.com/text?s=ig`, highlights).
-- [ ] `node scripts/advisor/preflight.mjs` (live stage) fails nothing; tag the release `v0.4.0` on the launch commit and push the tag.
+- [ ] `node scripts/advisor/preflight.mjs` (live stage) fails nothing; tag the launch commit with the next free version and push the tag.
 - [ ] Flip step 4 on the first day a skipper report is published; publish one test post (Admin › Posts › Post now) and delete it on Instagram and the Page by hand.
 - [ ] Later (TA-O5): Business Verification, App Review, Live, then flip step 5 ([App Review runbook](../../operations/runbooks/advisor-meta-app-review.md)).
 
@@ -229,7 +231,9 @@ accounts, devices, money, approval or judgment.
 
 Each step is a repository variable plus a deploy; nothing is edited on the
 Cloudflare dashboard (01 § flags). Wait for each deploy run to finish green
-(it smoke-tests and rolls back by itself) before the next step.
+(it smoke-tests and rolls back by itself) before the next step. On a new Twilio
+number follow [Twilio setup § 6](../../operations/runbooks/advisor-twilio-setup.md#6-switch-on),
+which adds the channel settings to steps 1 to 3.
 
 ```bash
 # 1. Bindings: the media bucket and the queue pair; vars copied into the Worker. The advisor still answers 404.
