@@ -805,7 +805,10 @@ test('Fish Brain wave 2 ws: white seabass from a pier, jetty or breakwater only;
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
   sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
-  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10' || r.species_key === 'white-seabass'), {origin: importer.DATASET_ORIGIN}));
+  // The white seabass rows now cite the approved 2027 language read 2026-12-20 (#4677); this test is about routing on the
+  // replayed Dec 10 clock, so their check day is set to that clock here.
+  sql.exec("UPDATE advisor_rules SET reviewed_at='2026-12-10T00:00:00.000Z' WHERE species_key='white-seabass'");
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   assert.ok(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='white-seabass' AND jurisdiction='california-central'").get().n >= 1,
     'the committed table has a Central white seabass row');
