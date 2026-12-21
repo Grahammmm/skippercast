@@ -1099,8 +1099,9 @@ dbTest('P2: robots.txt follows the advisor sitemap\'s gate: preview alone keeps 
   }
 });
 
-// AGE-6621: a skipper's reply links to the boat page, so it opens with texting; the private web chat is not offered on it.
-dbTest('ADVISOR_TEXTING_OPEN: boat pages show advisor boats without the chat, under their own cache key', async () => {
+// AGE-6621: a skipper's reply links to the boat page, so it opens with texting. People find the number on these pages, and
+// Twilio's reviewers look for the consent line beside it. The private web chat is never offered.
+dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, never the chat, under their own cache key', async () => {
   noCache();
   const {db} = seed();
   const {flagsVersion} = await import('../server/routes/advisor.ts');
@@ -1108,13 +1109,25 @@ dbTest('ADVISOR_TEXTING_OPEN: boat pages show advisor boats without the chat, un
   assert.equal((await get('/boats/sea-example', held)).status, 404);
   const response = await get('/boats/sea-example', open), page = await response.text();
   assert.equal(response.status, 200); assert.match(page, /Verified boat/);
-  for (const chat of ['/chat.html', 'advisor-chat', 'data-advisor-cta']) assert.ok(!page.includes(chat), chat);
+  const pub = {...open, PUBLIC_PAGES_ENABLED: 'true'};
   // The port page has its own switch: no link to a 404.
   assert.ok(!page.includes('href="/ports/')); assert.equal((await get('/ports/morro-bay', open)).status, 404);
-  assert.match(await (await get('/boats/sea-example', {...open, PUBLIC_PAGES_ENABLED: 'true'})).text(), /href="\/ports\/morro-bay"/);
+  assert.match(await (await get('/boats/sea-example', pub)).text(), /href="\/ports\/morro-bay"/);
+  for (const [path, env] of [['/boats/sea-example', open], ['/ports/morro-bay', pub], ['/species/lingcod', pub], ['/species/lingcod?lang=es', pub]]) {
+    const html = await (await get(path, env)).text(), es = path.endsWith('lang=es');
+    assert.match(html, /<a class="adv-button" href="sms:\+\d{11}\?&amp;body=[^"]+" data-advisor-cta>/, path);
+    assert.match(html, /src="\/qr\/text.svg"/, path);
+    assert.match(html, es ? /La frecuencia de mensajes varía\. Pueden aplicarse tarifas de mensajes y datos\. Responde STOP para darte de baja, AYUDA para ayuda\./
+      : /Msg frequency varies\. Msg &amp; data rates may apply\. Reply STOP to opt out, HELP for help\./, path);
+    assert.match(html, /18[^<]*<a href="\/terms.html">[^<]+<\/a> · <a href="\/privacy.html">/, path);
+    for (const chat of ['/chat.html', 'advisor-chat']) assert.ok(!html.includes(chat), `${path}: ${chat}`);
+  }
+  // Held, open with no number set, or replies off: no button, because nobody would answer.
+  const silent = {...pub, ADVISOR_REPLIES_ENABLED: 'false'};
+  for (const env of [{...pub, ADVISOR_TEXTING_OPEN: ''}, {...pub, ADVISOR_NUMBER: ''}, silent]) assert.ok(!(await (await get('/species/lingcod', env)).text()).includes('adv-cta'));
   assert.ok((await (await get('/boats/sea-example', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
   const fleet = {FLEET_ENABLED: 'true'};
-  assert.equal(new Set([held, open, {...ON, DB: db}].map(env => flagsVersion({...env, ...fleet}, 'v'))).size, 3, 'a flipped switch never serves the other page from the cache');
+  assert.equal(new Set([held, open, silent, pub, {...ON, DB: db}].map(env => flagsVersion({...env, ...fleet}, 'v'))).size, 5, 'a flipped switch never serves the other page from the cache');
 });
 
 dbTest('without a number the call to action opens the web chat', async () => {

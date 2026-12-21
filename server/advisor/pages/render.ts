@@ -100,11 +100,12 @@ export interface PageOptions {
   about?: PageAbout;
   /** The questions the body shows (questions.ts), repeated as FAQPage JSON-LD on an indexable page. */
   questions?: readonly PageQuestion[];
-  /** false: the Text Advisor is off (a charter fleet page, CF-33), so no call to action and no chat island. Default true. */
+  /** false: the Text Advisor is off (a charter fleet page, CF-33), so no chat island, and no call to action unless SiteSettings.texting. Default true. */
   advisor?: boolean;
   body: Html;
 }
-export interface SiteSettings {publicBase: string; number: string | null}
+/** `texting`: people may text the number although the web chat is private (AGE-6621), so a page shows the number and no chat. */
+export interface SiteSettings {publicBase: string; number: string | null; texting?: boolean}
 
 export const PREVIEW_IMAGE = '/skippercast-preview.jpg';
 const absolute = (base: string, path: string): string => /^https:\/\//.test(path) ? path : base + (path.startsWith('/') ? path : `/${path}`);
@@ -151,7 +152,8 @@ function cta(copy: PageCopy, settings: SiteSettings, message: string | undefined
     <h2 id="adv-cta-title">${copy.ctaHeading}</h2>
     <p>${copy.ctaBody}</p>
     ${href
-      ? html`<p class="adv-cta-actions"><a class="adv-button" href="${href}" data-advisor-cta>${copy.ctaButton}</a> <a class="adv-link" href="/contact.vcf">${copy.saveContact}</a></p>`
+      ? html`<p class="adv-cta-actions"><a class="adv-button" href="${href}" data-advisor-cta>${copy.ctaButton}</a> <a class="adv-link" href="/contact.vcf">${copy.saveContact}</a></p>
+    <p class="adv-note">${copy.ctaTerms} <a href="/terms.html">${copy.terms}</a> · <a href="/privacy.html">${copy.privacy}</a></p>`
       : html`<p class="adv-cta-actions"><a class="adv-button" href="/chat.html" data-advisor-cta>${copy.ctaChat}</a></p>`}
   </div>
   <img class="adv-cta-qr" src="/qr/text.svg" width="132" height="132" alt="${copy.qrAlt}" loading="lazy">
@@ -165,6 +167,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
   const other: PageLanguage = page.language === 'es' ? 'en' : 'es';
   const image = absolute(base, page.image || PREVIEW_IMAGE);
   const tokens = assetPath('advisor/tokens.css'), css = assetPath('advisor/pages.css'), js = assetPath('advisor/chat.js'), advisor = page.advisor !== false;
+  const offerText = advisor || (settings.texting === true && settings.number !== null);
   const portCss = page.kind === 'port' && assetPath('advisor/port.css'), portJs = page.kind === 'port' && assetPath('advisor/port.js');
   const crumbs: Crumb[] = [{name: copy.home, path: '/'}, ...page.crumbs];
   const ld: Record<string, unknown>[] = [
@@ -226,7 +229,7 @@ ${tokens ? html`<link rel="stylesheet" href="${tokens}">
     : html`<li>${c.path ? html`<a href="${c.path}${page.language === 'es' && c.path !== '/' ? '?lang=es' : ''}">${c.name}</a>` : c.name}</li>`)}</ol></nav>
 <main id="main" class="adv-main">
 ${page.body}
-${advisor ? cta(copy, settings, page.ctaMessage) : ''}
+${offerText ? cta(copy, settings, page.ctaMessage) : ''}
 </main>
 <footer class="adv-footer">
   <p>${copy.disclaimer}</p>

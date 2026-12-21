@@ -723,17 +723,18 @@ export const pageCacheKey = (url: URL, language: PageLanguage, version: string):
  * CF-33: the pages version with the flags that change a page's content, so flipping
  * FLEET_ENABLED (or the advisor while the fleet is on) is a cache miss. Unchanged while the
  * fleet is off, so the advisor's keys stay as they were. Texting beside a private web chat
- * (AGE-6621) shows boats without the chat, so it has its own key.
+ * (AGE-6621) shows boats without the chat, and the number only while replies are on, so each has its own key.
  */
 export const flagsVersion = (env: Env, version: string): string =>
   (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '')
-  + (advisorTextingOn(env) && !advisorPublicOn(env) ? ':texting' : '');
+  + (advisorTextingOn(env) && !advisorPublicOn(env) ? `:texting${advisorSettings(env).repliesEnabled ? '' : '-silent'}` : '');
 
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
   const language = pageLanguage(url, c.req.header('accept-language'));
   // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
-  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env)};
+  // AGE-6621: with ADVISOR_TEXTING_OPEN they offer the number while someone answers it, still without the chat.
+  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env), texting: advisorTextingOn(env) && advisorSettings(env).repliesEnabled};
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
     const version = flagsVersion(env, await pagesVersion(env.DB));
