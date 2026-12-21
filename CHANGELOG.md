@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
+
 - Screen readers on the Spanish guest pages now read English rule and source titles, such as "Title 14 CCR sections …", in English.
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
