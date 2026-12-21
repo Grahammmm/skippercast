@@ -284,7 +284,14 @@ above:
   asked_at, id_offered?}`, written by the consumer's `share_state` action), good
   for 24 h. `yes`, `y`, `sure`, `ok`, `sí`, `si`, `claro`, `dale`, … within 24 h
   share; any other message deletes the offer and goes on as usual ("else
-  ignore"). The photo stays `private` until then.
+  ignore"). The photo stays `private` until then. Only while
+  `ADVISOR_SOCIAL_ENABLED` is on (AGE-6621): with posting off nobody is asked to
+  share, "Nice shot" offers an ID alone and asks for `ID` (`yes` works too), an
+  offer made before the switch lapses, and `share_angler_photo` answers that
+  sharing is not open yet. FORGET ME ends an offer, posting on or off. Turning it
+  on needs the permission wording and the privacy text
+  approved first ([data rights](../../legal/data-rights-register.md),
+  `advisor-angler-photos`).
 - **Sharing.** A yes: the `angler_share` action (the contact's own photo with no
   boat, `private` → `queued`), a `review.media` item with reason `angler_photo`
   (which texts the admin), and the credit. The credit is asked once per contact:
