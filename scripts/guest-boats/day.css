@@ -47,6 +47,8 @@ output{font-size:clamp(20px,6vw,27px);font-weight:800;letter-spacing:-.04em;text
 .seats,.entry,.extras{margin:10px 0}
 .quote .small{margin-top:10px}
 #window{color:var(--ink)}
+.vessel [data-pending]{display:grid;align-content:center;gap:16px;min-height:272px}
+.vessel [data-pending] .small{border-top:1px solid var(--rule);padding-top:14px}
 .travel{margin-top:-10px}
 .travel select{max-width:160px}
 .seats>div{display:flex}

@@ -77,18 +77,19 @@ function missing(rods,kits){
   const items=[rods && rods+(rods===1?' rod':' rods'),kits && kits+(kits===1?' tackle kit':' tackle kits')].filter(Boolean);
   return items.length?items.join(', ')+' · price unknown · excluded':'';
 }
-const sampleLabels=new WeakMap();
 function groupFare(el,group){
   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
   const {gear}=el.dataset;
   const max=group.get('limit')||el.dataset.max;
-  const sample=JSON.parse(el.dataset.examples||'[]')[integer('day',2,group)];
+  const examples=JSON.parse(el.dataset.examples||'[]');
+  const sample=examples[integer('day',2,group)]||examples[0];
   const cents=sample?.[3]||el.dataset.cents;
   const label=el.previousElementSibling;
-  if(sample && group.has('day')){
-    if(!sampleLabels.has(el))sampleLabels.set(el,label.textContent);
-    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+money.format(cents/100)+' per adult';
-  }else if(sampleLabels.has(el))label.textContent=sampleLabels.get(el);
+  if(sample){
+    const price=money.format(cents/100);
+    const fare=sample===examples[0]?price.replace(/\.00$/,''):price;
+    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+fare+' per adult';
+  }
   const rentals=gear==='1'?rods*1500+kits*1000:0;
   const party=count+(count===1?' adult':' adults');
   const note=count>Number(max)?'Up to '+max+' adults':Number(cents)?
@@ -190,7 +191,6 @@ async function share(url){
   }
   if(visit===args)await copy(url);
 }
-byId('share').hidden=false;
 byId('share').onclick=()=>share(publicLink);
 
 const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+(m<720?' am':' pm');
@@ -348,5 +348,9 @@ function openLink(){
   byId('link-copy')?.remove();
   show();
 }
+// Only the browser sees the choices in a shared link. Keep prices,
+// controls and times out of the first paint until those choices apply.
 openLink();
+for(const el of all('[data-pending]'))el.hidden=true;
+for(const el of all('[data-ready],#share'))el.hidden=false;
 addEventListener('hashchange',openLink);
