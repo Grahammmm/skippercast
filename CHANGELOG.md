@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use Cast Eye for older home-screen icon requests and keep the mark on shared pictures when the header image fails.
+
 - Match map stop links to the target. Dungeness crab stops now include recreational rules, state health notices and the same dated guide as Trip.
 
 - Compare boats from Port with the same passengers and rental gear. The featured boat and the area directory now use the same group. Each boat keeps its own sailing options.
