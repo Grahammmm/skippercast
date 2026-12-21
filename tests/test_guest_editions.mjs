@@ -1439,6 +1439,31 @@ test('a shared depth picture keeps the compass and key inside the frame',async t
   }
 });
 
+test('a crab spot keeps the guide in the sheet, the share menu and the picture',async()=>{
+  const {access,shoreView}=await load('shore'),{project}=await load('map');
+  const {menu}=await load('sharing'),{copy}=await load('share-image');
+  const guide=await data('guide'),place=(await data('places')).ports.find(p=>p.id==='morro-bay');
+  const {frame}=JSON.parse(await read(new URL('client'+scope+'maps/morro-bay.json',kit)));
+  for(const target of ['dungeness','surfperch']){
+    const crab=target==='dungeness',start=1797606000;
+    const ctx={guide,place,target,heat:true,view:'map',mode:'Shore',slot:7,day:'2026-12-18',
+      now:start-600,pack:{saved:start-700},r:{start,card:guide.species.find(s=>s.id===target),
+      checked:true,warnings:[],fishing:{score:4},title:'Calmer at this point',reason:'Check back.',style:{grid:{name:'Morro Rock'},feet:2,period:10}}};
+    const choices=access(ctx,'soft',frame,project,(_,y)=>y>840);
+    const closeUp=choices.find(p=>p.letter==='P'),spot=shoreView(ctx,choices,'P');
+    const trip={...ctx,closeUp,spot};
+    for(const sheet of [spot.content,menu(trip,false)]){
+      const html=String(sheet);
+      assert.equal(html.includes('href="'+scope+'species/dungeness" target="_blank" rel="noopener noreferrer"'),crab);
+      assert.equal(html.includes('https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories'),crab);
+    }
+    const picture=copy(trip);
+    assert.equal(/dated guide.*health closure.*CDFW/i.test(picture.guide),crab);
+    assert.match(picture.limit,/mapped restriction/);
+    assert.equal(picture.fishing,null);
+  }
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');
