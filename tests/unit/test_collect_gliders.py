@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from scripts.check_feed_freshness import degraded_sources
 from skippercast.pipeline import collect, erddap_polite, parsers
 
 NOW = datetime(2026, 12, 10, 21, 0, tzinfo=timezone.utc)
@@ -141,6 +142,7 @@ def test_job_with_no_glider_in_the_region_is_missing_never_zero():
     result, _ = run(MORRO, {'allDatasets': INDEX, 'sp055-': HEAD + SPRAY_UNITS, 'sp999-later': HEAD + SPRAY_UNITS})
     assert result['status'] == 'missing'
     assert {s['reason'] for s in result['data']['skipped']} == {'no profile with readings inside the region'}
+    assert degraded_sources({'sources': {'gliders': result}}) == []  # the hourly check: not an outage
 
 
 def test_an_empty_region_whose_glider_reads_failed_is_a_failed_read():
@@ -148,6 +150,7 @@ def test_an_empty_region_whose_glider_reads_failed_is_a_failed_read():
     result, _ = run(MONTEREY, {'allDatasets': INDEX, 'sp055-': HEAD + SPRAY_UNITS, 'sp999-later': ValueError('boom')})
     assert (result['status'], result['data']) == ('failed', None)
     assert 'sp999-later' in result['issue'] and 'boom' in result['issue']
+    assert [row['status'] for row in degraded_sources({'sources': {'gliders': result}})] == ['failed']
 
 
 @pytest.mark.parametrize('region', ['santa-cruz-monterey-bay', 'crescent-city'])
