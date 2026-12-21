@@ -317,7 +317,9 @@ class RunAllTests(unittest.TestCase):
     def test_partial_outage_exits_zero_and_reports_it(self):
         live = feed_of(source("diablo", "observation", "retained", OLD), source("offshore", "observation", "ok", RECENT))
         data = feed_of(published="2026-09-27T05:00:00Z")
-        site = self.site(self.feeds(live, data))
+        site = self.site({**self.feeds(live, data),
+                          **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
+                             for model in HEALTH["forecasts"]["models"]}})
         with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:
