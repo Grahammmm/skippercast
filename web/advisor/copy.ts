@@ -320,7 +320,7 @@ export const ADMIN_COPY = {
   never: 'Never',
   consentState: {given: 'Given', revoked: 'Revoked', 'not given': 'Not given'},
   consentNote: 'Consent note',
-  consentNoteHelp: 'Your record only. Photo consent itself changes when the skipper texts yes or revoke. Revoke also stops our texts to them.',
+  consentNoteHelp: 'Your record only. Photo consent itself changes when the skipper texts yes or revoke.',
   crew: 'Crew',
   noCrew: 'No crew',
   removeCrew: (name: string): string => `Remove ${name} from the crew`,
