@@ -759,6 +759,24 @@ dbTest('consumer: once someone opts out, only the one confirmation goes out, whi
   }
 });
 
+// AGE-6621: the same send-time check covers an admin's block and an erase, which removes the row.
+dbTest('consumer: an answer being written is not sent to someone blocked or erased meanwhile', async () => {
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const text = 'Lingcod are on the reefs.';
+  for (const [name, change, received] of [
+    ['nothing changed', () => {}, [text]],
+    ['blocked', sql => sql.prepare("UPDATE advisor_contacts SET status='blocked' WHERE id='c1'").run(), []],
+    ['erased', (_sql, env) => forgetContact(env.DB, undefined, 'c1', new Date(T0)), []],
+  ]) {
+    const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}});
+    seen(sql);
+    const phone = recorder('twilio'), m = inbound(sql, 'what is biting', {status: 'queued'});
+    const handler = async () => { await change(sql, env); return {actions: [{type: 'send_text', text}], intent: 'chat'}; };
+    await quiet(() => consumeAdvisor(batchOf(m.id), env, {channel: phone, handler, now: () => T0}));
+    assert.deepEqual(phone.sent.map(s => s.text), received, name);
+  }
+});
+
 dbTest('consumer: REVOKE opts out like STOP: past the daily cap, with replies off, and a boat owner also withdraws photo consent', async () => {
   const go = async (sql, env, body = 'REVOKE') => { const ch = recorder('twilio'); await quiet(() => consumeAdvisor(batchOf(inbound(sql, body, {status: 'queued'}).id), env, {channel: ch, handler: engineHandler, now: () => T0})); return ch.sent; };
   const twilio = {ADVISOR_CHANNEL: 'twilio'};
