@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A slow ocean data provider can no longer hold up the day's forecasts, tides and advisories. Its layer keeps the last good copy, with its date, until the next daily update.
+
 - Voice control can now press the guest language button by saying what it shows ("ES" or "EN").
 
 - Say what SkipperCast is on the first guest screen: free wind, wave, tide and fishing forecasts for the California coast, with no account needed. Drop a pin stays the first action.
