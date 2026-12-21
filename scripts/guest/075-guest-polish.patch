@@ -34,7 +34,7 @@
      ${substrate(card,ctx.mode)?html`<button class="primary" data-do="focusLayer:${id}">${tr('See habitat map')} ${icon('map',19)}</button>`:
 --- a/spanish.js
 +++ b/spanish.js
-@@ -1698,5 +1698,20 @@
+@@ -1699,5 +1699,20 @@
    "USGS CoNED · {0} across. Heights exaggerated. Gaps are unknown.": "USGS CoNED · {0} de ancho. La altura está exagerada. Se desconocen los datos en los espacios vacíos.",
    "15 MIN DRIFT EXAMPLE": "EJEMPLO DE DERIVA DE 15 MIN",
    "NEARBY DEPTHS": "PROFUNDIDADES CERCANAS",
@@ -66,7 +66,7 @@
  .seg{display:flex;align-items:stretch;padding:4px;gap:3px;background:#e3eae5;border-radius:14px}
  .seg button{flex:1;border-radius:11px;gap:7px;font-size:14px;color:#496269;min-height:38px}
  .seg button[aria-pressed=true]{background:var(--deep);color:white;box-shadow:var(--shadow)}
-@@ -201,7 +201,7 @@
+@@ -203,7 +203,7 @@
    [data-guest-only] .depart button{flex:1 0 40%}
  }
  .legal-links{text-align:center;font-size:13px}
@@ -75,7 +75,7 @@
  @media(max-width:350px){
    [data-guest-only] .depart{gap:4px}
    [data-guest-only] .depart button{letter-spacing:-.02em}
-@@ -566,7 +566,7 @@
+@@ -568,7 +568,7 @@
  .plan-actions [data-do=tripLink]{background:var(--soft);border-radius:99px;color:var(--sea)}
  #trip-link{display:block;width:100%;color:var(--ink);font:inherit;line-height:1.4;background:var(--fog);border:1px solid var(--edge);border-radius:12px;padding:12px;resize:vertical;overflow-wrap:anywhere;field-sizing:content}
  #trip-link:focus{outline:3px solid #de8722;outline-offset:2px}
@@ -84,7 +84,7 @@
  .sheet-content h3:first-child{margin-top:5px}
  .marine-check .external{min-height:44px}
  .tide-check .external{display:inline-flex;align-items:center;gap:5px;min-height:44px}
-@@ -671,7 +671,7 @@
+@@ -673,7 +673,7 @@
    .tabs [data-do="view:alerts"]{font-size:11px}
  }
  
@@ -93,7 +93,7 @@
  .boat-list img{width:35%;height:auto;border-radius:12px}
  .boat-list svg{margin-left:auto;color:var(--sea)}
  .boat-list h2{font-size:18px}
-@@ -920,3 +920,20 @@
+@@ -922,3 +922,20 @@
  .picture [role=status]{text-align:center;font-size:13px}
  .picture [data-download]{background:var(--soft);color:var(--sea)}
  .picture [hidden]{display:none}
