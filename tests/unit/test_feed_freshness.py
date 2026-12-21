@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.check_feed_freshness import (DEFAULT_PUBLIC_BASE, DEGRADED, FEED, HEALTH, PARTIAL, RAW, STALE, age_limit_hours,
+from scripts.check_feed_freshness import (DEFAULT_PUBLIC_BASE, DEGRADED, FEED, FORECASTS, HEALTH, PARTIAL, RAW, STALE, age_limit_hours,
                                          degraded_sources, failing_kinds, main, public_url, published_regions, run, run_all,
                                          source_verdict, verdict, write_report)
 
@@ -317,7 +317,9 @@ class RunAllTests(unittest.TestCase):
     def test_partial_outage_exits_zero_and_reports_it(self):
         live = feed_of(source("diablo", "observation", "retained", OLD), source("offshore", "observation", "ok", RECENT))
         data = feed_of(published="2026-09-27T05:00:00Z")
-        site = self.site(self.feeds(live, data))
+        site = self.site({**self.feeds(live, data),
+                          **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
+                             for model in FORECASTS["models"]}})
         with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:

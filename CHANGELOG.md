@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- Do not add lines here. Add docs/changelog.d/<slug>.md in your PR: docs/operations/release-process.md -->
+
 ## Unreleased
 
 - From Jan 1, 2027, boat answers, photo ID replies, text rules answers and trip plans for rockfish, lingcod, cabezon and greenlings no longer repeat the 2026 season dates: after the boat closure they say double-check until the 2027 state rules are published. The Jan 1 to Mar 31, 2027 boat closure never reads open.
@@ -63,6 +65,8 @@
 - Choose Español to plan a fishing trip, check marine warnings and share a route in Spanish. The switch remembers your choice on this device. Opening someone else’s link keeps your usual language for your next visit.
 
 - Open a SkipperCast link straight to the selected trip, port or map. A guest map link without a destination lets you choose a coast. Older chart links keep their original controls.
+
+- A slow ocean data provider can no longer hold up the day's forecasts, tides and advisories. Its layer keeps the last good copy, with its date, until the next daily update.
 
 - Compare nearby shores even where access is unknown. Check local restrictions on the place or map pin, including pier repairs, seasonal closures and protected water.
 
