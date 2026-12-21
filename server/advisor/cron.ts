@@ -27,7 +27,7 @@
 // TA-S5: the morning Stories (07:00) are a slot too.
 // TA-S7: post insights at 03:00 (a slot), and Stories' insights hourly while they are up (every tick, throttled).
 import {advisorSettings} from './settings.ts';
-import {advisorPublicOn} from './gate.ts';
+import {advisorTextingOn} from './gate.ts';
 import {advisorLog} from './log.ts';
 import {PACIFIC} from './answers/time.ts';
 import {RELAY_KEY, relayState} from './relay.ts';
@@ -207,7 +207,7 @@ export async function relayWatchdog(env: Env, deps: CronDeps = {}, now: number =
 /**
  * The advisor's part of each cron tick: the relay watchdog, then every slot
  * that is due. One word for recordCron's `advisor` field:
- *   disabled  TEXT_ADVISOR_ENABLED is off, or the private preview is on (ADVISOR_WEB_INVITE set: no daily
+ *   disabled  TEXT_ADVISOR_ENABLED is off, or the private preview holds texting (ADVISOR_WEB_INVITE set without ADVISOR_TEXTING_OPEN: no daily
  *             answers, drafts, posts or relay checks, so nothing spends the preview's model cap; only the
  *             media job re-dispatch runs, for web chat photos); the weekly retention slot may have run, with
  *             ADVISOR_MEDIA bound
@@ -217,7 +217,7 @@ export async function relayWatchdog(env: Env, deps: CronDeps = {}, now: number =
  *   error     the cron hook itself threw
  */
 export async function advisorCron(env: Env, now: number = Date.now(), deps: CronDeps = {}): Promise<'ok' | 'disabled' | 'no-db' | 'partial' | 'error'> {
-  if (!advisorPublicOn(env)) {
+  if (!advisorTextingOn(env)) {
     if (advisorSettings(env).enabled) {
       await mediaJobTick(env, now, deps).catch(error => { advisorLog('error', 'advisor_media_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
     }
