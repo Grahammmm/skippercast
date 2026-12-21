@@ -20,7 +20,7 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
+import {closedOn, closedWindow, evidenceLapsed, expired, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {inSeason, isDate, isSubRule} from '../score/legal.ts';
 import {localDate} from './time.ts';
@@ -139,7 +139,9 @@ export function pickRule(rules: readonly Rule[], dates: readonly string[] = []):
   const level = rules.find(r => r.applies_as === 'species') ? 'species' : rules.find(r => r.applies_as === 'group') ? 'group' : null;
   if (!level) return null;
   const rows = rules.filter(r => r.applies_as === level);
-  return rows.find(r => dates.some(d => closedOn(r, d))) ?? limitRow(rows, dates);
+  // A closure row whose evidence ended before a date (expired: "2026 only." in 2027) is no closure on that day (#4676).
+  const closedNow = (r: Rule) => dates.some(d => closedOn(r, d)) && !dates.some(d => expired(r, d));
+  return rows.find(closedNow) ?? limitRow(rows, dates);
 }
 
 /**
@@ -156,21 +158,8 @@ export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): 
   return rows.find(within) ?? later ?? first ?? rows[0] ?? null;
 }
 
-/**
- * Whether a row's dated bounds (YYYY-MM-DD) ended before this day: the published feed's white seabass row is dated
- * 2026-01-01 to 2026-12-31, so on a 2027 day it has expired and says nothing about that day's season (#4544). Such a row
- * is read only when no row states a season for the day, and then as due for a double-check (stale), never as a plain
- * closure. A dated row whose season has not opened yet still reads closed; recurring (MM-DD) and unbounded rows never expire.
- * A row with no bounds and no bag whose one statement is a dated closed window (closedWindow: the 2026 table's salmon
- * closures, "Closed window: 2026-05-01 to 2026-05-15.") expires after that window too: it says nothing about a later day,
- * so read as an unbounded row it made a 2027 salmon trip "show open" (AGE-915).
- */
-export function expired(r: Pick<Rule, 'season_open' | 'season_close' | 'bag_limit' | 'area_notes'>, date: string): boolean {
-  if (!isDate(date)) return false;
-  if (isDate(r.season_open) && isDate(r.season_close)) return date > r.season_close;
-  const w = r.season_open === null && r.season_close === null && r.bag_limit === null ? closedWindow(r) : null;
-  return Boolean(w && isDate(w.to) && date > w.to);
-}
+// expired, outOfEvidenceYear, evidenceYear and evidenceLapsed live in rules.ts (get_rules reads them too, #4676 RETURN 2).
+export {evidenceLapsed, evidenceYear, expired, outOfEvidenceYear} from './rules.ts';
 /** A row that states the season for this day by itself: recurring bounds, dated bounds that have not expired, or no bounds
  * with a stated bag. A row with neither bounds nor bag (a gear or notes row, the salmon area rows) does not. */
 const statesSeason = (r: Rule, d: string): boolean => !expired(r, d) && inSeason(r.season_open, r.season_close, d) !== null &&
@@ -255,13 +244,15 @@ export interface AnswerDeps {db: D1Database; region: string; now: number; langua
  * The rules for a candidate's key: the quoted row, or null (no key, no row). The rows include a host row whose label names
  * the fish (lookupGateRules, AGE-915): the central boat closure lives only on the rockfish rows, labelled "Rockfish,
  * lingcod, cabezon, greenlings", so a lingcod photo in January quotes it. Own rows still come first. A dated row that ended
- * before today (expired) is stale (#4544).
+ * before today (expired) is stale (#4544), and so is any row read on a day when a row of its level lapsed (evidenceLapsed,
+ * #4676): from Apr 2027 a boat groundfish photo says double-check, never a 2026 season.
  */
 async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSummary | null> {
   if (!key) return null;
   const today = localDate(deps.now);
-  const row = pickRule(await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [today]);
-  return row ? {...summary(row), stale: row.stale || expired(row, today)} : null;
+  const rules = await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now});
+  const row = pickRule(rules, [today]);
+  return row ? {...summary(row), stale: row.stale || expired(row, today) || evidenceLapsed(rules, row, today)} : null;
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */
