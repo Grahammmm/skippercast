@@ -111,9 +111,10 @@ test('a shared course uses the original public patches after a ranking change', 
   const {restoreCourse, routeCode, launches} = await load('itinerary');
   assert.equal(typeof restoreCourse, 'function');
   const {shortlist} = await load('spots'), {windowStart} = await load('day');
-  const day = '2026-12-18', start = windowStart(day, 7);
-  const place = {id: 'morro-bay', center: [-120.85,35.36]}, frame = [85800,206500,2200,3200];
-  const state = {place, day, slot: 7, r: {start}, mode: 'Boat', view: 'map', heat: true, target: 'reef-fish'};
+  const day = '2026-06-18', start = windowStart(day, 7);
+  const place = {id: 'morro-bay', region:'local', center: [-120.85,35.36]}, frame = [85800,206500,2200,3200];
+  const state = {place, day, area:{region:'local',zones:['bay']},
+    pack:{id:'local',zones:[{zone:'bay',checked:start-60,events:[]}]}, slot: 7, r: {start}, mode: 'Boat', view: 'map', heat: true, target: 'reef-fish'};
   const list = [[265,581],[311,519],[209,625]].map(([x,y]) => ({x,y,distance:5200}));
   const code = routeCode(launches(place.id)[0], 15, 18, 'CBA', shortlist(list,frame[1]), frame);
   const read = (cells, now = start - 1) => restoreCourse(state, code, cells, frame, now, () => null);
@@ -135,11 +136,13 @@ test('a shared course uses the original public patches after a ranking change', 
 
   // A captain forwarding the day from Trip should see the same route as the crew.
   const {shareSelection,planPath}=await load('views'), {address,restoreLink}=await load('sharing');
-  const trip={...state,view:'trip',itinerary:copy,now:start-1};
+  assert.doesNotMatch(planPath({...state,itinerary:copy,now:start-1}),/plan=/);
+  const complete=restoreCourse(state,code,list,frame,start-1,()=>({comfort:9,checked:true,sea:1,wind:2,windFrom:0,waveFrom:90}));
+  const trip={...state,view:'trip',itinerary:complete,now:start-1};
   const link=new URL(address(shareSelection(trip)),'https://example.test');
   assert.equal(link.searchParams.get('plan'),code);
   link.hash='';
-  assert.equal(restoreLink(link),'#seeDay:map:Boat:2026-12-18:7:reef-fish');
+  assert.equal(restoreLink(link),'#seeDay:map:Boat:2026-06-18:7:reef-fish');
   assert.doesNotMatch(planPath(trip),/plan=/);
   assert.doesNotMatch(address(shareSelection(trip,true)),/plan=/);
   assert.doesNotMatch(address(shareSelection({...trip,slot:10})),/plan=/);
@@ -150,7 +153,7 @@ test('a shared course uses the original public patches after a ranking change', 
   const {offerTrip}=await load('views'),{spotChoices}=await load('itinerary');
   const closeUp={letter:'B',x:311,y:519};
   for(const shown of [true,false]){
-    const itinerary={...copy,shown};
+    const itinerary={...complete,shown};
     const spot={title:'Spot B',draft:shown?undefined:{course:{order:'CBA'}}};
     const sender={...state,itinerary,spot,closeUp,now:start-1,turn:94};
     let first;
@@ -193,7 +196,7 @@ test('a shared course uses the original public patches after a ranking change', 
       const key='copyPlan';
       switch(key){${actions}}
     }`,{c,dialog,guestOnly:true,navigator:{},tr:text=>text,readPin:null,current:null,show:null});
-  const {point,plan}=spotChoices({...state,closeUp,spot:{title:'Spot B'},itinerary:copy,now:start-1});
+  const {point,plan}=spotChoices({...state,closeUp,spot:{title:'Spot B'},itinerary:complete,now:start-1});
   copyFrom(plan,1);
   copyFrom(point,2);
   const started=writes.length;
@@ -218,7 +221,15 @@ test('a shared stop uses the itinerary hours, leg and warning through the return
   const code=routeCode(launch,19,18,'CAB',shortlist(marks,frame[1]),frame);
   const storm={name:'Gale Warning',from:start+5*3600,until:start+12*3600};
   const at=(_,t)=>({comfort:1,fishing:t>=storm.from?1:5,checked:true,warnings:t>=storm.from?[storm]:[]});
-  const plan=ctx.itinerary=restoreCourse(ctx,code,marks.toReversed(),frame,start-1,at);
+  const held=ctx.itinerary=restoreCourse(ctx,code,marks.toReversed(),frame,start-1,at);
+  assert.match(held.route.bulletin,/Gale Warning from 3:00 pm/);
+  assert.equal(held.visit(ctx,held.route.stops.at(-1),false,start-1),undefined);
+  place.region='local';
+  ctx.area={region:'local',zones:['bay']};
+  ctx.pack={id:'local',zones:[{zone:'bay',checked:start-60,events:[]}]};
+  const earlier=routeCode(launch,16,18,'CAB',shortlist(marks,frame[1]),frame);
+  const plan=ctx.itinerary=restoreCourse(ctx,earlier,marks.toReversed(),frame,start-1,
+    ()=>({comfort:9,checked:true,sea:1,wind:2,windFrom:0,waveFrom:90,fishing:5}));
   const stop=plan.route.stops.at(-1);
   assert.equal(stop.letter,'B');
   const visit=plan.visit(ctx,stop,false,start-1);
@@ -227,7 +238,7 @@ test('a shared stop uses the itinerary hours, leg and warning through the return
   const html=String(spotInfo(ctx,spot,undefined,frame));
   assert.ok(html.includes('Stop 3 · '+clock(stop.arrive)+' – '+clock(stop.leave)+' PT'));
   assert.ok(html.includes('Fishing '+stop.score+'/10 · '+plan.route.stay+' min'));
-  assert.match(html,/From Spot A at 18 kt[\s\S]*Gale Warning from 3:00 pm/);
+  assert.match(html,/From Spot A at 18 kt/);
   assert.match(html,/Not for navigation/);
   assert.doesNotMatch(html,/at 12 kt|10 am – 1 pm|Highest remaining hour|How we got 5/);
   const drift=driftWindow(visit);
@@ -248,26 +259,29 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   const ramp={letter:'R',xy:place.center,name:'Launch'},mark={letter:'A',x:4,y:5,xy:[-121.89,36.65]};
   const hours=Array.from({length:6},(_,i)=>[start+i*3600,6,10,220,2.5,12,2.2,11,8000]);
   const events=[{name:'Gale Watch',from:start,until:back,expires:back}];
-  function render(hours,card=reef){
+  function render(hours,card=reef,alerts=[]){
     const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
-    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events}],points:{p:{windAt:now,seaAt:now,hours}}};
+    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events:alerts}],points:{p:{windAt:now,seaAt:now,hours}}};
     const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:card.id==='reef-fish'?'rock':'soft',guide:{species:[card]},r:{start,card}};
     const route=orderDay({start,back,speed:12},ramp,[mark],tripHours(ctx))[0];
     ctx.itinerary={key:itineraryKey(ctx),shown:true,ramp,route,speed:12};
     const stop=scheduledStop(ctx,mark,false,now);
     const html=String(spotInfo(ctx,{...mark,stop,rating,name:'Reef',origin:ramp.name,rank:2}));
-    assert.match(html,/Gale Watch/);
-    return {stop,html};
+    if(alerts.length)assert.match(route.bulletin,/Gale Watch/);
+    return {visit:stop,stop:route.stops[0],html};
   }
+  assert.equal(render(hours,reef,events).visit,undefined);
   const missing=render([]);
+  assert.equal(missing.visit,undefined);
   assert.equal(missing.stop.score,null);
   assert.equal(driftWindow(missing.stop),undefined);
-  assert.match(missing.html,/Fishing unrated/);
+  assert.doesNotMatch(missing.html,/Planned stop/);
   const full=render(hours),partial=render(hours.filter((_,i)=>i!==1));
   const valid=full.stop.readings.filter(r=>r.at!==start+3600);
   assert.ok(valid.length>0 && valid.every(r=>r.checked && Number.isFinite(r.score)));
   assert.deepEqual(partial.stop.readings.filter(r=>r.checked),valid);
-  assert.match(partial.html,/11:00 am – 12:00 pm · unrated · check forecast/);
+  assert.equal(partial.visit,undefined);
+  assert.doesNotMatch(partial.html,/Planned stop/);
   assert.equal(partial.stop.score,Math.round(10*valid.reduce((s,r)=>s+r.score,0)/valid.length)/10);
   assert.equal(render([]).stop.score,null);
 
@@ -1201,10 +1215,13 @@ test('the share poster keeps the trip and aggregate fleet distinct and private f
   assert.equal(trip.draft,'');
   route.worst=3;
   assert.equal(share().draft,'');
-  route.worst=2;
   assert.equal(share().estimate,'Est. return 11:28 am');
   assert.match(share().date,/Back by 12 pm PT/);
   assert.deepEqual(share().visits.map(s=>s.letter+': '+s.out),['C: 8:35 am','A: 10:32 am']);
+  route.worst=2;
+  assert.equal(share().estimate,'');
+  assert.deepEqual(share().visits,[]);
+  assert.doesNotMatch(share().date,/Leave|Back by/);
   assert.match(share().message,/2 out of 10/);
   route.complete=false;
   assert.match(share().message,/hours are missing/);
@@ -1306,7 +1323,7 @@ test('plan and downloadable image retain the alert covering the return',async()=
   events[1].from-=1800;
   assert.match(notice()[0],/Gale Watch from 5:30 pm/);
   assert.match(other,/Too late.*Before/s);
-  assert.match(String(mapClock(chart)),/data-do="warnings".*7 am–7 pm.*Draft · Marine alert/s);
+  assert.match(String(mapClock(chart)),/data-do="warnings".*7 am–7 pm.*Draft · Small Craft Advisory/s);
   events[1].expires=now;
   assert.match(notice()[0],/fresh check.*Gale Watch.*Bulletin expired/s);
   chart.itinerary.shown=false;
@@ -1652,6 +1669,10 @@ test('old modules survive and every active import is in the same offline shell',
       if (['dock.js','member.js'].includes(dep)) continue;
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
+    }
+    if (['chart-frame','plotter','transit','planned-stops'].includes(id)) {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
+      continue;
     }
     if (!['spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
@@ -2092,4 +2113,39 @@ test('a Spanish guest marks untranslated English source titles as English',async
     assert.doesNotMatch(String(external(rule,tr('Opening {0}…','Morro Bay'))),/lang=/);
   }finally{useSpanish(undefined);}
   assert.doesNotMatch(String(external(rule,title)),/lang=/);
+});
+
+test('Port San Luis rounds the point on both the map and the share course, including without weather', async()=>{
+  const {orderDay,launches,chartGrid,routeCard}=await load('itinerary');
+  const {courseLayout}=await load('course');
+  const {locationOf}=await load('plotter');
+  const {project}=await load('spots');
+  const {windowStart}=await load('day');
+  const chartData=async suffix=>JSON.parse(await read(new URL('client'+scope+'maps/morro-bay'+suffix+'.json',kit)));
+  const [chart,habitat]=await Promise.all([chartData(''),chartData('.habitat')]);
+  const start=windowStart('2026-12-21',10),grid=chartGrid(chart,habitat,start);
+  const launch=launches('port-san-luis')[0],projected=p=>project(p,chart.frame);
+  const ramp=projected(launch.xy),gate=projected(launch.outer);
+  const picks=[[1692,1229],[1678,1215],[1684,1249]].map(([x,y],i)=>({
+    letter:'ABC'[i],x,y,xy:locationOf([x,y],chart.frame)}));
+  const field=()=>({east:0.5,north:0,wind:14,gust:19,windFrom:285,sea:7,period:8,
+    waveFrom:265,swell:6,swellFrom:275,swellPeriod:10,over:true});
+  assert.equal(grid.clear(gate,[1678,1215]),false);
+  for(const weather of [null,field]){
+    const plan={grid,start,back:start+21600,speed:12,field:weather};
+    const route=orderDay(plan,launch,picks,()=>null).find(d=>d.order==='BAC');
+    assert.ok(route && route.arrive<=plan.back-1800);
+    assert.equal(route.over,weather?true:null);
+    assert.equal(route.comparison,true);
+    assert.equal(route.missingWeather,!weather);
+    assert.equal(route.minutes,route.legs.reduce((sum,l)=>sum+l.minutes,0));
+    const card=String(routeCard(plan,launch,route));
+    assert.ok(card.includes(weather?'Weather used on all legs':'Water distance only'));
+    assert.match(card,/rounds Point San Luis/);
+    assert.doesNotMatch(card,/min underway|Back around|before your deadline|Try each patch|Leave at/);
+    const course=courseLayout(route,picks,ramp,gate,chart);
+    assert.deepEqual(course.runs[0][0],gate);
+    assert.deepEqual(course.runs.at(-1).at(-1),gate);
+    for(const run of course.runs)for(let i=1;i<run.length;i++)assert.ok(grid.clear(run[i-1],run[i]));
+  }
 });
