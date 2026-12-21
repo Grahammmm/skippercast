@@ -1,5 +1,5 @@
 // Share the approved icon bytes with the guest installation. Its static
-// files are immutable, so use new URLs and keep the old app identity.
+// files have long cache lifetimes, so new icons need their own URLs.
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
@@ -43,6 +43,16 @@ export async function addGuestBrand(dist) {
   const manifest = JSON.parse(await read(join(root,'app.webmanifest')));
   if ([manifest.id, manifest.scope, manifest.start_url].some(path => path !== scope)) throw Error('Check guest install identity');
   for (const [name,source] of Object.entries(images)) await add(name,await readFile(web(source)));
+  // Older home-screen installs can still request the original art URLs.
+  // Refresh these existing entries only in the built copy. Cached copies
+  // can persist, so new installs keep their dedicated Cast Eye addresses.
+  for (const [name,source] of Object.entries({
+    'mark.svg':'app-icon.svg', 'icon-192.png':'app-icon-192.png',
+    'icon-512.png':'app-icon-512.png', 'mask-512.png':'app-icon-maskable-512.png'
+  })) {
+    if (!staticFiles.includes('art/'+name)) throw Error('Unknown guest icon '+name);
+    await writeFile(join(root,'art',name),await readFile(web(source)));
+  }
   manifest.name = 'SkipperCast';
   manifest.description = description;
   const standard = JSON.parse(await read(web('manifest.webmanifest')));

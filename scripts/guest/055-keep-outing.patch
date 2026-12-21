@@ -1,0 +1,71 @@
+--- a/coast.js
++++ b/coast.js
+@@ -55,4 +55,5 @@
+   const spot=pin && pin.id===id?pin:lookup(id);
+-  const values=tripFields(fields);
+-  if(key!=='#coast' || !spot || !values)return;
++  const choosing=fields[0]==='choose';
++  const values=tripFields(choosing?fields.slice(1):fields);
++  if(key!=='#coast' || !spot || !values || choosing && !values.target)return;
+   const {mode,day,time,target,setup}=values;
+@@ -60,3 +61,3 @@
+   const usable=day && day>=today && day<=shift(today,6) && day===shift(day,0) && windowStart(day,+time)>=now;
+-  return {spot,mode,target,setup,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
++  return {spot,choosing,mode,target,setup,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
+ }
+@@ -69,2 +70,6 @@
+ }
++function targetFor(options,spot,mode,target){
++  const selected=target || (mode==='Shore' && ['Pier','Jetty'].includes(spot.type)?'halibut':'');
++  return options.find(s=>s.id===selected) || options[0];
++}
+ export function forecast(places,trip,pack,now,offline){
+@@ -74,4 +79,3 @@
+   const options=targets(places,area,mode);
+-  const selected=trip.target || (mode==='Shore' && ['Pier','Jetty'].includes(spot.type)?'halibut':'');
+-  const target=options.find(s=>s.id===selected)?.id || options[0]?.id || (mode==='Shore'?'surfperch':'reef-fish');
++  const target=targetFor(options,spot,mode,trip.target)?.id || (mode==='Shore'?'surfperch':'reef-fish');
+   const guide={species:options,history:{},rules:[],access:{}};
+@@ -125,3 +129,12 @@
+ }
+-function choose({spot,day,slot}){
++export function methodChoices(places,{spot,mode,day,slot,target,setup}){
++  const area=places.areas.find(a=>a.region===spot.region);
++  return styles.map(([key,title,note])=>{
++    const card=mode && targetFor(targets(places,area,key),spot,key,target);
++    const end=key==='Kayak' && card && setup?':'+setup:'';
++    return {key,title,note,card,href:link(spot,key,day,slot,card?.id)+end};
++  });
++}
++function choose(places,trip){
++  const {spot,mode,day,slot}=trip;
+   const island=spot.island==='catalina';
+@@ -129,5 +142,11 @@
+     island && key==='Charter'?'Check the ride near the island':note;
++  const rows=methodChoices(places,trip);
++  const current=rows.find(r=>r.key===mode)?.card;
+   return html`<h2>${tr('How are you fishing?')}</h2>
+-    <div class="card port-stack">${styles.map(([key,title,note])=>html`<a class="row" href="${link(spot,key,day,slot)}" data-style="${key}">
+-      <span class="symbol">${symbol(key,25)}</span><span><strong>${tr(title)}</strong><small>${tr(offer(key,note))}</small></span>${icon('next',17)}</a>`)}</div>`;
++    ${trip.changed && html`<p role="status">${tr('That time has passed or is outside this week. Showing the next trip.')}</p>`}
++    ${mode && html`<strong>${shortDay(windowStart(day,slot))} · ${hourLabel(slot)} PT${current && ' · '+fishName(current)}</strong>`}
++    <div class="card port-stack">${rows.map(({key,title,note,card,href})=>html`<a class="row" href="${href}" data-style="${key}" ${key===mode && html`aria-current="true"`}>
++      <span class="symbol">${symbol(key,25)}</span><span><strong>${tr(title)}</strong>
++      <small>${card && card.id!==current?.id?html`${tr('Target ·')} ${fishName(card)}`:tr(offer(key,note))}</small></span>
++      ${icon(key===mode?'check':'next',17)}</a>`)}</div>`;
+ }
+@@ -250,3 +269,3 @@
+   return html`<div class="coast-picker">
+-    <div class="section-line"><a href="${link(spot)}">${symbol(mode)} ${tr(styles.find(a=>a[0]===mode)?.[1])} ${icon('down',16)}</a>
++    <div class="section-line"><a href="${link(spot,'choose:'+mode,day,slot,target)+end}">${symbol(mode)} ${tr(styles.find(a=>a[0]===mode)?.[1])} ${icon('down',16)}</a>
+       <strong>${shortDay(windowStart(day,slot))} · PT</strong></div>
+@@ -359,3 +378,3 @@
+       <div id="water-plan">${!area?html`<p>${tr('This place is outside our coastal forecast area.')}</p>`:
+-        !mode?choose(trip):html`<p role="status">${tr('Checking {0}…',area.station)}</p>`}</div>
++        !mode || trip.choosing?choose(places,trip):html`<p role="status">${tr('Checking {0}…',area.station)}</p>`}</div>
+       ${credits}
+@@ -371,3 +390,3 @@
+   window.scrollTo(0,0);
+-  if(!area || !mode)return;
++  if(!area || !mode || trip.choosing)return;
+   let cached=!navigator.onLine;

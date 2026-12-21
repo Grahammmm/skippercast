@@ -27,15 +27,75 @@ test('a shared route has a single preview with the actual plan, and ordinary pag
     assert.ok(html.includes(name+' content="'+image+'"'));
   }
   assert.equal(html.split('name="twitter:card"').length,2);
-  assert.equal(await (await read('')).text(),edition.html);
-  assert.equal(await (await read('?place=morro-bay')).text(),edition.html);
+  for(const suffix of ['','?place=morro-bay']){
+    const plain=await (await read(suffix)).text(),en=base+suffix;
+    const prefix=en+(suffix?'&amp;':'?')+'lang=';
+    const english=prefix+'en',es=prefix+'es';
+    assert.equal(plain,edition.html.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
+      '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
+      '<link rel="alternate" hreflang="es" href="'+es+'">\n</head>'));
+  }
   assert.equal(await (await read(plan,'bridge')).text(),edition.html);
+});
+
+test('a crab spot carries one dated caution alongside access or navigation details',async()=>{
+  for(const [style,letter] of [['Shore','P'],['Boat','A']]){
+    const query='?place=morro-bay&view=map&layer=species&card='+style+'.2026-12-23.10.dungeness.s1-'+letter+'-123-456-x';
+    for(const lang of ['en','es']){
+      const response=await worker('candidate').fetch(new Request(base+query+'&lang='+lang),{ASSETS:silent});
+      const html=await response.text();
+      const alt=html.match(/property="og:image:alt" content="([^"]+)"/)[1];
+      assert.match(alt,lang==='es'?/guía fechada.*cierre sanitario.*CDFW/i:/dated guide.*health closure.*CDFW/i);
+      assert.equal(alt.match(/CDFW/g).length,1);
+      assert.ok(alt.includes((lang==='es'?'Punto ':'Spot ')+letter));
+      assert.match(alt,style==='Shore'?/acceso|access/:/navigation|navegar/);
+    }
+  }
+});
+
+test('a Spanish trip keeps language links free of trip choices and uses the verified return warning',async()=>{
+  const read=async query=>worker('candidate').fetch(new Request(base+query),{ASSETS:silent});
+  const query=plan+'&lang=es',page=await read(query),html=await page.text();
+  assert.match(page.headers.get('x-robots-tag'),/noindex/);
+  assert.match(html,/<html lang="es"/);
+  const en=base+'?place=morro-bay&amp;view=map&amp;layer=species',es=en+'&amp;lang=es';
+  assert.deepEqual([...html.matchAll(/<link rel="(?:canonical|alternate)"[^>]+>/g)].map(m=>m[0]),[
+    '<link rel="canonical" href="'+es+'">',
+    '<link rel="alternate" hreflang="en" href="'+en+'&amp;lang=en">',
+    '<link rel="alternate" hreflang="es" href="'+es+'">']);
+  assert.match(html,/Morro Bay · Ruta en lancha/);
+  for(const [place,launch,esName,enName] of [['port-san-luis',1082,'grúa','hoist'],['shelter-cove',1311,'rampa con tractor','tractor']]){
+    const link=plan.replace('morro-bay',place).replace('1465',launch);
+    assert.ok((await (await read(link+'&lang=es')).text()).includes(' · '+esName));
+    assert.ok((await (await read(link)).text()).includes(' · '+enName));
+  }
+  assert.match(html,/og:locale" content="es_US"/);
+  assert.match(html,/7:00 – 12:00 PT/);
+  assert.match(html,/No usar para navegar/);
+  assert.ok(html.includes('share.png'+query.replaceAll('&','&amp;')));
+  const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const trip=decodeCard(new URL(base+query),edition.directory);
+  const now=trip.at-3600,back=trip.at+5*3600;
+  const event={name:'Gale Warning',from:back,until:back+3600,expires:back};
+  const pack={id:trip.area.region,saved:now,zones:[{zone:trip.area.zones[0],checked:now,events:[event]}]};
+  const expected={alert:true,note:'Aviso de galerna · Vuelve a revisar antes de salir'};
+  assert.deepEqual(outlook(trip,undefined,now,pack),expected);
+  const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
+  const assets={fetch:async()=>new Response(art)};
+  // The port shortcut is empty. A warning survives only in the verified history.
+  const storage={open:async()=>({match:async key=>key===base+'verified/all/confirmed'?
+    Response.json({next:2,state:{[pack.zones[0].zone]:pack.zones[0]}}):undefined})};
+  const png=await picture(new URL(base+'share.png'+query),edition,assets,storage,now);
+  const digest=data=>createHash('sha256').update(new Uint8Array(data)).digest('hex');
+  const wanted=await drawCard(art,{...details(trip),...expected});
+  assert.equal(digest(await png.arrayBuffer()),digest(await wanted.arrayBuffer()));
 });
 
 test('only the requested coast is read and only a public selection can fetch a picture',async()=>{
   const site=worker('candidate');
   const get=(query,ASSETS)=>site.fetch(new Request(base+'share.png'+query),{ASSETS});
-  for(const query of [plan+'&note=private',plan+'&card=second',plan.replace('1465','1298'),
+  for(const query of [plan+'&lang=es&lang=en',plan+'&lang=fr',plan+'&note=private',plan+'&card=second',plan.replace('1465','1298'),
     plan.replace('CBA','AAB'),plan.replace('reef-fish','bluefin'),plan.replace('12-18','02-31')])
     assert.equal((await get(query,silent)).status,404);
   let reads=0;

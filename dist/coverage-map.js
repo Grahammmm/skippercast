@@ -7,12 +7,16 @@ const text = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;
 // Open the current guest app, not the legacy map (F15). Each region below has a
 // guest area "area-<region>" in release/rebuild-a; tests/test_coverage_map.mjs
 // keeps this list equal to that directory. Any other region opens the place list.
+// Carry the language this page shows (lang=en|es) so the guest opens in it too;
+// the guest front door accepts lang on both link shapes.
 const guestAreas = new Set(['big-sur-coast', 'bodega-point-reyes', 'cambria-san-simeon', 'channel-islands-north',
   'crescent-city', 'fort-bragg-point-arena', 'humboldt-bay-cape-mendocino', 'monterey-point-sur', 'morro-bay',
   'outer-islands-borderland', 'point-arena-bodega', 'point-arguello-conception', 'point-reyes-pigeon', 'san-diego',
   'san-pedro-orange-county', 'santa-barbara-channel', 'santa-cruz-monterey-bay', 'santa-monica-palos-verdes',
   'shelter-cove-north-mendocino', 'south-big-sur-san-simeon', 'trinidad-klamath']);
-export const link = row => guestAreas.has(row.id) ? `/?place=area-${row.id}&view=map` : '/?view=places';
+const languages = new Set(['en', 'es']);
+export const link = (row, lang) => (guestAreas.has(row.id) ? `/?place=area-${row.id}&view=map` : '/?view=places') +
+  (languages.has(lang) ? '&lang=' + lang : '');
 const color = status => status === 'active' ? 'var(--mint)' : 'var(--amber)';
 
 export function coverageModel(index) {
@@ -59,7 +63,7 @@ export function renderList(model, lang = 'en', {checkDepth = true} = {}) {
   if (model.error) return `<p>${text(t('unreadable', lang))}</p>`;
   const list = model.rows.length ? `<ul>${model.rows.map(r => {
     const depth = checkDepth ? ` — <span data-depth-region="${r.id}">${text(t('depthChecking', lang))}</span>` : '';
-    return `<li><a href="${text(link(r))}">${text(r.name)} — ${text(t(r.status + 'Detail', lang))}</a>${depth}</li>`;
+    return `<li><a href="${text(link(r, lang))}">${text(r.name)} — ${text(t(r.status + 'Detail', lang))}</a>${depth}</li>`;
   }).join('')}</ul>` : model.skipped ? '' : `<p>${text(t('empty', lang))}</p>`;
   return list + (model.skipped ? `<p>${text(t('skipped', lang, {n: model.skipped}))}</p>` : '');
 }

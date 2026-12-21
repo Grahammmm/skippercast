@@ -258,7 +258,7 @@ dbTest('search descriptions: each species leads with its own guide sentence, kee
   const seen = new Set();
   for (const key of SPECIES_PAGE_KEYS) for (const q of ['', '?lang=es']) {
     const page = await (await get(`/species/${key}${q}`, {...PUB, DB: db})).text(), {title, description} = pageBits(page);
-    assert.ok(title.length <= TITLE_MAX || !title.includes('SkipperCast'), `${key}${q} title: ${title}`);
+    assert.ok(title.length <= TITLE_MAX, `${key}${q} title: ${title}`);
     assert.ok(!seen.has(description), `${key}${q} repeats a description`); seen.add(description);
     assert.doesNotMatch(description, /\(\S[^)]*\([^)]*\)\)/, `${key}${q}: no nested parentheses`);
     if (/Don’t target or keep|Evita pescar/.test(description)) continue;
@@ -269,6 +269,37 @@ dbTest('search descriptions: each species leads with its own guide sentence, kee
   }
   assert.equal(seen.size, SPECIES_PAGE_KEYS.length * 2);
 }));
+
+dbTest('recent reports keep their port links without displacing guide facts in the search head', async () => {
+  const {sql, db} = seed();
+  const counts = JSON.stringify([{label: 'Pacific bluefin tuna', species_key: 'bluefin', kept: 42}]);
+  const env = {...PUB, DB: db}, path = '/species/bluefin';
+  try {
+    // A verified older report must not turn into a recent catch just because its row is still published.
+    sql.prepare(`UPDATE advisor_reports SET source='text', counts_json=?, report_date='2026-08-01',
+      published_at='2026-09-27T12:00:00.000Z', updated_at='2026-09-27T12:00:00.000Z' WHERE id='r1'`).run(counts);
+    const read = async suffix => {
+      const response = await get(path + suffix, env);
+      assert.equal(response.status, 200);
+      return response.text();
+    };
+    const suffixes = ['', '?lang=es'];
+    const old = await Promise.all(suffixes.map(read));
+    assert.ok(old.every(page => !page.includes('href="/ports/morro-bay')));
+    sql.exec(`UPDATE advisor_reports SET report_date='2026-09-27' WHERE id='r1'`);
+    for (const [i, suffix] of suffixes.entries()) {
+      const page = await read(suffix), bits = pageBits(page);
+      assert.ok(bits.title.length <= TITLE_MAX, bits.title);
+      assert.match(bits.title, i ? /^Atún aleta azul del Pacífico · Identificación/ : /^Pacific bluefin tuna identification and recent catches/);
+      assert.equal(bits.description, pageBits(old[i]).description, 'keep the identification lead and CDFW pointer');
+      assert.equal(bits.canonical, ORIGIN + path + suffix);
+      assert.deepEqual(alternates(page), alternates(old[i]));
+      assert.ok(page.includes(`href="/ports/morro-bay${suffix}"`), 'the recent reporting port stays visible');
+      assert.doesNotMatch(visible(page), /\b42\b|sea-example|2026-09-27/);
+    }
+    assert.equal((await get(path + '?lang=es', {DB: db})).status, 404);
+  } finally { sql.close(); }
+});
 
 dbTest('a guide with no description in one language falls back to the plain line there, and the other language keeps its own sentence', withDb(async db => {
   const entry = speciesPages.species.albacore, saved = entry.description.es;

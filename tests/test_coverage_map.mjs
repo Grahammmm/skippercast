@@ -10,7 +10,8 @@ const index = JSON.parse(readFileSync(new URL('../dist/regions/index.json', impo
 const region = (id, bounds, extra = {}) => ({id, name: id, status: 'preview', fishing_bounds: bounds, ...extra});
 const hrefs = html => [...html.matchAll(/<a href="([^"]+)">/g)].map(m => m[1].replaceAll('&amp;', '&'));
 // Fixture regions have no guest area, so their rows open the guest place list.
-const places = '/?view=places';
+const places = '/?view=places&lang=en';
+const placesEs = '/?view=places&lang=es';
 const bounds = [-123, 35, -122, 36];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const json = (body, init) => new Response(JSON.stringify(body), init);
@@ -89,7 +90,7 @@ test('published regions are sorted, mapped within the viewBox, and linked exactl
     const [x, y, w, h] = [sx, sy, sw, sh].map(Number);
     assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= +view[1] + 1e-9 && y + h <= +view[2] + 1e-9);
   }
-  const expected = model.rows.map(link);
+  const expected = model.rows.map(r => link(r, 'en'));
   // SC1722-17: the drawing is decorative and holds no links; the list below it is the only navigation.
   assert.deepEqual(hrefs(svg), []);
   assert.doesNotMatch(svg, /<a[\s>]|<button|tabindex|onclick|role="img"|aria-label/);
@@ -238,8 +239,9 @@ test('C1: Spanish Coverage distinguishes 404 from unreadable evidence and locali
     ['missing', 'Mapa de profundidad: aún no disponible'],
     ['wrong', 'No se puede leer'],
   ]);
+  // The chosen Coverage language travels with every region link.
   assert.deepEqual(hrefs(list.innerHTML), [
-    places, '/sources#region-point-reyes', places, places,
+    placesEs, '/sources#region-point-reyes', placesEs, placesEs,
   ]);
 });
 
@@ -299,7 +301,7 @@ test('C2: render before parallel GETs and make no additional requests for credit
 test('C2: Coverage shows a generic credits link without source names or IDs', async ({mock}) => {
   const {svg, list} = await loadPage(mock, 'no-sources', async url => url === '/regions/index.json'
     ? json({regions: [region('port', bounds)]}) : json(pointer('port')));
-  assert.equal(list.innerHTML, '<ul><li><a href="/?view=places">port — Preview (not fully reviewed; see its banner)</a> — <span data-depth-region="port">Depth map: live — <a href="/sources#region-port">Sources</a></span></li></ul>');
+  assert.equal(list.innerHTML, '<ul><li><a href="/?view=places&amp;lang=en">port — Preview (not fully reviewed; see its banner)</a> — <span data-depth-region="port">Depth map: live — <a href="/sources#region-port">Sources</a></span></li></ul>');
   assert.doesNotMatch(svg, /Fictional Survey Institute|fixture-survey/);
 });
 
@@ -332,12 +334,12 @@ test('an empty inventory proves absence; malformed or missing inventories do not
   }
 });
 
-// The hash changed once for F15 (duet #239): only the region hrefs moved to the guest app; the copy is identical.
+// The hash changed for F15 (duet #239): only the region hrefs moved to the guest app and now carry lang=en; the copy is identical.
 test('coverage English map, region links and messages retain their existing copy', () => {
   const models = [coverageModel({regions: [region('port', [-123, 35, -122, 36], {name: 'Port & Bay', status: 'active'}), region('preview', [-123, 36, -122, 37]), null]}), coverageModel(null), coverageModel({regions: []})];
   const html = models.map(m => renderMap(m, {lang: 'en'}) + renderList(m, 'en')).join('\n')
     .replaceAll(/ — <span data-depth-region="[^"]+">Depth map: checking…<\/span>/g, '');
-  assert.equal(createHash('sha256').update(html).digest('hex'), '8034a213b8a3e76e293e408066856bb3ba36f5924732ca0c591ba57abb3af574');
+  assert.equal(createHash('sha256').update(html).digest('hex'), 'b881f2873d1f9ad6862a4dfac72be05a19dad50bc9a8f9d88d4f3ca60be9da3d');
 });
 
 // F15 (duet #239): every published region link opens the current guest app, never the legacy /map.
@@ -349,20 +351,27 @@ test('F15: every coverage region link opens the guest app at that region', async
   assert.equal(model.rows.length, 22);
   // The list in coverage-map.js must match the guest directory exactly.
   for (const id of areas.keys()) assert.ok(index.regions.some(r => r.id === id), id);
-  assert.deepEqual(model.rows.filter(r => areas.has(r.id)).map(link),
+  assert.deepEqual(model.rows.filter(r => areas.has(r.id)).map(r => link(r)),
     model.rows.filter(r => areas.has(r.id)).map(r => `/?place=${areas.get(r.id)}&view=map`));
-  assert.equal(new Set(model.rows.map(link)).size, areas.size + 1);
+  assert.equal(new Set(model.rows.map(r => link(r))).size, areas.size + 1);
   const legacy = {fetch: () => assert.fail('a coverage link reached the legacy app')};
   const worker = frontDoor(legacy, edition, 'candidate');
-  const links = hrefs(renderList(model, 'en', {checkDepth: false}));
-  assert.equal(links.length, model.rows.length);
-  for (const [i, href] of links.entries()) {
-    const row = model.rows[i];
-    assert.doesNotMatch(href, /^\/map/);
-    const response = await worker.fetch(new Request(new URL(href, 'https://skippercast.com'),
-      {headers: {'Sec-Fetch-Mode': 'navigate', Accept: 'text/html'}}));
-    assert.equal(response.status, 302, href);
-    const target = areas.has(row.id) ? `?place=${areas.get(row.id)}&view=map` : '?view=places';
-    assert.equal(response.headers.get('location'), scope + target, row.id);
+  // Both link shapes (a guest area and the Southern California place list) keep the
+  // language chosen on Coverage through the front door, in English and in Spanish.
+  for (const lang of ['en', 'es']) {
+    const links = hrefs(renderList(model, lang, {checkDepth: false}));
+    assert.equal(links.length, model.rows.length);
+    for (const [i, href] of links.entries()) {
+      const row = model.rows[i];
+      assert.doesNotMatch(href, /^\/map/);
+      assert.equal(href, link(row, lang));
+      const response = await worker.fetch(new Request(new URL(href, 'https://skippercast.com'),
+        {headers: {'Sec-Fetch-Mode': 'navigate', Accept: 'text/html'}}));
+      assert.equal(response.status, 302, href);
+      const target = areas.has(row.id) ? `?place=${areas.get(row.id)}&view=map&lang=${lang}` : `?view=places&lang=${lang}`;
+      assert.equal(response.headers.get('location'), scope + target, row.id);
+    }
   }
+  assert.equal(link({id: 'southern-california'}, 'es'), placesEs);
+  assert.equal(link({id: 'morro-bay'}, 'es'), '/?place=area-morro-bay&view=map&lang=es');
 });
