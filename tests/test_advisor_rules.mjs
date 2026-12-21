@@ -71,8 +71,10 @@ dbTest('Morro Bay get_rules shows dated dataset rows within the tool result limi
     const {result} = await tool.run({region: 'morro-bay', species_key}, {db, now, contact: {home_port: 'morro-bay'}, settings: {}});
     assert.equal(result.region, 'morro-bay');
     assert.ok(JSON.stringify(result).length <= TOOL_RESULT_MAX);
-    // Only the dataset, not the published-feed rows stamped Dec 8, carries this date.
-    assert.ok(result.rules.some(r => r.species_key === species_key && r.stale && r.checked === '2026-12-06'), species_key);
+    // Only the dataset, not the published-feed rows stamped Dec 8, carries this date (the crab trap row, the one dataset
+    // dungeness row shown, cites the Dec 18 in-season notice read Dec 20: #4677 RETURN 3).
+    const day = species_key === 'dungeness' ? '2026-12-20' : '2026-12-06';
+    assert.ok(result.rules.some(r => r.species_key === species_key && r.stale && r.checked === day), species_key);
     assert.match(result.note, /double-check/);
   }
 });
