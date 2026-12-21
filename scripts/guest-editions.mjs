@@ -5,8 +5,9 @@ import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
+import {parseSync} from 'vite';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
@@ -115,6 +116,22 @@ function saveReply(worker,answer){
     'if(data.saved===c.pack.saved && attempt!=null)offlineSave(data.ready,attempt);');
 }
 
+// Keep the entry under the Trip transport budget as it gains references
+// to older charts. Strip only standalone JS notes in the generated copy.
+// Preserve newlines, directives, legal notices and every string literal.
+export function compactEntry(body) {
+  const {comments,errors} = parseSync('app.js',body);
+  if (errors.length) throw Error('Invalid guest entry');
+  let result = '', cursor = 0;
+  for (const {type,start,end,value} of comments) {
+    if (type !== 'Line' || !value.startsWith(' ') || /[@!#©]|copyright|licen[cs]e|attribution|https?:|SPDX/i.test(value)) continue;
+    if (body.slice(start,end) !== '//' + value || body.slice(body.lastIndexOf('\n',start-1)+1,start).trim()) continue;
+    result += body.slice(cursor,start);
+    cursor = end;
+  }
+  return result + body.slice(cursor);
+}
+
 function chartLoader(app, edition, templates) {
   // A new tab may go offline while an older worker is still in control.
   // Try the current chart first. Only fall back to a previously shipped
@@ -203,6 +220,7 @@ export async function addGuestEditions(dist) {
       let body = id === 'app' ? app : source[id + '.js'];
       if (!previous && additions.has(id) && body === '\n') continue;
       if (delta >= '051-' && id === 'app') body = saveReplies(body);
+      if (delta >= '064-' && id === 'app') body = compactEntry(body);
       if (delta >= '051-' && id === 'ui') body = chartTemplates(body);
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");

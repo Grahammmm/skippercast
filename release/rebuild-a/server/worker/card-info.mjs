@@ -18,6 +18,7 @@ const spanish={
   'Dungeness crab':'Cangrejo Dungeness', 'California spiny lobster':'Langosta espinosa de California',
   'Cabezon':'Cabezón', 'Kelp greenling':'Greenling de algas',
   'Pacific bluefin tuna':'Atún aleta azul del Pacífico', 'Pacific bonito':'Bonito del Pacífico',
+  'Port San Luis · hoist':'Port San Luis · grúa', 'Shelter Cove · tractor':'Shelter Cove · rampa con tractor',
   'North':'Norte', 'Central':'Centro',
   'South':'Sur', 'Small Craft Advisory':'Advertencia para embarcaciones pequeñas',
   'Gale Watch':'Vigilancia de galerna', 'Gale Warning':'Aviso de galerna',
@@ -57,7 +58,7 @@ export function decodeCard(url,directory){
     const launch=ramps.find(([port,n])=>port===place.id && n===Number(id));
     if(!launch || Number(hour)<slot+2 || new Set(ids).size!==ids.length ||
       new Set(letters).size!==letters.length || [...letters].some(l=>'ABC'.indexOf(l)>=ids.length))return;
-    back=Number(hour);order=letters;ramp=launch[2];speed=Number(kt);
+    back=Number(hour);order=letters;ramp=localName(es,launch[2]);speed=Number(kt);
   }
   if(frame!==undefined){
     if(!map)return;

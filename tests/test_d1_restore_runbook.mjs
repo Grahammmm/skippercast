@@ -253,6 +253,40 @@ test('documented_clear_import_counts_roundtrip', () => {
   assert.equal(expected.request_limits, 0);
 });
 
+test('former texting test inventory counts detached records without returning identifiers or unrelated shared rows', t => {
+  assert.equal(sqliteUnavailable, null);
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const advisor = schemaTables().filter(name => name.startsWith('advisor_')).sort();
+  const expected = [...advisor, 'job_state', 'fleet_trip_reports'];
+  assert.ok(RUNBOOK.includes(edge('advisor-counts', 'start')), 'owner inventory missing');
+  const query = sqlOf(RUNBOOK, 'advisor-counts');
+  // Permit one count per whole advisor table and only the two scoped counts.
+  // Do not run unchecked SQL, including an extra statement after the counts.
+  const allowed = [...advisor.map(select), select('job_state') + " WHERE key GLOB 'advisor.*'",
+    select('fleet_trip_reports') + " WHERE report_kind='advisor'"];
+  assert.equal(query.at(-1), ';');
+  assert.deepEqual(query.slice(0, -1).split('\nUNION ALL ').sort(), allowed.sort());
+  const readCounts = () => {
+    const rows = sql.prepare(query).all();
+    for (const row of rows) assert.deepEqual(Object.keys(row), ['table_name', 'row_count']);
+    return rows.map(row => [row.table_name, row.row_count]).sort();
+  };
+  const start = readCounts();
+  assert.deepEqual(start, expected.map(name => [name, 0]).sort());
+  // A detached message can outlive its contact and other work shares both tables.
+  sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,status,created_at) VALUES(?,?,?,?,?,?)")
+    .run('sample', 'gone', 'in', 'test', 'delivered', 'initial');
+  for (const key of ['advisor.flow.example', 'advisor.graphic.example', 'advisorXflow.example', 'another.job'])
+    sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, 'test', 'initial');
+  for (const kind of ['advisor', 'landing'])
+    sql.prepare('INSERT INTO fleet_trip_reports(trip_id,report_kind,report_ref,match,confidence,created_at) VALUES(?,?,?,?,?,?)')
+      .run('trip', kind, 'report', 'example', 1, 'initial');
+  sql.exec('PRAGMA query_only=ON');
+  const counts = {advisor_messages: 1, job_state: 2, fleet_trip_reports: 1};
+  assert.deepEqual(readCounts(), expected.map(name => [name, counts[name] || 0]).sort());
+});
+
 // ---- negative controls: a name-only check cannot certify a broken procedure -----------------
 test('omitted_drop_breaks_roundtrip', () => {
   for (const name of ['catch_log', 'saved_spots', 'advisor_contacts', 'fleet_trips', 'd1_migrations']) {

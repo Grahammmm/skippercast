@@ -625,8 +625,8 @@ dbTest('species previews only mention catches that readers can see, with a local
       assert.match(noRules.body, /href="https:\/\/wildlife\.ca\.gov\/OceanSportfishMap"/);
       const report = await preview('lingcod');
       assert.match(report.summary, recent);
-      assert.match(report.desc, lang === 'es' ? /^El lingcod es un depredador[^.]*… Consulta las reglas/ : /^Lingcod are a long-bodied reef predator[^.]*… (?:Check|Find)/,
-        'the longest pointer still follows the guide sentence');
+      assert.match(report.desc, lang === 'es' ? /^El lingcod es un depredador[^.]*cabeza grande[^.]*… Consulta las reglas/ : /^Lingcod are a long-bodied reef predator[^.]*large, sharp teeth\. Check fishing rules/,
+        'the rules pointer follows more of the guide’s identification details');
       assert.match(report.body, /href="\/ports\/morro-bay/);
       const review = await preview('rockfish');
       assert.match(review.summary, recent);

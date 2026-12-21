@@ -1,0 +1,97 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -41,3 +41,4 @@
+   return facilities.filter(p=>p[0]===port).map(([,id,name,lon,lat])=>({
+-    id,name,xy:[lon,lat],outer:offshore(id),letter:'R',url:'https://dbw.parks.ca.gov/BoatingFacilities/f/'+id
++    // The same loaded plan can switch language without rebuilding the stops.
++    id,get name(){return tr(name)},xy:[lon,lat],outer:offshore(id),letter:'R',url:'https://dbw.parks.ca.gov/BoatingFacilities/f/'+id
+   }));
+@@ -263,3 +264,4 @@
+ function offerBoat(ctx,dialog,paint,day){
+-  const {point,plan,hours}=day?{point:ctx,plan:day}:spotChoices(ctx);
++  const chart=!day && !ctx.closeUp;
++  const {point,plan,hours}=day || chart?{point:ctx,plan:day || ctx}:spotChoices(ctx);
+   function select(single,focus){
+@@ -268,2 +270,13 @@
+     if(!actions)return;
++    // A single spot or forecast omits the course and its day notice.
++    if(!single){
++      const notice=boatNotice(plan);
++      if(notice.draft){
++        const note=document.createElement('p');
++        note.className='score-cap';
++        note.innerHTML=String(html`<strong>${tr('Draft only.')}</strong> ${notice.reason}`);
++        actions.before(note);
++      }
++      if(chart)return;
++    }
+     if(single && !day){
+@@ -289,3 +302,3 @@
+   }
+-  select(!day,false);
++  select(!day && !chart,false);
+ }
+--- a/share-image.js
++++ b/share-image.js
+@@ -30,13 +30,21 @@
+   const route=plan?.route;
++  // Recheck through the return, even when the first three hours look fine.
++  const notice=plan?.notice(ctx);
++  const draft=notice?.draft?tr('Draft'):'';
++  const alerts=route && [...new Set([...(route.warning?.split(' · ')||[]),...notice.warnings.map(e=>e.name)])]
++    .map(hazard).join(' · ');
++  const checked=notice?.checked??r.checked;
+   const estimate=Number.isFinite(route?.arrive)?tr('Est. return {0}',clock(route.arrive)):'';
+   const visits=route?.stops?.map(({letter,arrive,leave})=>({letter,in:clock(arrive),out:clock(leave)}));
+-  const flags=[ctx.offline?'Saved forecast':'',!r.checked && !route?.warning?'Check alerts':'',
++  const flags=[ctx.offline?'Saved forecast':'',!checked && !alerts?'Check alerts':'',
+     (route?!route.complete:r.fishing.partial || r.style?.partial)?'Limited data':''].filter(Boolean).map(s=>tr(s));
+   const message=ctx.offline?'Offline snapshot. Recheck the forecast and all marine alerts.':
+-    route?.warning?tr('Check the {0} for this plan, including the return.',route.warning.split(' · ').map(hazard).join(' · ')):
++    alerts?tr('Check the {0} for this plan, including the return.',alerts):
+     route && !route.complete?'Some hours are missing. Recheck all legs before leaving.':
++    route && !checked?'Some checks are missing. Refresh the plan.':
+     route?tr('Lowest hourly comfort is {0} out of 10. Recheck all legs and the return.',route.worst):forecastMessage(ctx,r);
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:tr(message),map,
+-    condition:tr(route?.warning?(route.complete?'Marine alert':'Recheck the warning'):
+-      route?(route.complete?'Whole day outlook':'Check the route'):r.title),
++    draft,condition:tr(alerts?(checked && route.complete?'Marine alert':'Recheck the warning'):
++      notice?.draft==='Rough ride'?'Conditions exceed the reference boat’s limits.':
++      route?(draft?'Check the route':'Whole day outlook'):r.title),
+     limit:limited && tr(point.outside?'Outside this chart · access only':'Access only · mapped restriction'),
+@@ -236,3 +244,8 @@
+   label('SkipperCast',icon?.naturalWidth?148:52,top+78,48,paper,780);
+-  label(d.label,1016,top+75,36,mint,730,475,true);
++  if(d.draft){
++    label(d.label,758,top+75,36,mint,730,280,true);
++    band(782,top+28,234,66,gold,16);
++    g.textAlign='center';g.fillStyle=ink;g.font='800 34px DM, sans-serif';
++    g.fillText(d.draft.toUpperCase(),899,top+74,204);
++  }else label(d.label,1016,top+75,36,mint,730,475,true);
+   const order=route && drawCourse(g,ctx.mapData,route,122+top,artHeight,cues);
+@@ -280,3 +293,3 @@
+   const bottom=y+(story?100:68);
+-  label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,bottom+190,36,teal,800);
++  label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,bottom+190,36,d.draft?'#89400a':teal,800);
+   paragraph(d.message,bottom+242);
+@@ -294,3 +307,3 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+-  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.detail,marks,facts,d.condition,d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
++  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.draft,d.detail,marks,facts,d.condition,d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
+   return canvas;
+--- a/spanish.js
++++ b/spanish.js
+@@ -251,2 +251,6 @@
+   "{0} at {1} PT": "{0} a las {1} PT",
++  "Draft": "Borrador",
++  "Conditions exceed the reference boat’s limits.": "Las condiciones superan los límites de la lancha de referencia.",
++  "Port San Luis · hoist": "Port San Luis · grúa",
++  "Shelter Cove · tractor": "Shelter Cove · rampa con tractor",
+   "Draft only.": "Solo es un borrador.",
+--- a/views.js
++++ b/views.js
+@@ -598,3 +598,3 @@
+   const trip=ctx.view==='trip' && shownPlan(ctx);
+-  if(trip || ctx.view==='map' && ctx.mode==='Boat' && ctx.closeUp && ctx.itinerary)
++  if(trip || activePlan(ctx) || ctx.view==='map' && ctx.mode==='Boat' && ctx.closeUp && ctx.itinerary)
+     return ctx.itinerary.offerBoat(ctx,dialog,paint,trip && shareSelection(ctx));

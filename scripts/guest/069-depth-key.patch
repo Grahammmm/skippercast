@@ -1,0 +1,79 @@
+--- a/share-image.js
++++ b/share-image.js
+@@ -127,3 +127,3 @@
+
+-function drawMedia(g,image,y,h,map,selected){
++function drawMedia(g,image,y,h,map,selected,terrain){
+   g.save();g.beginPath();g.rect(0,y,width,h);g.clip();
+@@ -133,3 +133,6 @@
+     const w=image.naturalWidth||image.width,b=image.naturalHeight||image.height;
+-    const scale=Math.max(width/w,h/b);
++    // North and the depth key live at opposite edges. Extend only the
++    // empty gradient at the left edge behind the uncropped terrain.
++    const scale=terrain?Math.min(width/w,h/b):Math.max(width/w,h/b);
++    if(terrain && w*scale<width)g.drawImage(image,0,0,1,b,0,y,width,h);
+     g.drawImage(image,(width-w*scale)/2,y+(h-b*scale)/2,w*scale,b*scale);
+@@ -241,4 +244,12 @@
+   band(0,0,width,height,paper);
+-  const top=story?150:0,artHeight=story?560:410;
+-  const offset=story?354:0;
++  // Keep the 960 × 592 chart at native size on a Post and full width
++  // on a Story. Only the shorter format needs a tighter score panel.
++  const terrain=!!reef && !plan;
++  const top=story?150:0;
++  const artHeight=story?(terrain?666:560):(terrain?592:410);
++  const panel=terrain && !story?
++    {port:68,date:119,detail:164,titleSize:66,dateSize:39,detailSize:36,
++      y:190,height:132,name:42,score:110,size:65,inset:22,condition:175,message:43}:
++    {port:99,date:165,detail:225,titleSize:83,dateSize:43,detailSize:40,
++      y:273,height:194,name:63,score:153,size:83,inset:36,condition:story?290:258,message:52};
+   band(0,0,width,top+122,ink);
+@@ -254,11 +265,11 @@
+   const marks=point?drawCourse(g,ctx.mapData,null,122+top,artHeight,null,point):
+-    !route && drawMedia(g,source,122+top,artHeight,!!chart,ctx.closeUp?.letter);
++    !route && drawMedia(g,source,122+top,artHeight,!!chart,ctx.closeUp?.letter,terrain);
+   if(!source)label(d.fish,60,top+335,74,mint,700);
+-  const base=532+offset;
+-  label(d.port,60,base+99,83,ink,825);
+-  label(d.date,63,base+165,43,teal,680);
+-  label(d.detail,63,base+225,40,ink,610,d.estimate?545:950);
+-  if(d.estimate)label(d.estimate,1016,base+225,38,teal,710,390,true);
+-  const y=base+273;
+-  band(54,y,972,194,ink,32);
++  const base=122+top+artHeight+(story && !terrain?54:0);
++  label(d.port,60,base+panel.port,panel.titleSize,ink,825);
++  label(d.date,63,base+panel.date,panel.dateSize,teal,680);
++  label(d.detail,63,base+panel.detail,panel.detailSize,ink,610,d.estimate?545:950);
++  if(d.estimate)label(d.estimate,1016,base+panel.detail,38,teal,710,390,true);
++  const y=base+panel.y;
++  band(54,y,972,panel.height,ink,32);
+   if(d.catchTotal){
+@@ -286,13 +297,14 @@
+     const part=(x,name,n)=>{
+-      label(name.toUpperCase(),x,y+63,32,mint,690,402);
+-      label(n==null?tr('Recheck'):String(n),x-3,y+153,n==null?51:83,paper,800,246);
+-      if(n!=null)label('/ 10',x+g.measureText(String(n)).width+15,y+148,37,mint,580,140);
++      const score=y+panel.score;
++      label(name.toUpperCase(),x,y+panel.name,32,mint,690,402);
++      label(n==null?tr('Recheck'):String(n),x-3,score,n==null?51:panel.size,paper,800,246);
++      if(n!=null)label('/ 10',x+g.measureText(String(n)).width+15,score-5,37,mint,580,140);
+     };
+     part(92,tr('Fishing outlook'),d.fishing);
+-    band(531,y+36,2,122,'#38616a');
++    band(531,y+panel.inset,2,panel.height-2*panel.inset,'#38616a');
+     part(594,d.comfortLabel,d.comfort);
+   }
+-  const bottom=y+(story?100:68);
+-  label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,bottom+190,36,d.draft?'#89400a':teal,800);
+-  paragraph(d.message,bottom+242);
++  const condition=y+panel.condition;
++  label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,condition,36,d.draft?'#89400a':teal,800);
++  paragraph(d.message,condition+panel.message);
+   const foot=height-(story?239:106);
+@@ -309,3 +321,5 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+-  canvas.setAttribute('aria-label',[d.port,d.date,d.label,d.draft,d.detail,marks,facts,
++  const subject=terrain && reef.getAttribute('aria-label') || d.label;
++  const example=terrain && reef.hasAttribute('data-drift') && tr('15 MIN DRIFT EXAMPLE');
++  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.detail,marks,facts,
+     d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),caution].filter(Boolean).join('. '));
