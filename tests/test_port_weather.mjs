@@ -396,3 +396,49 @@ test('combined seas stand beside a small swell, and a missing or stale reading i
   const old = await current(deps);
   assert.deepEqual([old.modelState, old.next.day], ['unusable', null], 'no height from a run past its limit');
 });
+
+// Change only the listed hourly series of one model, so its time array no longer matches the others.
+const editRows = (series, edit) => {
+  const keys = Object.keys(series), rows = edit(series.time.map((_, i) => Object.fromEntries(keys.map(k => [k, series[k][i]]))));
+  for (const k of keys) series[k] = rows.map(r => r[k]);
+};
+// Small seas in the first hour of each block and 12 ft in the second.
+const roughSecondHour = wave => wave.hourly.time.forEach((t, i) => {
+  const odd = i % 2;
+  wave.hourly.wave_height[i] = odd ? 12 : 2; wave.hourly.wind_wave_height[i] = odd ? 11 : 1; wave.hourly.swell_wave_height[i] = odd ? 9 : 1;
+});
+
+test('a block reads both of its hours when a model’s time list is missing, repeated or out of order', async () => {
+  const cases = {
+    'no gap': [() => {}, [2, 12], [1, 9], 'rough'],
+    'second GFS hour missing': [({air}) => editRows(air.hourly, r => r.filter((_, i) => i !== 1)), [2, 12], [1, 9], 'rough'],
+    'first GFS hour missing': [({air}) => editRows(air.hourly, r => r.filter((_, i) => i !== 0)), [2, 12], [1, 9], 'rough'],
+    'GFS ends inside the block': [({air}) => editRows(air.hourly, r => r.slice(0, 1)), [2, 12], [1, 9], 'rough'],
+    'GFS out of order': [({air}) => editRows(air.hourly, r => r.toReversed()), [2, 12], [1, 9], 'rough'],
+    'GFS hour repeated in place of the second': [({air}) => editRows(air.hourly, r => [r[0], r[0], ...r.slice(2)]), [2, 12], [1, 9], 'rough'],
+    'waves out of order': [({wave}) => editRows(wave.hourly, r => r.toReversed()), [2, 12], [1, 9], 'rough'],
+    // Two values for one hour: neither is known to be right.
+    'wave hour repeated with another height': [({wave}) => editRows(wave.hourly, r => [r[0], {...r[1], wave_height: 2, swell_wave_height: 1}, ...r.slice(1)]), null, null, 'unknown'],
+    'second wave hour missing': [({wave}) => editRows(wave.hourly, r => r.filter((_, i) => i !== 1)), null, null, 'unknown'],
+    'both models miss the second hour': [({air, wave}) => { for (const m of [air, wave]) editRows(m.hourly, r => r.filter((_, i) => i !== 1)); }, null, null, 'unknown'],
+  };
+  for (const [name, [change, seas, swell, ride]] of Object.entries(cases)) {
+    const weather = planningWeather(NOW);
+    roughSecondHour(weather.wave); change(weather);
+    const {next} = await current(weather.deps);
+    assert.deepEqual([next.day?.seas_ft ?? null, next.day?.swell_ft ?? null, next.ride], [seas, swell, ride], name);
+  }
+});
+
+test('a missing GFS hour hides no rough water after either clock change or across midnight Pacific', async () => {
+  for (const [date, six] of [['2026-11-01', '2026-11-01T14:00:00Z'], ['2026-11-02', '2026-11-02T14:00:00Z'], ['2027-03-14', '2027-03-14T13:00:00Z'], ['2027-03-15', '2027-03-15T13:00:00Z']]) {
+    // Midnight Pacific, seven hours of clock time before the first block on the day the clock falls back.
+    const midnight = Date.parse(`${date}T${date > '2026-11-01' && date < '2027-03-15' ? '08' : '07'}:00:00Z`);
+    const {intel, deps, air, wave} = planningWeather(midnight), at = Date.parse(six), n = (at - midnight) / 3600000;
+    for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = midnight / 1000 + 80 * 3600;
+    wave.hourly.wave_height.fill(2); wave.hourly.wave_height[n + 1] = 12;
+    editRows(air.hourly, r => r.filter((_, i) => i !== n + 1));
+    const {next} = await portWeather(REGIONS['morro-bay'], 'morro-bay', date, midnight, deps);
+    assert.deepEqual([next.from, next.day.seas_ft, next.day.wind_kt, next.ride], [at, [2, 12], null, 'rough'], date);
+  }
+});

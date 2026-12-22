@@ -1,1 +1,1 @@
-- Port and place pages show combined seas beside the main swell, so a small swell no longer hides rough water.
+- Port and place pages show combined seas beside the main swell, so a small swell no longer hides rough water. A forecast hour that one NOAA model skips is no longer left out of the page, the harbor bar check or a text answer.
