@@ -92,10 +92,13 @@ function nearshoreSample(site:NearshoreSite,at:Date,now:Date):NearshoreHour|unde
  if(!first||!last||selected<fieldClock(first.at)||selected>fieldClock(last.at)||(hasEnd&&!(selected<=declared)))return undefined;
  return frames.filter(item=>Math.abs(fieldClock(item.at)-selected)<=1.5*HOUR).sort((a,b)=>Math.abs(fieldClock(a.at)-selected)-Math.abs(fieldClock(b.at)-selected))[0];
 }
-/** Names the hazard's own times when the source gave them, else the message's 'Effective ...; expires ...'. A snapshot without the
- * `ends` field (the Fish bridge's) never asked NWS for it: there only the bulletin expires, often days before the hazard ends. */
+/** True when no end of the hazard is known: NWS gave none (`ends: null`) or the snapshot never asked (no `ends` field). An unreadable end is
+ * a different case: the source gave one. */
+const noHazardEnd=(alert:Report['alerts'][number]):boolean=>!alert.ends&&!alert.unreadableHazardTime?.includes('ends');
+/** Names the hazard's own times when the source gave them, else the message's 'Effective ...; expires ...'. With no
+ * known end only the bulletin expires, often days before the hazard ends. */
 function alertClockLine(alert:Report['alerts'][number]):string{
- if(!Object.hasOwn(alert,'ends'))return `Bulletin issued ${stamp(alert.effective)}. This bulletin expires ${stamp(alert.expires)}; the hazard can last longer.`;
+ if(noHazardEnd(alert))return `${alert.onset||alert.unreadableHazardTime?.includes('onset')?'Hazard starts':'Bulletin issued'} ${stamp(hazardStart(alert))}. This bulletin expires ${stamp(alert.expires)}; the hazard can last longer.`;
  const startLabel=alert.onset&&!alert.unreadableHazardTime?.includes('onset')?'Hazard starts':'Effective',endLabel=alert.ends&&!alert.unreadableHazardTime?.includes('ends')?'hazard ends':'expires';
  return `${startLabel} ${stamp(hazardStart(alert))}; ${endLabel} ${stamp(hazardEnd(alert))}.`;
 }
@@ -124,9 +127,8 @@ function marineAlertsMarkup(report:Report,areaId:string,at:Date,now:Date):string
   // Unknown validity bounds do not silently exclude a warning.
   if(from>instant)continue;
   if(Number.isNaN(to)||to>instant)alerts.push(alert);
-  // Older snapshots omit the hazard clocks even when NWS supplied them. An expired
-  // message cannot establish an end in that case. Explicit null retains the normal fallback.
-  else if(!Object.hasOwn(alert,'ends'))unconfirmed.push(alert);
+  // An expired message cannot establish the end of a hazard whose end is not known.
+  else if(noHazardEnd(alert))unconfirmed.push(alert);
  }
  const check=`<p class="small">${sourceLink(source.url,source.label)} checked ${stamp(source.fetchedAt)}.</p>`;
  const list=alerts.map(alert=>`<article><h3>${esc(alert.event)}</h3><p>Source: ${sourceLink(alert.url,source.label)}. ${alertClockLine(alert)}</p>${bulletinHeadline(alert)}</article>`).join('');
