@@ -35,7 +35,7 @@ interface SpeciesPage {names: {en: string; es: string}; parent: string | null; d
 // A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
 // and what it eats (species-guides.json, AGE-3645).
 interface SpeciesGuide {names: SpeciesPage['names']; rules_key: string | null; description: SpeciesPage['description']; cues: {en: string[]; es: string[]};
-  guide: {where: string; when: string; bait: string | null}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
+  guide: {where: string; when: string; bait: string | null; eat?: string}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
 const GUIDES = speciesGuides.species as Record<string, SpeciesGuide>;
 const ALIASES = speciesGuides.aliases as Record<string, string>;
 const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key, {...g, parent: null}]))};
@@ -107,9 +107,9 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina".
-  const spoken = language === 'en' && !/^(?:California|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
-  const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
+  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina", "China rockfish".
+  const spoken = language === 'en' && !/^(?:California|China|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const answers = (['where', 'when', 'bait', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
 <dl class="adv-facts">${facts.map(f => html`<div><dt>${copy.guideFacts[f]}</dt><dd lang="${f === 'scientific' ? 'la' : 'en'}">${guide.facts[f]}</dd></div>`)}</dl>
