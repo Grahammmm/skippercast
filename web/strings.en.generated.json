@@ -1892,7 +1892,7 @@
 "coverage.intro":{"en":"Explore each published region by its fishing bounds; spaces between boxes are not covered."},
 "coverage.loading":{"en":"Loading the region list…"},
 "coverage.preview":{"en":"Preview"},
-"coverage.previewDetail":{"en":"Preview (not fully reviewed; see its banner)"},
+"coverage.previewDetail":{"en":"Preview (not fully reviewed)"},
 "coverage.skip":{"en":"Skip to coverage"},
 "coverage.skipped":{"en":"{n} regions could not be drawn."},
 "coverage.title":{"en":"Coverage · SkipperCast"},

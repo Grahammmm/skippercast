@@ -1908,7 +1908,7 @@
     "coverage.intro": {"en":"Explore each published region by its fishing bounds; spaces between boxes are not covered.","es":"Explora los límites de pesca de cada región publicada. Las zonas entre los recuadros quedan fuera de la cobertura."},
     "coverage.loading": {"en":"Loading the region list…","es":"Cargando la lista de regiones…"},
     "coverage.preview": {"en":"Preview","es":"Vista previa"},
-    "coverage.previewDetail": {"en":"Preview (not fully reviewed; see its banner)","es":"Vista previa (revisión incompleta; consulta el aviso)"},
+    "coverage.previewDetail": {"en":"Preview (not fully reviewed)","es":"Vista previa (revisión incompleta)"},
     "coverage.skip": {"en":"Skip to coverage","es":"Ir a cobertura"},
     "coverage.skipped": {"en":"{n} regions could not be drawn.","es":"Regiones que no se pudieron dibujar: {n}."},
     "coverage.title": {"en":"Coverage · SkipperCast","es":"Cobertura · SkipperCast"},

@@ -7,6 +7,7 @@ import pytest
 from scripts.relief import region as REGION
 from scripts.relief import run_region as RR
 from skippercast.relief import receipts
+from skippercast.relief import tile_reuse  # noqa: F401  derives a class from receipts.Region, so it loads before stage_cli replaces that
 from tests._support import ROOT
 
 DOC = ROOT / 'docs' / 'region-pipeline.md'

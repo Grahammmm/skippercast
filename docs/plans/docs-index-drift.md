@@ -328,9 +328,9 @@ The text in the first column is the proposed path relative to `docs/README.md`; 
 > | [`audit/packets/ENC-RECOVERY.md`](../audit/packets/ENC-RECOVERY.md) | ENC recovery: current-base integration |
 > | [`coast-capabilities-status.md`](../coast-capabilities-status.md) | Captain feature status |
 > | [`coast-rights-coverage.md`](../coast-rights-coverage.md) | Recipe rights coverage (N3) |
-> | [`coastal-catalog-bridge.md`](../coastal-catalog-bridge.md) | Frozen catalog to coordinator acquire bridge |
-> | [`coastal-discovery-intake.md`](../coastal-discovery-intake.md) | Held coastal discovery intake |
-> | [`coastal-live-discovery.md`](../coastal-live-discovery.md) | Governed live coastal discovery |
+> | `coastal-catalog-bridge.md` | Frozen catalog to coordinator acquire bridge |
+> | `coastal-discovery-intake.md` | Held coastal discovery intake |
+> | `coastal-live-discovery.md` | Governed live coastal discovery |
 > | [`coastal-service.md`](../coastal-service.md) | Coastal data service during the Fish merge |
 > | [`diagnostics/SC0922-05.md`](../diagnostics/SC0922-05.md) | SC0922-05: first-run brief timeouts on `e2e (2)` laptop |
 > | [`engineering/adr/0001-record-architecture-decisions.md`](../engineering/adr/0001-record-architecture-decisions.md) | 0001. Record architecture decisions |
@@ -343,16 +343,16 @@ The text in the first column is the proposed path relative to `docs/README.md`; 
 > | [`engineering/adr/0008-charter-fleet-registry-and-ais.md`](../engineering/adr/0008-charter-fleet-registry-and-ais.md) | 0008. Charter fleet: state-level region config, a headless OSINT step, raw AIS kept off D1, and aisstream behind a source adapter |
 > | [`engineering/adr/0009-front-end-rebuild-and-fish-merge.md`](../engineering/adr/0009-front-end-rebuild-and-fish-merge.md) | 0009. Front end: rebuild the shell on ADR 0005's stack behind a flag, self-host the basemap, and merge `fish` |
 > | [`engineering/adr/0010-spot-alert-events.md`](../engineering/adr/0010-spot-alert-events.md) | 0010. Store spot-watch alert events separately |
-> | [`engineering/audits/coast-pilot-b3-root-gaps.md`](../engineering/audits/coast-pilot-b3-root-gaps.md) | COAST / PILOT / B3 original-root evidence gaps |
+> | `engineering/audits/coast-pilot-b3-root-gaps.md` | COAST / PILOT / B3 original-root evidence gaps |
 > | [`engineering/audits/coast-prod-window-crosswalk.md`](../engineering/audits/coast-prod-window-crosswalk.md) | COAST-PROD identifiers and saved-area window crosswalk |
 > | [`engineering/audits/coast-prod-window-receipt.md`](../engineering/audits/coast-prod-window-receipt.md) | AUDINV-FIX-111 bounded implementation receipt |
 > | [`engineering/audits/coastal-receipt-erratum-20261020.md`](../engineering/audits/coastal-receipt-erratum-20261020.md) | Erratum: two retained-byte figures in the 2026-10-20 four128 rerun receipts |
-> | [`engineering/audits/coastal-snapshot-2026-10-20.md`](../engineering/audits/coastal-snapshot-2026-10-20.md) | SC-4: coastal snapshot port-or-retire inventory |
+> | `engineering/audits/coastal-snapshot-2026-10-20.md` | SC-4: coastal snapshot port-or-retire inventory |
 > | [`engineering/audits/four-sector-fetch-ready-receipt.md`](../engineering/audits/four-sector-fetch-ready-receipt.md) | Four-sector PSIX fetch: offline retry-readiness receipt (AUDINV-FIX-115) |
-> | [`engineering/audits/live-hole-preservation-gap.md`](../engineering/audits/live-hole-preservation-gap.md) | Live hole and disjoint-core preservation: retained evidence gap |
+> | `engineering/audits/live-hole-preservation-gap.md` | Live hole and disjoint-core preservation: retained evidence gap |
 > | [`engineering/audits/local-merge-queue-feasibility.md`](../engineering/audits/local-merge-queue-feasibility.md) | Local merge-queue feasibility — AUDINV-CIW-67 |
 > | [`engineering/audits/morro-bay-readiness-gap.md`](../engineering/audits/morro-bay-readiness-gap.md) | Morro Bay bathymetry readiness gap — AUDINV-OLD-21 |
-> | [`engineering/audits/prepare-assembly-receipt.md`](../engineering/audits/prepare-assembly-receipt.md) | AUDINV-FIX-056 — prepare-to-assembly regression receipt |
+> | `engineering/audits/prepare-assembly-receipt.md` | AUDINV-FIX-056 — prepare-to-assembly regression receipt |
 > | [`engineering/audits/python-pr-matrix-policy-gap.md`](../engineering/audits/python-pr-matrix-policy-gap.md) | CIW-56 policy-gap report: Python PR matrix and advisory audit |
 > | [`engineering/audits/registry-discovery-receipt.md`](../engineering/audits/registry-discovery-receipt.md) | Registry and shared-fixture discovery receipt |
 > | [`engineering/audits/remaining-dossier-archival-consumer-gap.md`](../engineering/audits/remaining-dossier-archival-consumer-gap.md) | OLD-07 — remaining dossier archival / consumer gap |
@@ -360,23 +360,23 @@ The text in the first column is the proposed path relative to `docs/README.md`; 
 > | [`engineering/audits/run218-receipt-locator.md`](../engineering/audits/run218-receipt-locator.md) | Run218 receipt / preview locator (AUDINV-FIX-125) |
 > | [`engineering/audits/skippercast-layer-rail-policy-proposal.md`](../engineering/audits/skippercast-layer-rail-policy-proposal.md) | Layer-rail ownership and dependency-only lockfile policy: proposal (AUDINV-CIW-75) |
 > | [`engineering/audits/standing-e2e-diagnosis.md`](../engineering/audits/standing-e2e-diagnosis.md) | AUDINV-CIW-19 — Standing e2e diagnosis |
-> | [`engineering/audits/t08-admission-gap.md`](../engineering/audits/t08-admission-gap.md) | T08 admission gap report (AUDINV-FIX-059) |
+> | `engineering/audits/t08-admission-gap.md` | T08 admission gap report (AUDINV-FIX-059) |
 > | [`engineering/bedrock-canonical-exclusion.md`](../engineering/bedrock-canonical-exclusion.md) | Opt-in canonical occupied exclusion for original interpreted bedrock |
 > | [`engineering/classified-geometry.md`](../engineering/classified-geometry.md) | Classified habitat map representation |
 > | [`engineering/e2e-quarantine.md`](../engineering/e2e-quarantine.md) | Bounded browser-test quarantine (SC-CI-3) |
 > | [`engineering/native-terrain-support.md`](../engineering/native-terrain-support.md) | Reviewed native terrain support |
-> | [`engineering/sc32_bridge_bounds.md`](../engineering/sc32_bridge_bounds.md) | SC32-BRIDGE-BOUNDS: malformed geographic boxes never plan a coast catalog bridge |
-> | [`engineering/sc34_terrain_json.md`](../engineering/sc34_terrain_json.md) | SC34: strict JSON in the terrain CLI metadata reader |
-> | [`engineering/sc38_prefetch_version.md`](../engineering/sc38_prefetch_version.md) | SC38: integer schema_version for coast prefetch plans |
-> | [`engineering/sc_cache_clock.md`](../engineering/sc_cache_clock.md) | SC-CACHE-CLOCK: explicit, host-independent cached evidence times |
-> | [`engineering/sc_catalog_rows.md`](../engineering/sc_catalog_rows.md) | SC-CATALOG-ROWS: unique literal candidate identities in frozen catalog diffs |
-> | [`engineering/sc_metadata_object.md`](../engineering/sc_metadata_object.md) | SC-METADATA-OBJECT: cached metadata must be a JSON object |
-> | [`engineering/sc_png_dtype.md`](../engineering/sc_png_dtype.md) | Coastal preview PNG: uint8-only input (SC-PNG-DTYPE) |
-> | [`engineering/sc_recipe_offline.md`](../engineering/sc_recipe_offline.md) | Offline coast recipe schema references (SC-RECIPE-OFFLINE) |
+> | `engineering/sc32_bridge_bounds.md` | SC32-BRIDGE-BOUNDS: malformed geographic boxes never plan a coast catalog bridge |
+> | `engineering/sc34_terrain_json.md` | SC34: strict JSON in the terrain CLI metadata reader |
+> | `engineering/sc38_prefetch_version.md` | SC38: integer schema_version for coast prefetch plans |
+> | `engineering/sc_cache_clock.md` | SC-CACHE-CLOCK: explicit, host-independent cached evidence times |
+> | `engineering/sc_catalog_rows.md` | SC-CATALOG-ROWS: unique literal candidate identities in frozen catalog diffs |
+> | `engineering/sc_metadata_object.md` | SC-METADATA-OBJECT: cached metadata must be a JSON object |
+> | `engineering/sc_png_dtype.md` | Coastal preview PNG: uint8-only input (SC-PNG-DTYPE) |
+> | `engineering/sc_recipe_offline.md` | Offline coast recipe schema references (SC-RECIPE-OFFLINE) |
 > | [`engineering/sc_rights_delta.md`](../engineering/sc_rights_delta.md) | SC-RIGHTS-DELTA: compare two frozen rights observations |
-> | [`engineering/sc_sample_audit.md`](../engineering/sc_sample_audit.md) | Coast sample composition report (SC-SAMPLE-AUDIT) |
-> | [`engineering/sc_schema_closure.md`](../engineering/sc_schema_closure.md) | SC-SCHEMA-CLOSURE: static JSON Schema dependency closure |
-> | [`engineering/sc_segment_delta.md`](../engineering/sc_segment_delta.md) | SC-SEGMENT-DELTA: explain two frozen segment receipts |
+> | `engineering/sc_sample_audit.md` | Coast sample composition report (SC-SAMPLE-AUDIT) |
+> | `engineering/sc_schema_closure.md` | SC-SCHEMA-CLOSURE: static JSON Schema dependency closure |
+> | `engineering/sc_segment_delta.md` | SC-SEGMENT-DELTA: explain two frozen segment receipts |
 > | [`engineering/seafloor-numeric-cache.md`](../engineering/seafloor-numeric-cache.md) | Stable seafloor measurement encoding |
 > | [`engineering/sp1301_event_segment.md`](../engineering/sp1301_event_segment.md) | SP1301-EVENT-SEGMENT: an event's segment must belong to the event's own trip |
 > | [`engineering/sp1510_classifier_identity.md`](../engineering/sp1510_classifier_identity.md) | Classifier identity v3 (SP-15-v1 / SP1510-CLASSIFIER-IDENTITY) |
@@ -385,7 +385,7 @@ The text in the first column is the proposed path relative to `docs/README.md`; 
 > | [`evidence-ladder.md`](../evidence-ladder.md) | The evidence ladder |
 > | [`i18n-glossary.md`](../i18n-glossary.md) | Spanish caveat glossary |
 > | [`operations/basemap-detail.md`](../operations/basemap-detail.md) | Trinidad–Klamath basemap detail (R4-SC-12) |
-> | [`operations/coast-prefetch.md`](../operations/coast-prefetch.md) | Coast campaign raw prefetch (operator runbook) |
+> | `operations/coast-prefetch.md` | Coast campaign raw prefetch (operator runbook) |
 > | [`operations/coast-statewide-runsheet.md`](../operations/coast-statewide-runsheet.md) | Statewide coast recipe runsheet (OC-STATE) |
 > | [`operations/cost-ceiling.md`](../operations/cost-ceiling.md) | Cost ceiling and per-caller limits |
 > | [`operations/perf-budget.md`](../operations/perf-budget.md) | Size budget (quick pull request check) |
