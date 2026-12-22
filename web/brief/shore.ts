@@ -116,7 +116,7 @@ export function alertCheckCurrent(report: ShoreReportPart, now: number): boolean
 
 /** The county beach-health source (packages/coast enrichment). */
 export const BEACH_HEALTH_SOURCE = 'slo-beach-water-quality';
-/** A published status that is a notice; "Beach Open" is not. The v1 rule (packages/coast presentation.ts reportPanel, ui/briefing.ts). */
+/** A published status that is a notice; "Beach Open" is not. The v1 rule (packages/coast presentation.ts reportPanel). */
 export const BEACH_NOTICE_STATUS = /advisory|closed|warning/i;
 const BEACH_HEALTH_MAX_AGE_MS = 3 * HOUR, BEACH_HEALTH_SKEW_MS = 5 * 60_000;
 export interface ShoreWaterQuality {readonly areaId?: string; readonly name: string; readonly status: string; readonly advisory?: string | null; readonly url: string}

@@ -1,0 +1,1 @@
+- Tide times stay on screen through a short NOAA outage. Until now one failed check removed a tide table that had been read an hour or two earlier and was still right.

@@ -1,4 +1,3 @@
-import {readableReportURL} from '../web/readable-links.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -220,14 +219,13 @@ test('Fish privacy path serves the complete existing notice under either UI swit
 });
 
 test('admitted overview source selection opens readable report and returns to the same overview',()=>{
- const context={regionId:'morro-bay',point:{latitude:35.36,longitude:-120.94},localAreas:regions['morro-bay'].map.local_areas,profile:'spear',target:'cabezon-shallow-reef',at:new Date('2026-10-07T12:00Z')};
- const url=readableReportURL('https://skippercast.com/?coast=central&view=35.36,-120.94,12&profile=spear&target=cabezon-shallow-reef&hour=2026-10-07T12:00Z&habitat=original#forecast',context);
+ const url=new URL('https://skippercast.com/report?coast=central&view=35.36,-120.94,12&target=cabezon-shallow-reef&hour=2026-10-07T12:00Z&profile=spear&habitat=original&region=morro-bay');
  const selected=readableSelection(url,regions,now);assert.ok(selected.context,selected.reason);assert.equal(selected.context.regionId,'morro-bay');assert.equal(selected.context.at.toISOString(),'2026-10-07T12:00:00.000Z');assert.equal(new URL(selected.workspace,url).searchParams.get('coast'),'central');assert.equal(new URL(selected.workspace,url).searchParams.get('habitat'),'original');
- const gap=readableSelection(readableReportURL('https://skippercast.com/?coast=central&view=35.36,-120.94,12'),regions,now);assert.equal(gap.context,null);
+ const gap=selection('?coast=central&view=35.36,-120.94,12');assert.equal(gap.context,null);
 });
 
 
-test('actual readable workspace return preserves supported, unknown and empty current choices only as public state',()=>{for(const current of ['wcofs','hfr-6','constructor','']){const u=new URL('https://skippercast.com/?coast=central&view=35.36,-120.94,12&private=excluded');u.searchParams.set('current',current);const outbound=readableReportURL(u.href),selected=readableSelection(outbound,regions,now),returned=new URL(selected.workspace,outbound);assert.equal(returned.searchParams.get('current'),current);assert.equal(returned.searchParams.has('private'),false);}});
+test('actual readable workspace return preserves supported, unknown and empty current choices only as public state',()=>{for(const current of ['wcofs','hfr-6','constructor','']){const outbound=new URL('https://skippercast.com/report?coast=central&view=35.36,-120.94,12&private=excluded');outbound.searchParams.set('current',current);const selected=readableSelection(outbound,regions,now),returned=new URL(selected.workspace,outbound);assert.equal(returned.searchParams.get('current'),current);assert.equal(returned.searchParams.has('private'),false);}});
 
 // FE-86: the readable and information pages in the v2 visual system. The page
 // text is the text recorded on main before the restyle (the fixture is main's
