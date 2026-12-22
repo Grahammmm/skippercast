@@ -345,11 +345,14 @@ test('which messages may mean danger, and which are fishing talk in the same wor
     'engine died and we are drifting toward the rocks', 'motor quit 8 miles out', 'anchor wont hold and we are heading for the reef',
     'lost in fog cant see the harbor', 'im getting blown offshore', 'stuck on the sandbar with two kids', 'trapped by the tide', 'too tired to swim back',                                                  // adrift, cut off
     'man overbord orange jacket', 'my dad fell in and I dont see him', 'big wave knocked my wife in', 'he hasnt come back up', 'kid choking on the boat cant make a sound', 'my son is choking on my sandwich', 'man down man down', 'he isn\u2019t breathing',       // people
-    'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua'];
+    'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua',
+    // Plain words the check missed (duet-hermes #598). Do not count these when you measure it: write a fresh list.
+    'we cant find a pulse', 'theres no pulse', 'he is turning blue', 'were gonna sink', 'i took a bunch of pills', 'this is an emergancy', 'call coastgaurd', 'bilge pump cant keep up', 'the stern is really low', 'theres a hole in the hull',
+    'dropped the net man overboard', 'my phone went overboard and my son jumped in after it'];
   const fishing = ['what sinking line for surfperch', 'fast sinking jig', 'the bite is on fire', 'fire up the engine at 5', 'is there an emergency rockfish closure', 'coast guard approved vests',
     'should I bleed lingcod before icing', 'do blood worms work', '4 stroke or 2 stroke kicker?', 'fishing the flood tide', 'lost my rig on the rocks', 'my phone fell in the water', 'my kid fell in love with fishing',
     'my engine died last week, any mechanics?', 'the boat is going down to avila tomorrow', 'reel broke down, help me pick a new one', 'help me rig for lingcod', 'help with a knot',
-    'drifting for rockfish', 'the lings are choking the jigs', 'they were choking on my swimbait', 'ask the old man down the dock', 'smoke a lingcod', 'this bite gave me a heart attack', 'swamped at work, is saturday good', 'what\u2019s biting in Morro Bay', 'thanks!', 'Stella Mar', ''];
+    'drifting for rockfish', 'the lings are choking the jigs', 'they were choking on my swimbait', 'ask the old man down the dock', 'smoke a lingcod', 'this bite gave me a heart attack', 'swamped at work, is saturday good', 'dropped my phone overboard lol, any bites', 'hat overboard, wind is up', 'my rockfish turned gray in the cooler', 'took my seasick pills, now what', 'will this jig sink fast', 'coastguard station phone number', 'the water is turning blue', 'cant get a feel for the bite', 'what\u2019s biting in Morro Bay', 'thanks!', 'Stella Mar', ''];
   assert.deepEqual(danger.filter(m => !mayBeDanger(m)), []);
   assert.deepEqual(fishing.filter(mayBeDanger), []);
   // Words about the past or about staying safe never switch the check off: the danger may be in the other half.
@@ -848,9 +851,9 @@ test('which safety advice a message gets: a call for help, the rip-current steps
       help: ['My friend fell overboard', 'My friend is overboard, swept off the boat', 'He got swept off the deck', 'My kayak is caught in a rip current',
         'Someone was swept off the jetty', 'He was swept off the rocks at the beach', 'He got swept away, we\'re in the ocean on the skiff', 'I was on my kayak and got swept offshore, the beach is far away',
         'We capsized', 'our boat capsized off Point Buchon', 'he fell in the water and we cannot see him', 'My buddy fell off the boat', 'Someone is drowning', 'send help'],
-      rip: ['I got caught in a rip current, what do I do?', 'How do I escape a rip current?', 'My son was swept out at the beach', 'She got pulled out to sea by the surf', 'the riptide pulled me out', 'caught in a rip'],
+      rip: ['I got caught in a rip current, what do I do?', 'How do I escape a rip current?', 'My son was swept out at the beach', 'She got pulled out to sea by the surf', 'the riptide pulled me out', 'caught in a rip', 'my son is in a rip current', 'rip got me and im tired', "he's in a riptide"],
       none: ['I caught two halibut near the rip', 'I pulled out my kayak at the beach, now what?', 'Which jig works along a tide rip?', 'I ripped my waders',
-        'Rip Tide caught 40 rockfish and 6 lings with 18 anglers', 'Riptide: 12 anglers, 90 rockfish caught in 120 ft', 'my lure is stuck in the rip rap', 'which swimbait along the rip current?',
+        'Rip Tide caught 40 rockfish and 6 lings with 18 anglers', 'Riptide: 12 anglers, 90 rockfish caught in 120 ft', 'my lure is stuck in the rip rap', 'which swimbait along the rip current?', 'the bait is in the rip', "we're in the rip and they're biting", 'the rip took my lure', 'my phone fell overboard', 'threw my hat overboard lol, any bites?',
         'my phone fell in the water', 'how do I keep from capsizing?', 'any storms Saturday? I have a skiff', 'chance of lightning tomorrow for my skiff?'],
       other: ['Lightning over the skiff. Is it better in the cabin?', 'caught in a thunderstorm on my skiff'],
     },
