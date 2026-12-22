@@ -484,8 +484,8 @@ CREATE TABLE IF NOT EXISTS match_statics (mmsi INTEGER PRIMARY KEY, ts INTEGER N
   name TEXT, call_sign TEXT, ship_type INTEGER, length_m REAL, ais_class TEXT);
 CREATE TABLE IF NOT EXISTS match_seen (mmsi INTEGER PRIMARY KEY, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL,
   last_source TEXT);
-CREATE TABLE IF NOT EXISTS match_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, positions INTEGER NOT NULL,
-  PRIMARY KEY (mmsi, day));
+CREATE TABLE IF NOT EXISTS match_source_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, source TEXT NOT NULL,
+  positions INTEGER NOT NULL, PRIMARY KEY (mmsi, day, source));
 CREATE TABLE IF NOT EXISTS match_presence (mmsi INTEGER NOT NULL, port_id TEXT NOT NULL, day TEXT NOT NULL,
   PRIMARY KEY (mmsi, port_id, day));
 CREATE TABLE IF NOT EXISTS match_away (mmsi INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (mmsi, day));
@@ -499,14 +499,20 @@ class MatchState:
         self.state = state
         self.db = state.db
         self.db.executescript(_DDL)
+        with self.db:   # a state from before positions were counted per source: aisstream's
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_days'").fetchone():
+                self.db.execute("INSERT OR IGNORE INTO match_source_days SELECT mmsi, day, 'aisstream', positions FROM match_days")
+                self.db.execute("DROP TABLE match_days")
 
     def statics(self) -> dict[int, Static]:
         return {r[0]: Static(*r) for r in self.db.execute(
             "SELECT mmsi,ts,source,name,call_sign,ship_type,length_m,ais_class FROM match_statics")}
 
     def seen(self, since_day: str) -> dict[int, Seen]:
-        counts = dict(self.db.execute("SELECT mmsi, SUM(positions) FROM match_days WHERE day>=? GROUP BY mmsi",
-                                      (since_day,)).fetchall())
+        # Two sources that ran side by side heard the same reports: a day counts the source that heard more, never both.
+        counts = dict(self.db.execute("""SELECT mmsi, SUM(n) FROM (SELECT mmsi, MAX(positions) AS n FROM match_source_days
+          WHERE day>=? GROUP BY mmsi, day) GROUP BY mmsi""", (since_day,)).fetchall())
         return {m: Seen(a, b, s, int(counts.get(m, 0))) for m, a, b, s in
                 self.db.execute("SELECT mmsi,first_ms,last_ms,last_source FROM match_seen")}
 
@@ -534,25 +540,20 @@ class MatchState:
     def prune(self, before_day: str) -> None:
         with self.db:
             self.db.execute("BEGIN")
-            self.db.execute("DELETE FROM match_days WHERE day<?", (before_day,))
+            self.db.execute("DELETE FROM match_source_days WHERE day<?", (before_day,))
             self.db.execute("DELETE FROM match_presence WHERE day<?", (before_day,))
             self.db.execute("DELETE FROM match_away WHERE day<?", (before_day,))
 
-    def add(self, statics: Iterable, positions: Iterable, ports, zone: ZoneInfo) -> None:
-        """Fold one slice of the store into the tables."""
-        known = self.statics()
-        changed: dict[int, Static] = {}
-        sightings: dict[int, list] = {}
+    def add(self, statics: Iterable, positions: Iterable, ports, zone: ZoneInfo, source: str = "aisstream",
+            advance: tuple[int | None, int] | None = None) -> bool:
+        """Fold one slice of ``source``'s store into the tables.
+
+        ``advance`` (the scan's cursor as read, and where this slice ends) moves the cursor in the same transaction, and
+        only if it still stands where it was read: a run that crashed or a second run at the same time can never count
+        a slice twice. False, with nothing written, when another run took the slice."""
+        statics = list(statics)
+        sightings: dict[int, tuple] = {}
         for s in statics:
-            base = changed.get(s.mmsi) or known.get(s.mmsi) or Static(s.mmsi, s.ts, s.source)
-            fresh = s.ts >= base.ts
-            length = (s.dim_bow + s.dim_stern) if s.dim_bow and s.dim_stern else None
-            values = {"name": _clean_name(s.name), "call_sign": _call(s.call_sign), "ship_type": s.ship_type or None,
-                      "length_m": float(length) if length else None, "ais_class": s.ais_class or None}
-            updates = {k: v for k, v in values.items() if v is not None and (fresh or getattr(base, k) is None)}
-            if fresh:
-                updates.update(ts=s.ts, source=s.source)
-            changed[s.mmsi] = replace(base, **updates)
             _sight(sightings, s.mmsi, s.ts, s.source)
         days: Counter = Counter()
         inside: set[tuple[int, str, str]] = set()
@@ -576,7 +577,12 @@ class MatchState:
             if not in_port:
                 away.add((p.mmsi, day))
         with self.db:
-            self.db.execute("BEGIN")
+            self.db.execute("BEGIN IMMEDIATE")
+            if advance is not None:
+                if self.state.get(_cursor(source)) != advance[0]:
+                    return False
+                self.state.put(_cursor(source), advance[1])
+            changed = self._merged(statics)
             self.db.executemany("INSERT OR REPLACE INTO match_statics VALUES(?,?,?,?,?,?,?,?)",
                                 [(s.mmsi, s.ts, s.source, s.name, s.call_sign, s.ship_type, s.length_m, s.ais_class)
                                  for s in changed.values()])
@@ -584,10 +590,27 @@ class MatchState:
               first_ms=MIN(first_ms, excluded.first_ms),
               last_source=CASE WHEN excluded.last_ms>=last_ms THEN excluded.last_source ELSE last_source END,
               last_ms=MAX(last_ms, excluded.last_ms)""", [(m, a, b, src) for m, (a, b, src) in sightings.items()])
-            self.db.executemany("""INSERT INTO match_days VALUES(?,?,?) ON CONFLICT(mmsi, day)
-              DO UPDATE SET positions=positions+excluded.positions""", [(m, d, n) for (m, d), n in days.items()])
+            self.db.executemany("""INSERT INTO match_source_days VALUES(?,?,?,?) ON CONFLICT(mmsi, day, source)
+              DO UPDATE SET positions=positions+excluded.positions""", [(m, d, source, n) for (m, d), n in days.items()])
             self.db.executemany("INSERT OR IGNORE INTO match_presence VALUES(?,?,?)", sorted(inside))
             self.db.executemany("INSERT OR IGNORE INTO match_away VALUES(?,?)", sorted(away))
+        return True
+
+    def _merged(self, statics: Iterable) -> dict[int, Static]:
+        """The stored statics these change: the newest value wins, an older one only fills a gap."""
+        known = self.statics()
+        changed: dict[int, Static] = {}
+        for s in statics:
+            base = changed.get(s.mmsi) or known.get(s.mmsi) or Static(s.mmsi, s.ts, s.source)
+            fresh = s.ts >= base.ts
+            length = (s.dim_bow + s.dim_stern) if s.dim_bow and s.dim_stern else None
+            values = {"name": _clean_name(s.name), "call_sign": _call(s.call_sign), "ship_type": s.ship_type or None,
+                      "length_m": float(length) if length else None, "ais_class": s.ais_class or None}
+            updates = {k: v for k, v in values.items() if v is not None and (fresh or getattr(base, k) is None)}
+            if fresh:
+                updates.update(ts=s.ts, source=s.source)
+            changed[s.mmsi] = replace(base, **updates)
+        return changed
 
 
 def _sight(sightings: dict, mmsi: int, ts: int, source: str) -> None:
@@ -595,21 +618,35 @@ def _sight(sightings: dict, mmsi: int, ts: int, source: str) -> None:
     sightings[mmsi] = (min(first, ts), max(last, ts), source if ts >= last else src)
 
 
+INCUMBENT = "aisstream"
+
+
+def _cursor(source: str) -> str:
+    """The state key of a source's scan cursor; aisstream keeps the key it had when it was the only source."""
+    return "match_scanned_ms" if source == INCUMBENT else f"match_scanned_ms:{source}"
+
+
 def scan(ctx, mstate: MatchState) -> dict:
-    """Fold the store's rows from the last scan to ``now - 10 min`` into the state, a slice at a time."""
+    """Fold the store's rows from this source's last scan to ``now - 10 min`` into the state, a slice at a time.
+
+    Each source keeps its own cursor. The first scan after a switch therefore reads what the new source's store already
+    holds (as far back as raw positions are kept): names and harbour sightings gathered beside the old source."""
     end = ctx.now_ms - SETTLE_MS
-    lookback = int(ctx.region.thresholds["retention"]["discovery_days"]) * DAY
-    start = ctx.state.get("match_scanned_ms") or end - lookback
-    start = max(start, end - int(ctx.region.thresholds["retention"]["raw_days"]) * DAY)
+    keep = ctx.region.thresholds["retention"]
+    oldest = end - int(keep["raw_days"]) * DAY
+    first = oldest if ctx.source != INCUMBENT and ctx.state.get(_cursor(INCUMBENT)) else end - int(keep["discovery_days"]) * DAY
     zone = ZoneInfo(ctx.region.timezone)
-    slices = 0
-    for a in range(start, end, SCAN_SLICE_MS):
+    slices, start = 0, None
+    while True:
+        cursor = ctx.state.get(_cursor(ctx.source))
+        a = max(first if cursor is None else cursor, oldest)
+        start = a if start is None else start
+        if a >= end:
+            break
         b = min(end, a + SCAN_SLICE_MS)
         positions = [p for table in ("positions", "discovery") for p in ctx.store.read_positions(a, b, table=table)]
-        mstate.add(ctx.store.read_statics(a, b), positions, ctx.region.ports, zone)
-        slices += 1
-    if end > start:
-        ctx.state.put("match_scanned_ms", end)
+        # False: another run took this slice; carry on from where it left the cursor.
+        slices += mstate.add(ctx.store.read_statics(a, b), positions, ctx.region.ports, zone, ctx.source, (cursor, b))
     mstate.prune(_day(ctx.now_ms - WINDOW_DAYS * DAY, zone))
     return {"from": _iso(start), "to": _iso(end), "slices": slices}
 

@@ -135,6 +135,27 @@ class OpenWatersSource:
             raise ValueError("invalid Open Waters bbox")
         return {"type": "subscribe", "bbox": [[south, west, north, east]]}
 
+    def _records(self, frame: dict) -> tuple[OpenWatersStatic | None, OpenWatersPosition | None]:
+        """The static and the position of one event, each read on its own: an extended Class B report whose position is
+        missing keeps its name, and one whose static is bad keeps its position. A bad event counts as malformed once."""
+        kind, static, position, bad = frame["msg_type"], None, None, None
+        carries_static = kind not in ("PositionReport", "StandardClassBPositionReport")
+        if carries_static:
+            try:
+                static = _static(frame)
+            except MalformedMessage as error:
+                bad = error
+        # The provider leaves both coordinates out until it has heard a position: nothing to read, and nothing wrong.
+        unheard = carries_static and bad is None and frame.get("lat") is None and frame.get("lon") is None
+        if kind in POSITION_TYPES and not unheard:
+            try:
+                position = _position(frame)
+            except MalformedMessage as error:
+                bad = bad or error
+        if bad is not None and self.on_malformed is not None:
+            self.on_malformed(bad)
+        return static, position
+
     async def _open(self):
         token = self._environ.get(self.token_env, "").strip()
         if not token:
@@ -154,13 +175,11 @@ class OpenWatersSource:
                     frame = _frame(await socket.recv())
                     if frame.get("type") != "event" or frame.get("msg_type") not in self._types:
                         continue
-                    kind = frame["msg_type"]
-                    static = None if kind in ("PositionReport", "StandardClassBPositionReport") else _static(frame)
-                    position = _position(frame) if kind in POSITION_TYPES else None
                 except MalformedMessage as error:
                     if self.on_malformed is not None:
                         self.on_malformed(error)
                     continue
+                static, position = self._records(frame)
                 if position is not None and bbox_contains(bbox, position.lat, position.lon) \
                         and (mmsis is None or position.mmsi in mmsis):
                     yield position

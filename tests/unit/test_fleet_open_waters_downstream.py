@@ -98,6 +98,24 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(len(read([event(1, 'ShipStaticData', SHIP, lat=None, lon=None)])[0]), 1, 'no known position yet')
 
 
+    def test_an_extended_class_b_report_keeps_whichever_half_is_good(self):
+        extended, body = 'ExtendedClassBPositionReport', {'Name': 'TEST BOAT', 'Type': 30, 'Sog': 4.2}
+        for changes, statics, positions, malformed in (
+                ({}, 1, 1, 0),
+                ({'lat': None, 'lon': None}, 1, 0, 0),                 # no position heard yet: not an error
+                ({'lat': None}, 1, 0, 1), ({'lat': 95.0}, 1, 0, 1),    # a broken position
+                ({'message': 'broken'}, 0, 1, 1),                      # a broken static
+                ({'message': 'broken', 'lat': 95.0}, 0, 0, 1), ({'source': None}, 0, 0, 1)):
+            with self.subTest(changes=changes):
+                records, bad = read([event(1, extended, body, **changes), event(2)])
+                kept = records[:-1]      # the event after it is always read
+                self.assertEqual((sum(isinstance(r, AisStatic) for r in kept), sum(isinstance(r, AisPosition) for r in kept), bad),
+                                 (statics, positions, malformed))
+                self.assertEqual([r.name for r in kept if isinstance(r, AisStatic)], ['TEST BOAT'] * statics)
+        self.assertEqual(read([event(1, extended, {'Name': ''}, lat=None, lon=None)]), ([], 0))
+        self.assertEqual(read([event(1, lat=None, lon=None)]), ([], 1), 'a plain position report needs its position')
+
+
 class ListenerTests(unittest.TestCase):
     def test_statics_go_to_the_open_waters_store_only(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -177,6 +195,87 @@ class ProcessorTests(unittest.TestCase):
                          ('TEST BOAT', 'WTS1234', 30, 'open-waters'))
         self.assertGreater(seen['sighting'].positions_30d, 0)
         self.assertEqual(match.SOURCE_URLS['open-waters'], 'https://openwaters.io/ais/')
+
+    def scan(self, source, now=None, state=None):
+        """One matcher scan of ``source``'s store on the region's state file; the matcher's state after it."""
+        opened = state or process.State(self.root / 'state.sqlite')
+        if state is None:
+            self.addCleanup(opened.close)
+        ctx = process.Context(REGION, None, process.STORES[source](self.root), opened, self.root, now or self.now, source, 'run')
+        mstate = match.MatchState(opened)
+        match.scan(ctx, mstate)
+        return mstate
+
+    def test_a_switch_reads_what_open_waters_stored_before_it(self):
+        other, day = MMSI + 1, 24 * HOUR
+        old = [OpenWatersPosition(**{**vars(p), 'mmsi': m, 'ts': p.ts - back, 'source': 'aishub'}, station='s', attribution='')
+               for m, back in ((MMSI, 0), (other, 9 * day)) for p in track()]
+        OpenWatersStore(self.incumbent).write(positions=old, statics=[
+            AisStatic(other, T0 - 9 * day, 'ONLY HERE', 'WTS9', None, 30, 12, 6, 3, 3, 'A', 'open-waters')])
+        before = self.scan('aisstream')
+        self.assertEqual((before.statics(), before.seen('2026-01-01')), ({}, {}), 'the old source heard neither boat')
+        after = self.scan('open-waters', self.now + HOUR)
+        self.assertEqual(after.statics()[other].name, 'ONLY HERE')
+        self.assertEqual(set(after.seen('2026-01-01')), {MMSI, other})
+        self.assertTrue(after.presence('2026-01-01')[other], 'harbour sightings too')
+        # Back to aisstream: its own cursor stands, so nothing is read twice.
+        self.assertEqual(self.scan('aisstream', self.now + HOUR).seen('2026-01-01'), after.seen('2026-01-01'))
+
+    def test_a_newer_name_from_the_old_source_is_not_replaced_by_an_older_one(self):
+        name = lambda ts, text, call, source: AisStatic(MMSI, ts, text, call, None, None, None, None, None, None, 'A', source)
+        self.incumbent.write(statics=[name(T0 + HOUR, 'NEW NAME', None, 'aisstream')])
+        OpenWatersStore(self.incumbent).write(statics=[name(T0, 'OLD NAME', 'WTS1234', 'open-waters')])
+        self.scan('aisstream')
+        static = self.scan('open-waters').statics()[MMSI]
+        self.assertEqual((static.name, static.call_sign), ('NEW NAME', 'WTS1234'), 'the older one only fills the gap')
+
+    def test_reports_both_sources_heard_are_counted_once(self):
+        self.incumbent.write(positions=track())
+        self.fill('aishub')
+        once = self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d
+        self.assertEqual(once, len(track()))
+        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, once)
+
+    def test_a_slice_is_never_counted_twice_by_a_retry_or_a_second_run(self):
+        self.fill('aishub')
+        crashed = process.State(self.root / 'state.sqlite')
+        self.addCleanup(crashed.close)
+        # A run that dies while it writes leaves neither counts nor cursor.
+        with mock.patch.object(match.MatchState, '_merged', side_effect=RuntimeError('crash')), self.assertRaises(RuntimeError):
+            self.scan('open-waters', state=crashed)
+        self.assertIsNone(crashed.get('match_scanned_ms:open-waters'))
+        # A second run finishes the whole scan while the first is about to write its first slice.
+        rival = process.State(self.root / 'state.sqlite')
+        self.addCleanup(rival.close)
+        add, raced = match.MatchState.add, []
+
+        def late(mstate, *args):
+            if not raced:
+                raced.append(True)
+                self.scan('open-waters', state=rival)
+            return add(mstate, *args)
+        with mock.patch.object(match.MatchState, 'add', late):
+            state = self.scan('open-waters', state=crashed)
+        self.assertEqual(state.seen('2026-01-01')[MMSI].positions_30d, len(track()))
+        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, len(track()))
+
+    def test_a_state_from_before_the_change_keeps_its_counts_and_cursor(self):
+        self.incumbent.write(positions=track())
+        state = process.State(self.root / 'state.sqlite')
+        state.db.executescript('CREATE TABLE match_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, positions INTEGER NOT NULL, PRIMARY KEY (mmsi, day))')
+        state.db.execute("INSERT INTO match_days VALUES(?, ?, 5)", (MMSI, datetime.fromtimestamp(T0 / 1000, timezone.utc).date().isoformat()))
+        state.db.execute('CREATE TABLE IF NOT EXISTS match_seen (mmsi INTEGER PRIMARY KEY, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_source TEXT)')
+        state.db.execute("INSERT INTO match_seen VALUES(?, 1, 2, 'aisstream')", (MMSI,))
+        state.put('match_scanned_ms', self.now - match.SETTLE_MS)
+        state.close()
+        for _ in range(2):
+            self.assertEqual(self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d, 5, 'kept once, and nothing scanned again')
+
+    def test_open_waters_ranks_after_aisstream_and_before_the_backfill(self):
+        order = process.SOURCE_PRECEDENCE
+        self.assertLess(order.index('aisstream'), order.index('open-waters'))
+        self.assertLess(order.index('open-waters'), order.index('marinecadastre'))
+        self.assertEqual(set(process.STORES) - set(order), set(), 'every source the processor reads has a rank')
 
     def test_the_scheduled_run_follows_the_regions_primary_source(self):
         self.fill('aishub')
