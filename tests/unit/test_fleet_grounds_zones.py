@@ -6,7 +6,8 @@ registry or match rule never adds a boat or an owner; one boat page is never two
 under two spellings is never two owners); every zone says its boats are only "likely"
 identified; two shown zones can never be differenced down to one or two boats; no block wholly inside protected areas is
 shown, and protected areas that cannot be read stop the build; blocks are ordered by the tested survey value only,
-and a reach table that cannot be read stops the build; a CRFS -9999 is unavailable, never a zero catch; a changed
+among the blocks really shown; a reach table that cannot be read or lacks a trip type, and inputs that leave no usable
+trip, stop the build and leave the earlier map as it was; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
 """
@@ -19,6 +20,7 @@ import stat
 import tempfile
 import types
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from skippercast import http
@@ -445,14 +447,34 @@ class ZonesCommandTest(unittest.TestCase):
 
             def no_fetch(url):
                 raise AssertionError("a layer was asked for")
-            for path, text in ((counts_file, ""), (pages, "{}"), (pages, json.dumps({"boat-0": {"length_ft": None}})), (pages, None)):
+            for path, text, wrong in ((counts_file, "", " 0 stored boat-days, 4 boat-page lengths"), (pages, "{}", " 0 boat-page lengths"),
+                                      (pages, json.dumps({"boat-0": {"length_ft": None}}), " 0 boat-page lengths"),
+                                      (pages, None, " 0 boat-page lengths")):
                 with self.subTest(path=path.name, text=text):
                     path.unlink() if text is None else path.write_text(text)
-                    with self.assertRaisesRegex(ValueError, "boat-days|boat-page lengths"):
+                    with self.assertRaisesRegex(ValueError, wrong):
                         cli.run_zones(args, no_fetch, region=region, region_port=lambda c: "harbor-a",
                                       layer_url=CRFS_URL, areas_url=AREAS_URL)
                     counts_file.write_text(stored)
                     pages.write_text(lengths)
+            # Every input is there and readable, but they do not fit together. The second table fits all rows but one.
+            strangers = {"vessels": [{**v, "name": f"Other {v['id']}"} for v in registry(["o", "p", "q", "r"])["vessels"]]}
+            full_day = stored + json.dumps({**rows[0], "date": "2026-07-09", "trip_type": "Full Day Trip"}) + "\n"
+            args.reach_table = str(table)
+            for path, text, wrong in ((pages, json.dumps({"other-boat": {"length_ft": 51.0}}), "no usable trip.*'unmatched': 4"),
+                                      (registry_file, json.dumps({"vessels": []}), "no usable trip.*'unmatched': 4"),
+                                      (registry_file, json.dumps(strangers), "no usable trip.*'unmatched': 4"),
+                                      (counts_file, stored.replace("Rockfish", "Bonito"), "no usable trip.*'no-group-catch': 4"),
+                                      (table, json.dumps([["halfday", 5.0]]), "no reach for these trip types.*1/2 Day Trip"),
+                                      (counts_file, full_day, "no reach for these trip types: .'Full Day Trip'.")):
+                with self.subTest(path=path.name, wrong=wrong):
+                    before = path.read_text()
+                    path.write_text(text)
+                    with self.assertRaisesRegex(ValueError, wrong):
+                        cli.run_zones(args, no_fetch, region=region, region_port=lambda c: "harbor-a",
+                                      layer_url=CRFS_URL, areas_url=AREAS_URL)
+                    path.write_text(before)
+            args.reach_table = None
             self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
             # The same rows, but this registry knows only two owners: nothing may be shown.
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-1", "owner-1"])))
@@ -488,6 +510,7 @@ class ZonesCommandTest(unittest.TestCase):
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
             self.written = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.geojson").read_text())
+            self.document = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.json").read_text())
             return summary["zones"]["shown"], summary["trips_skipped"].get("unmatched", 0)
 
     def test_the_written_map_never_gives_one_owner_away(self):
@@ -502,6 +525,23 @@ class ZonesCommandTest(unittest.TestCase):
                     seen = {f["properties"]["zone"]: tuple(f["properties"][k] for k in ("trips", "boats", "owners", "evidence_partial"))
                             for f in self.written["features"]}
                     self.assertEqual(seen, {"1-1": (3, 3, 3, False), "1-2": middle, "1-3": (3, 3, 3, False)})
+
+    def test_a_block_left_out_by_the_last_check_leaves_the_order_and_the_shares(self):
+        # With the step rule switched off, the two middle blocks of the map above give one owner away: the last check drops
+        # both. They hold the most samples, so a rank or a share that still counts them is wrong for the two others.
+        rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A" if c in "abc" else "Town B") for c in "abcdef"]
+        vessels = [(f"Boat {c}", "harbor-a" if c in "abc" else "harbor-b", o) for c, o in zip("abcdef", "ABCABD", strict=True)]
+        blocks = (("1-1", 34.95, -120.0, 2.0, 3.0, 10), ("1-2", 35.083, -120.0, 2.0, 3.0, 40),
+                  ("1-4", 35.1, -120.0, 2.0, 3.0, 50), ("1-3", 35.217, -120.0, 2.0, 3.0, 30))
+        with mock.patch.object(zones, "_hold_back_small_steps", return_value=set()):
+            self.assertEqual(self.shown([rows], vessels, points=(PORT, (35.167, -120.0)), blocks=blocks), (2, 0))
+        self.assertEqual(self.document["summary"]["zones"]["differencing_suppressed"], 2)
+        self.assertEqual({f["properties"]["zone"]: f["properties"]["survey_rank"] for f in self.written["features"]},
+                         {"1-1": 0.25, "1-3": 0.75})
+        scores = {z["zone"]: z["score"] for z in self.document["zones"]}
+        self.assertEqual({zone: (s["survey_rank"], s["observed_share"]) for zone, s in scores.items()},
+                         {"1-1": (0.25, 0.25), "1-3": (0.75, 0.75)})
+        self.assertAlmostEqual(sum(s["expected_share"] for s in scores.values()), 1.0, places=4)
 
     def test_one_boat_page_in_two_windows_never_counts_as_two_boats(self):
         # One page printed at two ports, where the registry has a same-length namesake with another owner in each.
