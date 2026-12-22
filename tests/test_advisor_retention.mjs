@@ -108,6 +108,7 @@ function seed() {
   state('advisor.link.web-new', old); state('advisor.share.angler', old); state('advisor.share.skipper', recent);
   // Hardening: crew invitations (72 h) and declines (30 days of silence) age out with the rest.
   state('advisor.crewinvite.angler', old); state('advisor.crewdecline.boat-1.angler', old); state('advisor.crewdecline.boat-1.skipper', recent);
+  state('advisor.stopwait.angler.SM1', old);   // AGE-6621: an opt-out whose webhook died while it waited
   state('advisor.once.noconsent.boat-1', old);
   state('advisor.once.instagram.boat-1', old); state('advisor.once.autopub.boat-gone', old);
   state('advisor.once.homeport.angler', old); state('advisor.once.homeport.contact-gone', old);

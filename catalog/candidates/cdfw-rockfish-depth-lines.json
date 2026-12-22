@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "cdfw-rockfish-depth-lines",
+  "name": "CDFW Rockfish Conservation Area boundary lines off California (30, 40, 50, 100 and 150 fathoms)",
+  "sector_ids": ["del-norte", "crescent-city-humboldt", "humboldt-cape", "north-mendocino", "fort-bragg-arena", "arena-bodega", "bodega-reyes", "reyes-pigeon", "pigeon-monterey", "monterey-sur", "big-sur", "sur-san-simeon", "cambria-morro", "morro-conception", "conception-ventura", "ventura-los-angeles", "los-angeles-orange", "orange-san-diego", "san-diego-border"],
+  "need_ids": ["regulations"],
+  "documentation_url": "https://www.fisheries.noaa.gov/resource/data/depth-based-boundary-lines-west-coast",
+  "access_url": "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds3144_fnu/FeatureServer/0",
+  "access_status": "accessible",
+  "rights": {
+    "license": null,
+    "terms_url": null,
+    "redistribution_reviewed": false
+  },
+  "spatial": {
+    "bounds": null,
+    "resolution_m": null,
+    "horizontal_crs": "WGS84 transformed service geometry requested for review; original service geometry is Web Mercator EPSG:3857",
+    "vertical_datum": null,
+    "footprint_kind": "measured-geometry",
+    "footprint_url": "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds3144_fnu/FeatureServer/0",
+    "resolution_basis": "inspected"
+  },
+  "temporal": {
+    "source_time": null,
+    "checked_at": "2026-12-22T05:13:27Z",
+    "update_cadence": "Compare with NOAA's current waypoint files before each new season's depth rules are reviewed",
+    "coverage_start": "2023-11-20",
+    "coverage_end": null
+  },
+  "evidence": [
+    {
+      "url": "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds3144_fnu/FeatureServer/0",
+      "supports": "Direct service inspection found 71 line features with a depth in fathoms, a management area and a name. San Clemente Island's 50-fathom line comes in two pieces."
+    },
+    {
+      "url": "https://www.fisheries.noaa.gov/s3/2026-09/rca-lines-latlongs-august-2026.zip",
+      "supports": "NOAA's 50-fathom waypoint file named 01012025, compared point by point on 2026-12-21: south of 34 27 N every waypoint is within 1 metre of the CDFW line, and the two extra CDFW points lie on NOAA's San Clemente line."
+    },
+    {
+      "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+      "supports": "CDFW states that the recreational limit is this boundary line of connected waypoints from 50 CFR 660 Subpart C."
+    }
+  ],
+  "limitations": [
+    "The lines are legal boundaries that approximate depth. They are not soundings and not for navigation.",
+    "The layer says it is current as of 2023-11-20. Only the 50-fathom line south of 34 27 N was compared with NOAA's current file.",
+    "The lines carry no season. Which side is open on which day comes from a separately reviewed rules file.",
+    "The service states no licence. Private use only until its terms are reviewed."
+  ],
+  "producer": {
+    "name": "California Department of Fish and Wildlife, Marine Region, from NOAA Fisheries waypoints",
+    "url": "https://wildlife.ca.gov/Conservation/Marine/GIS"
+  },
+  "variables": ["area_name", "depth_fathoms", "management_area"],
+  "units": {
+    "area_name": null,
+    "depth_fathoms": "fathoms",
+    "management_area": null
+  },
+  "provenance": {
+    "access_service": "CDFW ArcGIS FeatureServer for BIOS ds3144",
+    "raw_sha256": null,
+    "transformations": [
+      "Join line pieces that share an end; require every named piece and one unbroken coastal line.",
+      "Classify private map blocks as shoreward or seaward; publish nothing."
+    ]
+  }
+}

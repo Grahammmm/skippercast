@@ -46,6 +46,14 @@ An issue titled "Published feed is stale: forecast:<model>" means the site still
 - All four models late at once, while the live feed is current, points to our own publishing step and not to a provider. Look for `Forecast tiles` and `Feed branch` messages in the same log.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
 
+## The app has no forecast or tides somewhere
+
+An issue titled "Published feed is stale: app forecast and tides" means at least one region of the app lacks wind and seas for one of the next 72 hours, or tides for the next day. Its text names each region and what the app has instead, and a `changed:` comment follows when that changes. The check reads the packs the app itself loads, so visitors see the gap now, also when every feed is fresh. The run fails only when no region is complete.
+
+- `no current forecast` in every region: both NOAA runs are too old for the app and the European runs do not cover them. Follow "A forecast model stalled" above.
+- `no tides`: look at `sources.tides` in `$SITE/feeds/data/regions/<id>/latest.json`. When its status is not `ok`, restart the daily feed with `gh workflow run daily-data.yml --ref main`.
+- "Feed freshness unknown: app forecast and tides": `$SITE/deploy.json` or the `edition` file in `catalog/forecast-health.json` could not be read. Nothing is known about the regions. If the app has moved, correct that entry.
+
 ## The intelligence layers stalled
 
 An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red. What a failed step has written stays in `var/live-intelligence` and is never published.
