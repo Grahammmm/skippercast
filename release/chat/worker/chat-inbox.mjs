@@ -7,8 +7,8 @@ import {call} from './chat-consent.mjs';
 const reference=value=>typeof value==='string' && /^[a-f0-9-]{36}$/.test(value);
 export const lifetime=10*60000;
 // An unposted photo deletes itself after 90 days and its consent record stays
-// four years, as G decided on 2026-12-20 (legal question O-12). G or Mike
-// records a post by hand.
+// four years, as the owner decided on 2026-12-20. A reviewer records a post
+// by hand.
 export const keep=90*86400000;
 const retry=5*60000;
 const tidy=({posted,...row})=>posted?{...row,posted}:row;

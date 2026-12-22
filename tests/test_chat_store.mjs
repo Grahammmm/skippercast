@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, relative} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 
@@ -60,9 +60,20 @@ test('the storage Worker is private, and its files are the reviewed ones', async
   assert.equal(config.preview_urls, false);
   for (const name of ['route', 'routes', 'vars', 'assets', 'triggers']) assert.ok(!(name in config), name);
   assert.match(source.commit, /^[0-9a-f]{40}$/);
-  const shipped = ['store.json', ...readdirSync(join(repo, 'release/chat/worker')).map(name => 'worker/' + name)];
-  assert.deepEqual(Object.keys(source.files).sort(), shipped.sort());
-  for (const [name, expected] of Object.entries(source.files)) assert.equal(createHash('sha256').update(read(name)).digest('hex'), expected, name);
+  // `files` is the storage Worker. `site` is Chat's part of the site; a change there must not restart the storage.
+  const listed = {...source.files, ...source.site};
+  assert.equal(Object.keys(listed).length, Object.keys(source.files).length + Object.keys(source.site).length);
+  const shipped = readdirSync(join(repo, 'release/chat'), {recursive: true, withFileTypes: true}).filter(f => f.isFile() && f.name !== 'source.json')
+    .map(f => relative(join(repo, 'release/chat'), join(f.parentPath, f.name)));
+  assert.deepEqual(Object.keys(listed).sort(), shipped.sort());
+  for (const [name, expected] of Object.entries(listed)) assert.equal(createHash('sha256').update(read(name)).digest('hex'), expected, name);
+  const needed = new Set();
+  (function follow(name) {
+    if (needed.has(name)) return;
+    needed.add(name);
+    for (const [, ref] of read(name).matchAll(/from ['"]\.\/([^'"]+)['"]/g)) follow('worker/' + ref);
+  })(JSON.parse(read('store.json')).main);
+  assert.deepEqual([...needed, 'store.json'].sort(), Object.keys(source.files).sort());
   const {default: handler, ...classes} = await import('../release/chat/' + config.main);
   assert.deepEqual(Object.keys(classes).sort(), [...config.migrations[0].new_sqlite_classes].sort());
   assert.equal((await handler.fetch()).status, 404);

@@ -1,13 +1,38 @@
 {
-  "commit": "a31ab75cf29428c2f2592ab0dc3fa5f58a7879c3",
+  "commit": "9cb9e92a38e00de5ee899174ef8d6e0be66f6e0f",
   "files": {
     "store.json": "6ac1e2ee0742b4cbced84165e8fb4504465a741a3e2ce0224f7b3e0e0cea8fbb",
-    "worker/chat-budget.mjs": "5cd77cb8bada99e4825f05a420cf79631d3c92f29c7d820153d995d363e560aa",
+    "worker/chat-budget.mjs": "5ff2efc70b658c4075193f7058c5a613b6d12ef456f133494a42409a8dfbb075",
     "worker/chat-consent.mjs": "8e921cfbc1245457358e473ec8f146f2212df39ae1bd33435ca9454d3454fa8d",
-    "worker/chat-inbox.mjs": "6ae2dd1a67d296c68650a7514ae2967a84b19ea67a2cd91dc2f19750a85d8124",
+    "worker/chat-inbox.mjs": "47155c94e07e507cdce5982b20d082342c24039800ed2562981783376d459a58",
     "worker/chat-jpeg.mjs": "f4ef11959a4aab413dd75e9b9b6f6e30848c20ee488dc84679f23208905d8b2f",
     "worker/chat-permission.mjs": "582699d43f3d7787c509eac39556f25bf2c9d80d79ab330d1ee600e25e295811",
     "worker/chat-room.mjs": "68432a0d99356b26ceded73f90623652a5e2cb4bec05a305639bec6c939c4c48",
     "worker/chat-store.mjs": "c1e8fcf7564a37fd6a620b899b6d5a6a820bc643469bee35a844b9632c4bee7e"
+  },
+  "site": {
+    "public/friend.js": "380ec4352533c58853c1036c3287a152af21d8abde54c581dd56b8bb8d70839e",
+    "tools/buddy/answers.js": "45d316cf326bb9964d53f9b28b2aca82b255b32b07a28e667e4198ff37947ee0",
+    "tools/buddy/buddy.css": "78160325de2119e19a0042f87f36309889d94da0a6b29cdee116c1addb41ede0",
+    "tools/buddy/buddy.js": "6d5ab67c389d6e5f272f0168167485f12118eb1cd8abda207db9124b062bdbe1",
+    "tools/buddy/catch.js": "efcb60f2ea1196191a00b1aaa1ddd44a77ddbca2923f27de0acaecc63ca34cec",
+    "tools/buddy/files.mjs": "7212de770cc066a9e0c6ead7a968bbb2a189711ab931dff2f7e8ca0b6a588dd7",
+    "tools/buddy/guard.js": "8d43373860f1638e944261e0d971b2276770759e7bcb05331f8997ebd2e33ace",
+    "tools/buddy/model.mjs": "8ea70f647e9687ccc3b497a53a226651558f34b29a14be2c7ba7ef69f9935265",
+    "tools/buddy/site.js": "95afaafc16eb66f22a176dd3fa30cd994e60d7d4ede196c679985bf292b7b50f",
+    "tools/buddy/start.js": "2f02b6d9ff268a6f35ba8ccf9c38d830bdd4244a440518a836173343d7811b96",
+    "worker/chat-agreement.mjs": "84dc8ea3546cf1dd7a4281ffcf2491f3e88a660a56fab18785a1da124e94bfe7",
+    "worker/chat-ai.mjs": "b08d0899b77db8b124e9391e1ff6df3590939650d1e222bea9255e9f8573e070",
+    "worker/chat-body.mjs": "0ff2a5259cc564814ce0113283123c55c3500c56250316783834a11bb6a93c30",
+    "worker/chat-device.mjs": "b10b98e39af4fa6fcf5d2fc048d97ef739d9f5751553c47c984dc1b70110da74",
+    "worker/chat-forecast.mjs": "39e6991df9d24681826e9ef1d87948016ff27988b2116214f4ec0831f6099f74",
+    "worker/chat-photo.mjs": "2936ede78d3d1b909fba44c8976e18c9291a1d9350fb8114b6d547ce417c1aca",
+    "worker/chat-policy.mjs": "d34a8d1acea807ce3bb53d3805db6eb8004271418b096d63d6587a2208959cb2",
+    "worker/chat-review.mjs": "65ee6260dbcc5601299a2a4c051ea41ade1dea3c34c83b51c073411db9e45fec",
+    "worker/chat-share.mjs": "f1d4fa3888cac3562053043d525febd8691d7e845bbbb1dcb149fef4eb92e5fa",
+    "worker/chat-sign.mjs": "b5deaa7ed8d52d68aff241d7d184d36affdc3c68a67bc6a7389b6965de7a6803",
+    "worker/chat-tips.mjs": "2a1f62ac996561c56289010570b17ba477855b0bc49ad8567be202e316bc4a05",
+    "worker/chat-widget.mjs": "32e5ad01816ae3c4490fab87c23727c711764ee284e4e6d947f014e81f44de03",
+    "worker/chat.mjs": "097eb3fc03440e01024598b273b717f9d1e0a3a2d231df232724181d474dc258"
   }
 }
