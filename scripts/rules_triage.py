@@ -199,12 +199,19 @@ def read_bundles(archive, reader, documents):
     calls, proposals, problems = 0, [], []
     current = {d[:16] for row in documents.values() for d in row['changed']}
     for folder in sorted((archive / 'proposals').glob('*')):
-        if folder.name not in current or (folder / 'proposal.json').exists() or calls >= MAX_READS:
+        if folder.name not in current or (folder / 'proposal.json').exists():
+            continue
+        latest = folder / 'new.txt'
+        if not latest.is_file():  # a scan or a file with no text: nothing a text reader could say
+            atomic_json(folder / 'proposal.json', {'unread': True, 'rule_change': False, 'changes': [],
+                        'why': 'No text could be read from this document. Open it and compare by hand.'}, indent=2)
+            proposals.append(str(folder / 'proposal.json'))
+            continue
+        if calls >= MAX_READS:
             continue
         calls += 1
         try:
-            latest = folder / 'new.txt'
-            proposal = check_answer(reader(folder / 'prompt.md'), latest.read_text() if latest.is_file() else None)
+            proposal = check_answer(reader(folder / 'prompt.md'), latest.read_text())
         except (OSError, ValueError, subprocess.SubprocessError) as error:  # no proposal saved: retried next run
             problems.append(f'{folder.name}: reading failed ({type(error).__name__})')
             continue
