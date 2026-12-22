@@ -287,7 +287,7 @@ class RateAndCacheTest(unittest.TestCase):
                     self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
 
     def test_existing_0644_cache_entry_is_made_0600_before_a_cache_hit(self):
-        url = counts.day_url(DAY)
+        url = "https://reports.example.org/day"  # not the publisher: the client refuses it (http.REPORT_SITES)
         with tempfile.TemporaryDirectory() as tmp:
             cache = http.HTTPCache(Path(tmp) / "http-cache")
             cache.store(url, b"<html>page</html>", http.Headers([("ETag", '"v1"')]))
@@ -297,7 +297,7 @@ class RateAndCacheTest(unittest.TestCase):
             old = os.umask(0)
             try:
                 session, script, _ = http_fixture.session((304, b"", {"ETag": '"v1"'}), cache=cache,
-                                                          allowed_hosts=[counts.HOST])
+                                                          allowed_hosts=["reports.example.org"])
                 hit = session.get(url)  # the rerun: conditional GET answered 304, body served from the cache
             finally:
                 os.umask(old)
