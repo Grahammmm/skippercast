@@ -118,7 +118,9 @@ and the Unknown cases.
 
 The feeds keep `ok`, `stale`,
 `missing`, `failed` and `retained` distinct, and retained data keeps its
-original retrieval time. When no station in a configured chain is fresh, the
+original retrieval time. One exception: tides are worked out days ahead, so when
+a tide read fails, a table read less than 12 hours ago stays `ok` under its own
+check time, and `issue` names the failure. When no station in a configured chain is fresh, the
 collector serves the newest data by its own clock, so an older retained reading
 never replaces a newer stale one
 ([station priorities](operations/station-failover.md)).

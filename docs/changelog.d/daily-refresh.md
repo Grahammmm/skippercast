@@ -1,0 +1,1 @@
+- Daily ocean data, such as wave buoys, water level and river flow, now refreshes about every 5 hours instead of once a day.

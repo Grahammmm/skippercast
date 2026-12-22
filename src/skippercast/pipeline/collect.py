@@ -738,7 +738,7 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
         jobs.append(("gliders", "IOOS Glider DAC newest glider profiles (gliders.ioos.us ERDDAP)", "glider",
                      parsers.GLIDER_TABLEDAP + "allDatasets.html", GLIDER_MAX_AGE, glider_loader(bounds, now),
                      client_factory(erddap_polite.default_session())))
-    def run(job):
+    def read_job(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)
             return budgeted(lambda skip: source(*job[:5], skip or job[5], now=now, previous=old_sources.get(job[0]),
@@ -769,10 +769,17 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             return source(job[0], job[1] if used == stations[role] else backup_name,
                           job[2], url, job[4], load, now, old)
         return ordered_source(station_chain(stations, role), read_station, now, old_sources.get(job[0]))
+    def run(job):
+        row = read_job(job)
+        if job[0] == "tides":
+            from .failover import keep_good_tides, station_chain
+            row = keep_good_tides(row, old_sources.get("tides"), station_chain(stations, "tide"), now)
+        return row
     with ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(run, jobs):
             sources[result["id"]] = result
-            print(f"{result['id']}: {result['status']}", flush=True)
+            kept = f" ({result['issue']})" if result["status"] == "ok" and result.get("issue") else ""
+            print(f"{result['id']}: {result['status']}{kept}", flush=True)
     # Refetch the latest seven completed local dates for late corrections. Older
     # successful day facts are reused with their original retrieval timestamps.
     report_jobs = []
