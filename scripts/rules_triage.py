@@ -26,6 +26,8 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+
 from skippercast.pipeline import cdfw_groundfish
 from skippercast.pipeline.collect import Client, source
 from skippercast.pipeline.regulation_review import jurisdiction_files, keeping_client
