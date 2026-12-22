@@ -56,6 +56,13 @@ test('each status changes on its own day, across January 1, 2027', () => {
   assert.deepEqual(states('rockfish', '2027-01-01'), ['closed', 'closed', 'closed', 'closed', 'open']);
   assert.match(answer('rockfish', '2026-12-31'), /^By boat, yes in the Northern, Mendocino and Central areas through December 31/);
   assert.match(answer('rockfish', '2027-01-01'), /^By boat, no\./);
+  // Sheephead: boats close on January 1. Crab: open, and every open row says traps are banned through January 1.
+  const sheephead = SEASONS.rows.find(r => /sheephead/.test(r.label));
+  assert.deepEqual(['2026-12-31', '2027-01-01', '2027-01-08'].map(d => current(sheephead.spans, d)?.status), ['open', 'closed', 'closed']);
+  for (const r of SEASONS.rows.filter(r => r.fish === 'dungeness' && current(r.spans, '2026-12-30').status === 'open')) {
+    assert.match(current(r.spans, '2027-01-01').text, /No crab traps until 8:01 a\.m\. on January 2, 2027/, r.label);
+    assert.doesNotMatch(current(r.spans, '2027-01-02').text, /No crab traps/, r.label);
+  }
   // Salmon: closed for 2026, then no dates. Never open.
   assert.deepEqual([states('salmon', '2026-12-31'), states('salmon', '2027-01-01')], [['closed'], ['check']]);
   assert.match(answer('salmon', '2027-01-01'), /^Not that we can confirm/);
