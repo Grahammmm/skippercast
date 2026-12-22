@@ -12,9 +12,8 @@ from unittest.mock import patch
 
 from scripts.live_loop import intelligence_due, main, next_slot
 from scripts.report_conditions import summarize
-from tests._support import NOW
+from tests._support import NOW, ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
 
 # Stands in for every python step of the cycle: records it and leaves the files the later steps copy.
 PYTHON = '''#!/usr/bin/env bash
