@@ -20,6 +20,7 @@
 // declared in env.ts but unused on this route.
 import {advisorLog} from '../log.ts';
 import {hex} from '../ids.ts';
+import {SendExpired} from '../channels/claim.ts';
 import type {Env} from '../../env.ts';
 
 /** Graph API version (developers.facebook.com/docs/graph-api/changelog/versions, checked 2026-10-04: v26.0 released 2026-07-29). */
@@ -131,6 +132,7 @@ export async function graph<T = Record<string, unknown>>(cfg: MetaConfig, method
         ? await fetcher(`${url}?${all}`, {method, signal: AbortSignal.timeout(TIMEOUT_MS)})
         : await fetcher(url, {method, signal: AbortSignal.timeout(TIMEOUT_MS), headers: {'content-type': 'application/x-www-form-urlencoded'}, body: all.toString()});
     } catch (cause) {
+      if (cause instanceof SendExpired) throw cause;   // no call was made (AGE-6621)
       const retrying = method === 'GET' && attempt < attempts;
       advisorLog(retrying ? 'warn' : 'error', 'advisor_meta_error', {edge, status: 0, code: null, subcode: null, fbtrace_id: null, attempt, retrying,
         reason: (cause as Error)?.name === 'TimeoutError' ? 'timeout' : 'network'});

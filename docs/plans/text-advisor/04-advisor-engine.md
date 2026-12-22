@@ -40,7 +40,7 @@ Exact-match commands after trimming and lower-casing, in any language listed:
 | `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe." (es: "SkipperCast: te diste de baja…") |
 | `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome |
 | `help`, `ayuda`, `?` | the help text (what you can ask, message frequency and rates, STOP, "forget me", link) |
-| `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure |
+| `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure. When stopped: run it at once and send nothing (02) |
 | `send me my data`, `export`, `mis datos` | export action |
 
 Language: `detectLanguage(text)` is a stopword-ratio heuristic over `en`/`es`
@@ -254,7 +254,7 @@ and the web chat route). Where the code differs from the text above:
   `request_limits` caps and `advisor_contacts.messages_today/messages_day`
   (recomputed from today's inbound rows, so a retried message counts once).
   Everything else is an action.
-- **Stage order.** Soft switch, blocked, stopped (only START gets through),
+- **Stage order.** Soft switch, blocked, stopped (only START and forget me get through),
   then the commands, then the daily message cap, then Stage 2, then the LLM
   caps and the model. STOP, START, HELP, forget me and the data export work
   past the daily cap (carriers require STOP and HELP to work). The per-contact
@@ -272,9 +272,12 @@ and the web chat route). Where the code differs from the text above:
   for) and the upload-link words (`send me a link`, `link`, `mándame un
   enlace`, `enlace`). `yes` is START only for a stopped contact. DELETE runs
   forget only when the contact's previous inbound message (within 24 h) was
-  answered with the forget prompt (`intent = 'forget.ask'`). On Twilio SMS the
-  engine skips its own STOP confirmation (Twilio sends one and refuses ours
-  with 21610). HELP is the runbook's wording, word for word.
+  answered with the forget prompt (`intent = 'forget.ask'`). `optout`, `opt out`
+  and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). On Twilio SMS the
+  engine skips its own STOP confirmation for the words Twilio answers itself
+  (03 § Twilio "As built"). STOP is decided before the engine reads anything
+  from the database, so nothing can hold it up (02 § STOP). HELP is the
+  runbook's wording, word for word.
 - **Language.** `detectLanguage` returns `null` when it cannot tell (short or
   mixed text); `null` keeps the stored language. A message in a `¿`/`¡`/`ñ`
   with one Spanish word and no English one also counts as Spanish. A Spanish

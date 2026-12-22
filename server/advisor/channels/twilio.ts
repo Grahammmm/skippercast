@@ -23,7 +23,8 @@ import {applyStop, decryptPhone, deriveKeys, e164, phoneHash} from '../contacts.
 import {advisorLog} from '../log.ts';
 import {ClientError} from '../../errors.ts';
 import type {Env} from '../../env.ts';
-import type {OutboundMessage, SendResult} from '../types.ts';
+import {SendExpired, withinClaim} from './claim.ts';
+import type {OutboundMessage, SendResult, TimeLeft} from '../types.ts';
 import type {ChannelAdapter, InboundMedia, InboundMessage} from './index.ts';
 
 export const API_BASE = 'https://api.twilio.com';
@@ -54,7 +55,7 @@ function twilioConfig(env: Env): TwilioConfig | null {
   return {sid, token, auth: 'Basic ' + btoa(`${sid}:${token}`)};
 }
 
-const errorCode = (error: unknown): string => (error as Error)?.name === 'TimeoutError' || (error as Error)?.name === 'AbortError' ? 'timeout' : 'network';
+const errorCode = (error: unknown): string => error instanceof SendExpired ? error.message : (error as Error)?.name === 'TimeoutError' || (error as Error)?.name === 'AbortError' ? 'timeout' : 'network';
 
 // ---- signature --------------------------------------------------------------------
 
@@ -173,13 +174,13 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
   const doFetch: Fetcher = (url, init) => (options.fetcher ?? fetch)(url, init);
 
   /** Retry GET once on a network error, never after a timeout or an HTTP response. */
-  async function call(config: TwilioConfig, path: string, init: {method?: 'GET' | 'POST'; form?: URLSearchParams; timeoutMs?: number} = {}): Promise<{status: number; body: TwilioBody | null; error?: string}> {
+  async function call(config: TwilioConfig, path: string, init: {method?: 'GET' | 'POST'; form?: URLSearchParams; timeoutMs?: number; left?: TimeLeft} = {}): Promise<{status: number; body: TwilioBody | null; error?: string}> {
     const headers: Record<string, string> = {Authorization: config.auth, Accept: 'application/json'};
     if (init.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     const method = init.method ?? 'GET', attempts = method === 'GET' ? 2 : 1;
     let response: Response | null = null, failure = '';
     for (let attempt = 0; attempt < attempts && !response; attempt++) {
-      try { response = await doFetch(`${API_BASE}/2010-04-01/Accounts/${config.sid}${path}`, {method, headers, body: init.form?.toString(), signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)}); }
+      try { response = await withinClaim(doFetch, init.left)(`${API_BASE}/2010-04-01/Accounts/${config.sid}${path}`, {method, headers, body: init.form?.toString(), signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)}); }
       catch (error) { failure = errorCode(error); if (failure === 'timeout') break; }
     }
     if (!response) return {status: 0, body: null, error: failure};
@@ -227,7 +228,7 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
     advisorLog('warn', 'advisor_twilio_opted_out', {stopped: Boolean(contact)});
   }
 
-  async function send(message: OutboundMessage, env: Env): Promise<SendResult> {
+  async function send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult> {
     const config = twilioConfig(env), from = (env.TWILIO_FROM ?? '').trim();
     if (!config || !E164.test(from)) return {providerId: null, status: 'failed', error: 'not-configured'};
     const phone = await number(env, message.to);
@@ -240,9 +241,9 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
     if (text.trim()) form.set('Body', text);
     for (const url of urls) form.append('MediaUrl', url);
     if (env.ADVISOR_WEBHOOK_TOKEN) form.set('StatusCallback', `${advisorSettings(env).publicBase}/api/advisor/inbound/twilio-status/${encodeURIComponent(env.ADVISOR_WEBHOOK_TOKEN)}`);
-    const r = await call(config, '/Messages.json', {method: 'POST', form});
-    // A rejected fetch does not tell us whether Twilio already created the message.
-    if (r.error) return {providerId: null, status: 'unknown', error: r.error};
+    const r = await call(config, '/Messages.json', {method: 'POST', form, left});
+    // A rejected fetch does not tell us whether Twilio already created the message; one never made does.
+    if (r.error) return {providerId: null, status: r.error === 'send-expired' ? 'failed' : 'unknown', error: r.error};
     const code = typeof r.body?.code === 'number' ? r.body.code : typeof r.body?.error_code === 'number' ? r.body.error_code : null;
     if (code === OPTED_OUT) { await stopRecipient(env, phone); return {providerId: null, status: 'failed', error: 'opted-out'}; }
     // After a 5xx Twilio may still have queued it: 'unknown', never resent blindly.
@@ -277,9 +278,14 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
 function drop(reason: string): 'ignore' { advisorLog('info', 'advisor_twilio_dropped', {reason, count: 1}); return 'ignore'; }
 
 /**
- * Signed inbound parameters as one InboundMessage. STOP, HELP and every other
- * keyword arrive as plain text: whatever Twilio forwards reaches the engine,
- * which owns the STOP/START/HELP paths (OptOutType is not needed for that).
+ * Signed inbound parameters as one InboundMessage. Keywords arrive as plain
+ * text and reach the engine, which owns the STOP/START/HELP paths, with two
+ * exceptions. Twilio adds OptOutType only when Advanced Opt-Out handled the
+ * message, and by then it has already replied:
+ *   HELP  is dropped, so the person does not get the help text twice;
+ *   STOP  reads as STOP whatever keyword the owner set up in the console, so
+ *         the contact is stopped here too. REVOKE keeps its text: the engine
+ *         stops the contact and withdraws a boat owner's photo consent too.
  */
 export function inboundFromParams(params: URLSearchParams, env: Env): InboundMessage[] | 'ignore' {
   // A status callback posted to the inbound URL, or anything that is not a received message.
@@ -290,7 +296,10 @@ export function inboundFromParams(params: URLSearchParams, env: Env): InboundMes
   if (!MESSAGE_SID.test(providerId)) return drop('no-sid');
   const from = e164(params.get('From'));
   if (!from) return drop('not-nanp');
-  const text = (params.get('Body') ?? '').trim();
+  const optOut = params.get('OptOutType');
+  if (optOut === 'HELP') return drop('help-answered');
+  const body = (params.get('Body') ?? '').trim();
+  const text = optOut === 'STOP' && !/^revoke$/i.test(body) ? 'STOP' : body;
   const count = Math.min(MAX_MEDIA_URLS, Math.max(0, Math.floor(Number(params.get('NumMedia') ?? 0)) || 0));
   const media: InboundMedia[] = [];
   for (let i = 0; i < count; i++) {
