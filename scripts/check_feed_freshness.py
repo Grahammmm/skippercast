@@ -157,6 +157,17 @@ def feed_sources(feed):
     return [(key, source) for key, source in sources.items() if isinstance(source, dict)]
 
 
+GLIDER_ELSEWHERE = "no profile with readings inside the region"  # pipeline/collect.py glider_loader: the read worked
+
+
+def no_glider_here(source):
+    """Whether every glider was read and none is in the region: not an outage. Feeds published before glider_loader
+    raised for it say `missing` for a failed read too, with the error as the reason."""
+    data = source.get("data")
+    skipped = data.get("skipped") if isinstance(data, dict) else None
+    return isinstance(skipped, list) and all(isinstance(s, dict) and s.get("reason") == GLIDER_ELSEWHERE for s in skipped)
+
+
 def degraded_sources(feed, critical_kinds=None):
     """Report producer outages and timestamp failures, critical first."""
     critical_kinds = set(HEALTH["critical_kinds"] if critical_kinds is None else critical_kinds)
@@ -178,7 +189,7 @@ def degraded_sources(feed, critical_kinds=None):
                 status = "stale"
         if status == "ok" and not source.get("fallback_for"):
             continue
-        if status == "missing" and kind == "glider":  # the read worked and no glider is in the region: not an outage
+        if status == "missing" and kind == "glider" and no_glider_here(source):
             continue
         rows.append({"id": source.get("id") or key, "status": status, "kind": kind,
                      "critical": kind in critical_kinds, "age_hours": age,

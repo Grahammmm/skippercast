@@ -55,12 +55,17 @@ test('a constructed stale feed renders as stale, and so does a source the provid
 });
 
 test('a region without a glider is not an outage; a failed or old glider read, or a grid with no usable cells, is', () => {
+  const elsewhere = {dataset: 'sp055-20260930T1713', reason: 'no profile with readings inside the region'};
   const state = extra => {
     const feeds = fresh();
-    feeds.data.sources.x = src('x', 'glider', {name: 'X', max_age_hours: 24, status: 'missing', data: {gliders: [], sample_at: null}, ...extra});
+    feeds.data.sources.x = src('x', 'glider', {name: 'X', max_age_hours: 24, status: 'missing', data: {gliders: [], skipped: [elsewhere], sample_at: null}, ...extra});
     return byName(statusRows(feeds, NOW)).X;
   };
   assert.deepEqual([state({}).state, state({}).note], ['ok', '']);
+  assert.equal(state({data: {gliders: [], skipped: []}}).state, 'ok');
+  // A feed published before this change says missing for a failed read too.
+  const failed = {dataset: 'sp999-later', reason: 'HTTPStatusError: HTTP 503 from gliders.ioos.us'};
+  for (const data of [{gliders: [], skipped: [elsewhere, failed]}, {gliders: []}, null]) assert.equal(state({data}).state, 'degraded');
   assert.equal(state({last_success_at: hoursAgo(25)}).state, 'late');
   for (const status of ['failed', 'retained', 'stale']) assert.equal(state({status}).state, 'degraded', status);
   assert.equal(state({kind: 'grid'}).state, 'degraded');
