@@ -1,0 +1,1 @@
+- San Francisco to Pigeon Point shows current wave and water readings again. Half Moon Bay buoy 46012 stopped reporting on December 15, so the older map now reads San Francisco buoy 46026 in its place, names it as the backup and returns to 46012 when that reports again.

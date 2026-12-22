@@ -30,6 +30,7 @@ import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageCopy, PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
+import {partnerCards, partnerReports} from '../../partner-reports.ts';
 
 export const PORT_REPORT_DAYS = PAGE_CATCH_DAYS;
 export const PORT_MAX_AGE = 300;          // 08: edge 5 min
@@ -299,6 +300,7 @@ ${highlights?.evidence}
 ${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => html`<li class="adv-verdict-${d.verdict}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`)}</ul>` : ''}
 <p>${betterNote}</p>
 </section>
+${partnerCards(partnerReports(id, date, deps.partners))}
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>

@@ -11,7 +11,7 @@ Each trip example is an array of four integers, in order.
 3. Total minutes away from the dock
 4. Example adult price in US cents
 
-Review the booking link on that record before changing a price. The schedule and the example date must agree. The optional Morro Bay Landing gear rates come from [the landing’s program page](https://morrobaylanding.com/services-sportfishing/). These estimates exclude anything the user has not selected. Remove an example when it no longer serves as a useful reference. The quote calculator remains available without a price. The passenger limit on a particular trip can differ from the vessel capacity.
+Review the booking link on that record before changing a price. The schedule and the example date must agree. The optional Morro Bay Landing gear rates come from [the landing’s program page](https://morrobaylanding.com/services-sportfishing/). These estimates exclude anything the user has not selected. Once an example's day is over in California, the page marks its fare as past. Keep the order of the examples: shared links carry their position. Remove an example when it no longer serves as a useful reference. The quote calculator remains available without a price. The passenger limit on a particular trip can differ from the vessel capacity.
 
 No tracking, inventory feed or operator messages are involved. Shared links can carry public choices and a ride-time assumption. An entered quote and selected questions stay on the device. Fleet totals and seasonal summaries belong on Port, separate from the individual boats.
 

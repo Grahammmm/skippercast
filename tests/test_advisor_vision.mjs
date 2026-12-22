@@ -140,7 +140,7 @@ dbTest('the Claude provider sends one forced-tool request per method with the im
   assert.equal(url, 'https://api.anthropic.com/v1/messages');
   assert.equal(init.headers['anthropic-version'], '2023-06-01'); assert.equal(init.headers['x-api-key'], 'k');
   assert.ok(init.signal instanceof AbortSignal);
-  assert.equal(body.model, 'claude-test-1'); assert.equal(body.max_tokens, 600); assert.equal(body.temperature, 0);
+  assert.equal(body.model, 'claude-test-1'); assert.equal(body.max_tokens, 600);
   assert.deepEqual(body.tool_choice, {type: 'tool', name: 'record_classification'});
   assert.equal(body.tools.length, 1); assert.equal(body.tools[0].input_schema.type, 'object');
   const [image, text] = body.messages[0].content;
@@ -149,6 +149,7 @@ dbTest('the Claude provider sends one forced-tool request per method with the im
   await quiet(() => provider.readCountBoard(imageOf(bytes), env));
   const {value: f} = await quiet(() => provider.identifyFish(imageOf(png('fish.png')), env, 'morro-bay'));
   assert.equal(api.calls.length, 3);
+  for (const {body: sent} of api.calls) for (const key of ['temperature', 'top_p', 'top_k']) assert.ok(!(key in sent), `${key} is not sent: the default model returns a 400 for it`);
   assert.deepEqual(api.calls.map(c => c.body.tool_choice.name), ['record_classification', 'record_count_board', 'record_fish_id']);
   const keys = api.calls[2].body.tools[0].input_schema.properties.candidates.items.properties.species_key.enum;
   assert.ok(keys.includes('vermilion') && keys.includes('lingcod') && keys.includes('dungeness') && keys.includes(null));

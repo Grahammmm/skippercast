@@ -28,6 +28,23 @@ def fresh(row, now):
     return age is not None and -1 <= age <= row["max_age_hours"]
 
 
+# Tides are worked out ahead: each read brings the next 8 days. Readers show an `ok` table and refuse a `retained` one,
+# and the daily job runs after merges too, so a short NOAA outage could blank tides read an hour before (2026-12-22,
+# 19 of 22 regions). 12 h rides out two failed runs; after that the row turns `retained` and the outage shows.
+KEEP_TIDES_HOURS = 12
+
+
+def keep_good_tides(row, previous, chain, now):
+    """A failed read leaves a recent good tide row as it was, under its own check time, with the failure in `issue`."""
+    kept = previous or {}
+    data = kept.get("data") or {}
+    age = age_hours(kept.get("data_retrieved_at"), now)
+    if (row["status"] != "retained" or kept.get("status") != "ok" or data.get("station") not in chain
+            or age is None or not 0 <= age <= KEEP_TIDES_HOURS or not fresh(kept, now)):
+        return row
+    return {**kept, "issue": f"A later read failed: {row.get('issue')}", "requests": row.get("requests", [])}
+
+
 def data_age(data, now):
     """Hours since the data's own clock (observation, issue, or a prediction's coverage end); never a retrieval time.
 

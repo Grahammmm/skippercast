@@ -1,0 +1,1 @@
+- The map does less work while it opens on a phone: local dates and hours are worked out once per hour shown, and the nearest closure is found without measuring every closure. No value changes.
