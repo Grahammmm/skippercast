@@ -25,6 +25,7 @@ const NOTICES = new Map((places.notices as [number, string, string][]).map(([id,
 const PAGE_BY_PIER = new Map(PAGES.filter(p => p.ref).map(p => [p.ref!, p]));
 const ACCESS = accessData.ports as Record<string, {launch: {name: string; url?: string} | null; beach: {name: string; url: string} | null}>;
 const BAY = new Set(['Alameda', 'Contra Costa', 'Marin', 'Napa', 'San Francisco', 'San Mateo', 'Solano', 'Sonoma']);
+export const PLACES_UPDATED = places.updated;
 export const PLACE_PATHS: readonly string[] = ['/places', ...PAGES.map(p => `/places/${p.id}`)];
 export const placePage = (id: string): Page | null => PAGES.find(p => p.id === id) ?? null;
 

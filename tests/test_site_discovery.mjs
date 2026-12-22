@@ -103,7 +103,7 @@ test('robots.txt allows crawling and names the sitemap; the sitemap lists only i
   for (const alias of ['/coverage.html', '/skill.html']) assert.ok(!locs.includes(`${ORIGIN}${alias}`), `${alias} is not listed; the page is served at its extensionless path`);
   // Every entry is a page in dist (by its served path) or a server-rendered public page, and none is noindex.
   const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html'};
-  const serverPages = new Set(['/report', '/about', '/methodology', ...PLACE_PATHS]);
+  const serverPages = new Set(['/report', '/about', '/methodology']);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${ORIGIN}/`), loc);
     const path = loc.slice(ORIGIN.length);
@@ -145,7 +145,8 @@ test('each public page has one consistent answer, address and link preview witho
   const {sitemap} = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
   const plain = s => s.replaceAll('&amp;', '&').replaceAll('&#39;', "'");
   const titles = new Set(), descriptions = new Set();
-  for (const url of sitemap) {
+  // Place pages are in the generated sitemap (test_page_guard.mjs) and meet the same standard.
+  for (const url of [...sitemap, ...PLACE_PATHS.map(path => ORIGIN + path)]) {
     const path = new URL(url).pathname;
     const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
     const place = path.startsWith('/places/') ? placeContent(placePage(path.slice('/places/'.length)), null, ORIGIN) : path === '/places' ? placesIndex() : null;
