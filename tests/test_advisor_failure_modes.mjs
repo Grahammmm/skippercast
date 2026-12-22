@@ -428,7 +428,8 @@ dbTest('two deliveries of one message at the same time: the 911 text goes out on
     let polls = 0;
     const two = await l.run(id, 2, {sleep: async () => { polls++; first.open(); await new Promise(setImmediate); }});
     first.open();
-    assert.deepEqual([two, await one], ['ack', 'ack'], name);
+    assert.equal(two, 'ack', name);
+    await one;   // acked, or tried again when the second is still sending the answer that says it
     assert.deepEqual([l.handset, l.tries.length], [wanted, tries], name);
     assert.ok(polls > 0, `${name}: it waited`);
     // A later copy of the message changes nothing: the text is not sent on its own once an answer has carried it.
@@ -459,13 +460,79 @@ dbTest('two deliveries of one message at the same time: the 911 text goes out on
   unlucky.model = async () => answer(whole);
   unlucky.twilio = async () => unlucky.tries.length <= 2 ? refused() : null;
   const again = await unlucky.text(DANGER);
-  unlucky.after = q => { if (unlucky.tries.length === 2 && /in-answer/.test(q)) unlucky.broken = /^SELECT status FROM advisor_contacts/; };
+  unlucky.after = q => { if (unlucky.tries.length === 2 && /SET status='unknown',error=\?/.test(q)) unlucky.broken = /^SELECT status FROM advisor_contacts/; };
   assert.equal(await unlucky.run(again), 'retry');
   assert.deepEqual(unlucky.handset, []);
   unlucky.broken = unlucky.after = null;
   unlucky.model = async () => answer('Stay with the boat.');
   assert.equal(await unlucky.run(again, 2), 'ack');
   assert.deepEqual(unlucky.handset, [`${help} Stay with the boat.`]);
+});
+
+// Found by a fresh review: the text that has to say 911 is overtaken, sent again, or given up while another delivery still sends it.
+dbTest('the 911 text goes before anything else, once, and no delivery gives it up while another one is sending it', async () => {
+  const DANGER = 'sinkin fast s of moss landing. three kids aboard', AID = 'Stay with the boat.', help = emergency.en, whole = `${help} ${AID}`;
+  const refuse = () => reply(429, {code: 20001, status: 429}), unsure = () => reply(503, {code: 20500, status: 503});
+  // Someone new, and both tries refused: the answer that says it goes before the welcome.
+  for (const says of [whole, AID]) {
+    const fresh = line();
+    fresh.model = async () => answer(says);
+    fresh.twilio = async () => fresh.tries.length <= 2 ? refuse() : null;
+    assert.ok((await fresh.say(DANGER))[0].startsWith(help), says);
+  }
+  // The answer said it and the last write failed. The retry's answer is cut off, so a review comes before it and moves it up.
+  const moved = line();
+  await moved.known();
+  moved.model = async () => answer(whole);
+  moved.twilio = async () => moved.tries.length <= 2 ? refuse() : null;
+  const id = await moved.text(DANGER);
+  moved.broken = /SET status='done'/;
+  assert.equal(await moved.run(id), 'retry');
+  moved.broken = null;
+  moved.model = async () => reply(200, {model: 'test', stop_reason: 'max_tokens', content: [{type: 'text', text: whole}], usage: {input_tokens: 1, output_tokens: 1}});
+  assert.equal(await moved.run(id, 2), 'ack');
+  assert.deepEqual(moved.handset, [whole]);
+  // Another delivery is still sending the one text that says it, and that one is refused: the queue tries again.
+  for (const [body, before, wanted] of [[DANGER, 2, noAnswer('en', 'apology', 'sms')], ['Our boat is sinking', 0, help]]) {
+    const l = line(), asked = gate(), go = gate();
+    await l.known();
+    l.model = async () => answer(AID);
+    l.twilio = async () => {
+      const n = l.tries.length;
+      if (n <= before) return unsure();
+      if (n > before + 1) return null;
+      asked.open(); await go.wait;
+      l.broken = /^UPDATE advisor_messages SET status=\?,provider_id=/;   // and its outcome is not saved
+      return refuse();
+    };
+    const text = await l.text(body), one = l.run(text);
+    await asked.wait;
+    assert.equal(await l.run(text, 2), 'retry', body);
+    go.open();
+    assert.equal(await one, 'retry', body);
+    l.broken = null;
+    l.now += MINUTE;
+    for (let attempt = 3; attempt <= MAX_ATTEMPTS; attempt++) if (await l.run(text, attempt) === 'ack') break;
+    if (!l.handset.length) await l.dead(text);
+    assert.deepEqual(l.handset, [wanted], body);
+  }
+  // The relay comes back during the turn: the answer says it, and the held text is not sent after it.
+  const relay = line({ADVISOR_CHANNEL: 'bluebubbles'}), over = {channelFor: () => ({...relay.adapter, name: 'bluebubbles'})};
+  const state = value => relay.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES('advisor.relay',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify({state: value}), iso(relay.now));
+  const held = async (body, after) => {
+    relay.handset.length = 0;
+    state('down');
+    relay.model = async () => { state(after); return answer(AID); };
+    await relay.run(await relay.text(body), 1, over);
+    const now = [...relay.handset];
+    state('up');
+    await quiet(() => releaseHeld(relay.env, {...over, sleep: async () => {}, now: () => relay.now}));
+    return [now, relay.handset];
+  };
+  await relay.run(await relay.text('HELP'), 1, over);
+  assert.deepEqual(await held(DANGER, 'up'), [[whole], [whole]]);
+  assert.deepEqual(await held(DANGER, 'down'), [[], [whole]]);
+  assert.deepEqual(await held('Our boat is sinking', 'down'), [[], [help]]);
 });
 
 // ---- STOP and the caps ------------------------------------------------------------------------

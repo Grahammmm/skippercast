@@ -379,11 +379,13 @@ const isAnswer = (action: Action): action is Extract<Action, {type: 'send_text'}
 /**
  * AGE-6621: who says the 911 text once the answer is ready. Its row (key 'danger') decides, also when two deliveries of one
  * message run at the same time:
- *   sent or held   -> the answer keeps only what it adds: the model is told to start with that text, and so do the replies that
+ *   sent           -> the answer keeps only what it adds: the model is told to start with that text, and so do the replies that
  *                     replace an unsafe answer. An emptied text keeps its place, so a retry finds the others under the same id.
+ *                     So too when an earlier try's answer said it, whatever its place then.
  *   being sent now -> the answer waits for the outcome.
- *   anything else  -> it was refused again, its sender ran out of time, or it may not have arrived. The answer says it, also when
- *                     that is twice. An open row becomes 'unknown' in the same step, so no delivery sends it on its own later.
+ *   anything else  -> it was refused again, waits for the relay, its sender ran out of time, or it may not have arrived. The answer
+ *                     says it, also when that is twice, and goes before the welcome. An open row becomes 'unknown' in the same
+ *                     step, so nothing sends it on its own later.
  * `by` is the key of the text that has to say it, or null when it is out.
  */
 async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, alarm: string, actions: Action[]): Promise<{actions: Action[]; sends: number; by: number | string | null}> {
@@ -393,22 +395,22 @@ async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   let sends = 0;
   for (let waited = 0; ; waited += STOP_POLL_MS) {
     sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused
-    const out = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
-    if (out?.status === 'sent' || out?.status === 'held') return {sends, by: null, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
-    if (by < 0) return {sends, by: 'danger', actions};
-    const left = await db.prepare("UPDATE advisor_messages SET status='unknown',error='in-answer',sent_at=NULL,send_until=NULL WHERE id=? AND (status='failed' OR (status='sending' AND send_until<?))")
-      .bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
+    const out = await db.prepare("SELECT status FROM advisor_messages WHERE in_reply_to=? AND direction='out' AND (id=? OR (status='sent' AND instr(body,?)>0)) ORDER BY status='sent' DESC LIMIT 1").bind(inId, id, alarm).first<{status: string}>();
+    if (out?.status === 'sent') return {sends, by: null, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
+    const left = await db.prepare(`UPDATE advisor_messages SET status='unknown',error=?,sent_at=NULL,send_until=NULL WHERE id=? AND (${by < 0 ? '' : "status IN ('failed','held') OR "}(status='sending' AND send_until<?))`)
+      .bind(by < 0 ? 'interrupted' : 'in-answer', id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
+    if (by < 0) return {sends, by: 'danger', actions};   // no answer to say it
     if (left.meta.changes || !out || out.status === 'unknown' || waited >= SEND_MS + SEND_SKEW_MS)
       return {sends, by, actions: says < 0 ? actions.map((action, n) => n === by && isAnswer(action) ? {...action, text: `${alarm} ${action.text}`} : action) : actions};
     await sleep(deps, STOP_POLL_MS);
   }
 }
 
-/** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
-async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, actions: Action[]): Promise<number> {
+/** Apply the engine's actions in order, the one at `first` before the rest. Returns the number of texts actually sent by this call. */
+async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, actions: Action[], first?: number | string | null): Promise<number> {
   const db = env.DB!;
   let sends = 0;
-  for (const [index, action] of actions.entries()) {
+  for (const [index, action] of [...actions.entries()].sort(([a], [b]) => Number(b === first) - Number(a === first))) {
     switch (action?.type) {
       case 'send_text':
         if (typeof action.text === 'string' && action.text.trim()) sends += await sendText(env, deps, contact, message.id, action.key ?? index, action.text);
@@ -1042,13 +1044,13 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   let sends: number;
   try {
     const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0, by: null};
-    sends = said.sends + await applyActions(env, deps, contact, row, said.actions);
-    // Not out for certain. It may not have arrived: once more on its own, since twice is better than never. Refused, or nobody
-    // knows again: the queue tries again, and after its last try the apology names 911.
+    sends = said.sends + await applyActions(env, deps, contact, row, said.actions, said.by);
+    // Not out for certain. It may not have arrived: once more on its own, since twice is better than never. Refused, unknown again,
+    // or still being sent by another delivery: the queue tries again, and after its last try the apology names 911.
     const outcome = async (key: number | string) => (await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(id, key)).first<{status: string}>())?.status;
     let told = said.by === null ? 'sent' : await outcome(said.by);
     if (alarm && told === 'unknown') { sends += await sendText(env, deps, contact, id, 'danger-again', alarm); told = await outcome('danger-again'); }
-    if (told === 'failed' || told === 'unknown') throw Error('911-not-out');
+    if (told !== 'sent' && told !== 'held') throw Error('911-not-out');
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.
