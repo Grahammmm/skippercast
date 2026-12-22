@@ -45,7 +45,7 @@ class VerdictCase(unittest.TestCase):
     def old(self, vessels, hours, *, table='positions', lon=-120.95):
         self.store.write(**{table: rows(AisPosition, vessels, hours, 'aisstream', lon)})
 
-    def new(self, vessels, hours, *, table='positions', lon=-120.95, source='aishub'):
+    def new(self, vessels, hours, *, table='positions', lon=-120.95, source='station:example'):
         OpenWatersStore(self.store).write(**{table: rows(OpenWatersPosition, vessels, hours, source, lon, station='s', attribution='a')})
 
     def assess(self, hours=24, **options):
@@ -102,6 +102,16 @@ class ShareTest(VerdictCase):
         self.assertEqual((result['verdict'], result['vessels']['open_waters']), ('NO-GO', 0))
         self.assertIn('Open Waters was heard in 0 of 24 hours', result['reasons'])
 
+    def test_positions_from_aishub_do_not_count_because_it_ends_too(self):
+        # Every boat is heard through AISHub, and two through a volunteer receiver as well: only those two stay after January 1.
+        self.old(range(20), range(24))
+        self.new(range(20), range(24), source='aishub')
+        self.new(range(20), range(24), source='aishub:example-hub')
+        self.new(range(2), range(24))
+        result = self.assess()
+        self.assertEqual((result['verdict'], result['vessels']['open_waters']), ('NO-GO', 2))
+        self.assertIn("Open Waters heard 2 of aisstream's 20 fleet boats; 90% is needed", result['reasons'])
+
     def test_one_dark_port_is_a_no_go_even_when_the_coast_looks_fine(self):
         self.old(range(40), range(24))
         self.new(range(40), range(24))
@@ -143,7 +153,7 @@ class DeadFeedTest(VerdictCase):
     def test_a_silent_stretch_is_timed_not_only_counted_in_whole_hours(self):
         self.old(range(20), range(48))
         self.new(range(20), [h for h in range(48) if h not in (20, 21, 22)])
-        extra = rows(OpenWatersPosition, range(20), [20, 22], 'aishub', station='s', attribution='a')
+        extra = rows(OpenWatersPosition, range(20), [20, 22], 'station:example', station='s', attribution='a')
         cut = START + 20 * HOUR_MS + HOUR_MS // 2, START + 22 * HOUR_MS + HOUR_MS // 2
         OpenWatersStore(self.store).write(positions=[p for p in extra if p.ts < cut[0] or p.ts >= cut[1]])
         self.check('NO-GO', 'Open Waters was silent or nearly silent for more than 2 hours in a row', hours=48)
