@@ -194,7 +194,7 @@ export function fleetLine(reports: readonly LandingReport[], ports: string | rea
   const today = dateKey(now, timezone), start = new Date(`${today}T12:00:00.000Z`);
   start.setUTCDate(start.getUTCDate() - (FLEET_WINDOW_DAYS - 1));
   const first = start.toISOString().slice(0, 10);
-  const trips = reports.filter(item => atPort(item.port, names) && item.date >= first && item.date <= today && item.boat);
+  const trips = (rows(reports) as unknown as LandingReport[]).filter(item => typeof item.port === 'string' && atPort(item.port, names) && item.date >= first && item.date <= today && item.boat);
   const boats = new Set(trips.map(item => item.boat));
   if (!boats.size) return null;
   // The ports that reported, in the order of the region's landing names.
@@ -292,7 +292,7 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
     .map(row => ({at: String(row.time), heightFt: row.height_ft as number, type: row.type as 'H' | 'L'}));
   // A notice nobody can read could be a gale: it is not shown, and its zone counts as not checked.
   const named = (row: Record<string, unknown>): boolean => typeof row.event === 'string' && !!row.event.trim();
-  const readable = (source: RegionalSource): boolean => { const list = source.data?.alerts; return list === undefined || Array.isArray(list) && rows(list).length === list.length && rows(list).every(named); };
+  const readable = (source: RegionalSource): boolean => { const list = source.data?.alerts; return Array.isArray(list) && rows(list).length === list.length && rows(list).every(named); };
   const alerts: Alert[] = advisories.flatMap(source => rows(source.data?.alerts).filter(named).map(row => ({
     id: String(row.id), event: String(row.event), headline: String(row.headline ?? row.event), description: '',
     effective: typeof row.effective === 'string' ? row.effective : null, expires: typeof (row.ends ?? row.expires) === 'string' ? String(row.ends ?? row.expires) : null, url: source.url,
@@ -326,7 +326,7 @@ export type RegionalBriefInput = {daily: RegionalDailyFeed; forecast: RegionalFo
 export function buildRegionalBrief(input: RegionalBriefInput): Brief {
   const {report, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place);
   const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits);
-  return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: rows(input.daily.reports) as unknown as LandingReport[], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
+  return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: input.daily.reports ?? [], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
     charterReports: input.daily.charter_reports, gaps: sourceGaps(input.daily, input.now)});
 }
 
