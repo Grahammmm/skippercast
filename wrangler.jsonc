@@ -25,6 +25,15 @@
   "r2_buckets": [
     { "binding": "FEEDS", "bucket_name": "skippercast-feeds" }
   ],
+  // Chat's limits and records live in a Worker of their own (release/chat/store.json).
+  // The site only points at them, so it never has to add, move or drop a storage class.
+  "durable_objects": {
+    "bindings": [
+      { "name": "CHAT_ROOM", "class_name": "ChatRoom", "script_name": "skippercast-chat-store" },
+      { "name": "CHAT_INBOX", "class_name": "ChatInbox", "script_name": "skippercast-chat-store" },
+      { "name": "CHAT_CONSENT", "class_name": "ChatConsent", "script_name": "skippercast-chat-store" }
+    ]
+  },
   // IDENTITY_PROVIDER picks how requests are tied to accounts: "skippercast"
   // is SkipperCast's own passkey sign-in and session cookie (server/auth.ts).
   // "none" (or no value) means no identity: every private route answers 401.

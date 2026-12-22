@@ -91,6 +91,11 @@ test('the committed wrangler.jsonc becomes a valid deploy config', () => {
   assert.equal(config.d1_databases[0].database_id, '12345678-1234-1234-1234-123456789abc');
   assert.equal(config.r2_buckets[0].bucket_name, 'skippercast-feeds');
   assert.equal(config.main, 'dist/server/chat.mjs');
+  // The site owns no storage class. It points at the ones Chat's own Worker has released.
+  const store = JSON.parse(readFileSync(new URL('../release/chat/store.json', import.meta.url), 'utf8'));
+  assert.ok(!('migrations' in config));
+  assert.deepEqual(config.durable_objects.bindings.map(b => b.class_name), store.migrations.flatMap(m => m.new_sqlite_classes));
+  assert.ok(config.durable_objects.bindings.every(b => b.script_name === store.name));
   assert.deepEqual(config.assets.run_worker_first, ['/rebuild-a/*']);
   assert.equal(config.assets.directory, 'dist/client');
   assert.equal(config.assets.binding, 'ASSETS');

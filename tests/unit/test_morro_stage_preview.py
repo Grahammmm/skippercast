@@ -42,7 +42,7 @@ def test_stage_config_from_the_real_production_config_has_no_production_reach():
     assert config['name'] == 'skippercast-morro-stage'
     assert config['workers_dev'] is True
     assert config['r2_buckets'] == [{'binding': 'FEEDS', 'bucket_name': 'skippercast-feeds-stage'}]
-    for key in ('routes', 'triggers', 'queues', 'd1_databases'):
+    for key in ('routes', 'triggers', 'queues', 'd1_databases', 'durable_objects'):
         assert key not in config
     assert config['vars']['IDENTITY_PROVIDER'] == 'none'
     assert 'BOAT_LOOKUP_ENABLED' not in config['vars']
