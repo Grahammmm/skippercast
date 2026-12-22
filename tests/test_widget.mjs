@@ -42,7 +42,7 @@ test('a fresh widget shows each value with its time and source, the disclaimer a
   const response = await get('/widget/morro-bay'), page = await response.text();
   assert.equal(response.status, 200);
   assert.match(row(page, 'Wind'), /^4 kt.*Forecast for 6 AM, run 5 AM/);
-  assert.match(row(page, 'Swell'), /^1\.0 ft at 10 s from W<.*Combined seas 1\.0 ft, the higher of two models\. Forecast for 6 AM, run 5 AM/);
+  assert.match(row(page, 'Swell'), /^1\.0 ft at 10 s from W<.*Combined seas 1\.0 ft, higher of two models\. Forecast for 6 AM, run 5 AM/);
   assert.match(row(page, 'Next tides'), /^High 7:00 AM \(5\.1\u00a0ft\), Low 1:00 PM \(0\.4\u00a0ft\).*NOAA prediction, Port San Luis/);
   assert.match(row(page, 'Water'), /^59 °F.*Diablo Canyon \(46215\), 5:00 AM/);
   assert.match(row(page, 'Easier boat ride'), /^Today, 8 AM–10 AM/);
@@ -143,11 +143,14 @@ test('combined seas are the higher wave model, the same choice as the port page'
   const point = w => w.intel.forecast.requested_points.findIndex(([id]) => id === 'central'), wam = w => w.intel.forecast.models.ecmwf_wam.data[point(w)].hourly.wave_height;
   // The Santa Barbara case of 22 December: 2.7 ft in one model and 8.6 ft in the other, under a 1 ft swell.
   const cases = [
-    ['rough in the second model', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(8.6); }, /Combined seas 8\.6 ft, the higher of two models\./, [9, 9]],
-    ['rough in the first model', w => { w.wave.hourly.wave_height.fill(10.6); wam(w).fill(2.7); }, /Combined seas 10\.6 ft, the higher of two models\./, [11, 11]],
+    ['rough in the second model', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(8.6); }, /Combined seas 8\.6 ft, higher of two models: ECMWF, run 5 AM\. NOAA forecast for 6 AM, run 5 AM/, [9, 9]],
+    ['rough in the first model', w => { w.wave.hourly.wave_height.fill(10.6); wam(w).fill(2.7); }, /Combined seas 10\.6 ft, higher of two models\./, [11, 11]],
     ['no second model', w => { w.wave.hourly.wave_height.fill(2.7); w.intel.forecast.models.ecmwf_wam = {error: 'down'}; }, /Combined seas 2\.7 ft, from one model only\./, [3, 3]],
     ['a second model with a hole at this hour', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(null); }, /Combined seas 2\.7 ft, from one model only\./, [3, 3]],
-    ['an old second model still counts: it can only add height', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(8.6); w.intel.forecast.models.ecmwf_wam.meta.last_run_initialisation_time = now / 1000 - 40 * 3600; }, /Combined seas 8\.6 ft/, [9, 9]],
+    ['an old second model still counts: it can only add height', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(8.6); w.intel.forecast.models.ecmwf_wam.meta.last_run_initialisation_time = now / 1000 - 40 * 3600; },
+      /<small class="old">Seas: ECMWF, old run Sat 2 PM<\/small><small>Combined seas 8\.6 ft, higher of two models\. NOAA forecast for 6 AM, run 5 AM/, [9, 9]],
+    ['an old second model that reads lower', w => { w.wave.hourly.wave_height.fill(8.6); wam(w).fill(2.7); w.intel.forecast.models.ecmwf_wam.meta.last_run_initialisation_time = now / 1000 - 40 * 3600; }, /Combined seas 8\.6 ft, higher of two models, the other from an old run\. Forecast for 6 AM, run 5 AM/, [9, 9]],
+    ['a negative second model height', w => { w.wave.hourly.wave_height.fill(2.7); wam(w).fill(-3); }, /Combined seas 2\.7 ft, from one model only\./, [3, 3]],
     ['no first model height', w => { w.wave.hourly.wave_height.fill(null); wam(w).fill(8.6); }, /No combined seas reading\./, null],
     ['a negative first model height', w => { w.wave.hourly.wave_height.fill(-1); wam(w).fill(8.6); }, /No combined seas reading\./, null],
   ];
@@ -171,6 +174,28 @@ test('rough seas still show when the swell reading is missing, and expired runs 
   assert.match(row(await (await get('/widget/morro-bay')).text(), 'Swell'), /Old forecast run.*Combined seas 10\.6 ft/, 'a held height is marked');
   ran(FORECAST_AGE.dropHours + 1);
   assert.doesNotMatch(await (await get('/widget/morro-bay')).text(), /10\.6|[Cc]ombined seas/);
+});
+
+test('an old ECMWF run is named also with no swell reading, from the minute it passes its limit', async () => {
+  const {FORECAST_AGE} = await import('../web/score.ts');
+  const page = async (hours, at = now, change = () => {}) => { use(w => { w.wave.hourly.wave_height.fill(2.7); w.intel.forecast.models.ecmwf_wam.data.forEach(p => p?.hourly.wave_height.fill(8.6));
+    w.intel.forecast.models.ecmwf_wam.meta.last_run_initialisation_time = (now - hours * HOUR) / 1000; change(w); }, at); return (await get('/widget/morro-bay')).text(); };
+  const limit = FORECAST_AGE.holdHours - 0.25, fresh = await page(limit), old = /Seas: ECMWF, old run/;
+  assert.doesNotMatch(fresh, old); assert.equal(timers(fresh).cover, 900, 'the open copy is covered when the run turns old');
+  assert.match(row(await page(limit, now + HOUR / 4), 'Swell'), old);
+  assert.match(row(await page(40, now, w => w.wave.hourly.swell_wave_period.fill(null)), 'Swell'), /No current forecast<\/span><small class="old">Seas: ECMWF, old run Sat 2 PM<\/small><small>Combined seas 8\.6 ft/);
+  // Both runs old: both are said, and the ECMWF run has its own time.
+  const both = row(await page(40, now, w => { for (const id of ['gfs_global', 'ncep_gfswave016']) w.intel.forecast.models[id].meta.last_run_initialisation_time = (now - (FORECAST_AGE.holdHours + 1) * HOUR) / 1000; }), 'Swell');
+  assert.match(both, /<small class="old">Old forecast run\. Seas: ECMWF, old run Sat 2 PM</);
+});
+
+test('a missing, repeated or shuffled hour never lends the widget another hour’s height', async () => {
+  const seas = async change => { use(w => { const h = w.wave.hourly; h.wave_height.forEach((_, i) => { h.wave_height[i] = i ? 2 : 12; }); change(h, w); }); return row(await (await get('/widget/morro-bay')).text(), 'Swell'); };
+  const each = (h, edit) => Object.values(h).forEach(edit);
+  assert.match(await seas(() => {}), /Combined seas 12\.0 ft/);
+  assert.match(await seas(h => each(h, v => v.reverse())), /Combined seas 12\.0 ft/, 'out of order');
+  assert.match(await seas((_, w) => each(w.air.hourly, v => v.shift())), /Combined seas 12\.0 ft/, 'the GFS hour is missing');
+  for (const [name, edit] of [['missing', v => v.shift()], ['repeated', v => v.unshift(v[0])]]) assert.doesNotMatch(await seas(h => each(h, edit)), /Combined seas \d/, name);
 });
 
 test('around midnight Pacific the seas are those of the hour named, on both sides', async () => {
