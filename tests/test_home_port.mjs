@@ -85,6 +85,8 @@ test('SCP3-10: a trip-alert tap on a regionless /map#alerts keeps #alerts throug
  const load=async()=>[sanDiego],at='https://s.test/map?region=southern-california&port=san-diego';
  assert.equal(await savedHomeURL('https://s.test/map#alerts',store(HOME_PORT_KEY,'san-diego'),null,load),at+'#alerts','saved port');
  assert.equal(await savedHomeURL('https://s.test/map#alerts',store(HOME_PLACE_KEY,JSON.stringify({v:1,place:'cambria',mode:'spear'})),null,load),'https://s.test/map?place=cambria&profile=spear#alerts','native saved home');
+ assert.equal(await savedHomeURL('https://s.test/map#alerts',store('x','y'),null,load),'https://s.test/map?coast=central#alerts','no saved home: never the front page, which drops the hash');
+ for(const hash of ['','#account','#export','#plan'])assert.equal(new URL(await savedHomeURL('https://s.test/map'+hash,store('x','y'),null,load)).pathname,'/',hash+' still goes to the front page');
  assert.equal(port('https://s.test/map#alerts',sanDiego),at+'#alerts');assert.equal(homeURL('https://s.test/map#alerts',{port:sanDiego}),at+'#alerts');
  for(const hash of ['#account','#export'])assert.equal(port('https://s.test/map#'+hash.slice(1),sanDiego),at+hash,hash+' unchanged');
  assert.equal(port('https://s.test/map?view=conditions&utm_source=x#alerts',sanDiego),at.replace('/map?','/map?utm_source=x&view=conditions&')+'#alerts','conditions and unrelated query stay');
