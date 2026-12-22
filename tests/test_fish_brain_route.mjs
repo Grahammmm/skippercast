@@ -37,7 +37,8 @@ async function get(db, path, {owner, extra = LIVE} = {}) {
 }
 
 let saved;
-test.before(() => { saved = {...fishBrainDeps}; fishBrainDeps.feeds = async () => { throw Error('offline'); }; });
+// The replay is of December 10, 2026 and reads rules that hold for 2026. Pin the app's clock, or these tests go red on January 1, 2027.
+test.before(() => { saved = {...fishBrainDeps}; fishBrainDeps.feeds = async () => { throw Error('offline'); }; fishBrainDeps.now = () => Date.parse('2026-12-21T18:00:00Z'); });
 test.after(() => { Object.assign(fishBrainDeps, saved); delete fishBrainDeps.feeds; });
 
 test('Fish Brain FB01: signed out or not an admin, the API and the page reveal nothing; the admin gets a private, no-store card', {skip: sqliteUnavailable || false}, async () => {
