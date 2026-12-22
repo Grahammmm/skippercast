@@ -424,8 +424,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
 
   // Stage 0: the soft switch, blocked and stopped contacts.
   if (!settings.repliesEnabled) return done([], 'held');
-  if (contact.status === 'blocked') return done([], 'blocked');
   const command = parseCommand(text);
+  // A STOP from a blocked contact is not answered, but it must hold once an admin lifts the block (AGE-6621).
+  if (contact.status === 'blocked') return done(command === 'stop' && message.channel !== 'instagram_comment' ? [{type: 'set_status', status: 'stopped'}] : [], 'blocked');
   // BF-advisor-beta: outside the pilot's regions or languages gets no advisor reply. The region is the
   // home port's (null when that port is unknown) else ADVISOR_REGION_DEFAULT; the language is the one the reply would use.
   const scope = betaScope(env);

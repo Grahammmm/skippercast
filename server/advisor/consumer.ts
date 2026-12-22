@@ -365,8 +365,9 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         break;
       // ---- TA-E1: the engine's actions ----
       case 'set_status': {
-        const changed = action.status === 'stopped' ? await applyStop(db, contact.id, new Date(clock(deps))) : action.status === 'active' ? await applyStart(db, contact.id, new Date(clock(deps))) : false;
+        const changed = action.status === 'stopped' ? await applyStop(db, contact.id, new Date(clock(deps))) : action.status === 'active' ? await applyStart(db, contact.id, message.id, new Date(clock(deps))) : false;
         if (changed) contact.status = action.status;
+        else if (action.status === 'active') return sends;   // a STOP sent after this START holds: no welcome either
         break;
       }
       case 'forget': {

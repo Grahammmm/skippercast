@@ -145,15 +145,33 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
   return row!;
 }
 
-/** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked. True if it changed. */
+/** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it changed. */
 export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const r = await db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(now.toISOString(), requireId(contactId)).run();
-  return (r.meta.changes ?? 0) > 0;
+  const at = now.toISOString(), id = requireId(contactId);
+  const r = await db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(at, id).run();
+  if (r.meta.changes) return true;
+  await db.prepare("UPDATE job_state SET value='stopped',updated_at=? WHERE key=?").bind(at, `advisor.block.${id}`).run();   // what unblocking restores (admin/skippers.ts)
+  return false;
 }
-/** START reactivates a stopped contact. It never lifts an admin block. True if it changed. */
-export async function applyStart(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const r = await db.prepare("UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped'").bind(now.toISOString(), requireId(contactId)).run();
-  return (r.meta.changes ?? 0) > 0;
+/**
+ * START reactivates a stopped contact, unless they sent a STOP after it. The queue does not keep order, so the START `messageId`
+ * (or a YES that counts as one) can be handled after a STOP sent later (AGE-6621). Their later texts are read, not the saved
+ * intent: a STOP that is waiting, being handled or was held has none. The update counts those texts again, so one that
+ * arrives in between is read too. It never lifts an admin block. True if it changed.
+ */
+export async function applyStart(db: D1Database, contactId: string, messageId: string, now: Date = new Date()): Promise<boolean> {
+  const id = requireId(contactId);
+  const later = `FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment'
+    AND (created_at,rowid)>(SELECT created_at,rowid FROM advisor_messages WHERE id=?)`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const texts = (await db.prepare(`SELECT body ${later}`).bind(id, messageId).all<{body: string | null}>()).results;
+    if (texts.some(m => parseCommand(m.body ?? '') === 'stop')) return false;
+    const r = await db.prepare(`UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped' AND (SELECT COUNT(*) ${later})=?`)
+      .bind(now.toISOString(), id, id, messageId, texts.length).run();
+    if (r.meta.changes) return true;
+    if (!await db.prepare("SELECT 1 AS x FROM advisor_contacts WHERE id=? AND status='stopped'").bind(id).first()) return false;
+  }
+  throw Error('texts kept arriving while START was saved');   // the queue delivers the START again
 }
 
 /** The deterministic advisor_reviews id: sha256(kind:ref_id:reason)[:32] (02 § advisor_reviews). */

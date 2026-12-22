@@ -227,7 +227,8 @@ omitted in the text for brevity.
     21610 stops the contact (by phone hash) and fails with `opted-out`. The
     status callback maps `sent`/`delivered` to `sent` and
     `undelivered`/`failed` to `failed` with `twilio-<ErrorCode>` (02 has no
-    delivered column, as for BlueBubbles); a 21610 there also stops the contact.
+    delivered column, as for BlueBubbles); a 21610 there also stops the contact,
+    found by number when the report arrives before we have saved the sid.
   - **`StatusCallback`** is omitted when `ADVISOR_WEBHOOK_TOKEN` is unset;
     `send` fails with `not-configured` without `TWILIO_FROM` (unset until a port).
   - `scripts/advisor/relay-check.mjs --twilio` fetches the account, sends one

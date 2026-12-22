@@ -744,6 +744,61 @@ dbTest('consumer: STOP then START through the engine; nothing is sent while stop
   assert.match(ch.sent.at(-1).text, /^SkipperCast here\./);
 });
 
+// AGE-6621: the queue does not keep order, and a turn that fails comes back 20 s later. YES also counts as START once stopped.
+dbTest('consumer: a START or YES handled after a STOP that was sent later does not undo it; one sent after the STOP does', async () => {
+  const bye = [t('en', 'stop_done'), t('es', 'stop_done')];
+  for (const [name, before, stop, vars] of [
+    ['the STOP is done', 'active', 'STOP', {}],
+    ['the STOP is in other words', 'active', 'stop texting me', {}],
+    ['the STOP came while replies were off', 'active', 'STOP', {ADVISOR_REPLIES_ENABLED: 'false'}],
+    ['the STOP is still waiting to be confirmed', 'active', 'ALTO', {}],
+    ['the STOP is stored but not handled yet', 'stopped', 'STOP', null],
+    ['the STOP arrives while the START is being saved', 'stopped', 'STOP', null],
+  ]) for (const old of ['START', 'YES']) {
+    const {sql, env} = setup({contact: {status: before}}), phone = recorder(), label = `${old}: ${name}`;
+    seen(sql);
+    const deps = {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => {}}, arrive = body => inbound(sql, body, {status: 'queued'}).id;
+    const start = arrive(old), run = (id, e = env, over = {}) => quiet(() => consumeAdvisor(batchOf(id), e, {...deps, ...over}));
+    if (/^the STOP arrives/.test(name)) {
+      let arrived = false;
+      await run(start, {...env, DB: {...env.DB, prepare(query) {
+        const statement = env.DB.prepare(query), save = statement.run;
+        if (/^UPDATE advisor_contacts SET status='active'/.test(query)) statement.run = async () => { arrived = true; await run(arrive(stop)); return save.call(statement); };
+        return statement;
+      }}});
+      assert.ok(arrived, label);
+    } else if (/still waiting/.test(name)) {
+      // Another text is on its way, so the confirmation waits: the stop is saved, but its turn is not finished.
+      sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,send_until,created_at) VALUES('o1','c1','out','imessage','x','sending',?,?)").run(iso(T0 + 1000), iso(T0));
+      await run(arrive(stop), env, {sleep: async () => { await run(start); sql.prepare("UPDATE advisor_messages SET status='sent',send_until=NULL WHERE id='o1'").run(); }});
+    } else {
+      const later = arrive(stop);
+      if (vars) await run(later, {...env, ...vars});
+      await run(start);
+    }
+    assert.equal(contactRow(sql).status, 'stopped', label);
+    assert.deepEqual(phone.sent.map(m => m.text).filter(text => !bye.includes(text)), [], `${label}: nothing but the confirmation`);
+    // Fishing talk with the same word is not an opt-out, and the person's own later START always works.
+    arrive('stop by the dock at noon');
+    await run(arrive('START'));
+    assert.equal(contactRow(sql).status, 'active', `${label}, then START`);
+    assert.equal(phone.sent.at(-1).text, t('en', 'welcome'), label);
+  }
+});
+
+dbTest('consumer: a STOP from someone an admin blocked is not answered, and holds when the block is lifted', async () => {
+  const {setBlocked} = await import('../server/advisor/admin/skippers.ts');
+  for (const [body, vars, after] of [['STOP', {}, 'stopped'], ['stop texting me', {}, 'stopped'], ['STOP', {ADVISOR_REPLIES_ENABLED: 'false'}, 'stopped'], ['what is biting', {}, 'active']]) {
+    const {sql, env, db} = setup({env: vars}), phone = recorder();
+    seen(sql);
+    await quiet(() => setBlocked(db, 'c1', true, T0));
+    await quiet(() => consumeAdvisor(batchOf(inbound(sql, body, {status: 'queued'}).id), env, {channel: phone, handler: engineHandler, now: () => T0}));
+    assert.deepEqual([contactRow(sql).status, phone.sent], ['blocked', []], body);
+    await quiet(() => setBlocked(db, 'c1', false, T0));
+    assert.equal(contactRow(sql).status, after, body);
+  }
+});
+
 // AGE-6621: two messages from one person can be handled at the same time, and a model turn takes seconds.
 dbTest('consumer: once someone opts out, only the one confirmation goes out, whichever message is handled first', async () => {
   const bye = t('es', 'stop_done'), fish = 'Lingcod are on the reefs.', rig = 'Rig a swimbait.';

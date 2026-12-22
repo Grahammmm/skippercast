@@ -494,7 +494,12 @@ back: our confirmation waits until every other sender is done or out of time
 message and the contact are read before the stop is saved: no history, no boat
 and no photo download, which could stall or fail (a photo sent with STOP is not
 fetched). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off, and so is
-what a boat owner's REVOKE withdraws (05 § Consent).
+what a boat owner's REVOKE withdraws (05 § Consent). The queue does not keep
+order, so a START (or a YES that counts as one) can be handled after a STOP that
+was sent later: `applyStart` reads the person's later texts and changes nothing
+when one of them is a STOP, handled or not. The other way round, a STOP handled
+after a later START still stops: when in doubt, no texts. A STOP from a blocked
+contact is not answered, and holds when the block is lifted.
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2
 first (originals under `advisor/media/<contact_id>/`, each of its media's
