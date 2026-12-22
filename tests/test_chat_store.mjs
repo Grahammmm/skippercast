@@ -116,7 +116,7 @@ test('nothing is deployed when the live version is unknown or a file was edited'
   }
 });
 
-test('the site release never waits long for a Worker it does not use yet', () => {
+test('while Chat is off, its storage cannot hold up the site release', () => {
   const workflow = readFileSync(join(repo, '.github/workflows/deploy-cloudflare.yml'), 'utf8');
   const step = workflow.split("- name: Release Chat's storage Worker\n")[1].split('\n      - name: ')[0];
   assert.match(step, /^ {8}timeout-minutes: 3$/m);

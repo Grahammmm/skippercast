@@ -321,8 +321,8 @@ jobs:
         run: python3 "$CONTROLLER/scripts/check_deploy_source.py" --production
       - name: Release Chat's storage Worker
         if: steps.recheck.outputs.hold == 'false'
-        # The site doesn't use this Worker yet, so a failure or a hang here must not stop the
-        # site's own release. Remove continue-on-error in the change that points the site at it.
+        # Chat is off, so a failure or a hang here must not stop the site's own release.
+        # Remove continue-on-error before Chat is switched on.
         timeout-minutes: 3
         continue-on-error: true
         env:
