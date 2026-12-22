@@ -160,6 +160,14 @@ class OpenWatersFaults(unittest.TestCase):
         self.read(Server(limited.format(45), limited.format('Wed, 21 Oct 2026 07:28:00 GMT'), limited.format(99999), [close(1000)]), built)
         self.assertEqual(self.delays, [45, 2, 300, 8], 'seconds are honoured up to the five-minute cap, a date falls back to the backoff')
 
+    def test_a_retry_after_of_any_length_waits_the_cap_not_the_backoff(self):
+        limited = 'HTTP/1.1 429 Too Many Requests\r\nRetry-After: {}\r\n\r\n'
+        waits = [('999999', 300), ('1000000', 300), ('9' * 20, 300), ('9' * 400, 300), ('0000045', 45), ('-1000000', 0), ('1000000.5', 0)]
+        built = self.listener(stop_after=len(waits))
+        built.jitter = lambda low, high: 0.0   # the shortest backoff: only the server's own wait is left
+        self.read(Server(*(limited.format(value) for value, _ in waits)), built)
+        self.assertEqual(self.delays, [seconds for _, seconds in waits], 'only a whole number of seconds is a wait')
+
     def test_a_policy_close_is_told_apart_from_a_dropped_connection(self):
         for plan, reason in (([{'type': 'error', 'error': 'too many concurrent connections'}, close(1008)], 'ProtocolError'),
                              ([event(), close(1008, 'client too slow')], 'ConnectionClosed 1008'),

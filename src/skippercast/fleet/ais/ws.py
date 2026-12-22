@@ -265,9 +265,11 @@ async def handshake_response(reader: asyncio.StreamReader, key: str) -> None:
             headers[name.strip().lower()] = value.strip()
     if len(status) < 2 or status[1] != "101":
         code = int(status[1]) if len(status) > 1 and len(status[1]) == 3 and status[1].isascii() and status[1].isdigit() else None
-        wait = headers.get("retry-after", "")   # seconds only; an HTTP date is ignored and the usual backoff applies
+        # Seconds only, of any length (float() turns the longest into inf, which the listener caps); an HTTP date is
+        # ignored and the usual backoff applies.
+        wait = headers.get("retry-after", "")
         raise HandshakeError(f"upgrade refused: {lines[0][:80]}", code,
-                             float(wait) if wait.isascii() and wait.isdigit() and len(wait) <= 6 else None)
+                             float(wait) if wait.isascii() and wait.isdigit() else None)
     connection_tokens = {token.strip().lower() for token in headers.get("connection", "").split(",")}
     if headers.get("upgrade", "").lower() != "websocket" or "upgrade" not in connection_tokens:
         raise HandshakeError("response is not a WebSocket upgrade")
