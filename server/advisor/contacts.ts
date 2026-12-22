@@ -9,7 +9,7 @@
 // Storage is raw D1 statements, like server/auth.ts.
 import type {AdvisorContactRow, PhoneKeys} from './types.ts';
 import {hex, sha256, randomId} from './ids.ts';
-import {parseCommand, STOP_STEMS} from './intents.ts';
+import {parseCommand} from './intents.ts';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -192,7 +192,7 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
  * (AGE-6621): under a new id it keeps the encrypted number, its keyed hash and
  * 'stopped', nothing else, so an erase does not undo the STOP, and a new
  * ADVISOR_PHONE_KEY carries it over like any contact (scripts/advisor/rekey-phones.mjs).
- * A STOP still waiting in the queue, or being handled, counts too. The job_state keys named by its id (flow, web phone link, block,
+ * A STOP still waiting in the queue, or being handled, counts too (eraseBatch). The job_state keys named by its id (flow, web phone link, block,
  * share, crew invitation) and any web visitor's pending link to its number go in the same batch. The
  * caller sends the confirmation text before this (none to a stopped contact).
  */
@@ -206,15 +206,7 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     r2Objects += await deletePrefix(bucket, `advisor/exports/${id}/`);
     for (const media of mediaIds) if (ID.test(media)) r2Objects += await deletePrefix(bucket, `advisor/derived/${media}/`);
   }
-  // The waiting texts the command parser says are not STOP. One that arrives after this read is judged in the batch, by
-  // whether it contains a STOP word at all: that can only honour an opt-out too readily, never miss one.
-  const WAITING = "m.contact_id=? AND m.direction='in' AND m.channel<>'instagram_comment' AND m.status IN ('queued','processing')";
-  const notStop = (await db.prepare(`SELECT m.id,m.body FROM advisor_messages m WHERE ${WAITING}`).bind(id).all<{id: string; body: string | null}>()).results
-    .filter(m => parseCommand(m.body ?? '') !== 'stop').map(m => m.id);
   const statements = [
-    // First, while the messages are still there: a STOP not yet applied would be deleted with them, and the opt-out lost.
-    db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING}
-      AND m.id NOT IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(m.body),w.value)>0))`).bind(id, id, JSON.stringify(notStop), JSON.stringify(STOP_STEMS)),
     db.prepare(`DELETE FROM advisor_reviews WHERE ref_id=? OR ref_id IN (SELECT id FROM advisor_messages WHERE contact_id=?) OR ref_id IN (SELECT id FROM advisor_media WHERE contact_id=?)`).bind(id, id, id),
     db.prepare('DELETE FROM advisor_report_edits WHERE contact_id=?').bind(id),
     db.prepare('DELETE FROM advisor_crew WHERE contact_id=?').bind(id),
@@ -260,9 +252,38 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
     language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
     WHERE id=?`).bind(randomId(), at, at, at, id));
-  const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0).slice(1);   // without the waiting-STOP check
+  const changes = await eraseBatch(db, id, statements);
   const n = (i: number) => changes[i] ?? 0;
   return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8) + n(changes.length - 1), posts: postIds.length ? n(12) : 0, r2Objects};
+}
+
+/** The contact's texts not handled yet. */
+const WAITING = "m.contact_id=? AND m.direction='in' AND m.channel<>'instagram_comment' AND m.status IN ('queued','processing')";
+const ERASE_TRIES = 5;
+
+/**
+ * Runs the erase as one batch and returns the changes of each statement. A STOP not handled yet would be deleted with the
+ * messages, so parseCommand reads every waiting text first, and one that is STOP marks the contact stopped. A text can still
+ * arrive between that read and the batch. SQL cannot judge it, so the batch then fails and undoes itself (`status` may
+ * not be null), and the texts are read again: nothing is erased, and nobody is opted out, on a text the parser has not read.
+ */
+async function eraseBatch(db: D1Database, id: string, statements: D1PreparedStatement[]): Promise<number[]> {
+  const waiting = async () => (await db.prepare(`SELECT m.id,m.body FROM advisor_messages m WHERE ${WAITING}`).bind(id).all<{id: string; body: string | null}>()).results;
+  let texts = await waiting();
+  for (let attempt = 1; ; attempt++) {
+    const read = new Set(texts.map(m => m.id)), stops = texts.filter(m => parseCommand(m.body ?? '') === 'stop').map(m => m.id);
+    try {
+      const results = await db.batch([
+        db.prepare(`UPDATE advisor_contacts SET status=NULL WHERE id=? AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING} AND m.id NOT IN (SELECT value FROM json_each(?)))`).bind(id, id, JSON.stringify([...read])),
+        db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING} AND m.id IN (SELECT value FROM json_each(?)))`).bind(id, id, JSON.stringify(stops)),
+        ...statements]);
+      return results.slice(2).map(r => r.meta.changes ?? 0);
+    } catch (error) {
+      texts = await waiting();
+      // Any other failure is the caller's: the queue delivers the message again.
+      if (attempt >= ERASE_TRIES || texts.every(m => read.has(m.id))) throw error;
+    }
+  }
 }
 
 /**

@@ -517,8 +517,11 @@ id it keeps only `phone_hash`, `phone_enc` and `status='stopped'`, so the erase
 does not undo the opt-out (`outbound-guard.ts` and the inbound path both read
 it), a key rotation carries it over (`scripts/advisor/rekey-phones.mjs`) and
 START answers as usual. A STOP still waiting in the queue when the erase commits
-counts as well, and a text that arrives during the erase is stored under the
-contact that is left, never under the erased id (`inbound.ts`). A web-only or
+counts as well. Only the command parser decides what is STOP: if a text arrives
+that it has not read, the erase undoes itself, reads again and retries. Any other
+text stored before the erase commits is erased with the rest, and one that
+arrives later is stored under the contact that is left, never under the erased
+id (`inbound.ts`). A web-only or
 Instagram-only contact has no number we could text first, so its row is deleted.
 
 **"send me my data"**: writes the export to R2 and texts a signed link valid

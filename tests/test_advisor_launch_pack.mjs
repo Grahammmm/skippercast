@@ -291,9 +291,73 @@ dbTest('every text the parser reads as STOP is found by the erase, even one that
     sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES('c1','h','e','sms',?,?,?)").run(at, at, at);
     const add = () => sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('s1','c1','in','sms',?,'queued',?)").run(body, at);
     if (!late) add();
-    const raced = new Proxy(db, {get(d, key) { if (key === 'batch') return async s => { if (late) add(); return d.batch(s); }; return typeof d[key] === 'function' ? d[key].bind(d) : d[key]; }});
+    let tries = 0;
+    const raced = new Proxy(db, {get(d, key) { if (key === 'batch') return async s => { if (late && !tries++) add(); return d.batch(s); }; return typeof d[key] === 'function' ? d[key].bind(d) : d[key]; }});
     await forgetContact(raced, undefined, 'c1', new Date(T0));
     assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE phone_hash='h'").get()?.status, 'stopped', `${JSON.stringify(body)} late=${late}`);
+  }
+});
+
+/** forgetContact on a contact with a row in several tables, while `arrivals` land just before its first batches, one each. */
+async function eraseRace(arrivals, {status = 'active', channel = 'sms', fail = () => {}} = {}) {
+  const {sql, db} = advisorDatabase(), at = iso(T0), {forgetContact} = await import('../server/advisor/contacts.ts');
+  sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,status,display_name,last_seen_at,created_at,updated_at) VALUES('c1','h','e','sms',?,'Sam Example',?,?,?)").run(status, at, at, at);
+  const add = (id, body) => sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,'c1','in',?,?,'queued',?)").run(id, channel, body, at);
+  add('delete', 'DELETE');
+  let batches = 0;
+  const raced = new Proxy(db, {get(d, key) { if (key === 'batch') return async s => { const body = arrivals[batches++]; if (body !== undefined) add(`late${batches}`, body); fail(batches); return d.batch(s); }; return typeof d[key] === 'function' ? d[key].bind(d) : d[key]; }});
+  const erase = () => forgetContact(raced, undefined, 'c1', new Date(T0));
+  return {sql, erase, count: table => sql.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, contact: () => sql.prepare('SELECT * FROM advisor_contacts').get(), batches: () => batches};
+}
+
+dbTest('an ordinary text that lands between the erase\'s read and its batch opts nobody out, whatever words are in it', async () => {
+  const {COMMANDS, parseCommand} = await import('../server/advisor/intents.ts');
+  const words = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
+  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} it`, `re${word}`, `is it ${word}?`])]) {
+    assert.notEqual(parseCommand(body), 'stop', body);
+    const race = await eraseRace([body]), result = await race.erase();
+    assert.equal(race.batches(), 2, `${body}: read again, then erased`);
+    assert.deepEqual([race.count('advisor_contacts'), race.count('advisor_messages')], [0, 0], `${body}: erased, with no opt-out record`);
+    assert.deepEqual([result.contact, result.messages], [1, 2], `${body}: the counts are those of the batch that committed`);
+  }
+});
+
+dbTest('several texts landing during the erase are each judged; one STOP among them is kept', async () => {
+  for (const [arrivals, kept] of [[['what is biting this weekend', 'STOP'], 'stopped'], [['¡Alto!\u00a0', 'the end of the pier'], 'stopped'], [['one', 'two at the end', 'three'], undefined]]) {
+    const race = await eraseRace(arrivals);
+    await race.erase();
+    assert.equal(race.contact()?.status, kept, arrivals.join(' | '));
+    assert.ok(!JSON.stringify(race.contact() ?? {}).includes('Sam Example') && race.count('advisor_messages') === 0);
+  }
+  const stopped = await eraseRace(['what is biting this weekend'], {status: 'stopped'});
+  await stopped.erase();
+  assert.equal(stopped.contact().status, 'stopped', 'already stopped stays stopped');
+  const comment = await eraseRace(['STOP'], {channel: 'instagram_comment'});
+  await comment.erase();
+  assert.deepEqual([comment.count('advisor_contacts'), comment.batches()], [0, 1], 'a public comment is never a command');
+});
+
+dbTest('an erase that cannot commit changes nothing, and says so', async () => {
+  const busy = await eraseRace(Array.from({length: 9}, (_, i) => `text ${i}`));
+  await assert.rejects(busy.erase());
+  assert.deepEqual([busy.batches(), busy.contact().status, busy.contact().display_name], [5, 'active', 'Sam Example'], 'it gives up after five tries');
+  const down = await eraseRace([], {fail: () => { throw Error('D1_ERROR: storage timeout'); }});
+  await assert.rejects(down.erase(), /storage timeout/);
+  assert.deepEqual([down.batches(), down.count('advisor_messages'), down.contact().status], [1, 1, 'active'], 'a database failure is not retried here');
+});
+
+dbTest('two DELETEs at once erase once, and a STOP before either is kept', async () => {
+  for (const stop of [false, true]) {
+    const l = line();
+    await l.say('HELP');
+    await l.say('forget me');
+    const {id, phone_hash} = l.contact(), first = await arrive(l, 'DELETE'), second = await arrive(l, 'DELETE');
+    for (const m of [first, second]) l.sql.prepare("UPDATE advisor_messages SET created_at=?,intent='forget.ask' WHERE id=?").run(iso(l.clock()), m);
+    if (stop) { const waiting = await arrive(l, 'STOP'); l.sql.prepare("UPDATE advisor_messages SET created_at=?,intent='forget.ask' WHERE id=?").run(iso(l.clock() - 1), waiting); }
+    await Promise.all([l.deliver(first), l.deliver(second)]);
+    const left = l.sql.prepare('SELECT id,status FROM advisor_contacts WHERE phone_hash=?').all(phone_hash).map(r => ({...r}));
+    assert.deepEqual(left.map(r => r.status), stop ? ['stopped'] : [], `STOP waiting: ${stop}`);
+    assert.deepEqual(traces(l.sql, [id]), []);
   }
 });
 
