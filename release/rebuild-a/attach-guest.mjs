@@ -17,22 +17,29 @@ export function passThrough(script,build){
 
 const modulePaths=['bridge.mjs','candidate.mjs','edition.mjs','worker/front-door.mjs','worker/regions.mjs','tools/feeds.mjs',
   'worker/share-card.mjs','worker/card-info.mjs','worker/card-data.mjs','worker/card-layout.mjs','worker/card-type.mjs','worker/card-png.mjs'];
-export const inputs=['sw.js','_headers','precache.json','data/home-ports.json','regions/index.json'];
+// What a guest edition was made for. The site's sw.js and precache.json change with every client change, so they are
+// checked against each other and the Worker below, not against a stored copy that every pull request would have to renew.
+export const inputs=['_headers','data/home-ports.json','regions/index.json'];
+
+async function regular(path){
+  if(await realpath(path)!==path)throw Error('Use regular files');
+  return readFile(path);
+}
 
 async function verified(path,digest){
-  if(await realpath(path)!==path)throw Error('Use regular files');
-  const bytes=await readFile(path);
+  const bytes=await regular(path);
   if(createHash('sha256').update(bytes).digest('hex')!==digest)throw Error('Build input changed '+path);
   return bytes;
 }
 
 export async function attachGuest(output,source=dirname(fileURLToPath(import.meta.url))){
   const dist=await realpath(output),kit=await realpath(source);
-  const {build,scope,base,files}=JSON.parse(await readFile(join(kit,'guest.json'),'utf8'));
+  const {scope,base,files}=JSON.parse(await readFile(join(kit,'guest.json'),'utf8'));
   if(!/^\/rebuild-a\/[a-f0-9]{20}\/$/.test(scope))throw Error('Unknown scope');
   const client=join(dist,'client'),server=join(dist,'server');
   for(const name of inputs)await verified(join(client,name),base[name]);
-  const original=await readFile(join(client,'sw.js'),'utf8');
+  const {build}=JSON.parse(await regular(join(client,'precache.json')));
+  const original=String(await regular(join(client,'sw.js')));
   const script=passThrough(original,build);
   const index=join(server,'index.js');
   if(await realpath(index)!==index||!(await readFile(index)).includes('/landing.'+build+'.html'))
