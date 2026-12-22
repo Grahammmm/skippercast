@@ -630,7 +630,8 @@ dbTest('species previews only mention catches that readers can see, with a local
         'the rules pointer follows more of the guide’s identification details');
       assert.match(report.body, /href="\/ports\/morro-bay/);
       const review = await preview('rockfish');
-      assert.match(review.summary, recent);
+      // The English title of a fish with a season status asks the season question instead (season-status.ts).
+      assert.match(review.summary, lang === 'es' ? recent : /^Rockfish season: open or closed\?/);
       assert.doesNotMatch(review.summary, /current rules|reglas vigentes/i);
       const rulesOnly = await preview('halibut');
       assert.doesNotMatch(rulesOnly.summary, recent);
@@ -1060,7 +1061,7 @@ dbTest('the sitemap lists active ports, every species and verified boats only; r
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace(ORIGIN, ''));
   assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), ['/ports/morro-bay', '/ports/port-san-luis'], 'active regions only');
-  assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length);
+  assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1, 'and what is in season');
   assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example'], 'verified boats only');
   assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
   assert.match(xml, /hreflang="es" href="https:\/\/skippercast.com\/species\/lingcod\?lang=es"/);

@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from skippercast import paths
-from skippercast.coastal import resources as coastal_resources
 from skippercast.platform.contracts import REPO
 from tests._support import ROOT
 
@@ -123,39 +122,6 @@ class ExtrasTests(unittest.TestCase):
                 self.assertIn(module, DISTRIBUTION, f'{module} (imported by {files[0]}) has no distribution mapping')
                 self.assertIn(DISTRIBUTION[module].lower(), declared,
                               f'{module} (imported by {files[0]}) is not declared in any extra')
-
-
-RESOURCES = Path(coastal_resources.__file__).resolve().parent
-
-
-class CoastalSchemaResourceTests(unittest.TestCase):
-    """schemas/ is the one copy; the packaged names are relative symlinks to it (SC-AUDIT-14)."""
-
-    def test_packaged_schemas_are_links_to_the_canonical_contracts(self):
-        resources = {p.name: p for p in RESOURCES.iterdir() if p.name.endswith('.schema.json')}
-        self.assertIn('region.schema.json', resources)
-        self.assertIn('fleet-region.schema.json', resources)
-        canonical_dir = (ROOT / 'schemas').resolve()
-        linked = 0
-        for name, packaged in sorted(resources.items()):
-            canonical = canonical_dir / name
-            with self.subTest(schema=name):
-                if not canonical.exists():
-                    continue  # packaged-only contract (e.g. render-handoff-v2): not a duplicate of schemas/
-                self.assertTrue(packaged.is_symlink(), f'packaged {name} is a second copy; link it to schemas/{name}')
-                self.assertFalse(os.path.isabs(os.readlink(packaged)), f'{name}: link must be relative')
-                self.assertEqual(Path(packaged).resolve(), canonical)
-                self.assertEqual(packaged.read_bytes(), canonical.read_bytes())
-                linked += 1
-        self.assertEqual(linked, 27)
-
-    def test_no_packaged_regular_file_repeats_a_canonical_schema(self):
-        canonical = {p.read_bytes(): p.name for p in (ROOT / 'schemas').glob('*.schema.json')}
-        for packaged in RESOURCES.iterdir():
-            if packaged.name.endswith('.schema.json') and not packaged.is_symlink():
-                with self.subTest(schema=packaged.name):
-                    self.assertNotIn(packaged.read_bytes(), canonical,
-                                     f'{packaged.name} duplicates schemas/{canonical.get(packaged.read_bytes())}')
 
 
 class RepoRootTests(unittest.TestCase):

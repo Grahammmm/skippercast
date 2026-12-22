@@ -1,6 +1,7 @@
 // Only reviewed names and public choices are printed. Do not accept a
 // rating, warning, catch, person, note or destination from a link.
 import {targets,ramps,totals,pacific} from './card-data.mjs';
+import {landZones} from './regions.mjs';
 
 const hour=3600,months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const weekdays='Sun Mon Tue Wed Thu Fri Sat'.split(' ');
@@ -25,7 +26,10 @@ const spanish={
   'Gale Watch':'Vigilancia de galerna', 'Gale Warning':'Aviso de galerna',
   'Storm Watch':'Vigilancia de tormenta', 'Storm Warning':'Aviso de tormenta',
   'Hazardous Seas Warning':'Aviso de mares peligrosos', 'Hazardous Seas Watch':'Vigilancia de mares peligrosos',
-  'Marine alert':'Alerta marina',
+  'Marine alert':'Alerta marina', 'Coastal alert':'Alerta costera',
+  'Coastal Flood Advisory':'Advertencia de inundación costera', 'Coastal Flood Watch':'Vigilancia de inundación costera',
+  'Coastal Flood Warning':'Aviso de inundación costera', 'High Surf Advisory':'Advertencia de oleaje alto',
+  'High Surf Watch':'Vigilancia de oleaje alto', 'High Surf Warning':'Aviso de oleaje alto',
 };
 const localName=(es,key)=>es && Object.hasOwn(spanish,key)?spanish[key]:key;
 let local;
@@ -140,7 +144,8 @@ const recent=(at,now,h)=>Number.isFinite(at) && at<=now && now-at<=h*hour;
 const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
 // Use the selected public reference only. Never rate or clear the route.
-// Shore inputs deliberately exclude offshore seas and marine advisories.
+// Shore inputs exclude offshore seas and marine advisories. Shore and
+// spearfishing trips read the coastal land zones.
 export function outlook(input,pack,now,verified=pack){
   const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
@@ -153,14 +158,18 @@ export function outlook(input,pack,now,verified=pack){
   const valid=p=>p?.id===area.region && Number.isFinite(p.saved) && p.saved<=now;
   const alerts=[];
   let expired=false;
-  if(!shore && valid(verified))for(const z of verified.zones||[]){
-    if(!area.zones.includes(z.zone))continue;
+  const land=shore || mode==='Spearfishing'?landZones.get(area.region)||[]:[];
+  const codes=[...shore?[]:area.zones,...land];
+  if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
+    if(!codes.includes(z.zone))continue;
     for(const e of z.events||[]){
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
       const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       const name=['Small Craft Advisory','Gale Watch','Gale Warning','Storm Watch','Storm Warning',
-        'Hazardous Seas Warning','Hazardous Seas Watch'].includes(e.name)?e.name:'Marine alert';
+        'Hazardous Seas Warning','Hazardous Seas Watch',...land.length?['Coastal Flood Advisory','Coastal Flood Watch',
+        'Coastal Flood Warning','High Surf Advisory','High Surf Watch','High Surf Warning']:[]].includes(e.name)?e.name:
+        land.includes(z.zone)?'Coastal alert':'Marine alert';
       alerts.push({from:e.from,name});
     }
   }
@@ -169,12 +178,13 @@ export function outlook(input,pack,now,verified=pack){
     if(es){
       const note=names.map(name=>localName(true,name)).join(' · ')+
         (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
-      return {alert:true,note:note.length>85?'Varias alertas marinas · Revisa todas las horas':note};
+      return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
     }
     const note=names.join(' · ')+(expired?' · Recheck alerts':names.length===1?' · Recheck before leaving':'');
-    return {alert:true,note:note.length>58?'Multiple marine alerts · Recheck all hours':note};
+    return {alert:true,note:note.length>58?shore?'Multiple coastal alerts · Recheck all hours':'Multiple marine alerts · Recheck all hours':note};
   }
-  if(expired)return {alert:true,note:es?'Vuelve a revisar la última alerta marina':'Recheck the last marine alert'};
+  if(expired)return {alert:true,note:es?shore?'Vuelve a revisar la última alerta costera':'Vuelve a revisar la última alerta marina':
+    shore?'Recheck the last coastal alert':'Recheck the last marine alert'};
   if(!valid(pack) || !recent(pack.saved,now,18))return unknown;
   const p=pack.points?.[place.point];
   const near=mode==='Spearfishing' || shore;

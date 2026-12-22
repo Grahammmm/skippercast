@@ -1540,7 +1540,7 @@ test('the score, its explanation and the map picker use the same forecast',async
   const point={windAt:now,seaAt:now,hours};
   const event={from:at,until:at+10800,expires:at+3600,name:'Gale Watch'};
   const pack={id:place.region,saved:now,points:{[place.point]:point},
-    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),buoys:[]};
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ043',checked:now,events:[]}],buoys:[]};
   const ctx={place,places,area,guide,pack,day,slot,now,styleGuide,view:'map',mode:'Boat',target:'lingcod'};
   ctx.r=outlook(ctx);
   assert.equal(ctx.r.comfortScore,1);
@@ -1630,7 +1630,7 @@ test('a Boat drift requires measured bottom along the line and a planning note w
   const line=(data,water=()=>true)=>segment(flow,item,data,water);
   const mesh=scene(),vector=line(mesh);
   assert.equal(vector.toward,'E');
-  assert.match(String(driftSummary('A',vector)),/180 m W of A[\s\S]*Not for navigation/);
+  assert.match(String(driftSummary('A',vector)),/590 ft W of A[\s\S]*Not for navigation/);
   assert.equal(line(mesh,x=>x>=item.x),null);
   assert.equal(line({...mesh,faces:[]}),null);
   assert.ok(samples.delete(key+2));
@@ -1936,6 +1936,24 @@ test('a current alert rates poorly without triggering a watch and expiry removes
   }
 });
 
+// AGE-5688 (D19): the feeds are metric, the page is not. Chlorophyll keeps its scientific unit.
+test('guests read miles, feet and inches in every module, the guide and each translation', async () => {
+  const {mi,inches} = await load('ui');
+  assert.deepEqual([0,1,3,8,9.4,NaN].map(mi),['0','0.6','1.9','5','5.8','—']);
+  assert.deepEqual([0,.05,.2,2.54,25.4,31,null].map(inches),['0','<0.01','0.01','0.1','1','1.22','—']);
+  // A number, a slot or a quote, then a metric unit: the form every shown distance and rain amount takes.
+  const metric = /[0-9}'"`] (?:km|mm)\b|\b(?:Rain|Lluvia) (?:in|en) mm\b/;
+  for (const id of edition.staticFiles.filter(f => f.endsWith('.js') && f === file(f.replace(/\.[0-9a-f]{16}\.js$/,'')))) {
+    const shown = (await read(join(root,id))).replace(/^\s*\/\/.*$/gm,'');
+    assert.doesNotMatch(shown,metric,id);
+  }
+  assert.doesNotMatch(await read(join(root,'how-we-score.html')),metric);
+  const map = await read(join(root,file('map')));
+  assert.match(map,/\(meters\/1609\.344\)\.toFixed\(1\)\+' mi' : 10\*Math\.round\(meters\*\.3280840\)\+' ft'/);
+  const {visibilityNotes} = await load('conditions');
+  assert.match(String(visibilityNotes({lead:{rain:12.7,hours:72}})),/0\.5 in across 72 of 72 hours/);
+});
+
 test('an interrupted check displays the distance and estimate without rating or watching the trip', async () => {
   const {outlook,windowStart,matches} = await load('day');
   const {trip} = await load('views');
@@ -1957,8 +1975,8 @@ test('an interrupted check displays the distance and estimate without rating or 
     assert.equal(r.estimate?.score,events.length?1:3);
     const html=String(trip({...ctx,r}));
     assert.match(html,/Estimated/);
-    assert.match(html,/GFS · 0 km.*GFS-Wave · 8 km/);
-    assert.doesNotMatch(html,/GFS · 6 km/);
+    assert.match(html,/GFS · 0 mi.*GFS-Wave · 5 mi/);
+    assert.doesNotMatch(html,/GFS · 3\.7 mi/);
   }
   assert.equal(outlook({...ctx,offline:true}).estimate,null);
   assert.equal(outlook({...ctx,now:start+10800}).estimate,null);
@@ -2012,7 +2030,7 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,26,10,20,19,9000]),
     coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
   const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],
-    zones:area.zones.map(zone=>({zone,checked:now,events:[event]}))};
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ340',checked:now,events:[]}]};
   const ctx={places,place,area,guide,day,slot,now,pack,styleGuide,target:'surfperch',mode:'Shore'};
   const run=iso(now-1200);
   let reads=0;
@@ -2201,4 +2219,352 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
     assert.deepEqual(course.runs.at(-1).at(-1),gate);
     for(const run of course.runs)for(let i=1;i<run.length;i++)assert.ok(grid.clear(run[i-1],run[i]));
   }
+});
+
+test('a forecast that only gets older never raises the fishing score, in any style', async t => {
+  const styleGuide=await load('conditions');
+  const {outlook,timeline,windowStart}=await load('day');
+  const {trip,comparison}=await load('views');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  // A trip far enough ahead that the clock can pass every age limit first.
+  const day='2026-12-20',slot=7,start=windowStart(day,slot),saved=start-50*3600,iso=n=>new Date(n*1000).toISOString();
+  const rough=i=>[start+3600*i,16,24,300,9.6,12,8,14,9000];
+  const point={windAt:saved,seaAt:saved,hours:[0,1,2,3].map(rough),coast:[0,1,2].map(i=>[start+3600*i,16,24,4])};
+  const pack=(over={})=>({id:place.region,saved,points:{[place.point]:point},buoys:[],
+    zones:area.zones.map(zone=>({zone,checked:saved,events:[]})),
+    tides:{name:'NOAA Port San Luis reference tide predictions',checked:saved,turns:[[start-7200,'L',0],[start+14400,'H',5]]},...over});
+  t.mock.method(globalThis,'fetch',async()=>Response.json({schema_version:1,source_id:'cdip-mop',region_id:place.region,generated_at:iso(saved),
+    sources:[{id:'cdip-SL345',issuedAt:iso(saved),kind:'forecast',outcome:'ok'}],
+    nearshore:[{id:'SL345',name:'Morro Rock',lat:35.36503,lon:-120.87659,sourceId:'cdip-SL345',issuedAt:iso(saved),fetchedAt:iso(saved),
+      hours:[0,3,6].map(i=>({at:iso(start+i*3600),waveFt:7,periodS:15,directionDeg:230,qualityFlag:1,secondaryFlag:0}))}]}));
+  await new Promise(done=>styleGuide.load(place,'Shore',saved,done));
+  const base={places,place,area,guide,day,slot,styleGuide,pack:pack()};
+  for(const [mode,target] of [['Boat','lingcod'],['Charter','lingcod'],['Shore','surfperch'],['Spearfishing','lingcod']]) for(const offline of [false,true]){
+    const at=hours=>({...base,mode,target,offline,now:saved+hours*3600});
+    const first=outlook(at(1)).fishing;
+    assert.ok(first.score<4,mode+' starts below the limit for missing data, so a lost deduction would show');
+    let last=first.score,hourly=timeline(at(1)).map(h=>h.fishing);
+    for(let hours=2;hours<50;hours++){
+      const ctx=at(hours),r=outlook(ctx),next=timeline(ctx).map(h=>h.fishing);
+      assert.ok(r.fishing.score<=last,`${mode} at ${hours} h: ${last} to ${r.fishing.score}`);
+      assert.ok(next.every((n,i)=>n<=hourly[i]),`${mode} hourly at ${hours} h`);
+      last=r.fishing.score;hourly=next;
+      if(hours<=18)continue;
+      assert.equal(r.recent,false);
+      assert.equal(r.comfortScore??null,null,'an old forecast still has no comfort score');
+      assert.ok(r.fishing.partial && r.fishing.cap<=4 && r.fishing.deduction>0,mode);
+      const html=String(trip({...ctx,r}));
+      assert.match(html,offline?/Offline guide/:/Limited data/);
+      assert.match(html,/Forecast out of date/);
+    }
+  }
+  // A good day cannot look better than the limit once its forecast is old.
+  const calm={...point,hours:[0,1,2,3].map(i=>[start+3600*i,3,5,300,1,8,1,8,9000])};
+  const good={...base,mode:'Boat',target:'lingcod',pack:pack({points:{[place.point]:calm}})};
+  assert.ok(outlook({...good,now:saved+3600*20}).fishing.score<=4);
+  // An update that arrives without this point keeps deducting for the earlier readings.
+  const now=saved+3*3600,ready={...base,mode:'Boat',target:'lingcod',now};
+  const gap=outlook({...ready,pack:pack({saved:now,points:{[place.point]:{windAt:null,seaAt:null,hours:[],previous:{...point,saved}}}})});
+  assert.equal(gap.forecastGap,true);
+  assert.ok(gap.fishing.score<=outlook(ready).fishing.score && gap.fishing.deduction>0);
+  // The note about the last visit has no rise to report.
+  const seen=(hours,at)=>({at,file:saved,wind:saved,sea:saved,checked:false,recent:hours<=18,offline:false,gap:false,score:outlook({...ready,now:saved+hours*3600}).fishing.score});
+  assert.doesNotMatch(String(comparison({before:seen(17,1),check:seen(19,2)})),/Fishing outlook changed/);
+});
+
+test('two answers with one forecast stamp keep every warning, whichever arrives last', async () => {
+  const {keepWarnings,checkZones}=await load('day');
+  const now=1_797_600_000,event=(name,until=now+36000)=>({name,from:now-3600,until,expires:until});
+  const gale=event('Gale Warning'),craft=event('Small Craft Advisory');
+  const pack=(checked,events,over={})=>({id:'morro-bay',saved:now-7200,points:{},buoys:[],tides:{},zones:[{zone:'PZZ645',checked,events}],...over});
+  const zone=(next,held)=>keepWarnings(next,held,now).zones[0];
+  // A warning issued between the two answers, in both orders of arrival.
+  const before=pack(now-600,[]),after=pack(now-60,[gale]);
+  assert.deepEqual(zone(after,before),after.zones[0]);
+  assert.deepEqual(zone(before,after),after.zones[0]);
+  // A cancelled warning clears only on a later check.
+  assert.deepEqual(zone(pack(now-30,[]),after).events,[]);
+  // The same second or a failed check proves nothing: keep both, and do not call the zone checked.
+  for(const checked of [now-60,null]){
+    const z=zone(pack(checked,[craft]),after);
+    assert.deepEqual([z.checked,z.seen,z.events.map(e=>e.name)],[null,now-60,['Small Craft Advisory','Gale Warning']]);
+    assert.equal(checkZones({zones:['PZZ645']},{zones:[z]},now,now).checked,false);
+  }
+  assert.deepEqual(zone(pack(null,[]),pack(now-60,[event('Old',now-1)])).events,[],'a finished warning is not kept');
+  // After a tie or a failed check, a clear older than the last confirmed check still proves nothing. A later one does.
+  const early=pack(now-90,[]),later=pack(now-30,[]);
+  for(const checked of [now-60,null])for(const first of [[pack(checked,[]),after],[after,pack(checked,[])]]){
+    const unsure=keepWarnings(...first,now);
+    for(const old of [keepWarnings(early,unsure,now),keepWarnings(unsure,early,now),keepWarnings(pack(null,[]),keepWarnings(early,unsure,now),now)])
+      assert.deepEqual(old.zones[0].events.map(e=>e.name),['Gale Warning'],JSON.stringify([checked,old]));
+    for(const clear of [keepWarnings(later,unsure,now),keepWarnings(unsure,later,now)])assert.deepEqual(clear.zones[0].events,[]);
+  }
+  // A failed answer remembers the check before it, even with nothing to keep.
+  assert.deepEqual(zone(early,keepWarnings(pack(null,[]),pack(now-60,[]),now)).seen,now-60);
+  // Older weather with a later bulletin: keep the newer weather, take the bulletin.
+  const older=pack(now-60,[gale],{saved:now-9000}),mixed=keepWarnings(older,before,now);
+  assert.deepEqual([mixed.saved,mixed.zones],[before.saved,after.zones]);
+  // The coastal land list follows the same rule, and an answer without one cannot clear it.
+  const coast=(checked,events)=>[{zone:'CAZ340',name:'Beaches',checked,events}],flood=event('Coastal Flood Warning');
+  const wet=pack(now-60,[],{shore:coast(now-60,[flood])});
+  for(const shore of [coast(now-90,[]),coast(now-60,[]),coast(null,[]),[],undefined])
+    assert.deepEqual(keepWarnings(pack(now-30,[],{shore}),wet,now).shore.map(z=>[z.zone,z.events.map(e=>e.name)]),[['CAZ340',['Coastal Flood Warning']]]);
+  assert.deepEqual(keepWarnings(pack(now-30,[],{shore:coast(now-30,[])}),wet,now).shore[0].events,[]);
+  assert.deepEqual(keepWarnings(wet,before,now).shore,wet.shore);
+  assert.ok(!('shore' in keepWarnings(after,before,now)));
+  // Newer weather with an earlier bulletin keeps the later bulletin. Everything else is the new answer.
+  const newer=pack(now-600,[],{saved:now-300,buoys:[{id:'46011'}]}),merged=keepWarnings(newer,after,now);
+  assert.deepEqual([merged.saved,merged.buoys,merged.zones],[newer.saved,newer.buoys,after.zones]);
+  // Another region or an unreadable file changes nothing.
+  for(const held of [null,undefined,pack(now,[gale],{id:'monterey'}),{id:'morro-bay'},pack(now,null)])assert.deepEqual(keepWarnings(before,held,now),before);
+  assert.equal(keepWarnings(null,after,now),null);
+});
+
+// Every path that can replace the forecast a visitor has. In each, a later Gale Warning must survive an earlier or
+// same-second clear, whichever arrives last. The quiet recheck and opening a port again are in e2e/guest-forecast-recheck.spec.ts.
+const T0=1_797_600_000,GALE={name:'Gale Warning',from:T0-3600,until:T0+36000,expires:T0+36000};
+const answer=(checked,warned,saved=T0-7200)=>({id:'morro-bay',saved,points:{central:{hours:[]}},buoys:[],zones:[{zone:'PZZ645',checked,events:warned?[GALE]:[]}]});
+const names=pack=>pack.zones.flatMap(z=>z.events.map(e=>e.name));
+
+test('a later warning survives the service worker message, whatever its forecast stamp and order',async()=>{
+  const receiver=(await read(join(root,file('app')))).match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
+  const {keepWarnings}=await load('day'),origin='https://sc.test';
+  const open=held=>{
+    const events={},worker={scriptURL:origin+scope+'sw.js'},c={pack:held,cached:false,regionReady:true},drawn=[];
+    runInNewContext(receiver,{c,navigator:{serviceWorker:{controller:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,location:{origin},URL,
+      activePanel:null,keepWarnings,nowSec:()=>T0,update:stamp=>drawn.push(stamp),tr:t=>t,message(){},window:{addEventListener(){}},
+      document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}});
+    return {c,drawn,send:(update,live=true)=>events.message({source:worker,data:{region:'morro-bay',saved:held.saved,update,live}})};
+  };
+  for(const shift of [0,-600,600]){
+    const page=open(answer(T0-600,false));
+    page.send(answer(T0-60,true,T0-7200+shift),false);
+    assert.deepEqual([names(page.c.pack),page.c.pack.saved,page.drawn],[['Gale Warning'],T0-7200+Math.max(0,shift),[true]],'shift '+shift);
+    // Only newer weather from a saved copy makes the page a saved copy.
+    assert.equal(page.c.cached,shift>0);
+    // The clear made before the warning, one from the same second and a failed check all arrive last.
+    for(const checked of [T0-600,T0-60,T0-600,null,T0-90])page.send(answer(checked,false,T0-7200+shift));
+    assert.deepEqual(names(page.c.pack),['Gale Warning']);
+    page.send(answer(T0-30,false,T0-7200+shift));
+    assert.deepEqual(names(page.c.pack),[]);
+  }
+  // The same bulletins again redraw nothing.
+  const page=open(answer(T0-60,true));
+  page.send(answer(T0-60,true));
+  assert.deepEqual(page.drawn,[]);
+});
+
+test('a later warning survives in the copy saved on the phone, on reload and in either order',async t=>{
+  t.mock.method(Date,'now',()=>T0*1000);
+  const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
+  const boot=(stored,locks)=>{
+    const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null};
+    const self={location:{origin},registration:{scope:origin+scope},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const caches={open:async()=>({match:async key=>store.get(key)?.clone(),put:async(key,r)=>{store.set(key,r.clone());}})};
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,setTimeout,clearTimeout,Date,fetch:async url=>{
+      if(url!==path || !net.next)throw Error('Offline');
+      return json(net.next);
+    }});
+    // One page load or recheck. `next` is what the network has; null is offline.
+    const get=async next=>{
+      net.next=next;
+      let response,waits=[];
+      events.fetch({request:{url:origin+path,method:'GET',mode:'cors',cache:'no-cache'},respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
+      const reply=await response;await Promise.all(waits);
+      return {held:reply.headers.has('X-SC-Saved'),names:names(await reply.json())};
+    };
+    const tell=async page=>{
+      const sent=[];let done;
+      events.message({data:{region:'morro-bay',saved:page.saved,zones:page.zones,shore:page.shore,attempt:1},source:{postMessage:m=>sent.push(m)},waitUntil:p=>{done=p;}});
+      await done;
+      return sent;
+    };
+    return {get,tell,net,saved:()=>store.get(path).clone().json()};
+  };
+  const clear=answer(T0-600,false),warned=answer(T0-60,true);
+  for(const locks of [true,false]){
+    // Same stamp: the warning arrives first, then the earlier clear.
+    let sw=boot(null,locks);
+    assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']});
+    assert.deepEqual(await sw.get(clear),{held:false,names:['Gale Warning']});
+    assert.deepEqual(await sw.get(null),{held:true,names:['Gale Warning']},'reload with no signal');
+    // Newer weather with the earlier bulletin, then a same-second clear and an older clear.
+    for(const next of [answer(T0-600,false,T0-3600),answer(T0-60,false,T0-3600),answer(T0-90,false,T0-3600)])assert.deepEqual((await sw.get(next)).names,['Gale Warning']);
+    assert.equal((await sw.saved()).saved,T0-3600);
+    assert.deepEqual((await sw.get(answer(T0-30,false,T0-3600))).names,[],'a later check clears it');
+    // Older weather with the later warning: never shown as current, but the saved copy and the reply carry it.
+    sw=boot(answer(T0-600,false,T0-3600),locks);
+    assert.deepEqual(await sw.get(warned),{held:true,names:['Gale Warning']});
+    const kept=await sw.saved();
+    assert.deepEqual([kept.saved,names(kept)],[T0-3600,['Gale Warning']]);
+  }
+  // The page asks to save. A stored warning with the page's own stamp, or with older weather, is sent to it.
+  for(const saved of [T0-7200,T0-9000]){
+    const sw=boot(answer(T0-60,true,saved)),sent=await sw.tell(clear);
+    const updates=sent.filter(m=>m.update);
+    assert.equal(updates.length,1);
+    assert.deepEqual(names(updates[0].update),['Gale Warning']);
+    assert.equal(updates[0].live,false);
+    assert.equal(sent.at(-1).saved,clear.saved);
+  }
+  // A warning only the page has goes into the saved copy, so a reload keeps it. Nothing is sent back.
+  const sw=boot(clear),sent=await sw.tell(warned);
+  assert.deepEqual(names(await sw.saved()),['Gale Warning']);
+  assert.equal(sent.filter(m=>m.update).length,0);
+  assert.deepEqual((await sw.get(null)).names,['Gale Warning']);
+  // Two visits share the phone but can hit different edges. A clear made before
+  // the readable part of a damaged feed cannot cancel either warning on reload.
+  const {regionPack}=await import('../release/rebuild-a/server/worker/front-door.mjs');
+  const {keepWarnings}=await load('day'),iso=at=>new Date(at*1000).toISOString();
+  const down=async()=>new Response(null,{status:503});
+  t.mock.method(globalThis,'fetch',async req=>{
+    if(!req.url.startsWith('https://api.weather.gov/alerts/active'))return down();
+    const sea=new URL(req.url).searchParams.get('zone').startsWith('PZZ');
+    const row={status:'Actual',messageType:'Alert',event:sea?'Gale Warning':'Coastal Flood Warning',
+      geocode:{UGC:[sea?'PZZ645':'CAZ340']},effective:iso(T0-600),onset:iso(T0-300),ends:iso(T0+3600),expires:iso(T0+1800)};
+    return new Response(JSON.stringify({type:'FeatureCollection',updated:iso(T0-90),
+      features:[row,{...row,onset:'soon'}].map(properties=>({properties}))}),
+      {headers:{Date:new Date((T0-60)*1000).toUTCString(),'Content-Type':'application/geo+json'}});
+  });
+  const rows=new Map(),cache={match:async k=>rows.get(k)?.clone(),put:async(k,r)=>rows.set(k,r.clone())};
+  const partial=await regionPack('morro-bay',original,down,{open:async()=>cache},()=>T0);
+  const check=checked=>({...answer(checked,false,T0),shore:[{zone:'CAZ340',checked,events:[]}]});
+  const notices=p=>[...p.zones,...p.shore].filter(z=>z.events.length).map(z=>[z.checked,z.events[0].name]);
+  const expected=[[null,'Gale Warning'],[null,'Coastal Flood Warning']];
+  assert.deepEqual(notices(partial),expected);
+  for(const [first,last] of [[partial,check(T0-90)],[check(T0-90),partial]]){
+    assert.deepEqual(notices(keepWarnings(last,first,T0)),expected,'open page');
+    const phone=boot(first);
+    await phone.get(last);
+    await phone.get(null);
+    assert.deepEqual(notices(await phone.saved()),expected,'saved copy');
+    await phone.get(check(T0-30));
+    assert.deepEqual(notices(await phone.saved()),[],'later complete check');
+  }
+  // The partial bulletin also cannot clear a different, still-active warning.
+  const previous=check(T0-90),surf={...GALE,name:'High Surf Warning'};
+  previous.shore[0].events=[surf];
+  for(const [first,last] of [[partial,previous],[previous,partial]]){
+    const both=keepWarnings(last,first,T0);
+    assert.deepEqual(both.shore[0].events.map(e=>e.name).sort(),['Coastal Flood Warning','High Surf Warning']);
+    assert.equal(both.shore[0].checked,null);
+    assert.deepEqual(notices(keepWarnings(check(T0-30),both,T0)),[]);
+  }
+  // An open tab from before this edition does not name its bulletins, and works as it did.
+  assert.equal((await boot(warned).tell({saved:clear.saved})).filter(m=>m.update).length,0);
+});
+
+test('a later warning survives the backup forecast, and an older clear after it',async()=>{
+  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
+  const c={places:{areas:[{region:place.region,zones:['PZZ645']}]},pack:answer(T0-60,true)};
+  const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true});
+  const back=keepWarnings(await recovery(place,new AbortController().signal),c.pack,T0);
+  assert.deepEqual([back.recovery,back.zones[0].checked,names(back)],[true,null,['Gale Warning']]);
+  assert.deepEqual(names(keepWarnings(answer(T0-90,false,T0),back,T0)),['Gale Warning']);
+  assert.deepEqual(names(keepWarnings(answer(T0-30,false,T0),back,T0)),[]);
+});
+
+test('a Shore or Spearfishing trip shows the coastal land warning and never reads a missing check as clear',async()=>{
+  const styleGuide=await load('conditions');
+  const {outlook,windowStart}=await load('day');
+  const {trip,panel}=await load('views');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='monterey'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-24',slot=7,start=windowStart(day,slot),now=start-50*3600;
+  const flood={name:'Coastal Flood Warning',from:start-19*3600,until:start+56*3600,expires:now+3600};
+  const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,2,9,2,9,9000]),coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
+  const clear=area.zones.map(zone=>({zone,checked:now,events:[]}));
+  const land=(events,checked=now)=>[{zone:'CAZ530',name:'Southern Monterey Bay and Big Sur Coast',checked,events}];
+  const read=(mode,shore)=>{
+    const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],zones:clear,shore};
+    const ctx={places,place,area,guide,day,slot,now,pack,styleGuide,target:'reef-fish',mode,view:'trip'};
+    return {...ctx,r:outlook(ctx)};
+  };
+  const sheet=ctx=>String(panel('warnings',ctx));
+  for(const mode of ['Shore','Spearfishing']){
+    const warned=read(mode,land([flood]));
+    assert.deepEqual(warned.r.warnings.map(w=>[w.name,w.zone,w.stale]),[['Coastal Flood Warning','CAZ530',false]]);
+    assert.equal(warned.r.checked,true);
+    assert.equal(warned.r.comfortScore,mode==='Shore'?null:1);
+    assert.match(warned.r.reason,/Coastal Flood Warning/);
+    assert.match(String(trip(warned)),/Coastal Flood Warning/);
+    assert.match(sheet(warned),/CAZ530 · Southern Monterey Bay and Big Sur Coast/);
+    assert.doesNotMatch(sheet(warned),/No listed alert overlaps/);
+    const quiet=read(mode,land([]));
+    assert.equal(quiet.r.checked,true);
+    assert.match(sheet(quiet),/No listed alert overlaps.*Coastal land zones included/s);
+    // A failed request, an old check and a pack saved before this edition.
+    for(const shore of [land([],null),land([],now-7*3600),[],undefined]){
+      const unknown=read(mode,shore);
+      assert.equal(unknown.r.checked,false);
+      assert.doesNotMatch(sheet(unknown),/No listed alert overlaps/);
+      assert.match(sheet(unknown),/need a fresh check/);
+      if(mode==='Shore'){
+        assert.equal(unknown.r.comfortScore,null);
+        assert.match(unknown.r.reason,/^Coastal flood and surf alerts were not checked/);
+        assert.match(String(trip(unknown)),/Coastal flood and surf alerts were not checked/);
+      }else assert.ok(unknown.r.comfortScore<=3);
+    }
+    if(mode==='Shore'){
+      // A marine check that failed alone still leaves the shore score.
+      const ctx=read(mode,land([]));
+      ctx.pack.zones=clear.map(z=>({...z,checked:null}));
+      const seas=outlook(ctx);
+      assert.equal(seas.checked,false);
+      assert.ok(seas.comfortScore>0);
+    }
+    const held=read(mode,land([flood],null));
+    assert.equal(held.r.warnings[0].stale,true);
+    assert.equal(held.r.checked,false);
+  }
+  // The notice gets the warning icon. An offshore notice alone does not on shore.
+  const why=ctx=>String(trip(ctx)).match(/<button class="why ([a-z]*)"/)[1];
+  assert.equal(why(read('Shore',land([flood]))),'warn');
+  assert.equal(why(read('Shore',land([]))),'');
+  // A shared picture says the notice once, and keeps an offshore notice beside the shore reading.
+  const {copy}=await load('share-image');
+  const {useSpanish}=await load('ui');
+  const said=ctx=>copy(ctx).message;
+  assert.equal(said(read('Shore',land([flood]))).split('Coastal Flood Warning').length,2);
+  const both=read('Shore',land([]));
+  both.pack.zones=clear.map(z=>({...z,events:[{...flood,name:'Gale Warning'}]}));
+  both.r=outlook(both);
+  assert.match(said(both),/Gale Warning.*Wind up to/);
+  try{
+    useSpanish(await load('spanish'));
+    assert.match(read('Shore',land([],null)).r.reason,/^No se han consultado las alertas/);
+  }finally{useSpanish(undefined);}
+  const boat=read('Boat',land([flood]));
+  assert.equal(boat.r.warnings.length,0);
+  assert.equal(boat.r.checked,true);
+  assert.doesNotMatch(sheet(boat),/CAZ530|Coastal land/);
+});
+
+test('the backup forecast adds to the land notices in the tab and never clears or checks them',async()=>{
+  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const place={region:'monterey-point-sur',point:'p'},now=1_800_000_000;
+  const event=(name,until=now+9000)=>({name,from:now,until,expires:until});
+  const list=(zone,events,checked=null)=>({zone,name:zone,checked,events});
+  const run=async(prior,shore)=>{
+    const back={recovery:true,id:place.region,saved:now,points:{p:{}},zones:[list('PZZ565',[])],shore};
+    const c={places:{areas:[{region:place.region,zones:['PZZ565']}]},
+      pack:prior && {id:place.region,zones:[list('PZZ565',[event('Gale Warning')],now)],...prior}};
+    const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true});
+    const pack=await recovery(place,new AbortController().signal);
+    assert.ok([...pack.zones,...pack.shore].every(z=>z.checked===null));
+    return pack.shore.map(z=>[z.zone,z.events.map(e=>e.name)]);
+  };
+  const flood=event('Coastal Flood Warning'),surf=event('High Surf Warning'),ended=event('Wind Advisory',now-1);
+  const clear={shore:[list('CAZ530',[],now)]};
+  // A clear list already in the tab cannot hide a new notice.
+  assert.deepEqual(await run(clear,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run({shore:[list('CAZ530',[surf,flood,ended],now)]},[list('CAZ530',[flood])]),
+    [['CAZ530',['Coastal Flood Warning','High Surf Warning']]]);
+  // Either side may lack the zone or the whole list.
+  for(const shore of [undefined,[],null])assert.deepEqual(await run({shore:[list('CAZ530',[flood],now)]},shore),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run({},[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run(null,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run(null,undefined),[]);
 });

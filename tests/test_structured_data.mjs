@@ -2,6 +2,7 @@
 // advisor), list only pages that answer 200, and each indexable port and species page carries one
 // WebPage JSON-LD node whose strings are the ones the page shows. Offline: node:sqlite D1, committed
 // feed fixtures.
+import {WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -77,13 +78,13 @@ dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages
   assert.equal((await get('/sitemap-advisor.xml', {FLEET_ENABLED: 'true', DB: db})).status, 404, 'the fleet alone does not open the sitemap');
 }));
 
-dbTest('entries: ports of active regions and species always; boats only while the advisor is on; fleet vessels only while the fleet is on; no lastmod on ports or species', withDb(async db => {
+dbTest('entries: ports of active regions and species always; boats only while the advisor is on; fleet vessels only while the fleet is on; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
   const text = async env => await (await get('/sitemap-advisor.xml', {...env, DB: db})).text();
   const pagesOnly = await text(PUB), list = locs(pagesOnly).map(l => l.replace(ORIGIN, ''));
   assert.ok(activePorts.length >= 2 && activePorts.length < ports.ports.length, 'a draft-region port is excluded');
   assert.deepEqual(list.filter(l => l.startsWith('/ports/')), activePorts);
   assert.ok(!list.some(l => l.includes('fort-bragg') || /ports\/(?:san-diego|crescent-city)/.test(l)), 'preview and draft regions absent');
-  assert.equal(list.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length);
+  assert.equal(list.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
   assert.equal(list.filter(l => l.startsWith('/boats/')).length, 0, 'advisor off: no advisor boats (they would 404)');
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
   assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), ['/boats/sea-example'], 'verified boats only');
@@ -92,9 +93,11 @@ dbTest('entries: ports of active regions and species always; boats only while th
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 2);
-  assert.equal((everything.match(/hreflang="en"/g) || []).length, all.length); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, all.length);
-  for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block)) assert.ok(!block.includes('<lastmod>'), block);
+  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 3 + WEEKLY_PATHS.length);
+  const both = all.length - WEEKLY_PATHS.length; // the weekly report is English only
+  assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
+  for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
+    assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
 }));
 
 test('xml safety: a name or slug with & < " is escaped in loc and href', async () => {
@@ -227,7 +230,7 @@ dbTest('sitemap: x-default on every port and species entry and on no boat entry'
     }
     else assert.ok(!block.includes('x-default'), loc);
   }
-  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length);
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length + 1);
 }));
 
 test('brandTitle: the brand stays while the title fits a search result and is dropped past it, never cut', () => {
