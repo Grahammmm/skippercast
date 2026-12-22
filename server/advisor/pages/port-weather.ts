@@ -236,7 +236,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   }
   const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
   // The next low tide is only the next one if no turn before it is lost.
-  const holed = tideHole(turns, now / 1000, (observations.low?.at ?? now + 24 * HOUR) / 1000);
+  const holed = tideHole(turns, now / 1000, (observations.low?.at ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
   const hourly = blocks.flatMap(block => [0, 1].map(i => {
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;

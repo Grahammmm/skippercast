@@ -1,32 +1,43 @@
 --- a/day.js
 +++ b/day.js
-@@ -31,12 +31,27 @@
+@@ -31,12 +31,28 @@
  }
  // Highs and lows alternate about every six hours. Where one tide of the day
  // fades out they can be 17 hours apart, and one lost pair leaves at least 16.
 -// Nothing falls between 10 and 16, so a longer wait may be a lost pair.
-+// Nothing falls between 10 and 16, so a longer wait may be a lost pair. A tide
-+// that fades shrinks over days: its range to the power 2/3 changes evenly, so
-+// carry the days around the gap to it. server/advisor/pages/tide-gap.ts has
-+// the same rule.
-+export function tideFades(turns,i) {
-+  const a=turns[i-1],b=turns[i],wait=(b[0]-a[0])/3600,near=[];
-+  if(a[1]===b[1] || wait<16 || wait>18)return false;
-+  for(const side of [-1,1])for(let k=1,found=0;k<=3 && found<2;k++){
-+    const day=side*k,from=a[0]+day*24.84*3600+5400,to=b[0]+day*24.84*3600-5400;
-+    if(turns[0][0]>from || turns.at(-1)[0]<to)break;
-+    const pair=turns.filter(([t])=>t>from && t<to);
-+    if(pair.length===2){near.push([day,Math.abs(pair[0][2]-pair[1][2])**(2/3)]);found++;}
-+  }
-+  if(near.length<2 || !near.some(([,size])=>size<=.7**(2/3)))return false;
-+  return near.reduce((sum,[x,size])=>sum+size*near.reduce((w,[z])=>z===x?w:w*z/(z-x),1),0)<=.3;
+-export function tideHole(turns,from,to) {
++// Nothing falls between 10 and 16, so a longer wait may be a lost pair. The
++// real ones are named here, from NOAA's own predictions: minutes after the start
++// of 2026, in base 36. catalog/tide-fades.json holds the same list.
++const fades={
++  '9410170':'186w 19d5 1otz 24cs 25ju 30iv 31pn 3wpk 74xu 764c 7lkk 8147 82b3 8w49 8xah 9th1 cnal d1op d2vs diav djhw dxuz dz21 eu1l ik1d iyfr jf1s jg8p jumi nlry ogrz ohyw pcz1 tij6 udj1 ueq0 v9q5',
++  '9410660':'1871 19d6 1ou2 2361 24d7 25jv 2zcv 30ja 31pt 3vk4 3wpu 74y3 764f 7lkr 7zxq 814l 8w4l 8xaw 9sbp 9thc cnap d1oz d2vq dib5 djhy dxve dz23 eu1y ik1l iyg2 jf23 jg8v jumv kb9o kqti nklp nls4 ogs9 ohz0 pcz9 thcr tijg udjf ueq7 v9qf',
++  '9411340':'187r 19dn 1ous 2373 24e4 25kb 2zds 30k6 31qh 3vky 3wql 74yv 764w 7llj 7zyo 815e 8w5g 8xbn 9sci 9ti1 cnbf d1pw d2w8 dibz djim dxwb dz2p eu2q ik2e jf2w jg9j junm nkmo nlsq ogt8 ohzn pd02 thdt tik3 udkc uequ v9r5',
++  '9412110':'187x 19du 24ea 25ke 2zek 30km 815m 8w65 8xc2 cnbr d1q7 dicn dxwr ik2q nlt1 ogtq ohzv pd0n tika udkv',
++  '9412553':'1884 19e1 24eh 25kl 2zer 30kt 815t 8w6c 8xc9 cnby d1qe dicu dxwy ik2x nlt8 ogtx oi02 pd0u tikh udl2',
++  '9413450':'188i 19eb 24eu 25kv 30l8 ogu9',
++  '9413745':'1887 19e0 24ej 25kk 30kx ogty',
++  '9415020':'24ex'
++};
++export function tideFades(turns,i,station) {
++  const from=turns[i-1][0],listed=Object.hasOwn(fades,station)?fades[station].split(' '):[];
++  return turns[i][0]-from<18*3600 && listed.some(t=>Math.abs(parseInt(t,36)-(from-Date.UTC(2026,0,1)/1000)/60)<=10);
 +}
- export function tideHole(turns,from,to) {
++export function tideHole(turns,from,to,station) {
    const wait=12*3600;
    return turns.length>0 && (turns[0][0]-from>wait || to-turns.at(-1)[0]>wait || turns.some(([t,kind],i)=>{
      const prior=turns[i-1];
 -    return prior && t>from && prior[0]<to && (t-prior[0]>wait || kind===prior[1]);
-+    return prior && t>from && prior[0]<to && (kind===prior[1] || t-prior[0]>wait && !tideFades(turns,i));
++    return prior && t>from && prior[0]<to && (kind===prior[1] || t-prior[0]>wait && !tideFades(turns,i,station));
    }));
  }
  export function firstWindow(t) {
+@@ -296,7 +312,7 @@
+   const coastal=backup || previous?null:zone;
+   const tides = matching?.tides;
+   const listed = tides && fresh(tides.checked, now, 36) ? tides.turns : [], turns = listed.filter(t => dateKey(t[0]) === day);
+-  const tideMissing = tideHole(listed,windowStart(day,0),windowStart(day,24));
++  const tideMissing = tideHole(listed,windowStart(day,0),windowStart(day,24),tides?.station);
+   if((coastal || previous) && !r.warnings.length && context.mode==='Boat' &&
+       ['No current forecast','Forecast out of date'].includes(r.title)){
+     r.title=coastal && !coastal.heldAt?'Coastal forecast only':'Saved forecast only';
