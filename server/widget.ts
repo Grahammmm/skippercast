@@ -1,7 +1,6 @@
 // AGE-3645: the conditions widget other sites embed (docs/widget.md). GET /widget/<port-id> answers one small,
 // self-contained HTML document with no script, font, image, cookie or third-party request. It shows the port page's own
 // reads (server/advisor/pages/port-weather.ts), so a stale or missing source is a labelled gap here too, never calm water.
-import {getTimes} from 'suncalc';
 import {compass, forecastPointsMatch, readHour} from './advisor/answers/conditions.ts';
 import {forecastClock} from './advisor/answers/forecast-clock.ts';
 import {localDate} from './advisor/answers/time.ts';
@@ -82,17 +81,12 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const tide = next.length === 2 ? next.map(([s, kind, height]) => `${kind === 'H' ? 'High' : 'Low'} ${day(s * 1000, clock)} (${height.toFixed(1)}\u00a0ft)`).join(', ') : null;
   const {water, stations} = weather;
 
-  const window = calmerWindow(weather, port, date);
   const rows: Row[] = [
     {label: 'Wind', value: wind, missing: 'No current forecast', note: wind ? basis('gfs_global') : '', old: old && wind !== null},
     {label: 'Swell', value: swell, missing: 'No current forecast', note: swell ? `${seas}${basis('ncep_gfswave016')}` : '', old: old && swell !== null},
     {label: 'Next tides', value: tide, missing: 'No current prediction', note: tide ? `NOAA prediction, ${stations?.tide_name ?? stations?.tide}` : ''},
     {label: 'Water', value: water ? `${water.value} °F` : null, missing: 'No recent reading',
       note: water ? `${water.name || 'NOAA buoy'} (${water.id}), ${day(water.at, clock)}` : stations?.nearshore_buoy ? `NOAA buoy ${stations.nearshore_buoy}` : ''},
-    {label: 'Easier boat ride', missing: 'Can’t tell yet', note: 'Daylight outlook for a midsize boat', value: window === null ? null
-      : window === 'none' ? 'None clear in the next 3 days'
-      : 'from' in window ? `Today, ${hourOf.format(window.from)}–${hourOf.format(window.to)}`
-      : new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(new Date(`${window.date}T12:00:00Z`))},
   ];
 
   const nws = html`<a href="${marineForecastURL(weather.forecastZone)}" target="_blank" rel="noopener">NWS marine forecast</a>`;
@@ -115,20 +109,6 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const stamp = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
   const deadline = Math.min(at + HOUR, weather.validUntil, next[0] ? next[0][0] * 1000 : Infinity);
   return {name: portName(port)!, at: stamp.format(now), rows, alert, deadline, expiresAt: Math.min(now + WIDGET_MAX_AGE * 1000, deadline)};
-}
-
-/** The port page's own rule for a clear window: a fully rated daylight block with no rough, bar or visibility flag that day. */
-export function calmerWindow(weather: Pick<Awaited<ReturnType<typeof portWeather>>, 'now' | 'feels' | 'remaining' | 'coming' | 'barAt' | 'visibilityAt'>, port: string, date: string): {from: number; to: number} | {date: string} | 'none' | null {
-  const {now, feels, remaining, coming} = weather, [lat, lng] = portPlace(port)!;
-  const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), lat, lng);
-  const start = Math.max(now, sunrise?.getTime() ?? NaN), end = sunset?.getTime() ?? NaN;
-  if ((feels === 'nice' || feels === 'bumpy') && weather.barAt === undefined && weather.visibilityAt === undefined) {
-    const block = remaining.find(b => b.ride === 'nice' && b.from > now && b.from >= start && b.to < end);
-    if (block) return {from: block.from, to: block.to + 1};
-  }
-  const later = coming.find(d => d.ride === 'nice' && d.barAt === undefined && d.visibilityAt === undefined);
-  if (later) return {date: later.date};
-  return coming.some(d => d.ride === 'unknown') || (remaining.length > 0 && feels === 'unknown') ? null : 'none';
 }
 
 // The site's own colours (web/tokens.css; tests/test_widget.mjs compares them) in one inline sheet the policy allows by hash.
