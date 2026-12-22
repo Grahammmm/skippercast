@@ -114,7 +114,7 @@ Keep `--var`. A login shell does not have the listener's environment, and withou
 
 The window ends on the last full hour that closed at least 10 minutes ago. Open Waters runs about 1.5 minutes behind and the listener writes in batches, so the newest minutes may not be stored yet. The command only reads; the listener can keep running.
 
-It counts the vessels aisstream heard that Open Waters also heard on its own. Positions Open Waters relays from aisstream do not count, because they stop when aisstream does.
+It counts the vessels aisstream heard that Open Waters also heard on its own. Positions Open Waters relays from aisstream or AISHub do not count. aisstream shuts down, and AISHub no longer allows its positions to be passed on: Open Waters [loses both on January 1, 2027](https://openwaters.io/updates/ais-coverage-is-changing/). A report heard by several receivers carries the source that delivered it first, so the share can be slightly low.
 
 **`GO`** needs all of these:
 

@@ -371,17 +371,18 @@ export async function setBlocked(db: D1Database, id: string, blocked: boolean, n
   const c = await db.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(id).first<{status: string}>();
   if (!c) return {status: 'not-found'};
   const at = iso(now);
+  // Each batch reads the status it saves or restores itself: a STOP may land after the read above (AGE-6621).
   if (blocked && c.status !== 'blocked') {
     await db.batch([
-      contactStateWrite(db, BLOCK_PREFIX + id, c.status, at, [id]),
+      db.prepare(`INSERT INTO job_state(key,value,updated_at) SELECT ?,status,? FROM advisor_contacts WHERE id=? AND status<>'blocked'
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(BLOCK_PREFIX + id, at, id),
       db.prepare("UPDATE advisor_contacts SET status='blocked',updated_at=? WHERE id=?").bind(at, id),
     ]);
     advisorLog('info', 'advisor_admin_block', {blocked: true});
   } else if (!blocked && c.status === 'blocked') {
-    const prior = (await db.prepare('SELECT value FROM job_state WHERE key=?').bind(BLOCK_PREFIX + id).first<{value: string}>())?.value;
-    const status = prior === 'stopped' ? 'stopped' : 'active';
     await db.batch([
-      db.prepare("UPDATE advisor_contacts SET status=?,updated_at=? WHERE id=? AND status='blocked'").bind(status, at, id),
+      db.prepare(`UPDATE advisor_contacts SET status=CASE (SELECT value FROM job_state WHERE key=?) WHEN 'stopped' THEN 'stopped' ELSE 'active' END,updated_at=?
+        WHERE id=? AND status='blocked'`).bind(BLOCK_PREFIX + id, at, id),
       db.prepare('DELETE FROM job_state WHERE key=?').bind(BLOCK_PREFIX + id),
     ]);
     advisorLog('info', 'advisor_admin_block', {blocked: false});

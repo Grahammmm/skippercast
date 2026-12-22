@@ -6,6 +6,7 @@
 // unknown one. The pages behind /ports, /species and /boats are server/advisor/pages/
 // (TA-W1); while the advisor is dark they answer the gate's 404 like every advisor path.
 import {homePorts as ports} from './data/catalog.ts';
+import {regionConfig} from './data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from './vision/species.ts';
 
 const PORTS = new Map(ports.ports.map(p => [p.id, p] as const));
@@ -56,7 +57,8 @@ export function linkPath(spec: string, source: string = SOURCE): string | null {
       const key = canonicalSpecies(value);
       return ALL_SPECIES_KEYS.has(key) ? `/species/${key}${q}#rules` : null;
     }
-    case 'map': { const region = value ? portRegion(value) : null; return region ? `/?region=${region}&${q.slice(1)}` : null; }
+    // A port's region, or a region by its own id (most have no home port: get_rules' protected areas, AGE-3342).
+    case 'map': { const region = value ? portRegion(value) ?? (regionConfig(value) ? value : null) : null; return region ? `/?region=${region}&${q.slice(1)}` : null; }
     default: return null;
   }
 }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {PLACE_PATHS, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
+import {PLACE_PATHS, fishGuides, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
 
 const json = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -10,7 +10,7 @@ const data = json('catalog/public-places.json'), origin = 'https://skippercast.c
 const text = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
 const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Point Estero', zones: ['PZZ645', 'PZZ670'], warnings: [],
-  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12}}]};
+  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 
 test('every place page meets the page standard', () => {
   const titles = new Set();
@@ -35,6 +35,16 @@ test('every place page meets the page standard', () => {
       assert.ok(content.includes(source.url.replaceAll('&', '&amp;')), `${id} shows ${key}`);
     }
   }
+});
+
+test('combined seas stand beside the swell, and a missing height says so', () => {
+  const page = placePage('montara-state-beach'), row = day => text(placeContent(page, {...weather, remaining: [{...weather.remaining[0], day}]}, origin).content);
+  const rough = {wind_kt: [15, 18], swell_ft: [0, 0], swell_period_s: 13, seas_ft: [10, 11]};
+  assert.match(row(rough), /Combined seas Main swell .*15–18 kt 10–11 ft 0 ft at 13 s/);
+  assert.match(row({...rough, seas_ft: null}), /15–18 kt not available 0 ft at 13 s/);
+  assert.match(row({...rough, wind_kt: null, swell_ft: null, swell_period_s: null}), /not available 10–11 ft not available/);
+  const stale = text(placeContent(page, {...weather, modelState: 'held', remaining: [{...weather.remaining[0], day: rough}]}, origin).content);
+  assert.match(stale, /No current forecast could be read/); assert.doesNotMatch(stale, /10–11 ft/);
 });
 
 test('no forecast or alert check never reads as calm water', () => {
@@ -216,4 +226,27 @@ test('the shell works one level down', () => {
   assert.match(html, /href="\/assets\/tokens\.css"/); assert.match(html, /href="\/app-icon\.svg"/);
   assert.doesNotMatch(html, /(?:href|src)="(?:\.|[a-z][^:"]*\.(?:css|svg|js)")|noindex/);
   assert.equal(placePage('nowhere'), null);
+});
+
+test('every place page leads to its port page, two or three fish guides and the fish index', () => {
+  const ports = new Set(json('catalog/home-ports.json').ports.map(p => p.id));
+  const fish = {...json('catalog/advisor/species-pages.json').species, ...json('catalog/advisor/species-guides.json').species};
+  for (const {id} of data.pages) {
+    const page = placePage(id), {content} = placeContent(page, weather, origin), guides = fishGuides(page);
+    const port = content.match(/href="\/ports\/([a-z-]+)"/)?.[1];
+    if (page.point_id) assert.match(content, /href="\/ports"/, id); else assert.ok(port === page.port && ports.has(port), id);
+    assert.ok(guides.length >= 2 && guides.length <= 3 && guides.every(g => fish[g.key]), id);
+    for (const g of guides) assert.ok(content.includes(`href="/species/${g.key}"`), `${id} ${g.key}`);
+    assert.match(content, /href="\/species"/);
+  }
+  const keys = id => fishGuides(placePage(id)).map(g => g.key);
+  assert.deepEqual(keys('carlsbad-state-beach'), ['california-corbina', 'barred-surfperch', 'halibut']);
+  assert.ok(!keys('gold-bluffs-beach').some(k => /surfperch|corbina|striped/.test(k)), 'no guide outside its published range');
+});
+
+test('/places links each port page and both indexes', () => {
+  const {content} = placesIndex();
+  for (const {id} of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/ports/${id}"`), id);
+  assert.match(content, /href="\/ports"/); assert.match(content, /href="\/species"/);
+  for (const [, item] of content.matchAll(/<li>(.*?)<\/li>/g)) for (const [tag] of item.matchAll(/<a [^>]*>/g)) assert.match(tag, /display:inline-block;line-height:24px/, 'list links keep a 24 px target');
 });

@@ -34,12 +34,18 @@ Method, per area (the region config's port ``region``) and season:
    fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
    expected share is near zero, from reading as a huge ratio);
    ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
-5. **Order.** ``survey_rank`` is the only order the map gives: the share of the season's shown blocks with a
+5. **Depth limits.** A trip on a day when only one side of the legal depth line was open is evidence for that
+   side only, and only when every label it landed is known to be open there or not of the group; any other trip that day is
+   evidence only for water north of the limits (``depth``). Bands are made per port and open side, so trips under different limits never mix,
+   and a block counts for a band only when some unprotected water in it was open to those trips.
+6. **Order.** ``survey_rank`` is the only order the map gives: the share of the season's shown blocks with a
    smaller survey samples x catch per angler (ties count half). It is the one ranking that was tested, as
    written beforehand, on where tracked boats fished from other ports. ``effort_ratio`` did not pass that
    kind of test: it stays as evidence and must not be used to order blocks.
 
-Gaps this version names instead of guessing: no legal-depth band, sea state or SST in the baseline;
+Gaps this version names instead of guessing: no sea state or SST in the baseline; areas closed to
+groundfish only (exclusion areas) are not screened; blocks across the national border keep the land or sea side
+of the line's last point; CRFS samples are not split by the limits of their own years;
 the baseline knows only the area's charter ports, while the CRFS grid holds no charter trips: it comes from
 CDFW's surveys of private and rental boats at public launch sites (ds3185 metadata). So the order says where
 private boats were sampled and caught fish. Sampling varies by place, and catch pools 2021-2024 (samples span 2004-2024); reach
@@ -54,11 +60,14 @@ from datetime import date as Date
 import json
 import math
 import re
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 from urllib.parse import urlencode
 
 from ... import http
 from .match import CONFIDENCE
+
+if TYPE_CHECKING:
+    from . import depth
 
 __all__ = ["Area", "Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
            "distance_nm", "fetch_areas", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_areas",
@@ -97,6 +106,7 @@ class Trip:
     reach_nm: float
     anglers: int
     fish: int
+    side: str | None = None    # where its catch was open (``depth.SIDES`` or ``depth.OUTSIDE``); None: no limit
 
 
 @dataclass(frozen=True)
@@ -104,6 +114,7 @@ class Band:
     port: str
     reach_nm: float
     trips: tuple[Trip, ...]
+    side: str | None = None
 
     @property
     def boats(self) -> int:
@@ -125,6 +136,11 @@ class Block:
     samples: int
     protected: float = 0.0     # share of the block inside mapped protected areas
     protected_areas: tuple[str, ...] = ()
+    sides: tuple[tuple[str, float], ...] = ()  # share of the block open to trips of each ``Trip.side``
+
+    def open_share(self, side: str | None) -> float:
+        """The share neither protected nor on the closed side; asking for a side nobody measured raises."""
+        return 1 - self.protected if side is None else dict(self.sides)[side]
 
 
 @dataclass(frozen=True)
@@ -170,8 +186,10 @@ def _season(day: str, seasons: Mapping[str, Sequence[int]]) -> str | None:
 def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | None], str | None],
                area_ports: Mapping[str, tuple[float, float]], seasons: Mapping[str, Sequence[int]],
                group: re.Pattern, ranges: Sequence[tuple[str, float]] = TRIP_RANGE_NM,
-               ) -> tuple[list[Trip], Counter]:
-    """Matched group trips from the area's ports (exact duplicate rows from overlapping windows once)."""
+               rules: depth.Rules | None = None) -> tuple[list[Trip], Counter]:
+    """Matched group trips from the area's ports (exact duplicate rows from overlapping windows once).
+
+    With ``rules``, each trip carries the side of the depth line open that day; a day they do not cover is left out."""
     trips, skipped, seen = [], Counter(), set()
     for row in rows:
         ident = json.dumps({k: row.get(k) for k in ("date", "boat", "landing_slug", "trip_type", "anglers",
@@ -186,6 +204,7 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
             continue
         found = row.get("match") or {}
         fish = group_fish(row.get("catches") or (), group)
+        labels = [str(c.get("species") or "") for c in row.get("catches") or () if int(c.get("count") or 0) > 0]
         reach = trip_range(row.get("trip_type"), ranges)
         season = _season(str(row.get("date")), seasons)
         # An unknown owner is never counted as a distinct owner (it could be any of the others): the trip
@@ -193,37 +212,41 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
         reason = ("unmatched" if not found.get("matched") else "unknown-owner" if not found.get("operator_id")
                   else "no-group-catch" if fish <= 0
                   else "unknown-trip-type" if reach is None else "no-anglers" if not row.get("anglers")
-                  else "no-season" if season is None else None)
+                  else "no-season" if season is None
+                  else "no-depth-rule" if rules and not rules.covers(Date.fromisoformat(str(row["date"]))) else None)
         if reason or port is None or reach is None or season is None:
             skipped[reason or "unreadable"] += 1
             continue
         trips.append(Trip(len(trips), str(found["vessel_id"]), str(found["operator_id"]),
-                          port, season, reach, int(row["anglers"]), fish))
+                          port, season, reach, int(row["anglers"]), fish,
+                          rules.open_side(Date.fromisoformat(str(row["date"])), area_ports[port], reach, labels) if rules else None))
     return trips, skipped
 
 
 def fleet_bands(trips: Sequence[Trip], min_boats: int = 3, min_owners: int = 3) -> tuple[list[Band], list[Band]]:
-    """Reach bands of each port that hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    """Reach bands of each port and open side with >= min_boats boats and >= min_owners owners, and the dropped rest."""
     kept: list[Band] = []
     lost: list[Band] = []
-    for port in sorted({t.port for t in trips}):
-        passing, failing = _port_bands(port, [t for t in trips if t.port == port], min_boats, min_owners)
+    for port, side in sorted({(t.port, t.side) for t in trips}, key=lambda k: (k[0], k[1] or "")):
+        passing, failing = _port_bands(port, side, [t for t in trips if (t.port, t.side) == (port, side)],
+                                       min_boats, min_owners)
         kept += passing
         lost += failing
     return kept, lost
 
 
-def _port_bands(port: str, trips: Sequence[Trip], min_boats: int, min_owners: int) -> tuple[list[Band], list[Band]]:
+def _port_bands(port: str, side: str | None, trips: Sequence[Trip], min_boats: int,
+                min_owners: int) -> tuple[list[Band], list[Band]]:
     by_reach: dict[float, list[Trip]] = defaultdict(list)
     for t in trips:
         by_reach[t.reach_nm].append(t)
-    bands = [Band(port, r, tuple(ts)) for r, ts in sorted(by_reach.items())]
+    bands = [Band(port, r, tuple(ts), side) for r, ts in sorted(by_reach.items())]
     ok = lambda b: b.boats >= min_boats and b.owners >= min_owners  # noqa: E731
     while len(bands) > 1 and not all(ok(b) for b in bands):
         i = next(i for i, b in enumerate(bands) if not ok(b))
         j = i - 1 if i > 0 else i + 1                     # the shorter neighbour, else the next one
         lo, hi = sorted((i, j))
-        merged = Band(port, min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
+        merged = Band(port, min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips, side)
         bands[lo:hi + 1] = [merged]
     kept = [b for b in bands if ok(b)]
     return kept, [b for b in bands if not ok(b)]
@@ -264,6 +287,11 @@ def fetch_areas(get: Callable[[str], http.Response], layer_url: str,
     pad = 2 / 60
     return _fetch(get, layer_url, (bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad), AREA_FIELDS,
                   "protected-area", page)
+
+
+def fetch_line(get: Callable[[str], http.Response], layer_url: str, page: int = 1000) -> tuple[list[dict], dict]:
+    """Every piece of the depth-line layer, wherever it lies: which pieces a build needs is checked by ``depth``."""
+    return _fetch(get, layer_url, (-180.0, -90.0, 180.0, 90.0), ("area_name", "START_Fath"), "depth-line", page)
 
 
 def _fetch(get: Callable[[str], http.Response], layer_url: str, bbox: tuple[float, float, float, float],
@@ -370,11 +398,22 @@ def _readable(rings: Sequence[Sequence[tuple[float, float]]]) -> bool:
     return bool(outers)
 
 
-def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[str, ...]]:
-    """The share of the block inside any area, and those areas' names. A point is inside when more outer rings
-    than holes hold it, so an outer ring drawn inside another one never reads as a hole."""
+def _box(block: Block) -> tuple[float, float, float, float]:
     lons, lats = [p[0] for p in block.ring], [p[1] for p in block.ring]
-    west, east, south, north = min(lons), max(lons), min(lats), max(lats)
+    return min(lons), min(lats), max(lons), max(lats)
+
+
+def _points(block: Block) -> list[tuple[float, float]]:
+    west, south, east, north = _box(block)
+    steps = [(i + 0.5) / SHARE_STEPS for i in range(SHARE_STEPS)]
+    points = [(west + i * (east - west), south + j * (north - south)) for i in steps for j in steps]
+    return [p for p in points if _crosses(*p, block.ring)] or [(block.center[1], block.center[0])]
+
+
+def _holders(block: Block, areas: Iterable[Area]) -> Callable[[float, float], set[str]] | None:
+    """The names of the areas that hold a point of the block, or None when no area comes near it. A point is inside
+    when more outer rings than holes hold it, so an outer ring drawn inside another one never reads as a hole."""
+    west, south, east, north = _box(block)
     near = []
     for area in areas:
         rings = [r for r in area.rings if min(p[0] for p in r) <= east and max(p[0] for p in r) >= west
@@ -382,16 +421,32 @@ def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[s
         if rings:
             near.append((area.name, [(ring, 1 if _clockwise(ring) else -1) for ring in rings]))
     if not near:
+        return None
+    return lambda x, y: {name for name, rings in near if sum(sign for ring, sign in rings if _crosses(x, y, ring)) > 0}
+
+
+def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[str, ...]]:
+    """The share of the block inside any area, and those areas' names."""
+    holders = _holders(block, areas)
+    if holders is None:
         return 0.0, ()
-    steps = [(i + 0.5) / SHARE_STEPS for i in range(SHARE_STEPS)]
-    points = [(west + i * (east - west), south + j * (north - south)) for i in steps for j in steps]
-    points = [p for p in points if _crosses(*p, block.ring)] or [(block.center[1], block.center[0])]
-    names, inside = set(), 0
-    for x, y in points:
-        holding = {name for name, rings in near if sum(sign for ring, sign in rings if _crosses(x, y, ring)) > 0}
-        names |= holding
-        inside += bool(holding)
-    return inside / len(points), tuple(sorted(names))
+    found = [holders(x, y) for x, y in _points(block)]
+    return sum(map(bool, found)) / len(found), tuple(sorted(set().union(*found)))
+
+
+def side_shares(block: Block, areas: Iterable[Area], line: depth.Line) -> tuple[tuple[str, float], ...]:
+    """The share of the block open under each one-sided limit: outside every area and on that side of the line.
+    North of the limits' own latitude both sides are open; ``OUTSIDE`` is the share there."""
+    from .depth import OUTSIDE
+
+    holders, box = _holders(block, areas), _box(block)
+    split = line.near(*box) or box[1] < line.south_of < box[3]
+    points = _points(block) if holders or split else [(block.center[1], block.center[0])]
+    free = [p for p in points if not (holders and holders(*p))]
+    shore = [y >= line.south_of or line.shoreward(x, y) for x, y in free]
+    sea = [y >= line.south_of or not line.shoreward(x, y) for x, y in free]
+    north = sum(y >= line.south_of for _, y in free)
+    return ("shoreward", sum(shore) / len(points)), ("seaward", sum(sea) / len(points)), (OUTSIDE, north / len(points))
 
 
 def screen_blocks(blocks: Iterable[Block], areas: Sequence[Area]) -> tuple[list[Block], int]:
@@ -416,19 +471,20 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
     """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest."""
     counts: Counter = Counter()
     away = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
-    reach = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
+    near = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
+    reach = {b.block: [band for band in near[b.block] if b.open_share(band.side) > 0] for b in blocks}
 
     partial = _hold_back_small_steps(reach, min_boats, min_owners)
 
     def weight(b: Block, band: Band) -> float:
-        return math.exp(-away[b.block, band.port] / decay_nm) * (1 - b.protected)
+        return math.exp(-away[b.block, band.port] / decay_nm) * b.open_share(band.side)
 
     band_total = {id(band): sum(weight(b, band) for b in blocks if band in reach[b.block]) for band in bands}
     candidates = []
     for b in blocks:
         reaching = reach[b.block]
         if not reaching:
-            counts["out-of-fleet-reach"] += 1
+            counts["closed-by-depth-limit" if near[b.block] else "out-of-fleet-reach"] += 1
             continue
         trips = {t.key: t for band in reaching for t in band.trips}
         boats, owners = len({t.vessel for t in trips.values()}), len({t.owner for t in trips.values()})
@@ -467,6 +523,8 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
             "survey": {"source": "CDFW CRFS", "anglers": "private and rental boats", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
             "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
+            "open_when_fished": {side or "all depths": round(b.open_share(side), 3)
+                                 for side in sorted({band.side for band in reach[b.block]}, key=str)},
             "score": {"survey_rank": round(rank, 3),
                       "effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
                       "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,

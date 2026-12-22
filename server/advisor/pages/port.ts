@@ -178,15 +178,17 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     return label + (zone ? ' ' + zone : '') + (localDate(at, timeZone) === date ? '' : ' ' + weekday.format(at));
   };
   const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), port.match[0]!, port.match[1]!);
-  const wind = rangeLabel(next?.day?.wind_kt), swell = rangeLabel(next?.day?.swell_ft);
+  const wind = rangeLabel(next?.day?.wind_kt), swell = rangeLabel(next?.day?.swell_ft), seas = rangeLabel(next?.day?.seas_ft);
   const period = next?.day?.swell_period_s;
   const facts = [sunrise && Number.isFinite(+sunrise) ? clock.format(sunrise) : null,
     low ? factTime(low.at) : null,
     airF === null ? null : `${airF} °F`, water ? `${water.value} °F` : null,
     wind ? `${wind} kt` : null, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null];
+  // Beside the swell in the same size: 0 ft of swell can sit under 10 ft of combined seas. A gap is named, never left out.
+  const seasLine = next?.day ? copy.combinedSeas(seas) : null;
   const airLabel = airF === null ? '' : ` · ${factTime(airAt)}`;
   const window = next ? `${hour.format(next.from)}–${hour.format(next.to + 1)}` : null;
-  const rideDetail = wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : '';
+  const rideDetail = wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period, seas) : '';
   const title = rideDetail ? copy.portTitle(name) : copy.portGuideTitle(name);
   // Recency applies only to a report from this port and an open season for this species.
   const eligible = catches.filter(c => states[keys.indexOf(c.key)] === 'open' && c.age >= 0 && c.age < PORT_REPORT_DAYS).slice(0, 3);
@@ -251,7 +253,7 @@ ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
 ${plan?.run}
 ${scores.ratings}
-<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
+<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}${i === 5 && seasLine ? html`<br>${seasLine}` : ''}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
 <div class="adv-card adv-trip">
 <div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
@@ -278,7 +280,8 @@ ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''
 ${visibility.length ? html`<p>${tripCopy.visibilityBasis} · NOAA GFS · ${visibility.map(stamp).join(' · ')}</p>` : ''}
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
-${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames[5]} · NOAA GFS / GFS-Wave · ${date} · ${window}</p>` : ''}
+${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames[5]} · NOAA GFS / GFS-Wave · ${date} · ${window}</p>
+<p>${copy.combinedSeasBasis} · NOAA GFS-Wave / ECMWF WAM · ${date} · ${window}</p>` : ''}
 ${stations?.nearshore_buoy ? html`<p>${copy.portFactNames[3]} · <a href="${ndbcStationURL(stations.nearshore_buoy)}">NOAA ${stations.nearshore_buoy} · ${stations.nearshore_buoy_name}</a>
 · ${water ? stamp(water.at) : copy.readingMissing}</p>` : ''}
 ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePredictionURL(stations.tide)}">NOAA ${stations.tide} · ${stations.tide_name}</a>
@@ -332,7 +335,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 </section>`;
   const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
   const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
-    crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
+    crumbs: [{name: copy.ports, path: '/ports'}, {name, path: `/ports/${id}`}], region: regionId,
     questions: faq.questions, about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);
   return {body: page, expiresAt: noindex ? 0 : until};

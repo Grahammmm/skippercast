@@ -1,0 +1,1 @@
+- Text Advisor (preview): asking to stop in other words, such as "stop texting me" or "darme de baja", now stops the texts.

@@ -1,0 +1,1 @@
+- The hourly feed check now also reads what the app serves: every region must have a forecast for the next 72 hours and tides. One issue names the regions that do not.

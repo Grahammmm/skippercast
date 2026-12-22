@@ -44,7 +44,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
 // The home page and llms.txt name the index only while it answers, so neither ever links a 404.
 const LISTED: Readonly<Record<string, readonly [before: string, line: string]>> = {
   '/': ['<li><a href="/coverage"', '<li><a href="/places" data-i18n="landing.link.places">Places to fish</a></li>\n            '],
-  '/llms.txt': ['- [Methodology](', "- [Places to fish](https://skippercast.com/places): California's public piers and ports by region, with launch ramps, beaches and dated closure notices\n"],
+  '/llms.txt': ['- [Methodology](', "- [Places to fish](https://skippercast.com/places): California's public piers and ports by region, with launch ramps, beaches and dated closure notices\n- [Fishing ports](https://skippercast.com/ports): wind, swell, tides and seasons by port\n- [Fish guides](https://skippercast.com/species): identification and links to the rules for each California fish\n"],
 };
 for (const [path, [before, line]] of Object.entries(LISTED)) placePages.get(path, async (c, next) => {
   await next();

@@ -1,0 +1,1 @@
+- `/species` and `/ports` list every fish and port page, and place pages link to their port and to fish guides. They stay hidden until the public pages are switched on.

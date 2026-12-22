@@ -496,7 +496,8 @@ export interface PageCopy {
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
-  rideDetail: (window: string, wind: string, swell: string, period: number) => string;
+  rideDetail: (window: string, wind: string, swell: string, period: number, seas: string | null) => string;
+  combinedSeas: (feet: string | null) => string; combinedSeasBasis: string;
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
   portThunder: string; forecastHeld: string; noLaterDays: string; noSeasons: string;
   nextDaysHeading: string; betterDay: (date: string) => string; noBetterDay: string;
@@ -508,7 +509,7 @@ export interface PageCopy {
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
   speciesTitle: (name: string, catches: boolean) => string; guideTitle: (name: string) => string; planTrip: string; factsHeading: string; relatedHeading: string;
-  guideFacts: Record<'scientific' | 'size' | 'range' | 'depth', string>; guideQuestions: Record<'where' | 'when' | 'bait', (name: string) => string>; checkedOn: (date: string) => string;
+  guideFacts: Record<'scientific' | 'size' | 'range' | 'depth', string>; guideQuestions: Record<'where' | 'when' | 'how' | 'bait' | 'apart' | 'eat', (name: string) => string>; checkedOn: (date: string) => string;
   speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
@@ -580,7 +581,8 @@ const PAGES_EN: PageCopy = {
   bitingHeading: 'What’s likely biting',
   bitingUnknown: 'Too little recent information to say.',
   biteHint: names => `${names} would be worth checking first.`,
-  rideDetail: (window, wind, swell, period) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart.`,
+  rideDetail: (window, wind, swell, period, seas) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart. ${seas ? `Combined seas, with wind waves: ${seas} ft.` : 'No combined seas reading.'}`,
+  combinedSeas: feet => feet ? `Combined seas ${feet} ft` : 'Combined seas –', combinedSeasBasis: 'Combined seas: swell and wind waves together, the higher of two models',
   askFriend: 'Ask Fishing Friend',
   askFriendOff: 'Ask Fishing Friend · not open yet',
   howWeKnow: 'How we know',
@@ -649,7 +651,8 @@ const PAGES_EN: PageCopy = {
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
   guideTitle: name => `${name}: where and when to fish`, planTrip: 'Pick a port and plan a day', factsHeading: 'Key facts', relatedHeading: 'Read next',
   guideFacts: {scientific: 'Scientific name', size: 'How big it grows', range: 'Range', depth: 'Depth'},
-  guideQuestions: {where: name => `Where can you catch ${name}?`, when: name => `When is the best time to catch ${name}?`, bait: name => `What does ${name} eat?`},
+  guideQuestions: {where: name => `Where can you catch ${name}?`, when: name => `When is the best time to catch ${name}?`, bait: name => `What does ${name} eat?`,
+    how: name => `How do people catch ${name}?`, apart: name => `How do you tell ${name} from similar fish?`, eat: name => `What is the state’s eating advice for ${name}?`},
   checkedOn: date => `checked ${date}`,
   speciesRecognize: name => `How to recognize ${name}.`,
   speciesPointer: rules => rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.',
@@ -777,7 +780,8 @@ const PAGES_ES: PageCopy = {
   bitingHeading: 'Qué puede estar picando',
   bitingUnknown: 'Falta información reciente para saberlo.',
   biteHint: names => `Primero averiguaría por ${names}.`,
-  rideDetail: (window, wind, swell, period) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h).`,
+  rideDetail: (window, wind, swell, period, seas) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h). ${seas ? `Mar combinado: ${seas} ft.` : 'Sin datos de mar combinado.'}`,
+  combinedSeas: feet => `Mar combinado ${feet ? `${feet} ft` : '–'}`, combinedSeasBasis: 'Mar combinado: el mayor de dos modelos',
   askFriend: 'Pregúntale a Fishing Friend',
   askFriendOff: 'Fishing Friend · aún no está disponible',
   howWeKnow: 'Cómo lo sabemos',
@@ -848,7 +852,8 @@ const PAGES_ES: PageCopy = {
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
   guideTitle: name => `${name}: dónde y cuándo pescar`, planTrip: 'Elige un puerto y planea un día', factsHeading: 'Datos clave', relatedHeading: 'Sigue leyendo',
   guideFacts: {scientific: 'Nombre científico', size: 'Cuánto crece', range: 'Distribución', depth: 'Profundidad'},
-  guideQuestions: {where: name => `${name}: ¿dónde se pesca?`, when: name => `${name}: ¿cuándo es mejor pescar?`, bait: name => `${name}: ¿qué come?`},
+  guideQuestions: {where: name => `${name}: ¿dónde se pesca?`, when: name => `${name}: ¿cuándo es mejor pescar?`, bait: name => `${name}: ¿qué come?`,
+    how: name => `${name}: ¿cómo se pesca?`, apart: name => `${name}: ¿cómo se distingue?`, eat: name => `${name}: ¿qué recomienda el estado sobre comerlo?`},
   checkedOn: date => `revisado el ${date}`,
   speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
   speciesPointer: rules => rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.',

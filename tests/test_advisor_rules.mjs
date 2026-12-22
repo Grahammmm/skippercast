@@ -888,7 +888,7 @@ dbTest('get_rules: the notice is off by default and from every env; off, the mod
   const result = await runTurn({env: {...env, ADVISOR_MPA_NOTICE: 'true'}, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
   const sent = api.requests[1].messages.at(-1).content[0].content;
   assert.ok(!sent.includes('mpa_notice') && !sent.includes('Point Buchon'), 'no notice reaches the model');
-  assert.ok(!api.requests[0].tools.find(t => t.name === 'get_rules').description.includes('protected'), 'the tool description is unchanged');
+  assert.doesNotMatch(JSON.stringify(api.requests[0].tools.find(t => t.name === 'get_rules')), /notice/, 'the tool does not offer the notice');
   assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Lingcod: 22 in, 2 fish, double-check the rules: https://skippercast.com/species/lingcod?s=txt#rules');
 });
 
