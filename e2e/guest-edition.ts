@@ -48,7 +48,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
 }
 
 /**
- * The public feeds the boat planner routes with, for Morro Bay: GFS wind and GFS-Wave seas (/api/forecast) and WCOFS
+ * The public feeds the boat planner routes with, for Morro Bay: GFS wind, GFS-Wave seas and the same from ECMWF (/api/forecast) and WCOFS
  * surface current tiles, light and steady all day (values invented). Without this the planner gives a comparison only.
  */
 export async function serveBoatRouting(page: Page): Promise<void> {
@@ -60,7 +60,8 @@ export async function serveBoatRouting(page: Page): Promise<void> {
     hourly: {time, ...Object.fromEntries(fields.map(([name, , value]) => [name, time.map(() => value)]))}}]});
   await page.route(url => url.pathname === '/api/forecast', route => route.fulfill({json: {region_id: region, retrieved: saved * 1000, requested_points: [['north', 35.36, -120.95]], models: {
     gfs_global: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6], ['wind_direction_10m', '°', 90], ['visibility', 'm', 20000]]),
-    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]])}}}));
+    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]]),
+    ecmwf_ifs025: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6]]), ecmwf_wam: model([['wave_height', 'ft', 2]])}}}));
 
   const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], resolution_degrees = [0.04, 0.04];
   const frames = [0, 1, 2, 3, 4, 5].map(i => GUEST_START + i * 10800);
