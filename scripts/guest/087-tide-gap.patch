@@ -1,0 +1,59 @@
+--- a/coast.js
++++ b/coast.js
+@@ -329,7 +329,7 @@
+       html`<p>${tr('Incomplete sea readings for this window. Check the')} ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
+     ${limited && style?.buoy && !offline && html`<p>${tr('Buoy')} ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} ${tr('°F on')} ${tr('{0} at {1} PT',shortDay(style.buoy.time),clock(style.buoy.time))}.</p>`}
+     ${sun && html`<p>${tr('Sunrise')} ${clock(sun[0])} ${tr('· Sunset')} ${clock(sun[1])}</p>`}
+-    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>tr(key==='H'?'High':'Low')+' '+decimal(ft)+' '+tr('ft at')+' '+clock(at)).join(' · ')}<br>${r.point && result.tideName}</p>`:html`<p class="caption">${tr('No current reference tide for this date.')}</p>`}
++    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>tr(key==='H'?'High':'Low')+' '+decimal(ft)+' '+tr('ft at')+' '+clock(at)).join(' · ')}<br>${r.tideMissing && tr('Missing tide times for some hours')+' · '}${r.point && result.tideName}</p>`:html`<p class="caption">${tr('No current reference tide for this date.')}</p>`}
+   </section>`;
+ }
+ 
+--- a/day.js
++++ b/day.js
+@@ -29,6 +29,16 @@
+   const reference = dayStamp(day);
+   return reference + (h - hour(reference))*3600;
+ }
++// Highs and lows alternate about every six hours. Where one tide of the day
++// fades out they can be 17 hours apart, and one lost pair leaves at least 16.
++// Nothing falls between 10 and 16, so a longer wait may be a lost pair.
++export function tideHole(turns,from,to) {
++  const wait=12*3600;
++  return turns.length>0 && (turns[0][0]-from>wait || to-turns.at(-1)[0]>wait || turns.some(([t,kind],i)=>{
++    const prior=turns[i-1];
++    return prior && t>from && prior[0]<to && (t-prior[0]>wait || kind===prior[1]);
++  }));
++}
+ export function firstWindow(t) {
+   const day=dateKey(t), slot = slots.find(h => windowStart(day,h) >= t);
+   return {day:slot ? day : shift(day,1), slot:slot || slots[0]};
+@@ -285,7 +295,8 @@
+     ? old : null;
+   const coastal=backup || previous?null:zone;
+   const tides = matching?.tides;
+-  const turns = tides && fresh(tides.checked, now, 36) ? tides.turns.filter(t => dateKey(t[0]) === day) : [];
++  const listed = tides && fresh(tides.checked, now, 36) ? tides.turns : [], turns = listed.filter(t => dateKey(t[0]) === day);
++  const tideMissing = tideHole(listed,windowStart(day,0),windowStart(day,24));
+   if((coastal || previous) && !r.warnings.length && context.mode==='Boat' &&
+       ['No current forecast','Forecast out of date'].includes(r.title)){
+     r.title=coastal && !coastal.heldAt?'Coastal forecast only':'Saved forecast only';
+@@ -302,7 +313,7 @@
+     }
+   }
+   const estimate=estimateRide(context,r,current,numeric);
+-  return {day,slot,...r,estimate,forecastGap:forecastGap || !!previous,previous,backup,backupSaved:last?.saved,coastal,period,turns,
++  return {day,slot,...r,estimate,forecastGap:forecastGap || !!previous,previous,backup,backupSaved:last?.saved,coastal,period,turns,tideMissing,
+     buoys:matching?.buoys?.filter(b => fresh(b.time,now,6)) || []};
+ }
+ 
+--- a/views.js
++++ b/views.js
+@@ -206,6 +206,7 @@
+     <div class="section-line"><h2>${tr('Tide turns')}</h2>${icon('tide')}</div>
+     ${r.turns.length && ref ? html`<p class="caption">${tr('Reference station')} · ${ref.name} · ${ref.station}<br>${tr('Local timing may differ.')}</p>
+       <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${tr(kind==='H'?'High':'Low')}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>
++      ${r.tideMissing && html`<p>${tr('Missing tide times for some hours')}.</p>${tideLink(ctx,ref)}`}
+       <p class="caption">${tr('Zero is MLLW, the average of each day’s lower low tide. Heights don’t predict current.')}</p>` : missingTide(ctx,'No current tide prediction for this day.')}</section>`;
+ }
+ function season(card,own=false){

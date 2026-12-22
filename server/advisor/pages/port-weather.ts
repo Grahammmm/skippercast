@@ -234,6 +234,13 @@ export async function portWeather(region: Region, port: string, date: string, no
     extrema.set(when, [when, type, conflict ? NaN : heightFt]);
   }
   const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
+  // The next low tide is only the next one if no turn before it is lost. Highs and lows alternate about every six hours. Where one
+  // tide of the day fades out they can be 17 hours apart, and one lost pair leaves at least 16; nothing falls between 10 and 16.
+  const wait = 12 * 3600, until = (observations.low?.at ?? now + 24 * HOUR) / 1000, from = now / 1000;
+  const tideHole = turns.length > 0 && (turns[0]![0] - from > wait || until - turns.at(-1)![0] > wait || turns.some(([at, type], i) => {
+    const prior = turns[i - 1];
+    return prior && at > from && prior[0] < until && (at - prior[0] > wait || type === prior[1]);
+  }));
   const hourly = blocks.flatMap(block => [0, 1].map(i => {
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;
@@ -258,7 +265,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
   // A page that says "no alert" must also know of one that starts after the last block, such as tonight.
   const later = alerts.after(through).sort((a, b) => a.start - b.start);
-  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+  return {forecastZone, now, checked, turns, tideHole, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
