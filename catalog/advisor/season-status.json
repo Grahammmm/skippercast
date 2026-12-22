@@ -296,7 +296,7 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": "2027-01-01",
+     "through": "2027-01-02",
      "status": "open",
      "text": "Open through July 30, 2027. No crab traps until 8:01 a.m. on January 2, 2027.",
      "sources": [
@@ -306,7 +306,7 @@
      "read": "2026-12-22"
     },
     {
-     "from": "2027-01-02",
+     "from": "2027-01-03",
      "through": "2027-07-30",
      "status": "open",
      "text": "Open through July 30, 2027.",
@@ -351,7 +351,7 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": "2027-01-01",
+     "through": "2027-01-02",
      "status": "open",
      "text": "Open through July 30, 2027. CDFW reopened the stretch from Cape Mendocino to Ten Mile on December 14. No crab traps until 8:01 a.m. on January 2, 2027.",
      "sources": [
@@ -361,7 +361,7 @@
      "read": "2026-12-22"
     },
     {
-     "from": "2027-01-02",
+     "from": "2027-01-03",
      "through": "2027-07-30",
      "status": "open",
      "text": "Open through July 30, 2027. CDFW reopened the stretch from Cape Mendocino to Ten Mile on December 14.",
@@ -385,7 +385,7 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": "2027-01-01",
+     "through": "2027-01-02",
      "status": "open",
      "text": "Open in the ocean through June 30, 2027. San Francisco and San Pablo bays are always closed. No crab traps until 8:01 a.m. on January 2, 2027.",
      "sources": [
@@ -396,7 +396,7 @@
      "read": "2026-12-22"
     },
     {
-     "from": "2027-01-02",
+     "from": "2027-01-03",
      "through": "2027-06-30",
      "status": "open",
      "text": "Open in the ocean through June 30, 2027. San Francisco and San Pablo bays are always closed.",
