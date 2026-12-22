@@ -41,6 +41,8 @@ export const LOCAL_REPORT_LINE = {
 } as const;
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+/** A feed list's readable rows. A list that is not one reads as empty, so one broken source never takes the whole brief down. */
+const rows = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter(row => !!row && typeof row === 'object') : [];
 const round = (value: number, digits = 1) => Number(value.toFixed(digits));
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 /** The advisory row's hazard onset: carried when it is text, marked unreadable when present but not text (never the message time). */
@@ -218,7 +220,7 @@ export function chlorophyllNear(daily: RegionalDailyFeed | null | undefined, lat
   const source = daily?.sources.chlorophyll;
   const data = source?.data;
   if (!source || !sourceOk(source) || !data || typeof data.sample_at !== 'string') return null;
-  const values = ((data.samples as Record<string, unknown>[] | undefined) ?? [])
+  const values = rows(data.samples)
     .filter(row => finite(row.chlorophyll) && finite(row.latitude) && finite(row.longitude)
       && Math.hypot((row.latitude as number) - lat, ((row.longitude as number) - lon) * Math.cos(lat * Math.PI / 180)) <= CHLOROPHYLL_RADIUS_DEG)
     .map(row => row.chlorophyll as number).sort((a, b) => a - b);
@@ -271,22 +273,27 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   // No unitless regional format is documented; don't assume units for a missing label.
   const labels = buoy?.data?.units;
   const units = labels && typeof labels === 'object' && !Array.isArray(labels) ? labels as Record<string, unknown> : null;
-  const observations: Observation[] = ((buoy?.data?.observations as Record<string, unknown>[] | undefined) ?? []).map(row => {
+  const observations: Observation[] = rows(buoy?.data?.observations).map(row => {
     const reading = (field: string, unit: string, scale = 1) => {
       const value = row[field];
       return units && Object.hasOwn(units, field) && units[field] === unit && finite(value) ? value * scale : null;
     };
-    const waterC = reading('WTMP', 'degC');
+    const water = reading('WTMP', 'degC'), waterC = water !== null && water >= -3 && water < 45 ? water : null; // the live feed's own limits
     return {
       stationId: station, observedAt: String(row.time), url: buoyUrl,
       waveFt: reading('WVHT', 'm', M_TO_FT), wavePeriodS: reading('DPD', 'sec'), waterTempF: waterC === null ? null : waterC * 9 / 5 + 32,
       windKnots: reading('WSPD', 'm/s', MS_TO_KT), gustKnots: reading('GST', 'm/s', MS_TO_KT), directionDeg: reading('MWD', 'degT'),
     };
   });
-  const tideEvents: TideEvent[] = ((tides?.data?.predictions as Record<string, unknown>[] | undefined) ?? [])
+  const predictions = rows(tides?.data?.predictions);
+  // No California tide reaches 30 ft: such a height means the series is broken, so none of it is used.
+  const tideEvents: TideEvent[] = (predictions.some(row => finite(row.height_ft) && Math.abs(row.height_ft) >= 30) ? [] : predictions)
     .filter(row => finite(row.height_ft) && (row.type === 'H' || row.type === 'L') && typeof row.time === 'string' && Number.isFinite(Date.parse(row.time)))
     .map(row => ({at: String(row.time), heightFt: row.height_ft as number, type: row.type as 'H' | 'L'}));
-  const alerts: Alert[] = advisories.flatMap(source => ((source.data?.alerts as Record<string, unknown>[] | undefined) ?? []).map(row => ({
+  // A notice nobody can read could be a gale: it is not shown, and its zone counts as not checked.
+  const named = (row: Record<string, unknown>): boolean => typeof row.event === 'string' && !!row.event.trim();
+  const readable = (source: RegionalSource): boolean => { const list = source.data?.alerts; return list === undefined || Array.isArray(list) && rows(list).length === list.length && rows(list).every(named); };
+  const alerts: Alert[] = advisories.flatMap(source => rows(source.data?.alerts).filter(named).map(row => ({
     id: String(row.id), event: String(row.event), headline: String(row.headline ?? row.event), description: '',
     effective: typeof row.effective === 'string' ? row.effective : null, expires: typeof (row.ends ?? row.expires) === 'string' ? String(row.ends ?? row.expires) : null, url: source.url,
     ...hazardOnset(row.onset),
@@ -297,7 +304,7 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   if (buoy) sources.push({id: buoy.id, label: buoyStation?.backupFor ? `NDBC ${stationText(buoyStation)}` : buoy.name, url: buoyUrl, kind: 'observation', outcome: sourceOk(buoy) ? 'ok' : 'error', fetchedAt: sourceClock(buoy)});
   if (tides) sources.push({id: tides.id, label: tideName ?? tides.name, url: tideUrl ?? tides.url, kind: 'prediction', outcome: sourceOk(tides) ? 'ok' : 'error', fetchedAt: sourceClock(tides)});
   // The oldest advisory check stands for all: buildDaily withholds windows unless it is fresh.
-  if (alertCheck) sources.push({id: 'nws-alerts', label: alertCheck.name, url: alertCheck.url, kind: 'forecast', outcome: advisories.every(sourceOk) ? 'ok' : 'error', fetchedAt: alertCheck.checked_at});
+  if (alertCheck) sources.push({id: 'nws-alerts', label: alertCheck.name, url: alertCheck.url, kind: 'forecast', outcome: advisories.every(item => sourceOk(item) && readable(item)) ? 'ok' : 'error', fetchedAt: alertCheck.checked_at});
   const area: Area = {id: place.id, name: place.name, coast: place.name, mapLabel: place.name, lat: place.lat, lon: place.lon, landLat: place.lat, landLon: place.lon,
     modes: ['boat', 'shore', 'spear'], exposure: '', accessNote: '', targets: {boat: [], shore: [], spear: []}, waterQualityUrl: ''};
   const county: County = {id: daily.region_id, name: place.name, shortName: place.name, brand: 'SkipperCast', brandPrefix: '', defaultAreaId: place.id,
@@ -319,7 +326,7 @@ export type RegionalBriefInput = {daily: RegionalDailyFeed; forecast: RegionalFo
 export function buildRegionalBrief(input: RegionalBriefInput): Brief {
   const {report, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place);
   const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits);
-  return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: input.daily.reports ?? [], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
+  return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: rows(input.daily.reports) as unknown as LandingReport[], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
     charterReports: input.daily.charter_reports, gaps: sourceGaps(input.daily, input.now)});
 }
 
