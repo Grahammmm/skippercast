@@ -1,7 +1,7 @@
 // Worker entry (bundled by scripts/build-worker.mjs into dist/server/index.js).
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
-import {watchdog, liveFeed} from './watchdog.ts';
+import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
@@ -19,7 +19,7 @@ export {scheduleTripChecks, consumeTripChecks, consumeDeadLetters} from './trip-
 export {canonicalRedirect} from './middleware/canonical.ts';
 export {app};
 
-// Cron (every 15 minutes): restart a stalled live refresh, apply retention and,
+// Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,
 // when the trip queue is bound, queue trip checks for a new live publication,
 // and run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED).
 // One `cron` analytics point per run records what each part did.
@@ -32,10 +32,11 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     scheduledPrune(env),
     scheduleTripChecks(env, started, feed).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
     advisorCron(env, started).catch(() => 'error' as const),
-  ]).then(([dog, prune, trips, advisor]) => {
+    startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
+  ]).then(([dog, prune, trips, advisor, hourly]) => {
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error') {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly) {
       throw Error('cron run failed');
     }
   });

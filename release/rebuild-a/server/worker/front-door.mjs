@@ -60,6 +60,18 @@ function planSearch({search,searchParams:p},directory){
   if(p.size===clean.size)return '?'+clean;
 }
 
+// Places the older map still understands (web/fish-links.ts).
+export const olderPlaces=new Set(['coast','morro','avila','cambria','monterey','carmel','point-sur','big-sur','gorda','arguello','conception']);
+// A home link to a place nobody lists. Without this the older map opened the
+// visitor's last port instead. Never forward the name that was typed.
+function unknownPlace({searchParams:p},directory){
+  const [place,...more]=p.getAll('place');
+  if(place===undefined || more.length || p.has('region') || p.has('coast') || olderPlaces.has(place) ||
+    [...directory.areas,...directory.ports||[]].some(a=>a.id===place))return;
+  const lang=p.getAll('lang').join();
+  return '?place=unknown'+(['en','es'].includes(lang)?'&lang='+lang:'');
+}
+
 export function frontDoor(legacy,edition,entry='bridge'){
   const {scope,directory,staticFiles}=edition;
   if(!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(scope)||!['bridge','candidate'].includes(entry))
@@ -72,6 +84,18 @@ export function frontDoor(legacy,edition,entry='bridge'){
     const get=request.method==='GET'||request.method==='HEAD';
     const send=(...args)=>reply(request,edition,...args);
     const redirect=Location=>send(null,302,{Location});
+    // An address that names a page gets the site's own "page not found". A
+    // service worker asks for guides without an HTML Accept header. Scripts,
+    // data and any surprise from the site keep the empty reply.
+    const missing=async()=>{
+      if(primary && request.method==='GET' && !/[.%]|\/(?:api|data)\//.test(path)){
+        try{
+          const page=await legacy.fetch(new Request(origin+namespace+'page-not-found',{headers:{Accept:'text/html'}}),env,ctx);
+          if(page.status===404 && page.headers.get('Content-Type')?.startsWith('text/html'))return page;
+        }catch{ /* The plain reply below. */ }
+      }
+      return send(null,404);
+    };
     // Preserve the legacy cache warmer, accounts, writes, secondary host, area parameters
     // and every existing map and document handler. Never pick a replacement port.
     if(!path.startsWith(namespace)){
@@ -80,6 +104,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
           if(path==='/'){
             const query=planSearch(url,directory);
             if(query!==undefined)return redirect(scope+query);
+            const unknown=unknownPlace(url,directory);
+            if(unknown)return redirect(scope+unknown);
             if(url.search==='?view=map' && allowed.has('coverage'))return redirect(scope+'coverage');
           }
         }
@@ -93,12 +119,12 @@ export function frontDoor(legacy,edition,entry='bridge'){
         const query=planSearch(url,directory);
         if(query!==undefined)return redirect(scope+query);
       }
-      // Shared profile links outlive their build. A fragment-free redirect
+      // Shared profile and guide links outlive their build. A fragment-free redirect
       // retains the chosen day and party in the browser. Never forward a
-      // query, old assets, arbitrary routes or a boat absent from this edition.
-      const prior=path.match(/^\/rebuild-a\/[a-f0-9]{20}\/(boats\/[a-z0-9-]+)$/)?.[1];
+      // query, old assets, arbitrary routes or a page absent from this edition.
+      const prior=path.match(/^\/rebuild-a\/[a-f0-9]{20}\/((?:(?:boats|species|ports)\/)?[a-z0-9-]+)$/)?.[1];
       if(primary && get && !url.search && prior && allowed.has(prior))return redirect(scope+prior);
-      return send(null,404);
+      return missing();
     }
     if(!get)return send(null,405,{Allow:'GET, HEAD'});
     const key=path.slice(scope.length);
@@ -139,7 +165,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
       const pack=await regionPack(id,edition,req=>legacy.fetch(req,env,ctx)).catch(()=>null);
       return pack?send(JSON.stringify(pack),200,{'Content-Type':'application/json'}):send(null,503);
     }
-    if(!allowed.has(key))return send(null,404);
+    if(!allowed.has(key))return missing();
     const guide=!key.includes('.');
     if(!primary && guide && navigation(request))return redirect('/');
     const asset=await env.ASSETS.fetch(new Request(origin+path));
