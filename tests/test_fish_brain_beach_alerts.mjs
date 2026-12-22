@@ -163,3 +163,23 @@ test('the served frozen day reads the advisory then in force for every zoned pla
   }
   assert.equal(served.answers.find(a => a.id === 'psl-skiff').result.data.beach_alerts, null, 'a boat answer reads no beach check');
 });
+
+test('the answer names the most serious alert over the free time, whatever the feed order (AGE-5688)', () => {
+  const both = run(shore('cayucos-beach'), check('cayucos-beach', [HSA, {...HSA, event: 'High Surf Warning', significance: 'W'}]));
+  assert.equal(both.decision, 'skip'); assert.match(both.reasons.join(' '), /an NWS High Surf Warning for this beach zone/);
+});
+
+// The leading alert can end first: its end alone read as the end of the hazard (duet #517 review).
+test('a longer alert behind the leading one is named with its own end (AGE-5688)', () => {
+  const place = 'cayucos-beach', warning = ev('High Surf Warning', 'SU', 'W', null, '2026-12-10T18:00:00Z');
+  const reason = (...alerts) => run(shore(place), check(place, alerts)).reasons[0];
+  const lead = 'an NWS High Surf Warning for this beach zone covers your free time';
+  const longer = ev('High Surf Advisory', 'SU', 'Y', '2026-12-10T18:00:00Z', '2026-12-11T05:00:00Z');
+  for (const list of [[longer, warning], [warning, longer]])
+    assert.equal(reason(...list), `${lead} (in force until Thu, Dec 10, 10:00 AM Pacific; an NWS High Surf Advisory also covers it, in force until Thu, Dec 10, 9:00 PM Pacific)`);
+  assert.equal(reason(warning, longer, ev('Rip Current Statement', 'RP', 'S', null, null)),
+    `${lead} (in force until Thu, Dec 10, 10:00 AM Pacific; an NWS Rip Current Statement also covers it, no end time given)`, 'an open end is the longest');
+  // A lesser alert that ends sooner, or lies outside the free time, adds nothing.
+  assert.equal(reason(warning, ev('Coastal Flood Advisory', 'CF', 'Y', null, '2026-12-10T17:30:00Z')), `${lead} (in force until Thu, Dec 10, 10:00 AM Pacific)`);
+  assert.equal(reason(warning, ev('Coastal Flood Advisory', 'CF', 'Y', '2026-12-12T17:30:00Z', null)), `${lead} (in force until Thu, Dec 10, 10:00 AM Pacific)`);
+});

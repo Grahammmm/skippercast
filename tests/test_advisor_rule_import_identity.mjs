@@ -10,7 +10,7 @@ import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const NOW = Date.parse('2026-06-01T00:00:00Z');
 const species = (name, bag) => ({name, bag, season: 'Open all year'});
-const file = (jurisdiction, spec) => ({jurisdiction, data: {species: spec, sources: {}, official_map_url: 'https://example.invalid/map'}});
+const file = (jurisdiction, spec) => ({jurisdiction, data: {species: spec, sources: {}, official_map_url: 'https://example.invalid/map', reviewed_at: '2026-05-01T00:00:00Z'}});
 const DUP = 'Duplicate imported rule: california-central/*/halibut';
 
 test('canonical_species_alias_collision_is_refused_in_both_orders', () => {
@@ -84,7 +84,7 @@ test('dataset seed is a separate origin, safe to rerun at a different time', {sk
   const input = JSON.parse(readFileSync(new URL('../catalog/advisor/ca-rules-2026.json', import.meta.url)));
   assert.ok(added.every(r => r.status === 'review'));
   assert.deepEqual(added.map(r => r.reviewed_at.slice(0, 10)).sort(), input.map(r => r.checked).sort());
-  assert.deepEqual([...new Set(input.map(r => r.checked))].sort(), ['2026-12-06', '2026-12-09', '2026-12-11', '2026-12-14', '2026-12-17', '2026-12-20']);
+  assert.deepEqual([...new Set(input.map(r => r.checked))].sort(), ['2026-12-06', '2026-12-09', '2026-12-11', '2026-12-14', '2026-12-17', '2026-12-20', '2026-12-21']);
   assert.deepEqual(first.filter(r => r.import_origin !== importer.DATASET_ORIGIN), published);
   const version = () => sql.prepare("SELECT * FROM job_state WHERE key='advisor.pages.version'").get();
   const before = version();

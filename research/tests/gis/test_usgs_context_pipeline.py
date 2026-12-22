@@ -1,5 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import unittest
+from unittest.mock import patch
+
+from shapely.geometry import shape
 
 from research.scripts import build_usgs_statewide_context as context
 from research.scripts import split_usgs_context as splitter
@@ -18,6 +21,16 @@ class UsgsContextTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             context.mpa_union({'sources':{'mpas':{'status':'ok','data_retrieved_at':datetime.now(timezone.utc).isoformat(),
                                                   'data':{'geojson':{'type':'FeatureCollection','features':[]}}}}})
+        area={'type':'Polygon','coordinates':[[[-123,38],[-122,38],[-122,39],[-123,39],[-123,38]]]}
+        checked=datetime(2026,9,25,12,tzinfo=timezone.utc)
+        def snapshot(hours):
+            return {'sources':{'mpas':{'status':'ok','data_retrieved_at':(checked-timedelta(hours=hours)).isoformat(),
+                                       'data':{'geojson':{'type':'FeatureCollection','features':[{'type':'Feature','geometry':area}]*100}}}}}
+        with patch.object(context,'datetime',wraps=datetime) as clock:
+            clock.now.return_value=checked
+            self.assertTrue(context.mpa_union(snapshot(0)).equals(shape(area)))
+            with self.assertRaisesRegex(ValueError,'stale'):
+                context.mpa_union(snapshot(37))
 
     def test_shards_by_california_coast_without_dropping_features(self):
         feature={'type':'Feature','properties':{'id':'x'},'geometry':{'type':'Polygon','coordinates':[[[-123,40.5],[-122,40.5],[-122,40.6],[-123,40.6],[-123,40.5]]]}}

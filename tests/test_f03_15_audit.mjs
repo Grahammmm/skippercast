@@ -13,7 +13,8 @@ const H=3600000,iso=ms=>new Date(now.getTime()+ms).toISOString();
 const SRC='https://alerts.example.test/nws';
 
 // The current producer writes explicit null when NWS supplied no hazard clock.
-const alert=(id,event,over)=>({id,event,headline:event+' headline '+id,description:'synthetic',effective:iso(-H),expires:iso(2*H),onset:null,ends:null,url:SRC+'/'+id,areaIds:['central'],...over});
+// Each alert's hazard ends with its message: `ends: null` means NWS gave no end, and then an expired message ends nothing (AGE-5688).
+const alert=(id,event,over)=>{const row={id,event,headline:event+' headline '+id,description:'synthetic',effective:iso(-H),expires:iso(2*H),onset:null,url:SRC+'/'+id,areaIds:['central'],...over};return {...row,ends:row.expires};};
 const A_OVERLAP=alert('ovl','Small Craft Advisory',{});
 const A_EXPIRED=alert('exp','Gale Warning',{effective:iso(-5*H),expires:iso(-H)});
 const A_FUTURE=alert('fut','Hazardous Seas Warning',{effective:iso(6*H),expires:iso(9*H)});
@@ -120,7 +121,7 @@ test('readable report shows applicable alerts and distinguishes checked empty fr
   if(name==='applicable'){
    assert.ok(html.includes(`<time datetime="${A_OVERLAP.effective}">`));
    assert.ok(html.includes(`<a href="${A_OVERLAP.url}" rel="noopener">NWS alerts</a>`));
-   assert.match(html,/Effective Unknown time; expires Unknown time/);
+   assert.match(html,/Bulletin issued Unknown time\. This bulletin expires Unknown time; the hazard can last longer/);
   }
   if(name==='stale with a warning')assert.ok(!html.includes(A_OVERLAP.url));
  }

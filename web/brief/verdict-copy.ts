@@ -141,6 +141,8 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     limit: (first: string, at: string, second: string | null): string => say('charged', {first: cap(first), at, second: second === null ? '' : say('with', {phrase: second})}),
     /** The event name is the alert's own words, shown verbatim. */
     alert: (event: string, limit: string): string => say('alert', {event, limit}),
+    /** An alert that has not started: "Gale Warning from 8 pm." */
+    alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
     noAlertCheck: (): string => say('noAlertCheck'),
     held: (reasons: readonly string[]): string | null => reasons.length ? say('held', {reasons: reasons.join('; ')}) : null,
     partial: (): string => say('partial'),

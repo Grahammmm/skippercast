@@ -1,7 +1,8 @@
 """Research tooling stays out of the product path (engineering audit P1-02).
 
-research/ holds dated audit, screening and discovery scripts. Product code must
-never import or run it, and new research scripts must not land in scripts/.
+research/ holds dated audit, screening and discovery scripts. Product code never
+imports it and runs only the scripts in PRODUCT_RUNS; new research scripts must
+not land in scripts/.
 """
 import ast
 import json
@@ -21,6 +22,8 @@ RESEARCH_ONLY_FILENAMES = {'fishbrain_keys.py'}
 # Run by daily-data.yml; their outputs (survey-discovery.json, survey-products.json) are loaded by the app.
 # measure_startup.mjs measures the app itself; the startup budget browser test (e2e/startup.spec.ts) runs it.
 PRODUCT_EXCEPTIONS = {'audit_noaa_survey_products.py', 'discover_noaa_surveys.py', 'measure_startup.mjs'}
+# src/skippercast/relief/mosaic.py runs it by path; the path and the bytes are part of a relief stage digest.
+PRODUCT_RUNS = {'research/scripts/coast_mvp/coast_mosaic.py'}
 SOURCE_SUFFIXES = {'.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.html'}
 JS_RESEARCH_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)['"][^'"]*\bresearch/""")
 
@@ -39,6 +42,11 @@ class ResearchBoundaryTest(unittest.TestCase):
         offenders = [f'{p.relative_to(ROOT)}: {m}' for p in paths for m in python_imports(p)
                      if m.split('.')[0] == 'research']
         self.assertEqual(offenders, [])
+
+    def test_product_python_runs_only_the_listed_research_scripts(self):
+        paths = [*(ROOT / 'src').rglob('*.py'), *(ROOT / 'scripts').rglob('*.py')]
+        named = {m for p in paths for m in re.findall(r'research/(?:scripts|lib|catalog)/[\w./-]+', p.read_text(encoding='utf-8'))}
+        self.assertEqual(named, PRODUCT_RUNS)
 
     def test_product_scripts_never_run_research(self):
         offenders = [p.name for p in sorted((ROOT / 'scripts').iterdir())
@@ -70,23 +78,11 @@ class ResearchBoundaryTest(unittest.TestCase):
         self.assertEqual(sorted(set(manifest) & {p.name for p in (ROOT / 'dist/data').iterdir()}), [],
                          'a receipt is back in dist/data/; research receipts belong in research/receipts/')
 
-    def test_product_workflows_run_no_research(self):
-        # P1-02c: research runs only in research-*.yml, so it can never gate a product feed.
+    def test_workflows_run_no_research(self):
+        # P1-02c: no workflow runs research, by path or as a module, so it can never gate or publish a product feed.
         offenders = [p.name for p in sorted((ROOT / '.github/workflows').glob('*.yml'))
-                     if not p.name.startswith('research-') and 'research/' in p.read_text()]
+                     if re.search(r'\bresearch(?:/|\.(?:scripts|tests|lib)\b)', p.read_text())]
         self.assertEqual(offenders, [])
-
-    def test_research_workflows_publish_nothing(self):
-        # Artifacts only: read-only token, and feed publishers may only be used to --load.
-        publisher = re.compile(r'(publish_branch_snapshot\.sh(?! --load)|publish_branch_r2\.sh|publish_r2\.py|'
-                               r'publish_forecasts\.sh|contents:\s*write|git push)')
-        workflows = sorted((ROOT / '.github/workflows').glob('research-*.yml'))
-        self.assertGreaterEqual(len(workflows), 3)
-        for path in workflows:
-            with self.subTest(path.name):
-                text = path.read_text()
-                self.assertRegex(text, r'(?m)^permissions:\n  contents: read$')
-                self.assertIsNone(publisher.search(text))
 
     def test_new_research_scripts_do_not_land_in_scripts(self):
         misplaced = [p.name for p in sorted((ROOT / 'scripts').iterdir())
