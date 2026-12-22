@@ -3,6 +3,7 @@
 // says when its forecast was saved. Offline: the edition is built from the verified kit into a temporary folder.
 import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
@@ -103,6 +104,10 @@ async function starter({started = false, failed = false, online = true, tries = 
 test('a dropping link fetches the app one file at a time, says it is slow and reopens', async () => {
   assert.match(edition.html, new RegExp(`<script async src="${scope}${file('slow-start')}"></script>`));
   assert.ok(edition.sw.includes(`'/${file('slow-start')}'`), 'saved with the app');
+  // A page that arrived just before a release still asks for the starter it names, byte for byte.
+  const starters = edition.staticFiles.filter(f => f.startsWith('slow-start.'));
+  assert.deepEqual(starters, ['slow-start.7fee980d46b0b7e7.js', file('slow-start')]);
+  for (const f of starters) assert.equal(createHash('sha256').update(await readFile(join(root, f))).digest('hex').slice(0, 16), f.split('.')[1]);
   const ok = {ok: true, status: 200, text: async () => ''};
   const page = origin + scope;
   const flaky = await starter({reply: async (url, n) => { if (url === 'a.js' && n < 3) throw Error('dropped'); return ok; }});
