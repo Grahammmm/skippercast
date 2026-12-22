@@ -88,24 +88,35 @@ const NOT_SURE = /\b(?:water|sink\w*|sank|mayday|overboard|(?<!\bfor (?:all )?(?
  * Something to keep, anywhere outside the request: a kind of text ("weather alerts are fine"), "keep", "only the ...", or a clause
  * that asks ("but send me the tides"). Naming one is enough, on either side: the words alone cannot tell "your alerts are useless,
  * please stop" from "I love the alerts, please stop", and the model can ask. Not "you keep texting me" or "text me again and I
- * call my lawyer".
+ * call my lawyer". Nor a limit: "just for tonight", "once a week is plenty".
  */
 const TOPIC = 'alerts?|warnings?|advisor(?:y|ies)|forecasts?|reminders?|notices?|updates?|reports?(?! (?:you|u|this|it|them)\\b)|conditions|weather|tides?|closures?|confirmations?|rule changes?|alertas?';
 const SEND = '(?:send|tell (?:me|us)|text|txt|message|msg|give|continue|resume|allow|notify|alert|warn|let (?:me|us) know|leave (?:\\w+ ){1,3}on)';
+const SPAN = '(?:night|day|morning|weekend|week|month|season|winter|summer|year|trip)';
 const WISH = [
   `\\b(?:${TOPIC})\\b`, '\\bkeep(?! (?:texting|messaging|contacting|bothering|spamming|harassing|blowing|getting|receiving|up)\\b)',
   '\\bstill (?:the|my|your|sending|send|them|want|like|coming)\\b', '\\b(?:just|only) (?:the|send|want)\\b',
   `(?:^|, |\\b(?:and|but|then|instead) )(?:(?:please|pls|plz|just|only|also|do|still|you can|u can|feel free to) )*${SEND}\\b(?!(?: me| us)? (?:again|one more|once more|any ?more)\\b)`,
+  '(?<!\\b(?:dont|not|never|longer) )\\b(?:want|like|love|prefer|wanna) (?:to )?keep\\b', '(?<!\\benough )\\b(?:is|are|be) (?:enough|plenty|fine|ok|okay|welcome)\\b',
+  `\\bfor (?:now|today|tonight|(?:the|this) (?:rest|${SPAN}))\\b`, `\\b(?:just|only|at least) (?:on|at|during|after|before|until|today|tonight|this ${SPAN})\\b`,
 ].join('|');
-/** After the request any "but" is enough too: "stop texting me, but if a storm comes ...". */
-const WISH_BEFORE = new RegExp(WISH), WISH_AFTER = new RegExp(`${WISH}|\\b(?:but|pero|menos)\\b(?! (?:thanks|thank you|thx|gracias)\\b)`);
+/** After the request any "but" is enough too ("stop texting me, but if a storm comes ..."), and "less", "start again", "once a day". */
+const WISH_BEFORE = new RegExp(WISH), WISH_AFTER = new RegExp(`${WISH}|\\b(?:but|pero|menos)\\b(?! (?:thanks|thank you|thx|gracias)\\b)`
+  + `|\\b(?:less|fewer|weekly|(?:start|try|begin)(?: \\w+)? (?:again|back|tomorrow)|(?:once|twice|one|two)(?: \\w+)? (?:a|per|every) ${SPAN})\\b|^(?:[^,]* , )?(?:just |only |at least |maybe )?for (?!good\\b|real\\b|the l(?:ast|ove)\\b)`);
+/** The request waits for something: "after Christmas, please stop", "when I get home stop texting me". Not "if you can, stop". */
+const LATER = new RegExp(`(?:^|, |\\b(?:so|and|but) )(?:(?:if|when|whenever|while|once|after|before|until|till|unless|as soon as) (?!again\\b|more\\b|all\\b|possible\\b|i (?:appreciate|block|report|call|sue)\\b|(?:you|u) (?:can|could|would|please|dont mind|(?:get|see|read) this)\\b)`
+  + `|from (?!now on\\b)|(?:starting|beginning|during|tonight|tomorrow|next ${SPAN}|on (?:\\w+days?|(?:the )?weekends?)|at night)\\b)[^,]*(?: ,)? $`);
 
-/** The last words of a sentence that says why: "too many texts, please stop", "this is spam, stop". */
-const ENDS = /(?<=, |(?:,| so| and| but) (?:please|pls|plz) )(?:stop|unsubscribe)(?: (?:it|now|this))?$/g;
+/**
+ * The last words of a sentence that says why: "I sold the boat, please stop". Without "please" the reason has to be about the
+ * texts ("this is spam, stop"): "twitch, twitch, stop" is how somebody works a lure.
+ */
+const WHY = '(?:texts?|texting|txts?|messages?|messaging|msgs?|spam\\w*|sign(?:ed)? up|subscribed?|ask(?:ed)? for|interested|wrong (?:number|person|guy)|my mind|annoying|enough|no more|no thanks|reporting)';
+const ENDS = new RegExp(`(?<=(?:,| so| and| but) (?:please|pls|plz) |\\b${WHY}\\b[^,]* , )(?:stop|unsubscribe)(?: (?:it|now|this))?$`, 'g');
 
 const asks = (words: string, patterns: readonly RegExp[], notTheirs: RegExp): boolean => patterns.some(pattern => [...words.matchAll(pattern)].some(match => {
   const before = words.slice(0, match.index).replace(/(?:please|pls|plz|por favor) $/, ''), after = words.slice(match.index + match[0].length);
-  return (THEIRS.test(before) || !notTheirs.test(before)) && !PARTLY.test(after) && !WISH_BEFORE.test(before) && !WISH_AFTER.test(after);
+  return (THEIRS.test(before) || !(notTheirs.test(before) || LATER.test(before))) && !PARTLY.test(after) && !WISH_BEFORE.test(before) && !WISH_AFTER.test(after);
 }));
 
 /** Nothing but the request: "please stop", "can you stop?", "No thanks, stop", "I asked you to stop", "stop and unsubscribe". */

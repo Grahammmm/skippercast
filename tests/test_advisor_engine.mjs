@@ -245,6 +245,9 @@ test('a clear opt-out inside a longer message is STOP; the same words refused, a
       'do not text', "Don't text.", 'cancel my subscription', "I'm no longer interested", 'No longer interested, thanks',
       // The advisory review of #4825.
       'this is spam, stop', "you're texting me too much, stop", 'unsuscribe', 'unsubcribe', 'Unsubscibe please', 'un-subscribe', 'unsub', 'stopp', 'stpo', 'thanks for the help but please stop texting me', 'Thanks for all your help. Stop', 'I revoke my consent to text me',
+      // A reason is not a limit, whatever time or number it names.
+      'I sold the boat, please stop', 'You text me twice a day, please stop', 'enough is enough, please stop', 'I dont want to keep getting these, please stop', 'I get these when Im asleep, please stop', 'I signed up for this stuff by mistake, please stop', 'If you can, please stop',
+      'From now on, stop texting me', 'Once again, stop texting me', 'Before I report you, stop texting me', 'If I report you will you quit? Please stop texting me', 'stop texting me, for good', 'Stop texting me, for the last time', 'I never asked for this, stop', 'wrong person, stop',
       // Nothing here asks to keep a part.
       'Stop texting me, you keep texting me', 'Text me again and I call my lawyer. Stop texting me', 'Sorry but I want you to stop texting me', 'Stop texting me, but thanks', 'I sold the boat\nThanks, stop', 'Stop texting me or I will report you'],
     es: ['Quiero dejar de recibir mensajes', 'Vendí el barco, déjenme en paz', 'Quítenme de su lista por favor', 'Hola, ya no me escriban, vendí el barco', 'Basta de mensajes, gracias', 'no me vuelvan a mandar mensajes', 'Me pueden dar de baja del servicio?', 'Alto\n\nEnviado desde mi iPhone'],
@@ -261,9 +264,18 @@ test('a clear opt-out inside a longer message is STOP; the same words refused, a
   // Reviews of #4825: the request ends the texts, and what follows or comes first keeps some of them. Every way to say STOP.
   const requests = ['Stop texting me', 'No more texts please', 'take me off your list', 'please stop', 'pls unsubscribe', 'stop'];
   const wishes = ['keep weather alerts', 'send weather alerts', 'weather alerts are fine', 'only closures', 'text me if a rule changes', 'I still want the forecast', 'leave the weather alerts on', 'you can send trip reminders', 'I want the weather ones',
-    'Continue sending weather alerts', 'I love the weather alerts', 'Weather alerts please', 'Tell me when a season opens', 'You can still send the counts', 'Just the closures'];
+    'Continue sending weather alerts', 'I love the weather alerts', 'Weather alerts please', 'Tell me when a season opens', 'You can still send the counts', 'Just the closures', 'I still want the salmon ones', 'Only the salmon ones'];
   for (const a of requests) for (const b of wishes) partly.push(`${a}, but ${b}`, `${a} but ${b}`, `${a}, ${b}`, `${a} and ${b}`, `${a}. ${b}`, `${a}\n${b}`, `${b}, but ${a}`, `${b}, ${a}`, `${b} and ${a}`, `${b} but ${a}`, `${b}. ${a}`, `${b}\n${a}`);
-  const fishing = ['Not biting, stop at the next spot', 'Too rough, stop at noon?', 'I want to sub squid for anchovy', 'We want to go, stop at noon', 'Thanks for the tips', 'delete the number on my report', 'remove the hook from my line', 'drop the line to 200 feet', 'cancel my trip for Saturday', 'We have to stop at noon, please advise', 'text me when the bite stops', 'quita mi foto del reporte', 'dont share my number with anyone',
+  // A limit in time or number keeps the rest, on either side of the request.
+  const later = ['After Christmas', 'When I get home', 'If the season closes', 'Whenever its raining', 'Once crab closes', 'As soon as crab closes', 'Starting Monday', 'On Sundays', 'On the weekends', 'During work hours', 'Tomorrow', 'Tonight', 'Next week', 'At night', 'From Friday', 'I fish Saturday, so after that', 'If you have no salmon news'];
+  const limits = ['just for tonight', 'for now', 'at least for this week', 'only on weekends', 'just this week', 'at least until Monday', 'for the winter', 'once a week is plenty', 'I want to keep getting the salmon ones'];
+  const after = ['less often please', 'fewer would be nice', 'weekly is better', 'start again Monday', 'try back tomorrow', 'once a day max', 'for a few days', 'maybe for a month'];
+  for (const a of requests) {
+    for (const b of later) partly.push(`${b}, ${a}`, `${b} ${a.replace(/^stop$/, 'stop texting me')}`);
+    for (const b of limits) partly.push(`${a}, ${b}`, `${a}. ${b}`, `${b}, ${a}`, `${b}. ${a}`);
+    for (const b of after) partly.push(`${a}, ${b}`);
+  }
+  const fishing = ['My retrieve is twitch, twitch, stop', 'Reel five turns, stop', 'they bit all morning, then, stop', 'heading to the bus, stop', 'Not biting, stop at the next spot', 'Too rough, stop at noon?', 'I want to sub squid for anchovy', 'We want to go, stop at noon', 'Thanks for the tips', 'delete the number on my report', 'remove the hook from my line', 'drop the line to 200 feet', 'cancel my trip for Saturday', 'We have to stop at noon, please advise', 'text me when the bite stops', 'quita mi foto del reporte', 'dont share my number with anyone',
     'cancel my subscription to the tide magazine', 'no longer interested in halibut', 'Stop\nby the dock at noon', 'Stop. Morro Bay', 'Stop - Avila', 'Going to Avila\nDave', 'Sent from my kayak'];
   const help = ['Stop! We are taking on water.', 'Stop. The boat is sinking.', 'Engine is on fire. Please stop', 'Alto. Hay una persona en el agua.', 'Stop! The bite is on', 'We are taking on water, get me out of this', 'stuck on the rocks, somebody take me off this thing', 'I am on the reef, please take me off',
     'Stop\nThe boat is sinking', 'I need help, stop', 'no help here, please stop', 'STOP\nMAN DOWN', 'STOP\nDAD IS NOT MOVING', 'Stop\nmy dad is not moving', 'Stop\nCapsized', 'STOP\nDAD FELL', 'STOP\nMan Overboard\nDave', 'Stop\nMan Down'];   // the model decides, with danger first

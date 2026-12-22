@@ -568,7 +568,7 @@ dbTest('an opt-out needs no turn: its queue message lost, every try and the dead
 
 // The webhook reads the text as it stores it: a request to keep some of the texts must not have stopped the person by then.
 dbTest('a text that ends some of the texts and keeps others is stored without a STOP, and the model reads it', async () => {
-  for (const body of ['Stop texting me, but keep weather alerts', 'stop texting me, but send weather alerts', 'Weather alerts are fine. Stop texting me', 'Send me weather alerts, but please stop', 'Continue sending weather alerts, please stop']) {
+  for (const body of ['Stop texting me, but keep weather alerts', 'stop texting me, but send weather alerts', 'Weather alerts are fine. Stop texting me', 'Send me weather alerts, but please stop', 'Continue sending weather alerts, please stop', 'After Christmas, please stop', 'Stop texting me, just for tonight']) {
     const l = line();
     await l.known();
     l.model = async () => answer('Do you want all texts to end, or only some?');
