@@ -22,6 +22,7 @@ function page(title,body,assets,image,returnTo,label){
     <meta property="og:image" content="${image}">
     <meta property="og:description" content="See the boat, plan the day and check costs with the operator.">
     <meta name="twitter:card" content="summary_large_image">
+    <script src="${assets.links}"></script>
     <link rel="stylesheet" href="${assets.css}"><script type="module" src="${assets.js}"></script>
     </head><body><header><nav aria-label="Boat guide">
       <a href="${returnTo}">${icon('back',20)}<img alt="SkipperCast" width="30" height="30" src="/art/mark.svg">${label}</a>
@@ -36,9 +37,34 @@ const limits={endeavor:40,avenger:49,'bent-rod':6,'black-pearl':25,
   'rita-g':25,starfire:25,'sunny-day':4};
 
 const pricedGear=b=>b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
-function estimate(b,withGear){
+// A listing can include gear on one trip and rent it on another. Read that
+// from the reviewed wording, so the trip, the quote and the list all agree.
+// Any other boat without published rental prices stays unconfirmed. A link
+// can hold the first three trips.
+export function gearTrips(b){
+  if(!b.trips.some(name=>/\b(rods?|tackle|gear|rentals?)\b/i.test(name)))return null;
+  const trips=b.trips.map(name=>{
+    const [time,terms]=name.split(' · '),trip=time.toLowerCase(),checked=' Checked '+b.checked+'. ';
+    if(terms==='Rods and tackle included')return {name,time,tag:'Gear included',
+      request:' requested · included with the '+trip.replace(' ','\u00a0'),
+      advice:'The '+trip+' is listed with rods and tackle.'+checked+'Confirm there’s enough for your group.'};
+    if(terms==='Rentals available')return {name,time,tag:'Rental gear',
+      request:' · '+trip.replace(' ','-')+' rental · price unknown · excluded',
+      advice:'The '+trip+' is listed with rentals. We don’t have a price.'+checked+'Ask the crew.'};
+  });
+  if(b.examples || pricedGear(b) || trips.length>3 || !trips.every(Boolean))throw Error('Check gear terms for '+b.id);
+  return trips;
+}
+// Name the trips without their terms until the address picks one.
+const tripTimes=trips=>trips.map((t,i)=>i?t.time.toLowerCase():t.time).join(' or ');
+function estimate(b,withGear,trips){
   const example=b.examples?.[0];
   const seat=example?.[3];
+  // Trip buttons take a row of the first screen. On those boats both cautions
+  // follow the quote, so the booking bar doesn't cover the price or who it's for.
+  const caution='Confirm seats, fees and changes with the operator.';
+  const sizeNote=html`<p id="group-note" class="small">${trips?caution+' ':''}${limits[b.id]?'Estimate limit · '+limits[b.id]+' adults. ':''}Confirm your group size with the operator.</p>`;
+  const perAdult=b.id==='patriot-newport';
   return html`<div data-pending>
     <div><h2>Trip estimate</h2>
       <p>Confirm the date, group size and rental costs with ${b.desk}.</p></div>
@@ -48,12 +74,14 @@ function estimate(b,withGear){
     ${example && html`<div class="options" role="group" aria-label="Example trips">${b.examples.map(([day,start,minutes,price])=>
       html`<button type="button" data-day="${day}" data-start="${start}" data-duration="${minutes}" data-cents="${price}"
         aria-pressed="false"><span>${minutes/60} hours<br><small>Dec ${day}</small></span></button>`)}</div>`}
+    ${trips && html`<div class="options" role="group" aria-label="Trip length">${trips.map((t,i)=>
+      html`<button type="button" data-trip="${i}" aria-pressed="false"><span>${t.time}<br><small>${t.tag}</small></span></button>`)}</div>`}
     <div class="bill"><div><h2 id="estimate">Estimate your cost</h2>
       <span id="each"></span></div>
       <output id="total" aria-live="polite">Ask for fare</output></div>
     <p id="unpriced" hidden></p>
     <p class="small" id="split" hidden></p>
-    <p class="small">${seat?html`<span id="sample"></span> fare example. `:'Listed trips vary. '}Confirm seats, fees and changes with the operator.</p>
+    ${!trips && html`<p class="small">${seat?html`<span id="sample"></span> fare example. `:'Listed trips vary. '}${caution}</p>`}
     <details id="edit" ${seat?'':'open'}><summary>${seat?withGear?'Edit seats & gear':'Edit seats & extras':'Enter a quote'}</summary>
     ${b.id==='bent-rod' && html`<label class="entry">Length
       <select id="program"><option value="6">6 or 8 hours</option><option value="5">10 hours</option><option value="4">12 hours</option></select></label>`}
@@ -61,33 +89,35 @@ function estimate(b,withGear){
       <div><button aria-label="One fewer adult" id="less">−</button>
         <input id="party" type="number" min="1" max="${limits[b.id]||99}" step="1" value="2" inputmode="numeric">
         <button aria-label="One more adult" id="more">+</button></div></div>
-    <p id="group-note" class="small">${limits[b.id]?'Estimate limit · '+limits[b.id]+' adults. ':''}Confirm your group size with the operator.</p>
+    ${!trips && sizeNote}
     ${withGear && html`<div class="extras" role="group" aria-label="Rental gear">
       <label><input id="rod" type="checkbox"> Rod &amp; reel <b>+$15 each</b></label>
       <label class="entry" hidden>Rod rentals<select id="rods"></select></label>
       <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label>
       <label class="entry" hidden>Tackle kits<select id="kits"></select></label></div>`}
-    ${!seat && html`<label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
+    ${!seat && html`<label class="entry"><span>Quote in USD<br><small id="basis">${perAdult?'for each adult':'for your group'}</small></span>
+        <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
       <label class="entry">Quoted for
-        <select id="unit"><option value="boat">Your group</option><option value="adult" ${b.id==='patriot-newport'?'selected':''}>Each adult</option></select></label>`}
-    ${!withGear && html`<p>Check gear availability and prices with the crew.</p>
-      <button type="button" id="drop" hidden>Remove rental request</button>`}
+        <select id="unit"><option value="boat">Your group</option><option value="adult" ${perAdult?'selected':''}>Each adult</option></select></label>`}
+    ${trips && sizeNote}
+    ${!withGear && html`<p id="terms">Check gear availability and prices with the crew.</p>
+      <button type="button" id="drop" hidden>Remove ${trips?'gear':'rental'} request</button>`}
     <label class="entry">Other costs for the group
       <input type="number" min="0" max="1000000" step=".01" id="extras" placeholder="USD" inputmode="decimal"></label>
-    <p class="small">Entered amounts stay on this page. They won’t follow a link.</p>
+    <p class="small">Entered amounts stay on this page. They won’t follow a link.${trips && ' Each trip keeps its own.'}</p>
 
       <p>Ask about license costs, parking, food, fish cleaning and tips. Only selected items are included above.</p>
       ${withGear && external(gear,'Rod and tackle prices')}</details>
   </section>`;
 }
 
-function day(b){
+function day(b,trips){
   const e=b.examples?.[0];
   return html`<section class="story"><div class="scene"><img src="/art/coasts/${b.port}.webp" alt="" loading="lazy" width="648" height="300"></div>
     <div class="inset"><p class="eyebrow">${b.place} · Example plan</p>
       <h2 id="duration">Your fishing day</h2>
       <ol>
-        <li><b>Before</b><div><h3>Check in</h3><p>Ask the operator for the meeting point, parking and arrival time. Pick up any rental gear.</p></div></li>
+        <li><b>Before</b><div><h3>Check in</h3><p>Ask the operator for the meeting point, parking and arrival time. Pick up any ${trips?'gear you need':'rental gear'}.</p></div></li>
         <li><b id="start">Depart</b><div><h3>Leave ${b.place}</h3><p>Ask how long the ride to the fishing grounds usually takes.</p></div></li>
         <li><b>On site</b><div><h3>Fish with the crew</h3><p>The trip includes travel both ways. Ask how much time you’ll have to fish.</p></div></li>
         <li><b id="end">Return</b><div><h3>Back at the dock</h3><p>Leave room for delays. Check fish cleaning costs before unloading.</p></div></li>
@@ -103,7 +133,7 @@ function day(b){
 }
 
 function profile(b,assets){
-  const withGear=pricedGear(b);
+  const withGear=pricedGear(b),trips=gearTrips(b);
   const hero=list+b.id+'-boat.webp';
   return page(b.name+' · '+b.place,html`<div class="columns"><div class="overview">
     <section class="vessel">
@@ -111,14 +141,15 @@ function profile(b,assets){
       <div class="inset"><p class="eyebrow">${b.place} · ${b.desk}</p>
         <h1>${b.name}</h1>
         ${b.examples?html`<p data-ready hidden><strong id="window"></strong> · <span id="length"></span></p>`:
+          trips?html`<p id="trip" data-trips="${JSON.stringify(trips.map(t=>[t.name,t.request,t.advice]))}">${tripTimes(trips)}</p>`:
           html`<p>${b.id==='bent-rod'?'6–12 hours · Private charter':b.trips[0]}</p>`}
-        ${estimate(b,withGear)}
+        ${estimate(b,withGear,trips)}
       </div>
     </section>
     <div class="action"><a class="primary" rel="noopener noreferrer" target="_blank" href="${b.booking}">Check trips with the operator ${icon('open',18)}</a>
     <span>Confirm dates, seats and the final price on their site.</span></div>
     </div><div class="more">
-    ${day(b)}
+    ${day(b,trips)}
     <section class="inset info">
       <h2>Before you book</h2>
       <details><summary>Trip options</summary>
@@ -211,24 +242,33 @@ function collection(boats,p,assets,targets){
     ${!p && html`<label class="entry" id="port-filter" hidden>Show boats at
       <select><option value="">All ports</option>${[...new Set(boats.map(b=>b.place))].sort().map(name=>html`<option>${name}</option>`)}</select></label>`}
     ${p && html`<a class="all" href="/boats/all">See all ports ${icon('arrow',16)}</a>`}
-    <div class="grid">${boats.map(b=>html`<a class="card" data-place="${b.place}" data-port="${b.port}"
+    <div class="grid">${boats.map(b=>[b,gearTrips(b)]).map(([b,trips])=>html`<a class="card" data-place="${b.place}" data-port="${b.port}"
       data-targets="${targets.get(b.port)}" href="/boats/${b.id}">
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
-      <small>${b.examples?'Check dates with the operator':b.trips[0]}</small>
+      <small>${b.examples?'Check dates with the operator':trips?tripTimes(trips):b.trips[0]}</small>
       <small hidden data-cents="${b.examples?.[0][3]||0}" data-examples="${JSON.stringify(b.examples||[])}"
+        ${trips && html`data-trips="${JSON.stringify(trips.map(t=>[t.name,t.request]))}"`}
         data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 
-export async function boatPages(ports,set,species=[]){
+export async function boatPages(ports,set,species,calculator){
   const targets=new Map(ports.map(p=>[p.id,species.filter(s=>s.region_groups.includes(p.group)).map(s=>s.id).join(' ')]));
   const boats=JSON.parse((await read('list.json')).toString());
   const ids=new Set(),assets={};
   for(const ext of ['css','js']){
-    const bytes=await read('day.'+ext);
+    const bytes=ext==='js'?calculator:await read('day.css');
     assets[ext]=list+'day-'+digest(bytes).slice(0,16)+'.'+ext;
     set(assets[ext],'.'+ext,bytes);
+    if(ext!=='js')continue;
+    // The calculator is a deferred module. Load its link rules on their own
+    // before the first link, so an early choice keeps the group and forecast.
+    const parts=bytes.toString().split(/^\/\/ links:(?:start|end)\n/m);
+    if(parts.length!==3)throw Error('Check boat link rules');
+    const links='(()=>{\n'+parts[1]+'})();\n';
+    assets.links=list+'links-'+digest(links).slice(0,16)+'.js';
+    set(assets.links,'.js',Buffer.from(links));
   }
   for(const b of boats){
     if(!/^[a-z][a-z0-9-]{1,47}$/.test(b.id)||ids.has(b.id)||!ports.some(p=>p.id===b.port))throw Error('Check vessel ID');

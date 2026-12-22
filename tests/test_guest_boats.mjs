@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions} from '../scripts/guest-editions.mjs';
+import {addGuestEditions,applyGuestDiff} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
 import {addGuestBoats} from '../scripts/guest-boats.mjs';
 
@@ -103,15 +103,25 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestBoats(dist);
   const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,130);
+  assert.equal(keys.length,132);
+  const links=keys.filter(k=>/^boats\/links-[a-f0-9]{16}\.js$/.test(k));
+  assert.equal(links.length,1);
+  const linkRules=await read(join(root,links[0]));
+  assert.equal(links[0],'boats/links-'+createHash('sha256').update(linkRules).digest('hex').slice(0,16)+'.js');
   const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,9);
+  assert.equal(calculators.length,10);
+  assert.ok(calculators.includes('boats/day-e38c32dcfb9e3eab.js'));
   assert.ok(calculators.includes('boats/day-345ce6fda7ae989d.js'));
   assert.ok(calculators.includes('boats/day-f2b16d5b2b91958d.js'));
   assert.ok(calculators.includes('boats/day-d8f19c48aa8d888b.js'));
   assert.ok(calculators.includes('boats/day-61e98c835b7bfaef.js'));
   const script=await read(new URL('../scripts/guest-boats/day.js',import.meta.url));
-  const current='day-'+createHash('sha256').update(script).digest('hex').slice(0,16)+'.js';
+  // The public calendar labels and the guest calculator must both ship.
+  const dated={'day.js':script};
+  applyGuestDiff(dated,await read(new URL('../scripts/guest-boats/day-55e31ff92f6cff66.patch',import.meta.url)));
+  const current='day-'+createHash('sha256').update(dated['day.js']).digest('hex').slice(0,16)+'.js';
+  assert.equal(current,'day-55e31ff92f6cff66.js');
+  assert.equal(await read(join(root,'boats',current)),dated['day.js']);
   assert.ok(calculators.includes('boats/day-7fd35ca06e4a8318.js'));
   assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
   const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
@@ -129,6 +139,21 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   assert.equal(pages.length,52);
   assert.doesNotMatch(edition.sw,/\/boats\//);
   const all=await read(join(root,'boats/all.html'));
+  // An older list template would flatten two different gear policies.
+  // Check the choices that reach the browser in all three documents.
+  const magic=await read(join(root,'boats/magic.html'));
+  const terms=page=>JSON.parse(page.match(/data-trips="([^"]+)"/)[1].replaceAll('&quot;','"'));
+  const offers=terms(magic).map(([name,request])=>[name,request]);
+  assert.equal(offers.length,2);
+  assert.match(offers[0][0],/½ day.*Rods and tackle included/);
+  assert.match(offers[0][1],/included/);
+  assert.doesNotMatch(offers[0][1],/excluded|unknown/);
+  assert.match(offers[1][0],/Full day.*Rentals available/);
+  assert.match(offers[1][1],/price unknown.*excluded/);
+  for(const page of [all,await read(join(root,'boats/near-morro-bay.html'))]){
+    const card=page.split('href="'+scope+'boats/magic"')[1].split('</a>')[0];
+    assert.deepEqual(terms(card),offers);
+  }
   for(const page of [all,await read(join(root,'boats/near-port-san-luis.html'))])
     assert.ok(page.includes('data-examples="[[19,420,360,9342],[18,420,480,11418]]"'));
   let landings=0;
@@ -143,8 +168,14 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   for(const key of pages){
     const html=await read(join(root,key+'.html'));
     assert.doesNotMatch(html,/day-(?:7fd35ca06e4a8318|f875782734a3d9db|6521150abbcbbcc3)\.js/);
-    assert.doesNotMatch(html,/day-(?:345ce6fda7ae989d|d8f19c48aa8d888b|61e98c835b7bfaef)\.js/);
+    assert.doesNotMatch(html,/day-(?:d8f19c48aa8d888b|61e98c835b7bfaef)\.js/);
     assert.ok(html.includes(current),key);
+    assert.doesNotMatch(html,/day-(?:345ce6fda7ae989d|e38c32dcfb9e3eab)\.js/);
+    // Load the link rules before a customer can follow a boat link.
+    const rules='<script src="'+scope+links[0]+'"></script>';
+    assert.equal(html.split(rules).length,2,key);
+    assert.ok(html.indexOf(rules)<html.indexOf('</head>'),key);
+    assert.ok(html.indexOf(rules)<html.indexOf(current),key);
     assert.doesNotMatch(html,/day-(?:f2b16d5b2b91958d|6b0abad2473bd4f1)\./);
     assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
     assert.match(html,/cast-eye-touch\.png/);

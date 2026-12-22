@@ -33,6 +33,14 @@ export async function addGuestBoats(dist){
   if(!places)throw Error('Missing guest target list');
   const {tripCatalog}=await import(pathToFileURL(join(root,places)));
   const {species}=JSON.parse(await readFile(join(root,'data/guide.json'),'utf8'));
+  // The charter update and the public date labels changed the same
+  // calculator. Layer just the labels onto the reviewed guest source
+  // before deriving link rules, page URLs and previous asset versions.
+  const dated={'day.js':await readFile(new URL('./guest-boats/day.js',import.meta.url),'utf8')};
+  applyGuestDiff(dated,await readFile(new URL('./guest-boats/day-55e31ff92f6cff66.patch',import.meta.url),'utf8'));
+  const calculator=Buffer.from(dated['day.js']);
+  if(!createHash('sha256').update(calculator).digest('hex').startsWith('55e31ff92f6cff66'))
+    throw Error('Check dated boat calculator');
   const files=new Map();
   await boatPages(directory.ports,(path,ext,body)=>{
     const key=path.slice(1);
@@ -40,16 +48,16 @@ export async function addGuestBoats(dist){
       throw Error('Check boat path '+key);
     const page=ext==='.html';
     files.set(key,{filename:key+(page?'.html':''),bytes:page?mount(body,scope,icons):body});
-  },tripCatalog(species,true));
+  },tripCatalog(species,true),calculator);
   // Open profiles can still request a previous script or sheet. Walk
   // backwards from the current asset, checking each retained digest.
   const retained={
-    js:['345ce6fda7ae989d','f2b16d5b2b91958d','d8f19c48aa8d888b','61e98c835b7bfaef','7fd35ca06e4a8318','c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db'],
+    js:['e38c32dcfb9e3eab','345ce6fda7ae989d','f2b16d5b2b91958d','d8f19c48aa8d888b','61e98c835b7bfaef','7fd35ca06e4a8318','c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db'],
     css:['6b0abad2473bd4f1','efeb171771e1aeaf']
   };
   for(const [ext,ids] of Object.entries(retained)){
     const name='day.'+ext;
-    const previous={[name]:await readFile(new URL('./guest-boats/'+name,import.meta.url),'utf8')};
+    const previous=ext==='js'?{...dated}:{[name]:await readFile(new URL('./guest-boats/'+name,import.meta.url),'utf8')};
     for(const id of ids){
       const reverse=await readFile(new URL('./guest-boats/day-'+id+'.patch',import.meta.url),'utf8');
       applyGuestDiff(previous,reverse);

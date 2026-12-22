@@ -1,0 +1,1 @@
+- Shared pier maps keep access warnings in the picture. Open a boat spot to see the ride estimate, or tap R on a shared route to find the launch name. Charter comparisons remember the party and sailing you chose. Story keeps its tall format even if you pick it while the picture loads.
