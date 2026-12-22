@@ -7,6 +7,7 @@
 // word for the reference boat (answers/comfort.ts), and the NWS small craft /
 // gale / hazardous seas alerts the daily feed recorded for the region's zones.
 // Never a catch number, never a clearance.
+import {bySeriousness} from '../../../packages/coast/src/alert-order.ts';
 import {addDays, daysBetween, localParts, PACIFIC, realDate} from './time.ts';
 import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
@@ -345,14 +346,13 @@ export function marineNotices(daily: Feed, zones: readonly string[], additional?
         onset: a.onset ?? null, effective: a.effective ?? null, ends: a.ends ?? null, expires: a.expires ?? null});
     }
   }
-  const rank = (e: string) => /gale|storm|hurricane/i.test(e) ? 0 : /small craft/i.test(e) ? 1 : /hazardous seas/i.test(e) ? 2 : 3;
-  return rows.sort((a, b) => rank(a.event) - rank(b.event));
+  return rows.sort(bySeriousness);
 }
 
 /**
  * NWS alerts the daily feed recorded for the region's marine zones
  * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
- * [from, to] (epoch ms). Small craft, gale and hazardous seas come first.
+ * [from, to] (epoch ms). The most serious comes first: day.advisory names it.
  */
 export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
   const out: Advisory[] = [];

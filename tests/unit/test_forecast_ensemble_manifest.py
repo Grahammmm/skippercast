@@ -82,18 +82,10 @@ class ManifestTests(unittest.TestCase):
                 self.assert_rebuilt(self.build())
                 self.collector.calls.clear()
 
-    def test_force_never_reads_the_corrupt_reuse_manifest(self):
+    def test_force_rebuilds_over_a_corrupt_manifest(self):
+        # A forced run reads the manifest too, so that it cannot replace a newer run. A corrupt one must not stop it.
         self.manifest.write_text('{not json')
-        real, reads = Path.read_text, []
-
-        def spy(path, *args, **kwargs):
-            reads.append(path)
-            return real(path, *args, **kwargs)
-
-        with patch.object(Path, 'read_text', spy):
-            status = self.build(force=True)
-        self.assertNotIn(self.manifest, reads)
-        self.assert_rebuilt(status)
+        self.assert_rebuilt(self.build(force=True))
 
     def test_force_with_valid_prior_still_rebuilds(self):
         self.assert_rebuilt(self.build(force=True))

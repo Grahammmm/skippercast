@@ -9,6 +9,7 @@ import {seaward, shoreDay, shoreHours, surf, surfText, surfWindowOk, type ShoreD
 import {BAR_CHECK, barDay, barHours, crossingCheck, crossingHours, entranceFor, type BarDay, type BarHour} from './bar-conditions.ts';
 import {clampLimits, defaultLimits, limitsText, looserFields, sameLimits, stricterFields, type ComfortLimits} from './limits.ts';
 import {dateTimeFormat, zonedHour} from './date-format.ts';
+import {bySeriousness} from './alert-order.ts';
 import {hazardEndMs, hazardStartMs} from './alert-window.ts';
 
 export type DailyDay = {date:string;label:string;weekday:string;dayNumber:number;provisional:boolean};
@@ -95,7 +96,7 @@ function relevantAlerts(report:Report,area:Area,start:number,end:number,now:Date
   const from=hazardStartMs(alert),to=hazardEndMs(alert);
   // Invalid warning clocks are treated conservatively rather than disappearing.
   return (Number.isNaN(from)||from<end)&&(Number.isNaN(to)||to>Math.max(start,now.getTime()));
- });
+ }).sort(bySeriousness);
 }
 function astro(date:string,county:County,area:Area) {
  const noon=localInstant(date,county.timezone,12);

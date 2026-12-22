@@ -10,6 +10,10 @@ mkdir -p var
 
 # Reloaded only when another job (the manual Forecast tiles workflow) published.
 bash scripts/publish_branch_snapshot.sh --load forecasts "$pub"
+# --load refuses a changed folder, so "$pub" now holds only what is published. What this run adds and does not publish
+# (a new index.json without a new run, tiles whose push failed) is undone here, or every later cycle would be refused.
+# Set only after --load: work that was in the folder before this run is never touched.
+trap 'git -C "$pub" reset -q --hard; git -C "$pub" clean -q -fd' EXIT
 
 # FORCE=1 rebuilds every model even when its newest cycle is already published.
 python -m skippercast.forecast.build --output "$out" --previous "$pub" ${FORCE:+--force} > var/forecast-build.json
@@ -49,7 +53,6 @@ if git -C "$pub" diff --cached --name-only | grep -qv -e '^index.json$' -e '^REA
   bash scripts/publish_branch_snapshot.sh forecasts "$pub" "SkipperCast forecast tiles $(date -u +%Y-%m-%dT%H:%MZ)"
   echo "Published new forecast tiles."
 else
-  git -C "$pub" reset -q
   echo "Forecast tiles unchanged."
 fi
 # Sync R2 every run, not only when tiles changed, so a new or emptied bucket fills
