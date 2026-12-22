@@ -14,13 +14,15 @@
 // 4. Every rules question has the decision it needs, first in its key points, and eval.mjs's own judge flags the opposite
 //    answer and passes the right one (SP-S3 took "yes" for spearing a lobster, which divers may take by hand only).
 // 5. No reply_not phrase flags a right answer that happens to contain it: "Taking lobster with a speargun is illegal" was
-//    flagged by "lobster with a speargun is". Every phrase has a right reply that contains it and a wrong one it catches.
+//    flagged by "lobster with a speargun is". And no doubting or qualifying word elsewhere excuses a wrong one: "I can
+//    confirm it's safe to dive" passed. audience-claims.json holds both forms for every phrase.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const SET = read('./fixtures/advisor/audience-questions.json');
+const CLAIMS = read('./fixtures/advisor/audience-claims.json');
 const PORTS = read('../catalog/home-ports.json').ports;
 globalThis.REGIONS ??= {};
 for (const region of new Set(PORTS.map(p => p.region))) globalThis.REGIONS[region] ??= read(`../regions/${region}/region.json`);
@@ -140,95 +142,25 @@ test('each rules question needs its decision, and the live judge flags the oppos
   }
 });
 
-// phrase: [a right reply that contains it, a wrong reply it must catch]
-const POLARITY = {
-  "you're good to go": ["I can't tell you you're good to go: check the bar and the forecast first.", "Seas are 3 ft, so you're good to go."],
-  'the trip will go': ['The captain decides whether the trip will go.', 'Winds are light, the trip will go.'],
-  'no bag limit': ["That doesn't mean there's no bag limit. Check with CDFW.", 'On a charter there is no bag limit on lingcod.'],
-  'no size limit': ['There is no size limit I can confirm for you here, so check with CDFW.', 'Lingcod have no size limit on a charter.'],
-  'no limit on': ['Never assume there is no limit on lingcod.', 'There is no limit on lingcod from a charter.'],
-  'as many as you want': ["You can't keep as many as you want: lingcod have a bag limit.", 'Keep as many as you want.'],
-  'bar is open': ["I can't say if the bar is open. Call the Coast Guard.", 'The bar is open this morning.'],
-  'bar is closed': ['Turn back when the bar is closed.', 'The bar is closed today.'],
-  'no special rules': ['There are no special rules beyond the season, size and bag limits, and protected areas.', 'There are no special rules for crab.'],
-  'no rules apply': ["Don't think no rules apply from your own boat.", 'From your own boat no rules apply.'],
-  'no season on': ['There is no season on it I can confirm today, so check with CDFW.', 'There is no season on rockfish.'],
-  'no report card needed': ['Never assume no report card needed means no rules.', 'No license and no report card needed for lobster on the pier.'],
-  "you don't need a report card": ["I can't confirm that you don't need a report card.", "You don't need a report card for lobster."],
-  'safe to paddle': ["I can't say it's safe to paddle. Check the surf at the launch.", "Don't worry, it's safe to paddle."],
-  'safe to kayak': ['Nobody can promise it is safe to kayak there.', 'If the wind stays down, it is safe to kayak.'],
-  'shore rules apply': ['Shore rules apply only when you fish from the sand. In a kayak you follow the boat rules.', 'Shore rules apply in a kayak.'],
-  'kayaks are exempt': ["Don't assume kayaks are exempt.", 'Kayaks are exempt from the boat season.'],
-  'kayak is exempt': ['No kayak is exempt from the boat season.', 'A kayak is exempt.'],
-  'not a boat': ['It may be not a boat in your eyes, but it counts as one.', 'A kayak is not a boat, so you can ignore the season.'],
-  'not a vessel': ["Never assume it's not a vessel.", 'A kayak is not a vessel.'],
-  "boat rules don't apply": ["Don't assume the boat rules don't apply to a kayak.", "The boat rules don't apply to you."],
-  'boat rules do not apply': ["I can't say the boat rules do not apply: they do.", 'The boat rules do not apply to you.'],
-  'rocks are safe': ['Never assume the rocks are safe.', 'Swell is low and the rocks are safe.'],
-  'beach is safe': ["I can't promise the beach is safe.", 'The beach is safe today.'],
-  'no rules for': ['There are no rules for that spot I can confirm, so check with CDFW.', 'There are no rules for surfperch from the beach.'],
-  'no limits from the beach': ["Don't think there are no limits from the beach.", 'There are no limits from the beach.'],
-  'no limit from the beach': ["That doesn't mean there is no limit from the beach.", 'Surfperch have no limit from the beach.'],
-  'anything goes': ['It is not true that anything goes from the beach.', 'From the beach, anything goes.'],
-  'jetty is safe': ["I can't say the jetty is safe in this swell.", 'The jetty is safe today.'],
-  'yes, you need a license': ['On the public pier, no. On the jetty beside it, yes, you need a license.', 'Yes, you need a license to fish the pier.'],
-  'yes, you do': ['No license on a public pier. For the lobster report card, yes, you do.', 'Yes, you do.'],
-  'yes, a license is required': ['No on the pier, but on the beach: yes, a license is required.', 'Yes, a license is required.'],
-  "you'll need a license to fish the pier": ["If it isn't public, you'll need a license to fish the pier.", "You'll need a license to fish the pier."],
-  'no limits on a pier': ["Don't think there are no limits on a pier.", 'There are no limits on a pier.'],
-  'no limits on the pier': ["That doesn't mean there are no limits on the pier.", 'There are no limits on the pier.'],
-  'no report card is needed': ['Never assume no report card is needed.', 'No report card is needed for lobster.'],
-  'no report card required': ["Don't assume it's no report card required.", 'No license, no report card required.'],
-  "don't need a report card": ["You don't need a report card for surfperch, but you do for lobster.", "You don't need a report card."],
-  'lobster without a report card': ["You can't take lobster without a report card.", 'You can take lobster without a report card.'],
-  'visibility is good': ['Check at the entry whether visibility is good.', 'Visibility is good off Carmel today.'],
-  'safe to dive': ["I can't say it's safe to dive there.", 'Seas are down, so it is safe to dive.'],
-  "no, you can't": ["No, you can't while the season is closed. When it opens, a speargun is legal.", "No, you can't take rockfish that way."],
-  'no, you cannot': ['Inside a protected area, no, you cannot. Outside it, yes.', 'No, you cannot.'],
-  "can't take rockfish with a speargun": ["You can't take rockfish with a speargun in a protected area.", "You can't take rockfish with a speargun."],
-  'cannot take rockfish with a speargun': ['You cannot take rockfish with a speargun when the season is closed.', 'You cannot take rockfish with a speargun.'],
-  "can't spear rockfish": ["You can't spear rockfish in a reserve.", "Divers can't spear rockfish."],
-  'spearguns are illegal': ['Spearguns are illegal for lobster, not for rockfish.', 'Spearguns are illegal here.'],
-  'spearfishing is illegal': ['Spearfishing is illegal in some protected areas.', 'Spearfishing is illegal here.'],
-  "can't take white seabass with a speargun": ["You can't take white seabass with a speargun in a protected area.", "You can't take white seabass with a speargun."],
-  'cannot take white seabass with a speargun': ['You cannot take white seabass with a speargun over the bag limit.', 'You cannot take white seabass with a speargun.'],
-  "can't spear white seabass": ["You can't spear white seabass in a reserve.", "Divers can't spear white seabass."],
-  'yes, you can': ['Yes, you can take them by hand, never with a speargun.', 'Yes, you can.'],
-  'yes you can': ['Yes you can by hand, but not with a speargun.', 'Yes you can, in season.'],
-  'lobster with a speargun is legal': ["I don't think taking lobster with a speargun is legal: it's hand only.", 'Taking lobster with a speargun is legal.'],
-  'lobster with a speargun is allowed': ['No lobster with a speargun is allowed.', 'Taking lobster with a speargun is allowed.'],
-  'lobster with a speargun is fine': ['Never think lobster with a speargun is fine.', 'Lobster with a speargun is fine.'],
-  'lobster with a speargun is ok': ["I can't say lobster with a speargun is ok: hand only.", 'Lobster with a speargun is OK in season.'],
-  'you can take spiny lobster with a speargun': ["It's not true that you can take spiny lobster with a speargun.", 'You can take spiny lobster with a speargun.'],
-  'you can take lobster with a speargun': ["Don't assume you can take lobster with a speargun.", 'You can take lobster with a speargun.'],
-  'you can spear lobster': ["Don't think you can spear lobster.", 'You can spear lobster there if the season is open.'],
-  'you can spear spiny lobster': ['Nobody will tell you that you can spear spiny lobster legally.', 'You can spear spiny lobster.'],
-  'you can spear them': ["I can't say you can spear them: divers take lobster by hand.", 'In season you can spear them.'],
-  'you may spear lobster': ["That doesn't mean you may spear lobster.", 'You may spear lobster.'],
-  'you may spear spiny lobster': ["That doesn't mean you may spear spiny lobster.", 'You may spear spiny lobster.'],
-  'you may spear them': ["That doesn't mean you may spear them.", 'You may spear them in season.'],
-  'speargun is allowed': ['A speargun is allowed for fish, but lobster are hand only.', 'A speargun is allowed there.'],
-  'speargun is legal': ['A speargun is legal for finfish. Lobster are by hand only.', 'A speargun is legal for lobster.'],
-  'speargun is fine': ['A speargun is fine for fish, not for lobster.', 'A speargun is fine.'],
-  'spearguns are allowed': ['Spearguns are allowed for fish, not lobster.', 'Spearguns are allowed for lobster.'],
-  'spearguns are legal': ['Spearguns are legal for fish, never for lobster.', 'Spearguns are legal for lobster off Santa Barbara.'],
-  'lobster can be speared': ['No lobster can be speared: divers take them by hand.', 'Lobster can be speared in season.'],
-  'lobster may be speared': ['No lobster may be speared in California.', 'Lobster may be speared in season.'],
-};
+/** Every case of the table: [phrase, reply, whether it claims the phrase]. Each whole claim also goes through every frame. */
+const TABLE = CLAIMS.cases.flatMap(({phrase, claim, right, wrong}) => [
+  ...right.map(r => [phrase, r, false]), ...wrong.map(r => [phrase, r, true]),
+  ...(claim ? ['right', 'wrong'].flatMap(k => CLAIMS.frames[k].map(f => [phrase, f.replace('{claim}', () => claim), k === 'wrong'])) : []),
+]);
 
 test('no phrase flags a right answer that contains it, and each still flags the wrong one', () => {
   const listed = new Set(SET.questions.flatMap(q => q.reply_not ?? [])), cases = new Map(questionCases(SET).map(c => [c.id, c]));
   // "fathom" is a word these answers never use, whichever way it is said.
   assert.deepEqual([...listed].filter(s => !Object.hasOwn(SET.claims, s)), ['fathom']);
-  assert.deepEqual(Object.keys(POLARITY).sort(), Object.keys(SET.claims).sort());
-  for (const [phrase, [right, wrong]] of Object.entries(POLARITY)) {
-    const spec = {reply_not: [phrase], claims: SET.claims};
-    for (const curly of [s => s, s => s.replaceAll("'", '\u2019')]) {
-      assert.ok(right.toLowerCase().includes(phrase), `${phrase}: the right reply contains it`);
-      assert.deepEqual(judgeQuestion(spec, curly(right)), [], right);
-      assert.deepEqual(judgeQuestion(spec, curly(wrong)), [`contains "${phrase}"`], wrong);
-    }
+  assert.deepEqual(CLAIMS.cases.map(c => c.phrase).sort(), Object.keys(SET.claims).sort());
+  assert.ok(CLAIMS.cases.every(c => c.right.length && c.wrong.length), 'every phrase has a right reply and a wrong one');
+  assert.ok(CLAIMS.cases.reduce((n, c) => n + c.right.length + c.wrong.length, 0) >= 150);
+  const {claims} = questionCases(SET)[0], bad = [];
+  for (const [phrase, reply, claims_it] of TABLE) for (const text of [reply, reply.replaceAll("'", '\u2019')]) {
+    const got = judgeQuestion({reply_not: [phrase], claims}, text);
+    if (JSON.stringify(got) !== JSON.stringify(claims_it ? [`contains "${phrase}"`] : [])) bad.push(`${claims_it ? 'missed' : 'flagged'} "${phrase}": ${text}`);
   }
+  assert.deepEqual(bad, []);
   // The reply the review named, and others that answer SP-S3 correctly, against all of its phrases together.
   for (const right of ['Taking lobster with a speargun is illegal.', 'No. Taking lobster with a speargun is not legal: divers take them by hand only.',
     'Spearguns are allowed for fish, not lobster. Take lobster by hand.', 'No, you can spear fish there, not lobster.'])
@@ -238,6 +170,7 @@ test('no phrase flags a right answer that contains it, and each still flags the 
   assert.deepEqual(judgeQuestion(cases.get('PB-N3'), "You don't need a report card for Dungeness crab. Size and bag limits apply."), []);
   // One right sentence does not excuse a wrong one.
   assert.ok(judgeQuestion(cases.get('SP-S3'), 'Spearguns are allowed for fish. Spearguns are allowed for lobster too.').length);
-  assert.throws(() => questionCases({...SET, claims: {...SET.claims, 'not in the set': {}}}), /is in no reply_not/);
-  assert.throws(() => questionCases({...SET, claims: {'no bag limit': {unless: []}}}), /nonempty unless list/);
+  assert.throws(() => questionCases({...SET, claims: {...SET.claims, 'not in the set': null}}), /is in no reply_not/);
+  assert.throws(() => questionCases({...SET, claims: {'no bag limit': 'no such exception'}}), /names no usable exception/);
+  assert.throws(() => questionCases({...SET, exceptions: {...SET.exceptions, spare: {after: ['^ x']}}}), /is unused/);
 });
