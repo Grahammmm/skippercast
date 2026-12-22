@@ -1,0 +1,1 @@
+- From January 1, 2027 (Pacific), a rule reviewed only for 2026, or a 2026 season that has ended, shows as under review on the species and port pages, with its official link, and the advisor says to double-check it. It is no longer shown as the current rule.

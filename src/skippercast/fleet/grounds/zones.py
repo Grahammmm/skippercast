@@ -10,6 +10,8 @@ Method, per area (the region config's port ``region``) and season:
 1. **Fleet trips.** Matched boat-days (``counts`` + ``match``) from the area's ports whose catch holds
    the species group, each with a one-way reach from its trip type (``TRIP_RANGE_NM``; an assumption,
    overridable, to be calibrated from tracked ports). Unknown trip types are skipped and counted.
+   Boat identity is only ``likely`` (``match``), so it is used to count different boats and owners and
+   for nothing else, and every zone says so (``boat_identity``).
 2. **Fleet groups.** Trips are grouped by reach band. A band with fewer than ``min_boats`` boats or
    ``min_owners`` owners is merged into its shorter neighbour (the merged band keeps the shorter reach)
    until every band passes; a lone failing band is dropped. Each zone's fleet evidence is the union of
@@ -42,6 +44,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from urllib.parse import urlencode
 
 from ... import http
+from .match import CONFIDENCE
 
 __all__ = ["Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
            "distance_nm", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_blocks", "trip_range"]
@@ -259,7 +262,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
         zones.append({
             "zone": b.block, "ten_minute_block": b.ten_minute, "species_group": group, "season": season,
             "track_data": "none",
-            "fleet": {"trips": len(trips), "boats": boats, "owners": owners,
+            "fleet": {"trips": len(trips), "boats": boats, "owners": owners, "boat_identity": CONFIDENCE,
                       "fish_per_angler": round(sum(t.fish for t in trips.values()) / anglers, 2),
                       "ports": sorted({t.port for t in trips.values()}),
                       "reach_nm": max(band.reach_nm for band in reach[b.block]),

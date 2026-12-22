@@ -5,7 +5,7 @@
 // empty list is still a real answer (the engine's rules guard counts any call
 // that is not an error or `unavailable`): the model then says to check CDFW.
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
-import {closedWindow, evidenceLapsed, evidenceYear, lookupRules, outOfEvidenceYear, type Rule} from '../answers/rules.ts';
+import {closedWindow, evidenceLapsed, evidenceYear, lookupRules, outOfEvidenceYear, yearEnded, type Rule} from '../answers/rules.ts';
 import {contactRegion, rulesSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
@@ -48,8 +48,11 @@ const statesWindow = (r: Rule): boolean => r.season_open !== null || r.season_cl
  *   for the photo reply, except a closure in force on the day (the recurring Jan 1 - Mar 31 boat closure);
  * - any other row (a bag, size or no-take restriction such as giant sea bass: bag 0, return incidental fish) is kept,
  *   with its source, as stale and reviewed_for that year: a prohibition is never dropped for being last reviewed in 2026.
+ * A row with no such marker whose dated season or closed window ended before the trip day (yearEnded: "2026-01-01 to
+ * 2026-12-31" asked in December about a January trip) is kept with its dates, as stale.
  */
-export function rulesForDay(rules: Rule[], day: string): {rules: DayRule[]; lapsed: Rule[]} {
+export function rulesForDay(all: Rule[], day: string): {rules: DayRule[]; lapsed: Rule[]} {
+  const rules = all.map(r => r.stale || !yearEnded(r, day) ? r : {...r, stale: true});
   const old = rules.filter(r => outOfEvidenceYear(r, day));
   if (!old.length) return {rules, lapsed: []};
   const lapsed = old.filter(statesWindow);

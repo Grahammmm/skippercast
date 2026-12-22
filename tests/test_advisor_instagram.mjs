@@ -245,6 +245,11 @@ dbTest('24-hour window: outside it the send fails "outside-window" without calli
   const {value: unknown} = await quiet(() => createInstagram({fetcher: failing.fetcher, now: () => T0 - 2 * HOUR}).send({id: 'o3', to: SID, text: 'hello'}, s.env));
   assert.deepEqual(unknown, {providerId: null, status: 'unknown', error: 'meta-500'});
   assert.equal(failing.calls.length, 1, 'one try: a 5xx may have been delivered');
+  // AGE-6621: the sender's time is up, for a DM and for a comment's answer: Meta is not called.
+  const late = graphFake(), expired = {providerId: null, status: 'failed', error: 'send-expired'};
+  assert.deepEqual(await createInstagram({fetcher: late.fetcher, now: () => T0 - 2 * HOUR}).send({id: 'o4', to: SID, text: 'hello'}, s.env, () => 0), expired);
+  assert.deepEqual(await commentChannel(s.env, {providerId: '17900000000000001', receivedAt: iso(T0 - HOUR)}, 'public', {fetcher: late.fetcher, now: () => T0}).send({id: 'o5', to: SID, text: 'hi'}, s.env, () => 0), expired);
+  assert.equal(late.calls.length, 0);
   // Through the consumer, the outbound row records the failure.
   const engineGraph = graphFake(), api = fakeApi(['Too late to answer.']);
   s.sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in2',?,'in','instagram_dm','mid-2','any lingcod around the rock?','queued',?)`).run(contact.id, iso(T0 - 25 * HOUR + 1000));
