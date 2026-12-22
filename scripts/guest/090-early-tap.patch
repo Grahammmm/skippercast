@@ -1,0 +1,29 @@
+--- a/app.js
++++ b/app.js
+@@ -81,7 +81,7 @@
+ let watches={};
+ let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
+ const wide=matchMedia('(min-width:760px)');
+-let stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
++let tapped, stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
+ let switchedHabitat=false,coastLost=false;
+ // The last unsuccessful manual check belongs to the open place, even
+ // when Notifications redraws the screen at the next minute.
+@@ -618,6 +618,8 @@
+           return;
+         }
+         if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
++        // The button shows before the map can answer. Keep that tap, unless another followed.
++        else if(tapped?.request===actionId)handle('pin:'+tapped.value);
+       }
+     }).catch(unavailable);
+   }
+@@ -1183,7 +1185,7 @@
+       return;
+     case 'pin': {
+       const pick=c.pick;
+-      if(!pick){message('Map still loading.');return;}
++      if(!pick){tapped={value,request};message('Map still loading.');return;}
+       void pick(value,()=>request!==actionId).then(spot=>{
+         if(pick===c.pick && request===actionId && spot)reveal(spot,marks?.find(p=>p.letter===value));
+       }).catch(()=>{if(pick===c.pick && request===actionId)message('Reconnect to see this spot.');});
