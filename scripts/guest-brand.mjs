@@ -85,7 +85,11 @@ export async function addGuestBrand(dist) {
     const preview = '<meta property="og:image" content="' + site + '/skippercast-preview.jpg">' +
       '<meta name="twitter:card" content="summary_large_image">' +
       '<meta name="twitter:image" content="' + site + '/skippercast-preview.jpg">';
-    const updated = replace(body,old,links + '\n' + preview);
+    let updated = replace(body,old,links + '\n' + preview);
+    // The rules page lists the official sources. It has no date or area to
+    // check and no species filter, so the link must not promise them.
+    if (page.startsWith('species/')) updated = replace(updated,
+      'rules?species=' + page.slice(8) + '">Check by date and area ','rules">Official rules ');
     await writeFile(path,updated.replaceAll(scope + 'art/mark.svg',scope + 'art/cast-eye-reverse.svg'));
   }
   await writeFile(entry,'export default ' + JSON.stringify(edition) + ';\n');

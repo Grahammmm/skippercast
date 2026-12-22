@@ -699,6 +699,24 @@ test('the destination map reopens coastal pins in all 21 regions without routing
   await assert.rejects(chart(m.id,path=>path.endsWith('.habitat.json')?null:json(path)));
 });
 
+test('a typo finds the nearest names and an uncovered town leads to covered places',async()=>{
+  const {closeNames,nearestCovered,searchCoast,coastSites}=await load('coast-names');
+  const places=await data('places');
+  const all=[...places.ports,...places.areas];
+  const names=(query,...rest)=>closeNames(query,all,...rest).map(({p,place})=>(p || place).name);
+  for(const [typo,name] of [['montery','Monterey'],['san deigo','San Diego'],['san fransisco','San Francisco'],['pismo beech','Pismo Beach']]){
+    assert.equal(searchCoast(typo).length,0,typo);
+    assert.equal(names(typo)[0],name);
+  }
+  for(const query of ['','sf','xyzzyqq','constructor'])assert.deepEqual(names(query),[],query);
+  assert.ok(closeNames('montery',all,false).every(o=>o.place),'a species plan offers ports and regions only');
+  for(const spot of coastSites.filter(p=>!p.region)){
+    const near=nearestCovered(places,spot);
+    assert.equal(near.length,3,spot.name);
+    assert.ok(near.every(({p,port})=>port?places.ports.includes(p):p.region && p.access && !p.caution),spot.name);
+  }
+});
+
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
   const {searchCoast,lookup}=await load('coast-names');
   const {nearby}=await load('coast');
