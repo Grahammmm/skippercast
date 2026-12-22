@@ -39,8 +39,9 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor((until - at) / 1000)));
     content = placeContent(place, weather, origin, at);
   } else {
-    maxAge = Math.min(maxAge, Math.floor((nextIndexChange(now) - now) / 1000));
-    content = placesIndex(now);
+    const at = clock(); // after the shell read, which can take the page past a note's moment
+    maxAge = Math.max(0, Math.min(maxAge, Math.floor((nextIndexChange(at) - at) / 1000)));
+    content = placesIndex(at);
   }
   const body = template === null ? null : placeHtml(content, template, origin);
   if (body === null) return new Response('Readable page shell unavailable.', {status: 503, headers: {'Content-Type': 'text/plain;charset=utf-8', 'Cache-Control': 'no-store'}});

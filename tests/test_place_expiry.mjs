@@ -16,10 +16,12 @@ test.after(() => { delete pagesDeps.clock; delete pagesDeps.feeds; });
 
 const words = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replace(/\s+/g, ' ');
 /** The page and the seconds a copy of it may be reused; `reads` is how long the feeds take. */
-async function page(id, now, {feeds = async () => { throw Error('down'); }, reads = 0, method = 'GET'} = {}) {
+async function page(id, now, {feeds = async () => { throw Error('down'); }, reads = 0, shell = 0, method = 'GET'} = {}) {
   let clock = now;
   Object.assign(pagesDeps, {clock: () => clock, feeds: async url => { clock = now + reads; return feeds(url); }});
-  const response = await worker.fetch(new Request(`https://skippercast.com/places${id && '/'}${id}`, {method}), env), header = response.headers.get('cache-control');
+  // The readable shell takes `shell` ms to arrive.
+  const slow = {...env, ASSETS: {fetch: async request => { const answer = await env.ASSETS.fetch(request); clock += shell; return answer; }}};
+  const response = await worker.fetch(new Request(`https://skippercast.com/places${id && '/'}${id}`, {method}), slow), header = response.headers.get('cache-control');
   assert.equal(response.status, 200, id || '/places');
   return {html: await response.text(), header, seconds: header === 'no-store' ? 0 : Number(header.match(/^public, max-age=(\d+)$/)[1])};
 }
@@ -114,6 +116,18 @@ test('a dated note on /places changes on time, and no copy of the list outlives 
     assert.equal(nextIndexChange(moment - 1), moment);
   }
   assert.equal((await page('', END)).seconds, 3600);
+});
+
+test('a slow page shell cannot carry a note on /places past its moment, or let a copy outlive it', async () => {
+  for (const [, words, , at, later] of data.notices.filter(n => n.length > 3)) for (const method of ['GET', 'HEAD']) {
+    const moment = Date.parse(at), late = await page('', moment - 10_000, {shell: 20_000, method}), early = await page('', moment - 30_000, {shell: 20_000, method});
+    if (method === 'GET') {
+      assert.ok(!shown(late.html).text.includes(words) && shown(late.html).text.includes(later), later);
+      assert.ok(shown(early.html).text.includes(words), words);
+    }
+    assert.ok(late.seconds > 10, `${method}: the limit runs to the next change, not to the one just past`);
+    assert.equal(early.seconds, 10, method);
+  }
 });
 
 test('a line that ends or changes on a date in a named year has a dated line', () => {
