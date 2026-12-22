@@ -24,12 +24,14 @@ test('both fixture routes reject a wrong saved region and a mismatched request e
     handlers.push({match, handle});
   }} as any);
   const saved = JSON.parse(readFileSync('dist/data/protected-areas.geojson', 'utf8'));
+  const bodega = JSON.parse(readFileSync('dist/regions/bodega-point-reyes/protected-areas.geojson', 'utf8'));
+  let sent: unknown;
   async function response(index: number, url: string, region: string) {
     let result = '';
     await handlers[index].handle({request: () => ({url: () => url,
       frame: () => ({url: () => `http://localhost/?region=${region}#map`})}),
       abort: async () => { result = 'aborted'; },
-      fulfill: async (value: {status?: number}) => { result = String(value.status || 200); },
+      fulfill: async (value: {status?: number; json?: unknown}) => { sent = value.json; result = String(value.status || 200); },
       fallback: async () => { result = 'fallback'; }});
     return result;
   }
@@ -40,8 +42,11 @@ test('both fixture routes reject a wrong saved region and a mismatched request e
   const wrongQuery = new URL(saved.source_url);
   wrongQuery.searchParams.set('geometry', '-123.7,37.95,-122.7,38.5');
   expect(await response(0, wrongQuery.href, 'morro-bay')).toBe('aborted');
-  expect(await response(0, wrongQuery.href, 'bodega-point-reyes')).toBe('aborted');
+  // That query is Bodega's own: it gets Bodega's areas, and Morro Bay's query gets nothing there.
+  expect(await response(0, wrongQuery.href, 'bodega-point-reyes')).toBe('200');
+  expect(sent).toEqual(bodega);
+  expect(await response(0, saved.source_url, 'bodega-point-reyes')).toBe('aborted');
   for (const part of ['mpa-boundaries', 'additional-closures']) {
-    expect(await response(1, `http://localhost/api/daily?region=bodega-point-reyes&part=${part}`, 'bodega-point-reyes')).toBe('503');
+    expect(await response(1, `http://localhost/api/daily?region=no-such-region&part=${part}`, 'no-such-region')).toBe('503');
   }
 });

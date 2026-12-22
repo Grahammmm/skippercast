@@ -327,7 +327,7 @@
   "assets": {
     "atlas": "regions/bodega-point-reyes/atlas.json",
     "habitats": "regions/bodega-point-reyes/habitats.json",
-    "protected_areas": "data/protected-areas.geojson",
+    "protected_areas": "regions/bodega-point-reyes/protected-areas.geojson",
     "regulations": "data/regulations-san-francisco.json",
     "charters": null,
     "ais_evidence": null,
