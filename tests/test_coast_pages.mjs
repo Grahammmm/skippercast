@@ -238,9 +238,9 @@ test('FE-86 restyle keeps every text node of the readable and information pages 
  for(const path of ['/report','/report?region=','/report?region=morro-bay&hour=2026-10-07T13:00Z','/methodology','/about']){
   const render=async shell=>textNodes(await(await serveCoastPage(request(path),{...options(),template:shell})).text());
   const old=await render(before),current=await render(template),at=old.indexOf('About');
-  const rss=old.indexOf('RSS');
-  assert.ok(old.length>12&&at>0&&rss>at,path);
-  assert.deepEqual(current,[...old.slice(0,at+1),'How it’s built',...old.slice(at+1,rss+1),'Coverage map','Cost and accounts',...old.slice(rss+1)],path);
+  const rss=old.indexOf('RSS');const methods=old.indexOf('Methods');
+  assert.ok(old.length>12&&at>0&&rss>at&&methods>0,path);
+  assert.deepEqual(current,[...old.slice(0,methods),'Weekly report',...old.slice(methods,at+1),'How it’s built',...old.slice(at+1,rss+1),'Coverage map','Cost and accounts',...old.slice(rss+1)],path);
  }
 });
 test('FE-86 template links web/tokens.css and its sheet reads only token names',()=>{

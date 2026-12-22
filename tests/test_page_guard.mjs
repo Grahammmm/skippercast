@@ -22,13 +22,13 @@ const PAGES = readdirSync(DIST).filter(name => name.endsWith('.html'));
 const PRIVATE = ['admin.html', 'app.html', 'chat.html', 'coast-readable.html', 'my-data.html', 'upload.html'];
 // Pages that show conditions or a forecast must name a source, and they and the landing must say they are not a chart
 // (docs/legal/disclaimers.md, C1). /skill is a record of past forecasts and /status of update times: neither shows conditions.
-const CONDITIONS = path => path === '/report' || path.startsWith('/ports/');
+const CONDITIONS = path => path === '/report' || path.startsWith('/report/weekly') || path.startsWith('/ports/');
 const CHART_NOTE = path => path === '/' || CONDITIONS(path);
 const NOT_A_CHART = /not a navigation chart|not for navigation/i;
 const SOURCE = /\b(?:NOAA|NWS|NDBC|CDIP|ECMWF)\b/;
 // schema.org types the pages use, with the fields each needs to say anything.
 const FIELDS = {WebPage: ['name', 'url', 'inLanguage'], WebSite: ['name', 'url'], Organization: ['name', 'url', 'logo'], BreadcrumbList: ['itemListElement'],
-  WebApplication: ['name', 'url', 'applicationCategory', 'operatingSystem']};
+  Article: ['headline', 'url', 'datePublished', 'author', 'image'], WebApplication: ['name', 'url', 'applicationCategory', 'operatingSystem']};
 
 // The Worker, its build-time values and its feeds, set before it is imported.
 const built = mkdtempSync(join(tmpdir(), 'page-guard-'));
@@ -127,7 +127,7 @@ const list = async (web, path) => all((await web.get(path)).text, /<loc>([^<]+)<
 function itemFaults(item, urls) {
   const type = item['@type'], fields = FIELDS[type];
   if (!fields) return [`unknown type ${type}`];
-  const faults = fields.filter(field => !item[field]?.length).map(field => `${type} without ${field}`);
+  const faults = fields.filter(field => !(item[field]?.length ?? Object.keys(item[field] ?? {}).length)).map(field => `${type} without ${field}`);
   if (item['@context'] !== 'https://schema.org') faults.push(`${type} without @context`);
   for (const field of ['url', 'logo']) if (item[field]) urls.push(item[field]);
   const crumbs = type === 'BreadcrumbList' ? item : item.breadcrumb;
