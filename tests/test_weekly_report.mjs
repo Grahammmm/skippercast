@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {AREAS, MIN_HOURS, monday, saveReport, stationRows, weeklyReport} from '../scripts/build_weekly_report.mjs';
-import {REPORTS, WEEKLY_PATHS, alertLine, chart, highlights, meaning, weekPage, weeklyHtml, weeklyIndex, weeklyRss} from '../server/weekly-report.ts';
+import {REPORTS, alertLine, chart, highlights, meaning, weekPage, weeklyHtml, weeklyIndex, weeklyRss} from '../server/weekly-report.ts';
 
 const HOUR = 3600000, origin = 'https://skippercast.com', read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const text = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
@@ -142,14 +142,31 @@ test('a failed, stale or missing alert check is never reported as none', async (
   assert.equal(alertLine(warned.area), 'Gale Warning. Only 6 of 7 daily checks were complete, so others may be missing');
 });
 
+test('one check carried in several daily files counts for its own day only', async () => {
+  const all = reader(), zones = new Set(ZONES);
+  const week = async (checked, alerts) => weeklyReport('2026-03', async path => { const f = await all(path), date = path.match(/history\/(.+)\.json$/)?.[1];
+    if (date) for (const zone of zones) Object.assign(f.sources[`alerts-${zone}`], {checked_at: checked(date), data: {alerts}}); return f; });
+  const monday = '2026-01-12T20:00:00Z', gale = {event: 'Gale Warning', onset: '2026-01-12T10:00:00-08:00', ends: '2026-01-13T10:00:00-08:00'};
+  // Every file carries Monday's check, with status ok.
+  for (const area of (await week(() => monday, [])).areas) {
+    assert.equal(area.alert_checks, 1, area.id);
+    assert.equal(alertLine(area), 'none listed, but only 1 of 7 daily checks were complete');
+  }
+  for (const area of (await week(() => monday, [gale])).areas) assert.equal(alertLine(area), 'Gale Warning. Only 1 of 7 daily checks were complete, so others may be missing', area.id);
+  // One file carries the day before's check; a check made late in a Pacific day belongs to that day.
+  for (const area of (await week(d => d === '2026-01-15' ? '2026-01-14T20:00:00Z' : d + 'T20:00:00Z', [])).areas) assert.equal(area.alert_checks, 6, area.id);
+  // One zone alone repeating Monday's check is enough to lose the other days.
+  const one = await weeklyReport('2026-03', async path => { const f = await all(path); if (f.sources) f.sources['alerts-PZZ645'].checked_at = monday; return f; });
+  assert.equal(one.areas.find(a => a.id === 'central').alert_checks, 1);
+});
+
 test('runs that overlap cannot lose a week or rewrite a published one', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'weekly-')), out = pathToFileURL(join(dir, 'reports.json')), sitemap = pathToFileURL(join(dir, 'sitemap.xml'));
+  const dir = mkdtempSync(join(tmpdir(), 'weekly-')), out = pathToFileURL(join(dir, 'reports.json'));
   t.after(() => rmSync(dir, {recursive: true}));
   writeFileSync(out, '{"schema_version": 1, "reports": []}');
-  writeFileSync(sitemap, '<urlset>\n  <url><loc>https://skippercast.com/report/weekly</loc></url>\n</urlset>\n');
   const script = new URL('../scripts/build_weekly_report.mjs', import.meta.url).href;
   const save = (week, writer) => new Promise(done => execFile(process.execPath, ['--input-type=module', '-e',
-    `import {saveReport} from ${JSON.stringify(script)}; saveReport({week: ${JSON.stringify(week)}, writer: ${writer}, generated_at: '2026-01-19T20:00:00Z'}, {out: new URL(${JSON.stringify(out.href)}), sitemap: new URL(${JSON.stringify(sitemap.href)})});`],
+    `import {saveReport} from ${JSON.stringify(script)}; saveReport({week: ${JSON.stringify(week)}, writer: ${writer}, generated_at: '2026-01-19T20:00:00Z'}, {out: new URL(${JSON.stringify(out.href)})});`],
   (error, _, stderr) => done(error ? stderr : 'saved')));
   const same = Array.from({length: 4}, (_, i) => ['2026-03', i]), results = await Promise.all([...same, ['2026-04', 9], ['2026-05', 9], ['2026-06', 9]].map(args => save(...args)));
   const winner = results.slice(0, 4).indexOf('saved');
@@ -158,14 +175,13 @@ test('runs that overlap cannot lose a week or rewrite a published one', async t 
   assert.deepEqual(results.slice(4), ['saved', 'saved', 'saved']);
   const {reports} = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(reports.map(r => [r.week, r.writer]), [['2026-06', 9], ['2026-05', 9], ['2026-04', 9], ['2026-03', winner]]);
-  assert.deepEqual([...readFileSync(sitemap, 'utf8').matchAll(/weekly\/([\d-]+)</g)].map(m => m[1]), reports.map(r => r.week));
-  assert.deepEqual(readdirSync(dir).sort(), ['reports.json', 'sitemap.xml'], 'no lock or half file is left');
-  // A held lock stops a run without touching either file. --replace is still the only way to correct a week.
+  assert.deepEqual(readdirSync(dir).sort(), ['reports.json'], 'no lock or half file is left');
+  // A held lock stops a run without touching the file. --replace is still the only way to correct a week.
   writeFileSync(new URL(out.href + '.lock'), '');
-  assert.throws(() => saveReport({week: '2026-07', generated_at: '2026-01-19T20:00:00Z'}, {out, sitemap, wait: 50}), /Another run holds/);
+  assert.throws(() => saveReport({week: '2026-07', generated_at: '2026-01-19T20:00:00Z'}, {out, wait: 50}), /Another run holds/);
   rmSync(new URL(out.href + '.lock'));
   assert.equal(JSON.parse(readFileSync(out, 'utf8')).reports.length, 4);
-  saveReport({week: '2026-03', writer: 'fixed', generated_at: '2026-01-19T20:00:00Z'}, {out, sitemap, replace: true});
+  saveReport({week: '2026-03', writer: 'fixed', generated_at: '2026-01-19T20:00:00Z'}, {out, replace: true});
   assert.equal(JSON.parse(readFileSync(out, 'utf8')).reports.at(-1).writer, 'fixed');
 });
 
@@ -176,10 +192,8 @@ test('ISO weeks are checked', () => {
   for (const bad of ['2027-53', '2026-00', '2026-54', '2026-W51', 'latest']) assert.throws(() => monday(bad), /No such ISO week/);
 });
 
-test('every saved report is a complete page, listed once, and in the feed', () => {
+test('every saved report is a complete page and in the feed', () => {
   assert.deepEqual(REPORTS.map(r => r.week), [...new Set(REPORTS.map(r => r.week))].sort().reverse());
-  const listed = [...read('dist/sitemap.xml').matchAll(/<loc>https:\/\/skippercast\.com(\/report\/weekly[^<]*)<\/loc>/g)].map(m => m[1]);
-  assert.deepEqual(listed, [...WEEKLY_PATHS]);
   const rss = weeklyRss(origin), shell = read('dist/coast-readable.html');
   for (const page of [weeklyIndex(), ...REPORTS.map(r => weekPage(r, origin))]) {
     assert.ok(page.description.length <= 160, page.description);

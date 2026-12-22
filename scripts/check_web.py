@@ -35,7 +35,7 @@ def check_page_references(path):
     """Resolve static resources; only registered navigation/RSS routes are dynamic."""
     parser = AssetParser()
     parser.feed(path.read_text())
-    public_pages = {"/report", "/feed.xml", "/methodology", "/about", "/report/weekly"}
+    public_pages = {"/report", "/feed.xml", "/methodology", "/about"}
     # tests/test_worker_routes.mjs checks dispatch; here only the linked files must exist.
     linked_shells = {
         "/privacy": "privacy.html",
@@ -58,10 +58,9 @@ def check_page_references(path):
                    attrs.get("rel") == "alternate" and
                    attrs.get("type") == "application/rss+xml" and ref == "/feed.xml")
             if (navigation and url.path in public_pages) or rss:
-                weekly = url.path == "/report/weekly"
-                router = (ROOT / ("server/weekly-report.ts" if weekly else "server/routes/coast-pages.ts")).read_text()
+                router = (ROOT / "server/routes/coast-pages.ts").read_text()
                 app = (ROOT / "server/app.ts").read_text()
-                assert f"'{url.path}'" in router and f"app.route('/', {'weeklyReport' if weekly else 'coastPages'});" in app, (path, ref)
+                assert f"'{url.path}'" in router and "app.route('/', coastPages);" in app, (path, ref)
                 continue
             if navigation and url.path in linked_shells:
                 assert (WEB / linked_shells[url.path]).exists(), (path, ref)

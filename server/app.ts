@@ -52,8 +52,8 @@ app.route('/', feeds);
 app.route('/', om);
 app.route('/', publicApi);
 app.route('/', coastData);
+app.route('/', weeklyReport); // before coastPages: it adds its link to /report
 app.route('/', coastPages);
-app.route('/', weeklyReport);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).

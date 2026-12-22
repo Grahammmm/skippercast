@@ -789,7 +789,7 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env)}), {status: 200, headers: {
+  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env), weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });
 

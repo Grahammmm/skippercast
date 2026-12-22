@@ -9,7 +9,6 @@ import {pathToFileURL} from 'node:url';
 import {readHour, rateHour} from '../server/advisor/answers/conditions.ts';
 
 const OUT = new URL('../catalog/weekly-reports.json', import.meta.url);
-const SITEMAP = new URL('../dist/sitemap.xml', import.meta.url);
 const BRANCH = 'https://raw.githubusercontent.com/Grahammmm/skippercast/data';
 const NDBC = 'https://www.ndbc.noaa.gov/data/realtime2';
 const DAY = 86400000, HOUR = 3600000, ZONE = 'America/Los_Angeles';
@@ -95,15 +94,16 @@ function ahead(file, point, days) {
 }
 
 /** Every alert that a check made during the week listed, or that ran in the week, and how many of the seven daily checks read
- *  every zone. `begins` is set when an alert was issued for a day after the week. No alert means nothing without the checks. */
-function alertsIn(files, zones, from, to) {
+ *  every zone. A daily file only counts for a check made on its own date, so one check carried in seven files counts once. `begins` is set when an alert was issued for a day after the week. No alert means nothing without the checks. */
+function alertsIn(files, dates, zones, from, to) {
   const events = new Map(), inside = at => at >= from && at < to;
   let checks = 0;
   for (const [i, file] of files.entries()) {
     let read = 0;
+    const own = source => { const at = Date.parse(source?.checked_at); return Number.isFinite(at) && localDay(at) === dates[i]; };
     for (const zone of zones) {
       const source = file?.sources?.[`alerts-${zone}`], checked = inside(Date.parse(source?.checked_at)), rows = source?.data?.alerts;
-      if (source?.status === 'ok' && checked && Array.isArray(rows)) read++;
+      if (source?.status === 'ok' && own(source) && Array.isArray(rows)) read++;
       for (const a of Array.isArray(rows) ? rows : []) {
         const start = Date.parse(a?.onset ?? a?.effective ?? ''), end = Date.parse(a?.ends ?? a?.expires ?? ''), issued = Date.parse(a?.sent ?? a?.effective ?? '');
         if (typeof a?.event !== 'string' || end <= from || !(checked || inside(issued) || start < to)) continue;
@@ -136,7 +136,7 @@ export async function weeklyReport(id, read, station = async () => null) {
       ...area.wind && {wind_buoy: area.wind, wind_buoy_name: area.windName},
       water_f: water, normal_f: water && month ? {median: round(month.median, 1), high: round(month.max, 1), month: month.month, label: normal.label.replace('Recorded seasonal history · ', '')} : null,
       wave_ft: week(hourly(files, stations, area.buoy, 'WVHT', feet, during), 1), wind_kt: week(hourly(files, stations, area.wind ?? area.buoy, 'WSPD', knots, during), 0),
-      ...alertsIn(files, zonesOf(area.region), from, to), files: files.slice(0, 7).filter(Boolean).length,
+      ...alertsIn(files, [...days, next[0]], zonesOf(area.region), from, to), files: files.slice(0, 7).filter(Boolean).length,
       ahead: ahead(last, area.point, next)});
   }
   if (!areas.some(a => a.water_f || a.wave_ft || a.wind_kt)) throw Error('No usable readings for ' + id);
@@ -144,9 +144,9 @@ export async function weeklyReport(id, read, station = async () => null) {
 }
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
-/** Read the archive, check the week and write both files while holding one lock, so two runs cannot both pass the check or drop
- *  each other's week. Each file is replaced whole. */
-export function saveReport(report, {out = OUT, sitemap = SITEMAP, replace = false, wait = 10000} = {}) {
+/** Read the archive, check the week and write it while holding one lock, so two runs cannot both pass the check or drop each
+ *  other's week. The file is replaced whole. */
+export function saveReport(report, {out = OUT, replace = false, wait = 10000} = {}) {
   const lock = new URL(out.href + '.lock'), swap = (file, text) => { const next = new URL(file.href + '.new'); writeFileSync(next, text); renameSync(next, file); };
   for (let waited = 0; ; waited += 25) {
     try { closeSync(openSync(lock, 'wx')); break; } catch (error) {
@@ -159,8 +159,6 @@ export function saveReport(report, {out = OUT, sitemap = SITEMAP, replace = fals
     const held = JSON.parse(readFileSync(out, 'utf8'));
     if (held.reports.some(r => r.week === report.week) && !replace) throw Error(report.week + ' is published. Past weeks stay as they were; use --replace to correct one.');
     const reports = [report, ...held.reports.filter(r => r.week !== report.week)].sort((a, b) => b.week.localeCompare(a.week));
-    const xml = readFileSync(sitemap, 'utf8').replace(/  <url><loc>[^<]*\/report\/weekly\/[^<]*<\/loc>.*\n/g, '');
-    swap(sitemap, xml.replace(/(  <url><loc>([^<]*\/report\/weekly)<\/loc><\/url>\n)/, (all, line, url) => line + reports.map(r => `  <url><loc>${url}/${r.week}</loc><lastmod>${r.generated_at.slice(0, 10)}</lastmod></url>\n`).join('')));
     swap(out, '{\n"schema_version": 1,\n"reports": [\n' + reports.map(r => JSON.stringify(r)).join(',\n') + '\n]\n}\n');
   } finally { rmSync(lock); }
 }

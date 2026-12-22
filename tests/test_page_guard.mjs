@@ -4,6 +4,7 @@
 // wording and URL list of the static pages; this file finds what breaks between pages. Offline: the network is refused.
 // Known limit: links that a page's own script adds later are not seen, nor is a fragment on the map (its script reads it).
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
+import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
@@ -95,7 +96,7 @@ const ASSETS = {async fetch(request) {
 }};
 
 // The switches that decide which pages exist. 'default' is a site with none of them set.
-const SETUPS = {default: {}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'}, 'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true'}};
+const SETUPS = {default: {}, texting: {TEXT_ADVISOR_ENABLED: 'true'}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'}, 'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true'}};
 
 /** The site in one of SETUPS: get(path) follows redirects like a browser and remembers the answer. */
 function site(setup) {
@@ -207,7 +208,7 @@ const CHECKS = {
 };
 const tally = (pages, pattern) => { const counts = new Map(); for (const {page} of pages) for (const value of all(headOf(page), pattern)) counts.set(value, (counts.get(value) ?? 0) + 1); return counts; };
 
-for (const setup of Object.keys(SETUPS)) test(`every public page holds together: ${setup}`, {skip: sqliteUnavailable || false}, async () => {
+for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test(`every public page holds together: ${setup}`, {skip: sqliteUnavailable || false}, async () => {
   const web = site(setup), network = globalThis.fetch, {PUBLIC_PAGES_ENABLED: served, TEXT_ADVISOR_ENABLED: advisor} = SETUPS[setup];
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
@@ -242,6 +243,29 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     // llms.txt sends answer engines to the same pages.
     assert.deepEqual(await faultsOf(web, '/', all((await web.get('/llms.txt')).text, /\]\(([^)\s]+)\)/g)), []);
   } finally { globalThis.fetch = network; web.sql.close(); }
+});
+
+// AGE-3645: a deploy alone must not publish the weekly report. Only PUBLIC_PAGES_ENABLED does; the texting switch does not.
+test('the weekly report, its archive and feed answer 404 and are listed nowhere until the public pages are on', {skip: sqliteUnavailable || false}, async () => {
+  const entries = ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/feed.xml', '/coverage', '/about', '/methodology', '/species/lingcod', '/ports/morro-bay'];
+  const network = globalThis.fetch;
+  globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
+  try {
+    for (const [setup, on] of [['default', false], ['texting', false], ['public pages', true]]) {
+      const web = site(setup);
+      try {
+        const files = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
+        for (const path of [...WEEKLY_PATHS, WEEKLY_FEED, ...files]) assert.equal((await web.get(path)).status, on ? 200 : 404, `${setup}: ${path}`);
+        assert.equal((await web.get('/report/weekly/2020-01')).status, 404);
+        for (const path of entries) if (!on) assert.doesNotMatch((await web.get(path)).text, /report\/weekly/, `${setup}: ${path}`);
+        assert.equal((await web.get('/report')).status, 200);
+        if (!on) continue;
+        assert.deepEqual((await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/report/weekly')), WEEKLY_PATHS.map(path => ORIGIN + path));
+        assert.doesNotMatch((await web.get('/sitemap-advisor.xml')).text, /\/report\/weekly[^"<]*\?lang=es/, 'English only');
+        assert.match((await web.get('/report')).text, /<a href="\/report\/weekly">/); assert.match((await web.get('/llms.txt')).text, /\/report\/weekly\)/);
+      } finally { web.sql.close(); }
+    }
+  } finally { globalThis.fetch = network; }
 });
 
 test('the stylesheet check finds a page that would ship unstyled', {skip: sqliteUnavailable || false}, async () => {

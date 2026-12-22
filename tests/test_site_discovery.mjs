@@ -3,7 +3,6 @@
 // static robots.txt and sitemap.xml. FE-61 dropped v1's share card with
 // dist/index.html; these checks keep it from going missing again.
 import assert from 'node:assert/strict';
-import {WEEKLY_PATHS, weeklyHtml, weeklyIndex} from '../server/weekly-report.ts';
 import test from 'node:test';
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
@@ -103,7 +102,7 @@ test('robots.txt allows crawling and names the sitemap; the sitemap lists only i
   for (const alias of ['/coverage.html', '/skill.html']) assert.ok(!locs.includes(`${ORIGIN}${alias}`), `${alias} is not listed; the page is served at its extensionless path`);
   // Every entry is a page in dist (by its served path) or a server-rendered public page, and none is noindex.
   const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html'};
-  const serverPages = new Set(['/report', '/about', '/methodology', ...WEEKLY_PATHS]);
+  const serverPages = new Set(['/report', '/about', '/methodology']);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${ORIGIN}/`), loc);
     const path = loc.slice(ORIGIN.length);
@@ -148,7 +147,7 @@ test('each public page has one consistent answer, address and link preview witho
   for (const url of sitemap) {
     const path = new URL(url).pathname;
     const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
-    const page = path === '/report/weekly' ? weeklyHtml(weeklyIndex(), read('coast-readable.html'), ORIGIN) : SERVER_PAGES.includes(path)
+    const page = SERVER_PAGES.includes(path)
       ? await (await serveCoastPage(new Request('https://alternate.example' + path + '?region=unknown&target=example'), {
           template: read('coast-readable.html'), regions: {}, publicOrigin: 'https://alternate.example',
           fetcher: async () => { throw Error('offline'); },
@@ -205,8 +204,7 @@ async function searchSurface() {
   }
   return {
     robotsTxt: read('robots.txt').split('\n'),
-    // Weekly archive pages arrive with their data file; tests/test_weekly_report.mjs checks each one is listed.
-    sitemap: [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]).filter(url => !url.includes('/report/weekly/')),
+    sitemap: [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]),
     pages,
   };
 }

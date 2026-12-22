@@ -12,7 +12,6 @@ Limits: SkipperCast is not for navigation; use official NOAA nautical charts and
 
 - [Home](https://skippercast.com/): what SkipperCast does and where to start
 - [Coastal report](https://skippercast.com/report): readable, no-JavaScript conditions report for San Luis Obispo County (forecast hour, nearshore waves, tide, buoys, marine alerts, source clocks)
-- [Weekly ocean report](https://skippercast.com/report/weekly): a dated weekly summary of waves, wind and water temperature along the California coast from NOAA buoys, with every past week
 - [About](https://skippercast.com/about): what SkipperCast is, accounts, and where to check conditions
 - [Methodology](https://skippercast.com/methodology): how forecasts, buoys, tides, habitat, history and fleet evidence are read, and their limits
 - [Sources](https://skippercast.com/sources): data sources, methods and limitations behind the habitat maps and forecasts
