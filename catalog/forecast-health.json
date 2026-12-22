@@ -6,5 +6,6 @@
     "ecmwf_ifs025": {"label": "ECMWF IFS wind", "kind": "wind", "max_run_age_hours": 24},
     "ncep_gfswave016": {"label": "NOAA GFS Wave", "kind": "wave", "max_run_age_hours": 18},
     "ecmwf_wam": {"label": "ECMWF WAM waves", "kind": "wave", "max_run_age_hours": 24}
-  }
+  },
+  "intelligence": {"label": "Morro Bay intelligence layers", "path": "conditions/regions/morro-bay/intelligence.json", "max_age_hours": 6}
 }

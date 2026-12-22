@@ -14,6 +14,8 @@ import type {portWeather} from './advisor/pages/port-weather.ts';
 
 type SourceKey = keyof typeof places.sources;
 interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; port: string; title: string; description: string;
+  /** A standing water-quality problem at the place, with the page that gives today's status. Never today's status itself. */
+  water?: {words: string; url: string; link: string; sources: SourceKey[]};
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
 const PAGES = places.pages as unknown as Page[];
 const PIERS = places.piers as unknown as [number, string, string, string, true?][];
@@ -73,7 +75,7 @@ export interface PlaceContent {title: string; heading: string; description: stri
 export function placeContent(p: Page, weather: Weather | null, origin: string): PlaceContent {
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const near = PAGES.filter(o => o !== p).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
-  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), 'cdfw-mpas', pier ? 'cdfw-pier-rule' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
+  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], 'cdfw-mpas', pier ? 'cdfw-pier-rule' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
   const facts: [string, string][] = [['Type', pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : 'Beach launch'],
     ...p.facts.map(([label, words]) => [label, words] as [string, string]),
     ...launch ? [['Address', launch.address], ...launch.trailer_parking ? [['Trailer spaces', String(launch.trailer_parking)]] : [], ...launch.boarding_floats ? [['Boarding floats', String(launch.boarding_floats)]] : [],
@@ -86,7 +88,7 @@ export function placeContent(p: Page, weather: Weather | null, origin: string): 
 <h1>${esc(p.name)}</h1>
 <p><strong>${esc(p.answer)}</strong></p>
 <p class="small">Source: ${source(p.answerSource)}.</p>
-<p><a class="button" href="${esc(planner(p.port))}">See this week near ${esc(portName(p.port))} in the planner</a></p>
+${p.water ? `<p><strong>${esc(p.water.words)}</strong> ${link(p.water.url, p.water.link)} before you go in or fish from the sand.</p>\n` : ''}<p><a class="button" href="${esc(planner(p.port))}">See this week near ${esc(portName(p.port))} in the planner</a></p>
 ${forecast(p, weather)}
 <h2>Key facts</h2><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 <h2>${esc(a![0])}</h2><p>${esc(a![1])}</p>

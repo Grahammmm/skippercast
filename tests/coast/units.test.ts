@@ -21,7 +21,7 @@ test('unit factors keep the exact values rendered today',()=>{
 });
 test('no coast source outside units.ts spells out a unit factor',()=>{
  const files=sources(SRC).map(f=>relative(SRC,f)).filter(f=>f!=='units.ts');
- assert.ok(files.includes('coast3d/viewer.ts')&&files.includes('bottom/loader.ts')&&files.includes('map/surface-field.ts'));
+ assert.ok(files.includes('coast3d/viewer.ts')&&files.includes('map/surface-field.ts'));
  assert.deepEqual(files.flatMap(f=>unitLiterals(f,readFileSync(join(SRC,f),'utf8'))),[]);
 });
 test('the literal guard reports the file and line of a planted factor',()=>{

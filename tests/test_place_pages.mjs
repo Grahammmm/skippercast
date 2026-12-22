@@ -58,6 +58,16 @@ test('an alert that starts tonight is named, never read as no alert', () => {
   assert.doesNotMatch(words, /No alert was listed|in effect or due/);
 });
 
+test('Imperial Beach warns of sewage closures and links the live status; Santa Monica limits its elevator', () => {
+  const beach = placeContent(placePage('imperial-beach-pier'), weather, origin).content, words = text(beach);
+  assert.match(words, /Sewage often closes the water along this beach\./);
+  assert.match(words, /Sewage also often closes the water here, so check the county’s beach status first\./);
+  assert.ok(beach.indexOf('href="https://www.sdbeachinfo.com/"') < beach.indexOf('<h2>Key facts'), 'the status link comes first');
+  assert.match(words, /San Diego County: Beach and Bay Program , read Dec 22, 2026/);
+  assert.doesNotMatch(words, /(?:is|are) (?:now |currently )?(?:open|closed) today/, 'never today’s status');
+  assert.match(text(placeContent(placePage('santa-monica-pier'), weather, origin).content), /elevator nearby is inside a restaurant and runs only during its opening hours/);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
   const areas = new Map(['dist/data', 'dist/regions/southern-california'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   for (const {id} of data.pages) {
