@@ -1,0 +1,1 @@
+- Text Advisor (preview): asking for the texts to end in your own words, also inside a longer message, now stops them. A reply that has no answer for you says how to stop them too.

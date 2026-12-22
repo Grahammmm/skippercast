@@ -328,6 +328,13 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
 });
 
+test('a lettered pin says which spot it is, where it is and its score', async () => {
+  const {pinButtons} = await load('spots');
+  const pin = cell => String(pinButtons([{name: 'Rock · 5.9 mi northwest', cell}]));
+  assert.match(pin({letter: 'A', score: 6}), /aria-label="Spot A, Rock · 5\.9 mi northwest, Fishing 6 out of 10"><b>A<\/b>/);
+  assert.match(pin({letter: 'S'}), /aria-label="Spot S, Rock · 5\.9 mi northwest"><b>S<\/b>/);
+});
+
 test('Shore access keeps public parking separate from habitat and withholds the closed Ventura pier', async () => {
   assert.ok(file('shore') && file('shore-lines'));
   const {access, segments, shoreView} = await load('shore');

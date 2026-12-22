@@ -63,9 +63,9 @@ test('the 2026 boat groundfish season rows are 2026 only; the Jan-Mar closure ro
     assert.match(r.area_notes, /https:\/\/www\.govinfo\.gov\/content\/pkg\/FR-2026-11-30\/pdf\/2026-24262\.pdf/, r.id);
     assert.match(r.area_notes, /Cabezon and greenlings in 2027: closed to boats inside 3 nm only/, r.id);
   }
-  // 5 area seasons, 3 Southern windows, the Southern Oct-Dec nearshore closure and 16 own-key rows.
+  // 5 area seasons, 3 Southern windows, the Southern Oct-Dec nearshore closure and 17 own-key rows.
   const seasons = boat.filter(r => !closures.includes(r));
-  assert.equal(seasons.length, 24);
+  assert.equal(seasons.length, 25);
   for (const r of seasons) assert.match(r.area_notes, /check CDFW\. 2026 only\.$/, r.id);
   // Shore and dive rows are not boat seasons: the shore and diving exemptions continue in 2027.
   const exempt = table.filter(r => /(groundfish|gf)-rcg-lingcod-\w+-(shore|dive)-2026/.test(r.id));

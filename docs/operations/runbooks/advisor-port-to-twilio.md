@@ -162,4 +162,4 @@ The engine's `help` command ([04 § Stage 1](../../plans/text-advisor/04-advisor
 
 > SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com
 
-The engine's STOP reply ([04 § Stage 1](../../plans/text-advisor/04-advisor-engine.md#stage-1-commands-and-language-no-model-call)) is "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe." Twilio sends its own STOP confirmation on SMS; if Twilio forwards STOP, the engine's own confirmation is refused with 21610, which only re-applies the stop (03 § Twilio adapter).
+The engine's STOP reply ([04 § Stage 1](../../plans/text-advisor/04-advisor-engine.md#stage-1-commands-and-language-no-model-call)) is "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911." Twilio sends its own STOP confirmation on SMS; if Twilio forwards STOP, the engine's own confirmation is refused with 21610, which only re-applies the stop (03 § Twilio adapter).

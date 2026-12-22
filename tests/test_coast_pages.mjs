@@ -400,3 +400,29 @@ test('an alert NWS gives no end for never reads as expiring, and stays listed af
  const unread=await at('2026-10-07T18:00Z',{...seas,unreadableHazardTime:['ends']});
  assert.match(unread,/<h3>Hazardous Seas Warning<\/h3><p>Source: /); assert.doesNotMatch(unread,/unconfirmed|No active/);
 });
+
+// AGE-5157 (Duet task Grahammmm/duet-hermes#564)
+test('an impossible reading is a gap, a zero is a reading, and a future beach sample has no date',async()=>{
+ const page=async change=>{const data=structuredClone(report);change(data);return(await(await serveCoastPage(request(),options(data))).text()).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');};
+ const hour=data=>data.forecasts[0].hours[0],buoy=data=>data.observations[0];
+ for(const bad of [640,-7]){
+  assert.match(await page(d=>Object.assign(hour(d),{windKnots:bad,gustKnots:bad,waveFt:bad,wavePeriodS:bad})),/Wind \/ gust — \/ — kt Offshore seas \/ period — ft \/ — s/,String(bad));
+  assert.match(await page(d=>Object.assign(buoy(d),{waterTempF:bad,waveFt:bad,wavePeriodS:bad})),/Water — °F Waves \/ period — ft \/ — s/,String(bad));
+ }
+ assert.match(await page(d=>Object.assign(hour(d),{windKnots:0,gustKnots:0,waveFt:0})),/0 \/ 0 kt Offshore seas \/ period 0\.0 ft/);
+ const feed=structuredClone(report);Object.assign(feed.observations[0],{waterTempF:210,waveFt:325});
+ assert.match(await(await serveCoastPage(request('/feed.xml'),options(feed))).text(),/water not reported; waves — ft/);
+ const water=sampledAt=>d=>{d.waterQuality=[{id:'w',areaId:'central',name:'Test Beach',status:'Open',sampledAt,fetchedAt:at,url:'https://www.slocounty.ca.gov/'}];};
+ assert.match(await page(water('2026-11-07T12:00:00Z')),/Open · sample date not published/);
+ assert.match(await page(water('2026-10-05T12:00:00Z')),/Open · sample Oct 5, 2026/);
+});
+test('an unreadable alert neither hides a gale beside it nor reads as no alerts',async()=>{
+ const gale={event:'Gale Warning',areaIds:['central'],effective:'2026-10-07T11:00:00Z',onset:'2026-10-07T11:00:00Z',ends:'2026-10-07T23:00:00Z',expires:'2026-10-07T23:00:00Z',url:'https://www.weather.gov/'};
+ const source={id:'nws-alerts',label:'NWS marine alerts',kind:'advisory',url:'https://www.weather.gov/',outcome:'ok',issuedAt:null,fetchedAt:'2026-10-07T11:50:00Z'};
+ const page=async alerts=>(await(await serveCoastPage(request(),options({...report,alerts,sources:[...report.sources.filter(s=>s.id!=='nws-alerts'),source]}))).text());
+ for(const bad of [{event:42},null,{...gale,areaIds:'central'}]){
+  const both=await page([bad,gale]);assert.match(both,/<h3>Gale Warning<\/h3>/);assert.match(both,/Another alert in this report could not be read/);
+  const alone=await page([bad]);assert.match(alone,/Marine alert source unavailable for this report/);assert.doesNotMatch(alone,/No (?:active )?marine alerts were/);
+ }
+ const clean=await page([gale]);assert.match(clean,/Gale Warning/);assert.doesNotMatch(clean,/could not be read/);
+});
