@@ -1540,7 +1540,7 @@ test('the score, its explanation and the map picker use the same forecast',async
   const point={windAt:now,seaAt:now,hours};
   const event={from:at,until:at+10800,expires:at+3600,name:'Gale Watch'};
   const pack={id:place.region,saved:now,points:{[place.point]:point},
-    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),buoys:[]};
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ043',checked:now,events:[]}],buoys:[]};
   const ctx={place,places,area,guide,pack,day,slot,now,styleGuide,view:'map',mode:'Boat',target:'lingcod'};
   ctx.r=outlook(ctx);
   assert.equal(ctx.r.comfortScore,1);
@@ -2012,7 +2012,7 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,26,10,20,19,9000]),
     coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
   const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],
-    zones:area.zones.map(zone=>({zone,checked:now,events:[event]}))};
+    zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ340',checked:now,events:[]}]};
   const ctx={places,place,area,guide,day,slot,now,pack,styleGuide,target:'surfperch',mode:'Shore'};
   const run=iso(now-1200);
   let reads=0;
@@ -2238,13 +2238,70 @@ test('a Shore or Spearfishing trip shows the coastal land warning and never read
       assert.equal(unknown.r.checked,false);
       assert.doesNotMatch(sheet(unknown),/No listed alert overlaps/);
       assert.match(sheet(unknown),/need a fresh check/);
+      if(mode==='Shore'){
+        assert.equal(unknown.r.comfortScore,null);
+        assert.match(unknown.r.reason,/^Coastal flood and surf alerts were not checked/);
+        assert.match(String(trip(unknown)),/Coastal flood and surf alerts were not checked/);
+      }else assert.ok(unknown.r.comfortScore<=3);
+    }
+    if(mode==='Shore'){
+      // A marine check that failed alone still leaves the shore score.
+      const ctx=read(mode,land([]));
+      ctx.pack.zones=clear.map(z=>({...z,checked:null}));
+      const seas=outlook(ctx);
+      assert.equal(seas.checked,false);
+      assert.ok(seas.comfortScore>0);
     }
     const held=read(mode,land([flood],null));
     assert.equal(held.r.warnings[0].stale,true);
     assert.equal(held.r.checked,false);
   }
+  // The notice gets the warning icon. An offshore notice alone does not on shore.
+  const why=ctx=>String(trip(ctx)).match(/<button class="why ([a-z]*)"/)[1];
+  assert.equal(why(read('Shore',land([flood]))),'warn');
+  assert.equal(why(read('Shore',land([]))),'');
+  // A shared picture says the notice once, and keeps an offshore notice beside the shore reading.
+  const {copy}=await load('share-image');
+  const {useSpanish}=await load('ui');
+  const said=ctx=>copy(ctx).message;
+  assert.equal(said(read('Shore',land([flood]))).split('Coastal Flood Warning').length,2);
+  const both=read('Shore',land([]));
+  both.pack.zones=clear.map(z=>({...z,events:[{...flood,name:'Gale Warning'}]}));
+  both.r=outlook(both);
+  assert.match(said(both),/Gale Warning.*Wind up to/);
+  try{
+    useSpanish(await load('spanish'));
+    assert.match(read('Shore',land([],null)).r.reason,/^No se han consultado las alertas/);
+  }finally{useSpanish(undefined);}
   const boat=read('Boat',land([flood]));
   assert.equal(boat.r.warnings.length,0);
   assert.equal(boat.r.checked,true);
   assert.doesNotMatch(sheet(boat),/CAZ530|Coastal land/);
+});
+
+test('the backup forecast adds to the land notices in the tab and never clears or checks them',async()=>{
+  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const place={region:'monterey-point-sur',point:'p'},now=1_800_000_000;
+  const event=(name,until=now+9000)=>({name,from:now,until,expires:until});
+  const list=(zone,events,checked=null)=>({zone,name:zone,checked,events});
+  const run=async(prior,shore)=>{
+    const back={recovery:true,id:place.region,saved:now,points:{p:{}},zones:[list('PZZ565',[])],shore};
+    const c={places:{areas:[{region:place.region,zones:['PZZ565']}]},
+      pack:prior && {id:place.region,zones:[list('PZZ565',[event('Gale Warning')],now)],...prior}};
+    const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true});
+    const pack=await recovery(place,new AbortController().signal);
+    assert.ok([...pack.zones,...pack.shore].every(z=>z.checked===null));
+    return pack.shore.map(z=>[z.zone,z.events.map(e=>e.name)]);
+  };
+  const flood=event('Coastal Flood Warning'),surf=event('High Surf Warning'),ended=event('Wind Advisory',now-1);
+  const clear={shore:[list('CAZ530',[],now)]};
+  // A clear list already in the tab cannot hide a new notice.
+  assert.deepEqual(await run(clear,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run({shore:[list('CAZ530',[surf,flood,ended],now)]},[list('CAZ530',[flood])]),
+    [['CAZ530',['Coastal Flood Warning','High Surf Warning']]]);
+  // Either side may lack the zone or the whole list.
+  for(const shore of [undefined,[],null])assert.deepEqual(await run({shore:[list('CAZ530',[flood],now)]},shore),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run({},[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run(null,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
+  assert.deepEqual(await run(null,undefined),[]);
 });

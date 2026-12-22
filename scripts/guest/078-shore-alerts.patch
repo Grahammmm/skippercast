@@ -1,6 +1,6 @@
 --- a/day.js
 +++ b/day.js
-@@ -82,10 +82,13 @@
+@@ -82,22 +82,26 @@
  export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
  
 +// Flood, surf and wind notices for the beach use NWS land zones. A trip
@@ -14,38 +14,56 @@
 -    const zones = pack?.zones?.filter(z => z.zone === code) || [];
 +export function checkZones(area, pack, start, now, duration=3, mode='') {
 +  const warnings = [], land = ashore(mode) ? pack?.shore || [] : [];
-+  let checked = !!area.zones.length && (!ashore(mode) || land.length > 0);
++  let checked = !!area.zones.length && (!ashore(mode) || land.length > 0), landChecked = land.length > 0;
++  const missed = list => { checked = false; if (list === land) landChecked = false; };
 +  for (const [code,list] of [...area.zones.map(z => [z,pack?.zones]),...land.map(z => [z.zone,land])]) {
 +    const zones = list?.filter(z => z.zone === code) || [];
      const z = zones[0];
-     if (zones.length !== 1 || !fresh(z?.checked,now,6) || !Array.isArray(z?.events)) checked = false;
-@@ -94,5 +97,5 @@
+-    if (zones.length !== 1 || !fresh(z?.checked,now,6) || !Array.isArray(z?.events)) checked = false;
++    if (zones.length !== 1 || !fresh(z?.checked,now,6) || !Array.isArray(z?.events)) missed(list);
+     for (const e of z?.events || []) {
+-      if (![e.from,e.until,e.expires].every(Number.isFinite) || e.until <= e.from || !e.name) { checked=false; continue; }
++      if (![e.from,e.until,e.expires].every(Number.isFinite) || e.until <= e.from || !e.name) { missed(list); continue; }
        if (e.from < start + duration*3600 && e.until > start) {
          const expired=e.expires<=now;
 -        warnings.push({...e, zone:code, expired, stale:expired || !fresh(z.checked,now,6)});
 +        warnings.push({...e, zone:code, land:list===land, expired, stale:expired || !fresh(z.checked,now,6)});
        }
-       if (e.expires <= now && e.until > now) checked = false;
-@@ -121,4 +124,5 @@
+-      if (e.expires <= now && e.until > now) checked = false;
++      if (e.expires <= now && e.until > now) missed(list);
+     }
+   }
+-  return {warnings:warnings.sort(bulletinPriority),checked};
++  return {warnings:warnings.sort(bulletinPriority),checked,landChecked};
+ }
+ 
+@@ -121,4 +125,5 @@
  }
  
 +export const ashoreNotice=warnings=>warnings.some(w=>w.land);
  // A point forecast cannot clear a passage.
  /** @param {import('../types/model.js').Selection} selection */
-@@ -126,5 +130,5 @@
+@@ -126,5 +131,5 @@
    const matching = area.region === place.region && pack?.id === place.region ? pack : null;
    const point = matching?.points?.[place.point];
 -  const bulletin = checkZones(area,matching,start,now,duration);
 +  const bulletin = checkZones(area,matching,start,now,duration,mode);
    const {warnings} = bulletin, checked = !offline && bulletin.checked;
    const verified = checked && !warnings.some(w => w.stale);
-@@ -144,5 +148,5 @@
+@@ -144,5 +149,5 @@
        tr('Check for updates on the {0} before leaving.',names) :
        mode==='Boat' ? tr('The {0} makes this a poor time to head out by boat.',names) :
 -      mode==='Charter' ? tr('Ask your captain about the {0} before leaving.',names) : tr('Check the {0} for these waters.',names);
 +      mode==='Charter' ? tr('Ask your captain about the {0} before leaving.',names) : tr(ashoreNotice(warnings)?'Check the {0} before going to the shore.':'Check the {0} for these waters.',names);
    } else if (mode !== 'Boat') {
      title = mode === 'Charter' ? 'Ask your captain' : 'Check local conditions';
+@@ -178,5 +183,5 @@
+     ? warnings.length ? 1 : recent && metrics && (rough || swell || lowVisibility) ? 2 : comfort
+     : null;
+-  return {start,warnings,checked,metrics,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
++  return {start,warnings,checked,landChecked:bulletin.landChecked,metrics,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
+ }
+ 
 --- a/conditions.js
 +++ b/conditions.js
 @@ -2,5 +2,5 @@
@@ -60,16 +78,16 @@
    const base=!Number.isFinite(wind)?null:!partial?points:shore?Math.ceil(points/2):Math.min(5,points);
 -  const comfortScore=!active?null:dive && bulletin && !check?1:base!==null && dive?Math.min(base,check?3:7):base;
 +  // Wind and waves near a beach say nothing about a flood or surf notice
-+  // for that beach. Show the notice, not a score beside it.
-+  const land=shore && ashoreNotice(state.warnings);
-+  const comfortScore=!active || land?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,check?3:7):base;
++  // for that beach. Show the notice, or the missing check, not a score.
++  const land=shore && ashoreNotice(state.warnings),unread=shore && !land && !state.landChecked;
++  const comfortScore=!active || land || unread?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,check?3:7):base;
    const title=comfortScore==null?'Check the coast':dive && bulletin?'Recheck the entry':
      strong?'Strong coastal wind':feet>=5?'Big sets near shore':long?'Long sets near shore':dive?'Check the entry':
 @@ -232,9 +235,9 @@
    const windText=Number.isFinite(wind)?tr('Wind up to {0} kt',decimal(wind)):tr('Check the wind');
    const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} mm of rain',mm(rain));
 -  const reason=dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
-+  const reason=land?portWarning(state,mode):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
++  const reason=land?portWarning(state,mode):unread?tr('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
      windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.'));
    return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
      diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
@@ -98,9 +116,16 @@
  import {modes,reef,targetOptions,languageSwitch} from './places.js';
  import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
 -  nowSec, clock, format, outlook, timeline, mapChoices } from './day.js';
-+  nowSec, clock, format, outlook, timeline, mapChoices, ashore } from './day.js';
++  nowSec, clock, format, outlook, timeline, mapChoices, ashore, ashoreNotice } from './day.js';
  import {ruleText,ruleURL,tideReference} from './source-links.js';
  import {highlights,spotlight,parkingNote} from './highlights.js';
+@@ -118,5 +118,5 @@
+   const title=hours?(!notice.checked && notice.draft==='Marine alert'?'Recheck the warning':notice.draft || 'Check before you go'):
+     r.title==='Window started'?phase:r.title;
+-  const hazard=hours?notice.draft:(ctx.mode!=='Shore' && r.warnings.length>0) || r.title==='Above comfort limits';
++  const hazard=hours?notice.draft:(ctx.mode!=='Shore'?r.warnings.length>0:ashoreNotice(r.warnings)) || r.title==='Above comfort limits';
+   const issue=forecastIssue(ctx);
+   const fish=r.fishing.score, comfort=r.comfortScore??r.estimate?.score;
 @@ -485,5 +485,5 @@
  export function warnings(ctx,r=marine(ctx)) {
    const phase=windowPhase(r,ctx.now);
@@ -116,16 +141,33 @@
 +    ${ashore(ctx.mode) && html`<p class="caption">${tr(ctx.pack?.shore?.length?'Coastal land zones included. Heat, cold and air quality notices are not listed.':'Coastal land alerts not checked. See weather.gov for flood and surf notices.')}</p>`}
      ${other.length>0 && html`<details class="other-alerts"><summary>${tr('Other times & regional notices ({0})',other.length)}</summary>${other.map(entry)}</details>`}
      <p>${tr('Check local harbor conditions, access and the full return route. These are regional readings, not clearance to leave.')}</p>`;
+--- a/share-image.js
++++ b/share-image.js
+@@ -9,5 +9,6 @@
+   if(!r.style || !r.warnings.length)return r.reason;
+   const warning=styleGuide.portWarning(r,mode);
+-  return mode==='Shore'?warning+' '+r.reason:warning;
++  // A coastal land notice is already the whole reason for a Shore trip.
++  return mode==='Shore' && r.reason!==warning?warning+' '+r.reason:warning;
+ }
+ 
 --- a/app.js
 +++ b/app.js
-@@ -624,4 +624,6 @@
+@@ -620,6 +620,11 @@
+   // A recovered pack cannot displace an earlier known warning in this tab.
+   const prior=c.pack;
+-  if(prior && prior.id===place.region)for(const zone of back.zones){
+-    const known=prior.zones.find(z=>z.zone===zone.zone);
++  // Nor may it replace the land notices for a shore trip. Keep both lists,
++  // without a check.
++  const same=prior?.id===place.region,land=same && prior.shore || [];
++  const shore=(Array.isArray(back.shore)?back.shore:[]).filter(z=>Array.isArray(z?.events));
++  back.shore=[...shore,...land.filter(z=>!shore.some(s=>s.zone===z.zone)).map(z=>({...z,events:[]}))].map(z=>({...z,checked:null}));
++  if(same)for(const zone of [...back.zones,...back.shore]){
++    const known=[...prior.zones,...land].find(z=>z.zone===zone.zone);
+     for(const e of known?.events||[])if(e.until>nowSec() && !zone.events.some(
        a=>a.name===e.name && a.from===e.from && a.until===e.until && a.expires===e.expires))zone.events.push(e);
-   }
-+  // Keep the last land notices for a shore trip, without their check.
-+  back.shore=(prior?.id===place.region && prior.shore || back.shore)?.map(z=>({...z,checked:null}));
-   return back;
- }
-@@ -1101,5 +1103,5 @@
+@@ -1103,5 +1108,5 @@
      old.estimate?.score!==c.r.estimate?.score ||
      crossed(c.itinerary?.route.expires) ||
 -    c.pack?.zones.some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||
@@ -134,11 +176,12 @@
    if(changed && (c.closeUp && ['saveTrip','tripLink'].includes(activePanel) ||
 --- a/spanish.js
 +++ b/spanish.js
-@@ -158,4 +158,8 @@
+@@ -158,4 +158,9 @@
    "Ask your captain about the {0} before leaving.": "Antes de salir, pregúntale al capitán por la alerta ({0}).",
    "Check the {0} for these waters.": "Revisa la alerta para estas aguas ({0}).",
 +  "Check the {0} before going to the shore.": "Revisa la alerta antes de ir a la costa ({0}).",
 +  "Coastal alert": "Alerta costera",
++  "Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.": "No se han consultado las alertas de inundación y oleaje. Consulta weather.gov antes de ir a la costa.",
 +  "Coastal land zones included. Heat, cold and air quality notices are not listed.": "Incluye las zonas costeras en tierra. No se muestran avisos de calor, frío ni calidad del aire.",
 +  "Coastal land alerts not checked. See weather.gov for flood and surf notices.": "No se han consultado las alertas costeras en tierra. Consulta weather.gov para ver avisos de inundación y oleaje.",
    "Ask your captain": "Consulta al capitán",

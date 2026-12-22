@@ -1,0 +1,1 @@
+- A pull request that changes only the new app no longer runs the browser tests that open only the old map app. `main` and the nightly run still run all of them.

@@ -1,10 +1,13 @@
 // Shore and spearfishing trips read the NWS land zones as well as the marine zones (duet-hermes #423).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import edition from '../release/rebuild-a/server/edition.mjs';
-import {regionPack} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {frontDoor, picture, regionPack} from '../release/rebuild-a/server/worker/front-door.mjs';
 import {landZones, regionalReads} from '../release/rebuild-a/server/worker/regions.mjs';
-import {decodeCard, outlook} from '../release/rebuild-a/server/worker/card-info.mjs';
+import {decodeCard, details, outlook} from '../release/rebuild-a/server/worker/card-info.mjs';
+import {drawCard} from '../release/rebuild-a/server/worker/card-layout.mjs';
 
 const now = Date.parse('2026-12-22T04:00:00Z') / 1000, iso = t => new Date(t * 1000).toISOString();
 // Times as published for zone CAZ530 on Dec 21, 2026: the bulletin expires that night, the hazard ends Dec 26.
@@ -58,6 +61,28 @@ test('a failed or malformed land check leaves the land zones unchecked and the m
   assert.ok(other.zones.every(z => z.checked === null));
 });
 
+test('one unreadable notice leaves the area unchecked but never hides a valid warning beside it', async () => {
+  const names = zone => zone.events.map(e => e.name);
+  const gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ565']}};
+  // The first two name the same zone. The rest cannot be tied to one zone.
+  for (const [bad, tied] of [[{...flood, onset: 'soon'}, true], [{...flood, event: '<b>'}, true],
+    [{...flood, status: 'Test'}], [{...flood, messageType: 'Cancel'}], [{...flood, geocode: {}}], [undefined]])
+    for (const order of [list => list, list => list.toReversed()]) {
+      const pack = await read(upstream(() => ok(order([flood, bad]))))('monterey-point-sur');
+      assert.deepEqual([pack.shore[0].checked, names(pack.shore[0])], [null, ['Coastal Flood Warning']]);
+      assert.ok(pack.zones.every(z => z.checked === now));
+      // Santa Cruz shares the warning. Its own zone is only in doubt when the row names no zone.
+      const next = await read(upstream(() => ok(order([flood, tied ? {...bad, geocode: {UGC: ['CAZ530']}} : bad]))))('santa-cruz-monterey-bay');
+      const zone = next.shore.find(z => z.zone === 'CAZ529');
+      assert.deepEqual([zone.checked, names(zone)], [tied ? now : null, ['Coastal Flood Warning']]);
+      // The marine feed is read the same way.
+      const bay = {...bad, geocode: tied ? gale.geocode : bad?.geocode};
+      const sea = (await read(upstream(() => ok([]), () => ok(order([gale, bad && bay]))))('monterey-point-sur')).zones;
+      assert.deepEqual(names(sea.find(z => z.zone === 'PZZ565')), ['Gale Warning']);
+      assert.ok(sea.every(z => z.checked === null));
+    }
+});
+
 test('a later failed check keeps the known land warning but not its all-clear', async () => {
   let clock = now, answer = () => ok([flood]);
   const pack = read(upstream(() => answer(), () => ok([])), () => clock);
@@ -78,7 +103,7 @@ test('heat, cold and air notices are left out, and an unfamiliar notice is kept'
   assert.deepEqual(pack.shore[0].events.map(e => e.name), kept);
 });
 
-test('the edge copy keeps the land notices, and the backup never counts as checked', async t => {
+test('the edge copy keeps the land notices', async t => {
   const rows = new Map();
   const storage = {open: async () => ({match: async key => rows.get(String(key))?.clone(), put: async (key, value) => { rows.set(String(key), value.clone()); }})};
   const source = upstream(() => ok([flood]));
@@ -89,6 +114,74 @@ test('the edge copy keeps the land notices, and the backup never counts as check
   assert.equal(source.urls.length, 2, 'the saved copy answers inside a minute');
   assert.deepEqual(again.shore, first.shore);
   assert.equal(again.shore[0].events.length, 1);
+});
+
+// A cache that stores what the Worker puts there.
+function edge(rows = new Map()) {
+  return {rows, open: async () => ({match: async key => rows.get(String(key))?.clone(),
+    put: async (key, value) => { rows.set(String(key), value.clone()); }})};
+}
+const base = 'https://skippercast.com' + edition.scope, key = base + 'data/monterey-point-sur.json';
+const notice = {name: 'Coastal Flood Warning', from, until, expires: now + 7200};
+const land = (events, checked = now) => [{zone: 'CAZ530', name: 'Southern Monterey Bay and Big Sur Coast', checked, events}];
+const marine = ['PZZ565', 'PZZ576', 'PZZ535'].map(zone => ({zone, checked: now, events: []}));
+
+test('newer saved weather cannot drop the land notice', async t => {
+  const missing = async () => new Response(null, {status: 503});
+  t.mock.method(globalThis, 'fetch', missing);
+  const later = now + 600, held = {id: 'monterey-point-sur', saved: now, points: {}, buoys: [], zones: marine, shore: land([notice])};
+  const area = edition.directory.areas.find(a => a.region === held.id);
+  const hours = Array.from({length: 24}, (_, i) => [now + 3600 * i, 5, 6, 90, 3, 9, 3, 9]);
+  const point = {windAt: now, seaAt: now, hours};
+  const weather = {id: held.id, saved: now + 300, points: {[area.point]: point}};
+  const full = {next: 1, state: {editions: [{name: area.point, saved: now + 300, point, first: now, count: 24}]}};
+  for (const extra of [{[key + '/weather']: weather}, {[key + '/weather/full/confirmed']: full}]) {
+    const storage = edge(new Map(Object.entries({[key]: held, ...extra}).map(([k, v]) => [k, Response.json(v)])));
+    const pack = await regionPack(held.id, edition, missing, storage, () => later);
+    assert.deepEqual(pack.shore.map(z => [z.zone, z.checked, z.events.map(e => e.name)]), [['CAZ530', null, ['Coastal Flood Warning']]]);
+  }
+});
+
+test('an unfinished land check does not write over a warning saved while it was reading', async t => {
+  const storage = edge();
+  const empty = async () => new Response(null, {status: 503});
+  t.mock.method(globalThis, 'fetch', upstream(() => {
+    // Another visit saves the warning before this land request fails.
+    storage.rows.set(key, Response.json({id: 'monterey-point-sur', saved: now, points: {}, buoys: [], zones: marine, shore: land([notice], null)}));
+    return new Response(null, {status: 503});
+  }).request);
+  const pack = await regionPack('monterey-point-sur', edition, empty, storage, () => now);
+  const saved = await storage.rows.get(key).json();
+  for (const p of [pack, saved]) assert.deepEqual(p.shore.map(z => [z.checked, z.events.map(e => e.name)]), [[null, ['Coastal Flood Warning']]]);
+});
+
+test('the backup lists the land zones as unchecked, whatever the alert feed would say', async t => {
+  const calls = t.mock.method(globalThis, 'fetch', upstream(() => ok([flood])).request);
+  const checked_at = iso(now), alert = {event: 'Gale Warning', onset: iso(now), ends: iso(now + 3600), expires: iso(now + 3600)};
+  t.mock.method(Date, 'now', () => now * 1000);
+  const legacy = {fetch: async req => new URL(req.url).pathname !== '/api/daily' ? new Response(null, {status: 503}) :
+    Response.json({schema_version: 1, part: 'brief', region_id: 'monterey-point-sur', generated_at: checked_at, sources: {
+      'alerts-PZZ565': {id: 'alerts-PZZ565', status: 'ok', kind: 'advisory', checked_at, data: {alerts: [alert]}}}})};
+  const reply = await frontDoor(legacy, edition, 'candidate').fetch(new Request(base + 'data/backup/monterey-point-sur.json'));
+  assert.equal(reply.status, 200);
+  const back = await reply.json();
+  assert.equal(back.recovery, true);
+  assert.deepEqual(back.shore.map(z => [z.zone, z.checked]), [['CAZ530', null]]);
+  assert.ok(back.zones.every(z => z.checked === null));
+  assert.equal(calls.mock.callCount(), 0);
+});
+
+test('a shared picture reads the land notice saved with the port', async () => {
+  const url = new URL(base + 'share.png?place=monterey&card=Shore.2026-12-24.7.surfperch'), trip = decodeCard(url, edition.directory);
+  const art = await readFile(new URL('../release/rebuild-a/client' + edition.scope + 'art/cards/monterey.png', import.meta.url));
+  const draw = async shore => {
+    const storage = edge(new Map([[key, Response.json({id: 'monterey-point-sur', saved: now, points: {}, zones: marine, shore})]]));
+    const png = await picture(url, edition, {fetch: async () => new Response(art)}, storage, now);
+    return createHash('sha256').update(new Uint8Array(await png.arrayBuffer())).digest('hex');
+  };
+  const wanted = await drawCard(art, {...details(trip), alert: true, note: 'Coastal Flood Warning · Recheck before leaving'});
+  assert.equal(await draw(land([notice])), createHash('sha256').update(new Uint8Array(await wanted.arrayBuffer())).digest('hex'));
+  assert.notEqual(await draw(land([])), await draw(land([notice])));
 });
 
 test('a shared Shore or Spearfishing picture names the coastal warning, a Boat picture does not', () => {

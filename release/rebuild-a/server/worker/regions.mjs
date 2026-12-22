@@ -97,15 +97,24 @@ function bulletins(list,request,clock,skip=undefined) {
       if(!(at<=now && at>=now-600) || data?.type!=='FeatureCollection' || !Array.isArray(data.features) ||
           data.pagination?.next || (stamp(data.updated)??Infinity)>now) return;
       const byZone=new Map(zones.map(z=>[z,/** @type {any[]} */([])]));
+      let unread=false;
       for(const row of data.features){
         const p=row?.properties,codes=p?.geocode?.UGC;
+        // An unreadable row could belong to any zone. Nothing is checked then,
+        // but the warnings that can be read still count.
         if(p?.status!=='Actual' || !['Alert','Update'].includes(p.messageType) ||
-            !Array.isArray(codes) || !codes.some(z=>byZone.has(z)))return;
+            !Array.isArray(codes) || !codes.some(z=>byZone.has(z))){unread=true;continue;}
         if(typeof p.event==='string' && skip?.test(p.event))continue;
         for(const code of codes)byZone.get(code)?.push(p);
       }
-      const result=new Map(zones.map(zone=>[zone,advisories({id:'alerts-'+zone,status:'ok',kind:'advisory',
-        checked_at:new Date(at*1000).toISOString(),data:{alerts:byZone.get(zone)}},zone,now)]));
+      // Read each notice alone. One bad notice leaves its zone unchecked and
+      // cannot hide a valid warning beside it.
+      const checked_at=new Date(at*1000).toISOString();
+      const one=(zone,alerts)=>advisories({id:'alerts-'+zone,status:'ok',kind:'advisory',checked_at,data:{alerts}},zone,now);
+      const result=new Map(zones.map(zone=>{
+        const rows=(byZone.get(zone)||[]).map(p=>one(zone,[p]));
+        return [zone,{...one(zone,[]),...unread || rows.some(r=>!r.checked)?{checked:null}:{},events:rows.flatMap(r=>r.events)}];
+      }));
       // Keep valid warnings from a partial feed, never take an all-clear from it.
       if([...result.values()].some(z=>!z.checked))
         for(const value of result.values())if(!value.events.length)value.checked=null;
@@ -222,7 +231,8 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     pack.zones=await Promise.all(pack.zones.map(z=>{
       const current=active?.get(z.zone);
       const earlier=previous?.zones?.find(old=>old.zone===z.zone);
-      return resolveZone(current?.checked?current:{...z,checked:null},earlier,now,active,z);
+      const partial=current?.events.length?preserveWarnings(current,z,now):{...z,checked:null};
+      return resolveZone(current?.checked?current:partial,earlier,now,active,z);
     }));
     // A missing land check stays in the list as unchecked, never as no alert.
     pack.shore=await Promise.all((landZones.get(id)||[]).map(async zone=>{
