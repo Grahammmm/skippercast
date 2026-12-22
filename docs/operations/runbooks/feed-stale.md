@@ -45,6 +45,12 @@ An issue titled "Published feed is stale: forecast:<model>" means the site still
 - NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
 
+## The intelligence layers stalled
+
+An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red. What a failed step has written stays in `var/live-intelligence` and is never published.
+
+- Find the reason in the latest live run: look for the warning `Intelligence layers` and the lines above it.
+
 ## Diagnose (in order)
 
 1. **Is a live run going at all?**
@@ -83,7 +89,7 @@ The daily feed is stale past its own `schedule.max_delay_hours` (36 hours today)
    gh workflow enable live-conditions.yml          # only if it was disabled
    gh workflow run live-conditions.yml --ref main
    ```
-   The first cycle starts immediately; a normal cycle takes a few minutes, and up to about 15 when the intelligence stage runs.
+   The first cycle starts immediately. The readings are out after a few minutes; the cycle itself takes about half an hour when the intelligence step runs, and the first cycle of a job always runs it.
 2. **Fix forward on `main`.** Open a PR that fixes the failing test or source adapter (or, for a single broken provider, makes the adapter record the source as `failed` instead of raising, the existing fail-closed pattern of `source()` in `src/skippercast/pipeline/collect.py`). Never skip or weaken a live test to get the feed out. After merge, a push that touches the pipeline runs one cycle; then restart the chain (Fix 1).
 3. **Credentials or R2:** follow [R2 outage](r2-outage.md) or [secrets rotation](secrets-rotation.md), then Fix 1.
 4. **Other feeds.** The same pattern applies to the daily `data` feed (`.github/workflows/daily-data.yml`, 4:17 a.m. Pacific, and whenever the hourly check finds the feed over 4.5 hours old, at most every 3 hours; `scripts/request_daily_refresh.py`; restart with `gh workflow run daily-data.yml --ref main`) and forecast tiles (`gh workflow run forecast-tiles.yml --ref main -f force=true`). Check their age with:

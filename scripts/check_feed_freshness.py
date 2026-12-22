@@ -30,7 +30,8 @@ The forecast tiles are checked by the age of the model run they hold
 (`forecasts/<model>/manifest.json`), not by when they were built: the daily feed
 samples them once a day, so a stalled model could otherwise serve an old run for
 hours unseen. Each model past its limit is one stale_event; the run fails only
-when every model of a kind (wind or waves) is past its limit.
+when every model of a kind (wind or waves) is past its limit. The intelligence
+layers have their own limit in the same file (catalog/forecast-health.json).
 
 The public route (`<FEEDS_PUBLIC_BASE>/feeds/<branch>/latest.json`) is what
 users get, so it decides the result. The GitHub branch copy is fetched second
@@ -499,6 +500,23 @@ def check_forecasts(base, now, fetch=fetch_json, events=None):
     return bits, "\n".join(lines)
 
 
+def check_intelligence(base, now, fetch=fetch_json, events=None):
+    """The age of the intelligence layers. Return (status bits, message): PARTIAL when past the limit or unreadable.
+
+    The live cycle publishes its readings first, so a failing intelligence step no longer shows as a late feed. The
+    clock is the product's completed_at: the step rewrites its summary file even when it fails.
+    """
+    spec = FORECASTS["intelligence"]
+    feed, error = fetched(public_url(base, "/feeds/" + spec["path"]), fetch)
+    feed = {"completed_at": feed.get("completed_at")} if isinstance(feed, dict) else {}
+    ok, message = verdict(feed, now, timedelta(hours=spec["max_age_hours"]), spec["label"])
+    if error is not None:
+        message = f"{spec['label']} could not be fetched: {error}"
+    if not ok and events is not None:
+        events.append(stale_event("intelligence", feed, error, now, spec["max_age_hours"]))
+    return 0 if ok else PARTIAL, message
+
+
 def write_report(path, status, events=()):
     """The workflow's view of one run: what failed (stale, degraded), what was only reported (partial), and
     one stale_event per stale feed (read by scripts/feed_stale_alert.py)."""
@@ -533,9 +551,11 @@ def main(argv=None, fetch=fetch_json, now=None):
     events = []
     status, message = run_all(args.public_base, now, fetch, live_max_age_hours=args.max_age_hours,
                               data_max_age_hours=args.data_max_age_hours, live_github=args.github_url, events=events)
-    forecast_status, forecast_message = check_forecasts(args.public_base, now, fetch, events=events)
-    status |= forecast_status
-    print(message + "\n\n" + forecast_message)
+    for extra in (check_forecasts, check_intelligence):
+        extra_status, extra_message = extra(args.public_base, now, fetch, events=events)
+        status |= extra_status
+        message += "\n\n" + extra_message
+    print(message)
     if args.report:
         write_report(args.report, status, sorted(events, key=lambda e: e["feed"]))
     raise SystemExit(status & FAILING)

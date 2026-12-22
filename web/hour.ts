@@ -3,6 +3,7 @@
 // epoch seconds) and owns the hour through the #detail-hour range input, so
 // this reads that input and writes the URL, and on the first forecast selects
 // the hour a shared link asks for, if it is inside the timeline.
+import {zonedHour, type ZonedHour} from '../packages/coast/src/date-format.ts';
 import {hour, hourParam, parseHour, setParams} from './state.ts';
 
 const HOUR = 3600;
@@ -48,15 +49,9 @@ export function followForecastHour(doc: Document = document): void {
 // day, so a DST change day has 23 or 25 of them and no offset is guessed.
 export const HORIZON_HOURS = 169;
 const HOUR_MS = HOUR * 1000;
-const formats = new Map<string, Intl.DateTimeFormat>();
 
 /** The local calendar day, hour and short weekday of `date` in `tz`. */
-export function localParts(date: Date, tz: string): {day: string; hour: number; weekday: string} {
-  let f = formats.get(tz);
-  if (!f) formats.set(tz, f = new Intl.DateTimeFormat('en-US', {timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short'}));
-  const p = Object.fromEntries(f.formatToParts(date).map(part => [part.type, part.value]));
-  return {day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, weekday: p.weekday ?? ''};
-}
+export const localParts = (date: Date, tz: string): ZonedHour => zonedHour(date.getTime(), tz);
 
 // Require an explicit offset so an observation never depends on the browser's zone.
 const ISO_INSTANT = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;

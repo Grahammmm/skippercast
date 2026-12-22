@@ -120,7 +120,8 @@ SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride
 # only on open sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
 ERDDAP_BATCH = {
     "mur-sst": ("NASA JPL MUR SST, daily 0.01 degree (CoastWatch ERDDAP)", 72,
-                {"dataset": "jplMURSST41", "variables": ["analysed_sst", "mask"], "stride": 4, "base_url": ERDDAP}),
+                {"dataset": "jplMURSST41", "variables": ["analysed_sst", "analysis_error", "mask"], "stride": 4,
+                 "base_url": ERDDAP}),  # also the map's backup temperature (habitat_dynamics.py), which needs the error
     "acspo-sst": ("NOAA ACSPO L3S-LEO SST and thermal fronts, daily 0.02 degree (CoastWatch ERDDAP)", 72,
                   {"dataset": "noaacwLEOACSPOSSTL3SnrtCDaily",
                    "variables": ["sea_surface_temperature", "sst_front_position", "quality_level"], "stride": 2,
@@ -280,11 +281,11 @@ class Client:
         self.requests.extend(rows)
         return last
 
-    def get(self, url, as_json=False, as_pdf=False, as_binary=False):
+    def get(self, url, as_json=False, as_pdf=False, as_binary=False, max_bytes=None):
         public_url(url)
         endpoint = urlsplit(url)
         coastwatch = endpoint.hostname == 'coastwatch.pfeg.noaa.gov'
-        limit = 35_000_000 if as_pdf else 5_000_000
+        limit = max_bytes or (35_000_000 if as_pdf else 5_000_000)
         # Server errors and throttling are retried; CoastWatch also answers bursts with 403.
         retry = RETRY_STATUSES | ({403} if coastwatch else set())
         options = {} if self.cache is ... else {"cache": self.cache}
