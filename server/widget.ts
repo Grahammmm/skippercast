@@ -78,7 +78,10 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const seas = h && h.sea !== null && h.sea >= 0 ? `Combined seas ${h.sea.toFixed(1)} ft. ` : '';
 
   const turn = (type: 'H' | 'L') => weather.turns.find(([s, kind, height]) => kind === type && s * 1000 > now && s * 1000 < now + 26 * HOUR && Number.isFinite(height));
-  const next = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
+  const pair = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
+  // High and low always take turns, and NOAA never lists them more than 18 hours apart here. Otherwise a turn is missing and "next" would name the wrong one.
+  const upTo = weather.turns.filter(([s]) => s <= (pair.at(-1)?.[0] ?? -Infinity)), first = Math.max(0, upTo.findLastIndex(([s]) => s * 1000 <= now));
+  const next = upTo.slice(first).every((t, i, all) => !i || (t[1] !== all[i - 1]![1] && t[0] - all[i - 1]![0] <= 18 * 3600)) ? pair : [];
   const tide = next.length === 2 ? next.map(([s, kind, height]) => `${kind === 'H' ? 'High' : 'Low'} ${day(s * 1000, clock)} (${height.toFixed(1)}\u00a0ft)`).join(', ') : null;
   const {water, stations} = weather;
 
