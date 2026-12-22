@@ -3,6 +3,9 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+from pathlib import Path
+
+import pytest
 
 from scripts.rules_triage import command_reader, triage
 
@@ -61,6 +64,18 @@ def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp
     assert '+Season opens May 1.' in prompt and 'Opens April 1' in prompt and 'All year' not in prompt
     proposal = json.loads((tmp_path / 'proposals' / sha(NEW)[:16] / 'proposal.json').read_text())
     assert [c['quote_on_page'] for c in proposal['changes']] == [True, False]
+
+
+def test_a_document_with_no_text_goes_to_a_person_without_a_model_call(tmp_path):
+    official = Official(NEW)
+
+    def scan(watch, source_id, folder, now):
+        (folder / (source_id + '.pdf')).write_bytes(b'%PDF-1.7')
+        return sha(official.text)
+    official.fetch = scan
+    result = run(official, tmp_path, reader=lambda prompt: pytest.fail('asked about a document with no text'))
+    [path] = result['proposals']
+    assert result['model_calls'] == 0 and json.loads(Path(path).read_text())['unread'] is True
 
 
 def test_an_unusable_answer_saves_no_proposal_and_is_asked_again_next_run(tmp_path):
