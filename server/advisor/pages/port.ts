@@ -332,7 +332,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 </section>`;
   const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
   const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
-    crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
+    crumbs: [{name: copy.ports, path: '/ports'}, {name, path: `/ports/${id}`}], region: regionId,
     questions: faq.questions, about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);
   return {body: page, expiresAt: noindex ? 0 : until};
