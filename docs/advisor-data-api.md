@@ -149,4 +149,5 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `send_upload_link` | action | none |
 | `send_contact_card` | action | none |
 | `offer_text_link` | action | the web contact's own session and recent request for a text |
+| `stop_texts` | action | none |
 | `escalate` | action | none |

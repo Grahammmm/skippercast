@@ -10,7 +10,7 @@ const data = json('catalog/public-places.json'), origin = 'https://skippercast.c
 const text = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
 const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Point Estero', zones: ['PZZ645', 'PZZ670'], warnings: [],
-  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12}}]};
+  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 
 test('every place page meets the page standard', () => {
   const titles = new Set();
@@ -35,6 +35,16 @@ test('every place page meets the page standard', () => {
       assert.ok(content.includes(source.url.replaceAll('&', '&amp;')), `${id} shows ${key}`);
     }
   }
+});
+
+test('combined seas stand beside the swell, and a missing height says so', () => {
+  const page = placePage('montara-state-beach'), row = day => text(placeContent(page, {...weather, remaining: [{...weather.remaining[0], day}]}, origin).content);
+  const rough = {wind_kt: [15, 18], swell_ft: [0, 0], swell_period_s: 13, seas_ft: [10, 11]};
+  assert.match(row(rough), /Combined seas Main swell .*15–18 kt 10–11 ft 0 ft at 13 s/);
+  assert.match(row({...rough, seas_ft: null}), /15–18 kt not available 0 ft at 13 s/);
+  assert.match(row({...rough, wind_kt: null, swell_ft: null, swell_period_s: null}), /not available 10–11 ft not available/);
+  const stale = text(placeContent(page, {...weather, modelState: 'held', remaining: [{...weather.remaining[0], day: rough}]}, origin).content);
+  assert.match(stale, /No current forecast could be read/); assert.doesNotMatch(stale, /10–11 ft/);
 });
 
 test('no forecast or alert check never reads as calm water', () => {

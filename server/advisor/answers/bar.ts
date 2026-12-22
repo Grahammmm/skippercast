@@ -11,7 +11,7 @@ import {homePorts as ports} from '../data/catalog.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../../../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../../../packages/coast/src/types.ts';
 import {COMFORT_WORD} from './comfort.ts';
-import {ALERT_CHECK_UNAVAILABLE, forecastPointsMatch, readHour, UNRATED_HOURS} from './conditions.ts';
+import {ALERT_CHECK_UNAVAILABLE, forecastPointsMatch, forecastTimes, readHour, UNRATED_HOURS} from './conditions.ts';
 import type {DayConditions, Window} from './conditions.ts';
 import {localParts} from './time.ts';
 import type {Region} from '../../types.ts';
@@ -50,15 +50,11 @@ export function tideEvents(daily: unknown): TideEvent[] {
 function windowHours(intel: unknown, region: Region, pointId: string, date: string, through: string, window: Window): ForecastHour[] {
   const point = region.forecast_points.findIndex(p => p.id === pointId);
   if (!isRecord(intel) || intel.region_id !== region.id || point < 0 || !forecastPointsMatch(intel, region)) return [];
-  const feed = intel as {forecast?: {models?: {gfs_global?: {data?: ({hourly?: {time?: unknown}} | null)[]}}}};
-  const times = feed.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time;
-  if (!Array.isArray(times)) return [];
-  return times.filter((t: unknown): t is number => {
-    if (!finite(t) || !finite(new Date(t * 1000).getTime())) return false;
+  return forecastTimes(intel, point).filter(t => {
     const p = localParts(t * 1000, region.timezone);
     return p.date >= date && p.date <= through && p.hour >= window.start && p.hour <= window.end;
   }).map(t => {
-    const h = readHour(feed, point, t);
+    const h = readHour(intel, point, t);
     const sea = finite(h.sea_period) && h.sea_period > 0, swell = finite(h.swell_period) && h.swell_period > 0;
     return {
       at: new Date(t * 1000).toISOString(), windKnots: h.wind, gustKnots: h.gust !== null && h.wind !== null && h.gust >= h.wind ? h.gust : null,
