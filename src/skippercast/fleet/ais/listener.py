@@ -98,7 +98,7 @@ from ..config import point_in_polygon
 from . import ws
 from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER, AisstreamError
 from .sources.base import AisMessage, AisPosition, AisSource, AisStatic, Bbox, NotConfigured, bbox_contains
-from .sources.open_waters import OpenWatersPosition, OpenWatersSource
+from .sources.open_waters import OpenWatersPosition, OpenWatersSource, OpenWatersStatic
 from .store import AisStore, OpenWatersStore, RetentionLimits, day_of
 from .watch import RELOAD_SECONDS, WatchFile, atomic_write_json
 
@@ -536,10 +536,10 @@ class Listener:
             jobs = [(self.store, batch)]
             if self.open_waters_store is not None:
                 jobs.append((self.open_waters_store, {
-                    t: [r for r in batch[t] if isinstance(r, OpenWatersPosition)] for t in TABLES
+                    t: [r for r in batch[t] if isinstance(r, (OpenWatersPosition, OpenWatersStatic))] for t in TABLES
                 }))
                 for t in TABLES:
-                    batch[t] = [r for r in batch[t] if not isinstance(r, OpenWatersPosition)]
+                    batch[t] = [r for r in batch[t] if not isinstance(r, (OpenWatersPosition, OpenWatersStatic))]
             writes = {
                 asyncio.ensure_future(asyncio.to_thread(store.write,
                     cast(list[AisPosition], records["positions"]), cast(list[AisPosition], records["discovery"]),

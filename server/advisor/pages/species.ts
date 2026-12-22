@@ -6,7 +6,9 @@
 // shows its parent group's, as get_rules does), recent catches of the species
 // as links to verified reporting ports, and the method summary get_strategy
 // gives. Fish flagged for release keep their ID cues and the catalog
-// reminder. Only the rules table can supply limits or seasons.
+// reminder. Only the rules table can supply limits or seasons, apart from the
+// common questions (questions.ts), which carry their own source and review date
+// and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
@@ -23,7 +25,9 @@ import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate, brandTitle, leadDescription, TITLE_MAX} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
+import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
+import {seasonStatus} from './season-status.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -107,8 +111,8 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina".
-  const spoken = language === 'en' && !/^(?:California|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam".
+  const spoken = language === 'en' && !/^(?:California|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
   const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
@@ -139,6 +143,12 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
   return rows.filter(row => species.includes(row.species_key) || !ownJurisdictions.has(row.jurisdiction))
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
+
+/** True while the card holds a rule's numbers back: under review, past its review date or with an unreadable date. An unreadable season does the same. */
+const heldBack = (row: RuleRow, reviewed: string | null, today: string): boolean => !reviewed || !realDate(row.review_due) || isStale(row, today);
+/** The daily limit each rule on the card shows, null where the card does not show one. */
+const shownLimits = (rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number): (number | null)[] => rules.map(rule =>
+  !seasonText(rule.row, copy, language) || heldBack(rule.row, ruleReviewDate(rule.row, today, now), today) ? null : rule.row.bag_limit);
 
 function rulesCard(rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
   const groups = new Map<string, PageRule[]>();
@@ -173,7 +183,7 @@ ${groups.size ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.region
 ${list.map(({row, group}) => {
     const reviewed = ruleReviewDate(row, today, now);
     const season = seasonText(row, copy, language);
-    const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
+    const stale = !season || heldBack(row, reviewed, today);
     const facts: [string, Html | string][] = [];
     // Keep the source and any no-take warning while a rule needs confirmation.
     if (stale) {
@@ -241,6 +251,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
+  const open = seasonStatus(key, today, language);
   const season = release || guide ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
@@ -253,17 +264,19 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   ] : [];
   const shown = methods.filter((m): m is [string, string] => Boolean(m[1]));
   const sources = [...new Set([...page.sources, ...(look?.source ? [look.source] : [])])].filter(u => /^https:\/\//.test(u));
+  const faq = questionsBlock(release ? [] : questionsFor('species', key, today).filter(q => agreesWithRules(q, shownLimits(applicable, copy, language, today, now))), language);
 
   const body = html`<header class="adv-title">
 <h1>${name}</h1>
 ${page.names.en === page.names.es ? '' : html`<p class="adv-sub">${copy.speciesNames(page.names.en, page.names.es)}</p>`}
 </header>
 ${release ? card : ''}
+${open?.top}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
 <p>${page.description[language]}</p>
 ${guide ? html`<p class="adv-note">${guideSources(guide, copy, language)}</p>` : ''}
-${release ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
+${release || open ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
 ${guide ? '' : html`<p><strong>${rating.monthly} · ${season ? Math.round(season.points) : 0}/10</strong> · <time datetime="${today}">${today}</time></p>
 ${season ? html`<p>${rating.season}</p>
 <details><summary>ⓘ ${rating.basis}</summary>
@@ -276,6 +289,7 @@ ${season ? html`<p>${rating.season}</p>
 ${cues.length ? html`<ul class="adv-list">${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
 ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">${others.map(k => html`<li><a href="/species/${k}${lang}">${PAGES[k]!.names[language]}</a></li>`)}</ul>` : ''}
 </section>
+${open?.questions}
 ${release ? '' : card}
 ${release ? '' : html`<section class="adv-card" aria-labelledby="catches-title">
 <h2 id="catches-title">${copy.catchesHeading}</h2>
@@ -292,16 +306,17 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
 ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, language))}</p>` : ''}
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
-  const title = release ? copy.releaseTitle(name) : guide ? copy.guideTitle(name) : copy.speciesTitle(name, catches.length > 0);
+  const title = open && language === 'en' ? `${name} season: open or closed?` : release ? copy.releaseTitle(name) : guide ? copy.guideTitle(name) : copy.speciesTitle(name, catches.length > 0);
   // Keep space for the guide's identification details and the rules pointer; the reporting ports are listed below.
   const pointer = copy.speciesPointer(applicable.some(rule => !pendingImport(rule)));
   return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(!release && !guide && title.length > TITLE_MAX ? copy.speciesTitle(name, false) : title),
     description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : leadDescription(page.description[language], pointer) ?? `${copy.speciesRecognize(name)} ${pointer}`,
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
-    crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
+    questions: faq.questions, crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

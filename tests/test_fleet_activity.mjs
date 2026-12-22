@@ -105,6 +105,20 @@ test('reprocessing a window twice leaves identical rows', {skip}, async () => {
   } finally { sql.close(); }
 });
 
+test('trips, segments and events from Open Waters are stored; an unknown source is refused', {skip}, async () => {
+  const {sql, db} = database();
+  try {
+    const part = trip(A, '2026-10-01T08:00:00.000Z', {source: 'open-waters'});
+    const posted = await call(db, 'activity', replaceBody([W(A)], [part], 'open-waters'));
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+    assert.deepEqual([posted.body.changes.trips, posted.body.changes.segments, posted.body.changes.events], [1, 3, 1]);
+    for (const table of ['fleet_trips', 'fleet_events']) assert.deepEqual(sql.prepare(`SELECT source FROM ${table}`).all().map(r => r.source), ['open-waters'], table);
+    const refused = await call(db, 'activity', replaceBody([W(B)], [trip(B, '2026-10-01T08:00:00.000Z', {source: 'open-waters-2'})], 'open-waters-2'));
+    assert.equal(refused.status, 400);
+    assert.equal(ids(sql, 'fleet_trips').length, 1);
+  } finally { sql.close(); }
+});
+
 test('replace-window touches only the given MMSIs, source and window', {skip}, async () => {
   const {sql, db} = database();
   try {

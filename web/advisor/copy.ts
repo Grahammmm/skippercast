@@ -531,7 +531,7 @@ export interface PageCopy {
   fleetTripsHeading: string; fleetTrips: Record<string, string>; hours: (n: string) => string; departs: (time: string) => string;
   priceListed: (price: string, basis: string | null, host: string, date: string) => string; listedOn: (host: string, date: string) => string;
   websiteLink: string; photoLinksHeading: string; googleRating: (rating: string) => string; googleReviews: (n: number) => string;
-  fleetSourcesNote: string; sourceChecked: (host: string, date: string) => string;
+  fleetSourcesNote: string; sourceChecked: (host: string, date: string) => string; sourceUpdated: (date: string) => string; questionsHeading: string;
 }
 
 const PAGES_EN: PageCopy = {
@@ -728,7 +728,7 @@ const PAGES_EN: PageCopy = {
   googleRating: rating => `${rating} out of 5`,
   googleReviews: n => (n === 1 ? '1 review' : `${n} reviews`),
   fleetSourcesNote: 'Details as published by the boat, its landing and public records. Confirm trips and prices with the boat before you book.',
-  sourceChecked: (host, date) => `${host}, checked ${date}`,
+  sourceChecked: (host, date) => `${host}, checked ${date}`, sourceUpdated: date => `source updated ${date}`, questionsHeading: 'Common questions',
 };
 
 const PAGES_ES: PageCopy = {
@@ -927,7 +927,7 @@ const PAGES_ES: PageCopy = {
   googleRating: rating => `${rating} de 5`,
   googleReviews: n => (n === 1 ? '1 reseña' : `${n} reseñas`),
   fleetSourcesNote: 'Datos tal como los publican el barco, su muelle y los registros públicos. Confirma viajes y precios con el barco antes de reservar.',
-  sourceChecked: (host, date) => `${host}, revisado el ${date}`,
+  sourceChecked: (host, date) => `${host}, revisado el ${date}`, sourceUpdated: date => `fuente actualizada el ${date}`, questionsHeading: 'Preguntas frecuentes',
 };
 
 /** Every string of the public pages, by language. */
