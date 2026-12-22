@@ -6,7 +6,8 @@ proposal is written over that registry on a new branch and offered as a draft pu
 differences and the source link. Nothing is approved, merged or published: a draft cannot merge and
 the review gate refuses the changed registry until a review is recorded. Bag and size differences
 need their sentences rewritten, so they are listed and never edited. Branch and pull request are
-looked up before they are made, so a rerun, or a run stopped half way, opens nothing twice.
+looked up before they are made, so a rerun, or a run stopped half way, opens nothing twice; an
+existing pull request's address is returned again so that it is never lost.
 """
 import json
 import subprocess
@@ -53,10 +54,12 @@ def body(url, digest, notes):
 
 
 def draft(root, digest, url, idents, page, run=run):
-    """The new draft's URL, or None when there is nothing to edit or this page version already has one."""
+    """The pull request for this page version, opened now if it had none; None when there is nothing to edit."""
     branch = f'claude/age-7408-tables-{digest[:12]}'
-    if json.loads(run(['gh', 'pr', 'list', '--repo', GITHUB, '--head', branch, '--state', 'all', '--json', 'url'])):
-        return None
+    existing = json.loads(run(['gh', 'pr', 'list', '--repo', GITHUB, '--head', branch, '--state', 'all',
+                               '--json', 'url']))
+    if existing:
+        return existing[0]['url']
     pushed = run(['git', '-C', root, 'ls-remote', '--heads', 'origin', branch]).strip()
     with tempfile.TemporaryDirectory() as folder:
         tree = Path(folder) / 'tree'
@@ -79,7 +82,7 @@ def draft(root, digest, url, idents, page, run=run):
 
 
 def draft_all(root, archive, documents, open_one=draft):
-    """Drafts for every current groundfish bundle that differs. Returns (urls, problems)."""
+    """The pull request of every current groundfish bundle that differs. Returns (urls, problems)."""
     opened, problems = [], []
     current = {digest for row in documents.values() for digest in row['changed']}
     for digest in sorted(current):

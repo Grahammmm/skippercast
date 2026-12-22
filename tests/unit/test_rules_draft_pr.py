@@ -78,7 +78,8 @@ def test_a_changed_season_becomes_one_draft_with_only_that_diff(tmp_path, monkey
     branch = f'claude/age-7408-tables-{DIGEST[:12]}'
     head = git('-C', clone, 'ls-remote', 'origin', branch)
     assert draft(clone, DIGEST, URL, [JURISDICTION], page(), run=github) == 'https://example.invalid/pull/1'
-    assert draft(clone, DIGEST, URL, [JURISDICTION], page(), run=github) is None
+    assert draft(clone, DIGEST, URL, [JURISDICTION], page(), run=github) == 'https://example.invalid/pull/1'
+    assert len(github.pulls) == 1
     assert git('-C', clone, 'ls-remote', 'origin', branch) == head  # the half-made branch was reused, not remade
     git('-C', clone, 'fetch', '-q', 'origin')
     assert git('-C', clone, 'diff', '--name-only', 'origin/main', f'origin/{branch}').split() == [str(registry_path)]
