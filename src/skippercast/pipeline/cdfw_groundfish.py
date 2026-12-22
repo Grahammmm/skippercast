@@ -233,6 +233,11 @@ def facts(body):
         return {'reason': str(error)}
 
 
+# The whole of what 'matches' and 'differs' speak for. Sub-limits, rockfish sizes and every other rule are not read.
+COMPARED = ('lingcod season dates', 'rockfish season dates', 'lingcod bag total', 'rockfish bag total',
+            'lingcod minimum size')
+
+
 def judge(registry, found, year=None):
     """One answer for a page: the compared values match the reviewed rules, differ, or cannot be judged.
 
@@ -244,7 +249,8 @@ def judge(registry, found, year=None):
     if 'reason' not in found:
         try:
             differences = compare(registry, found)
-            return {'state': 'differs' if differences else 'matches', 'year': found['year'], 'differences': differences}
+            return {'state': 'differs' if differences else 'matches', 'year': found['year'], 'differences': differences,
+                    'compared': list(COMPARED)}
         except (ValueError, KeyError, IndexError) as error:
             found = {'reason': str(error)}
     return {'state': 'not-mapped', 'reason': found['reason']}

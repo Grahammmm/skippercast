@@ -52,7 +52,19 @@ def registry():
 
 
 def test_a_page_whose_prose_changed_but_whose_tables_did_not_matches_the_reviewed_rules():
-    assert tables.assess(registry(), page(), 2026) == {'state': 'matches', 'year': 2026, 'differences': []}
+    assert tables.assess(registry(), page(), 2026) == {
+        'state': 'matches', 'year': 2026, 'differences': [], 'compared': list(tables.COMPARED)}
+
+
+def test_a_match_names_what_was_compared_so_an_unread_change_is_not_vouched_for():
+    changed = registry()
+    reef = changed['species']['rockfish']
+    reef['size'] = '1 in minimum total length'
+    reef['details'] = ['Keep up to 99 copper rockfish.']
+    result = tables.assess(changed, page(), 2026)
+    assert result['state'] == 'matches'
+    assert result['compared'] == ['lingcod season dates', 'rockfish season dates', 'lingcod bag total',
+                                  'rockfish bag total', 'lingcod minimum size']
 
 
 def test_last_years_tables_never_match_and_the_report_says_so():
