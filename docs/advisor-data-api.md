@@ -47,18 +47,6 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `datedRules` | `catalog/advisor/dated-rules.json` | dated rule changes |
 | `protectedSpecies` | `catalog/advisor/protected.json` | must-release species |
 | `speciesKb` | `catalog/advisor/species-kb.json` | species knowledge base |
-| `fishBrainRegions` | `catalog/advisor/fish-brain-regions.json` | Fish Brain FB02 door: the 21 fishing regions and the feed each reads |
-| `fishBrainSpots` | `catalog/advisor/fish-brain-spots.json` | Fish Brain FB04 public place index: Estero Bay shore stretches and Port San Luis sea cells; each shore stretch carries its first and last vertex (`ends`, wave 2 n) so a go can name the stretch it assessed |
-| `fishBrainDay` | `catalog/advisor/fish-brain-day.json` | Fish Brain FB04 frozen as-issued forecast day for the spot trial; wave 2 (e6) when frozen with `--systems`, avila hours also carry the same GFS-Wave run's station bulletin systems at point 46215 (`sources.systems`, sha256-bound; direction turned from TOWARD to FROM) |
-| `fishBrainWeek` | `catalog/advisor/fish-brain-week.json` | Fish Brain FB05 frozen as-issued week (today plus six Pacific dates, one issue) for the week window |
-| `fishBrainHabitat` | `catalog/advisor/fish-brain-habitat.json` | Fish Brain FB06 habitat index: per-place measured/not-measured footprint summaries (slope, depth band, structure), no values or rasters |
-| `fishBrainSurf` | `catalog/advisor/fish-brain-surf.json` | Fish Brain wave 2 (e1) frozen as-issued NWS Surf Zone Forecast segments (LOX, CAZ340/CAZ346) and each public place's beach zone: the spot evaluator's local surf check |
-| `fishBrainLaunches` | `catalog/advisor/fish-brain-launches.json` | Fish Brain wave 2 (b) reviewed launch records with quoted public sources: each index launch's harbor-entrance input (Port San Luis not applicable; Morro Bay applies, no status on file) and published launch hours; wave 2 (e5) Port San Luis open-harbor exposure (south and southeast; storm marks 13 kt wind or 8 ft waves from that side are a skip; a wave train the forecast does not give, or gives at the mark without a direction, cannot be recommended) |
-| `fishBrainBeachAlerts` | `catalog/advisor/fish-brain-beach-alerts.json` | Fish Brain wave 2 (e2) frozen as-issued NWS coastal hazard alert messages (LOX, CAZ340/CAZ346: high surf, beach hazards, rip current, coastal flood), reduced to send time, event and P-VTEC: the spot evaluator's beach hazard gate |
-| `fishBrainTides` | `catalog/advisor/fish-brain-tides.json` | Fish Brain wave 2 (e3) NOAA CO-OPS high and low tide predictions for Port San Luis (9412110), the region's reference station: ebb and flood for the offshore bar estimate at the Morro Bay entrance (a skip only; never a bar clearance) |
-| `fishBrainBarReport` | `catalog/advisor/fish-brain-bar-report.json` | Fish Brain wave 2 (e4) the Coast Guard's last Morro Bay bar report as NWS Local Bar Observations publishes it (Pacific time, status, restrictions, conditions; an observation, not a forecast): a same-day closed or restricted report stops later crossings; it never clears the bar |
-| `fishBrainMpaTake` | `catalog/advisor/fish-brain-mpa-take.json` | Fish Brain wave 2 (m2) reviewed records of the recreational take 14 CCR 632(b) allows in a protected area, quoted as CDFW posts it (Cambria SMCA: recreational take; Morro Bay SMRMA: recreational finfish north of 35° 19.700' N, structures only): a shore place or pier in or next to only such areas is answered, naming the area and its rule; a record reviewed after a replay is not used for it; never a marine reserve, never a legal finding |
-| `fishBrainAccess` | `catalog/advisor/fish-brain-access.json` | Fish Brain wave 2 (acc) what a public shore place's or pier's owner posts about using it, quoted from the owner's page on the read date (a fishing ban on the listed approach, a closure, closed approaches, a seasonal closure, posted hours, notes): records only restrict, so they apply whatever the replay time; a ban, closure, every approach closed or a season in force stops the answer, hours keep the search inside them; never a legal finding |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 
@@ -149,4 +137,5 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `send_upload_link` | action | none |
 | `send_contact_card` | action | none |
 | `offer_text_link` | action | the web contact's own session and recent request for a text |
+| `stop_texts` | action | none |
 | `escalate` | action | none |

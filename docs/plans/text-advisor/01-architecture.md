@@ -109,6 +109,8 @@ server/advisor/
   consumer.ts        queue consumer + inline runner; media download; action applier
   engine.ts          one message in -> actions out: context build, Claude loop, tool dispatch
   intents.ts         cheap pre-router (keywords, language detect, commands) before any model call
+  opt-out.ts         an opt-out in a person's own words, inside a longer message
+  danger.ts          whether a text may mean that someone is in danger now
   prompts/           system prompts and few-shots as .ts string exports, one file per role
   tools/             one file per Claude tool (schema + executor), see 04 § tools
   channels/
@@ -198,6 +200,7 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `ADVISOR_DAILY_LLM_PER_IP` | `30` | Web chat model calls a day per client address (hashed), so new cookies do not reset the per-contact cap; the daily message cap is also applied per address on the web. |
 | `ADVISOR_GLOBAL_DAILY_LLM_WEB` | `400` | Web chat model calls a day, carved out of `ADVISOR_GLOBAL_DAILY_LLM`: web turns count against both, so the text channels always keep the rest (threat model § 9.3). |
 | `ADVISOR_GLOBAL_DAILY_COLD` | `50` | Texts a day we start (web phone-link codes, crew invitations, admin skipper invites) to numbers that have never texted us (`server/advisor/outbound-guard.ts`; threat model § 9.3). |
+| `ADVISOR_COLD_INVITES` | `false` | `true` lets crew and skipper invitations go to numbers that have never texted us. Off, the person texts first and can then be invited (AGE-6621; 03 § As built (hardening: texts we start)). |
 | `ADVISOR_PUBLIC_BASE` | `https://skippercast.com` | Base for links in replies and for Meta-fetchable media URLs. |
 | `ADVISOR_REGION_DEFAULT` | `morro-bay` | Region assumed when a contact has no home port yet. |
 | `ADVISOR_AUTO_PUBLISH_AFTER` | `5` | SC-5: clean reports before auto-publish is offered. |

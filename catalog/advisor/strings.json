@@ -11,8 +11,12 @@
       "es": "SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com"
     },
     "stop_done": {
-      "en": "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe.",
-      "es": "SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos."
+      "en": "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911.",
+      "es": "SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos. En una emergencia, llama al 911."
+    },
+    "stop_line": {
+      "en": "Reply STOP to end all texts.",
+      "es": "Responde STOP para darte de baja."
     },
     "forget_ask": {
       "en": "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone.",

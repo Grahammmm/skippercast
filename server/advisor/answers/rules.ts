@@ -131,7 +131,7 @@ export async function lookupRules(db: D1Database, args: {region: string; species
 }
 
 /**
- * The Fish Brain rules gates' read (wave 2 ln, AGE-2378): lookupRules, plus for a fish the table binds through a host row's
+ * The read for best bets, photo ID and the planning season: lookupRules, plus for a fish the table binds through a host row's
  * label (score/legal.ts NAMED_IN_LABEL: lingcod, cabezon and greenlings under the rockfish groundfish rows) the host
  * rows that name it. get_rules reads them too (AGE-3341), without the host's limits where the fish has its own (OWN_LIMIT).
  */

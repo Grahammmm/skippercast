@@ -28,7 +28,7 @@ const US = '(805) 555-0142';
 
 function setup() {
   const {sql, db} = advisorDatabase();
-  const env = {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_PHONE_KEY: KEY};
+  const env = {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_PHONE_KEY: KEY, ADVISOR_COLD_INVITES: 'true'};
   const add = (id, extra) => sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,web_session,channel,role,language,boat_id,status,last_seen_at,created_at,updated_at)
     VALUES(?,?,?,?,?,?,'en',?,'active',?,?,?)`).run(id, extra.phone_hash ?? null, extra.phone_enc ?? null, extra.web_session ?? null, extra.channel, extra.role ?? 'angler',
     extra.boat_id ?? null, iso(T0), iso(T0), iso(T0));

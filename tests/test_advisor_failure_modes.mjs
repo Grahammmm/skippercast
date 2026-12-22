@@ -20,7 +20,7 @@ const {engineHandler} = await import('../server/advisor/engine.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
-const {t} = await import('../server/advisor/strings.ts');
+const {noAnswer, t} = await import('../server/advisor/strings.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -235,21 +235,21 @@ dbTest('a model that keeps failing: every delivery is retried, nothing is sent, 
     assert.equal(l.asked, MAX_ATTEMPTS * calls);
     assert.deepEqual(l.handset, []);
     await l.dead(question); await l.dead(question);
-    assert.deepEqual(l.handset, [t('en', 'apology')]);
+    assert.deepEqual(l.handset, [noAnswer('en', 'apology', 'sms')]);
     assert.equal(l.row(question).status, 'failed');
     assert.equal(await l.run(question, 1), 'ack', 'a stray copy is dropped');
     assert.equal(l.handset.length, 1);
   }
 });
 
-// 04 § As built: a spent time budget ends the turn with "Let me check on that and get back to you." and a model_timeout review.
+// 04 § As built: a spent time budget ends the turn with "Let me check on that and get back to you.", how to stop, and a model_timeout review.
 dbTest('a model that times out is answered once, with a review for a person, and not asked again', async () => {
   const l = line();
   await l.known();
   l.model = async () => { throw Object.assign(Error('timed out'), {name: 'TimeoutError'}); };
   const question = await l.text(QUESTION);
   assert.equal(await l.run(question), 'ack');
-  assert.deepEqual(l.handset, [t('en', 'tool_loop')]);
+  assert.deepEqual(l.handset, [noAnswer('en', 'tool_loop', 'sms')]);
   assert.equal(l.asked, 1);
   assert.deepEqual({...l.sql.prepare('SELECT ref_id,reason,status FROM advisor_reviews').get()}, {ref_id: question, reason: 'model_timeout', status: 'open'});
 });
@@ -400,6 +400,16 @@ dbTest('a text refused at its last look says why; when only their status could n
     for (const attempt of [2, 3]) await l.run(id, attempt);
     assert.deepEqual(l.handset, error === 'stopped' ? [] : [t('en', 'help')], `${error}, ${name}: redelivered twice`);
   }
+  // The other read before a send: whether they ever texted us (outbound-guard.ts hasTexted).
+  const read = line();
+  await read.known();
+  const asked = await read.text('HELP');
+  read.broken = /^SELECT 1 AS x FROM advisor_messages WHERE contact_id=\? AND direction='in' AND channel IN/;
+  assert.equal(await read.run(asked), 'retry');
+  assert.deepEqual([read.handset, read.out(asked).map(r => [r.status, r.error])], [[], [['failed', 'status-unread']]]);
+  read.broken = null;
+  for (const attempt of [2, 3]) await read.run(asked, attempt);
+  assert.deepEqual(read.handset, [t('en', 'help')]);
   // A STOP waits for a claim. A sender whose claim is gone could not hold it up, so it hands nothing over.
   const l = line();
   await l.known();
@@ -564,6 +574,91 @@ dbTest('an opt-out needs no turn: its queue message lost, every try and the dead
     assert.equal((await l.say('START')).length > 0, true, `${label}: their own later START works`);
     assert.equal(l.contact().status, 'active', label);
   }
+});
+
+// The webhook reads the text as it stores it: a request to keep some of the texts must not have stopped the person by then.
+dbTest('a text that ends some of the texts and keeps others is stored without a STOP, and the model reads it', async () => {
+  for (const body of ['Stop texting me, but keep weather alerts', 'stop texting me, but send weather alerts', 'Weather alerts are fine. Stop texting me', 'Send me weather alerts, but please stop', 'Continue sending weather alerts, please stop', 'After Christmas, please stop', 'Stop texting me, just for tonight']) {
+    const l = line();
+    await l.known();
+    l.model = async () => answer('Do you want all texts to end, or only some?');
+    const id = await l.text(body);
+    assert.deepEqual([l.contact().status, l.row(id).intent], ['active', null], body);
+    await l.run(id);
+    assert.deepEqual([l.contact().status, l.asked, l.handset], ['active', 1, ['Do you want all texts to end, or only some?']], body);
+    // The same request without the wish is stopped by the webhook, before any turn.
+    await l.text('Stop texting me');
+    assert.equal(l.contact().status, 'stopped');
+  }
+});
+
+// An opt-out only the model can read is saved when it answers, with a mark on the text. From then on it is a STOP like any other.
+dbTest('an opt-out only the model can read: a try that fails after it does not ask again, and a START sent before it cannot undo it', async () => {
+  const OWN = 'I think we are finished here, lose the digits';
+  const optOut = async () => reply(200, {content: [{type: 'tool_use', id: 't1', name: 'stop_texts', input: {}}], stop_reason: 'tool_use', usage: {}});
+  const l = line();
+  await l.known();
+  l.model = optOut;
+  const id = await l.text(OWN), look = /^SELECT status FROM advisor_contacts/;
+  l.broken = look;   // the opt-out is saved, but the confirmation cannot go out yet
+  assert.equal(await l.run(id), 'retry');
+  assert.deepEqual([l.contact().status, l.row(id).intent, l.handset, l.asked], ['stopped', 'stop', [], 1]);
+  l.broken = null;
+  l.model = async () => answer('Lingcod are on the reef.');   // a second reading could go the other way
+  for (const attempt of [2, 3]) await l.run(id, attempt);
+  assert.deepEqual([l.handset, l.asked, l.row(id).intent], [[t('en', 'stop_done')], 1, 'stop']);
+  for (const later of ['HELP', QUESTION]) assert.deepEqual(await l.say(later), [], later);
+  assert.equal((await l.say('START')).length, 1, 'their own later START works');
+
+  // In a registration the next text is the answer to our question: an opt-out must not become the boat's name.
+  const boat = line();
+  await boat.known();
+  await boat.say('register my boat');
+  boat.model = optOut;
+  assert.deepEqual(await boat.say('I think we are finished, forget this number'), [t('en', 'stop_done')]);
+  assert.equal(boat.contact().status, 'stopped');
+
+  // STOP, then a START that is stuck in the queue. They come back with YES, change their mind in their own words, and only then is the START handled.
+  const late = line();
+  await late.known();
+  await late.say('STOP');
+  const start = await late.text('START');
+  await late.say('YES');
+  late.model = optOut;
+  assert.deepEqual(await late.say(OWN), [t('en', 'stop_done')]);
+  const sent = late.handset.length;
+  await late.run(start, 2);
+  assert.deepEqual([late.contact().status, late.handset.length], ['stopped', sent]);
+
+  // The same, with the opt-out delivered twice: the first copy is still waiting for the model, which reads it as fishing talk.
+  const both = line();
+  await both.known();
+  await both.say('STOP');
+  const stuck = await both.text('START');
+  await both.say('YES');
+  const own = await both.text(OWN), entered = gate(), go = gate();
+  both.model = async () => { if (both.asked > 1) return optOut(); entered.open(); await go.wait; return answer('Lingcod are on the reef.'); };
+  const slow = both.run(own);
+  await entered.wait;
+  await both.run(own, 2);
+  go.open(); await slow;
+  const confirmed = both.handset.length;
+  assert.deepEqual([both.handset.at(-1), both.row(own).intent], [t('en', 'stop_done'), 'stop']);
+  await both.run(stuck, 2);
+  assert.deepEqual([both.contact().status, both.handset.length], ['stopped', confirmed]);
+
+  // Every try fails right after the opt-out is saved: no apology, not even once they have come back.
+  const dead = line();
+  await dead.known();
+  dead.model = optOut;
+  const lost = await dead.text(OWN);
+  dead.broken = look;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) await dead.run(lost, attempt);
+  dead.broken = null;
+  assert.deepEqual([dead.contact().status, dead.handset, dead.asked], ['stopped', [], 1]);
+  assert.deepEqual(await dead.say('START'), [t('en', 'welcome')]);
+  await dead.dead(lost);
+  assert.deepEqual([dead.contact().status, dead.handset.length], ['active', 1]);
 });
 
 // 01 § request flow, steps 2-3: the text and the opt-out in it are one write, so the provider's next try saves both. Twilio

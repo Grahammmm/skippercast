@@ -92,6 +92,7 @@ function setup({env = {}, boat = {}} = {}) {
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, iso(T0));
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,role,language,boat_id,status,last_seen_at,created_at,updated_at) VALUES('c1','h-c1','ENC-c1','imessage','skipper',?,'b1',?,?,?,?)`)
     .run(boat.language ?? 'en', boat.contactStatus ?? 'active', iso(T0), iso(T0), iso(T0));
+  sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('in-c1','c1','in','imessage','register my boat','done',?)").run(iso(T0 - 2 * 86400000));
   sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,instagram,owner_contact_id,status,consent_photos_at,consent_revoked_at,created_at,updated_at) VALUES('b1','sea-example','Sea Example','morro-bay','morro-bay',?,'c1',?,?,?,?,?)`)
     .run(boat.instagram === undefined ? 'seaexample' : boat.instagram, boat.status ?? 'verified', iso(T0 - 2 * 86400000), boat.revoked ?? null, iso(T0), iso(T0));
   const points = analytics(), channel = recorder(), bucket = memoryBucket();
