@@ -309,6 +309,86 @@ test('whenever a second caller starts, the angler gets the final or the missed r
   assert.ok(points > 15 && finals > 0 && reports > 0, JSON.stringify({points, finals, reports}));
 });
 
+test('wherever the second caller stops, the first one deciding meanwhile never sends both', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  let runs = 0, finals = 0, reports = 0;
+  // B starts just before A's missed decision, its push is accepted at once, and it stops ahead of its `stop`-th database call
+  // until A has finished: between the claim and the push, and between the push and each write after it.
+  for (let stop = 0; ; stop++) {
+    let stopped = false;
+    await scenario({'sub-1': [503, 201, 201, 201]}, async ({sql, env, eventId, event, finalAt}) => {
+      addFinal(sql, eventId);
+      const resume = Promise.withResolvers();
+      let b;
+      const first = watched(env, async (_, query) => {
+        if (query !== 'BATCH' || b) return;
+        const arrived = Promise.withResolvers();
+        const second = watched(env, async k => { if (k === stop) { stopped = true; arrived.resolve(); await resume.promise; } });
+        b = checkOwnerTrips({...env, DB: second}, 'alice', NOON, new Map());
+        await Promise.race([arrived.promise, b]);
+      });
+      await checkOwnerTrips({...env, DB: first}, 'alice', NOON, new Map());
+      resume.resolve();
+      await b;
+      for (let i = 0; i < 3; i++) await checkTrips(env);
+      const accepted = kind => sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.status='accepted' AND e.kind=?").get(kind).n;
+      assert.equal(accepted('final') + accepted('missed-final'), 1, `B stopped before its database call ${stop}`);
+      assert.equal(missedCount(sql), accepted('missed-final'));
+      assert.equal(event(), accepted('final') ? 'delivered' : 'held', `the final's own state, stop ${stop}`);
+      assert.ok(finalAt());
+      finals += accepted('final'); reports += accepted('missed-final');
+    });
+    if (!stopped) break;
+    runs++;
+  }
+  assert.ok(runs > 8 && finals > 0 && reports > 0, JSON.stringify({runs, finals, reports}));
+});
+
+test('an accepted push and its delivered event are written together', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  await scenario({'sub-1': [201]}, async ({sql, env, eventId, event, receipt}) => {
+    addFinal(sql, eventId);
+    const states = new Set();
+    const seen = watched(env, async () => { const r = await receipt('sub-1', 1); if (r?.status === 'accepted') states.add(event()); });
+    await checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
+    assert.deepEqual([...states], ['delivered'], 'no database call ever saw an accepted push on a pending event');
+  });
+});
+
+test('an accepted push whose caller stopped before the event was updated is delivered, not missed', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  await scenario({'sub-1': [503]}, async ({sql, env, eventId, pushes, event, finalAt}) => {
+    addFinal(sql, eventId);
+    // The accepted receipt appears after this caller's own 503 and before its missed decision, as from an earlier release.
+    const seen = watched(env, async (_, query) => {
+      if (query === 'BATCH' && !sql.prepare("SELECT 1 FROM delivery_receipts WHERE status='accepted'").get())
+        sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at) VALUES(?,?,?,?,?,?)')
+          .run(await hash(eventId + ':sub-1:2'), eventId, 'sub-1', 'accepted', 201, new Date(NOON).toISOString());
+    });
+    await checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
+    assert.deepEqual([event(), missedCount(sql)], ['pending', 0]);
+    await checkTrips(env);
+    assert.deepEqual([event(), missedCount(sql), pushes.length], ['delivered', 0, 1]);
+    assert.ok(finalAt());
+  });
+});
+
+test('a push accepted long after its final was reported as missed does not undo that report', async t => {
+  const late = Promise.withResolvers();
+  await scenario({'sub-1': [late.promise, 201]}, async ({sql, env, pushes, eventId, event}) => {
+    t.mock.timers.enable({apis: ['Date'], now: NOON});
+    addFinal(sql, eventId);
+    const stuck = checkTrips(env);
+    while (!pushes.length) await new Promise(setImmediate);
+    t.mock.timers.setTime(NOON + 180000);   // far past the 12 s push limit: taken for a crash
+    await checkTrips(env);
+    assert.deepEqual([event(), missedCount(sql)], ['held', 1]);
+    late.resolve(201);
+    await stuck;
+    assert.deepEqual([event(), missedCount(sql)], ['held', 1], 'the stored state stays the one the angler was told');
+  });
+});
+
 test('a claim older than the push timeout, but younger than two minutes, is still another caller\'s', async t => {
   await scenario({'sub-1': [201]}, async ({sql, env, eventId, pushes, event}) => {
     t.mock.timers.enable({apis: ['Date'], now: NOON});
