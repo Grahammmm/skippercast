@@ -615,13 +615,15 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
-  // Half an answer can lose its warning (AGE-6621): none of it is sent. One that was sending the person to 911 becomes the fixed text.
-  if (turn.outcome === 'cut_off') reply = emergencyDuringReview(reply, language) ?? '';
+  // Half an answer can lose its warning (AGE-6621): none of it is sent, first aid included. One that was sending the person to 911, or
+  // said help was called, becomes the fixed text; any other the check-back line below, also when the model had asked for a review.
+  const cutOff = turn.outcome === 'cut_off';
+  if (cutOff) reply = claimedAction(reply) === 'dispatch' || emergencyDuringReview(reply, language) ? emergency[language] : '';
   // The model cannot issue receipts, even after a successful dispatchTool:
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
-  const reviewing = claim === 'review' || turn.toolsCalled.includes('escalate');
+  const reviewing = !cutOff && (claim === 'review' || turn.toolsCalled.includes('escalate'));
   const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
   if (urgent) {
     reply = urgent;
