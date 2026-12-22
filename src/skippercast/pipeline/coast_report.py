@@ -8,9 +8,10 @@ Writes `regions/morro-bay/coast-report.json`, the SLO county `packages/coast`
 NWS area forecasts and alerts and the CO-OPS tides have no SkipperCast
 collector, so they are fetched here with `fish` `src/providers/index.ts` rules
 (`expandGrid`, `filterAlerts`, `parseTides`). Buoys come from this cycle's
-`latest.json` (`live.py`); catches, sea-surface temperature and protected areas
-from the daily feed (`collect.py`), with `fish` `catches.ts` rules. Each source
-keeps its own status, outcome and clocks; a failed one has no rows. As in
+`latest.json` (`live.py`); sea-surface temperature and protected areas from the
+daily feed (`collect.py`). Charter catch rows are internal-only and this file is
+public, so they are not read here. Each source keeps its own status, outcome
+and clocks; a failed one has no rows. As in
 `fish`, a run with no populated forecast and no buoy reading 0–3 h old
 writes nothing, so the Worker falls back to Fish once the last report is 2 h old.
 """
@@ -24,7 +25,6 @@ import re
 import sys
 import time
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from .. import http
 from ..platform.contracts import atomic_json
@@ -37,13 +37,12 @@ AREAS = (("north", "Cambria & San Simeon", 35.63, -121.2, 35.57, -121.1, "PZZ645
          ("central", "Morro Bay & Point Estero", 35.35, -120.95, 35.365, -120.85, "PZZ645"),
          ("south", "Avila Beach & Pismo", 35.16, -120.78, 35.17, -120.74, "PZZ645"))
 BUOYS = (("46215", "Diablo Canyon"), ("46028", "Cape San Martin"))
-TIDE_STATION, TIDE_NAME, TIMEZONE = "9412110", "Port San Luis", "America/Los_Angeles"
+TIDE_STATION, TIDE_NAME = "9412110", "Port San Luis"
 NWS, COOPS = "https://api.weather.gov/", "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?"
 ALERTS_URL = NWS + "alerts/active?area=CA,PZ"  # CA alone omits marine-zone alerts
 DAILY_URL = f"https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/{REGION}/latest.json"
-CATALOG_URL = "https://github.com/Grahammmm/skippercast/blob/a481da68923649db6fda277af4bd6f40813f6436/catalog/sources.json"
 HOSTS = ("api.weather.gov", "api.tidesandcurrents.noaa.gov", "raw.githubusercontent.com")
-FT, KT, HOUR, DAY = round(FT_PER_M, 9), round(KT_PER_MS, 9), 3_600_000, 86_400_000  # 9 places: the published feed's precision, unchanged
+FT, KT, HOUR = round(FT_PER_M, 9), round(KT_PER_MS, 9), 3_600_000  # 9 places: the published feed's precision, unchanged
 KMH_PER_KT = M_PER_NMI / 1000  # km/h per knot (1.852 exactly; deliberately unrounded)
 FIELDS = (("windKnots", "windSpeed", "knots"), ("gustKnots", "windGust", "knots"), ("waveFt", "waveHeight", "feet"),
           ("wavePeriodS", "wavePeriod", "seconds"), ("swellFt", "primarySwellHeight", "feet"),
@@ -55,10 +54,9 @@ UNITS = {"knots": {"m_s-1": KT, "kn": 1, "kt": 1, "knot": 1}, "feet": {"m": FT, 
          "degrees": {"degree_(angle)": 1, "degree": 1}, "percent": {"percent": 1}}
 NDBC_UNITS = {"WVHT": "m", "DPD": "sec", "WTMP": "degC", "WSPD": "m/s", "GST": "m/s"}
 DURATION = re.compile(r"P(?:([\d.]+)W)?(?:([\d.]+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?)?")
-TIDE_TIME, DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d"), re.compile(r"\d{4}-\d{2}-\d{2}")
-INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)")
-TRIP_ID, LABEL = re.compile(r"[a-f0-9]{16}"), re.compile(r"[<>\x00-\x1f]")
+TIDE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
 HABITAT = "Reviewed SkipperCast habitat is served separately through the current release gate; partial coverage, physical fit only."
+NO_LOCAL_REPORTS = "No local charter reports are available for this area."  # as in server/catch-boundary.ts
 UNNAMED_ALERT = "NWS alert (type not given)"  # an alert reaching an area with no readable event is kept, not dropped
 FAILURES = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError)
 
@@ -289,136 +287,6 @@ def buoys(live, fallback):
     return rows, statuses
 
 
-def _instant(value):
-    ms = _ms(value) if isinstance(value, str) and INSTANT.fullmatch(value) else None
-    if ms is None or iso(ms)[:19] != value[:19]:
-        raise ValueError("Invalid catch source clock")
-    return ms
-
-
-def _fresh(value, now):
-    if not -300_000 <= now - _instant(value) <= 72 * HOUR:
-        raise ValueError("Catch source clock is future dated or older than 72 hours")
-    return value
-
-
-def _date(value):
-    if isinstance(value, str) and DATE.fullmatch(value):
-        try:
-            return int(datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) * 1000
-        except ValueError:
-            pass
-    raise ValueError("Invalid catch trip date")
-
-
-def _local_day(ms): return _date(datetime.fromtimestamp(ms / 1000, ZoneInfo(TIMEZONE)).date().isoformat())
-def _integer(value, high): return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= high
-
-
-def _short(value, limit):
-    if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value) > limit or LABEL.search(value):
-        raise ValueError("Invalid catch factual label")
-    return value
-
-
-def _publisher(value, date):
-    if value != f"https://www.socalfishreports.com/dock_totals/boats.php?date={date}":
-        raise ValueError("Catch publisher URL/date mismatch")
-    return value
-
-
-def _normalized(r, retrieved):
-    """A trip's linked factual counts only, never publisher prose or a catch position."""
-    if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not TRIP_ID.fullmatch(r["id"]) or r.get("port") not in ("Morro Bay", "Avila Beach"):
-        raise ValueError("Invalid catch trip identity or port")
-    if r.get("anglers", "") is not None and not _integer(r.get("anglers"), 1000):
-        raise ValueError("Invalid or missing angler count")
-    if not 0 < len(_list(r.get("catches"))) <= 100:
-        raise ValueError("Missing catch categories; cannot infer zero catch")
-    species = []
-    for c in r["catches"]:
-        if not _integer(_obj(c).get("count"), 1_000_000) or c.get("disposition") not in ("reported", "retained", "released"):
-            raise ValueError("Invalid or missing catch count/disposition")
-        _short(c.get("species"), 60)
-        species.append({"name": _short(c.get("label"), 80), "count": c["count"], "disposition": c["disposition"],
-                        **({"released": True} if c["disposition"] == "released" else {})})
-    return {"id": r["id"], "tripDate": r.get("date"), "boat": _short(r.get("boat"), 80), "landing": r["port"], "anglers": r["anglers"],
-            "tripType": _short(r.get("trip_type"), 80), "species": species, "sourceUrl": _publisher(r.get("source_url"), r.get("date")),
-            "retrievedAt": retrieved, **({"reportedGround": _short(r["ground"], 120)} if r.get("ground") is not None else {})}
-
-
-def _trip(raw, receipts, window, today, generated, now):
-    """One trip checked against its original day receipt; None when older than the 29-day view."""
-    trip = _date(_obj(raw).get("date"))
-    if not window[0] <= trip <= min(window[1], today):
-        raise ValueError("Trip outside reviewed window")
-    if trip < today - 29 * DAY:
-        return None
-    receipt = _obj(receipts.get("catches-" + raw["date"]))
-    day = _obj(receipt.get("data"))
-    if receipt.get("status") != "ok" or receipt.get("kind") != "charter-reports" or day.get("date") != raw["date"] \
-            or not isinstance(day.get("reports"), list) or len(day["reports"]) > 5000:
-        raise ValueError("Catch day is failed or missing")
-    _publisher(receipt.get("url"), raw["date"])
-    retrieved = _fresh(receipt.get("checked_at"), now)
-    if _instant(retrieved) > _instant(generated) + 300_000 or _local_day(_instant(retrieved)) < trip:
-        raise ValueError("Catch receipt clock inconsistent with feed/trip")
-    matching = [r for r in day["reports"] if isinstance(r, dict) and r.get("id") == raw.get("id")]
-    record = _normalized(raw, retrieved)
-    if len(matching) != 1 or record != _normalized(matching[0], retrieved):
-        raise ValueError("Trip missing from, ambiguous in or different from its original day receipt")
-    return record
-
-
-def catches(doc, now, received):
-    """`collectCatches` over the daily feed: (trips, status, catchStatus, catchContext or None)."""
-    status = {"id": "landing-reports", "label": "Local charter trip facts · SkipperCast / SoCalFishReports", "url": DAILY_URL,
-              "kind": "report", "outcome": "error", "fetchedAt": received}
-    try:
-        d, today = _obj(doc), _local_day(now)
-        if isinstance(doc, Exception) or d.get("schema_version") != 1 or d.get("region_id") != REGION or not isinstance(d.get("sources"), dict) \
-                or not isinstance(d.get("reports"), list) or len(d["reports"]) > 5000 or not isinstance(d.get("report_window"), dict):
-            raise ValueError(doc if isinstance(doc, Exception) else "Unreviewed catch feed schema or region")
-        generated, span = _fresh(d.get("generated_at"), now), d["report_window"]
-        start, end = _date(span.get("start")), _date(span.get("end"))
-        if not start <= end <= min(today, start + 29 * DAY) or span.get("days") != (end - start) // DAY + 1 \
-                or end >= _local_day(_instant(generated)):
-            raise ValueError("Invalid catch report window")
-        kept, conflicted, omitted, duplicates = {}, set(), 0, 0
-        for raw in d["reports"]:
-            try:
-                record = _trip(raw, d["sources"], (start, end), today, generated, now)
-            except FAILURES:
-                omitted += 1
-                continue
-            if record is None:
-                continue
-            ident = record["id"]
-            if ident in conflicted or (ident in kept and kept[ident] != record):
-                omitted += 1 if ident in conflicted else 2
-                kept.pop(ident, None)
-                conflicted.add(ident)
-            elif ident in kept:
-                duplicates += 1
-            else:
-                kept[ident] = record
-        trips = sorted(sorted(kept.values(), key=lambda r: r["id"]), key=lambda r: r["tripDate"], reverse=True)
-        latest = trips[0]["tripDate"] if trips else None
-        context = {"feedUrl": DAILY_URL, "feedGeneratedAt": generated, "receivedAt": received, "windowStart": span["start"],
-                   "windowEnd": span["end"], "latestTripDate": latest,
-                   "rights": {"scope": "linked-factual-counts", "reviewedAt": "2026-09-21", "sourceCatalogUrl": CATALOG_URL}}
-        unavailable = f"{omitted} records unavailable" if omitted else ""
-        text = (f"{len(trips)} linked dated boat-trip reports; latest {latest}. Reported counts are not proven retained catches. "
-                f"{unavailable + '. ' if omitted else ''}{f'{duplicates} exact duplicates ignored. ' if duplicates else ''}"
-                "Landing port is not a catch location.") if trips else (
-            f"No verified dated local trip facts in this feed edition{'; ' + unavailable if omitted else ''}. "
-            "Missing reports do not establish zero fishing or catches.")
-        found = {"error": f"{omitted} stale, failed, conflicting or invalid trip records excluded; independently valid records preserved."}
-        return trips, {**status, **(found if omitted else {"outcome": "ok"})}, text, context
-    except FAILURES as error:
-        return [], _error(status, error), "Dated local catch facts unavailable for this edition. Published reports remain linked.", None
-
-
 def _temperature(data, fetched, url):
     """The daily SST grid as a `SurfaceTemperature`: open-water cells of one analysis, with their error."""
     units, samples, resolution = _obj(data.get("units")), _list(data.get("samples")), _list(data.get("native_resolution_degrees"))
@@ -493,14 +361,12 @@ def assemble(session, live, now=None):
         daily = _get(session, DAILY_URL, 5_000_000)
     except FAILURES as error:
         daily = error
-    trips, status, catch_status, context = catches(daily, _ms(clock()), received)
     layers, spatial_statuses = spatial(daily, received)
     generated = clock()
     observations, buoy_statuses = buoys(live, generated)
     return {"schemaVersion": 1, "countyId": COUNTY, "generatedAt": generated, "forecasts": forecasts, "observations": observations,
             "tides": predicted["coops-tides"], "tideEvents": predicted["coops-tide-events"], "alerts": active,
-            "sources": sources + buoy_statuses + statuses + spatial_statuses + [status], "catches": trips, "catchStatus": catch_status,
-            **({"catchContext": context} if context else {}),
+            "sources": sources + buoy_statuses + statuses + spatial_statuses, "catches": [], "catchStatus": NO_LOCAL_REPORTS,
             "visibility": {"status": "unknown", "feet": None, "observedAt": None, "sourceUrl": None}, "habitatStatus": HABITAT,
             "spatial": layers}
 

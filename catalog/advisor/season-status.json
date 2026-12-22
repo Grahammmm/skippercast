@@ -720,9 +720,20 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": null,
+     "through": "2026-12-31",
      "status": "open",
      "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changed on January 1, 2027.",
      "sources": [
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
       "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
@@ -742,9 +753,20 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": null,
+     "through": "2026-12-31",
      "status": "open",
      "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changed on January 1, 2027.",
      "sources": [
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
       "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
@@ -764,9 +786,20 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": null,
+     "through": "2026-12-31",
      "status": "open",
      "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changed on January 1, 2027.",
      "sources": [
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
       "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
@@ -786,9 +819,20 @@
    "spans": [
     {
      "from": "2026-12-22",
-     "through": null,
+     "through": "2026-12-31",
      "status": "open",
      "text": "Open all year. The way they are measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way they are measured changed on January 1, 2027.",
      "sources": [
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
       "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"

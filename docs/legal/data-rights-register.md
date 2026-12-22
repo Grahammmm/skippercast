@@ -117,6 +117,8 @@ Every item here must be closed, licensed or removed before SkipperCast charges m
 - **Source:** `landing-reports` (SoCalFishReports; its terms live on the parent publisher's site, [sportfishingreport.com/terms.php](https://www.sportfishingreport.com/terms.php)).
 - **Terms:** the publisher's terms require prior written permission for automated access and for redistribution. No permission is recorded, so [Blocker B5](#b5--landing-report-facts-resolved) no longer holds.
 - **Where:** `data/charter-grounds.json`, `data/daily-evidence.json` (Morro Bay). The catalog row is internal-only (`publication_allowed` false, `public_display` excluded): the public daily collector runs no catch jobs and the Worker withholds catch rows from every public feed path.
+- **Reading stopped 2026-12-22 (owner's decision):** nothing here reads SoCalFishReports, San Diego, NorCal or Oregon Fish Reports, SportfishingReport or 976-TUNA by machine until counsel clears it. `REPORT_SITES` in `src/skippercast/http.py` refuses them for every collector, the source check and the fleet registry, and the OSINT agent may not fetch them. Facts read before that date are kept with their dates.
+- **To start again:** record counsel's written yes here with its date and scope, then take the cleared host out of `REPORT_SITES`.
 - **Action:** keep the rows out of every public surface; remove these two assets from public use, or record written permission and re-review the row.
 - **Owner:** Owner (permission) · Engineering (public surfaces).
 

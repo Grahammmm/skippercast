@@ -135,10 +135,11 @@ Then `python -m skippercast.pipeline.coast_report` writes
 `regions/morro-bay/coast-report.json`, the SLO county `packages/coast` `Report`:
 NWS gridpoint forecasts for its three areas and the active NWS alerts that reach
 them, CO-OPS Port San Luis tides, this cycle's 46215 and 46028 buoy readings, and
-the daily feed's catch facts, sea-surface temperature and protected areas. Each
-source keeps its own status and clocks. A run with no populated forecast and no
-buoy reading under three hours old keeps the last file; the Worker serves it
-only when `COAST_FEEDS` lists `report` and it is under two hours old
+the daily feed's sea-surface temperature and protected areas. It holds no charter
+catch rows: they are internal-only and this branch is public. Each source keeps
+its own status and clocks. A run with no populated forecast and no buoy reading
+under three hours old keeps the last file; the Worker serves it only when
+`COAST_FEEDS` lists `report` and it is under two hours old
 ([coastal-service.md](coastal-service.md#report-base-from-skippercast-collectors-fe-87)).
 
 ## Nearshore model sites (FE-40)

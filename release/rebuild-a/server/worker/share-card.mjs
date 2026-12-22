@@ -4,9 +4,33 @@ import {drawCard} from './card-layout.mjs';
 const site='https://skippercast.com';
 const attr=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
+// Name a script that only this screen needs first, ahead of the planner's own
+// files. The port list opens without the planner, and on a slow line those files
+// hold it back, so its page leaves them to app.js. A release renames changed files
+// and appends each new name to its list. Take the last one, and the full path: the
+// saved page also answers at /ports/.
+function named(html,root,files,ids,list){
+  const links=ids.map(id=>files.findLast(f=>f.startsWith(id+'.') && f.endsWith('.js'))).filter(Boolean)
+    .map(f=>'<link rel="modulepreload" href="'+root+f+'" fetchpriority="low">\n').join('');
+  return html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,planner=>list?links:links+planner);
+}
+
+// A linked place cannot answer before its forecast and the guide arrive, and
+// app.js asks for them only after the directory. Start both ahead of it.
+// Two tags, one download and one run: Safari holds an async module until the
+// ordinary ones have run, and Chrome holds an ordinary one for the stylesheet.
+// app.js waits for this file when it is late, and goes on when it is lost.
+function reads(html,root,files,region){
+  const [script,guide]=[/^reads\.([a-f0-9]+\.)?js$/,/^data\/guide\.([a-f0-9]+\.)?json$/].map(r=>files.findLast(f=>r.test(f)));
+  if(!script || !guide)return html;
+  const src=' src="'+root+script+'"';
+  return html.replace('<script type="module"',app=>'<script type="module" async fetchpriority="high"'+src+
+    ' data-reads="'+root+'data/'+region+'.json '+root+guide+'"></script>\n<script type="module"'+src+'></script>\n'+app);
+}
+
 // Initial HTML, including visits without JavaScript. Only known public
 // places and views participate in the language links. Leave robots alone.
-export function guestDocument(html,url,directory,base=site+url.pathname){
+export function guestDocument(html,url,directory,base=site+url.pathname,files=[]){
   const p=url.searchParams,es=p.getAll('lang').length===1 && p.get('lang')==='es';
   const clean=new URLSearchParams(),view=p.get('view');
   const place=[...directory.areas,...directory.ports||[]].find(a=>a.id===p.get('place'));
@@ -26,8 +50,26 @@ export function guestDocument(html,url,directory,base=site+url.pathname){
     '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
     '<link rel="alternate" hreflang="es" href="'+esURL+'">\n';
   const page=html.replace('</head>',()=>links+'</head>');
-  if(!es)return page;
-  return page.replace('<html lang="en"','<html lang="es"')
+  // app.js finds the port list only after it has loaded and run. In Spanish it
+  // asks early by itself, once it has checked the saved port.
+  const list=!place || view==='places';
+  const first=view==='places' || !place && !es ? ['picker'] : [];
+  if(place && view==='map'){
+    first.push('map','spots','depth');
+    // A guest's boat chart also waits for the planner, five scripts deep. The
+    // plain chart, a pier link and a coast without a harbor never open it.
+    if(place.center && p.get('layer')!=='base' && !/^pier$/i.test(p.get('mode')) && html.includes('data-guest-only')){
+      // Then the mapped obstacles of its own coast. The map picks that file by the
+      // top of the chart, limitsFor() in public/map.js. No harbor is near a border.
+      const lat=place.center[1];
+      first.push('itinerary','course','planned-stops','transit','plotter','current',
+        'chart-frame'+(lat>38.6?'-north':lat>34.65?'-central':''));
+    }
+  }
+  let opening=named(page,url.pathname,files,first,list);
+  if(place && view!=='places')opening=reads(opening,url.pathname,files,place.region);
+  if(!es)return opening;
+  return opening.replace('<html lang="en"','<html lang="es"')
     .replaceAll('SkipperCast · Fishing forecasts, tides and maps','SkipperCast · Pesca en California')
     .replaceAll('Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go.',
       'Compara horarios de pesca en California, consulta el pronóstico marino y explora el fondo del mar.')
