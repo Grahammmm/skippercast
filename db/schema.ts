@@ -136,12 +136,13 @@ export const advisorCrew=sqliteTable('advisor_crew',{
 // Every inbound and outbound message on every channel. Outbound ids are
 // deterministic (sha256(in_message_id:action_index)) so a retry cannot double-send.
 // body is nulled by retention after 180 days; created_by is users.id for an admin reply.
+// send_until (0024) is an outbound row's claim: until then its sender may still hand the text to the provider.
 export const advisorMessages=sqliteTable('advisor_messages',{
   id:text('id').primaryKey(),contactId:text('contact_id').notNull(),direction:text('direction').notNull(),
   channel:text('channel').notNull(),providerId:text('provider_id'),body:text('body'),mediaJson:text('media_json'),
   intent:text('intent'),status:text('status').notNull(),error:text('error'),inReplyTo:text('in_reply_to'),
   tokensIn:integer('tokens_in'),tokensOut:integer('tokens_out'),createdBy:text('created_by'),
-  createdAt:text('created_at').notNull(),sentAt:text('sent_at'),
+  createdAt:text('created_at').notNull(),sentAt:text('sent_at'),sendUntil:text('send_until'),
 },t=>[index('message_contact_time').on(t.contactId,t.createdAt),index('message_status').on(t.status),
   uniqueIndex('message_provider').on(t.channel,t.providerId)]);
 

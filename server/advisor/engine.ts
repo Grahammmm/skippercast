@@ -35,7 +35,7 @@ import {inBetaScope} from './gate.ts';
 import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
-import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage} from './intents.ts';
+import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
 import {t, both} from './strings.ts';
 import type {StringKey} from './strings.ts';
@@ -53,7 +53,7 @@ import type {PendingLink} from './tools/offer_text_link.ts';
 import {sha256} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
-import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
+import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
@@ -377,13 +377,13 @@ export async function runTurn(input: EngineInput): Promise<EngineResult> {
   let result = await answerTurn(input);
   // Commands, upload links and early exits can bypass the angler flow. A new
   // attachment supersedes the previous offer or credit question on every turn.
-  // Safety replies also interrupt the offer. Keep any replacement state.
+  // Safety replies also interrupt the offer. Keep any replacement state. A STOP goes first and waits for no read (AGE-6621).
   const {contact, message, env, now} = input;
   if (message.direction === 'in' && message.contact_id === contact.id && message.channel !== 'instagram_comment' &&
       (result.intent === 'safety' || mediaIds(message.media_json).length) && !result.actions.some(a => a.type === 'share_state') &&
-      env.DB && await readShare(env.DB, contact.id, now)) {
+      env.DB && (result.intent === 'stop' || await readShare(env.DB, contact.id, now))) {
     const clear: Action = {type: 'share_state', state: null};
-    result = {...result, actions: result.intent === 'safety' ? [...result.actions, clear] : [clear, ...result.actions]};
+    result = {...result, actions: result.intent === 'safety' || result.intent === 'stop' ? [...result.actions, clear] : [clear, ...result.actions]};
   }
   return input.message.channel === 'instagram_dm' ? textNudge(input, result) : result;
 }
@@ -438,8 +438,13 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
   if (contact.status === 'stopped') {
-    // No outbound of any kind until START (02 § STOP).
-    if (command !== 'start') return done([], 'stopped');
+    // Erasing needs no START (AGE-6621). Nothing may be sent to ask "are you sure?", so FORGET ME itself erases, and so does
+    // the DELETE we asked for before the STOP. The consumer sends no confirmation to a stopped contact.
+    if (message.channel !== 'instagram_comment' && (command === 'forget' || (command === 'delete' && await forgetAsked(db, contact.id, message.id, now, true))))
+      return done([{type: 'forget', language: contact.language === 'es' ? 'es' : 'en'}], 'forget');
+    // No outbound of any kind until START (02 § STOP). A boat owner's REVOKE still withdraws the photo consent: it may be the
+    // retry of a turn that saved the stop and then failed, or follow an earlier STOP.
+    if (command !== 'start') return done(command === 'stop' && message.channel !== 'instagram_comment' ? revokePhotos(text) : [], 'stopped');
   }
   // TA-S6 (09 § Inbox): a comment is answered once. A keyword gets its private reply; with public replies on, a
   // question goes to the model below for one public reply; anything else gets nothing. Commands and the
@@ -453,15 +458,23 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
 
   // Language (FC-6): the reply follows this message; the stored language follows two in a row.
+  const commandLanguage: Language | null = command ? (SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) : null;
+  const detected = commandLanguage ?? detectLanguage(text);
+  const language: Language = chooseLanguage(contact.language, detected, null).reply;
+  const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
+  // Stage 1, STOP: decided without reading anything, and saved first, so nothing can hold it up or fail it (AGE-6621). No
+  // other turn may text this person while our confirmation goes out (consumer.ts sendOnce). Twilio answers its own STOP words
+  // on SMS and refuses our confirmation (21610), so it is skipped for those (03 § Twilio "As built"). It does not know ALTO
+  // or PARAR unless the owner adds them, so we confirm them.
+  if (command === 'stop' && !comment) {
+    const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(text);
+    return done([{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...revokePhotos(text)], 'stop');
+  }
   const rows = await history(db, contact.id, message.id, now);
   const previousIn = [...rows].reverse().find(r => r.direction === 'in');
   const isNew = !(await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? LIMIT 1').bind(contact.id, message.id).first());
-  const commandLanguage: Language | null = command ? (SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) : null;
-  const detected = commandLanguage ?? detectLanguage(text);
-  const choice = chooseLanguage(contact.language, detected, previousIn ? detectLanguage(previousIn.body ?? '') : null);
-  const language: Language = choice.reply;
-  const languageUpdate: Action[] = choice.store ? [{type: 'contact_update', fields: {language: choice.store}}] : [];
-  const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
+  const {store} = chooseLanguage(contact.language, detected, previousIn ? detectLanguage(previousIn.body ?? '') : null);
+  const languageUpdate: Action[] = store ? [{type: 'contact_update', fields: {language: store}}] : [];
   // The first reply to a brand-new phone contact says who we are, rates and HELP/STOP (the 10DLC promise), once.
   const welcomeFirst = (): Action[] => {
     // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram: it is not a text message.
@@ -470,7 +483,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return [say('welcome'), ...(card ? [card] : [])];
   };
 
-  // Stage 1: commands. STOP, START, HELP and the data commands work even past the daily cap.
+  // Stage 1: the other commands. Like STOP, they work even past the daily cap.
   if (command && command !== 'upload_link' && !comment) {
     const result = await commandTurn(command, {env, contact, settings, language, say, welcomeFirst, db, message, now, languageUpdate});
     if (result) return result;
@@ -655,15 +668,18 @@ interface CommandContext {
   say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
 }
 
+/** Whether the last message before this one was a FORGET ME we answered within a day; `pastStop` looks past STOP and what was ignored after it. */
+async function forgetAsked(db: D1Database, contactId: string, messageId: string, now: number, pastStop = false): Promise<boolean> {
+  const last = await db.prepare(`SELECT intent FROM advisor_messages WHERE contact_id=? AND direction='in' AND id<>? AND created_at>=?
+    ${pastStop ? "AND COALESCE(intent,'') NOT IN ('stop','stopped')" : ''} ORDER BY created_at DESC, id DESC LIMIT 1`)
+    .bind(contactId, messageId, new Date(now - FORGET_WINDOW_MS).toISOString()).first<{intent: string | null}>();
+  return last?.intent === 'forget.ask';
+}
+
 /** Stage 1 (04 table). Returns null for a word that is only a command in context ("delete" without a pending "forget me", "yes" when active). */
 async function commandTurn(command: Command, c: CommandContext): Promise<EngineResult | null> {
-  const {contact, settings, language, say} = c;
+  const {contact, language, say} = c;
   switch (command) {
-    case 'stop': {
-      // Twilio answers STOP on SMS itself and refuses our confirmation (21610), so it is skipped there (03 § Twilio "As built").
-      const twilioSms = settings.channel === 'twilio' && contact.channel === 'sms';
-      return {actions: [...(twilioSms ? [] : [say('stop_done')]), {type: 'set_status', status: 'stopped'}], intent: 'stop'};
-    }
     case 'start':
       if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};
       if (normalizeCommand(c.message.body ?? '') === 'yes') return null;
@@ -673,16 +689,14 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
     case 'forget':
       return {actions: [...c.languageUpdate, say('forget_ask')], intent: 'forget.ask'};
     case 'delete': {
-      const since = new Date(c.now - FORGET_WINDOW_MS).toISOString();
-      const last = await c.db.prepare("SELECT intent FROM advisor_messages WHERE contact_id=? AND direction='in' AND id<>? AND created_at>=? ORDER BY created_at DESC, id DESC LIMIT 1")
-        .bind(contact.id, c.message.id, since).first<{intent: string | null}>();
-      if (last?.intent !== 'forget.ask') return null;
+      if (!await forgetAsked(c.db, contact.id, c.message.id, c.now)) return null;
       return {actions: [{type: 'forget', language}], intent: 'forget'};
     }
     case 'export':
       return {actions: [...c.languageUpdate, {type: 'export', language}], intent: 'export'};
-    case 'upload_link':
-      return null;   // handled after the daily cap, in runTurn
+    case 'stop':          // handled before the first read, in answerTurn
+    case 'upload_link':   // handled after the daily cap, in answerTurn
+      return null;
   }
 }
 
