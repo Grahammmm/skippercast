@@ -78,7 +78,7 @@ def withheld(out, region, catalog_path, *, metre=False):
         if source is None or row.get('rights_class') != 'public':
             continue  # contours refuse these rows for their own reasons
         sidecar = None
-        original = row['sha256']
+        original = row.get('original_sha256') or row['sha256']
         if row.get('support_path') is not None:
             sidecar = _local(table, row['path']).with_name('sidecar.json')
             original = json.loads(sidecar.read_text(encoding='utf-8'))['original_sha256']
@@ -133,7 +133,9 @@ def audit(out, region, missing):
     rows = []
     for item in missing:
         sidecar = json.loads(Path(item['sidecar']).read_text(encoding='utf-8')) if item['sidecar'] else None
-        path = Path(originals.get(item['selection_id']) or item['grid']) if sidecar else Path(item['grid'])
+        # A row without a support raster points at the original, or at select's copy of it (coarse fill
+        # dropped); the original the selection names is what gets measured and pinned either way.
+        path = Path(originals.get(item['selection_id']) or item['grid'])
         digest = _sha256(path)
         if digest != item['original_sha256']:
             raise ValueError(f"{item['selection_id']}: original {path} hashes to {digest}, "
