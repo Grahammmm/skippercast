@@ -30,6 +30,10 @@ body.coast-readable {
 .coast-readable nav a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--muted); font-size: var(--text-13); text-decoration: none; }
 .coast-readable nav a:hover { color: var(--text); }
 .coast-readable main { min-height: 50vh; }
+.coast-readable a.button {
+  display: inline-flex; align-items: center; min-height: var(--touch-min); padding: 0 var(--space-4);
+  border: 1px solid var(--blue); border-radius: var(--radius-sm); font-weight: var(--weight-semibold); text-decoration: none;
+}
 @media (scripting: none) {
   .coast-readable #skill-rows, .coast-readable #status-rows, .coast-readable [data-i18n-lead="status.intro"] { display: none; }
 }

@@ -1,0 +1,1 @@
+- Eleven more places have a page under `/places`, among them Santa Cruz Wharf, Capitola Wharf, Avila Pier and the Moss Landing and Monterey ramps. They stay hidden until the public pages are switched on.

@@ -202,11 +202,23 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     store = base / "counts" / "boat-pages.json"
     pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
-    rows = rematch(read_rows(files), registry, lengths, region_port)
+    stored = read_rows(files)
+    ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
+              if args.reach_table else zones.TRIP_RANGE_NM)
+    # A table that lacks a trip type would drop those trips and shrink the map.
+    lacking = sorted({str(row["trip_type"]) for row in stored if zones.trip_range(row.get("trip_type")) is not None
+                      and zones.trip_range(row["trip_type"], ranges) is None})
+    if lacking:
+        raise ValueError(f"the reach table has no reach for these trip types: {lacking}")
+    rows = rematch(stored, registry, lengths, region_port)
     group = zones.GROUPS[args.group]
     trips, skipped = zones.load_trips(rows, port_of=lambda city: match.port_id(city, region_port),
-                                      area_ports=ports, seasons=region.seasons, group=group)
-    reach = max((r for _, r in zones.TRIP_RANGE_NM), default=0.0) + 2.0
+                                      area_ports=ports, seasons=region.seasons, group=group, ranges=ranges)
+    # Missing inputs, or inputs of other boats, drop every trip. An empty map would then replace the earlier one.
+    if not trips:
+        raise ValueError(f"no usable trip for this area, so no map: {len(stored)} stored boat-days, {len(lengths)} boat-page "
+                         f"lengths, {len(registry)} registry boats, left out {dict(sorted(skipped.items()))}")
+    reach = max(nm for _, nm in ranges) + 2.0
     lats, lons = [p[0] for p in ports.values()], [p[1] for p in ports.values()]
     dlat, dlon = reach / 60.0, reach / (60.0 * math.cos(math.radians(sum(lats) / len(lats))))
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
@@ -215,19 +227,15 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)
     areas = zones.parse_areas(area_features)
     blocks, wholly_protected = zones.screen_blocks(blocks, areas)
-    rows_out, counts, dropped = [], Counter(), Counter()
+    shown, counts, dropped = [], Counter(), Counter()
     for season in region.seasons:
         season_trips = [t for t in trips if t.season == season]
         bands, lost = zones.fleet_bands(season_trips, args.min_boats, args.min_owners)
         dropped[season] = sum(len(b.trips) for b in lost)
         found, c = zones.build_zones(blocks, bands, ports, season=season, group=args.group,
                                      min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm)
-        rows_out += found
+        shown += found
         counts.update({f"{season}:{k}": v for k, v in c.items()})
-    by_key = {t.key: t for t in trips}
-    violations = zones.differencing_violations(rows_out, by_key, args.min_boats, args.min_owners)
-    leaky = {frozenset(z["_trip_keys"]) for z in rows_out if z["zone"] in {b for _, b in violations}}
-    shown = [z for z in rows_out if frozenset(z["_trip_keys"]) not in leaky]
     for z in shown:
         z.pop("_trip_keys")
     out = _private_dir(base / "zones")
@@ -240,13 +248,16 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                "protected": {"areas": len(areas), "blocks_wholly_inside": wholly_protected,
                              "blocks_partly_inside": sum(b.protected > 0 for b in blocks),
                              "data_last_edit": area_layer.get("data_last_edit")},
-               "zones": {"shown": len(shown), "differencing_suppressed": len(rows_out) - len(shown),
+               "zones": {"shown": len(shown),
+                         "differencing_suppressed": sum(counts[f"{season}:differencing-suppressed"] for season in region.seasons),
                          "by_season": dict(Counter(z["season"] for z in shown)), **dict(sorted(counts.items()))},
                "seasons_shown": sorted({z["season"] for z in shown}),
                "boats_min": min((z["fleet"]["boats"] for z in shown), default=0),
                "owners_min": min((z["fleet"]["owners"] for z in shown), default=0)}
     method = {"min_boats": args.min_boats, "min_owners": args.min_owners, "decay_nm": args.decay_nm,
-              "trip_range_nm": [list(r) for r in zones.TRIP_RANGE_NM], "track_data": "none",
+              "trip_range_nm": [list(r) for r in ranges],
+              "trip_range_source": "private table" if args.reach_table else "assumed", "track_data": "none",
+              "order": "survey_rank only: survey samples x catch per angler, tested at ports with tracked boats",
               "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
               "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed"}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
@@ -256,6 +267,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
         {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in rings[z["zone"]]]]},
          "properties": {"zone": z["zone"], "season": z["season"], "trips": z["fleet"]["trips"],
                         "boats": z["fleet"]["boats"], "owners": z["fleet"]["owners"],
+                        "survey_rank": z["score"]["survey_rank"],
                         "effort_ratio": z["score"]["effort_ratio"], "catch_ratio": z["score"]["catch_ratio"],
                         "boat_identity": z["fleet"]["boat_identity"], "protected_share": z["protected"]["share"],
                         "evidence_partial": z["fleet"]["evidence_partial"],
@@ -284,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")
+    z.add_argument("--reach-table", help="private JSON [[trip-type pattern, one-way nm], ...] (default: assumed reach)")
     z.add_argument("--min-boats", type=int, default=3)
     z.add_argument("--min-owners", type=int, default=3)
     z.add_argument("--decay-nm", type=float, default=10.0, help="distance decay of the expected-effort baseline")

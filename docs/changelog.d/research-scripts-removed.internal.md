@@ -1,0 +1,1 @@
+- The research scripts that nothing else used, their tests and the three `research-*` workflows are no longer on `main`. Commit `c95eada7b2b` still has them all; `research/README.md` lists the published files they built.

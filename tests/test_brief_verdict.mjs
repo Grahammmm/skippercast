@@ -179,6 +179,11 @@ test('the most serious alert leads the day, and one that starts later hides noth
   const shoreDay = {profile: 'shore', shore: {hours: TIMES.map(t => ({at: new Date(t * 1000).toISOString(), verdict: 'Calmer', reasons: ['Small surf']}))}};
   for (const [name, limit] of [['boat', alerts => boatVerdict(brief({alerts}), forecast(), NOW, TZ).limit], ['shore', alerts => profileVerdict(brief({...shoreDay, alerts}), NOW, TZ).limit]]) {
     assert.match(limit([sca, gale]), /^Gale Warning in effect\. /, name);
+    // At 5 am the first rated hour is 8 am. A 7 am warning is still in the future.
+    const later = {...gale, onset: '2026-10-13T14:00:00Z'};
+    assert.match(limit([sca, later]), /^Gale Warning from 7 am\. Small Craft Advisory in effect\. /, name);
+    assert.match(limit([later]), /^Gale Warning from 7 am\. (?!.*in effect)/, name);
+    assert.match(limit([{...gale, onset: NOW.toISOString()}]), /^Gale Warning in effect\. /, name);
     assert.match(limit([sca, {...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. Small Craft Advisory in effect\. /, name);
     assert.match(limit([{...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. (?!.*in effect)/, name);
     assert.match(limit([{event: 'Gale Watch'}, sca]), /^Small Craft Advisory in effect\. /, name);
