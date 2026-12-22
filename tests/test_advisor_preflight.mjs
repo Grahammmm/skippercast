@@ -27,7 +27,7 @@ function checkout({runbooks = RUNBOOKS, threat = '## Text Advisor\n'} = {}) {
 function deployment(overrides = {}) {
   const adminHealth = {replies_enabled: true, relay: {state: 'up', failures: 0, checked_at: '2026-10-20T15:45:00Z', last_ok_at: '2026-10-20T15:45:00Z'},
     queue: {stale_queued: 0, oldest_queued_at: null, held_outbound: 0, failed_today: 0}, vision: [{name: 'claude', configured: true, down_until: null}],
-    texting: {phone_key: true, webhook_token: true, twilio: false, same_number: false, web_chat_private: true}, social_enabled: true, beta: {regions: null, langs: null},
+    texting: {phone_key: true, webhook_token: true, twilio: false, same_number: false, web_chat_private: true, public_base: BASE}, social_enabled: true, beta: {regions: null, langs: null},
     caps: {day: '2026-10-20', llm: {used: 3, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, reviews: {open: 1},
     meta: {configured: true, quota_usage: 1, quota_total: 50, checked_at: '2026-10-20T15:50:00Z', error: null}, inbox: {enabled: false, public_replies: false, webhook_ready: true}};
   const routes = {
@@ -120,7 +120,7 @@ test('what fails: advisor off, no session, replies off on live, stale rules, too
 // a dead link, or a reply from another number.
 test('a Twilio launch: ready without the Mac relay or Meta; every missing piece fails by name', async () => {
   const twilio = {'/api/advisor/health': [200, {enabled: true, channel: 'twilio', providers: ['claude'], relay: null}]};
-  const health = change => { const h = structuredClone(deployment().routes['/api/admin/health'][1]); Object.assign(h, {relay: null, social_enabled: false, meta: {configured: false}, texting: {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true}}); change?.(h); return {'/api/admin/health': [200, h]}; };
+  const health = change => { const h = structuredClone(deployment().routes['/api/admin/health'][1]); Object.assign(h, {relay: null, social_enabled: false, meta: {configured: false}, texting: {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true, public_base: BASE}}); change?.(h); return {'/api/admin/health': [200, h]}; };
   const check = async routes => (await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({...twilio, ...health(), ...routes}).fetcher, root: checkout(), now: NOW})).filter(r => r.status === 'fail').map(r => `${r.id} ${r.title}: ${r.detail}`);
   assert.deepEqual(await check({}), []);
   for (const [name, routes, want] of [
@@ -131,6 +131,7 @@ test('a Twilio launch: ready without the Mac relay or Meta; every missing piece 
     ['replies come from another number', health(h => { h.texting.same_number = false; }), /^3 Twilio.*same number false/],
     ['the pilot regions are still set', health(h => { h.beta.regions = ['morro-bay']; }), /^2 .*morro-bay/],
     ['the old web chat is open to everyone', health(h => { h.texting.web_chat_private = false; }), /^2 The old web chat/],
+    ['links and the signature use another address', health(h => { h.texting.public_base = `${BASE}/old`; }), /^4 .*ADVISOR_PUBLIC_BASE.*\/old$/],
     ['the preview caps are still set', health(h => { h.caps.llm.limit = 60; }), /^8 /],
     ['port pages are private', {'/ports/morro-bay': [404, '']}, /^19 .*\/ports\/morro-bay 404/],
     ['species pages are private', {'/species/rockfish': [404, '']}, /^19 .*\/species\/rockfish 404/],
@@ -145,7 +146,7 @@ test('a Twilio launch: ready without the Mac relay or Meta; every missing piece 
   }
   // A Worker from before this check does not report these fields: that is a fail, never a pass.
   const old = await check(health(h => { delete h.texting; delete h.beta; delete h.vision[0].configured; }));
-  assert.deepEqual(old.map(f => f.split(' ')[0]).sort(), ['2', '2', '3', '4', '4', '4']);
+  assert.deepEqual(old.map(f => f.split(' ')[0]).sort(), ['2', '2', '3', '4', '4', '4', '4']);
   // With Instagram switched on, its keys and quota are required again.
   assert.deepEqual((await check(health(h => { h.social_enabled = true; }))).map(f => f.split(' ')[0]), ['4', '12']);
   // The page must give the periods the code uses.

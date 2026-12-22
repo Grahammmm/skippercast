@@ -474,8 +474,8 @@ dbTest('health: relay state, queued messages older than 2 minutes, held outbound
   const twilio = {ADVISOR_CHANNEL: 'twilio', ADVISOR_NUMBER: '+15555550199', ADVISOR_WEBHOOK_TOKEN: 'w'.repeat(43), TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`, TWILIO_AUTH_TOKEN: 'tw-PLACEHOLDER', TWILIO_FROM: '+15555550199'};
   const PHONE_KEY = Buffer.alloc(32, 7).toString('base64');
   const texting = async extra => { const body = await (await get(real, {...env, ...twilio, ...extra}, '/api/admin/health', ADMIN)).text(); for (const secret of ['tw-PLACEHOLDER', 'inv-PLACEHOLDER', 'wwww', '5550199', '000000', PHONE_KEY.slice(0, 8)]) assert.ok(!body.includes(secret), secret); return JSON.parse(body).texting; };
-  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: PHONE_KEY, ADVISOR_WEB_INVITE: 'inv-PLACEHOLDER'}), {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true});
-  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: '', ADVISOR_WEBHOOK_TOKEN: '', TWILIO_AUTH_TOKEN: '', TWILIO_FROM: '+15555550100'}), {phone_key: false, webhook_token: false, twilio: false, same_number: false, web_chat_private: false});
+  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: PHONE_KEY, ADVISOR_WEB_INVITE: 'inv-PLACEHOLDER'}), {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true, public_base: 'https://skippercast.com'});
+  assert.deepEqual(await texting({ADVISOR_PHONE_KEY: '', ADVISOR_WEBHOOK_TOKEN: '', TWILIO_AUTH_TOKEN: '', TWILIO_FROM: '+15555550100'}), {phone_key: false, webhook_token: false, twilio: false, same_number: false, web_chat_private: false, public_base: 'https://skippercast.com'});
   // A key that is set but cannot store a text: too short, 31 or 33 bytes, hex, not base64.
   for (const bad of ['pk', Buffer.alloc(31, 7).toString('base64'), Buffer.alloc(33, 7).toString('base64'), '07'.repeat(32), '*'.repeat(44), ' ']) assert.equal((await texting({ADVISOR_PHONE_KEY: bad})).phone_key, false, bad);
   assert.equal((await texting({ADVISOR_NUMBER: '', TWILIO_FROM: ''})).same_number, false, 'two missing numbers are not the same number');

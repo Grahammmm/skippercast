@@ -48,7 +48,7 @@ export interface AdminHealth {
   beta: BetaScope;
   social_enabled: boolean;
   // AGE-6621: what answering a text needs, as yes or no; never a value. phone_key: it works, by the function that stores a text. same_number: Twilio sends from the number people text.
-  texting: {phone_key: boolean; webhook_token: boolean; twilio: boolean; same_number: boolean; web_chat_private: boolean};
+  texting: {phone_key: boolean; webhook_token: boolean; twilio: boolean; same_number: boolean; web_chat_private: boolean; public_base: string};
 }
 
 const count = async (db: D1Database, sql: string, ...args: unknown[]): Promise<number> => (await db.prepare(sql).bind(...args).first<{n: number}>())?.n ?? 0;
@@ -114,7 +114,7 @@ export async function adminHealth(env: Env, now: number = Date.now(), deps: {met
     beta: betaScope(env),
     social_enabled: settings.socialEnabled,
     texting: {phone_key: await deriveKeys(env.ADVISOR_PHONE_KEY ?? '').then(() => true, () => false), webhook_token: Boolean(env.ADVISOR_WEBHOOK_TOKEN?.trim()),
-      twilio: twilioConfig(env) !== null, same_number: settings.number !== null && env.TWILIO_FROM?.trim() === settings.number, web_chat_private: webInviteOn(env)},
+      twilio: twilioConfig(env) !== null, same_number: settings.number !== null && env.TWILIO_FROM?.trim() === settings.number, web_chat_private: webInviteOn(env), public_base: settings.publicBase},
   };
 }
 

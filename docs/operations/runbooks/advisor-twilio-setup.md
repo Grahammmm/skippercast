@@ -30,7 +30,7 @@ Twilio's reviewers open the first two pages and look for how people opt in. Text
 
 - [ ] The privacy page names SkipperCast, says what we keep and for how long, says that mobile numbers and the consent to texts are not sold or shared for marketing ("We do not sell or share your SMS opt-in data …"), and gives the message frequency and "message and data rates may apply".
 - [ ] The terms page gives the program name and what it does, message frequency, "message and data rates may apply", STOP and HELP in bold, a contact, a link to the privacy page, and "Carriers are not liable for any delayed or undelivered messages".
-- [ ] The port and species pages are public (`PUBLIC_PAGES_ENABLED`).
+- [ ] The port and species pages are public (`PUBLIC_PAGES_ENABLED`). The deploy workflow does not pass this setting on yet, so setting the variable alone does nothing: the port pages work adds that. Texting waits for it.
 - [ ] *Check:* `node scripts/advisor/preflight.mjs` passes item 19 and finds nothing missing for item 15. It only looks for words there, so read both pages against this list yourself.
 
 ## 4. Campaign

@@ -187,6 +187,8 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
       (ah.vision ?? []).map(v => `${v.name}${v.configured ? '' : ' (no key)'}${v.down_until ? ' (down)' : ''}`).join(', ') || 'none');
     for (const [name, field, bad] of [['ADVISOR_PHONE_KEY', 'phone_key', 'not set, or not 32 bytes in base64: no text can be stored'], ['ADVISOR_WEBHOOK_TOKEN', 'webhook_token', 'not set']])
       add('4', `${name} set`, ah.texting?.[field] === true ? 'pass' : 'fail', ah.texting ? (ah.texting[field] ? 'set' : bad) : 'not reported by this build');
+    // The links in texts start with it, and so does the address Twilio's signature is checked against: with another one, links are dead and every text is refused.
+    add('4', 'Texts use this site\'s address (ADVISOR_PUBLIC_BASE unset, or the same)', ah.texting?.public_base === base ? 'pass' : 'fail', ah.texting?.public_base ?? 'not reported by this build');
     add('4', 'Instagram webhook secrets (for the inbox, after App Review)', ah.inbox?.webhook_ready ? 'pass' : 'manual', ah.inbox?.webhook_ready ? 'set' : 'not set: needed only for TA-O5');
   } else add('4', 'Secrets seen by the admin health', 'fail', adminWhy);
   add('4', 'Every secret and variable in Owner to-do, D and E is set', 'manual', '', 'gh secret list; gh variable list');

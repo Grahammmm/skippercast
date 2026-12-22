@@ -26,7 +26,7 @@ function checkout({plan = PLAN, runbooks = RUNBOOKS} = {}) {
 }
 function deployment(overrides = {}, boats = ['one', 'two', 'three']) {
   const health = {replies_enabled: true, relay: {state: 'up', failures: 0, checked_at: 'x'}, queue: {stale_queued: 0, held_outbound: 0}, vision: [{name: 'claude', configured: true}],
-    texting: {phone_key: true, webhook_token: true, web_chat_private: true}, social_enabled: true, beta: {regions: null, langs: null},
+    texting: {phone_key: true, webhook_token: true, web_chat_private: true, public_base: BASE}, social_enabled: true, beta: {regions: null, langs: null},
     caps: {llm: {used: 1, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, meta: {configured: true, quota_usage: 1, quota_total: 50, page_token: 'EAAB' + 'q9Z'.repeat(20)}, inbox: {webhook_ready: true}};
   const routes = {
     '/api/health': [200, {build: 'b1'}], '/api/advisor/health': [200, {enabled: true, channel: 'bluebubbles', providers: ['claude']}], '/api/admin/health': [200, health],
