@@ -1,5 +1,5 @@
 """GEFS same-cycle reuse is gated on the saved ordered forecast-point coordinates (offline, synthetic)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import tempfile
@@ -10,6 +10,8 @@ from skippercast.forecast import ensemble
 
 CYCLE = datetime(2026, 9, 27, 0, tzinfo=timezone.utc)
 NOW = datetime(2026, 9, 27, 5, tzinfo=timezone.utc)
+OLDER = CYCLE - timedelta(hours=6)
+LATEST_CYCLE = ensemble.latest_cycle
 NAN, INF = float('nan'), float('inf')
 
 
@@ -142,6 +144,56 @@ class ReuseTests(unittest.TestCase):
         self.first({'a': [(35.5, -121.0)]})
         self.assertEqual(self.build({'a': [(35.5, -121.0)], 'b': [(36.0, -122.0)]})['state'], 'built')
         self.assertEqual(len(self.collector.calls), 1)
+
+    def test_an_older_cycle_never_replaces_the_published_one(self):
+        points = {'a': [(35.5, -121.0)]}
+        # The same points, moved points and an added region: a changed map waits for the next run too.
+        for regions in (points, {'a': [(35.9, -121.0)]}, {**points, 'b': [(36.0, -122.0)]}):
+            for force in (False, True):
+                with self.subTest(regions=regions, force=force):
+                    shutil_rm(self.tmp)
+                    self.first(points)
+                    before = self.region_file('published').read_bytes()
+                    with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
+                        status = self.build(regions, force=force)
+                    self.assertEqual((status['status'], status['state'], status['cycle']), ('ok', 'current', ensemble.stamp(CYCLE)))
+                    self.assertEqual(self.collector.calls, [])
+                    self.assertEqual(self.region_file('out').read_bytes(), before)
+
+    def test_a_partly_published_newest_run_does_not_bring_back_an_older_one(self):
+        # The control member of the newest run is up and the last one is not, so the search falls back six hours.
+        points = {'a': [(35.5, -121.0)]}
+        partial = lambda url: ensemble.cycle_prefix(OLDER) in url or url.startswith(ensemble.gefs_url(CYCLE, 0, 0))
+        for force in (False, True):
+            with self.subTest(force=force):
+                shutil_rm(self.tmp)
+                self.first(points)
+                with patch.object(ensemble, 'latest_cycle', LATEST_CYCLE), patch.object(ensemble, 'MEMBERS', 2):
+                    self.assertEqual(LATEST_CYCLE(NOW, exists=partial), OLDER)
+                    status = ensemble.build(self.tmp / 'out', self.published, force, now=NOW, regions=points, exists=partial,
+                                            log=lambda *_: None)
+                self.assertEqual((status['state'], status['cycle']), ('current', ensemble.stamp(CYCLE)))
+                self.assertEqual(self.collector.calls, [])
+
+    def test_an_older_cycle_replaces_a_damaged_or_future_one(self):
+        # Nothing usable is published, so an older run is better than none.
+        def absent(path): path.unlink()
+        def broken(path): path.write_text('{not json')
+        def other_run(path): path.write_text(json.dumps({**json.loads(path.read_text()), 'cycle': 1}))
+        def empty(path): path.write_text(json.dumps({**json.loads(path.read_text()), 'points': []}))
+        for damage in (absent, broken, other_run, empty):
+            with self.subTest(damage.__name__):
+                shutil_rm(self.tmp)
+                self.first({'a': [(35.5, -121.0)]})
+                damage(self.region_file('published'))
+                with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
+                    status = self.build({'a': [(35.5, -121.0)]}, force=True)
+                self.assertEqual((status['state'], status['cycle']), ('built', ensemble.stamp(OLDER)))
+        shutil_rm(self.tmp)
+        future = NOW + timedelta(hours=7)
+        with patch.object(ensemble, 'latest_cycle', lambda now, **_: future):
+            self.first({'a': [(35.5, -121.0)]})
+        self.assertEqual(self.build({'a': [(35.5, -121.0)]})['cycle'], ensemble.stamp(CYCLE))
 
 
 def shutil_rm(root):
