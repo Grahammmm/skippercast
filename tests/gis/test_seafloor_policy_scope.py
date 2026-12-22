@@ -154,6 +154,13 @@ class ClassifiedPolicyScopeTests(unittest.TestCase):
             self.assertEqual(subprocess.check_output(['git','rev-parse','--is-shallow-repository'],
                 cwd=shallow,text=True).strip(),'false')
 
+    def test_a_changelog_note_keeps_the_scope_and_any_other_doc_does_not(self):
+        old, new = document(), document(policy('new', ['cambria-r02']))
+        note = scoped_policy_change(old, new, [POLICY, 'docs/changelog.d/estero-policy.md'], inventory())
+        self.assertEqual(note, scoped_policy_change(old, new, [POLICY], inventory()))
+        self.assertIsNotNone(note)
+        self.assertIsNone(scoped_policy_change(old, new, [POLICY, 'docs/seafloor.md'], inventory()))
+
     def test_policy_snapshots_use_complete_production_validation(self):
         reaches=inventory()
         good=document(reviewed_policy('source',['cambria-r02']))

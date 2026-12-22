@@ -509,6 +509,20 @@ through `contactStateWrite` (one statement that writes only while the named
 contacts still exist), so a turn already in flight cannot put one back. The contact row itself is deleted; a later
 text from the same number starts fresh. Reply with one confirmation text
 before deleting the contact (the send needs the number).
+After STOP (AGE-6621), `forget me` works without START: it erases at once and
+sends nothing, because we may not text a stopped number to ask or to confirm.
+`delete` works too when we asked for it within 24 hours before the STOP. The
+contact row of a stopped number is then emptied instead of deleted: under a new
+id it keeps only `phone_hash`, `phone_enc` and `status='stopped'`, so the erase
+does not undo the opt-out (`outbound-guard.ts` and the inbound path both read
+it), a key rotation carries it over (`scripts/advisor/rekey-phones.mjs`) and
+START answers as usual. A STOP still waiting in the queue when the erase commits
+counts as well. Only the command parser decides what is STOP: if a text arrives
+that it has not read, the erase undoes itself, reads again and retries. Any other
+text stored before the erase commits is erased with the rest, and one that
+arrives later is stored under the contact that is left, never under the erased
+id (`inbound.ts`). A web-only or
+Instagram-only contact has no number we could text first, so its row is deleted.
 
 **"send me my data"**: writes the export to R2 and texts a signed link valid
 24 hours (`/my-data#<token>`; hardening: the token is the fragment and the page

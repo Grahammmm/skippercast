@@ -24,6 +24,7 @@ REACH_TIMEOUT_SECONDS = 60 * 60
 CLASSIFIED_POLICY_PATH = 'catalog/classified-habitat-policy.json'
 CLASSIFIED_POLICY_PROFILE = 'original-rugose-classified-area-v1'
 CLASSIFIED_POLICY_CHANGELOG = 'CHANGELOG.md'
+CLASSIFIED_POLICY_NOTES = 'docs/changelog.d/'
 # Per-run provenance that changes on every re-check of the same screen. Publication
 # re-reads the private snapshot itself, so the committed copies are only a record.
 # physical_input_hash is a digest of the upstream input files (a re-issued file with the
@@ -77,8 +78,8 @@ def publication_origin(error):
 def scoped_policy_change(old, new, changed_paths, reach_rows):
     """Scope policy plus optional changelog deltas; reject every other cochange."""
     if (CLASSIFIED_POLICY_PATH not in changed_paths
-            or not set(changed_paths).issubset({CLASSIFIED_POLICY_PATH,
-                                                CLASSIFIED_POLICY_CHANGELOG})):
+            or any(path not in (CLASSIFIED_POLICY_PATH, CLASSIFIED_POLICY_CHANGELOG)
+                   and not path.startswith(CLASSIFIED_POLICY_NOTES) for path in changed_paths)):
         return None
 
     def rows(document):

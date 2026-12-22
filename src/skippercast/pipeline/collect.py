@@ -8,6 +8,7 @@ import json
 import os
 import re
 import threading
+import time
 from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -387,6 +388,40 @@ def source(ident, name, kind, url, max_age, loader, now, previous=None, client_f
     return result
 
 
+# One daily run collects every region in turn inside a 25-minute job, and publishes only at the end. An optional layer
+# whose host is slow or erroring is asked again by each region: on 2026-12-17 (the PDO index) and 2026-12-21 (CoastWatch
+# ERDDAP) that used up the job, so no forecast, tide or advisory was published either. So once an optional source's
+# failed reads have taken this many seconds in one run, the remaining regions keep its last good copy without asking.
+# Successful reads never count, and the forecast, buoy, tide, advisory, rule and boundary sources are always asked.
+# 60 s: one timed-out read (two 25 s tries) is forgiven, a second or one long hang is not.
+OPTIONAL_FAILURE_SECONDS = 60.0
+OPTIONAL_KINDS = frozenset({"grid", "astronomy", "wave-buoy", "river-gauge", "climate-index", "hab-sampling",
+                            "ifcb-imaging", "ssh-anomaly", "mooring", "glider", *ERDDAP_BATCH})
+_FAILED_SECONDS = {}  # (run clock, source id) -> seconds its failed reads have taken; regions of a run share the clock
+_FAILED_LOCK = threading.Lock()
+_clock = time.monotonic
+
+
+def budgeted(read, ident, kind, now):
+    """``read(skip)`` for one source; an optional source past its failure budget in this run is read with a ``skip``
+    loader, which raises before any request, so ``source`` keeps the last good copy and says why."""
+    if kind not in OPTIONAL_KINDS:
+        return read(None)
+    key = (now, ident)
+    with _FAILED_LOCK:
+        spent = _FAILED_SECONDS.get(key, 0.0)
+    if spent >= OPTIONAL_FAILURE_SECONDS:
+        def skip(_client):
+            raise RuntimeError(f"Not asked: failed reads of this source already took {spent:.0f} s in this run")
+        return read(skip)
+    started = _clock()
+    result = read(None)
+    if result["status"] in ("failed", "retained"):  # source() sets these only when the read or its checks raised
+        with _FAILED_LOCK:
+            _FAILED_SECONDS[key] = _FAILED_SECONDS.get(key, 0.0) + _clock() - started
+    return result
+
+
 def legacy_chlorophyll_access_hold(_client):
     # CoastWatch excludes /thredds/ in robots.txt. Keep the scheduled feed
     # visibly degraded until a documented, permitted source is qualified.
@@ -702,12 +737,14 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     def run(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)
-            return source(*job[:6], now=now, previous=old_sources.get(job[0]), client_factory=job[6])
+            return budgeted(lambda skip: source(*job[:5], skip or job[5], now=now, previous=old_sources.get(job[0]),
+                                                client_factory=job[6]), job[0], job[2], now)
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")
                 if r in stations.get("roles", {}) and
                 job[0] in ("buoy-" + stations[r], "buoy-" + stations[r] + "-swell")), None)
         if role not in stations.get("roles", {}):
-            return source(*job, now=now, previous=old_sources.get(job[0]))
+            return budgeted(lambda skip: source(*job[:5], skip or job[5], now=now, previous=old_sources.get(job[0])),
+                            job[0], job[2], now)
         def read_station(used, old):
             if role == "tide":
                 params = {**tide_params, "station": used}
