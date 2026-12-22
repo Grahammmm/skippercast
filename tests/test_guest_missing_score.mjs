@@ -78,6 +78,54 @@ test('a trip with no wind, no seas or no forecast at all never scores above the 
   }
 });
 
+/** The nearshore wave feed for one point, as the pipeline writes it: `feet` and `period` every three hours. */
+const nearshore = ([id, name, lat, lon], feet, period, {issued = NOW - 3 * 3600, bad = {}} = {}) => {
+  const iso = t => new Date(t * 1000).toISOString(), hours = Array.from({length: 9}, (_, i) => ({at: iso(NOW - 2 * 3600 + i * 3 * 3600), waveFt: feet, periodS: period, qualityFlag: 1, secondaryFlag: 0, ...bad}));
+  return {region_id: 'morro-bay', source_id: 'cdip-mop', schema_version: 1, generated_at: iso(NOW - 3600), sources: [{id: 'cdip-' + id, issuedAt: iso(issued), kind: 'forecast', outcome: 'ok'}],
+    nearshore: [{id, sourceId: 'cdip-' + id, name, lat, lon, issuedAt: iso(issued), fetchedAt: iso(NOW - 3600), hours}]};
+};
+const MORRO = ['SL345', 'Morro Rock', 35.36503, -120.87659], PISMO = ['SL097', 'Pismo Beach Pier', 35.13593, -120.6609];
+let copies = 0;
+/** One outlook on the shore or under water, with its own copy of the module that holds the wave feed. `feed` null is a failed read. */
+async function coastal(mode, spot, feed, values, change = () => {}) {
+  const places = await data('places'), guide = await data('guide'), {outlook} = await load('day'), {lookup, reference} = await load('coast-names');
+  const name = edition.staticFiles.findLast(f => f.startsWith('conditions.') && f.endsWith('.js')), fetched = globalThis.fetch;
+  const styleGuide = await import(pathToFileURL(join(root, name)).href + '?copy=' + ++copies);
+  const area = places.areas.find(a => a.region === 'morro-bay'), place = spot ? reference(places, lookup(spot)).place : places.ports.find(p => p.id === 'morro-bay');
+  const hours = Array.from({length: 13}, (_, i) => [NOW + i * 3600, ...values]), point = {seaAt: NOW, windAt: NOW, hours, coast: hours.map(([t, wind, gust]) => [t, wind, gust, 0])};
+  const pack = {id: 'morro-bay', saved: NOW, points: {[place.point]: point}, buoys: [], tides: {}, zones: area.zones.map(zone => ({zone, checked: NOW, events: []})), shore: []};
+  change(point);
+  globalThis.fetch = async () => feed ? new Response(JSON.stringify(feed), {headers: {'content-type': 'application/json'}}) : new Response('', {status: 503});
+  try { await styleGuide.load(place, mode, NOW, () => {}); } finally { globalThis.fetch = fetched; }
+  return outlook({places, guide, place, area, mode, target: mode === 'Shore' ? 'surfperch' : 'halibut', view: 'trip', day: '2026-12-18', slot: 7, now: NOW, offline: false, pack, styleGuide});
+}
+
+test('shore and dive scores at a wave point never rise when its waves, or the wind or rain, go missing', async () => {
+  for (const [mode, spot, point] of [['Shore', null, MORRO], ['Shore', 'p62', PISMO], ['Spearfishing', null, MORRO]]) for (const [day, feet, period] of [['rough', 9, 15], ['bumpy', 4, 9], ['calm', 1, 8]]) {
+    const where = `${mode} ${spot ?? 'morro-bay'}, ${day}`, full = await coastal(mode, spot, nearshore(point, feet, period), DAYS[day]);
+    assert.equal(full.style.feet, feet, `${where}: the wave point is read`);
+    assert.equal(full.fishing.partial, false, `${where}: nothing is missing`);
+    const gaps = {
+      'no wave height': [nearshore(point, null, period)], 'no wave period': [nearshore(point, feet, null)], 'a failed quality check': [nearshore(point, feet, period, {bad: {secondaryFlag: 1}})],
+      'a failed read': [null], 'an old run': [nearshore(point, feet, period, {issued: NOW - 20 * 3600})], 'another point': [nearshore(['SL999', ...point.slice(1)], feet, period)],
+      'no wind': [nearshore(point, feet, period), p => { for (const h of p.coast) h[1] = h[2] = null; }], 'no rain': [nearshore(point, feet, period), p => { for (const h of p.coast) h[3] = null; }],
+      'no wind and no waves': [null, p => { p.coast = []; p.hours = []; }],
+    };
+    for (const [name, [feed, change]] of Object.entries(gaps)) {
+      const {fishing} = await coastal(mode, spot, feed, DAYS[day], change);
+      assert.ok(fishing.score <= full.fishing.score, `${where}, ${name}: ${fishing.score} > ${full.fishing.score}`);
+      assert.ok(fishing.partial && fishing.cap <= 4 && fishing.score >= 1, `${where}, ${name}: Limited data, at most 4`);
+    }
+  }
+});
+
+test('a dive entry that never reads the wave point is not marked down for it', async () => {
+  const [read, failed] = [await coastal('Spearfishing', 'p62', nearshore(PISMO, 1, 8), DAYS.calm), await coastal('Spearfishing', 'p62', null, DAYS.calm)];
+  assert.equal(read.style.feet, null);
+  assert.deepEqual([read.style.gap, read.fishing.score], [0, failed.fishing.score]);
+  assert.ok(read.fishing.partial);
+});
+
 test('a page with no download yet keeps its season guide score', async () => {
   const {fishingHour} = await load('outlook');
   const h = fishingHour({mode: 'Boat', now: NOW, base: 6, loaded: false, profile: [.24, .21, .3], turns: [], sun: null}, {recent: false, checked: false, warnings: [], rows: []}, NOW);
