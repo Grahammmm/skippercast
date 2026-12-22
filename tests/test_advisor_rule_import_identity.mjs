@@ -10,7 +10,7 @@ import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const NOW = Date.parse('2026-06-01T00:00:00Z');
 const species = (name, bag) => ({name, bag, season: 'Open all year'});
-const file = (jurisdiction, spec) => ({jurisdiction, data: {species: spec, sources: {}, official_map_url: 'https://example.invalid/map'}});
+const file = (jurisdiction, spec) => ({jurisdiction, data: {species: spec, sources: {}, official_map_url: 'https://example.invalid/map', reviewed_at: '2026-05-01T00:00:00Z'}});
 const DUP = 'Duplicate imported rule: california-central/*/halibut';
 
 test('canonical_species_alias_collision_is_refused_in_both_orders', () => {

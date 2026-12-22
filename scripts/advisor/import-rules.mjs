@@ -11,7 +11,7 @@
 //
 // Every row starts as status 'review' (02: nothing is quotable as current until
 // an admin marks it 'active'), reviewed_at = the day a person checked its source
-// (the file's own date, never the import time: AGE-3341), review_due = now + 90 days
+// (the file's own date, never the import time: AGE-3341; without a valid one the import stops), review_due = now + 90 days
 // (or the season end, when that is sooner and still ahead). Ids are
 // deterministic, so running it twice changes nothing. Only this feed's
 // non-retired rows can be updated; changed content sends them back to 'review'.
@@ -27,6 +27,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {isDate} from '../../server/advisor/score/legal.ts';
 
 export const DATABASE = 'skippercast';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -156,13 +157,23 @@ export function rowsForFile({jurisdiction, data}) {
 export const ruleId = row => createHash('sha256').update([row.jurisdiction, row.region, row.species_key, row.species_key === 'other' ? row.species_label : ''].join('|')).digest('hex').slice(0, 32);
 
 const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
+/**
+ * When a person read a rule's source, as written there ("2026-12-06" or with a time). A date that is missing, unreadable or still
+ * to come stops the import: the import time in its place would tell an angler the rule was checked today. Still to come by the
+ * real clock, so a replay at an earlier `now` keeps the true date.
+ */
+function checkedAt(date, rule) {
+  const text = String(date ?? ''), at = isDate(text.slice(0, 10)) && /^.{10}(?:T.+)?$/.test(text) ? Date.parse(text) : NaN;
+  if (!(at <= Date.now())) throw new Error(`No valid review date (${text || 'missing'}): ${rule}`);
+  return new Date(at).toISOString();
+}
 /** Every row with its id, status 'review', reviewed_at from its source and review_due (90 days, or the season end when sooner and not past). */
 export function importRows(now = Date.now(), files = regulationFiles()) {
   const today = isoDay(now), due90 = isoDay(now + REVIEW_DAYS * DAY), stamp = new Date(now).toISOString();
   const out = files.flatMap(rowsForFile).map(row => {
     const end = /^\d{4}-\d{2}-\d{2}$/.test(row.season_close ?? '') && row.season_close >= today && row.season_close < due90 ? row.season_close : due90;
-    const {file_species, source_checked, ...rest} = row, checked = Date.parse(source_checked ?? '');
-    return {id: ruleId(row), ...rest, reviewed_at: checked < now ? new Date(checked).toISOString() : stamp, review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
+    const {file_species, source_checked, ...rest} = row;
+    return {id: ruleId(row), ...rest, reviewed_at: checkedAt(source_checked, `${row.jurisdiction}/${file_species}`), review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
   });
   return uniqueRows(out);
 }
@@ -171,7 +182,7 @@ export function datasetRows(now = Date.now(), rows = json('catalog/advisor/ca-ru
   return uniqueRows(rows.map(({id, checked, ...row}) => {
     const stamp = new Date(now).toISOString();
     return {...row, id: createHash('sha256').update(`${DATASET_ORIGIN}|${row.jurisdiction}|${id}`).digest('hex').slice(0, 32),
-      reviewed_at: `${checked}T00:00:00.000Z`, review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
+      reviewed_at: checkedAt(checked, `${row.jurisdiction}/${id}`), review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
       status: 'review', updated_by: UPDATED_BY, updated_at: stamp};
   }));
 }

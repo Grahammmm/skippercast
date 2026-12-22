@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, reviewedBy, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json'),
@@ -40,7 +40,7 @@ function regulationFiles() {
 
 function seeded(now = T0) {
   const {sql, db} = advisorDatabase();
-  sql.exec(importer.rulesSql(importer.importRows(now)));
+  sql.exec(importer.rulesSql(importer.importRows(now, reviewedBy(importer.regulationFiles(), now))));
   return {sql, db};
 }
 
@@ -303,6 +303,23 @@ dbTest('a feed row carries the day a person checked its source, never the import
   assert.deepEqual(result.rules.map(r => [r.source_name, r.checked]), [['CDFW Central Region rules', files.get('california-central').sources['rules-central'].reviewed_at.slice(0, 10)]]);
 });
 
+// #4770 RETURN: without a valid date the row was stamped with the import time, and the reply said a person checked it that day.
+test('a rule whose source has no valid review date stops the import; it is never given the import day', () => {
+  const now = Date.parse('2026-12-21T20:00:00Z'), files = (own, whole) => [{jurisdiction: 'california-central', data: {species: {lingcod: {bag: '2 fish', source_ids: ['rules']}},
+    sources: {rules: {name: 'CDFW', url: 'https://wildlife.ca.gov/x', ...(own === undefined ? {} : {reviewed_at: own})}}, ...(whole === undefined ? {} : {reviewed_at: whole})}}];
+  const feed = (own, whole) => importer.importRows(now, files(own, whole)).map(r => r.reviewed_at);
+  assert.deepEqual(feed('2026-11-14T22:08:33Z', '2026-10-01'), ['2026-11-14T22:08:33.000Z'], 'the source\'s own date');
+  assert.deepEqual(feed(undefined, '2026-10-01'), ['2026-10-01T00:00:00.000Z'], 'else its file\'s');
+  const dataset = checked => importer.datasetRows(now, [{id: 'r1', checked, jurisdiction: 'california-central', region: '*', species_key: 'lingcod'}]);
+  assert.equal(dataset('2026-12-06')[0].reviewed_at, '2026-12-06T00:00:00.000Z');
+  for (const bad of [undefined, null, '', 'pending', '1', '2026-13-01', '2026-02-30', '2026-12-06 or so', '2999-01-01', '2999-01-01T00:00:00Z']) {
+    const refused = {message: /^No valid review date \(.+\): california-central\//};
+    assert.throws(() => feed(undefined, bad), refused, `file: ${bad}`);
+    if (bad !== undefined && bad !== null) assert.throws(() => feed(bad, '2026-10-01'), refused, `source: ${bad}`);
+    assert.throws(() => dataset(bad), refused, `dataset: ${bad}`);
+  }
+});
+
 dbTest('a stored feed row with the import time gets its source date on the next import; an approved or edited row is left alone', async t => {
   const now = Date.parse('2026-12-21T20:00:00Z'), old = '2026-12-09T15:00:00.000Z';
   const {sql} = seeded(now);
@@ -419,7 +436,7 @@ test('the importer reads sizes, bags, seasons and sources from the file; every r
   for (const r of rows) {
     assert.equal(r.status, 'review', `${r.jurisdiction}/${r.species_key}`);
     assert.equal(r.region, '*');
-    assert.ok(r.reviewed_at <= new Date(T0).toISOString(), 'the day its source was checked, never later than the import');
+    assert.notEqual(r.reviewed_at, new Date(T0).toISOString(), 'the day its source was checked, not the import\'s');
     assert.ok(r.review_due <= '2027-01-02' && r.review_due >= '2026-10-04', r.review_due);
     assert.ok(r.source_name && /^https:\/\//.test(r.source_url), `${r.jurisdiction}/${r.species_key} has a source`);
   }
