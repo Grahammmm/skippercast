@@ -16,6 +16,7 @@ const importer = await import('../scripts/advisor/import-rules.mjs');
 const {answerFor} = await import('../server/advisor/answers/fishid.ts');
 const {seasonFor} = await import('../server/advisor/answers/planning.ts');
 const {closedOn, closedWindow, lookupGateRules} = await import('../server/advisor/answers/rules.ts');
+const {everyRowLegal, shutDays} = await import('../server/advisor/score/legal.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const NOW = Date.parse('2026-12-22T20:00:00Z');
@@ -37,6 +38,30 @@ function approved(t, feed) {
     rowFor: (key, region, at) => answerFor({candidates: [{species_key: key, label: key, confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1}, {db, region, now: Date.parse(at), language: 'en'}),
     season: (key, region, day, at) => seasonFor(db, region, key, key, [day], Date.parse(at), 'en')};
 }
+
+dbTest('the feed alone: the gap between two reviewed seasons reads double-check and the later one is used when it opens', async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+  const ask = day => seasonFor(db, 'san-diego', 'sheephead', 'sheephead', [day], Date.parse(`${day}T20:00:00Z`), 'en');
+  for (const day of ['2027-01-15', '2027-02-28']) {
+    const gap = await ask(day);
+    assert.deepEqual([gap.status, gap.stale], ['closed', true], `${day}: ${gap.line}`);
+    assert.match(gap.line, /double-check/);
+  }
+  for (const day of ['2027-03-01', '2027-03-31']) {
+    const open = await ask(day);
+    assert.deepEqual([open.status, open.stale], ['open', false], `${day}: ${open.line}`);
+  }
+  assert.equal((await ask('2027-04-01')).stale, true, 'past the last reviewed day');
+  // The later season's row changes nothing while the current one runs: best bets needs every row of a fish to agree.
+  const rows = await lookupGateRules(db, {region: 'san-diego', speciesKey: 'sheephead', now: NOW});
+  assert.equal(rows.length, 2);
+  assert.deepEqual(everyRowLegal(rows, 'sheephead', ['2026-12-23']).closed, undefined);
+  assert.equal(everyRowLegal(rows, 'sheephead', ['2026-12-23']).double_check, undefined);
+  assert.equal(shutDays([rows], ['sheephead'], ['2026-12-23']).size, 0);
+});
 
 for (const feed of [true, false]) {
   const data = feed ? 'feed + dataset' : 'dataset only';

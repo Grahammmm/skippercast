@@ -9,7 +9,7 @@ import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
-import {bindsSpecies, everyRowLegal, isDate, NAMED_IN_LABEL, REEF_SPECIES, shutDays, type SpeciesLegal} from '../score/legal.ts';
+import {bindsSpecies, everyRowLegal, isDate, isLaterSeason, NAMED_IN_LABEL, REEF_SPECIES, shutDays, silentOn, type SpeciesLegal} from '../score/legal.ts';
 
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
@@ -70,7 +70,7 @@ export function closedOn(row: Pick<RuleRow, 'area_notes'>, date: string): boolea
  */
 export function expired(r: Pick<RuleRow, 'season_open' | 'season_close' | 'bag_limit' | 'area_notes'>, date: string): boolean {
   if (!isDate(date)) return false;
-  if (outOfEvidenceYear(r, date)) return true;
+  if (outOfEvidenceYear(r, date) || silentOn(r, date)) return true;
   if (isDate(r.season_open) && isDate(r.season_close)) return date > r.season_close;
   const w = r.season_open === null && r.season_close === null && r.bag_limit === null ? closedWindow(r) : null;
   return Boolean(w && isDate(w.to) && date > w.to);
@@ -195,7 +195,8 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   if (!keys.length) return [];
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
-  return rows.filter(row => coversRegion(row, args.region)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+  // A later season's row goes behind the current one, so a reader that takes the first row takes the current one.
+  return rows.filter(row => coversRegion(row, args.region)).sort((a, b) => Number(isLaterSeason(a)) - Number(isLaterSeason(b))).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
 /**

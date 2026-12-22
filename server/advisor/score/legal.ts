@@ -56,6 +56,14 @@ export function inSeason(open: string | null, close: string | null, date: string
   return null;
 }
 
+/**
+ * A row the importer adds for a later run of reviewed windows ("Later season from YYYY-MM-DD."). Outside its own dates it
+ * says nothing: before them the row for the current run decides, after them it has ended.
+ */
+export const isLaterSeason = (row: Pick<Rule, 'area_notes'>): boolean => /\bLater season from \d{4}-\d{2}-\d{2}\./.test(row.area_notes ?? '');
+export const silentOn = (row: Pick<Rule, 'area_notes' | 'season_open' | 'season_close'>, date: string): boolean =>
+  isLaterSeason(row) && inSeason(row.season_open, row.season_close, date) === false;
+
 /** The importer writes a species closed all year as no bounds and a 0 bag ("Closed: ..."); no bounds with a bag is year-round. */
 const closedAllYear = (row: Rule) => row.season_open === null && row.season_close === null && row.bag_limit === 0;
 
@@ -91,7 +99,7 @@ export function dayStatus(row: Rule | null, date: string): DayStatus {
  * legal answer: on a stale row the friend still says "double-check" (dayStatus).
  */
 export function seasonShut(row: Rule | null, date: string): boolean {
-  if (!row || !isDate(date)) return false;
+  if (!row || !isDate(date) || silentOn(row, date)) return false;
   return closedAllYear(row) || inSeason(row.season_open, row.season_close, date) === false;
 }
 
@@ -178,7 +186,7 @@ export function everyRowLegal(rules: readonly Rule[], species: string, dates: re
   const rows = rules.filter(r => bindsSpecies(r, species) && (!mode || appliesTo(r, mode)));
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {
-    const live = rows.filter(row => !isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false);
+    const live = rows.filter(row => !silentOn(row, date) && (!isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false));
     const seen = new Set(live.map(row => dayStatus(row, date)));
     const status: DayStatus = seen.size === 1 && live.some(row => !isSubRule(row)) ? [...seen][0]! : 'double_check';
     if (status !== 'open') (status === 'closed' ? closed : double_check).push(date);
