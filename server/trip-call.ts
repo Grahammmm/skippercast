@@ -11,7 +11,7 @@ export type TripResult=typeof RESULTS[number];
 export type Block='nws'|'coast-guard'|'entrance'|'unchecked'|'numbers-only';
 /** Every one must be given: a condition nobody looked at is not a condition that is absent. */
 export interface TripConditions {/** An NWS advisory, watch or warning on any part of the trip. */ nws:boolean;
-  /** A Coast Guard restriction that applies to this boat, or none ever read for its entrance. */ coastGuard:boolean;
+  /** A Coast Guard restriction that applies to this boat, or its reports not read at all for a day or ever. */ coastGuard:boolean;
   /** Our own entrance estimate is hazardous at any hour of a Morro Bay trip. */ entrance:boolean;
   /** Something besides the hours below could not be checked, such as the NWS alerts. */ unchecked:boolean;
   /** Kayak, shore, dive or charter: numbers and warnings, never a result. A trip with no wind, gust or sea limit is one too. */ numbersOnly:boolean}

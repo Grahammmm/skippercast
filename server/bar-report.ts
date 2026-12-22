@@ -1,0 +1,92 @@
+// The Coast Guard's report on the Morro Bay entrance: read our entry, keep what is in force, say it in one line. Pure: server/bar-report-read.ts
+// fetches and stores. A report is what the station saw at its time, not a forecast. docs/conditions-model.md says the rules in words.
+
+/** One report: its own time (epoch ms) and the Coast Guard's own words. */
+export interface BarReport {at:number; status:string; restrictions:string|null}
+/** One read of the file. A null report: the file came, but our entry is missing or can't be read. */
+export interface BarRead {report:BarReport|null}
+export interface BarState {/** The newest report read. */ report:BarReport|null; /** The report whose restriction is in force. */ restriction:BarReport|null;
+  /** The last file had no entry of ours that could be read. */ missing:boolean; /** When the file was last read, epoch ms. */ readAt:number}
+
+const ZONE='America/Los_Angeles',HOUR=3600000,FILE_OUT_HOURS=24;
+
+const plain=(s:string)=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim().slice(0,300);
+function field(block:string,tag:string):string|null{const m=new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(block);return m?plain(m[1]!):null;}
+/** The instant of a Pacific "M/D/YYYY H:MM:SS", or null when it is not a time that exists. */
+function pacificTime(text:string|null):number|null{
+  const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(text??'');
+  if(!m)return null;
+  const [mo,d,y,h,mi,s]=m.slice(1).map(Number) as [number,number,number,number,number,number],two=(n:number)=>String(n).padStart(2,'0');
+  const clock=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  for(const offset of [8,7]){const t=Date.UTC(y,mo-1,d,h+offset,mi,s);if(clock.format(t)===`${two(mo)}/${two(d)}/${y}, ${two(h)}:${two(mi)}:${two(s)}`)return t;}
+  return null;
+}
+/**
+ * The Morro Bay entry of AllBars.xml. Null: this is not the file (an error page, or cut off before our entry). Only our entry is read, and each
+ * entry ends where the next begins, so a broken neighbour never costs us ours. A time more than an hour ahead can't be right: kept, it would outrank every later report.
+ */
+export function readBars(xml:string,now:number):BarRead|null{
+  const entries=xml.split('<barstatus>').slice(1).map(b=>b.split('</barstatus>')[0]!);
+  if(!xml.includes('<barXML>')||!entries.length)return null;
+  const ours=entries.filter(b=>/^morro bay\b/i.test(field(b,'name')??''));
+  if(!ours.length&&!xml.includes('</barXML>'))return null;
+  const reports=ours.flatMap((b):BarReport[]=>{const at=pacificTime(field(b,'time')),status=field(b,'status');return at===null||at>now+HOUR||!status?[]:[{at,status,restrictions:field(b,'restrictions')||null}];});
+  return {report:reports.sort((a,b)=>b.at-a.at)[0]??null};
+}
+
+/** Words that go with a length. Any other word, or a second number, and it can't be read as one. */
+const LENGTH_WORDS=new Set('ft foot feet in length or less and under than below shorter smaller rec recreational upv upvs vessel vessels boat boats'.split(' '));
+/** "30", "30FT", "36 FOOT.", "26 FT REC/UPV", "36 FEET IN LENGTH OR LESS WEST OF BUOY 10": feet. Null: "ALL", "closed", or nothing that reads as a length. */
+function lengthIn(words:string):number|null{
+  const tokens=words.toLowerCase().replace(/\b(?:north|south|east|west)\s+of\s+buoy\s+\w+/g,'').match(/\d+|[a-z]+/g)??[],feet=tokens.find(t=>/^\d/.test(t))??'';
+  return /^[1-9]\d{1,2}$/.test(feet)&&tokens.every(t=>t===feet||LENGTH_WORDS.has(t))?Number(feet):null;
+}
+/** The part for recreational boats: "Recreational:36 FOOT. / Uninspected Passenger Vessels:30 FOOT." is 36 for us. */
+const ourWords=(r:BarReport)=>(r.restrictions??'').replace(/^\s*recreational[a-z ]*:/i,'').split(/\/?\s*uninspected[a-z ]*:/i)[0]!.trim();
+/** What a report does: lift, nothing either way, or restrict boats of `feet` and shorter (null: every boat). */
+export type Says='lifts'|'nothing'|{feet:number|null};
+export function says(r:BarReport):Says{
+  const status=r.status.toLowerCase(),words=ourWords(r),blank=/^(?:|none|n\/a|no restrictions?)\.?$/i.test(words),unknown=/^unk(?:nown)?\.?$/i.test(words);
+  if(/unmanned|\bunk(?:nown)?\b/.test(status))return 'nothing';
+  if(/\bclos/.test(status))return {feet:null};
+  if(/\brestrict/.test(status)&&!/\bno restrict/.test(status))return {feet:lengthIn(words)};
+  // Only "No Restrictions" lifts, and not when the same report still names one.
+  if(!blank&&!unknown)return {feet:lengthIn(words)};
+  return blank&&/^no restrictions?\.?$/.test(status)?'lifts':'nothing';
+}
+
+/** The state after one read. Null read: the file could not be fetched, and everything stays. An older report than the one held changes nothing. */
+export function nextBarState(state:BarState|null,read:BarRead|null,now:number):BarState|null{
+  if(!read)return state;
+  const held={report:state?.report??null,restriction:state?.restriction??null},{report}=read;
+  if(!report)return {...held,missing:true,readAt:now};
+  if(held.report&&report.at<held.report.at)return {...held,missing:false,readAt:now};
+  const said=says(report);
+  return {report,restriction:said==='lifts'?null:said==='nothing'?held.restriction:report,missing:false,readAt:now};
+}
+
+/** `restricted`: a restriction is in force, for this boat when `blocks`. `none-yet-today`: the last "No Restrictions" is from an earlier day. */
+export interface EntranceLine {kind:'restricted'|'no-restrictions'|'none-yet-today'|'not-checked'; text:string; /** The report the line rests on. */ report:BarReport|null;
+  /** "Within" and "close" may not be said. */ blocks:boolean}
+const NOT_CHECKED='Entrance: not checked, call Harbor Patrol.';
+const format=(at:number,options:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat('en-US',{timeZone:ZONE,...options}).format(at);
+const dayOf=(at:number)=>format(at,{year:'numeric',month:'2-digit',day:'2-digit'});
+/** "2pm", "4:41pm Mon" on a later day, "4:41pm Dec 14" from six days on. */
+function when(at:number,now:number):string{
+  const time=format(at,{hour:'numeric',minute:'2-digit'}).replace(':00','').replace(/\s/g,'').toLowerCase();
+  return time+(dayOf(at)===dayOf(now)?'':' '+format(at,now-at<6*24*HOUR?{weekday:'short'}:{month:'short',day:'numeric'}));
+}
+/** The entrance line of one Morro Bay trip. `boatFt` null: no length held, so every length counts. A restriction names boats of that length or shorter. */
+export function entranceLine(state:BarState|null,boatFt:number|null,now:number):EntranceLine{
+  const out=!state||now-state.readAt>=FILE_OUT_HOURS*HOUR,restriction=state?.restriction??null,said=restriction&&says(restriction);
+  if(restriction&&typeof said==='object'&&said){
+    const {feet}=said,applies=feet===null||boatFt===null||boatFt<=feet,guard='Coast Guard '+when(restriction.at,now),words=restriction.status+' '+ourWords(restriction);
+    if(applies)return {kind:'restricted',report:restriction,blocks:true,text:'ENTRANCE: '+guard+(feet!==null?` RESTRICTS boats ${feet} ft or less at Morro Bay (${boatFt===null?'no length saved for yours':'yours '+boatFt}).`
+      :/\bclos/i.test(words)?' reports Morro Bay CLOSED.':/\ball\b/i.test(words)?' RESTRICTS all recreational boats at Morro Bay.':" RESTRICTS boats at Morro Bay. We can't read which, so we count yours.")};
+    if(!out)return {kind:'restricted',report:restriction,blocks:false,text:`${guard} restricts boats ${feet} ft or less at Morro Bay (yours ${boatFt}).`};
+  }
+  const report=state?.report??null;
+  if(out||state.missing||!report||says(report)!=='lifts')return {kind:'not-checked',text:NOT_CHECKED,report,blocks:out};
+  return dayOf(report.at)===dayOf(now)?{kind:'no-restrictions',text:`Coast Guard ${when(report.at,now)}: no restrictions.`,report,blocks:false}
+    :{kind:'none-yet-today',text:'No Coast Guard bar report yet today.',report,blocks:false};
+}

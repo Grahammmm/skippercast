@@ -1,0 +1,1 @@
+- Internal: a saved-trip check from Morro Bay can now read the Coast Guard's bar report and tell whether a restriction applies to the boat. Nothing fetches the report on a schedule yet, and no alert or text changes.

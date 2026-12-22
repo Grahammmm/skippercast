@@ -219,9 +219,9 @@ warning on any part of the trip; a Coast Guard restriction that applies to the
 boat; our own entrance estimate reading hazardous; an hour or an alert feed that
 could not be checked. A trip that gets numbers only (no wind, gust or sea limit)
 has no result at all.
-The entrance counts for trips from Morro Bay. Until a Coast Guard report has been
-read for one, it is held as a restriction would hold it. With an unchecked hour
-and another over a limit the result is `above`, and the unchecked hour is named.
+The entrance counts for trips from Morro Bay ([its rules](#the-morro-bay-entrance)).
+With an unchecked hour and another over a limit the result is `above`, and the
+unchecked hour is named.
 A blocked trip names its near hour, never the passing hour alone: of the 43 trips
 in the replay below that near a limit early and pass one from 7 am on, the buoy
 was over before the passing hour in 15 and before the near hour in 2.
@@ -234,6 +234,35 @@ that can be given again.
 `tests/test_trip_call_replay.mjs` replays the rule on 120 mornings of 2026 for
 four boats and holds its counts; its data and their sources are in
 [tests/fixtures/hour-rule](../tests/fixtures/hour-rule/README.md).
+
+## The Morro Bay entrance
+
+`server/bar-report.ts` reads the Morro Bay entry of the Coast Guard's bar
+reports, as NWS Portland publishes them (`AllBars.xml`; US Government work).
+`server/bar-report-read.ts` fetches the file and keeps one row in `bar_reports`:
+the newest report, the restriction in force and when the file was last read.
+`assessTrip` returns the line for a trip as `entrance`; no status, text or alert
+reads it yet. These rules hold for a trip from Morro Bay, and for one with no
+launch saved unless its water is Avila. A trip from Port San Luis has none.
+
+- **What restricts.** "Closed", "all", or wording that can't be read as a length
+  counts for every boat. A length counts for boats that long or shorter, and for a
+  boat whose length we don't hold (`trips.boat_length_ft`). A bare number is feet.
+  Where a report gives two lengths, the recreational one is read.
+- **What lifts.** Only a later report that reads "No Restrictions", or that names a
+  length the boat is over. An unmanned, unknown, unreadable or missing report
+  changes nothing, and an older report never replaces a newer one.
+- **The line.** A restriction is given with the time of its report, and the day once
+  that has passed. "No restrictions" is repeated only on the day of the report;
+  after that there is no report yet today. Anything else reads "not checked", which
+  by itself blocks nothing.
+- **No file.** A failed fetch changes nothing for 24 hours. From then on, and before
+  the first read, a trip can't be called within its limits. A restriction already in
+  force stays.
+- **Our own estimate** (`barHours`) is read for every hour of the trip at the
+  forecast point of the Morro Bay ramp, not at the water the trip fishes. A hazardous
+  hour blocks. An estimate that can't be judged is said and blocks nothing. The bar
+  note in today's alerts still reads the trip's own water.
 
 ## Model agreement
 

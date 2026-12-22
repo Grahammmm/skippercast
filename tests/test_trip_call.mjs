@@ -146,15 +146,15 @@ test('a result that is now blocked is worse, and one that can be called again is
   assert.deepEqual([gotWorse(call({10: NEAR, 12: OVER}), call({7: GAP, 10: NEAR, 12: OVER}))], [true], 'an unchecked hour turns "within until" into above');
 });
 
-test('a saved-trip check keeps every older field and text byte for byte, and adds the call', () => {
+test('a saved-trip check keeps every older field and text byte for byte, and adds the call and the entrance', () => {
   const recorded = JSON.parse(readFileSync(new URL('./fixtures/hour-rule/assessments.json', import.meta.url)));
   assert.deepEqual(Object.keys(recorded), Object.keys(CASES));
   const results = {};
   for (const [name, input] of Object.entries(CASES)) {
-    const assessment = assess(policy, input), {call: hourCall, ...old} = assessment;
+    const assessment = assess(policy, input), {call: hourCall, entrance, ...old} = assessment;
     assert.equal(JSON.stringify(old), recorded[name].assessment, name);
     assert.equal(policy.alertMessage(input[0], region, assessment, 'initial'), recorded[name].message, name);
-    assert.equal(policy.alertDecision(JSON.parse(recorded[name].assessment), assessment), null, name + ': no message goes out because of the new field');
+    assert.equal(policy.alertDecision(JSON.parse(recorded[name].assessment), assessment), null, name + ': no message goes out because of the new fields');
     assert.deepEqual(JSON.parse(JSON.stringify(hourCall)), hourCall, name + ': survives being stored');
     results[name] = hourCall.result ?? hourCall.blocks.join();
   }
@@ -166,13 +166,14 @@ test('a saved-trip check keeps every older field and text byte for byte, and add
 
 test('the entrance counts for trips from Morro Bay only', () => {
   const rough = feed([[WAVE[0], 'wave_height', 'all', 7]]);
-  const from = (t, coastGuard, intelligence = rough, daily = EBB) => assess(policy, [{...trip, sea_limit: 10, ...t}, intelligence, [], rules, daily], coastGuard).call.blocks;
+  const report = {at: NOW, status: 'Restricted', restrictions: 'Recreational:ALL'}, none = {report: {at: NOW, status: 'No Restrictions', restrictions: null}, restriction: null, missing: false, readAt: NOW}, all = {...none, report, restriction: report};
+  const from = (t, barReport, intelligence = rough, daily = EBB) => assess(policy, [{...trip, sea_limit: 10, ...t}, intelligence, [], rules, daily], barReport).call.blocks;
   for (const t of [{point: 'central'}, {point: 'avila', launch_point: 'morro-bay-public-launch'}, {point: 'central', launch_point: 'a-new-ramp'}]) {
-    assert.deepEqual(from(t, false), ['entrance'], JSON.stringify(t));
-    assert.deepEqual([from(t, false, feed(), FLOOD), from(t, true, feed(), FLOOD), from(t, undefined, feed(), FLOOD)], [[], ['coast-guard'], ['coast-guard']], 'a report never read holds the trip');
+    assert.deepEqual(from(t, none), ['entrance'], JSON.stringify(t));
+    assert.deepEqual([from(t, none, feed(), FLOOD), from(t, all, feed(), FLOOD), from(t, undefined, feed(), FLOOD)], [[], ['coast-guard'], ['coast-guard']], 'a report never read holds the trip');
   }
   for (const t of [{point: 'avila'}, {point: 'central', launch_point: 'port-san-luis-launch'}, {point: 'south', launch_point: 'olde-port-beach'}])
-    assert.deepEqual([from(t, null), from(t, false)], [[], []], JSON.stringify(t));
+    assert.deepEqual([from(t, null), from(t, all)], [[], []], JSON.stringify(t));
 });
 
 test('the four hours run from the minute the plan says', () => {
