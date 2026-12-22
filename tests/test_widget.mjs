@@ -96,6 +96,20 @@ test('“none listed” is never said while a later or lapsed alert is known', a
   for (const text of [lapsed, clear]) assert.match(text, /Beach and coastal flood alerts are separate/);
 });
 
+test('a gale is named even when a smaller alert starts first or is already running', async () => {
+  const at = hours => new Date(now + hours * HOUR).toISOString();
+  const alert = (event, from, to) => ({event, onset: at(from), ends: at(to), expires: at(40)});
+  const page = async (first, second = []) => { use(w => { w.sources['alerts-PZZ645'].data.alerts = first; w.sources['alerts-PZZ670'].data.alerts = second; }); return (await get('/widget/morro-bay')).text(); };
+  const small = 'Small Craft Advisory', gale = 'Gale Warning', later = [alert(small, 14, 20), alert(gale, 21, 30)];
+  const both = /<strong>Gale Warning<\/strong> from Tue 3:00 AM\. <strong>Small Craft Advisory<\/strong> from 8:00 PM\./;
+  assert.match(await page(later), both);
+  assert.match(await page([later[0]], [later[1]]), both, 'in two zones');
+  const running = await page([alert(small, -1, 8)], later);
+  assert.match(running, /<strong>Small Craft Advisory<\/strong> in effect or expected\. <strong>Gale Warning<\/strong> from Tue 3:00 AM\./);
+  assert.equal(running.match(/Small Craft Advisory/g).length, 1, 'each alert is named once');
+  assert.match(await page([alert(gale, 26, 30)], [alert(gale, 21, 30)]), /<strong>Gale Warning<\/strong> from Tue 3:00 AM\. </, 'its first start');
+});
+
 test('swell needs its period, and fog or a rough bar withholds today’s easier ride', async () => {
   use(w => { w.wave.hourly.swell_wave_period = w.wave.hourly.time.map(() => null); });
   assert.match(row(await (await get('/widget/morro-bay')).text(), 'Swell'), /^<span class="gap">No current forecast/);

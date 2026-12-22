@@ -10,7 +10,7 @@ import {regionConfig} from './advisor/data/regions.ts';
 import {PORT_IDS, portForecastPoint, portName, portPlace, portRegion} from './advisor/links.ts';
 import type {PageDeps} from './advisor/pages/data.ts';
 import {marineForecastURL} from './advisor/pages/port-plan.ts';
-import {portWeather} from './advisor/pages/port-weather.ts';
+import {alertOrder, portWeather} from './advisor/pages/port-weather.ts';
 import {html, raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
 
@@ -95,15 +95,18 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const names = (list: readonly {event: string}[]) => [...new Set(list.map(a => a.event))];
   const brief = (events: string[]) => `${events.slice(0, 2).join(', ')}${events.length > 2 ? ` and ${events.length - 2} more` : ''}`;
   const active = names(weather.warnings.filter(w => w.expiredAt === null)), lapsed = names(weather.warnings.filter(w => w.expiredAt !== null));
-  // A gale that starts tonight is not "none listed": name the first one with its start.
-  const upcoming = [...weather.later].sort((a, b) => a.start - b.start)[0];
+  // A gale that starts tonight is not "none listed". Every later alert is named with its first start, the most serious first,
+  // so a small craft advisory that starts sooner never hides it.
+  const upcoming = names([...weather.later].sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || a.start - b.start)).filter(event => !active.includes(event))
+    .map(event => ({event, start: Math.min(...weather.later.filter(a => a.event === event).map(a => a.start))}));
+  const none = !active.length && !upcoming.length && !lapsed.length;
   const lines = [
     active.length ? html`<strong>${brief(active)}</strong> in effect or expected. ` : '',
-    upcoming && !active.includes(upcoming.event) ? html`<strong>${upcoming.event}</strong> from ${day(upcoming.start, clock)}. ` : '',
+    ...upcoming.map(({event, start}) => html`<strong>${event}</strong> from ${day(start, clock)}. `),
     lapsed.length ? html`<strong>${brief(lapsed)}</strong> was in the last bulletin, now expired. Check for an update. ` : '',
-    active.length || upcoming || lapsed.length ? '' : weather.checkedAt ? html`No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ` : 'Marine alerts could not be checked. ',
+    !none ? '' : weather.checkedAt ? html`No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ` : 'Marine alerts could not be checked. ',
   ];
-  const quiet = weather.checkedAt !== null && !active.length && !upcoming && !lapsed.length;
+  const quiet = weather.checkedAt !== null && none;
   const alert = html`<p class="${quiet ? 'alert' : 'alert on'}">${lines}${nws}</p><p class="alert">Beach and coastal flood alerts are separate.</p>`;
   const stamp = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
   return {name: portName(port)!, at: stamp.format(now), rows, alert,
