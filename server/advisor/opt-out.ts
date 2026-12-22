@@ -15,7 +15,7 @@ const LINE = '(?:my|this) (?:cell |phone )?(?:number|phone|cell|line|mobile)';
 const WHO = `(?:me|us|${LINE})`;
 /** What the list is called, after "take me off". A crew or a report is not one. */
 const LIST = `(?:(?:your|ur|this|the|all|any|every|these|of|entire|whole|future|further) )*(?:(?:text(?:ing)?|sms|mailing|contact|phone|subscriber|distribution|skippercast) )*(?:lists?|system|database|service|contacts|records|skippercast|everything|${MSG})`;
-const UNSUB = 'uns(?:ub|us)(?:s?c?r?i?be?)?';   // and the usual misspellings
+const UNSUB = 'un ?s(?:ub|us)(?:s?c?r?i?be?)?';   // and the usual misspellings
 /** The request ends here, or goes on with something that does not narrow it ("stop texting me at night" is not an opt-out). */
 const EN_END = `(?= ,|$| (?:${POLITE}|asap|again|any ?more|ever|at all|already|ok|right now|immediately|completely|entirely|totally|permanently|for good|for real|altogether|forever|going forward|or|and|but|even|because|cuz|bc|since|i|im|ive|its|this is|wrong number|here|from (?:you|u|yall|your|this (?:number|service)|skippercast)|(?:to|on|at) (?:${WHO}|it))(?: |$))`;
 const EN = [
@@ -33,7 +33,7 @@ const EN = [
   `(?:dont|do not|no longer) (?:want|need|wanna|wish|care) (?:(?:to|get|receive|any|anymore|more|these|your|ur|further) )*${MSG}`,
   '(?:dont|do not|no longer) want to hear from (?:you|u|yall|skippercast)|cease and desist|(?<=^|, |please |pls |just |and )leave (?:me|us) alone',
   `(?:not|no longer) interested in (?:(?:getting|receiving|any|more|these|your|ur) )*${MSGS}`,
-  '(?:revoke|revoking|withdraw|withdrawing) (?:my |all )?(?:consent|permission)(?: to (?:be )?(?:text|contact|message)(?:ed)?)?',
+  '(?:revoke|revoking|withdraw|withdrawing) (?:my |all )?(?:consent|permission)(?: to (?:be )?(?:text|contact|message)(?:ed)?(?: me)?)?',
   `(?:${UNSUB}|unlist|unenroll) ${WHO}(?: (?:from|of) ${LIST})?|(?:${UNSUB}|opt out) (?:from|of) ${LIST}`,
   `(?:want|like|need|trying|ready) to (?:be )?(?:unsubscribe|opt out|unsubscribed|opted out)(?: (?:of|from) ${LIST})?`,
   `opt ${WHO} out(?: (?:of|from) (?:${LIST}|(?:all )?this))?`,
@@ -82,7 +82,7 @@ const PARTLY = /^[^,]*\b(?:about(?! any(?:thing|more))|until|till|unless|except|
  * no answer), or in Spanish wants to keep some of the texts. The single words are wider than danger.ts, which is asked too: here
  * a wrong guess costs nothing while the model answers.
  */
-const NOT_SURE = /\b(?:water|sink\w*|sank|mayday|overboard|help|911|coast guard|hurt|bleed\w*|drown\w*|rescue|emergency|stuck|strand\w*|rocks?|reef|fire|smoke|fog|swell|leak\w*|injur\w*|breath\w*|capsiz\w*|adrift|chest|chok\w*|swept|fell (?:off|down|from|over)|cliff|bluff|bilge|without (?:him|her|them)|giving out|cant (?:stand|feel|move|see|swim)|agua|hund\w*|ayuda|auxilio|socorro|emergencia|herid\w*|ahog\w*|fuego|incendio|cayo|rocas?|muelle|orilla|corriente|respira\w*|aire|quitarme la vida)\b|\b(?:solo|solamente|nomas) (?:el|la|los|las|alertas|quiero|manden|mandenme)\b|\bpero (?:yo|si|sigan)\b/;
+const NOT_SURE = /\b(?:water|sink\w*|sank|mayday|overboard|(?<!\bfor (?:all )?(?:the|your|ur) )help|911|coast guard|hurt|bleed\w*|drown\w*|rescue|emergency|stuck|strand\w*|rocks?|reef|fire|smoke|fog|swell|leak\w*|injur\w*|breath\w*|capsiz\w*|adrift|chest|chok\w*|swept|fell (?:off|down|from|over)|cliff|bluff|bilge|without (?:him|her|them)|giving out|cant (?:stand|feel|move|see|swim)|agua|hund\w*|ayuda|auxilio|socorro|emergencia|herid\w*|ahog\w*|fuego|incendio|cayo|rocas?|muelle|orilla|corriente|respira\w*|aire|quitarme la vida)\b|\b(?:solo|solamente|nomas) (?:el|la|los|las|alertas|quiero|manden|mandenme)\b|\bpero (?:yo|si|sigan)\b/;
 
 /** What somebody may want to keep. After the request, naming one is enough: "stop texting me, weather alerts are fine". */
 const TOPIC = '(?:alerts?|warnings?|advisor(?:y|ies)|forecasts?|reminders?|notices?|updates?|reports?(?! (?:you|u|this|it|them)\\b)|conditions|weather|tides?|closures?|confirmations?|rule changes?)';
@@ -105,7 +105,7 @@ const asks = (words: string, patterns: readonly RegExp[], notTheirs: RegExp): bo
 }));
 
 /** Nothing but the request: "please stop", "can you stop?", "No thanks, stop", "I asked you to stop", "stop and unsubscribe". */
-const BARE_EN = new RegExp(`^(?:(?:${POLITE}|just|and|ok|okay|hey|hi|no|nope|nah|(?:im )?not interested|wrong number|i said|(?:can|could|will|would) (?:you|u)|(?:(?:i|we) (?:want|would like)|id like) to|i (?:need|want|asked|told) (?:you|u) to) )*(?:stop(?: it| this| these| all)?|unsubscribe|opt out)(?: and (?:stop|unsubscribe|opt out))?(?: (?:${POLITE}|forever|immediately|asap|right now|already|completely))*$`);
+const BARE_EN = new RegExp(`^(?:(?:${POLITE}|just|and|ok|okay|hey|hi|no|nope|nah|(?:im )?not interested|wrong number|i said|(?:can|could|will|would) (?:you|u)|(?:(?:i|we) (?:want|would like)|id like) to|i (?:need|want|asked|told) (?:you|u) to) )*(?:(?:stop+|stpo)(?: it| this| these| all)?|${UNSUB}|opt out)(?: and (?:stop|${UNSUB}|opt out))?(?: (?:${POLITE}|forever|immediately|asap|right now|already|completely))*$`);
 const BARE_ES = new RegExp(`^(?:${POLITE} )*(?:alto|parar)(?: ${POLITE})*$`);
 export const bare = (words: string): Found => BARE_EN.test(words) ? 'en' : BARE_ES.test(words) ? 'es' : null;
 
@@ -132,7 +132,7 @@ function request(text: string): Found {
   if (last) return last;
   for (const [i, words] of said.entries()) {
     if (wishBeside(i)) continue;
-    if (/(?:,| so| and| but) (?:please|pls|plz) (?:stop|unsubscribe)(?: (?:it|now|this))?$/.test(words)) return 'en';   // "too many texts, please stop"
+    if (/(?:,|(?:,| so| and| but) (?:please|pls|plz)) (?:stop|unsubscribe)(?: (?:it|now|this))?$/.test(words)) return 'en';   // "too many texts, please stop", "this is spam, stop"
     if (ABOUT.test(words) || (sentences[i]!.endsWith('?') && /^(?:no|zero) /.test(words))) continue;   // "no more texts?"
     if (asks(words, ES, ES_NOT)) return 'es';
     if (asks(words, EN, EN_NOT)) return 'en';
