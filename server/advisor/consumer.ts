@@ -232,6 +232,19 @@ async function othersSent(db: D1Database, deps: ConsumerDeps, contactId: string)
   }
 }
 
+/**
+ * Whether the person's last STOP or START is a STOP that waits in the queue or is being handled (AGE-6621). The queue does not
+ * keep order, so an older START or question can be answered first. Read from the oldest unfinished text on; a START after a
+ * STOP that got stuck counts, or that person would never hear from us again.
+ */
+async function stopWaiting(db: D1Database, contactId: string): Promise<boolean> {
+  const texts = (await db.prepare(`SELECT body,status FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment'
+    AND (created_at,rowid)>=(SELECT created_at,rowid FROM advisor_messages WHERE contact_id=? AND direction='in' AND status IN ('queued','processing') ORDER BY created_at,rowid LIMIT 1)
+    ORDER BY created_at DESC,rowid DESC`).bind(contactId, contactId).all<{body: string | null; status: string}>()).results;
+  const last = texts.find(m => ['stop', 'start'].includes(parseCommand(m.body ?? '') ?? ''));
+  return Boolean(last) && parseCommand(last!.body ?? '') === 'stop' && ['queued', 'processing'].includes(last!.status);
+}
+
 /** Send a claimed row through the adapter and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
 async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>, until: number): Promise<SendResult> {
   const to = address(contact);
@@ -239,6 +252,7 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
   if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
+  if (contact.status === 'active' && await stopWaiting(env.DB!, contact.id)) return {providerId: null, status: 'failed', error: 'stop-waiting'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
   // overlap (AGE-6621). The turn that applied the stop has 'stopped' in hand, so its one confirmation still goes out.
   const current = (await env.DB!.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(contact.id).first<AdvisorContactRow>())?.status ?? 'no-contact';

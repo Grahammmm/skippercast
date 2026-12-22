@@ -497,7 +497,9 @@ fetched). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off, and so is
 what a boat owner's REVOKE withdraws (05 § Consent). The queue does not keep
 order, so a START (or a YES that counts as one) can be handled after a STOP that
 was sent later: `applyStart` reads the person's later texts and changes nothing
-when one of them is a STOP, handled or not. The other way round, a STOP handled
+when one of them is a STOP, handled or not. Any other text to them, such as the
+answer to an older question, is refused too while their last STOP or START is a
+STOP we have stored but not handled (error `stop-waiting`). The other way round, a STOP handled
 after a later START still stops: when in doubt, no texts. A STOP from a blocked
 contact is not answered, and holds when the block is lifted.
 

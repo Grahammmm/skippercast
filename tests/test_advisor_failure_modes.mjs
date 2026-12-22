@@ -273,6 +273,30 @@ dbTest('a question still waiting in the queue when STOP is handled is never answ
   assert.equal(l.handset.length, texts);
 });
 
+// 02 § STOP: the queue does not keep order, so an older text can be handled while the STOP still waits.
+dbTest('a STOP that is stored but not handled yet already holds back every other text, unless a START followed it', async () => {
+  for (const [older, stop] of [['START', 'STOP'], ['HELP', 'STOP'], [QUESTION, 'STOP'], ['START', 'please stop texting me']]) {
+    const l = line();
+    await l.known();
+    const first = await l.text(older), waiting = await l.text(stop);
+    assert.equal(l.contact().status, 'active');
+    assert.equal(await l.run(first), 'ack', older);
+    assert.deepEqual([l.handset, l.out(first).at(-1).error], [[], 'stop-waiting'], `${older}, then ${stop}`);
+    await l.run(waiting);
+    assert.equal(l.contact().status, 'stopped');
+    // Twilio confirms its own word; ours is the last text for the others.
+    assert.deepEqual(l.handset, stop === 'STOP' ? [] : [t('en', 'stop_done')]);
+    assert.deepEqual(await l.say('START'), [t('en', 'welcome')], 'a later START works as before');
+  }
+  // A STOP whose queue entry was lost does not silence someone who came back, and other waiting texts hold nothing back.
+  const l = line();
+  await l.known();
+  await l.text('STOP');
+  assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+  await l.text(QUESTION);
+  assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
+});
+
 // 04 § Spend and caps: ADVISOR_DAILY_LLM_PER_CONTACT is counted just before the call; each capped reply goes out once a day.
 dbTest('five questions handled at the same moment cannot pass the daily model cap, and the limit is said once', async () => {
   const l = line({ADVISOR_DAILY_LLM_PER_CONTACT: '2'});
