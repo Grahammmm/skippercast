@@ -7,6 +7,7 @@ interpolation happens at sampling time.
 from dataclasses import dataclass, field
 
 GFS_AWS = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
+GFS_GOOGLE = 'https://storage.googleapis.com/global-forecast-system'
 ECMWF_AWS = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com'
 ECMWF_PORTAL = 'https://data.ecmwf.int/forecasts'
 

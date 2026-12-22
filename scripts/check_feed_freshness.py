@@ -495,7 +495,7 @@ def check_forecasts(base, now, fetch=fetch_json, events=None):
                                       error, now, limit))
     out = [kind for kind, results in kinds.items() if not any(results)]
     if out:
-        lines.append(f"Forecast tiles: no usable {' or '.join(out)} model.")
+        lines.append(f"Forecast tiles: every {' and '.join(out)} model is late or unreadable.")
     bits = STALE if out else PARTIAL if not all(ok for results in kinds.values() for ok in results) else 0
     return bits, "\n".join(lines)
 
