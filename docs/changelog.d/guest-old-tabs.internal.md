@@ -1,0 +1,1 @@
+- The guest app's front door keeps only files named by their hash for a year; browsers check every other guest file for a newer copy each time. The service worker also finds a renamed script that another installed release saved. The site now publishes `files.json`, the list of the guest files it serves with their hashes. No visible change.

@@ -140,7 +140,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
     const tag=request.headers.get('If-None-Match');
     const asset=await env.ASSETS.fetch(new Request(origin+path,tag?{headers:{'If-None-Match':tag}}:undefined));
     if(asset.status!==200 && asset.status!==304)return send(null,404);
-    const headers={'Cache-Control':guide?documentPolicy:renamed.test(key)?'public, max-age=31536000, immutable':'no-cache'};
+    // files.json lists these files for the next deploy, so it is never stored.
+    const headers={'Cache-Control':guide||key==='files.json'?documentPolicy:renamed.test(key)?'public, max-age=31536000, immutable':'no-cache'};
     for(const name of ['Content-Type','ETag'])if(asset.headers.has(name))headers[name]=asset.headers.get(name);
     return send(asset.body,asset.status,headers);
   }};
