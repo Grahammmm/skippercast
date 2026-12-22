@@ -58,7 +58,8 @@ function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
   // Keep an earlier bulletin in the lead until the event ends or a fresh
   // check replaces it. Its expiry alone cannot describe a later ride.
   const mentions = (to: number) => records.filter(a => !(a.start > to || a.end <= now));
-  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions};
+  const after = (to: number) => records.filter(a => a.start > to);
+  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions, after};
 }
 
 // Use the same exclusive deadline as the open page. Keep the shared
@@ -127,10 +128,10 @@ function dailyRide(rides: Ride[]): Ride {
   return rides.includes('bumpy') ? 'bumpy' : 'nice';
 }
 
-export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps) {
+export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps, pointId?: string) {
   const read = feedReader(deps);
   const [daily, intel] = await Promise.all([dailyFeed(region, read), intelligenceFeed(region, read)]);
-  const point = portForecastPoint(port), points = region.forecast_points ?? [];
+  const point = pointId ?? portForecastPoint(port), points = region.forecast_points ?? [];
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
   const waters = area?.marine_zones;
@@ -252,7 +253,9 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
-  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+  // A page that says "no alert" must also know of one that starts after the last block, such as tonight.
+  const later = alerts.after(through).sort((a, b) => a.start - b.start);
+  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
