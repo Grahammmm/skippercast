@@ -2,10 +2,13 @@
 
 The page below copies the layout of the Groundfish Summary page; its rows are test values.
 """
+from datetime import datetime, timezone
 import json
+from unittest.mock import patch
 
 import pytest
 
+from scripts import refresh_regions
 from scripts.report_regulations import _region_lines
 from skippercast.pipeline import cdfw_groundfish as tables
 from skippercast.pipeline.regulations import watch_jobs
@@ -96,6 +99,24 @@ def test_the_daily_collection_keeps_the_tables_and_the_report_says_when_they_dif
                'species': {}, 'areas': {}, 'groundfish_tables': tables.judge(registry(), found)}
     lines, attention = _region_lines('san-diego', receipt)
     assert attention and 'CDFW groundfish tables DIFFER from the reviewed rules: lingcod bag' in lines
+
+
+@pytest.mark.parametrize('status, expected', [('ok', 'differs'), ('unavailable', None)])
+def test_the_region_receipt_carries_the_verdict_only_for_a_page_read_today(tmp_path, status, expected):
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    reviewed = {**registry(), 'sources': {}, 'revision': 'r', 'reviewed_at': '2026-12-22T00:00:00Z', 'timezone': 'America/Los_Angeles',
+                'valid_from': '2026-01-01', 'valid_through': '2026-12-31', 'schema_version': 1}
+    for card in reviewed['species'].values():
+        card.update(name='Fish', season='s', source_ids=['rules-groundfish'])
+    reviewed['sources'] = {'rules-groundfish': {'url': 'https://wildlife.ca.gov/x'}}
+    source = {'status': status, 'url': 'https://wildlife.ca.gov/x', 'data': {'tables': tables.facts(page(bag='1 fish per person'))}}
+    feed = {'generated_at': '2026-12-22T00:00:00Z', 'completed_at': '2026-12-22T00:00:00Z', 'health': {'status': 'ok', 'issues': []},
+            'regulations': reviewed, 'sources': {'rules-groundfish': source}}
+    written = {}
+    with patch.object(refresh_regions, 'daily', return_value=feed), \
+            patch.object(refresh_regions, 'atomic_json', lambda path, value, **_: written.update({path.name: value})):
+        refresh_regions.refresh_region('daily', {'id': 'synthetic', 'species': ['lingcod']}, tmp_path, None, now, 'synthetic')
+    assert written['regulations-health.json'].get('groundfish_tables', {}).get('state') == expected
 
 
 def test_the_command_writes_the_proposal_only_when_asked(tmp_path, capsys):
