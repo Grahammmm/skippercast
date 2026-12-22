@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_at": "2026-12-22",
-  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat. Every statement comes from a page in `sources`, read on `checked`. Nothing here states a size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
+  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat, `facts` the key facts, `related` the pages to read next. Every statement comes from a page in `sources`, read on `checked`. Sizes in `facts` are how big the fish grows, never a legal size. Nothing here states a legal size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
   "species": {
     "barred-surfperch": {
       "names": {
@@ -33,7 +33,19 @@
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
         "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Amphistichus argenteus",
+        "size": null,
+        "range": "Bodega Bay to central Baja California",
+        "depth": null
+      },
+      "related": [
+        "california-corbina",
+        "striped-bass",
+        "leopard-shark",
+        "halibut"
+      ]
     },
     "california-corbina": {
       "names": {
@@ -67,7 +79,19 @@
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
         "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Menticirrhus undulatus",
+        "size": "Largest verified by CDFW: 28 inches and 7.3 pounds",
+        "range": "Common in Southern California; fished from Point Conception to the Mexican border",
+        "depth": null
+      },
+      "related": [
+        "barred-surfperch",
+        "leopard-shark",
+        "halibut",
+        "spotted-bass"
+      ]
     },
     "california-scorpionfish": {
       "names": {
@@ -98,7 +122,19 @@
         "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
         "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Scorpaena guttata",
+        "size": "Up to 18.5 inches and 4.4 pounds",
+        "range": "Santa Cruz to southern Baja California and the Gulf of California",
+        "depth": "Tide pools to about 626 feet"
+      },
+      "related": [
+        "cabezon",
+        "sheephead",
+        "sand-bass",
+        "rockfish"
+      ]
     },
     "leopard-shark": {
       "names": {
@@ -131,7 +167,19 @@
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410",
         "https://caseagrant.ucsd.edu/seafood-profiles/leopard-shark"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Triakis semifasciata",
+        "size": "4 to 7 feet",
+        "range": "Oregon to Mazatlan, Mexico",
+        "depth": "Rarely deeper than 65 feet; found as deep as 300 feet"
+      },
+      "related": [
+        "barred-surfperch",
+        "california-corbina",
+        "striped-bass",
+        "halibut"
+      ]
     },
     "pacific-mackerel": {
       "names": {
@@ -163,7 +211,19 @@
       "sources": [
         "https://www.fisheries.noaa.gov/species/pacific-mackerel"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Scomber japonicus",
+        "size": "Up to 25 inches and more than 6 pounds",
+        "range": "Southeastern Alaska to Mexico",
+        "depth": "Surface to almost 1,000 feet"
+      },
+      "related": [
+        "bonito",
+        "barracuda",
+        "yellowtail",
+        "kelp-bass"
+      ]
     },
     "pacific-sanddab": {
       "names": {
@@ -194,7 +254,19 @@
         "https://marinespecies.wildlife.ca.gov/pacific-sanddab/",
         "https://caseagrant.ucsd.edu/seafood-profiles/pacific-sanddab"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Citharichthys sordidus",
+        "size": "Up to 16 inches and 2 pounds",
+        "range": "Kodiak Island, Alaska, to Cabo San Lucas, Mexico",
+        "depth": "Shore to 1,800 feet; most abundant from about 120 to 300 feet"
+      },
+      "related": [
+        "halibut",
+        "pacific-halibut",
+        "lingcod",
+        "rockfish"
+      ]
     },
     "striped-bass": {
       "names": {
@@ -227,7 +299,19 @@
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
         "https://www.fisheries.noaa.gov/species/atlantic-striped-bass"
       ],
-      "checked": "2026-12-22"
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Morone saxatilis",
+        "size": "Largest measured in California: 4 feet and 90 pounds",
+        "range": "In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
+        "depth": "Generally shallow water"
+      },
+      "related": [
+        "halibut",
+        "barred-surfperch",
+        "leopard-shark",
+        "salmon"
+      ]
     }
   },
   "aliases": {

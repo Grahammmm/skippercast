@@ -35,7 +35,7 @@ interface SpeciesPage {names: {en: string; es: string}; parent: string | null; d
 // A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
 // and what it eats (species-guides.json, AGE-3645).
 interface SpeciesGuide {names: SpeciesPage['names']; rules_key: string | null; description: SpeciesPage['description']; cues: {en: string[]; es: string[]};
-  guide: {where: string; when: string; bait: string | null}; sources: string[]; checked: string}
+  guide: {where: string; when: string; bait: string | null}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
 const GUIDES = speciesGuides.species as Record<string, SpeciesGuide>;
 const ALIASES = speciesGuides.aliases as Record<string, string>;
 const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key, {...g, parent: null}]))};
@@ -103,6 +103,26 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
   const links = [...hosts].reverse().map(([host, url], i) => html`${i ? ' · ' : ''}<a href="${url}" rel="noopener">${host}</a>`);
   return html`${copy.source}: ${links} · ${copy.checkedOn(longDate(guide.checked, language))}`;
 };
+
+/** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
+function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
+  const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
+  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina".
+  const spoken = language === 'en' && !/^(?:California|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
+  return html`<section class="adv-card" aria-labelledby="facts-title">
+<h2 id="facts-title">${copy.factsHeading}</h2>
+<dl class="adv-facts">${facts.map(f => html`<div><dt>${copy.guideFacts[f]}</dt><dd lang="${f === 'scientific' ? 'la' : 'en'}">${guide.facts[f]}</dd></div>`)}</dl>
+</section>
+${answers.map(q => html`<section class="adv-card" aria-labelledby="${q}-title">
+<h2 id="${q}-title">${copy.guideQuestions[q](spoken)}</h2>
+<p lang="en">${guide.guide[q]}</p>
+</section>`)}
+<nav class="adv-card" aria-labelledby="related-title">
+<h2 id="related-title">${copy.relatedHeading}</h2>
+<ul class="adv-inline">${guide.related.map(k => html`<li><a href="/species/${k}${language === 'es' ? '?lang=es' : ''}">${PAGES[k]!.names[language]}</a></li>`)}</ul>
+</nav>`;
+}
 
 /** Active and review rows of every jurisdiction for the key (and its group), the default region's jurisdiction first, never retired. */
 export async function speciesRules(db: D1Database, key: string, firstJurisdiction: string | null): Promise<PageRule[]> {
@@ -230,7 +250,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
     [copy.rig, ['salmon', 'lobster', 'dungeness', 'pacific-halibut'].includes(strategy.target) ? null : pageSafe(strategy.rig)],
     [copy.baitOrLure, pageSafe(strategy.bait_or_lure)], [copy.where, pageSafe(strategy.general_area)],
     [copy.when, ['lobster', 'whitefish', 'white-seabass', 'sheephead'].includes(strategy.target) ? null : pageSafe(strategy.season_note)],
-  ] : guide ? [[copy.where, guide.guide.where], [copy.when, guide.guide.when], [copy.diet, guide.guide.bait]] : [];
+  ] : [];
   const shown = methods.filter((m): m is [string, string] => Boolean(m[1]));
   const sources = [...new Set([...page.sources, ...(look?.source ? [look.source] : [])])].filter(u => /^https:\/\//.test(u));
 
@@ -263,17 +283,18 @@ ${catches.length ? html`<ul class="adv-inline">${catches.map(port => html`<li><a
 <p class="adv-note">${copy.catchesNote}</p>` : html`<p>${copy.catchesNone}</p>`}
 <p class="adv-note"><time datetime="${today}">${longDate(today, language)}</time></p>
 </section>
-<section class="adv-card" aria-labelledby="strategy-title">
+${guide ? guideCards(guide, name, copy, language) : html`<section class="adv-card" aria-labelledby="strategy-title">
 <h2 id="strategy-title">${copy.strategyHeading}</h2>
 ${how.length || shown.length ? html`${copy.strategyLanguageNote ? html`<p class="adv-note">${copy.strategyLanguageNote}</p>` : ''}
 <div lang="en">
 ${how.length ? html`<ul class="adv-list">${how.map(s => html`<li>${s}</li>`)}</ul>` : ''}
 ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><dt lang="${language}">${k}</dt><dd>${v}</dd></div>`)}</dl>` : ''}
 </div>
-${guide ? '' : html`<p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>`}` : html`<p>${copy.strategyNone}</p>`}
-</section>`}
+<p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
+</section>`}`}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
+${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, language))}</p>` : ''}
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
   const title = release ? copy.releaseTitle(name) : guide ? copy.guideTitle(name) : copy.speciesTitle(name, catches.length > 0);
