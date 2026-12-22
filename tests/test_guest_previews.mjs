@@ -12,6 +12,39 @@ const plan='?place=morro-bay&view=map&layer=species&plan=v1-1465-12-12-CBA-1ec9y
 const worker=entry=>frontDoor({fetch:()=>assert.fail('No upstream reads')},edition,entry);
 const silent={fetch:()=>assert.fail('No art needed')};
 
+test('home links give preview readers the trip picture without moving older maps or cache fills',async()=>{
+  const fallback={fetch:req=>new Response(req.url,{status:202})};
+  const active=frontDoor(fallback,edition,'candidate'),undo=frontDoor(fallback,edition,'bridge');
+  const read=(suffix,headers={},method='GET')=>new Request(origin+'/'+suffix,{method,headers});
+  const shore='?place=monterey&lang=en&card=Shore.2026-12-24.7.reef-fish';
+  for(const query of [plan,shore]){
+    for(const headers of [{Accept:'*/*'},{}])for(const method of ['GET','HEAD']){
+      const request=read(query,headers,method);
+      const response=await active.fetch(request);
+      assert.equal(response.status,302);
+      assert.equal(response.headers.get('location'),edition.scope+query);
+      assert.match(response.headers.get('cache-control'),/no-store/);
+      assert.equal(await response.text(),'');
+      assert.equal((await undo.fetch(request)).status,202);
+    }
+    const html=await (await active.fetch(new Request(base+query,{headers:{Accept:'*/*'}}))).text();
+    const image=base+'share.png'+query.replaceAll('&','&amp;');
+    assert.ok(html.includes('property="og:image" content="'+image+'"'));
+    assert.ok(html.includes('name="twitter:image" content="'+image+'"'));
+    assert.match(html,query===plan?/C → B → A/:/Monterey · Shore trip/);
+  }
+  const any={Accept:'*/*'};
+  for(const query of ['', '?view=map','?place=morro-bay','map?region=morro-bay',shore+'&note=example',
+    shore+'&place=monterey',shore.replace('12-24','02-31'),shore.replace('reef-fish','unknown'),
+    plan.replace('CBA','CAA'),plan.replace('morro-bay','monterey')]){
+    assert.equal((await active.fetch(read(query,any))).status,202,query);
+  }
+  for(const req of [read(shore,{...any,'Sec-Fetch-Mode':'same-origin'}),read(plan,{Accept:'application/json'}),
+    read(plan,{Accept:'*/*;q=0'}),read(shore,any,'POST'),new Request('https://other.example/'+shore,{headers:any})]){
+    assert.equal((await active.fetch(req)).status,202);
+  }
+});
+
 test('a shared route has a single preview with the actual plan, and ordinary pages keep their head',async()=>{
   const read=async (query,entry='candidate')=>worker(entry).fetch(new Request(base+query),{ASSETS:silent});
   const response=await read(plan),html=await response.text();

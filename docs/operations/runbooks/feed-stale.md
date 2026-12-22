@@ -9,6 +9,7 @@
 - `.github/workflows/live-conditions.yml` runs `scripts/live_loop.py`, which runs `scripts/live_cycle.sh` every 30 minutes (at :07 and :37) for about 5.5 hours, then dispatches its own successor. A push to `main` that touches the live pipeline runs one cycle.
 - Each cycle rebuilds forecast tiles (`scripts/publish_forecasts.sh`; a failure keeps the previous tiles), refreshes every region (`scripts/refresh_regions.py live|intelligence|habitat`), commits to the `conditions` branch, mirrors that commit to R2 (`scripts/publish_branch_r2.sh` → `scripts/publish_r2.py`), then checks saved trips (`scripts/check_saved_trips.py`).
 - Two things restart a broken chain: the hourly *Live feed freshness* workflow (`.github/workflows/feed-freshness.yml`, at :52) dispatches `live-conditions.yml` when the feed is more than 75 minutes old and no run is queued or running; and, on the Cloudflare deployment only, the Worker cron (`server/watchdog.ts`, every 15 minutes) does the same at 45 minutes if the `GITHUB_TOKEN` Worker secret is set.
+- The hourly *Live feed freshness* workflow is started by the Worker's cron on every full hour (`startHourlyCheck` in `server/watchdog.ts`, with the same `GITHUB_TOKEN`) and by the job `alarm-clock` in `live-conditions.yml`. GitHub's own schedule is the fallback; it runs hours late. If GitHub refuses the start, the cron run fails and the log says `hourly feed check refused`.
 - The Worker serves `/feeds/conditions/...` from R2 only (the `FEEDS` bucket); it never falls back to the GitHub branch, so a stale R2 copy is what users see. See `server/feeds.ts`.
 
 What "fresh" means: `scripts/check_feed_freshness.py` reads `completed_at` (or `generated_at`) from `latest.json`. On `main` it checks the GitHub branch copy only. After PR #30 ([P0-04]) merges, it checks the public route first (`$FEEDS_PUBLIC_BASE/feeds/conditions/latest.json`, reading `published_at`) and reports the GitHub copy as a secondary signal.
@@ -38,11 +39,26 @@ export RAW=https://raw.githubusercontent.com/Grahammmm/skippercast
 
 ## A forecast model stalled
 
-An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. The app then uses the other model for wind or waves and says so. One model alone does not fail the run; both models of a kind do.
+An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. For NOAA the limit is 14 hours, 4 hours before the app stops using the run and turns to the other model. One model alone does not fail the run; both models of a kind do.
 
 - Find the reason in the latest live run: `gh run view <run-id> --log | grep "Forecast model"`. A `kept previous` warning names the provider error.
-- NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- NOAA runs reach the site about 5 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 8 to 10 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- All four models late at once, while the live feed is current, points to our own publishing step and not to a provider. Look for `Forecast tiles` and `Feed branch` messages in the same log.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
+
+## The app has no forecast or tides somewhere
+
+An issue titled "Published feed is stale: app forecast and tides" means at least one region of the app lacks wind and seas for one of the next 72 hours, or tides for the next day. Its text names each region and what the app has instead, and a `changed:` comment follows when that changes. The check reads the packs the app itself loads, so visitors see the gap now, also when every feed is fresh. The run fails only when no region is complete.
+
+- `no current forecast` in every region: both NOAA runs are too old for the app and the European runs do not cover them. Follow "A forecast model stalled" above.
+- `no tides`: look at `sources.tides` in `$SITE/feeds/data/regions/<id>/latest.json`. When its status is not `ok`, restart the daily feed with `gh workflow run daily-data.yml --ref main`.
+- "Feed freshness unknown: app forecast and tides": `$SITE/deploy.json` or the `edition` file in `catalog/forecast-health.json` could not be read. Nothing is known about the regions. If the app has moved, correct that entry.
+
+## The intelligence layers stalled
+
+An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red. What a failed step has written stays in `var/live-intelligence` and is never published.
+
+- Find the reason in the latest live run: look for the warning `Intelligence layers` and the lines above it.
 
 ## Diagnose (in order)
 
@@ -82,7 +98,7 @@ The daily feed is stale past its own `schedule.max_delay_hours` (36 hours today)
    gh workflow enable live-conditions.yml          # only if it was disabled
    gh workflow run live-conditions.yml --ref main
    ```
-   The first cycle starts immediately; a normal cycle takes a few minutes, and up to about 15 when the intelligence stage runs.
+   The first cycle starts immediately. The readings are out after a few minutes; the cycle itself takes about half an hour when the intelligence step runs, and the first cycle of a job always runs it.
 2. **Fix forward on `main`.** Open a PR that fixes the failing test or source adapter (or, for a single broken provider, makes the adapter record the source as `failed` instead of raising, the existing fail-closed pattern of `source()` in `src/skippercast/pipeline/collect.py`). Never skip or weaken a live test to get the feed out. After merge, a push that touches the pipeline runs one cycle; then restart the chain (Fix 1).
 3. **Credentials or R2:** follow [R2 outage](r2-outage.md) or [secrets rotation](secrets-rotation.md), then Fix 1.
 4. **Other feeds.** The same pattern applies to the daily `data` feed (`.github/workflows/daily-data.yml`, 4:17 a.m. Pacific, and whenever the hourly check finds the feed over 4.5 hours old, at most every 3 hours; `scripts/request_daily_refresh.py`; restart with `gh workflow run daily-data.yml --ref main`) and forecast tiles (`gh workflow run forecast-tiles.yml --ref main -f force=true`). Check their age with:

@@ -2,6 +2,7 @@
 // No flag in a request, cookie, account, database or live control plane can switch the entry.
 import {regionalReads,preserveWarnings} from './regions.mjs';
 import {guestDocument,shareHTML,renderPicture} from './share-card.mjs';
+import {decodeCard} from './card-info.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
@@ -15,6 +16,14 @@ function navigation(request){
   // Chromium changes a navigation to same-origin when a service worker sets
   // cache: no-store. It keeps the HTML Accept header. A precache requests */*.
   return mode==='navigate' || (!mode || mode==='same-origin') && /\btext\/html\b/i.test(request.headers.get('Accept')||'');
+}
+
+// Some link preview readers request */* or omit Accept entirely. Only a
+// complete public trip can take this path. Browser cache fills carry a mode.
+function tripPreview(request,url,directory){
+  return url.pathname==='/' && url.searchParams.has('card') &&
+    !request.headers.has('Sec-Fetch-Mode') && (request.headers.get('Accept')??'*/*')==='*/*' &&
+    !!decodeCard(url,directory);
 }
 
 function reply(request,edition,body,status,headers={}){
@@ -51,6 +60,18 @@ function planSearch({search,searchParams:p},directory){
   if(p.size===clean.size)return '?'+clean;
 }
 
+// Places the older map still understands (web/fish-links.ts).
+export const olderPlaces=new Set(['coast','morro','avila','cambria','monterey','carmel','point-sur','big-sur','gorda','arguello','conception']);
+// A home link to a place nobody lists. Without this the older map opened the
+// visitor's last port instead. Never forward the name that was typed.
+function unknownPlace({searchParams:p},directory){
+  const [place,...more]=p.getAll('place');
+  if(place===undefined || more.length || p.has('region') || p.has('coast') || olderPlaces.has(place) ||
+    [...directory.areas,...directory.ports||[]].some(a=>a.id===place))return;
+  const lang=p.getAll('lang').join();
+  return '?place=unknown'+(['en','es'].includes(lang)?'&lang='+lang:'');
+}
+
 export function frontDoor(legacy,edition,entry='bridge'){
   const {scope,directory,staticFiles}=edition;
   if(!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(scope)||!['bridge','candidate'].includes(entry))
@@ -63,14 +84,28 @@ export function frontDoor(legacy,edition,entry='bridge'){
     const get=request.method==='GET'||request.method==='HEAD';
     const send=(...args)=>reply(request,edition,...args);
     const redirect=Location=>send(null,302,{Location});
+    // An address that names a page gets the site's own "page not found". A
+    // service worker asks for guides without an HTML Accept header. Scripts,
+    // data and any surprise from the site keep the empty reply.
+    const missing=async()=>{
+      if(primary && request.method==='GET' && !/[.%]|\/(?:api|data)\//.test(path)){
+        try{
+          const page=await legacy.fetch(new Request(origin+namespace+'page-not-found',{headers:{Accept:'text/html'}}),env,ctx);
+          if(page.status===404 && page.headers.get('Content-Type')?.startsWith('text/html'))return page;
+        }catch{ /* The plain reply below. */ }
+      }
+      return send(null,404);
+    };
     // Preserve the legacy cache warmer, accounts, writes, secondary host, area parameters
     // and every existing map and document handler. Never pick a replacement port.
     if(!path.startsWith(namespace)){
       if(get && url.origin===origin){
-        if(primary && navigation(request)){
+        if(primary && (navigation(request) || tripPreview(request,url,directory))){
           if(path==='/'){
             const query=planSearch(url,directory);
             if(query!==undefined)return redirect(scope+query);
+            const unknown=unknownPlace(url,directory);
+            if(unknown)return redirect(scope+unknown);
             if(url.search==='?view=map' && allowed.has('coverage'))return redirect(scope+'coverage');
           }
         }
@@ -84,12 +119,12 @@ export function frontDoor(legacy,edition,entry='bridge'){
         const query=planSearch(url,directory);
         if(query!==undefined)return redirect(scope+query);
       }
-      // Shared profile links outlive their build. A fragment-free redirect
+      // Shared profile and guide links outlive their build. A fragment-free redirect
       // retains the chosen day and party in the browser. Never forward a
-      // query, old assets, arbitrary routes or a boat absent from this edition.
-      const prior=path.match(/^\/rebuild-a\/[a-f0-9]{20}\/(boats\/[a-z0-9-]+)$/)?.[1];
+      // query, old assets, arbitrary routes or a page absent from this edition.
+      const prior=path.match(/^\/rebuild-a\/[a-f0-9]{20}\/((?:(?:boats|species|ports)\/)?[a-z0-9-]+)$/)?.[1];
       if(primary && get && !url.search && prior && allowed.has(prior))return redirect(scope+prior);
-      return send(null,404);
+      return missing();
     }
     if(!get)return send(null,405,{Allow:'GET, HEAD'});
     const key=path.slice(scope.length);
@@ -121,7 +156,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
         legacy.fetch(req,env,ctx):Promise.resolve(new Response(null,{status:503})));
       const pack=await read(recovery).catch(()=>null);
       if(!pack)return send(null,503);
-      return send(JSON.stringify({...pack,recovery:true,zones:pack.zones.map(z=>({...z,checked:null}))}),
+      return send(JSON.stringify({...pack,recovery:true,zones:pack.zones.map(z=>({...z,checked:null})),
+        shore:pack.shore?.map(z=>({...z,checked:null}))}),
         200,{'Content-Type':'application/json'});
     }
     const id=key.match(/^data\/([a-z-]+)\.json$/)?.[1];
@@ -130,7 +166,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
       const pack=await regionPack(id,edition,req=>legacy.fetch(req,env,ctx)).catch(()=>null);
       return pack?send(JSON.stringify(pack),200,{'Content-Type':'application/json'}):send(null,503);
     }
-    if(!allowed.has(key))return send(null,404);
+    if(!allowed.has(key))return missing();
     const guide=!key.includes('.');
     if(!primary && guide && navigation(request))return redirect('/');
     const asset=await env.ASSETS.fetch(new Request(origin+path));
@@ -249,25 +285,48 @@ function sameSecond(held,incoming,now){
   return {...held,events};
 }
 
+// A row with `at` came from a feed that could not all be read. Its warnings
+// are real, but it verifies nothing. Keep them beside the verified row, each
+// with the time of its feed, until a later full check of that zone.
+const notice=({at,...e})=>e;
+const alike=(a,b)=>a.name===b.name && a.from===b.from && a.until===b.until;
+function keepUnread(held,z,now){
+  const rows=(held?.unread||[]).filter(e=>e.until>now);
+  let changed=false;
+  for(const event of z.events){
+    if(event.until<=now || held?.checked>z.at)continue;
+    const i=rows.findIndex(e=>alike(e,event));
+    if(i>=0 && rows[i].at>=z.at)continue;
+    rows.splice(i<0?rows.length:i,1,{...event,at:z.at});
+    changed=true;
+  }
+  return changed?{zone:z.zone,checked:null,events:[],...held,unread:rows}:held;
+}
 function combineZones(now){
   return (state,changes)=>{
     const merged={...state};
     let changed=false;
     for(const z of changes){
       const held=merged[z.zone];
-      if(!held || z.checked>held.checked){
-        merged[z.zone]=z;
+      let next=held;
+      if(z.at)next=keepUnread(held,z,now);
+      else if(!held || z.checked>held.checked){
+        const unread=held?.unread?.filter(e=>e.at>=z.checked && e.until>now);
+        next=unread?.length?{...z,unread}:z;
+      }else if(z.checked===held.checked)next=sameSecond(held,z,now);
+      if(next!==held){
+        merged[z.zone]=next;
         changed=true;
-      }else if(z.checked===held.checked){
-        const both=sameSecond(held,z,now);
-        if(both!==held){
-          merged[z.zone]=both;
-          changed=true;
-        }
       }
     }
     return changed?merged:state;
   };
+}
+// Add the warnings a full check has not yet confirmed or cleared. The zone is
+// then unchecked. The saved row's own bookkeeping never leaves the Worker.
+function withUnread({unread:_,...zone},saved,now){
+  const events=(saved?.unread||[]).filter(e=>e.until>now && !(zone.checked>e.at)).map(notice);
+  return events.length?preserveWarnings({...zone,checked:null},{zone:zone.zone,events},now):zone;
 }
 
 // A preview must follow the shared zone history even if a late port write
@@ -286,15 +345,15 @@ async function snapshot(trip,scope,now,storage){
   }
   const [held,latest]=await Promise.all([get(base),get(base+'/weather')]);
   const weather=latest && (!held || latest.saved>held.saved)?latest:held;
-  if(trip.mode==='Shore')return {weather};
   const progress={},combine=combineZones(now);
   const result=await history(cache,origin+scope+'verified/all/',()=>now,combine,{readOnly:true,progress})
     .catch(()=>({gap:true,state:progress.state}));
-  const port=(held?.zones||[]).map(z=>z.checked<=held.saved?z:{...z,checked:null});
+  const port=[...held?.zones||[],...held?.shore||[]].map(z=>z.checked<=held.saved?z:{...z,checked:null});
   const shared=Object.values(result.state||{});
-  const partial=failed || result.gap || shared.some(z=>!Number.isFinite(z.checked) || z.checked>now);
+  // A zone known only from an unfinished feed does not put other coasts in doubt.
+  const partial=failed || result.gap || shared.some(z=>!(z.unread && z.checked===null) && (!Number.isFinite(z.checked) || z.checked>now));
   // An incomplete read must not clear a known warning or advertise good weather.
-  const zones=partial?[...port,...shared]:Object.values(combine(result.state,port)||{});
+  const zones=(partial?[...port,...shared]:Object.values(combine(result.state,port)||{})).map(z=>withUnread(z,z,now));
   return {weather:partial?undefined:weather,verified:{id,saved:now,zones}};
 }
 
@@ -306,9 +365,9 @@ export function picture(url,edition,assets,storage=globalThis.caches,now=Math.fl
 // An incomplete feed may keep warnings but can never clear another zone.
 function zoneHistory(cache,scope,clock,regionalRead){
   let writing;
-  return async (zone,previous,now,active,daily)=>{
+  const resolve=async (zone,previous,now,active,daily)=>{
     if(!writing){
-      const rows=regionalRead && active?[...active.values()].filter(z=>z.checked):[];
+      const rows=regionalRead && active?[...active.values()].filter(z=>z.checked || z.at && z.events.length):[];
       const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
       const combine=combineZones(now);
       const progress={};
@@ -336,6 +395,21 @@ function zoneHistory(cache,scope,clock,regionalRead){
     }
     return zone;
   };
+  return async (zone,previous,now,active,daily)=>{
+    const answer=await resolve(zone,previous,now,active,daily);
+    const shared=(await writing).state?.[zone.zone];
+    const result=withUnread(answer,shared,now);
+    if(result.checked || !result.events.length)return result;
+    // A phone can get another edge's older clear after this warning. Carry
+    // the source time for ordering only. Never upgrade it to a full check.
+    const reading=active?.get(zone.zone);
+    const sources=[result,previous,shared,reading,daily];
+    let seen=0;
+    for(const row of sources)if(row?.events?.length)
+      seen=Math.max(seen,row.checked||row.seen||row.at||0);
+    for(const e of shared?.unread||[])if(e.until>now)seen=Math.max(seen,e.at);
+    return seen?{...result,seen}:result;
+  };
 }
 
 export async function regionPack(id,{scope,directory},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
@@ -351,7 +425,8 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   if(prior && now()-prior.saved<60){
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
-    return {...prior,zones};
+    const shore=prior.shore && await Promise.all(prior.shore.map(async z=>({...await resolveZone(z,undefined,now()),name:z.name})));
+    return {...prior,zones,shore};
   }
   // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
   // through the public host, no visitor credentials, no shared pending requests.
@@ -365,7 +440,7 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   let weather;
   try{weather=await (await cache?.match(modelKey))?.json();}catch{ /* Optional reference only. */ }
   const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
-  const base=recent?{...weather,zones:prior?.zones}:prior;
+  const base=recent?{...weather,zones:prior?.zones,shore:prior?.shore}:prior;
   const full=fullEdition(saved,id,now());
   const pack=await read(id,full?keepEdition(base,full):base);
   if(!pack || !cache)return pack;
@@ -440,7 +515,7 @@ function fullEdition(state,id,now){
 // and dates it again, and still prefers fuller current hours. A point's
 // edition may be up to an hour older than another's; the pack keeps the older.
 function keepEdition(base,{at,...full}){
-  if(!base || full.saved>base.saved)return {...full,zones:base?.zones};
+  if(!base || full.saved>base.saved)return {...full,zones:base?.zones,shore:base?.shore};
   const points=Object.fromEntries(Object.entries(base.points||{}).map(([n,p])=>{
     const f=full.points?.[n],saved=at[n];
     if(!f)return [n,p];

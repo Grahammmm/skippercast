@@ -11,6 +11,7 @@ import {localeOf, num, t, type Language, type StringId} from '../i18n.ts';
 import type {ComfortRating, FeedHour} from '../score.ts';
 import {M_PER_FT, WIND_SPEED} from '../units.ts';
 import {units, type Units} from '../unit-choice.ts';
+import {zonedHour} from '../../packages/coast/src/date-format.ts';
 
 export const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 export const r0 = (n: number) => String(Math.round(n));
@@ -22,10 +23,7 @@ const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', '
 export const compass = (deg: number | null) => finite(deg) ? COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]! : null;
 
 /** The local hour (0-23) of `ms` in `tz`. */
-function hourOf(ms: number, tz: string): number {
-  const part = new Intl.DateTimeFormat('en-CA', {timeZone: tz, hour: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ms)).find(p => p.type === 'hour');
-  return Number(part?.value);
-}
+const hourOf = (ms: number, tz: string): number => zonedHour(ms, tz).hour;
 
 /** "7 am", "noon", "1 pm" in the region's zone. */
 export function englishClock(ms: number, tz: string): string {
@@ -143,6 +141,8 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     limit: (first: string, at: string, second: string | null): string => say('charged', {first: cap(first), at, second: second === null ? '' : say('with', {phrase: second})}),
     /** The event name is the alert's own words, shown verbatim. */
     alert: (event: string, limit: string): string => say('alert', {event, limit}),
+    /** An alert that has not started: "Gale Warning from 8 pm." */
+    alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
     noAlertCheck: (): string => say('noAlertCheck'),
     held: (reasons: readonly string[]): string | null => reasons.length ? say('held', {reasons: reasons.join('; ')}) : null,
     partial: (): string => say('partial'),

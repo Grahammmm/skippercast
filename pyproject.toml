@@ -33,7 +33,7 @@ survey = [
     "pypdf==7.3.1",
     "laspy[lazrs]==2.7.0",
     "lazrs==0.8.2",
-    # Coastal mapping validates its input and review contracts (terrain_only.verify).
+    # skippercast.relief.package and skippercast.seafloor.manifest validate against JSON Schemas.
     "jsonschema==4.26.0",
 ]
 # Publishing feeds to Cloudflare R2 (requirements-publish.txt). jsonschema turns on
@@ -88,8 +88,3 @@ markers = [
     "network: reaches the network; skipped unless SKIPPERCAST_NETWORK=1 (CI is offline)",
     "host_archive: reads private maintainer archives; skipped unless SC_ARCHIVE_TESTS=1",
 ]
-
-[tool.setuptools.package-data]
-"skippercast.coastal.resources" = ["*.schema.json"]
-"skippercast.coastal.coordinator" = ["policy.json"]
-"skippercast.coastal.render" = ["terrain_demo_*.js"]

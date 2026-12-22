@@ -107,14 +107,14 @@ test('actual_conditions_preserves_alert_membership', () => {
   setAlerts(structuredClone(MEMBERS));
   const before = JSON.stringify(v.dailyFeed.value);
   const brief = v.currentBrief(NOW);
-  // The model already maps ends over expires; unreadable clocks are kept conservatively by relevantAlerts.
+  // The model already maps ends over expires; unreadable clocks are kept conservatively by relevantAlerts, which puts the most serious first.
   assert.ok(isDeepStrictEqual(brief.alerts.map(a => [a.id, a.effective, a.expires]),
-    [['a-both', '2026-10-08T20:00:00Z', '2026-10-09T04:00:00Z'], ['b-bad-start', 'soon', '2026-10-09T10:00:00Z'], ['d-both-bad', 'later', 'bad']]), JSON.stringify(brief.alerts));
+    [['b-bad-start', 'soon', '2026-10-09T10:00:00Z'], ['d-both-bad', 'later', 'bad'], ['a-both', '2026-10-08T20:00:00Z', '2026-10-09T04:00:00Z']]), JSON.stringify(brief.alerts));
   const rows = items(render());
   assert.ok(isDeepStrictEqual(rows.map(r => r.event), brief.alerts.map(a => a.event)), JSON.stringify(rows));
-  assert.equal(text(rows[0].rest), ' · from Thu, Oct 8, 1:00 PM PDT to Thu, Oct 8, 9:00 PM PDT' + 'Small Craft Advisory until 9 PM');
-  assert.equal(text(rows[1].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Gale');
-  assert.equal(text(rows[2].rest), 'Seas', 'an alert with no readable clock is still listed, with no span');
+  assert.equal(text(rows[2].rest), ' · from Thu, Oct 8, 1:00 PM PDT to Thu, Oct 8, 9:00 PM PDT' + 'Small Craft Advisory until 9 PM');
+  assert.equal(text(rows[0].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Gale');
+  assert.equal(text(rows[1].rest), 'Seas', 'an alert with no readable clock is still listed, with no span');
   assert.equal(JSON.stringify(v.dailyFeed.value), before, 'the feed is not mutated');
   // Choosing Saturday (the dock's hour) gives that day's alerts, still in the model's order.
   v.hour.value = '2026-10-10T19:00Z';
@@ -191,11 +191,11 @@ test('SCB2222-02: the span reads onset to ends; a later onset is not listed; no 
     {id: 'num-onset', event: 'Hazardous Seas Warning', headline: 'Num', effective: '2026-10-08T20:00:00Z', onset: 5, expires: '2026-10-09T10:00:00Z'},
   ]);
   const brief = v.currentBrief(NOW);
-  assert.ok(isDeepStrictEqual(brief.alerts.map(a => a.id), ['surf', 'plain', 'bad-onset', 'num-onset']), JSON.stringify(brief.alerts.map(a => a.id)));
+  assert.ok(isDeepStrictEqual(brief.alerts.map(a => a.id), ['bad-onset', 'num-onset', 'plain', 'surf']), JSON.stringify(brief.alerts.map(a => a.id)));
   const rows = items(render());
-  assert.equal(text(rows[0].rest), ' · from Thu, Oct 8, 6:00 PM PDT to Sat, Oct 10, 3:00 PM PDT' + 'High Surf Advisory until Friday');
-  assert.equal(text(rows[1].rest), ' · from Thu, Oct 8, 1:00 PM PDT to Thu, Oct 8, 9:00 PM PDT' + 'Plain');
+  assert.equal(text(rows[3].rest), ' · from Thu, Oct 8, 6:00 PM PDT to Sat, Oct 10, 3:00 PM PDT' + 'High Surf Advisory until Friday');
+  assert.equal(text(rows[2].rest), ' · from Thu, Oct 8, 1:00 PM PDT to Thu, Oct 8, 9:00 PM PDT' + 'Plain');
   // Unreadable onsets are unknown, never the issue time: the alert is listed and its span has no start.
-  assert.equal(text(rows[2].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Bad');
-  assert.equal(text(rows[3].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Num');
+  assert.equal(text(rows[0].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Bad');
+  assert.equal(text(rows[1].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Num');
 });

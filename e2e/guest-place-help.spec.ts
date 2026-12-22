@@ -34,6 +34,20 @@ test.describe('guest place help', () => {
     await expect(page.getByRole('heading', {level: 1, name: 'Pismo Beach', exact: true})).toBeVisible();
   });
 
+  test('a closed pier keeps its closure label as a suggestion', async ({page}) => {
+    await page.goto(scope + '?view=places');
+    const search = page.locator('#search');
+    for (const [name, typo, id, label] of [['avila pier', 'avila peir', 'Avila Pier', 'Listed closed'],
+      ['ocean beach pier', 'ocean beach peir', 'Ocean Beach Pier', 'Pier closed'], ['ventura pier', 'ventura peir', 'Ventura Pier', 'Closure notice']]) {
+      for (const query of [name, typo]) {
+        await search.fill(query);
+        const row = page.locator('.coast-results a.row').filter({has: page.locator('strong', {hasText: new RegExp('^' + id + '$')})});
+        await expect(row.locator('small'), query).toContainText(label);
+      }
+      await expect(page.getByText('Did you mean one of these?')).toBeVisible();
+    }
+  });
+
   test('a real match and a word like nothing on the coast get no guesses', async ({page}) => {
     await page.goto(scope + '?view=places');
     await page.locator('#search').fill('monterey');

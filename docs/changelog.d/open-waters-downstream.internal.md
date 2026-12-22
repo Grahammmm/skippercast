@@ -1,0 +1,1 @@
+- Fleet AIS: trips, activity and boat matching can read the Open Waters feed, which now keeps vessel names, call signs and types; the processor follows the region's `ais.source`.

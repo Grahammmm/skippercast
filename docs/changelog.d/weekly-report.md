@@ -1,0 +1,1 @@
+- New weekly California ocean report: waves, wind and water temperature for the past week, the forecast for the next, two charts, an RSS feed, and an archive of every week.

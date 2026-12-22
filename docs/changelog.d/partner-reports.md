@@ -1,0 +1,1 @@
+- Port pages can show a short fishing report from a tackle shop or landing that has given permission, with its date and a link to its site. No partner is listed yet.

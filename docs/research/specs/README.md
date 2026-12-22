@@ -6,6 +6,8 @@ For convenience, each spec is also concatenated into one file, `NN-slug.md`, gen
 
 Every spec opens with **Intended goal → Purpose → User journey → Use cases**, then the build detail. The specs are self-contained: a coding agent with the repo and this folder needs nothing else.
 
+Parts of specs 01, 02, 04, 05 and 08 were built but never connected, and were removed in December 2026. `git log --grep=AGE-7032 --name-status` lists the files. Where a spec or this index says that a file already exists, check first: it may be one of them. Read a removed file with `git show 76a5d20d9a6:<path>`. The method note for spec 05 is `git show 76a5d20d9a6:docs/ocean-features-method.md`.
+
 ## Index and build order
 
 | # | Spec | Goal (one line) | Priority | Effort (estimate) | Depends on | Owner gate | Files |
@@ -73,7 +75,7 @@ Every spec names its inputs. Specs 01–06 and 08 use only sources SkipperCast a
 
 - Tap-to-read already exists for water temp, contrast, currents, fronts and swell (`web/map/chart.ts` `fieldReading`, one reading at a time). Chlorophyll and wind have none, and the ramp isn't user-adjustable. Spec 01 is scoped accordingly.
 - The brief already shows the window's worst hour (`brief.worst` string). It was dropped from spec 08.
-- A GPX waypoint reader exists (`web/gpx-waypoints.ts`) but isn't wired to any UI. Spec 08 wires it.
+- A GPX waypoint reader existed (`web/gpx-waypoints.ts`) but was never wired to any UI. It was removed in December 2026 (see the note above). Spec 08 restores and wires it.
 - Comfort feedback already records `heading`, `phase`, `wind`, `sea` and `period` (`server/routes/feedback.ts`). Spec 04 uses it.
 
 ## References bundled with the specs

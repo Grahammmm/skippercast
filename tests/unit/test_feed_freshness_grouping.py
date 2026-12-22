@@ -99,6 +99,8 @@ def test_c3_report_exit_and_stale_event_survive_a_fold(tmp_path, monkeypatch, ca
         freshness.RAW + "data/latest.json": data,
     }
     monkeypatch.setattr(freshness, "check_forecasts", lambda *_args, **_kwargs: (0, "Forecast tiles."))
+    monkeypatch.setattr(freshness, "check_intelligence", lambda *_args, **_kwargs: (0, "Intelligence layers."))
+    monkeypatch.setattr(freshness, "check_app", lambda *_args, **_kwargs: (0, "The app."))
     monkeypatch.setattr(freshness, "published_regions", lambda _: [])
     report = tmp_path / "report.json"
     with pytest.raises(SystemExit) as exited:
@@ -128,6 +130,10 @@ def test_c3_report_exit_and_stale_event_survive_a_fold(tmp_path, monkeypatch, ca
         "Daily data feed is degraded by design: satellite section withheld; coverage incomplete.",
         "",
         "Forecast tiles.",
+        "",
+        "Intelligence layers.",
+        "",
+        "The app.",
     ]
 
 

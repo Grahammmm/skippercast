@@ -347,7 +347,8 @@ TypeScript so the tests load them). Where the code differs from the table above:
   attachment`, `private, no-store`).
 - **Block.** `{blocked: true|false}`. Blocking keeps the status the contact
   had in `job_state` `advisor.block.<id>`; unblocking restores it, so a
-  contact that had texted STOP stays stopped. START never lifts a block
+  contact that had texted STOP, before the block or during it, stays stopped.
+  START never lifts a block
   (`contacts.ts` `applyStart`).
 - **Tests.** `tests/test_advisor_admin_skippers.mjs`; `e2e/admin.spec.ts` opens
   Skippers and a contact with axe.

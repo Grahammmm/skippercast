@@ -76,6 +76,10 @@ test('guest branding keeps install identity, noindex, saved guides and original 
   assert.doesNotMatch(edition.html,/Central Coast|California fishing windows/);
   assert.ok(edition.html.includes(scope + 'cast-eye.webmanifest'));
   assert.ok(edition.html.includes(scope + 'art/cast-eye-touch.png'));
+  // Drawing waits for the loading shell, so a phone never opens on an empty background (F29).
+  const [head,body] = edition.html.split('</head>');
+  assert.equal(head.split('<link rel="expect" href="#root" blocking="render">').length,2);
+  assert.match(body,/<div id="root"><main class="splash"><h1>/);
   const schema = JSON.parse(edition.html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
   assert.equal(schema.find(r=>r['@type']==='Organization').logo,'https://skippercast.com/app-icon-512.png');
   const installed = JSON.parse(await read(join(root,'cast-eye.webmanifest')));
