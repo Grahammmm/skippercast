@@ -40,6 +40,29 @@ RCG_BAG = re.compile(
     r'(\d+) fish in combination per person, except: Copper rockfish \(PDF\): 1 fish per person '
     r'Vermilion/sunset rockfish \(PDF\): 4 fish per person combined in Northern Management Area '
     r'2 fish per person combined in all other areas Canary rockfish \(PDF\): 2 fish per person')
+STATEWIDE_TITLE = 'Groundfish Regulations For All Anglers and Spearfishing Divers'
+AREA_HEADER = (
+    'Nearshore (PDF) Rockfish, Cabezon, and Greenlings',
+    'Shelf (PDF) and Slope (PDF) Rockfish and Lingcod',
+)
+STATEWIDE_HEADER = (
+    'Species',
+    'Daily Bag Limit3',
+    'Min. Size Limit5',
+    'Filleting Aboard a Vessel6',
+)
+# The rockfish-group and lingcod rows without the three numbers that are read from them.
+RCG_REST = (
+    'RCG Complex includes all species of Rockfishes, Cabezon and Greenlings (§1.91 (a)(1), 1.91(a)(3), '
+    '1.91(a)(4), 28.55, 28.28, and 28.29).',
+    'All Rockfish: No minimum size limit Cabezon and Greenlings: No minimum size limit',
+    'All Rockfish: No minimum length. Fillets must have entire skin attached Cabezon and Greenlings: No '
+    'minimum length. Fillets must have the entire skin attached',
+)
+LINGCOD_REST = (
+    'Lingcod (§28.27)',
+    'Minimum 14" in length with the entire skin attached',
+)
 RESTRICTIONS = {'shoreward-50fm': 'Only shoreward of the legal 50-fathom RCA line; exact position must be checked.',
                 'seaward-50fm': 'Only seaward of the legal 50-fathom RCA line; exact position must be checked.'}
 MONTHS = {name: number for number, name in enumerate(
@@ -93,12 +116,10 @@ def _one(items, what):
 
 def _periods(rows, year, area):
     """(start, end, nearshore access, shelf/slope/lingcod access), covering the year without a gap."""
-    if len(rows) < 2 or len(rows[0]) != 2 or not rows[0][0].startswith('Nearshore') or 'Lingcod' not in rows[0][1]:
-        raise ValueError(f'{area}: unexpected table header')
+    if rows[:2] != [list(AREA_HEADER), [NEARSHORE_SPECIES, OTHER_SPECIES]]:
+        raise ValueError(f'{area}: the column headings or their species changed')
     periods, expected = [], date(year, 1, 1)
-    for row in rows[1:]:
-        if row == [NEARSHORE_SPECIES, OTHER_SPECIES]:
-            continue  # the row that lists the species in each column, unchanged
+    for row in rows[2:]:
         cells = [PERIOD.fullmatch(cell) for cell in row]
         if len(cells) != 2 or not all(c and c['what'].rstrip('.').lower() in CELLS for c in cells):
             raise ValueError(f'{area}: unreadable row {" | ".join(row)[:120]!r}')
@@ -125,18 +146,18 @@ def read(body):
         raise ValueError('page update date does not say which year the tables are for')
     areas = {}
     for area in AREAS.values():
-        table = _one([t for t in page.tables if t['title'].startswith(f'{area} Management Area Recreational')], area)
+        title = re.compile(area + r' Management Area Recreational Groundfish Regulations Summary(?: ?\d,?)*')
+        table = _one([t for t in page.tables if title.fullmatch(t['title'])], area)
         areas[area] = [(start.isoformat(), end.isoformat(), *access)
                        for start, end, *access in _periods(table['rows'], year, area)]
-    statewide = _one([t for t in page.tables if t['title'].startswith('Groundfish Regulations For All Anglers')
-                      or t['title'].startswith('Statewide Daily Bag')], 'statewide table')
-    rows = statewide['rows'][1:]
-    if len(rows) != 2 or not (rows[0][0].startswith('RCG Complex') and rows[1][0] == 'Lingcod (§28.27)'):
-        raise ValueError('statewide table: expected the rockfish group and lingcod rows only')
+    rows = _one([t for t in page.tables if t['title'] == STATEWIDE_TITLE], 'statewide table')['rows']
+    if [len(r) for r in rows] != [4, 4, 4] or rows[0] != list(STATEWIDE_HEADER) \
+            or (rows[1][0], rows[1][2], rows[1][3]) != RCG_REST or (rows[2][0], rows[2][3]) != LINGCOD_REST:
+        raise ValueError('statewide table: its rows or their wording changed')
     numbers = {}
-    for key, cell, pattern in (('rockfish_bag', rows[0][1], RCG_BAG),
-                               ('lingcod_bag', rows[1][1], r'(\d+) fish per person'),
-                               ('lingcod_size', rows[1][2], r'(\d+)["”] total length')):
+    for key, cell, pattern in (('rockfish_bag', rows[1][1], RCG_BAG),
+                               ('lingcod_bag', rows[2][1], r'(\d+) fish per person'),
+                               ('lingcod_size', rows[2][2], r'(\d+)["”] total length')):
         found = re.fullmatch(pattern, cell)
         if not found:
             raise ValueError(f'statewide table: unreadable {key} {cell[:80]!r}')

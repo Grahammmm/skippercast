@@ -13,9 +13,8 @@ from scripts.report_regulations import _region_lines
 from skippercast.pipeline import cdfw_groundfish as tables
 from skippercast.pipeline.regulations import watch_jobs
 
-HEAD = ('<tr><th>Nearshore (PDF) Rockfish, Cabezon, and Greenlings</th>'
-        '<th>Shelf (PDF) and Slope (PDF) Rockfish and Lingcod</th></tr>'
-        f'<tr><td>{tables.NEARSHORE_SPECIES}</td><td>{tables.OTHER_SPECIES}</td></tr>')
+HEAD = ''.join('<tr>' + ''.join(f'<{cell}>{value}</{cell}>' for value in row) + '</tr>'
+               for cell, row in (('th', tables.AREA_HEADER), ('td', (tables.NEARSHORE_SPECIES, tables.OTHER_SPECIES))))
 RCG = ('10 fish in combination per person, except: Copper rockfish (PDF): 1 fish per person Vermilion/sunset rockfish '
        '(PDF): 4 fish per person combined in Northern Management Area 2 fish per person combined in all other areas '
        'Canary rockfish (PDF): 2 fish per person')
@@ -31,10 +30,10 @@ SOUTHERN = [('Jan 1 - Mar 31', CLOSED, CLOSED), ('April 1 - June 30', 'Open All 
 
 def page(southern=SOUTHERN, updated='June 23, 2026', bag='2 fish per person', size='22" total length', rcg=RCG):
     parts = [f'<main><h2>Regulations</h2><p><strong>Regulations Updated {updated}. <!-- note --></strong></p>',
-             '<h2>Statewide Daily Bag Limits</h2><table><caption>Groundfish Regulations For All Anglers and Spearfishing'
-             ' Divers</caption><tr><th>Species</th><th>Daily Bag Limit</th><th>Min. Size Limit</th></tr>'
-             f'<tr><td>RCG Complex includes all species of Rockfishes</td><td>{rcg}</td><td>None</td></tr>'
-             f'<tr><td>Lingcod (§28.27)</td><td>{bag}</td><td>{size}</td></tr></table>']
+             f'<h2>Statewide Daily Bag Limits</h2><table><caption>{tables.STATEWIDE_TITLE}</caption>'
+             + ''.join('<tr>' + ''.join(f'<td>{value}</td>' for value in row) + '</tr>' for row in (
+                 tables.STATEWIDE_HEADER, (tables.RCG_REST[0], rcg, *tables.RCG_REST[1:]),
+                 (tables.LINGCOD_REST[0], bag, size, tables.LINGCOD_REST[1]))) + '</table>']
     for area in tables.AREAS.values():
         rows = ''.join(f'<tr><td><strong>{when}: {left}</strong></td><td><strong>{when}: {right}</strong></td></tr>'
                        for when, left, right in (southern if area == 'Southern' else OPEN_YEAR))
@@ -88,6 +87,14 @@ def test_a_new_bag_limit_is_reported_and_left_for_a_reviewer_to_word():
     page(rcg=RCG.replace('Canary rockfish (PDF): 2', 'Canary rockfish (PDF): 1')),
     page().replace('olive rockfishes', 'olive rockfishes (kelp closed)', 1),
     page().replace('</table>', '<tr><td>All groundfish</td><td>0</td><td></td></tr></table>', 1),
+    page().replace(tables.RCG_REST[0], tables.RCG_REST[0] + ' except rockfish prohibited'),
+    page().replace(tables.RCG_REST[1], '20 inches minimum'),
+    page().replace(tables.RCG_REST[2], tables.RCG_REST[2] + ' except whole fish'),
+    page().replace(tables.LINGCOD_REST[1], 'Fillets prohibited'),
+    page().replace(tables.AREA_HEADER[0], tables.AREA_HEADER[0] + ' except rockfish prohibited', 1),
+    page().replace(tables.AREA_HEADER[1], tables.AREA_HEADER[1] + ' (closed)', 1),
+    page().replace(f'<td>{tables.STATEWIDE_HEADER[1]}</td>', '<td>Emergency Daily Bag Limit</td>'),
+    page().replace('Summary <sup>', 'Summary (suspended) <sup>', 1),
     page(updated='December 28, 2026'),
     page().replace('Central Management Area', 'Middle Area'),
     '<main>Access Denied</main>',
