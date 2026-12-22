@@ -136,9 +136,7 @@ def _check_metadata(data, offset, length):
     if offset + length > len(data):
         raise ValueError('declared metadata extends beyond archive')
     if not length:
-        if offset:
-            raise ValueError('declared metadata has zero length')
-        return
+        raise ValueError('declared metadata has zero length')
     try:
         # The caller has checked internal_compression (shared by metadata and directories).
         document = json.loads(gzip.decompress(data[offset:offset + length]).decode('utf-8'),

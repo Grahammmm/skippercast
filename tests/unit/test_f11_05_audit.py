@@ -68,7 +68,7 @@ def valid_archive():
     return archive(MVT)
 
 
-@pytest.mark.parametrize('case', ['past EOF', 'zero length', 'bad gzip', 'bad JSON', 'non-object', 'non-JSON number'])
+@pytest.mark.parametrize('case', ['past EOF', 'zero length', 'absent', 'bad gzip', 'bad JSON', 'non-object', 'non-JSON number'])
 def test_invalid_metadata_fails_control_receipt(case):
     """Readable directories and tiles must not mask a broken metadata span or invalid metadata JSON."""
     data = bytearray(valid_archive())
@@ -77,6 +77,8 @@ def test_invalid_metadata_fails_control_receipt(case):
         struct.pack_into('<Q', data, 24, len(data) + 1)
     elif case == 'zero length':
         struct.pack_into('<Q', data, 32, 0)
+    elif case == 'absent':
+        struct.pack_into('<QQ', data, 24, 0, 0)
     elif case == 'bad gzip':
         data[offset:offset + length] = bytes(length)
     else:
@@ -331,6 +333,29 @@ def test_publish_refuses_unreadable_control_archive_and_keeps_prior_release(tmp_
     _prior_release_untouched(tmp_path, folder)
     receipt = rough_first.read_json(rough_first.receipt_path(tmp_path, 'synthetic-region'))
     assert receipt['pass'] is False and receipt['mode'] == 'control'
+
+
+def without_metadata():
+    data = bytearray(valid_archive())
+    struct.pack_into('<QQ', data, 24, 0, 0)
+    return bytes(data)
+
+
+@pytest.mark.gis
+def test_publish_refuses_an_archive_without_metadata_and_keeps_prior_release(tmp_path):
+    folder, error = _publish(tmp_path, without_metadata())
+    assert 'Unreadable seafloor archive' in str(error)
+    _prior_release_untouched(tmp_path, folder)
+    receipt = rough_first.read_json(rough_first.receipt_path(tmp_path, 'synthetic-region'))
+    assert receipt['archive']['reason'] == 'declared metadata has zero length'
+
+
+@pytest.mark.parametrize('broken', ['control', 'candidate'])
+def test_rough_first_fails_when_either_archive_has_no_metadata(broken):
+    archives = {'control': valid_archive(), 'candidate': valid_archive(), broken: without_metadata()}
+    receipt = rough_first.evaluate('morro-bay', archives['control'], archives['candidate'], rough_first.load_reference(ROOT, 'morro-bay'))
+    assert receipt['pass'] is False and receipt['failed'] == ['unreadable archive']
+    assert 'declared metadata has zero length' in receipt['error']
 
 
 @pytest.mark.gis
