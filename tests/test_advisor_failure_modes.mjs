@@ -400,6 +400,16 @@ dbTest('a text refused at its last look says why; when only their status could n
     for (const attempt of [2, 3]) await l.run(id, attempt);
     assert.deepEqual(l.handset, error === 'stopped' ? [] : [t('en', 'help')], `${error}, ${name}: redelivered twice`);
   }
+  // The other read before a send: whether they ever texted us (outbound-guard.ts hasTexted).
+  const read = line();
+  await read.known();
+  const asked = await read.text('HELP');
+  read.broken = /^SELECT 1 AS x FROM advisor_messages WHERE contact_id=\? AND direction='in' AND channel IN/;
+  assert.equal(await read.run(asked), 'retry');
+  assert.deepEqual([read.handset, read.out(asked).map(r => [r.status, r.error])], [[], [['failed', 'status-unread']]]);
+  read.broken = null;
+  for (const attempt of [2, 3]) await read.run(asked, attempt);
+  assert.deepEqual(read.handset, [t('en', 'help')]);
   // A STOP waits for a claim. A sender whose claim is gone could not hold it up, so it hands nothing over.
   const l = line();
   await l.known();
