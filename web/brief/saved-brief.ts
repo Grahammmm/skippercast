@@ -23,7 +23,7 @@ export interface SavedStore {getItem(key: string): string | null; setItem(key: s
 /** A part of the brief with the epoch ms this device fetched it. */
 export interface SavedPart<T> {readonly at: number; readonly data: T}
 /** The region metadata the brief is built from (name, centre, zone): without it a saved brief cannot be rebuilt before region.json is read. */
-export interface SavedRegion {readonly name: string; readonly center: readonly [number, number]; readonly timezone: string}
+export interface SavedRegion {readonly name: string; readonly center: readonly [number, number]; readonly timezone: string; readonly marineZones?: readonly string[]}
 export interface SavedBrief {
   readonly v: 1;
   readonly region: string;
@@ -44,7 +44,8 @@ const finiteTime = (v: unknown, now: number): v is number => typeof v === 'numbe
 export const displayedForecast = (f: ConditionsForecast): ConditionsForecast => ({region: f.region, retrieved: f.retrieved, point: f.point, models: f.models});
 
 /** Only the region fields the brief reads. */
-export const displayedRegion = (r: SavedRegion): SavedRegion => ({name: r.name, center: [r.center[0], r.center[1]], timezone: r.timezone});
+export const displayedRegion = (r: SavedRegion): SavedRegion => ({name: r.name, center: [r.center[0], r.center[1]], timezone: r.timezone,
+  ...Array.isArray(r.marineZones) ? {marineZones: r.marineZones.filter(z => typeof z === 'string')} : {}});
 
 const validCenter = (c: unknown): c is [number, number] => Array.isArray(c) && c.length === 2
   && typeof c[0] === 'number' && typeof c[1] === 'number' && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 90 && Math.abs(c[1]) <= 180;
