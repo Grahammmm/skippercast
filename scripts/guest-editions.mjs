@@ -145,6 +145,17 @@ function saveReply(worker,answer){
 // Published files keep their bytes. The first edition that changes both the
 // entry and the depth reader also starts to send them smaller.
 const isTight = delta => editions.indexOf(delta) >= editions.indexOf('085-early-files.patch');
+// From this edition on the chart drops its spaces too, and the entry gets short names.
+const isShort = delta => editions.indexOf(delta) >= editions.indexOf('086-higher-model.patch');
+
+// slow-start.js finds the planner's files after "planner=" in the served
+// entry, so that name has to stay. esbuild keeps the name of an export if it is
+// given no output format.
+async function shortEntry(body) {
+  const planner = 'const planner=Promise.all([';
+  return (await transform(replace(body, planner, 'export ' + planner), {target:'es2022',charset:'utf8',legalComments:'inline',
+    minifyWhitespace:true,minifyIdentifiers:true})).code;
+}
 
 // Keep the entry under the Trip transport budget as it gains references
 // to older charts. Strip only standalone JS notes in the generated copy.
@@ -269,7 +280,10 @@ async function acceptForecast(cache,path,response) {`);
       async function save`);
 }
 
+// Returns the last entry as it was before it got short names, so that a test
+// can find and run one function of it.
 export async function addGuestEditions(dist) {
+  let entryText;
   const entry = join(dist,'server/edition.mjs');
   const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
@@ -321,11 +335,11 @@ export async function addGuestEditions(dist) {
       } else if ((delta >= '019-' && id === 'day') || (delta >= '033-' && ['views','places'].includes(id))) {
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,legalComments:'inline'})).code;
       }
-      // The entry keeps its names, so that a test can still find and run one function.
-      if (isTight(delta) && ['app','depth'].includes(id)) {
+      if ((isTight(delta) && ['app','depth'].includes(id)) || (isShort(delta) && id === 'map')) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',legalComments:'inline',
           minifyWhitespace:true,minifySyntax:id === 'depth',minifyIdentifiers:id === 'depth'})).code;
       }
+      if (isShort(delta) && id === 'app') body = await shortEntry(entryText = body);
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;
@@ -423,4 +437,5 @@ export async function addGuestEditions(dist) {
   // Guides are no-store documents, also included in the versioned shell.
   await writeFile(join(root,guide), source[guide]);
   await writeFile(entry, 'export default ' + JSON.stringify(edition) + ';\n');
+  return {entryText};
 }
