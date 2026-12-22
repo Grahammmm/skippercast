@@ -17,11 +17,11 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
-const {isSubRule} = await import('../server/advisor/score/legal.ts');
+const {everyRowLegal, isSubRule} = await import('../server/advisor/score/legal.ts');
 const {answerFor, pickRule, limitRow} = await import('../server/advisor/answers/fishid.ts');
 const {seasonFor, planningBrief} = await import('../server/advisor/answers/planning.ts');
 const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
-const {lookupRules} = await import('../server/advisor/answers/rules.ts');
+const {lookupGateRules, lookupRules} = await import('../server/advisor/answers/rules.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const REGION = 'southern-california';
@@ -86,6 +86,9 @@ for (const order of ['committed', 'before', 'after']) {
       assert.equal(await season([day]), 'open', day);
       assert.deepEqual(await daily(day), {species_key: 'white-seabass', open: true, stale: false}, day);
     }
+    // The every-row read: outside its window the sub-rule does not decide the day, so every day here is open.
+    const {closed, double_check} = everyRowLegal(await lookupGateRules(db, {region: REGION, speciesKey: 'white-seabass', now}), 'white-seabass', [...OUTSIDE, ...INSIDE]);
+    assert.deepEqual([closed, double_check], [undefined, undefined]);
     // #4544 RETURN: a trip across either edge of the window quotes the sub-rule (pickRule) but is still open: each day is
     // read against its own row, so the days outside the window are not closed by the sub-rule's dates.
     for (const dates of CROSSING) assert.equal(await season(dates), 'open', dates.join(' '));

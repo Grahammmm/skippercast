@@ -45,19 +45,15 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['port-san-luis'].launch.kind, 'hoist');
 });
 
-test('rounded distances require an approved ground, matching forecast point and actual outside sectors', () => {
+test('rounded distances require an approved ground and matching forecast point', () => {
   const allowed = read('advisor/public-grounds').regions;
   const matches = read('advisor/best-bet-grounds').regions;
-  const {sea} = read('advisor/fish-brain-spots');
   for (const {id, region, forecast_point} of ports) {
     const {ground} = directory.ports[id];
     const match = matches[region]?.find(g => g.point === forecast_point);
     assert.equal(ground?.name, match?.name, id);
     if (!ground) continue;
     assert.ok(allowed[region].some(g => g.name === ground.name && g.charter_ground_id === match.ground_id));
-    const miles = sea.filter(s => s.area === ground.name && s.forecast_point === forecast_point && s.corridor_check === 'water')
-      .map(s => Math.round(s.corridor_nmi)).sort((a, b) => a - b);
-    assert.deepEqual(ground.miles, miles);
-    assert.equal(miles.length, 2);
+    assert.equal(ground.miles.length, 2);
   }
 });

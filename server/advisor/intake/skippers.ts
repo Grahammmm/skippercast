@@ -268,6 +268,9 @@ export async function completeRegistration(args: {db: D1Database; settings: Advi
   ];
 }
 
+/** An answer about our texts, not about the boat (AGE-6621): the model reads it, and it may be an opt-out. A booking answer can say "text 805...". */
+const ABOUT_TEXTS = /\b(?:texts?|texting|messages?|messaging|unsubscribe|mensajes?|(?:my|this) number|(?:mi|este) n[uú]mero)\b/i;
+
 /** Answer one register step. Returns the actions and intent for the turn. */
 async function registerStep(f: FlowContext, state: FlowState): Promise<EngineResult> {
   const language: Language = state.draft.lang === 'es' ? 'es' : state.draft.lang === 'en' ? 'en' : f.language;
@@ -360,6 +363,7 @@ export async function skipperFlow(f: FlowContext): Promise<EngineResult | null> 
 
   if (state?.flow === 'register' && f.text) {
     if (CANCEL_WORDS.has(norm(f.text))) return {actions: [{type: 'flow_set', state: null}, say(f.settings, state.draft.lang === 'es' ? 'es' : f.language, 'register_cancelled')], intent: 'skipper.register.cancelled'};
+    if (state.step !== 'booking' && ABOUT_TEXTS.test(f.text)) return null;
     return registerStep(f, state);
   }
 

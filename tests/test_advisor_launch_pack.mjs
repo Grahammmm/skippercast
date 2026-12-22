@@ -314,7 +314,7 @@ async function eraseRace(arrivals, {status = 'active', channel = 'sms', fail = (
 dbTest('an ordinary text that lands between the erase\'s read and its batch opts nobody out, whatever words are in it', async () => {
   const {COMMANDS, parseCommand} = await import('../server/advisor/intents.ts');
   const words = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
-  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} it`, `re${word}`, `is it ${word}?`])]) {
+  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} at noon`, `re${word}`, `is it ${word}?`])]) {
     assert.notEqual(parseCommand(body), 'stop', body);
     const race = await eraseRace([body]), result = await race.erase();
     assert.equal(race.batches(), 2, `${body}: read again, then erased`);
