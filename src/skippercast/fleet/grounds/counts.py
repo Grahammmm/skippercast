@@ -11,7 +11,9 @@ an unchanged day is not downloaded twice. Rows stay private: never republished, 
 
 A page whose structure changed raises ``LayoutError``, so the day is recorded as failed and never as
 a successful empty or partial day: a dated page without any region panel, a panel without trip rows,
-and any row that is neither the panel's header row nor a complete trip row all raise. A boat link printed
+a panel heading that is not ``<Region> Fish Counts`` or a trip row outside every such panel (one renamed
+panel among intact ones), and any row that is neither the panel's header row nor a complete trip row all
+raise. A boat link printed
 without a name keeps its trip with an empty boat name, which never matches a registry vessel. A day the
 publisher has no counts for (its page then shows another date) is recorded as ``not-published``,
 never as zero trips. A day that fails is recorded with its error and the run continues with the
@@ -147,6 +149,20 @@ def _number(text: str, url: str) -> int | None:
     return None if match[1] else int(match[2])
 
 
+def _trip_shaped(row: Node) -> bool:
+    """A row laid out like a trip: at least five columns, the first linking a boat page."""
+    cols = [c for c in row.element_children() if c.tag == "div"]
+    return len(cols) >= 5 and cols[0].find("a", where=lambda n: "/charter_boats/" in n.attrs.get("href", "")) is not None
+
+
+def _inside(node: Node | None, panels: set[int]) -> bool:
+    while node is not None:
+        if id(node) in panels:
+            return True
+        node = node.parent
+    return False
+
+
 def _is_header(cols: list[Node]) -> bool:
     labels = {c.text() for c in cols} - {""}
     return "Landing" in labels and labels <= _HEADER and not any(c.find("a") for c in cols)
@@ -190,6 +206,13 @@ def parse_scores(markup: str, day: str, url: str | None = None) -> DayResult:
     panels = [h for h in root.find_all("h2") if h.text().endswith(" Fish Counts")]
     if not panels:  # no empty-day marker is known, so a dated page without panels is a changed layout
         raise LayoutError(url, "dated page without any '<Region> Fish Counts' panel")
+    # One renamed or restructured panel among intact ones must fail the day, not drop its trips silently.
+    for panel in root.find_all("div", cls="panel"):
+        if any(not h.text().endswith(" Fish Counts") for h in panel.find_all("h2")):
+            raise LayoutError(url, "panel heading that is not '<Region> Fish Counts'")
+    known = {id(h.parent) for h in panels}
+    if any(_trip_shaped(row) and not _inside(row, known) for row in root.find_all("div", cls="row")):
+        raise LayoutError(url, "trip row outside any '<Region> Fish Counts' panel")
     for heading in panels:
         region = heading.text()[: -len(" Fish Counts")].strip()
         panel = heading.parent

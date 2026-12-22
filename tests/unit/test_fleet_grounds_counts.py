@@ -1,11 +1,11 @@
 """Pro Grounds daily counts: page parser, polite collection and registry matching (spec 007, check 1).
 
 Contracts protected: a day the publisher has no counts for is never read as zero trips; a changed page
-(or one changed trip row) fails the day instead of returning nothing or part of it; a failed day does not
-stop the others; every page fetched is robots-permitted; a boat name only matches a registry vessel when
-the name is not reused and the boat page's length agrees with the registry length (never a guess between
-two boats, never without or against a length); private outputs are 0600 and standard output carries no
-boat names or ids. Synthetic, in memory, offline.
+(or one changed panel or trip row) fails the day instead of returning nothing or part of it; a failed day
+does not stop the others; every page fetched is robots-permitted; a boat name only matches the one registry
+vessel of that name at the printed landing or port, with an agreeing length (never a guess between two boats,
+never without or against a length), and only as "likely"; private outputs are 0600 and standard output
+carries no boat names or ids. Synthetic, in memory, offline.
 """
 import argparse
 import io
@@ -67,11 +67,11 @@ NORTH = panel("Washington Coast",
                    "10 Rockfish"))
 
 
-def vessel(vid, name_norm, port, landing, owner, length=None, aliases=(), call_sign=False):
-    return match.Vessel(vid, name_norm, frozenset(aliases), port, landing, owner, length, call_sign, False)
+def vessel(vid, name_norm, port, landing, owner, length=None, aliases=()):
+    return match.Vessel(vid, name_norm, frozenset(aliases), port, landing, owner, length, False)
 
 
-REGISTRY = [vessel("v-star", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1", 55.0, call_sign=True),
+REGISTRY = [vessel("v-star", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1", 55.0),
             vessel("v-wind", "SECONDWIND", "port-san-luis", "other-landing", "op-2", 40.0)]
 
 
@@ -121,6 +121,18 @@ class ParseScoresTest(unittest.TestCase):
         renamed = CENTRAL.replace("Central Coast Fish Counts", "Central Coast Scores")
         with self.assertRaises(counts.LayoutError):
             counts.parse_scores(page(DAY, renamed), DAY)
+
+    def test_one_renamed_or_unmarked_panel_among_intact_ones_fails_the_day(self):
+        self.assertEqual(counts.parse_scores(page(DAY, CENTRAL, NORTH), DAY).status, "ok")
+        for old, new in (("Washington Coast Fish Counts", "Washington Coast Scores"), ("<h2", "<h4"),
+                         ("<div class='panel'><h2 class='text-center'>Washington Coast Fish Counts</h2>", "<div>")):
+            changed = NORTH.replace(old, new, 1)
+            self.assertNotEqual(changed, NORTH)
+            with self.assertRaises(counts.LayoutError):
+                counts.parse_scores(page(DAY, CENTRAL, changed), DAY)
+        both = NORTH.replace("Washington Coast Fish Counts", "Washington Scores").replace("/charter_boats/", "/boats/")
+        with self.assertRaises(counts.LayoutError):  # renamed and its rows changed too: the heading still tells
+            counts.parse_scores(page(DAY, CENTRAL, both), DAY)
 
     def test_one_changed_trip_row_fails_the_day_even_when_others_parse(self):
         unlinked = CENTRAL.replace('href="/charter_boats/synthetic-star-sh.php"', 'href="/boats/synthetic-star-sh"')
@@ -172,10 +184,11 @@ class CollectTest(unittest.TestCase):
 
 
 class MatchTest(unittest.TestCase):
-    def test_name_and_length_agreement_matches(self):
+    def test_name_home_and_length_agreement_is_likely_never_confirmed(self):
         found = match.match(row(), REGISTRY, 56.0)
         self.assertEqual((found.vessel_id, found.operator_id, found.basis, found.length_agrees,
-                          found.registry_call_sign), ("v-star", "op-1", "landing", True, True))
+                          found.confidence), ("v-star", "op-1", "landing", True, "likely"))
+        self.assertIsNone(match.match(row(), REGISTRY).confidence)
 
     def test_name_alone_never_matches_without_both_lengths(self):
         self.assertEqual(match.match(row(), REGISTRY).reason, "no-boat-length")
@@ -187,27 +200,38 @@ class MatchTest(unittest.TestCase):
         found = match.match(row(), REGISTRY, 30.0)
         self.assertEqual((found.vessel_id, found.reason, found.length_agrees), (None, "length-disagrees", False))
 
-    def test_name_on_two_registry_vessels_is_reused_even_with_landing_and_length(self):
-        registry = [vessel("v-a", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1", 55.0),
-                    vessel("v-b", "SYNTHETICSTAR", "far-harbor", "far-landing", "op-2", 70.0)]
-        found = match.match(row(), registry, 55.0)
-        self.assertEqual((found.vessel_id, found.reason), (None, "reused-name"))
-        alias = [vessel("v-a", "PATRIOT", "morro-bay", "x", "op-1", 55.0),
-                 vessel("v-b", "OTHER", "port-san-luis", "y", "op-2", 55.0, aliases=("PATRIOTAVILABEACH",))]
-        self.assertEqual(match.match(row("Patriot (Avila Beach)"), alias, 55.0).reason, "reused-name")
+    def test_name_reused_in_another_port_matches_only_the_vessel_at_the_printed_place(self):
+        far = vessel("v-b", "SYNTHETICSTAR", "far-harbor", "far-landing", "op-2", 55.0)
+        registry = [REGISTRY[0], far]
+        self.assertEqual(match.match(row(), registry, 55.0).vessel_id, "v-star")
+        self.assertEqual(match.match(row(landing_slug="far-landing", city="Far Harbor"), registry, 55.0).vessel_id, "v-b")
+        # The vessel at the printed place has another length: the far namesake never takes the boat-day instead.
+        self.assertEqual(match.match(row(), [vessel("v-a", "SYNTHETICSTAR", "synthetic-harbor", "x", "op-1", 30.0),
+                                             far], 55.0).reason, "length-disagrees")
 
-    def test_name_printed_by_two_boat_pages_is_reused(self):
-        home, other = row(slug="synthetic-star"), row("Synthetic Star (SD)", slug="synthetic-star-sd")
-        reused = match.reused_names([home, other, row(slug="synthetic-star")])
-        self.assertEqual(reused, frozenset({"SYNTHETICSTAR"}))
+    def test_two_possible_vessels_at_one_place_are_reused(self):
+        same_port = vessel("v-b", "SYNTHETICSTAR", "synthetic-harbor", "other-landing", "op-2", 70.0)
+        self.assertEqual(match.match(row(), [REGISTRY[0], same_port], 55.0).reason, "reused-name")
+        homeless = vessel("v-c", "SYNTHETICSTAR", None, None, "op-3", 70.0)  # it could be based anywhere, so here too
+        self.assertEqual(match.match(row(), [REGISTRY[0], homeless], 55.0).reason, "reused-name")
+
+    def test_name_printed_by_two_boat_pages_at_one_place_is_reused(self):
+        home, twin = row(slug="synthetic-star"), row("Synthetic Star (B)", slug="synthetic-star-b")
+        reused = match.reused_names([home, twin, home])
         self.assertEqual(match.match(home, REGISTRY, 55.0, reused=reused).reason, "reused-name")
-        self.assertEqual(match.reused_names([home, row(slug="synthetic-star")]), frozenset())
+        no_city = counts.BoatDay(**{**twin.to_json(), "city": None, "catches": ()})  # the landing still tells
+        self.assertEqual(match.match(home, REGISTRY, 55.0, reused=match.reused_names([home, no_city])).reason,
+                         "reused-name")
+        away = row("Synthetic Star (SD)", landing_slug="far-landing", city="Far Harbor", slug="synthetic-star-sd")
+        for others in ([home], [away]):
+            self.assertEqual(match.match(home, REGISTRY, 55.0, reused=match.reused_names([home, *others])).vessel_id,
+                             "v-star")
 
-    def test_visiting_boat_with_agreeing_length_matches_elsewhere(self):
+    def test_boat_reported_away_from_its_registry_home_is_unmatched(self):
         visiting = row(landing_slug="elsewhere", city="Ventura")
-        self.assertEqual(match.match(visiting, REGISTRY, 56.0).basis, "elsewhere")
-        self.assertEqual(match.match(visiting, REGISTRY, 70.0).reason, "length-disagrees")
-        self.assertEqual(match.match(visiting, REGISTRY).reason, "no-boat-length")
+        self.assertEqual(match.match(visiting, REGISTRY, 55.0).reason, "not-at-home-port")
+        nowhere = counts.BoatDay(**{**row(landing_slug=None).to_json(), "city": None, "catches": ()})
+        self.assertEqual(match.match(nowhere, REGISTRY, 55.0).reason, "not-at-home-port")
 
     def test_port_and_company_suffix_landing_bases(self):
         registry = [vessel("v-b", "PATRIOT", "port-san-luis", "landing-b", "op-1", 40.0)]
@@ -233,15 +257,34 @@ class MatchTest(unittest.TestCase):
         alone = match.refuse_shared([(r, match.match(r, registry, 55.0)) for r in (a, second_trip)])
         self.assertEqual([p[1].vessel_id for p in alone], ["v-a", "v-a"])
 
+    def test_one_boat_page_on_two_vessels_is_refused_on_every_day(self):
+        registry = [REGISTRY[0], vessel("v-b", "SYNTHETICSTAR", "far-harbor", "far-landing", "op-2", 55.0), REGISTRY[1]]
+        home, away = row(), row(landing_slug="far-landing", city="Far Harbor")
+        away = counts.BoatDay(**{**away.to_json(), "date": "2026-09-01", "catches": ()})
+        other = row("Second Wind", landing_slug="other-landing", city="x", slug="second-wind")
+        lengths = {"synthetic-star": 55.0, "second-wind": 40.0}
+        pairs = match.refuse_shared([(r, match.match(r, registry, lengths[r.boat_slug])) for r in (home, other, away)])
+        self.assertEqual([(p[1].reason, p[1].vessel_id) for p in pairs],
+                         [("shared-page", None), (None, "v-wind"), ("shared-page", None)])
+
+    def test_registry_loader_gives_one_owner_one_id(self):
+        names = {"a": "Example Sportfishing", "b": "EXAMPLE Charters, L.L.C.", "c": "Example's Boats", "d": "Sport Fishing Inc",
+                 "e": "Charter Boats", "f": ""}
+        doc = {"operators": [{"id": k, "name": v} for k, v in names.items()],
+               "vessels": [{"id": f"v-{k}", "name": k, "operator_id": k} for k in [*names, "unlisted", None]]}
+        # Only generic words, or no name, say nothing about the owner: those keep their own ids.
+        self.assertEqual([v.operator_id for v in match.load_registry(doc)],
+                         ["a", "a", "c", "d", "e", "f", "unlisted", None])
+
     def test_registry_loader_skips_inactive_and_removal_requests(self):
         doc = {"snapshot": {"vessels": [
             {"id": "a", "name": "Synthetic Star", "status": "active", "length_ft": 55,
-             "aliases": [{"alias": "Synthetic Star (SH)"}], "call_sign": "WXY0000"},
+             "aliases": [{"alias": "Synthetic Star (SH)"}]},
             {"id": "b", "name": "Gone", "status": "inactive"},
             {"id": "c", "name": "Asked", "status": "active", "removal_requested": True}]}}
         (only,) = match.load_registry(doc)
-        self.assertEqual((only.id, only.name_norm, only.aliases, only.length_ft, only.call_sign),
-                         ("a", "SYNTHETICSTAR", frozenset({"SYNTHETICSTARSH"}), 55.0, True))
+        self.assertEqual((only.id, only.name_norm, only.aliases, only.length_ft),
+                         ("a", "SYNTHETICSTAR", frozenset({"SYNTHETICSTARSH"}), 55.0))
         with self.assertRaises(ValueError):
             match.load_registry({"vessels": None})
 
@@ -251,12 +294,12 @@ BOAT_PAGE_56 = (b"<html><div><h3>Boat Information</h3><table><tr><td>Boat</td><t
 
 
 class CountsCommandTest(unittest.TestCase):
-    def run_command(self, routes, out, today=None):
+    def run_command(self, routes, out, today=None, more_vessels=()):
         registry = out.parent / "registry.json"
         registry.write_text(json.dumps({"snapshot": {"vessels": [
             {"id": "v-star", "name": "Synthetic Star", "name_norm": "SYNTHETICSTAR", "status": "active",
              "port_id": "synthetic-harbor", "landing_id": "synthetic-landing", "operator_id": "op-1",
-             "length_ft": 55}]}}), encoding="utf-8")
+             "length_ft": 55}, *more_vessels]}}), encoding="utf-8")
         args = argparse.Namespace(start="2026-07-03", end="2026-07-05", registry=str(registry), region="CA",
                                   out=str(out))
         self.session = http.FakeSession(routes)
@@ -290,10 +333,36 @@ class CountsCommandTest(unittest.TestCase):
             for name in files:
                 self.assertEqual(stat.S_IMODE((out / name).stat().st_mode), 0o600)
             lines = (out / files[1]).read_text(encoding="utf-8").splitlines()
-            self.assertEqual(json.loads(lines[0])["match"]["vessel_id"], "v-star")
+            stored = json.loads(lines[0])["match"]
+            self.assertEqual((stored["vessel_id"], stored["confidence"], summary["match_confidence"]),
+                             ("v-star", "likely", "likely"))
             printed = json.dumps(summary)
             for private in ("Synthetic Star", "Second Wind", "v-star", "op-1", "synthetic-landing"):
                 self.assertNotIn(private, printed)
+
+    def test_a_second_boat_page_at_the_same_port_in_another_window_leaves_the_name_unmatched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "counts"
+            out.mkdir()
+            twin = {**row("Synthetic Star (B)", landing_slug="x", slug="synthetic-star-b").to_json(), "date": "2026-05-01"}
+            older = out / "counts-2026-05-01_2026-05-02.jsonl"
+            older.write_text(json.dumps({**twin, "city": "Elsewhere"}) + "\n", encoding="utf-8")
+            self.assertEqual(self.run_command(self.routes(), out)["match"]["all"]["matched"], 1)
+            older.write_text(json.dumps(twin) + "\n", encoding="utf-8")
+            self.assertEqual(self.run_command(self.routes(), out)["match"]["all"]["unmatched"],
+                             {"no-registry-name": 1, "reused-name": 1})
+
+    def test_a_boat_page_on_another_vessel_in_another_window_is_unmatched(self):
+        namesake = {"id": "v-b", "name": "Synthetic Star", "port_id": "far-harbor", "length_ft": 55, "operator_id": "op-2"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "counts"
+            out.mkdir()
+            far = {**row("Synthetic Star (SH)", landing_slug="x", city="Far Harbor", slug="synthetic-star-sh").to_json(),
+                   "date": "2026-05-01"}
+            (out / "counts-2026-05-01_2026-05-02.jsonl").write_text(json.dumps(far) + "\n", encoding="utf-8")
+            self.assertEqual(self.run_command(self.routes(), out)["match"]["all"]["matched"], 1)
+            whole = self.run_command(self.routes(), out, more_vessels=[namesake])["match"]["all"]
+            self.assertEqual((whole["boat_days"], whole["unmatched"]), (2, {"no-registry-name": 1, "shared-page": 1}))
 
     def test_robots_refusal_fetches_no_count_page(self):
         with tempfile.TemporaryDirectory() as tmp:
