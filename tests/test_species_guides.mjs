@@ -58,6 +58,40 @@ test('a fish the state says not to eat says so, and every crab, clam and scallop
   for (const [key, g] of Object.entries(guides)) if (/serving|the state tells|open coast/.test(g.guide.eat ?? '')) assert.ok(g.sources.some(url => url.startsWith('https://oehha.ca.gov/')), `${key}: advice names its source`);
 });
 
+// AGE-3645 (Duet task Grahammmm/duet-hermes#578). The open coast poster (September 2018) and the Santa Monica to Seal Beach poster, read as images 2026-12-22.
+const POSTERS = 'https://oehha.ca.gov/sites/default/files/media/downloads/advisories/', COAST_POSTER = `${POSTERS}coastalposter092718.pdf`;
+test('queenfish and white croaker give the open coast servings for every adult', () => {
+  for (const key of ['queenfish', 'white-croaker']) {
+    assert.match(guides[key].guide.eat, /On open coast without its own local advice, it suggests (no more than )?two (servings a week )?for women aged 18 to 49 and children, and four for other adults\./, key);
+    assert.ok(guides[key].sources.includes(COAST_POSTER), key);
+  }
+});
+
+test('a rockfish the open coast poster does not name gives the Santa Monica to Seal Beach servings', () => {
+  for (const key of ['grass-rockfish', 'yellowtail-rockfish', 'widow-rockfish', 'treefish', 'starry-rockfish', 'greenspotted-rockfish']) {
+    assert.match(guides[key].guide.eat, /Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults\. Its advice for the open coast does not name this rockfish\./, key);
+    assert.ok(guides[key].sources.includes(`${POSTERS}santamonicasealbeach.pdf`) && guides[key].sources.includes(COAST_POSTER), key);
+  }
+});
+
+test('barred surfperch, corbina and scorpionfish carry the servings on the posters that name them', () => {
+  assert.match(guides['barred-surfperch'].guide.eat, /San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults.*two for women aged 18 to 49 and children, and six for other adults.*two servings of surfperch for everyone/);
+  assert.match(guides['california-corbina'].guide.eat, /open coast[^.]*one serving a week for everyone\. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two\./);
+  assert.match(guides['california-scorpionfish'].guide.eat, /Seal Beach Pier, the state suggests no more than one serving a week for everyone/);
+});
+
+test('advice for women aged 18 to 49 on the open coast cites the poster that gives that age', () => {
+  for (const [key, g] of Object.entries(guides)) if (/open coast[^.]*18 to 49/i.test(g.guide.eat ?? '')) assert.ok(g.sources.includes(COAST_POSTER), key);
+});
+
+// 14 CCR 28.59(b): shiner perch are exempt, so their page does not carry the line.
+test('a page that names surfperch months names the San Francisco and San Pablo bay closure beside them', () => {
+  const named = Object.entries(guides).filter(([, g]) => g.rules_key === 'surfperch' && /October to June/.test(g.guide.when ?? ''));
+  assert.deepEqual(named.map(([key]) => key).sort(), ['barred-surfperch', 'black-perch', 'calico-surfperch', 'redtail-surfperch', 'striped-seaperch', 'walleye-surfperch']);
+  for (const [key, g] of named) assert.match(g.guide.when, /closed in San Francisco Bay and San Pablo Bay from April 1 to July 31/, key);
+  assert.doesNotMatch(guides['shiner-perch'].guide.when, /April 1/);
+});
+
 test('every alias leads to a page that exists, and never hides one', () => {
   for (const [from, to] of Object.entries(aliases)) {
     assert.ok(SPECIES_PAGE_KEYS.includes(to), `${from} -> ${to}`);
