@@ -268,9 +268,11 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   statements.push(db.prepare('DELETE FROM advisor_trip_outcomes WHERE contact_id=?').bind(id));
   // The other job_state keys named by the contact's id, which the 30-day age rule would otherwise keep: a pending
   // skipper flow and what it has typed so far (intake/skippers.ts flowKey), its own pending web phone link
-  // (tools/offer_text_link.ts linkKey) and an admin block's saved status (admin/skippers.ts BLOCK_PREFIX). Then any
+  // (tools/offer_text_link.ts linkKey) and an admin block's saved status (admin/skippers.ts BLOCK_PREFIX). An opt-out
+  // that waits to be stored (channels/claim.ts stopWaitKey) finds the contact gone and starts again. Then any
   // web visitor's pending link to this contact's number: that row holds the number's hash and this contact's id.
   statements.push(db.prepare('DELETE FROM job_state WHERE key IN (?,?,?)').bind(`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.block.${id}`),
+    db.prepare('DELETE FROM job_state WHERE key>? AND key<?').bind(`advisor.stopwait.${id}.`, `advisor.stopwait.${id}/`),
     db.prepare(`DELETE FROM job_state WHERE key LIKE 'advisor.link.%'
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
   // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP

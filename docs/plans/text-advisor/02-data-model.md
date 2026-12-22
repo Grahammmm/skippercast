@@ -392,6 +392,9 @@ id>` (a pending crew invitation, `{boat_id, added_by, invited_at, expires_at}`,
 that contact are dropped while `updated_at` is under 30 days old). Both age out
 with the 30-day `job_state` rule and go with "forget me"; `advisor_crew` holds
 accepted links only.
+As built (AGE-6621): `advisor.stopwait.<contact id>.<provider id>` (an opt-out that
+waits for a text being handed to the provider, § Retention and deletion; deleted when
+it is stored, and without effect 15 s after its last try).
 
 ## R2: `ADVISOR_MEDIA` (bucket `skippercast-advisor-media`, private)
 
@@ -469,7 +472,7 @@ the row's own time:
 | Daily answers | deleted when `generated_at` is over 30 days old |
 | Post stats | deleted when `day` is over 730 days old |
 | Web-only contacts | no `phone_hash`, no `ig_sid`, a `web_session`, `last_seen_at` over 90 days old: `forgetContact` (its messages, media, R2 objects and reviews go with it) |
-| job_state | `advisor.flow.*`, `advisor.link.*` and `advisor.share.*` with `updated_at` over 30 days old (their own lifetimes are 24 h, 10 min and 24 h; the consent re-ask needs 7 days); `advisor.once.noconsent.*` over 30 days old (a weekly window); other once-markers over 30 days old only when their boat or contact no longer exists (a live one is what keeps its line said once); `advisor.graphic.<post id>` over 30 days old when the post is gone or `rejected`, with its files under `advisor/posts/<post id>/` |
+| job_state | `advisor.flow.*`, `advisor.link.*`, `advisor.share.*` and `advisor.stopwait.*` with `updated_at` over 30 days old (their own lifetimes are 24 h, 10 min, 24 h and 15 s; the consent re-ask needs 7 days); `advisor.once.noconsent.*` over 30 days old (a weekly window); other once-markers over 30 days old only when their boat or contact no longer exists (a live one is what keeps its line said once); `advisor.graphic.<post id>` over 30 days old when the post is gone or `rejected`, with its files under `advisor/posts/<post id>/` |
 | Exports | `advisor/exports/*` objects uploaded over 7 days ago (the key's date when the listing has no upload time). The bucket has no lifecycle rule; this is the 7-day expiry |
 
 Each rule is bounded per run (`RETENTION_LIMITS`: 20,000 bodies, 500 media,
@@ -503,10 +506,14 @@ A STOP and a text on its way out cannot cross (`channels/claim.ts`). Right befor
 each provider call the sender marks its row (`sent_at`) in one write that works only
 while the person's status is unchanged, and starts the call within 2 s or not at all.
 The batch that stores an opt-out does nothing while such a mark is under 3 s old and
-its sender is not done; the webhook tries again every 100 ms. So an opt-out is stored
-either before the mark, which then fails, or after the call has begun. The wait is
-normally as long as one provider call, 3 s when a sender died, and never over about
-6 s: then the opt-out is stored regardless.
+its sender is not done, except to note that it waits (`job_state`
+`advisor.stopwait.<contact id>.<provider id>`); the webhook tries again every 100 ms.
+While that note is there no text to that person is marked, so an opt-out waits only for
+marks older than its note. It is stored either before a mark, which then fails, or after
+the call has begun. The wait is normally as long as one provider call, and 3 s when a
+sender died. 4 s after the note the opt-out is stored whatever the marks say: no sender
+can still use one. The batch that stores it deletes the note. If the webhook dies first,
+the note stops counting after 15 s, the time Twilio takes to send the text again.
 
 The text that stopped someone keeps `intent = 'stop'` while it waits: its turn owes
 the one confirmation, and fetches no photo sent with it.
@@ -534,8 +541,8 @@ contact's media that never went out (any status but `posted`, `partial`,
 `publishing`) are deleted with their `post` reviews and cached caption lines;
 a posted one stays as the record of what was published. The `job_state` keys
 named by the contact's id go in the same batch (`advisor.flow.`, `advisor.link.`,
-`advisor.block.`, `advisor.share.`, `advisor.crewinvite.`, the crew declines and
-the home-port once-marker), and so does any web visitor's pending
+`advisor.block.`, `advisor.share.`, `advisor.crewinvite.`, `advisor.stopwait.`, the
+crew declines and the home-port once-marker), and so does any web visitor's pending
 `advisor.link.*` whose `phone_contact_id` is this contact. Writers of those keys go
 through `contactStateWrite` (one statement that writes only while the named
 contacts still exist), so a turn already in flight cannot put one back. The contact row itself is deleted; a later

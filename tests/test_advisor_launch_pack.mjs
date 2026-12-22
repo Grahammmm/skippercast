@@ -116,7 +116,7 @@ dbTest('FORGET ME then DELETE: one confirmation, and no table or stored object n
   const {id, phone_hash, phone_enc} = l.contact(), at = iso(l.clock());
   l.sql.prepare("INSERT INTO advisor_media(id,contact_id,message_id,provider_ref,kind,mime,bytes,r2_key,sha256,publish_state,created_at) SELECT 'media1',?,id,'ref','image','image/jpeg',1,?,'x','private',? FROM advisor_messages LIMIT 1").run(id, `advisor/media/${id}/media1.jpg`, at);
   l.sql.prepare("INSERT INTO advisor_reviews(id,kind,ref_id,reason,status,opened_at) VALUES('review1','media','media1','new','open',?)").run(at);
-  for (const key of [`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.share.${id}`, `advisor.crewinvite.${id}`, `advisor.once.homeport.${id}`])
+  for (const key of [`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.share.${id}`, `advisor.crewinvite.${id}`, `advisor.once.homeport.${id}`, `advisor.stopwait.${id}.SM1`])
     l.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, '{}', at);
   for (const key of [`advisor/media/${id}/media1.jpg`, 'advisor/derived/media1/public.jpg', `advisor/exports/${id}/export.json`]) l.bucket.store.add(key);
   const needles = [id, phone_hash, phone_enc, 'media1', '5555550101'];

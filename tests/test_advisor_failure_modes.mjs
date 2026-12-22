@@ -18,7 +18,8 @@ const {default: worker} = await import('../server/index.ts');
 const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} = await import('../server/advisor/consumer.ts');
 const {engineHandler} = await import('../server/advisor/engine.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
-const {HANDOFF_MS} = await import('../server/advisor/channels/claim.ts');
+const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
+const {STOP_WAIT_MS} = await import('../server/advisor/inbound.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
@@ -99,6 +100,8 @@ function line(vars = {}) {
   l.out = id => sql.prepare("SELECT status,error,body,provider_id FROM advisor_messages WHERE direction='out' AND in_reply_to=? ORDER BY rowid").all(id).map(r => ({...r}));
   return l;
 }
+/** How many opt-outs are noted as waiting (channels/claim.ts). */
+const notes = (l, id = l.contact().id) => l.sql.prepare('SELECT COUNT(*) n FROM job_state WHERE key LIKE ?').get(`advisor.stopwait.${id}.%`).n;
 const gate = () => { let open; const wait = new Promise(resolve => { open = resolve; }); return {wait, open}; };
 
 const LONG = 'A sentence about rigs. '.repeat(55);   // three SMS parts
@@ -367,7 +370,7 @@ dbTest('a STOP that arrives at any step of an older text, retry, held text or ap
       l.after = null;
       if (l.row(id).status === 'queued') await l.run(id, 2);
       assert.deepEqual(crossed, [], label);
-      assert.equal(l.contact().status, 'stopped', label);
+      assert.deepEqual([l.contact().status, notes(l)], ['stopped', 0], label);
       l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.now + 1), stored());
       l.twilio = null;
       const gone = l.handset.length;
@@ -428,13 +431,13 @@ dbTest('a held text whose last look came too late waits for the next tick; a sen
   assert.deepEqual([l.row('dead1').status, l.row('dead1').sent_at, l.handset], ['unknown', null, []]);
 });
 
-// The wait can only delay a STOP, never lose it.
-dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async t => {
+// The wait can only delay a STOP, never lose it, and nothing new is handed over during it.
+dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async ctx => {
   const real = globalThis.setTimeout, clock = Date.now;
   let slept = 0, total = 0, meanwhile = null;
   globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { slept++; total += ms; await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
   Date.now = () => clock() + total;
-  t.after(() => { globalThis.setTimeout = real; Date.now = clock; });
+  ctx.after(() => { globalThis.setTimeout = real; Date.now = clock; });
   const marked = async (sentAt, {status = 'sending', until = iso(T0)} = {}) => {
     const l = line();
     await l.known();
@@ -464,19 +467,61 @@ dbTest('a STOP waits only for a text that may still be handed over, and is store
   assert.equal((await stuck.post(stuck.params('STOP'))).status, 200);
   assert.deepEqual([stuck.contact().status, stops(stuck)], ['stopped', 1]);
   assert.ok(slept > 30 && slept <= 60, `stored after ${slept / 10} s, before Twilio gives up`);
+  assert.equal(notes(stuck), 0);
   const twice = await marked("'now','+1 hour'"), params = twice.params('STOP');
   meanwhile = async () => { if (slept === 4) twice.sql.prepare("UPDATE advisor_messages SET send_until=NULL WHERE id='m1'").run(); };
   assert.deepEqual((await Promise.all([twice.post(params), twice.post(params)])).map(r => r.status), [200, 200]);
-  assert.deepEqual([twice.contact().status, stops(twice), twice.queue.length], ['stopped', 1, 1]);
+  assert.deepEqual([twice.contact().status, stops(twice), twice.queue.length, notes(twice)], ['stopped', 1, 1, 0]);
   assert.ok(slept < 10, `the second copy goes on waiting: ${slept}`);
   const erased = await marked("'now','+1 hour'"), {id} = erased.contact();
-  meanwhile = async () => { if (slept === 1) for (const q of ['DELETE FROM advisor_messages', 'DELETE FROM advisor_contacts']) erased.sql.exec(q); };
+  meanwhile = async () => { if (slept === 1) for (const q of ['DELETE FROM advisor_messages', 'DELETE FROM job_state', 'DELETE FROM advisor_contacts']) erased.sql.exec(q); };
   assert.equal((await erased.post(erased.params('STOP'))).status, 200);
-  assert.deepEqual([slept, erased.contact().status, stops(erased), erased.contact().id === id], [1, 'stopped', 1, false]);
+  assert.deepEqual([slept, erased.contact().status, stops(erased), erased.contact().id === id, notes(erased, id)], [1, 'stopped', 1, false, 0]);   // nothing is put back under the erased id
+  // An older text gets ready while the STOP waits: at the first try, halfway, and just before the wait ends. Its sender goes on
+  // at once, or hears back from the database only when the STOP is stored. Either way it is not handed over.
+  const mark = /^UPDATE advisor_messages SET sent_at/;
+  for (const k of [1, STOP_WAIT_MS / 200, STOP_WAIT_MS / 100 - 1]) for (const stalls of [false, true]) {
+    const l = await marked("'now','+1 hour'"), older = await l.text('HELP'), label = `try ${k}${stalls ? ', slow database' : ''}`;
+    let turn = null, posted = null;
+    const crossed = [];
+    l.twilio = async form => { if (stops(l)) crossed.push(form.get('Body')); return null; };
+    meanwhile = async () => {
+      if (slept !== k) return;
+      const asked = gate();
+      l.after = async q => { if (mark.test(q)) { l.after = null; asked.open(); if (stalls) await posted; } };
+      turn = l.run(older);
+      await (stalls ? asked.wait : turn);
+    };
+    posted = l.post(l.params('STOP'));
+    assert.equal((await posted).status, 200, label);
+    const outcome = await turn;
+    assert.deepEqual([crossed, l.handset, outcome, l.out(older)[0].error], [[], [], ...(stalls ? ['ack', 'stopped'] : ['retry', 'status-unread'])], label);
+    await l.run(older, 2);
+    assert.deepEqual([l.handset, l.contact().status, notes(l)], [[], 'stopped', 0], label);
+  }
+  // The time runs from the note. Here the first try takes nearly all of it, and a text was marked just before that try.
+  const slow = await marked('NULL', {status: 'sent', until: null}), before = await slow.text('HELP'), crossed = [], ready = gate(), go = gate();
+  slow.twilio = async form => { if (stops(slow)) crossed.push(form.get('Body')); return null; };
+  slow.after = async q => { if (mark.test(q)) { slow.after = async b => { if (b === 'batch') { slow.after = null; total += STOP_WAIT_MS - 100; } }; ready.open(); await go.wait; } };
+  const sending = slow.run(before);
+  await ready.wait;
+  meanwhile = async () => { if (slept === 5) { go.open(); await sending; } };
+  assert.equal((await slow.post(slow.params('STOP'))).status, 200);
+  go.open(); await sending;
+  assert.deepEqual([crossed, slow.handset, slow.contact().status, stops(slow)], [[], [t('en', 'help')], 'stopped', 1]);
+  // A webhook that died while it waited holds the person's texts up for 15 s, and nobody else's.
+  for (const [age, who, outcome] of [[14, 'them', 'retry'], [15, 'them', 'ack'], [0, 'somebody else', 'ack']]) {
+    const l = line();
+    await l.known();
+    const id = await l.text('HELP'), key = stopWaitKey(who === 'them' ? l.contact().id : `${l.contact().id}0`, sid(77));
+    l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES(?,'1',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(key, `-${age} seconds`);
+    assert.equal(await l.run(id), outcome, `${age} s, ${who}`);
+    assert.equal(l.handset.length, outcome === 'ack' ? 1 : 0);
+  }
   // Nothing but an opt-out waits.
   const talk = await marked("'now','+1 hour'");
   await talk.post(talk.params('HELP'));
-  assert.deepEqual([slept, talk.contact().status], [0, 'active']);
+  assert.deepEqual([slept, talk.contact().status, notes(talk)], [0, 'active', 0]);
 });
 
 // #4735 RETURN 2: the queue delivers a dead letter once. If saving the opt-out failed then, nothing ever saved it.

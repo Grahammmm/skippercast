@@ -255,7 +255,8 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
   // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks `left` again right
   // before every provider call: it marks the text as being handed over, only while the status still is the one in hand, and
-  // no STOP is stored while that mark is live. A status that cannot be read, or a mark that took too long, sends nothing yet.
+  // no STOP is stored while that mark is live. A status that cannot be read, a mark that took too long, or an opt-out that
+  // waits to be stored sends nothing yet: the next try finds out.
   // The turn that confirms the stop has 'stopped' in hand, so its one text still goes out.
   let current: string = contact.status;
   const look = async (): Promise<number> => {
@@ -267,7 +268,7 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
     const asked = clock(deps);
     try {
       const mark = await env.DB!.prepare(MARK_HANDOFF).bind(message.id, isoAt(until), contact.id, contact.status).run();
-      if (!mark.meta.changes) { await look(); return 0; }   // `current` says why
+      if (!mark.meta.changes) { if (await look() > 0) current = 'status-unread'; return 0; }   // `current` says why
     } catch { current = 'status-unread'; return 0; }
     if (clock(deps) - asked >= HANDOFF_MS) { current = 'status-unread'; return 0; }
     return until - clock(deps);
