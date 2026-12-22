@@ -22,8 +22,8 @@
         "es": "¿Cuántos anzuelos puedo usar en una caña?"
       },
       "answer": {
-        "en": "When rockfish, California scorpionfish, lingcod, cabezon or greenlings are aboard or in your possession, use only one line with no more than two hooks. San Francisco Bay allows one line with up to three hooks. Check current CDFW regulations.",
-        "es": "Cuando llevas a bordo o en tu poder rocote, pez escorpión de California, lingcod, cabezón o molva de kelp u otros greenlings, usa solo una línea con dos anzuelos como máximo. La Bahía de San Francisco permite una línea con hasta tres anzuelos. Consulta las reglas vigentes de CDFW."
+        "en": "When rockfish, California scorpionfish, lingcod, cabezon or greenlings are aboard or in your possession, use only one line with no more than two hooks. Check current CDFW regulations.",
+        "es": "Cuando llevas a bordo o en tu poder rocote, pez escorpión de California, lingcod, cabezón o molva de kelp u otros greenlings, usa solo una línea con dos anzuelos como máximo. Consulta las reglas vigentes de CDFW."
       },
       "source": {
         "name": "CDFW General Ocean Fishing Regulations, 14 CCR 28.65",
@@ -74,14 +74,20 @@
         "es": "¿Cuál es el límite diario de atún aleta azul en la pesca deportiva?"
       },
       "answer": {
-        "en": "Two fish a day, in addition to the general daily limit of 20 finfish, wherever the bluefin were caught. Check current CDFW regulations, including the rules for declared multi-day trips.",
-        "es": "Dos peces al día, además del límite general de 20 peces al día, sin importar dónde los pescaste. Consulta las reglas vigentes de CDFW, incluidas las de viajes declarados de varios días."
+        "en": "Two fish a day, and no more than two in your possession, wherever you caught them. They are in addition to the general daily limit of 20 finfish. On a boat with a filed Declaration for Multi-Day Fishing Trip you may possess up to three daily limits, six bluefin, but still take no more than two in one day. Check current CDFW regulations.",
+        "es": "Dos peces al día y no más de dos en tu poder, sin importar dónde los pescaste. Son aparte del límite general de 20 peces al día. En un barco con una declaración presentada de viaje de pesca de varios días (Declaration for Multi-Day Fishing Trip) puedes tener en tu poder hasta tres límites diarios, seis atunes aleta azul, pero no pescar más de dos en un mismo día. Consulta las reglas vigentes de CDFW."
       },
       "source": {
         "name": "CDFW Marine Region FAQ, 14 CCR 28.38(b)",
         "url": "https://wildlife.ca.gov/Regions/Marine/FAQ/general-commercial-and-recreational-recreational-what-is-the-sport-pacific-bluefin-tuna-bag-limit",
         "updated": "2025-02-13"
       },
+      "also": {
+        "name": "CDFW General Ocean Fishing Regulations, 14 CCR 27.15",
+        "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
+        "updated": "2026-07-24"
+      },
+      "bag_limit": 2,
       "checked": "2026-12-21",
       "review_due": "2027-03-21"
     },

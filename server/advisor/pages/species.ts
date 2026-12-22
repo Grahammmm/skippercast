@@ -7,7 +7,8 @@
 // as links to verified reporting ports, and the method summary get_strategy
 // gives. Fish flagged for release keep their ID cues and the catalog
 // reminder. Only the rules table can supply limits or seasons, apart from the
-// common questions (questions.ts), which carry their own source and review date.
+// common questions (questions.ts), which carry their own source and review date
+// and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
@@ -23,7 +24,7 @@ import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate, brandTitle, leadDescription, TITLE_MAX} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
-import {questionsBlock, questionsFor} from './questions.ts';
+import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
@@ -107,6 +108,12 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
 
+/** True while the card holds a rule's numbers back: under review, past its review date or with an unreadable date. An unreadable season does the same. */
+const heldBack = (row: RuleRow, reviewed: string | null, today: string): boolean => !reviewed || !realDate(row.review_due) || isStale(row, today);
+/** The daily limit each rule on the card shows, null where the card does not show one. */
+const shownLimits = (rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number): (number | null)[] => rules.map(rule =>
+  !seasonText(rule.row, copy, language) || heldBack(rule.row, ruleReviewDate(rule.row, today, now), today) ? null : rule.row.bag_limit);
+
 function rulesCard(rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
   const groups = new Map<string, PageRule[]>();
   // The private import includes multiple provisional rows per source and area.
@@ -140,7 +147,7 @@ ${groups.size ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.region
 ${list.map(({row, group}) => {
     const reviewed = ruleReviewDate(row, today, now);
     const season = seasonText(row, copy, language);
-    const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
+    const stale = !season || heldBack(row, reviewed, today);
     const facts: [string, Html | string][] = [];
     // Keep the source and any no-take warning while a rule needs confirmation.
     if (stale) {
@@ -218,7 +225,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   ] : [];
   const shown = methods.filter((m): m is [string, string] => Boolean(m[1]));
   const sources = [...new Set([...page.sources, ...(look?.source ? [look.source] : [])])].filter(u => /^https:\/\//.test(u));
-  const faq = questionsBlock(release ? [] : questionsFor('species', key, today), language);
+  const faq = questionsBlock(release ? [] : questionsFor('species', key, today).filter(q => agreesWithRules(q, shownLimits(applicable, copy, language, today, now))), language);
 
   const body = html`<header class="adv-title">
 <h1>${name}</h1>
