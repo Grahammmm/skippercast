@@ -1,0 +1,1 @@
+- Text Advisor (preview): FORGET ME now erases a person's data even after they texted STOP. Nothing is sent back, and the STOP stays in force.
