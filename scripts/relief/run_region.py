@@ -321,7 +321,7 @@ def unnormalized_bluetopo(cfg, out, region, norm):
     """After select: why the run must stop because select skipped BlueTopo originals with no twin, or None.
 
     select records such a row as skipped and carries on, so the region builds without BlueTopo and nothing
-    fails (Channel Islands North showed CoNED's 30 m offshore fill where 4 m BlueTopo was on disk).
+    fails (Channel Islands North and Point Reyes-Pigeon Point built that way with the tiles on disk).
     """
     path = Path(out) / region / 'select' / 'selection.json'
     try:

@@ -1,8 +1,8 @@
 """run_region holds right after select when select skipped BlueTopo originals with no normalized twin (AGE-828).
 
 A BlueTopo original has three bands, so select reads it only through its normalized twin. A run pointed at a
-cache without the twins recorded every tile as skipped and carried on: Channel Islands North was built with no
-4 m BlueTopo and showed CoNED's 30 m offshore fill instead.
+cache without the twins recorded every tile as skipped and carried on, so Channel Islands North was built with
+none of its 4 m BlueTopo.
 """
 from scripts.relief import run_region as RR
 from tests._support import ROOT
