@@ -402,11 +402,18 @@ def test_valid_partial_measurements_are_accepted(cli, content):
     assert rc == 0 and calls == ["propose"]
 
 
-def test_valid_measurement_still_proposes_and_raises(cli, capsys):
+def test_valid_measurement_still_proposes_and_raises(cli, capsys, tmp_path):
+    # The workflow seeds this file before the CLI runs, then publishes it via body-path.
+    (tmp_path / "body.md").write_text("No budget drift on main abc1234567.\n")
     pack = json.loads(bd.STARTUP_FILE.read_text())["precache"]["pack_shell_raw_max"]
-    rc, *_ = cli({"precache": {"pack_shell": pack}}, real_propose=True)
+    rc, _, _, body, _, _ = cli({"precache": {"pack_shell": pack}}, real_propose=True)
     out = capsys.readouterr().out
     assert rc == 0 and "DRIFT precache/pack_shell_raw_max" in out and "Applied" in out
+    assert body.read_text().splitlines()[:3] == [
+        "WORK: AGE-7547",
+        "Spec: specs/work-flow/work/SKIPPERCAST/budget-drift-review-1222.md",
+        "",
+    ]
 
 
 def test_check_ignores_a_bad_measurements_path(tmp_path, capsys):
