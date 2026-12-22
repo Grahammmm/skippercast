@@ -39,10 +39,11 @@ export RAW=https://raw.githubusercontent.com/Grahammmm/skippercast
 
 ## A forecast model stalled
 
-An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. The app then uses the other model for wind or waves and says so. One model alone does not fail the run; both models of a kind do.
+An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. For NOAA the limit is 14 hours, 4 hours before the app stops using the run and turns to the other model. One model alone does not fail the run; both models of a kind do.
 
 - Find the reason in the latest live run: `gh run view <run-id> --log | grep "Forecast model"`. A `kept previous` warning names the provider error.
-- NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- NOAA runs reach the site about 5 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 8 to 10 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- All four models late at once, while the live feed is current, points to our own publishing step and not to a provider. Look for `Forecast tiles` and `Feed branch` messages in the same log.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
 
 ## The intelligence layers stalled
