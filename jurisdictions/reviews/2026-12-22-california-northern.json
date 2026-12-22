@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "jurisdiction_id": "california-northern",
+  "revision": "2026-12-22-california-northern-age-7408",
+  "reviewed_at": "2026-12-22T16:47:43Z",
+  "record_path": "jurisdictions/reviews/2026-12-22-california-northern.json",
+  "reviewed_by": "Claude Sonnet 5.6, AGE-7408, under the owner request of 2026-12-22; independent exact-head review on the pull request",
+  "rules_content_sha256": "999832e2c50197212a5715470676e249b01c844ea4ad5d0aba8a9864c8d7184c",
+  "reviewed_species": [
+    "lingcod",
+    "rockfish",
+    "halibut",
+    "salmon",
+    "albacore",
+    "dungeness",
+    "pacific-halibut"
+  ],
+  "reviewed_regions": [
+    {
+      "id": "crescent-city",
+      "fishing_bounds": [
+        -124.6,
+        41.6,
+        -124.1,
+        41.99
+      ]
+    },
+    {
+      "id": "humboldt-bay-cape-mendocino",
+      "fishing_bounds": [
+        -124.75,
+        40.2,
+        -124.12,
+        40.92
+      ]
+    },
+    {
+      "id": "trinidad-klamath",
+      "fishing_bounds": [
+        -124.55,
+        40.95,
+        -124.05,
+        41.55
+      ]
+    }
+  ],
+  "sources": {
+    "rules-gear": {
+      "decision": "approve",
+      "content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-invertebrates": {
+      "decision": "approve",
+      "content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-whales": {
+      "decision": "approve",
+      "content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Whale Safe page Dec 18 risk assessment: recreational trap prohibition in Zones 1-5 lifts Jan 2 2027 8:01 a.m.; matches."
+    },
+    "rules-health": {
+      "decision": "approve",
+      "content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Health page to Dec 18: Humboldt Dungeness closure, razor clam closures, anchovy advice, no lobster closure; cards agree."
+    },
+    "rules-ocean": {
+      "decision": "approve",
+      "content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-groundfish": {
+      "decision": "approve",
+      "content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-inseason": {
+      "decision": "approve",
+      "content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): In-season page to Dec 18: trap ban lifts 8:01 a.m. Jan 2 2027; Humboldt crab closure 41 17.6 N to Cape Mendocino; matches."
+    },
+    "rules-salmon": {
+      "decision": "approve",
+      "content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-crab": {
+      "decision": "approve",
+      "content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW crab page: season, hoop net and snare use, trap validation and gear rules agree with the Dungeness cards."
+    },
+    "rules-book": {
+      "decision": "approve",
+      "content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-proposals": {
+      "decision": "approve",
+      "content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Commission new/proposed page: no change to a season, bag or size on these cards that is in effect."
+    },
+    "rules-tuna-federal": {
+      "decision": "approve",
+      "content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-salmon-pdf": {
+      "decision": "approve",
+      "content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-groundfish-pdf": {
+      "decision": "approve",
+      "content_sha256": "1e34c814c199f32a32fe4e97f0710fdf1064029cf57d0617f0be05dcc9a358d5",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
+    },
+    "rules-northern": {
+      "decision": "approve",
+      "content_sha256": "c181368f8d51c190caba2235b775646672e2838fb659f95f4031bf0d1fc97a15",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Northern page updated Dec 18: halibut 2, crab to Jul 30 with Humboldt health delay, Pacific halibut reopens Apr 1 2027; matches."
+    },
+    "mpa-pyramid": {
+      "decision": "approve",
+      "content_sha256": "380a00c56bfbfdb89de593f08ff6d6ad9051127ea1074bf37de7e66fd37a21d2",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    },
+    "mpa-st-george": {
+      "decision": "approve",
+      "content_sha256": "e61e8a39bc5b87d39c8932238c735a27255223c417ab9e80ac27d7bde95ad9d4",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    },
+    "mpa-reading": {
+      "decision": "approve",
+      "content_sha256": "86d8dc64019d54de44a15e0601efd820562313a419bfe20071a1f5b79331e7d7",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    },
+    "rules-pacific-halibut": {
+      "decision": "approve",
+      "content_sha256": "92840762e7798b9346df5306b406ca32a8b2a06cba58b4ffcffd479012e79e81",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW Pacific halibut page: 2026 season opened Apr 1, closed Nov 15 north of Point Arena, bag 1; matches."
+    },
+    "mpa-samoa": {
+      "decision": "approve",
+      "content_sha256": "304c789326b095e65fb8057f11b401b0a632925377285040f07d0683a9533bcd",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    },
+    "mpa-south-humboldt": {
+      "decision": "approve",
+      "content_sha256": "f8478ab74641ac2b696759a448dc5aeaa79ecaacd101ce32e379af1a76cc6e8c",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    },
+    "mpa-south-cape": {
+      "decision": "approve",
+      "content_sha256": "4f57edac5c42638371316c77f31f98865cc26973343ecbc02d24f25163f71268",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
+    }
+  }
+}
