@@ -1,0 +1,1 @@
+- Fish guides now say boats are closed for rockfish, cabezon, greenlings and lingcod from January 1 through March 31, 2027, and the weekly ocean report names both years for the week across New Year.

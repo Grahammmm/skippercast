@@ -1,0 +1,86 @@
+// AGE-5128: a weak signal loses single files. The guest app asks again, reopens only when the file is there, and a map
+// that cannot open says so with a way back. The site's front door writes each page, so its early scripts and script
+// policy are the real ones.
+import type {Page} from '@playwright/test';
+import {test, expect} from './fixtures.ts';
+import {guestEdition, serveGuest} from './guest-edition.ts';
+
+const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
+/** Open the guest app at `search` and drop `id`.js while `lost` says so. Counts the page's loads, and the drops before each. */
+async function weak(page: Page, search: string, id: string, lost: (drops: number) => boolean, slowStarter = false) {
+  const seen = {loads: [] as number[], drops: 0}, scope = await serveGuest(page);
+  const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
+  const site = frontDoor({fetch() { throw Error('The guest page fell through to the older app'); }}, await guestEdition(), 'candidate');
+  await page.route(url => url.pathname === scope, async route => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    seen.loads.push(seen.drops);
+    const sent = await site.fetch(new Request('https://skippercast.com' + scope + new URL(route.request().url()).search, {headers: {Accept: 'text/html'}}));
+    return route.fulfill({contentType: 'text/html', headers: {'Content-Security-Policy': sent.headers.get('Content-Security-Policy')}, body: await sent.text()});
+  });
+  let dropped = () => {};
+  const first = new Promise<void>(done => { dropped = done; });
+  await page.route(`**${scope}${await active(id)}`, route => {
+    if (!lost(seen.drops)) return route.fallback();
+    seen.drops++;
+    dropped();
+    return route.abort('connectionreset');
+  });
+  if (slowStarter) await page.route(`**${scope}${await active('slow-start')}`, async route => {
+    await first;
+    await page.waitForTimeout(200);
+    return route.fallback();
+  });
+  await page.goto(scope + search);
+  return seen;
+}
+/** A lost module is an uncaught error by nature. Nothing else may go wrong. */
+const onlyLost = (errors: string[]) => { for (const e of errors.splice(0)) expect(e).toMatch(/dynamically imported module/); };
+const MAP = '?place=morro-bay&view=map';
+
+test.describe('guest app on a weak signal', () => {
+  test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
+
+  // The port list page does not name the planner's files. The starter finds them in the app, even if it arrives last.
+  test('a planner file that keeps dropping under the port list arrives before the page reopens', async ({page, pageErrors}) => {
+    const seen = await weak(page, '', 'outlook', drops => drops < 7, true);
+    await expect.poll(() => seen.loads.length, {timeout: 40_000}).toBe(2);
+    await page.getByRole('button', {name: /^Morro Bay/}).first().click();
+    await expect(page).toHaveURL(/place=morro-bay/);
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
+    expect(seen.loads, 'one reopening, after the last drop').toEqual([0, 7]);
+    onlyLost(pageErrors);
+  });
+
+  test('the early reads only save time: without them the trip opens at once', async ({page, pageErrors}) => {
+    const seen = await weak(page, '?place=morro-bay&view=trip', 'reads', () => true);
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
+    expect(seen.drops).toBeGreaterThan(0);
+    expect(seen.loads).toHaveLength(1);
+    onlyLost(pageErrors);
+  });
+
+  test('a map script lost once is asked for again, without a reload', async ({page, pageErrors}) => {
+    const seen = await weak(page, MAP, 'depth', drops => drops < 1);
+    await expect(page.locator('#chart[data-tiles]')).toBeVisible();
+    await expect(page.locator('#legend')).not.toContainText('unavailable');
+    expect([seen.drops, seen.loads.length]).toEqual([1, 1]);
+    onlyLost(pageErrors);
+  });
+
+  test('a map script that stays lost: the map says so, and Try again brings it back', async ({page, pageErrors}) => {
+    let gone = true;
+    const seen = await weak(page, MAP, 'depth', () => gone);
+    const again = page.getByRole('button', {name: 'Try again', exact: true});
+    await expect(again).toBeVisible();
+    await expect(page.locator('#legend')).toHaveText('Map unavailable. Reconnect to open the overview.');
+    await page.waitForTimeout(2500);
+    const loads = seen.loads.length;
+    expect(loads, 'no reload loop').toBeLessThan(3);
+    gone = false;
+    await again.click();
+    await expect(page.locator('#chart[data-tiles]')).toBeVisible();
+    await expect(page.getByText('Map unavailable')).toHaveCount(0);
+    expect(seen.loads).toHaveLength(loads + 1);
+    onlyLost(pageErrors);
+  });
+});

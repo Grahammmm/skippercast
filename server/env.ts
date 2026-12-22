@@ -47,6 +47,7 @@ export interface Env {
   ADVISOR_DAILY_LLM_PER_IP?: string; // web chat model calls a day per client address
   ADVISOR_GLOBAL_DAILY_LLM_WEB?: string; // web chat model calls a day, part of ADVISOR_GLOBAL_DAILY_LLM
   ADVISOR_GLOBAL_DAILY_COLD?: string; // texts a day we start to numbers that never texted us
+  ADVISOR_COLD_INVITES?: string;     // "true": crew and skipper invites may go to numbers that never texted us; off by default
   ADVISOR_PUBLIC_BASE?: string;      // https base for links in replies and Meta-fetchable media
   ADVISOR_REGION_DEFAULT?: string;   // region id for contacts with no home port
   ADVISOR_BETA_REGIONS?: string;     // optional comma-separated pilot region ids
@@ -89,6 +90,7 @@ export interface Env {
   META_PAGE_ID?: string;             // Facebook Page and its Page token (does not expire; serves the Page and the IG account)
   META_PAGE_TOKEN?: string;
   ADVISOR_PHONE_KEY?: string;        // 32-byte master key (base64) for phone hashing and encryption
+  ADVISOR_TEXTING_OPEN?: string;     // "true": texting runs while ADVISOR_WEB_INVITE keeps the web chat private; no effect without the invite; off by default
   ADVISOR_WEB_INVITE?: string;       // fishing friend slice P1: set = private preview, the web chat answers only browsers admitted by this invite code (chat.html#invite=...); unset = open
   CF_ANALYTICS_TOKEN?: string;       // Analytics Engine SQL reads for the admin funnel
   CLOUDFLARE_ACCOUNT_ID?: string;    // TA-W4: the account the Analytics Engine SQL API reads (uploaded with CF_ANALYTICS_TOKEN)

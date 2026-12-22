@@ -1,7 +1,8 @@
 """FE-87: the coast report base from SkipperCast collectors (synthetic NWS, CO-OPS, live and daily feeds; offline).
 
-`tests/fixtures/coast/skippercast-report.json` is `assemble(FakeSession(routes()), live(), NOW)` written as
-compact JSON; `tests/test_coast_data.mjs` runs it through `packages/coast` readiness and the Worker switch.
+`tests/fixtures/coast/skippercast-report.json` is a report from before the writer stopped reading charter trips. It still
+holds one, and `tests/test_coast_data.mjs` proves with it that the Worker withholds it. `without_catch()` is that report
+without its catch parts, which is `assemble(FakeSession(routes()), live(), NOW)` today.
 """
 
 import copy
@@ -126,6 +127,12 @@ def daily(trips=(TRIP,)):
                                            "geometry": {"type": "Polygon", "coordinates": [[[-121, 35.4], [-120.98, 35.4], [-120.98, 35.42], [-121, 35.4]]]}}]}}}}}
 
 
+def without_catch():
+    old = json.loads(FIXTURE.read_text())
+    del old["catchContext"]
+    return {**old, "catches": [], "catchStatus": cr.NO_LOCAL_REPORTS, "sources": [s for s in old["sources"] if s["id"] != "landing-reports"]}
+
+
 def report(session=None, feed=None):
     return cr.assemble(session or http.FakeSession(routes()), live() if feed is None else feed, NOW)
 
@@ -187,7 +194,7 @@ def conforms(value, kind, known):
 class ReportShape(TestCase):
     def test_the_fixture_is_the_assembled_report_and_validates_against_report(self):
         built, known = report(), types()
-        self.assertEqual(built, json.loads(FIXTURE.read_text()), "rebuild tests/fixtures/coast/skippercast-report.json from report()")
+        self.assertEqual(built, without_catch())
         self.assertTrue(conforms(built, "Report", known))
         for bad in ({**built, "extra": 1}, {**built, "sources": [{**built["sources"][0], "outcome": "partial"}]},
                     {**built, "forecasts": [{**built["forecasts"][0], "validThrough": "2026-10-16T01:00:00.000Z"}]}):
@@ -206,15 +213,13 @@ class Sources(TestCase):
         built = report()
         status = {s["id"]: s for s in built["sources"]}
         self.assertEqual(list(status), ["nws-north", "nws-central", "nws-south", "ndbc-46215", "ndbc-46028", "coops-tides",
-                                        "coops-tide-events", "nws-alerts", "noaa-blended-sst", "cdfw-protected-areas", "landing-reports"])
+                                        "coops-tide-events", "nws-alerts", "noaa-blended-sst", "cdfw-protected-areas"])
         self.assertTrue(all(s["outcome"] == "ok" for s in built["sources"]))
         self.assertEqual((status["nws-central"]["issuedAt"], status["nws-central"]["validThrough"], status["nws-central"]["url"]),
                          ("2026-10-08T18:26:38.000Z", "2026-10-16T01:00:00.000Z", f"{cr.NWS}gridpoints/LOX/20,20"))
         self.assertEqual(status["ndbc-46215"]["fetchedAt"], "2026-10-08T20:37:08.000Z")  # the live collector's retrieval
         self.assertEqual((status["noaa-blended-sst"]["fetchedAt"], built["spatial"]["surfaceTemperature"]["analysedAt"]),
                          ("2026-10-08T11:18:40.000Z", "2026-10-07T12:00:00.000Z"))
-        self.assertEqual(built["catches"][0]["retrievedAt"], "2026-10-08T11:18:00Z")  # the day receipt's own clock
-        self.assertEqual(built["catchContext"]["feedGeneratedAt"], "2026-10-08T11:20:00Z")
         self.assertEqual(status["coops-tides"]["validThrough"], built["tides"][-1]["at"])
 
     def test_forecast_hours_convert_units_from_this_hour_and_keep_gaps(self):
@@ -265,10 +270,9 @@ class Sources(TestCase):
         self.assertEqual((built["tideEvents"], status["coops-tide-events"]["error"]), ([], "Invalid tide value/time"))
         self.assertEqual(len(built["tides"]), 97)
         self.assertEqual((built["alerts"], status["nws-alerts"]["outcome"]), ([], "error"))
-        self.assertEqual((built["catches"], built["spatial"], "catchContext" in built), ([], {}, False))
-        for ident in ("landing-reports", "noaa-blended-sst", "cdfw-protected-areas"):
+        self.assertEqual(built["spatial"], {})
+        for ident in ("noaa-blended-sst", "cdfw-protected-areas"):
             self.assertEqual((status[ident]["outcome"], status[ident]["error"]), ("error", "connection reset"))
-        self.assertEqual(built["catchStatus"], "Dated local catch facts unavailable for this edition. Published reports remain linked.")
 
 
 class UnnamedAlerts(TestCase):  # SC2007-03: no readable event name is kept under a generic name (fail closed)
@@ -358,33 +362,15 @@ class HazardTimes(TestCase):  # SCB2222-02: onset/ends (the hazard) travel besid
         self.assertEqual(self.row(onset="soon")["effective"], "2026-11-22T03:06:00.000Z")  # message times stay as read
 
 
-class Catches(TestCase):
-    def test_trips_are_checked_against_their_day_receipt_and_window(self):
-        now = cr._ms("2026-10-08T21:00:00Z")
-        changed = {**TRIP, "id": "fedcba9876543210"}  # not in its day receipt
-        foreign = {**TRIP, "id": "aaaaaaaaaaaaaaaa", "port": "Santa Barbara"}
-        with self.assertRaisesRegex(ValueError, "identity"):
-            cr._normalized({**TRIP, "id": 1234567890123456}, "2026-10-08T11:18:00Z")  # a numeric id is not a trip id
-        trips, status, text, context = cr.catches(daily([TRIP, TRIP, changed, foreign]), now, "2026-10-08T21:00:00.000Z")
-        self.assertEqual([t["id"] for t in trips], [TRIP["id"]])
-        self.assertEqual(trips[0]["species"][1], {"name": "Lingcod", "count": 2, "disposition": "released", "released": True})
-        self.assertEqual(status["outcome"], "error")
-        self.assertIn("2 records unavailable. 1 exact duplicates ignored.", text)
-        self.assertEqual((context["latestTripDate"], context["rights"]["scope"]), ("2026-10-06", "linked-factual-counts"))
-        other = {**TRIP, "date": "2026-10-07", "source_url": "https://www.socalfishreports.com/dock_totals/boats.php?date=2026-10-07"}
-        feed = daily([TRIP, other])
-        feed["sources"]["catches-2026-10-07"]["data"]["reports"] = [other]
-        self.assertEqual(cr.catches(feed, now, "x")[:3:2], ([], "No verified dated local trip facts in this feed edition; "
-                                                           "2 records unavailable. Missing reports do not establish zero fishing or catches."))
-        old = cr.catches(daily(), cr._ms("2026-10-11T12:00:00Z"), "x")  # the feed is over 72 hours old
-        self.assertEqual((old[0], old[1]["error"], old[3]), ([], "Catch source clock is future dated or older than 72 hours", None))
-        for change in ({"region_id": "monterey-point-sur"}, {"report_window": {"start": "2026-09-08", "end": "2026-10-08", "days": 31}}):
-            self.assertEqual(cr.catches({**daily(), **change}, now, "x")[0], [])
+class CharterCatches(TestCase):
+    def test_a_trip_in_the_daily_feed_never_reaches_the_public_report(self):
+        self.assertEqual(daily()["reports"], [TRIP])  # the input does hold one
+        text = json.dumps(report())
+        for part in (TRIP["id"], TRIP["boat"], TRIP["trip_type"], "Lingcod", "anglers", "socalfishreports", "landing-reports"):
+            self.assertNotIn(part, text)
 
-    def test_no_prose_photos_or_positions_are_carried(self):
-        trip = report()["catches"][0]
-        self.assertEqual(set(trip), {"id", "tripDate", "boat", "landing", "anglers", "tripType", "species", "sourceUrl", "retrievedAt"})
-        self.assertNotIn("coordinates", json.dumps(report()["catches"]))
+    def test_the_report_says_what_the_worker_says(self):
+        self.assertIn(f"NO_LOCAL_REPORTS = '{cr.NO_LOCAL_REPORTS}'", (ROOT / "server/catch-boundary.ts").read_text())
 
 
 class Publication(TestCase):
@@ -438,11 +424,11 @@ class Publication(TestCase):
                 self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(routes()), now=NOW), 0)
             constructor.assert_not_called()
             path = root / "regions/morro-bay/coast-report.json"
-            self.assertEqual(json.loads(path.read_text()), json.loads(FIXTURE.read_text()))
+            self.assertEqual(json.loads(path.read_text()), without_catch())
             down = {url: http.TransportError("offline") for url in routes()}
             (root / "regions/morro-bay/latest.json").write_text(json.dumps({**live(), "sources": {}}))
             self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW), 1)
-            self.assertEqual(json.loads(path.read_text()), json.loads(FIXTURE.read_text()))  # untouched
+            self.assertEqual(json.loads(path.read_text()), without_catch())  # untouched
 
     def test_inputs_are_not_changed(self):
         feed = live()
@@ -519,4 +505,4 @@ class UnknownUnits(TestCase):  # SC2007-04: a unit convert() does not know is na
     def test_fixture_grid_statuses_have_no_error_key(self):
         built = report()
         self.assertEqual([s["id"] for s in built["sources"] if "error" in s], [])
-        self.assertEqual(built, json.loads(FIXTURE.read_text()))
+        self.assertEqual(built, without_catch())
