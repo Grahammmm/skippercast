@@ -1,0 +1,1 @@
+- The private Pro Grounds zone map now measures each trip from the port it left. Before, an area with several ports counted every trip from the nearest port, so boats that could not have reached a block could fill its 3-boat, 3-owner floor. A port with too few boats or owners is now left out. No public page changed.

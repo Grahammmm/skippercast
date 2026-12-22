@@ -28,8 +28,8 @@ from skippercast.paths import repo_root
 PORT = (35.0, -120.0)
 
 
-def trip(key, vessel, owner, reach, season="summer", anglers=10, fish=50):
-    return zones.Trip(key, vessel, owner, "harbor-a", season, reach, anglers, fish)
+def trip(key, vessel, owner, reach, season="summer", anglers=10, fish=50, port="harbor-a"):
+    return zones.Trip(key, vessel, owner, port, season, reach, anglers, fish)
 
 
 def feature(box, lat, lon, recent=2.0, whole=3.0, samples=10, size=1 / 60):
@@ -110,6 +110,12 @@ class BandsTest(unittest.TestCase):
         kept, lost = zones.fleet_bands(short + long_)
         self.assertEqual([(b.reach_nm, len(b.trips)) for b in kept], [(8.0, 4)])
         self.assertEqual(lost, [])
+
+    def test_a_band_never_borrows_boats_from_another_port(self):
+        trips = [trip(i, f"v{i}", f"o{i}", 8.0) for i in range(3)] + [trip(9, "v9", "o9", 8.0, port="harbor-b")]
+        kept, lost = zones.fleet_bands(trips)
+        self.assertEqual([(b.port, b.boats) for b in kept], [("harbor-a", 3)])
+        self.assertEqual([(b.port, b.boats) for b in lost], [("harbor-b", 1)])
 
     def test_lone_failing_band_is_dropped(self):
         kept, lost = zones.fleet_bands([trip(i, f"v{i}", "same-owner", 8.0) for i in range(5)])
@@ -219,6 +225,25 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(zones.differencing_violations(rows, {t.key: t for t in self.trips}), [])
         self.assertEqual(counts["shown"], 2)
 
+    def test_a_zone_counts_only_boats_whose_own_port_is_in_reach(self):
+        # Harbor B lies 20 nm north. Its boats and harbor A's half-day boats share no water, so the block off
+        # harbor B rests on harbor B's boats alone, and is not shown when those are too few.
+        ports = {"harbor-a": PORT, "harbor-b": (35.33, -120.0)}
+        half_day = [t for t in self.trips if t.reach_nm == 8.0]
+        for n, expected in ((2, {"1-1": 3}), (3, {"1-1": 3, "1-2": 3})):
+            north = [trip(20 + i, f"n{i}", f"on{i}", 8.0, port="harbor-b") for i in range(n)]
+            bands, _ = zones.fleet_bands(half_day + north)
+            rows, _ = zones.build_zones(self.blocks, bands, ports, season="summer", group="rcgl")
+            self.assertEqual({z["zone"]: z["fleet"]["boats"] for z in rows}, expected)
+        by = {z["zone"]: z for z in rows}
+        self.assertEqual((by["1-2"]["fleet"]["ports"], by["1-2"]["score"]["distance_nm"]), (["harbor-b"], 0.6))
+        # Harbor A's full-day boats do reach that block: both ports then count, and the nearer one gives the distance.
+        bands, _ = zones.fleet_bands(self.trips + north)
+        rows, _ = zones.build_zones(self.blocks, bands, ports, season="summer", group="rcgl")
+        far = next(z for z in rows if z["zone"] == "1-2")
+        self.assertEqual((far["fleet"]["boats"], far["fleet"]["ports"], far["score"]["distance_nm"]),
+                         (6, ["harbor-a", "harbor-b"], 0.6))
+
     def test_differencing_check_flags_a_one_boat_difference(self):
         t = {x.key: x for x in self.trips + [trip(99, "lone", "lone-owner", 25.0)]}
         rows = [{"zone": "a", "_trip_keys": [0, 1, 2]}, {"zone": "b", "_trip_keys": [0, 1, 2, 99]},
@@ -305,13 +330,14 @@ class ZonesCommandTest(unittest.TestCase):
 
     def test_one_boat_page_in_two_windows_never_counts_as_two_boats(self):
         # One page printed at two ports, where the registry has a same-length namesake with another owner in each.
-        # With one other boat that would read as three boats and three owners from two pages.
-        vessels = [("Sea Star", "harbor-a", "o1"), ("Sea Star", "harbor-b", "o2"), ("Other Boat", "harbor-a", "o3")]
+        # Which vessel the page is cannot be known, so it is refused and the two other boats stay below the floor.
+        vessels = [("Sea Star", "harbor-a", "o1"), ("Sea Star", "harbor-b", "o2"), ("Other Boat", "harbor-a", "o3"),
+                   ("Third Boat", "harbor-a", "o4")]
         other = ("2026-07-02", "Other Boat", "other-boat", "Town A")
-        first = [("2026-07-01", "Sea Star", "sea-star", "Town A"), other]
+        first = [("2026-07-01", "Sea Star", "sea-star", "Town A"), other, ("2026-07-02", "Third Boat", "third-boat", "Town A")]
         second = [other, ("2026-07-03", "Sea Star", "sea-star", "Town B")]
         self.assertEqual(self.shown([first, second], vessels), (0, 2))
-        # Two pages, one per port, are two boats: the same registry then gives three.
+        # Two pages, one per port, are two boats: harbor A then has three.
         second = [other, ("2026-07-03", "Sea Star", "sea-star-b", "Town B")]
         self.assertEqual(self.shown([first, second], vessels), (1, 0))
 
