@@ -27,7 +27,7 @@
 // TA-S5: the morning Stories (07:00) are a slot too.
 // TA-S7: post insights at 03:00 (a slot), and Stories' insights hourly while they are up (every tick, throttled).
 import {advisorSettings} from './settings.ts';
-import {advisorPublicOn} from './gate.ts';
+import {advisorPublicOn, advisorTextingOn} from './gate.ts';
 import {advisorLog} from './log.ts';
 import {PACIFIC} from './answers/time.ts';
 import {RELAY_KEY, relayState} from './relay.ts';
@@ -69,7 +69,8 @@ export type Weekday = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
 export interface SlotTime {local: string; tz?: string; weekday?: Weekday}
 export type SlotOutcome = 'ran' | 'not-yet' | 'done-today' | 'not-today' | 'claimed-elsewhere' | 'failed' | 'no-db';
 export type SlotJob = (env: Env, now: number, deps?: CronDeps) => Promise<unknown>;
-export interface Slot {name: string; time: SlotTime; run: SlotJob}
+/** `social`: work for Instagram and Facebook, which waits while the private preview is on, also when texting is open beside it (AGE-6621). */
+export interface Slot {name: string; time: SlotTime; social?: true; run: SlotJob}
 
 /**
  * 02 § Retention and deletion: the weekly prune, Sunday 09:00 UTC (a slot in
@@ -91,13 +92,13 @@ export const SLOTS: readonly Slot[] = [
   // TA-A4 (OP-6): the daily feed's regulation checks (collected 04:17) -> changed pages put their jurisdiction's rules into review.
   {name: 'rules-watch', time: {local: '06:15', tz: DEFAULT_TZ}, run: (env, now, deps) => watchRuleSources(env, now, deps?.daily?.feeds ? {feeds: deps.daily.feeds} : {})},
   // TA-S4 (09 § Daily post, SO-2): yesterday's verified reports of each active region -> the daily post draft and its card.
-  {name: 'daily-post', time: {local: '06:30', tz: DEFAULT_TZ}, run: (env, now, deps) => draftDailyPosts(env, now, socialDeps(deps))},
+  {name: 'daily-post', time: {local: '06:30', tz: DEFAULT_TZ}, social: true, run: (env, now, deps) => draftDailyPosts(env, now, socialDeps(deps))},
   // TA-S4 (09 § weekly roundup, SP-5): the week's approved catch photos -> the roundup carousel draft.
-  {name: 'weekly-roundup', time: {local: '17:00', tz: DEFAULT_TZ, weekday: 'Sun'}, run: (env, now, deps) => draftRoundups(env, now, socialDeps(deps))},
+  {name: 'weekly-roundup', time: {local: '17:00', tz: DEFAULT_TZ, weekday: 'Sun'}, social: true, run: (env, now, deps) => draftRoundups(env, now, socialDeps(deps))},
   // TA-S5 (09 § Stories, SP-4): yesterday's count boards of verified, consenting boats and the conditions card, approved as Stories.
-  {name: 'morning-stories', time: {local: '07:00', tz: DEFAULT_TZ}, run: (env, now, deps) => morningStories(env, now, socialDeps(deps))},
+  {name: 'morning-stories', time: {local: '07:00', tz: DEFAULT_TZ}, social: true, run: (env, now, deps) => morningStories(env, now, socialDeps(deps))},
   // TA-S7 (09 § Insights, SP-10): the last 30 days' posted posts, their Instagram and Page numbers into advisor_post_stats.
-  {name: 'insights', time: {local: '03:00', tz: DEFAULT_TZ}, run: (env, now, deps) => collectInsights(env, now, {...(deps?.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps?.publish?.sleep ? {sleep: deps.publish.sleep} : {})})},
+  {name: 'insights', time: {local: '03:00', tz: DEFAULT_TZ}, social: true, run: (env, now, deps) => collectInsights(env, now, {...(deps?.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps?.publish?.sleep ? {sleep: deps.publish.sleep} : {})})},
   RETENTION_SLOT,
 ];
 
@@ -207,17 +208,17 @@ export async function relayWatchdog(env: Env, deps: CronDeps = {}, now: number =
 /**
  * The advisor's part of each cron tick: the relay watchdog, then every slot
  * that is due. One word for recordCron's `advisor` field:
- *   disabled  TEXT_ADVISOR_ENABLED is off, or the private preview is on (ADVISOR_WEB_INVITE set: no daily
+ *   disabled  TEXT_ADVISOR_ENABLED is off, or the private preview holds texting (ADVISOR_WEB_INVITE set without ADVISOR_TEXTING_OPEN: no daily
  *             answers, drafts, posts or relay checks, so nothing spends the preview's model cap; only the
  *             media job re-dispatch runs, for web chat photos); the weekly retention slot may have run, with
- *             ADVISOR_MEDIA bound
+ *             ADVISOR_MEDIA bound. With ADVISOR_TEXTING_OPEN everything runs but the social work (Slot.social and the ticks marked below)
  *   no-db     no D1 binding
  *   ok        everything that ran succeeded (or nothing was due)
  *   partial   a slot failed or the relay is failing/down; the others ran
  *   error     the cron hook itself threw
  */
 export async function advisorCron(env: Env, now: number = Date.now(), deps: CronDeps = {}): Promise<'ok' | 'disabled' | 'no-db' | 'partial' | 'error'> {
-  if (!advisorPublicOn(env)) {
+  if (!advisorTextingOn(env)) {
     if (advisorSettings(env).enabled) {
       await mediaJobTick(env, now, deps).catch(error => { advisorLog('error', 'advisor_media_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
     }
@@ -235,20 +236,24 @@ export async function advisorCron(env: Env, now: number = Date.now(), deps: Cron
     if (!held) partial = true;
     // TA-M1: a failed dispatch is logged by requestMediaJob; the next tick tries again.
     await mediaJobTick(env, now, deps).catch(error => { advisorLog('error', 'advisor_media_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
-    // TA-S4: the calendar gives approved posts their slot's time (48 h ahead) before publishDue looks for due ones.
-    const filled = await calendarTick(env, now).catch(error => { advisorLog('error', 'advisor_calendar_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); return null; });
-    if (!filled) partial = true;
-    // TA-S2: due posts to Instagram and the Page. A failing Meta ends in each post's status; only a D1 failure lands here.
-    const published = await publishDue(env, now, {consumer: deps.consumer ?? {channelFor}, ...(deps.dispatchWorkflow ? {dispatch: deps.dispatchWorkflow} : {}), ...deps.publish})
-      .catch(error => { advisorLog('error', 'advisor_publish_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); return null; });
-    if (!published) partial = true;
-    // TA-S3: collaborator invite answers, at most hourly.
-    await collabTick(env, now, {...(deps.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps.publish?.sleep ? {sleep: deps.publish.sleep} : {})})
-      .catch(error => { advisorLog('error', 'advisor_collab_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
-    // TA-S7: Stories' insights while they are up (24 hours), at most hourly.
-    await storyInsightsTick(env, now, {...(deps.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps.publish?.sleep ? {sleep: deps.publish.sleep} : {})})
-      .catch(error => { advisorLog('error', 'advisor_story_insights_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
+    const social = advisorPublicOn(env);   // the private preview holds every social tick and slot (AGE-6621)
+    if (social) {
+      // TA-S4: the calendar gives approved posts their slot's time (48 h ahead) before publishDue looks for due ones.
+      const filled = await calendarTick(env, now).catch(error => { advisorLog('error', 'advisor_calendar_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); return null; });
+      if (!filled) partial = true;
+      // TA-S2: due posts to Instagram and the Page. A failing Meta ends in each post's status; only a D1 failure lands here.
+      const published = await publishDue(env, now, {consumer: deps.consumer ?? {channelFor}, ...(deps.dispatchWorkflow ? {dispatch: deps.dispatchWorkflow} : {}), ...deps.publish})
+        .catch(error => { advisorLog('error', 'advisor_publish_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); return null; });
+      if (!published) partial = true;
+      // TA-S3: collaborator invite answers, at most hourly.
+      await collabTick(env, now, {...(deps.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps.publish?.sleep ? {sleep: deps.publish.sleep} : {})})
+        .catch(error => { advisorLog('error', 'advisor_collab_tick_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
+      // TA-S7: Stories' insights while they are up (24 hours), at most hourly.
+      await storyInsightsTick(env, now, {...(deps.publish?.fetcher ? {fetcher: deps.publish.fetcher} : {}), ...(deps.publish?.sleep ? {sleep: deps.publish.sleep} : {})})
+        .catch(error => { advisorLog('error', 'advisor_story_insights_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
+    }
     for (const slot of deps.slots ?? SLOTS) {
+      if (slot.social && !social) continue;
       const outcome = await runSlot(env, slot.name, slot.time, (e, n) => slot.run(e, n, deps), now);
       if (outcome === 'failed') partial = true;
       if (outcome === 'ran') advisorLog('info', 'advisor_slot_ran', {slot: slot.name});
