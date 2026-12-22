@@ -30,6 +30,7 @@ export interface AdvisorSettings {
   dailyLlmPerIp: number;             // ADVISOR_DAILY_LLM_PER_IP: web chat model calls a day per client address
   globalDailyLlmWeb: number;         // ADVISOR_GLOBAL_DAILY_LLM_WEB: web chat model calls a day, part of ADVISOR_GLOBAL_DAILY_LLM
   globalDailyCold: number;           // ADVISOR_GLOBAL_DAILY_COLD: texts a day we start to numbers that never texted us
+  textingOpen: boolean;              // ADVISOR_TEXTING_OPEN: texting runs while ADVISOR_WEB_INVITE keeps the web chat private
   coldInvites: boolean;              // ADVISOR_COLD_INVITES: crew and skipper invites may go to numbers that never texted us
   publicBase: string;               // ADVISOR_PUBLIC_BASE: https origin (and optional path), no trailing slash
   regionDefault: string;            // ADVISOR_REGION_DEFAULT: region id for contacts with no home port

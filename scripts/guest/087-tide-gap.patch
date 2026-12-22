@@ -49,7 +49,7 @@
  
 --- a/views.js
 +++ b/views.js
-@@ -206,6 +206,7 @@
+@@ -208,6 +208,7 @@
      <div class="section-line"><h2>${tr('Tide turns')}</h2>${icon('tide')}</div>
      ${r.turns.length && ref ? html`<p class="caption">${tr('Reference station')} · ${ref.name} · ${ref.station}<br>${tr('Local timing may differ.')}</p>
        <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${tr(kind==='H'?'High':'Low')}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>
