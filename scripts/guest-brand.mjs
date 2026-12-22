@@ -69,6 +69,9 @@ export async function addGuestBrand(dist) {
   const prior = edition.html.match(/<meta name="description"[^>]*>\n<title>[^<]+<\/title>\n<link rel="icon"[^>]+>\n<link rel="apple-touch-icon"[^>]+>/)[0];
   edition.html = replace(edition.html,prior,
     '<meta name="description" content="' + description + '">\n<title>' + title + '</title>\n' + links + '\n' + share);
+  // Chromium can stop reading at <body> and draw an empty background first. Hold drawing until the loading shell in
+  // #root has been read (AGE-6431, F29). Other browsers ignore this link.
+  edition.html = replace(edition.html,'</head>','<link rel="expect" href="#root" blocking="render">\n</head>');
   edition.html = replace(edition.html,scope + 'app.webmanifest',scope + 'cast-eye.webmanifest');
   edition.sw = replace(edition.sw,"'/app.webmanifest'", "'/cast-eye.webmanifest'");
   edition.sw = replace(edition.sw,"'/art/mark.svg'",
