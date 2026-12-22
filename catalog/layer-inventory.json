@@ -4930,9 +4930,9 @@
    "theme": "sea surface temperature",
    "source_id": "mur-sst",
    "name": "JPL MUR SST analysis (CoastWatch ERDDAP jplMURSST41)",
-   "status": "approved and bound in source_bindings, not fetched",
-   "status_basis": "no region names it in pipeline_sources; collect.py and habitat_dynamics.py read pipeline_sources only. The morro-bay coverage reason still says MUR.",
-   "grid_resolution": "0.01 deg (~1 km)",
+   "status": "backup of sst-noaa-blended in the sst-analysis tiles",
+   "status_basis": "habitat_dynamics.py SST_BACKUP: asked when the region's own source cannot be read and its last good copy is past 72 h. The daily feed's sst source has no backup. The morro-bay coverage reason still says MUR.",
+   "grid_resolution": "0.01 deg (~1 km), sampled every 0.05 deg",
    "resolution_label": "ESTIMATED",
    "resolution_basis": "catalog/sources.json coverage_note",
    "coverage": "Global, whole coast.",
@@ -4940,7 +4940,7 @@
    "update_cadence": "daily; app limit 72 h",
    "cadence_label": "ESTIMATED",
    "refresh": [
-    "none today; would ride the same daily and habitat steps if named in pipeline_sources"
+    "habitat step of each live cycle, only as the backup (refresh_regions.py habitat -> pipeline/habitat_dynamics.py) (sst-analysis tiles)"
    ]
   },
   {

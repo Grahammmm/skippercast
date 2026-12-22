@@ -1,0 +1,1 @@
+- Outside Morro Bay and Cambria, the map's water temperature no longer goes blank when NOAA's daily analysis is down for days. It switches to NASA's MUR analysis and shows that name and date.

@@ -14,7 +14,7 @@ import shutil
 from urllib.parse import quote, urlparse
 
 from . import noaa21_chlorophyll
-from .collect import Client, legacy_chlorophyll_access_hold, source, stamp
+from .collect import Client, age_hours, budgeted, client_factory, grid_loader, legacy_chlorophyll_access_hold, source, stamp
 from .parsers import erddap_metadata, erddap_query, erddap_grid
 from .ocean import dap, bounds_indices
 from ..platform.contracts import REPO, atomic_json, load_region, load_catalogs, read_json
@@ -24,6 +24,11 @@ TILE_DEGREES = .5
 MAX_NATIVE_CELLS = 150_000
 # Optional layers that have never produced a populated scene are listed, not degrading.
 OPTIONAL_LAYERS = frozenset({"chlorophyll-observation"})
+# The second surface temperature source, asked only when the region's own cannot be read and its last good copy is past
+# its age limit. The layer then carries this source's name, credit, grid and sample time. The map shows the name's part
+# before the comma, which credits both agencies (docs/legal/data-rights-register.md).
+SST_BACKUP = "mur-sst"
+SST_BACKUP_NAME = "NASA JPL MUR SST via NOAA CoastWatch, daily 0.01 degree"
 WCOFS_URL = "https://opendap.co-ops.nos.noaa.gov/thredds/"
 WCOFS_DOC = "https://tidesandcurrents.noaa.gov/ofs/wcofs/wcofs_info.html"
 HMS_DOC = "https://www.fisheries.noaa.gov/s3/2024-10/Amend8-HMS-FMP-AppendixF-June28-Att-2.pdf"
@@ -217,10 +222,11 @@ def _extent_issue(axis, value, side, bound, tolerance, native_axes):
     return message
 
 
-def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, bounds, *, native_axes=None):
+def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, bounds, *, native_axes=None, stride=1):
     west, south, east, north = bounds
+    spacing = resolution if stride == 1 else [round(r * stride, 6) for r in resolution]
     # Keep centres whose cell edge coincides with a bound (e.g. 36.3 + .025 rounds down).
-    ty, tx = resolution[0] / 2 + 1e-6, resolution[1] / 2 + 1e-6
+    ty, tx = spacing[0] / 2 + 1e-6, spacing[1] / 2 + 1e-6
     rows = []
     for (lat, lon), row in sorted(samples.items()):
         if not (south - ty <= lat <= north + ty and west - tx <= lon <= east + tx):
@@ -245,9 +251,10 @@ def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, ki
             if finite(value) and .001 <= value <= 100: rows.append([lat, lon, value])
     if kind == "sst":
         # Keep the native NOAA or MUR grid resolution; analysis is not observational precision.
-        rows = gradients(rows, resolution, error_index=3)
+        rows = gradients(rows, spacing, error_index=3)
         fields = ["latitude", "longitude", "temperature_c", "analysis_error_c", "temperature_gradient_c_per_km", "thermal_contrast_supported"]
-        limitations = f"Daily L4 foundation SST analysis, partly interpolated. Native {resolution[0]:.2f}° grid spacing is not independent observational accuracy. Surface only; not bottom temperature or fish presence. Error support is not a confidence interval."
+        sampled = f", sampled every {spacing[0]:g}°," if stride > 1 else ""
+        limitations = f"Daily L4 foundation SST analysis, partly interpolated. Native {resolution[0]:.2f}° grid spacing{sampled} is not independent observational accuracy. Surface only; not bottom temperature or fish presence. Error support is not a confidence interval."
     else:
         fields = ["latitude", "longitude", "chlorophyll_mg_m3"]
         product = "NOAA NPP/NOAA-20 merged VIIRS OCI" if dataset.startswith("chlociVIIRSnpp-n20GlobalDailyWW00/") else "satellite"
@@ -261,7 +268,38 @@ def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, ki
             "resolution_degrees": resolution, "horizontal_datum": "WGS84", "fields": fields,
             "frames": [{"time": int(epoch(when)), "cells": rows, "valid_cells": len(rows), "total_cells": len(samples)}],
             "valid_cells": len(rows), "total_cells": len(samples), "source_url": metadata_url.replace("index.json", "index.html"),
-            "dataset": dataset, "license": meta["attrs"]["NC_GLOBAL"].get("license"), "native_stride": 1, "limitations": limitations}
+            "dataset": dataset, "license": meta["attrs"]["NC_GLOBAL"].get("license"), "native_stride": stride, "limitations": limitations}
+
+
+def sst_backup(region, catalog):
+    """The catalog row of the second surface temperature source, or None where the region's review does not cover it."""
+    cfg = catalog.get(SST_BACKUP)
+    if (not cfg or region["pipeline_sources"]["sst"] == SST_BACKUP or SST_BACKUP not in region["source_bindings"]["sea-temperature"]
+            or cfg["review_status"] != "approved" or cfg["adapter"] != "erddap-grid"
+            or urlparse(cfg["request"]["base_url"]).hostname not in cfg["allowed_hosts"]):
+        return None
+    return cfg
+
+
+def sampled_sst(client, region, request):
+    """Every `stride`-th cell of the backup's grid: one small request per region, and the metadata all regions share."""
+    west, south, east, north = _bounds(region)
+    grid = grid_loader("sst", {"latitude": [south, north], "longitude": [west, east]}, request)(client)
+    return _satellite_layer({(r["latitude"], r["longitude"]): r for r in grid["samples"]},
+                            [float(v) for v in grid["native_resolution_degrees"]], {grid["sample_at"]}, grid["metadata_url"],
+                            grid["dataset"], {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}, "sst", _bounds(region),
+                            stride=request["stride"])
+
+
+def read_sst_backup(region, cfg, now):
+    """The backup's source row, through the polite ERDDAP session (the owner's 2026-12-10 yes: at most one request per
+    5 s) and inside the run's limit on failed reads."""
+    from . import erddap_polite
+    request = cfg["request"]
+    return budgeted(lambda skip: source("sst-analysis", SST_BACKUP_NAME, "analysis", cfg["documentation_url"],
+                                        request["max_age_hours"], skip or (lambda c: sampled_sst(c, region, request)), now,
+                                        client_factory=client_factory(erddap_polite.default_session())),
+                    SST_BACKUP, "grid", now)
 
 
 def _block(das, name):
@@ -396,6 +434,17 @@ def _cache_binding(region_id, bounds, ident, source_id, cfg, max_age):
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def _provenance(region_id, bounds, ident, source_id, cfg, max_age):
+    return {"id": ident, "source_id": source_id,
+            "cache_binding": _cache_binding(region_id, bounds, ident, source_id, cfg, max_age)}
+
+
+def _from(option, old_layer, old_source):
+    """Whether the previous layer came from exactly this source; legacy or mismatched rows never do."""
+    return bool(old_layer and old_source and all(old_layer.get(k) == old_source.get(k) == v for k, v in option[0].items())
+                and old_source.get("rights") == option[1]["rights"])
+
+
 def run(region_id, output, previous_root=None, now=None):
     now = now or datetime.now(timezone.utc); output = Path(output)
     region = load_region(region_id); _, catalog = load_catalogs()
@@ -422,12 +471,13 @@ def run(region_id, output, previous_root=None, now=None):
     layers, sources = {}, {}
     for ident, source_id, cfg, max_age, loader in jobs:
         old_layer = previous.get("layers", {}).get(ident); old_source = previous.get("sources", {}).get(ident)
-        binding = _cache_binding(region_id, region["bounds"], ident, source_id, cfg, max_age)
-        provenance = {"id": ident, "source_id": source_id, "cache_binding": binding}
-        # Legacy or mismatched rows cannot authorize either reuse or retention.
-        if not (old_layer and old_source
-                and all(old_layer.get(k) == old_source.get(k) == v for k, v in provenance.items())
-                and old_source.get("rights") == cfg["rights"]):
+        own, spare = (_provenance(region_id, region["bounds"], ident, source_id, cfg, max_age), cfg, max_age), None
+        if ident == "sst-analysis" and (second := sst_backup(region, catalog)):
+            limit = second["request"]["max_age_hours"]
+            spare = _provenance(region_id, region["bounds"], ident, SST_BACKUP, second, limit), second, limit
+        # Only a layer from one of this region's own sources can be reused or retained.
+        held = next((option for option in (own, spare) if option and _from(option, old_layer, old_source)), None)
+        if not held:
             old_layer = old_source = None
         # Six-hour product cache retains source clocks and receipts. It is not a new observation.
         recent = old_source and old_source.get("status") in ("ok", "missing") and old_layer and 0 <= epoch(now)-epoch(old_source.get("checked_at")) < 6*3600
@@ -435,6 +485,16 @@ def run(region_id, output, previous_root=None, now=None):
             _copy_previous_tiles(old_layer, prior_dir, target)
             layers[ident] = old_layer; sources[ident] = {**old_source, "reused": True}; continue
         result = source(ident, cfg["name"], "forecast" if ident.startswith("wcofs") else "analysis" if ident.startswith("sst") else "observation", cfg["documentation_url"], max_age, loader, now)
+        used = own
+        if spare and result["status"] not in ("ok", "missing"):
+            age = age_hours(old_layer.get("sample_at"), now) if held is own else None
+            if age is None or age > max_age:  # nothing of its own left to show
+                other = read_sst_backup(region, spare[1], now)
+                requests = [*result["requests"], *other["requests"]]
+                if other["status"] == "ok" or held is spare:  # a kept copy of the backup stays labelled as the backup's
+                    used, result = spare, {**other, "fallback_for": source_id, "primary_issue": result.get("issue")}
+                result["requests"] = requests
+        provenance, cfg, max_age = used
         data = result.pop("data")
         row = sources[ident] = {**result, **provenance, "rights": cfg["rights"]}
         row["last_populated_at"] = old_source.get("last_populated_at") if old_source else None
