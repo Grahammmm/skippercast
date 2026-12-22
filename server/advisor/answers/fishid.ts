@@ -191,6 +191,8 @@ export function closureWords(c: {from: string; to: string; boat: boolean}, scope
 
 /** The parts of a rule in words: size, bag, season, depth. Empty when the row states none. */
 export function ruleParts(r: RuleSummary, language: Language): string[] {
+  // Past its review only "no take" is said: a size or a date from it would be quoted unchecked.
+  if (r.stale && r.bag_limit === 0) return [t(language, 'rule_no_take')];
   const parts: string[] = [];
   const n = (v: number) => String(Number.isInteger(v) ? v : Math.round(v * 100) / 100);
   if (r.size_min_in !== null) parts.push(t(language, 'rule_size_min', {n: n(r.size_min_in)}));
@@ -221,7 +223,7 @@ const sameRule = (a: RuleSummary, b: RuleSummary): boolean => a.stale === b.stal
  * {size}, {bag}, {season}." then, for a medium ID whose look-alike has a
  * different rule, "If it's a {second}: ...", then "Double-check before you keep
  * it: {{link:rules:<key>}}". A stale row is never quoted with numbers, but "no take" is
- * always said: a giant sea bass read only "due for review" from January 1 (AGE-915, duet-hermes #596). No row:
+ * always said, for the look-alike too: a giant sea bass read only "due for review" from January 1 (AGE-915, duet-hermes #596). No row:
  * the CDFW line with the rules link.
  */
 export function rulesText(top: RuleSummary | null, topKey: string, second: {rule: RuleSummary; label: string} | null, language: Language): string {
@@ -238,7 +240,7 @@ export function rulesText(top: RuleSummary | null, topKey: string, second: {rule
   }
   if (second) {
     const parts = ruleParts(second.rule, language);
-    out.splice(top?.stale && top.bag_limit !== 0 ? 0 : 1, 0, second.rule.stale || !parts.length
+    out.splice(top?.stale && top.bag_limit !== 0 ? 0 : 1, 0, second.rule.stale && second.rule.bag_limit !== 0 || !parts.length
       ? t(language, 'fishid_rules_second_stale', {a_second: withArticle(second.label, language)})
       : t(language, 'fishid_rules_second', {a_second: withArticle(second.label, language), parts: parts.join(', ')}));
   }
