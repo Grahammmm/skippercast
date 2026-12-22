@@ -20,7 +20,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const engine = await import('../server/advisor/engine.ts');
-const {runTurn, engineHandler, rulesGuard, statesRuleNumber, stripMarkdown, capReply, buildMessages, STAGE_TWO_FLOWS, MAX_TOOL_ROUNDS, MAX_TOKENS, TEMPERATURE} = engine;
+const {runTurn, engineHandler, rulesGuard, statesRuleNumber, stripMarkdown, capReply, buildMessages, STAGE_TWO_FLOWS, MAX_TOOL_ROUNDS, MAX_TOKENS} = engine;
 const {systemPrompt} = await import('../server/advisor/prompts/system.ts');
 const {detectLanguage, chooseLanguage, parseCommand, COMMANDS} = await import('../server/advisor/intents.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
@@ -443,7 +443,8 @@ for (const file of engineFixtures) {
     if (f.expect.log_not) assert.ok(!lines.some(l => l.includes(f.expect.log_not)), `did not log ${f.expect.log_not}`);
     // Request shape (04 § stage 3).
     for (const request of api.requests) {
-      assert.equal(request.max_tokens, MAX_TOKENS); assert.equal(request.temperature, TEMPERATURE); assert.equal(request.model, 'claude-sonnet-5');
+      assert.equal(request.max_tokens, MAX_TOKENS); assert.equal(request.model, 'claude-sonnet-5');
+      for (const key of ['temperature', 'top_p', 'top_k']) assert.ok(!(key in request), `${key} is not sent: the default model returns a 400 for it`);
       assert.deepEqual(request.system[0].cache_control, {type: 'ephemeral'}, 'the system prompt is cached');
       assert.match(request.system[0].text, /^You are SkipperCast/);
       assert.doesNotMatch(JSON.stringify(request.system), /CONTACT BRIEF|SITUATION BRIEF/);

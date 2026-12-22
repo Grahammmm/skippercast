@@ -194,7 +194,7 @@ export async function captionLine(env: Env, mediaId: string, facts: CaptionFacts
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let outcome = 'error';
   try {
-    const body = JSON.stringify({model: settings.model, max_tokens: CAPTION_MAX_TOKENS, temperature: 0.4, tools: [CAPTION_TOOL], tool_choice: {type: 'tool', name: CAPTION_TOOL.name},
+    const body = JSON.stringify({model: settings.model, max_tokens: CAPTION_MAX_TOKENS, tools: [CAPTION_TOOL], tool_choice: {type: 'tool', name: CAPTION_TOOL.name},
       messages: [{role: 'user', content: captionPrompt(facts)}]});
     const response = await fetcher(API, {method: 'POST', signal: AbortSignal.timeout(CAPTION_TIMEOUT_MS),
       headers: {'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'}, body});

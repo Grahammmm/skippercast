@@ -53,7 +53,7 @@ Every test must be parallel-safe, because any two tests can run at the same time
 
 | Layer | Where | Markers | Contents | In CI |
 | --- | --- | --- | --- | --- |
-| Unit | `tests/unit/` | | Pure functions, parsers, HTTP policy, alert lifecycle, forecast/verification logic on inline or `tests/fixtures/` data; no committed repository data | `check` (3.11, 3.13) and `survey-science` |
+| Unit | `tests/unit/` | | Pure functions, parsers, HTTP policy, alert lifecycle, forecast/verification logic on inline or `tests/fixtures/` data; no committed repository data | `check` (3.11) and `survey-science` (3.13) |
 | Contract | `tests/contract/` | | Checks over committed files: schemas, regions, catalogs, jurisdictions, commercial-source register, workflow action pins, receipt manifest, package extras, versions, the research boundary, this layout | `check` and `survey-science` |
 | Integration | `tests/integration/` | | Pipelines run end to end on fixtures in a temporary directory: live loop, region refresh and run manifests, branch/R2 publishers, habitat publication | `check` and `survey-science` |
 | GIS | `tests/gis/` | `gis` | Product code needing the pinned scientific/GIS stack (numpy, rasterio, shapely, pyproj, …): seafloor, forecast tiles, NOAA gridded feeds, region previews | `survey-science` only |

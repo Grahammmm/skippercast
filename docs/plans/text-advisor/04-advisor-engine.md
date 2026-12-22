@@ -96,7 +96,7 @@ headers and `pause_turn` handling as `lookupBoat`):
   classified as count board, 22 anglers…]").
 - `tools`: the set below, filtered by role (anglers never see skipper tools;
   nobody sees admin tools).
-- `max_tokens: 700`, `temperature: 0.3`.
+- `max_tokens: 700`. No `temperature`: Claude Sonnet 5 returns a 400 for it.
 - Loop: at most 4 tool rounds, 30 s total; a fifth `tool_use` is not
   executed: the last text is the reply or, if none, "Let me check on that and
   get back to you" plus a `review.conversation` action with reason `tool_loop`.

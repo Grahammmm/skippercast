@@ -54,7 +54,8 @@ not been superseded, so an unchanged later transmission can be queued again.
 
     {"schema_version": 1, "region": "XX", "source": "aisstream",
      "written_at": "...Z", "started_at": "...Z", "git_sha": "abc123" | null,
-     "interval_s": 60.0, "connected": true, "last_message_at": "...Z" | null,
+     "interval_s": 60.0, "connected": true, "paused": false,
+     "resume_live": false, "last_message_at": "...Z" | null,
      "messages_per_min": 412.0, "watched_messages_per_min": 9.0, "vessels": 218,
      "reconnects": 2, "idle_reconnects": 0, "last_error": "..." | null,
      "drops": {"positions": 0, "discovery": 0, "statics": 0, "write_error": 0},
@@ -68,6 +69,10 @@ With more than one source configured the document also has ``"sources":
 {"<id>": {"connected": bool, "messages": n_since_start, "reconnects": n,
 "last_message_at": "...Z" | null}}`` (``connected`` above is true when any is);
 a single-source document has no ``sources`` key.
+
+``paused`` is true only when nothing is being read, so the health check still raises
+an alarm for a silent Open Waters reader after aisstream's pause. The processor keeps
+aisstream's raw history through its own check (``process.live_positions_paused``).
 
 Rates and ``vessels`` (distinct MMSIs heard) cover the interval since the
 previous heartbeat; the other counters run since ``started_at``. ``git_sha`` is
@@ -121,7 +126,14 @@ log = logging.getLogger("skippercast.fleet.ais.listener")
 
 
 def _connection_reason(error: Exception) -> str:
-    """Limit provider and transport diagnostics to known categories in logs and heartbeats."""
+    """Limit provider and transport diagnostics to known categories in logs and heartbeats.
+
+    A refusal keeps its number, so a bad token (HTTP 401, close 1008) or a limit (429, 1008) can be told from an outage.
+    """
+    if isinstance(error, ws.HandshakeError) and error.status is not None:
+        return f"HandshakeError {error.status}"
+    if isinstance(error, ws.ConnectionClosed) and error.code == 1008:   # policy: token, stream limit or a slow client
+        return "ConnectionClosed 1008"
     for kind in (AisstreamError, ws.ConnectionClosed, ws.HandshakeError, ws.ProtocolError,
                  ConnectionRefusedError, ConnectionError, OSError):
         if isinstance(error, kind):
@@ -413,6 +425,7 @@ class Listener:
             state.resubscribe.clear()
             stream = source.stream(self.bbox, mmsis)
             reason = None
+            wait = 0.0   # what the server asked for (Retry-After), at most backoff_max
             first_at, delivered = None, 0
             try:
                 while True:
@@ -449,6 +462,7 @@ class Listener:
                 raise
             except Exception as error:   # connection errors, error frames, protocol errors
                 reason = _connection_reason(error)
+                wait = min(getattr(error, "retry_after", None) or 0.0, self.settings.backoff_max)
             finally:
                 state.connected = False
                 try:
@@ -471,6 +485,7 @@ class Listener:
             state.reconnects += 1
             self.last_error = reason
             delay = self.jitter(0.0, backoff_ceiling(attempt, self.settings.backoff_initial, self.settings.backoff_max))
+            delay = max(delay, wait)
             attempt += 1
             self.delays = (self.delays + [delay])[-20:]
             log.warning("AIS connection lost (%s); reconnecting in %.1f s", reason, delay,
@@ -620,7 +635,7 @@ class Listener:
             "schema_version": HEARTBEAT_VERSION, "region": self.region, "source": self.source.id,
             "written_at": _iso(now), "started_at": _iso(self.started_at), "git_sha": self.git_sha,
             "interval_s": round(now - self._heartbeat_at, 3), "connected": self.connected,
-            "paused": self.paused(), "resume_live": self.resume_live,
+            "paused": self.paused() and self.open_waters_store is None, "resume_live": self.resume_live,
             "last_message_at": _iso(self.last_message_at),
             "messages_per_min": round(c.interval_messages / minutes, 2),
             "watched_messages_per_min": round(c.interval_watched / minutes, 2),
