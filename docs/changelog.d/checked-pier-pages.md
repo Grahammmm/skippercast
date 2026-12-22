@@ -1,0 +1,1 @@
+- Places: guide pages for 38 more public piers, ten with a page of their own and the small ones grouped by city or county, each fact with its source and date. San Francisco Bay piers say that our ocean forecast does not cover them.

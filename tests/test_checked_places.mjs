@@ -1,0 +1,113 @@
+// AGE-3645 (Duet task Grahammmm/duet-hermes#592): the piers fact-checked in duet-hermes results/582 as place pages. Each keeps
+// to the page standard, stays behind the public pages switch, covers no pier twice and carries no line with an end date.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
+import {PLACE_PATHS, fishGuides, placeContent, placePage, placesIndex} from '../server/places.ts';
+
+const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), json = path => JSON.parse(file(path));
+const first = json('catalog/public-places.json'), data = json('catalog/public-places-checked.json'), origin = 'https://skippercast.com';
+const sources = {...first.sources, ...data.sources}, all = [...first.pages, ...data.pages];
+const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
+const NOW = Date.parse('2026-12-22T19:00:00Z');
+const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Outer water', zones: ['PZZ645'], warnings: [{event: 'Gale Warning', zone: 'PZZ645'}],
+  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
+const show = id => placeContent(placePage(id), weather, origin);
+
+test('every checked page meets the page standard, and no title or address repeats across all place pages', () => {
+  const pages = all.map(p => show(p.id));
+  assert.equal(new Set(pages.map(p => p.title)).size, all.length); assert.equal(new Set(PLACE_PATHS).size, all.length + 1);
+  for (const {id} of data.pages) {
+    const page = placePage(id), {title, description, content, data: schema, path} = show(id), words = text(content);
+    assert.equal(path, `/places/${id}`);
+    assert.ok(title.length <= 60, title); assert.ok(description.length <= 155, `${id}: ${description.length}`);
+    assert.ok(page.answer.split(/\s+/).length <= 60, id);
+    assert.equal(content.match(/<h1>/g).length, 1); assert.equal(content.match(/class="button"/g).length, 1, id);
+    assert.doesNotMatch(words, /\bfree\b|guarantee|safe to|all.clear|hotspot|you will catch|undefined/i, id);
+    for (const block of schema.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)) for (const item of JSON.parse(block[1]).mainEntity ?? []) assert.ok(words.includes(item.name) && words.includes(item.acceptedAnswer.text), `${id}: ${item.name}`);
+    for (const key of [page.answerSource, ...page.facts.map(f => f[2]), ...page.qa.map(q => q[2])]) {
+      assert.ok(sources[key]?.url.startsWith('https://') && /^2026-12-\d\d$/.test(sources[key].checked), `${id}: ${key}`);
+      assert.ok(content.includes(sources[key].url.replaceAll('&', '&amp;')), `${id} shows ${key}`);
+    }
+    for (const [, answer, key] of page.qa) if (/license[^.]*\b16\b|\b16\b[^.]*license/.test(answer)) assert.equal(key, 'cdfw-license', id);
+    assert.ok(fishGuides(page).length >= 2, id);
+  }
+});
+
+test('every link on a checked page goes to a page that exists', () => {
+  const ports = new Set(json('catalog/home-ports.json').ports.map(p => p.id)), fish = {...json('catalog/advisor/species-pages.json').species, ...json('catalog/advisor/species-guides.json').species};
+  for (const {id} of data.pages) for (const [, href] of show(id).content.matchAll(/href="(\/[^"]*)"/g)) {
+    const [, kind, key] = /^\/(places|ports|species)\/([a-z0-9-]+)$/.exec(href) ?? [];
+    if (kind) assert.ok(kind === 'places' ? placePage(key) : kind === 'ports' ? ports.has(key) : fish[key], `${id}: ${href}`);
+    else assert.match(href, /^\/(places|ports|species|\?view=places|\?place=[a-z-]+&amp;view=port)$/, `${id}: ${href}`);
+  }
+});
+
+test('one page per pier: no second page for a pier on main, and the index links each covered pier to its page', () => {
+  const refs = all.flatMap(p => [...p.ref ? [p.ref] : [], ...p.members ?? []]), {content} = placesIndex(), listed = new Map(first.piers.map(p => [p[0], p]));
+  assert.equal(new Set(refs).size, refs.length);
+  for (const p of data.pages) for (const ref of p.members ?? [p.ref]) {
+    assert.ok(listed.has(ref) && !listed.get(ref)[4], `${p.id}: ${ref} is on the state list and not closed there`);
+    const name = listed.get(ref)[1].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    assert.ok(content.includes(`href="/places/${p.id}">${name}</a>`), `${p.id}: ${name}`);
+  }
+  assert.match(text(content), /Ventura Pier · Ventura County · Far end closed/, 'the list says what the page says');
+});
+
+test('the pages held back by the fact check are not here', () => {
+  const held = ['Ferry Point Pier', 'Redwood City Pier', 'McNears Beach County Park Pier', 'Paradise Beach County Park Pier', 'Acqua Hotel Pier', 'Adorni Center Pier', 'Anchor Memorial Park Pier', 'Benicia Point Fishing Pier', 'Elephant Rock Pier',
+    'John J Sheridan Pier', 'San Antonio Pier', 'Shollenberger Pier', 'Union Point Park Pier', 'Vallejo Launch Ramp Fishing Pier', "Veteran's Pier", 'Webster St. (Jack London) Pier'];
+  const ref = new Map(first.piers.map(p => [p[1], p[0]])), covered = new Set(data.pages.flatMap(p => p.members ?? [p.ref]));
+  for (const name of held) assert.ok(ref.has(name) && !covered.has(ref.get(name)), name);
+});
+
+test('nothing here ends on a known date: no king tide closure, bar rule or crab trap ban to go stale', () => {
+  assert.doesNotMatch(JSON.stringify(data.pages), /king tide|december 29|january 2\b|crab trap|domoic|until (?:january|early|spring|summer)|(?:through|until) [a-z]+ \d{1,2}, 202[67]/i);
+  // A closure or a status without an end date says when it was read, or that its source has no date.
+  assert.match(placePage('ventura-pier').answer, /when checked December 22, 2026/);
+  for (const id of ['venice-pier', 'point-arena-pier']) assert.match(placePage(id).answer, /no date/, id);
+});
+
+test('a page for several piers shows no single position, and the bay pages show no ocean forecast or marine zone', () => {
+  for (const p of data.pages) {
+    const {content, data: schema} = show(p.id), words = text(content), group = Boolean(p.members);
+    assert.equal(/Approximate position/.test(words), !group, p.id); assert.equal(/"@type":"Place"/.test(schema), !group, p.id);
+    assert.equal(/from the closest of these piers/.test(words), group, p.id);
+    assert.equal(/5–8 kt/.test(words), !p.bay, p.id); assert.equal(/Gale Warning/.test(words), !p.bay, p.id);
+    if (p.bay) { assert.match(words, /Not on this page\. Our forecasts are for the open ocean/, p.id); assert.match(content, /href="\/\?view=places"/); assert.doesNotMatch(content, /place=pillar-point|\/ports\/pillar-point/, p.id); }
+  }
+  for (const id of ['coronado-ferry-landing-pier', 'j-street-pier-chula-vista']) assert.match(text(show(id).content), /forecast on this page is for the open ocean, not the bay/, id);
+});
+
+test('Point Arena Pier uses the water and marine zone it stands on', async () => {
+  const {portWeather} = await import('../server/advisor/pages/port-weather.ts'), page = placePage('point-arena-pier');
+  const w = await portWeather(json(`regions/${page.region}/region.json`), page.port, '2026-12-22', NOW, {feeds: async () => null}, page.point_id);
+  assert.deepEqual([w.forecastZone, w.pointName], ['PZZ540', 'Point Arena south outer coast']);
+  assert.match(text(show('point-arena-pier').content), /Mendocino coast ·.*NWS San Francisco Bay Area|Mendocino coast ·.*NWS Eureka/);
+});
+
+test('each checked page lists its nearest protected areas at the published distances, from the closest pier it covers', () => {
+  const areas = new Map(), add = path => { for (const f of json(path).features) areas.set(f.properties.FULLNAME, f.geometry); };
+  for (const dir of ['dist/data', ...readdirSync(new URL('../dist/regions', import.meta.url)).map(d => `dist/regions/${d}`)]) if (existsSync(new URL(`../${dir}/protected-areas.geojson`, import.meta.url))) add(`${dir}/protected-areas.geojson`);
+  for (const name of ['bodega-marin', 'north-coast', 'san-francisco-bay']) add(`tests/fixtures/${name}-protected-areas.geojson`);
+  const points = json('tests/fixtures/checked-pier-positions.json');
+  for (const p of data.pages) {
+    const at = (p.members ?? [p.ref]).map(ref => points[ref]), listed = new Map(data.protected_areas[p.id]), farthest = Math.max(...listed.values());
+    assert.deepEqual(p.point, at[0], p.id); assert.equal(listed.size, 3);
+    for (const [name, geometry] of areas) {
+      let best = Infinity;
+      for (const [lat, lon] of at) {
+        const k = Math.cos(lat * Math.PI / 180); let inside = false, nearest = Infinity;
+        for (const poly of geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) for (const ring of poly) for (let i = 1; i < ring.length; i++) {
+          const [a, b] = [ring[i - 1], ring[i]], ax = (a[0] - lon) * k, ay = a[1] - lat, dx = (b[0] - a[0]) * k, dy = b[1] - a[1], n = dx * dx + dy * dy;
+          if ((a[1] > lat) !== (b[1] > lat) && lon < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+          const t = n ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / n)) : 0;
+          nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy) * 69.1);
+        }
+        best = Math.min(best, inside ? 0 : nearest);
+      }
+      if (listed.has(name)) assert.ok(Math.abs(listed.get(name) - best) <= 0.06, `${p.id} · ${name}: ${listed.get(name)} vs ${best}`);
+      else assert.ok(best >= farthest - 0.06, `${p.id} leaves out ${name} at ${best}`);
+    }
+  }
+});
