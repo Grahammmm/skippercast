@@ -95,7 +95,7 @@ import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKey
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
 import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
-import {webInviteOn} from './channels/web.ts';
+import {textingHeld, webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
 import {noAnswer, t} from './strings.ts';
 import {parseCommand} from './intents.ts';
@@ -207,9 +207,10 @@ const sleep = (deps: ConsumerDeps, ms: number): Promise<void> => (deps.sleep ?? 
 /**
  * Fishing friend slice P2: while the private preview invite (ADVISOR_WEB_INVITE) is set, the web chat's
  * per-request collector is the only way out. Every other adapter (texts, iMessage, DMs, the owner's
- * notification texts, phone-link codes, held rows) is refused here, whatever channel secrets exist.
+ * notification texts, phone-link codes, held rows) is refused here, whatever channel secrets exist,
+ * unless ADVISOR_TEXTING_OPEN lets texting run beside the private chat (AGE-6621). Phone-link codes and Instagram stay off.
  */
-const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => webInviteOn(env) && adapter?.name !== 'web';
+const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => adapter?.name !== 'web' && (textingHeld(env) || (webInviteOn(env) && adapter?.name === 'instagram'));
 
 /** True while the relay watchdog says the Mac is down and this adapter is BlueBubbles (01 § idempotency). */
 async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boolean> {
@@ -492,7 +493,9 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         if (await ownsBoat(db, contact.id, action.boatId)) advisorLog('info', 'advisor_post_revoke', {rejected: await revokeBoatPosts(db, action.boatId, clock(deps))});
         break;
       case 'crew_add':
-        sends += await applyCrewAdd(env, deps, contact, message.id, index, action);
+        // The private chat texts no number typed in it: the tool is not offered there, and an action that gets this far is refused (AGE-6621).
+        if (webInviteOn(env) && message.channel === 'web') advisorLog('warn', 'advisor_outbound_refused', {kind: 'crew_invite', reason: 'private-preview'});
+        else sends += await applyCrewAdd(env, deps, contact, message.id, index, action);
         break;
       case 'crew_remove':
         await applyCrewRemove(env, deps, contact, action.boatId, action.contactId);
@@ -1165,7 +1168,8 @@ export interface ReleaseResult {released: number; failed: number; aged: number; 
  * Held outbound messages (01 § idempotency): run by the cron on every tick.
  * Rows held for more than 6 hours become 'failed' first, and rows still
  * 'sending' after their sender's time ran out 'unknown'. Then, unless the
- * relay is still down and outbound still goes through BlueBubbles, up to 50
+ * relay is still down and outbound still goes through BlueBubbles, or
+ * ADVISOR_REPLIES_ENABLED is off, up to 50
  * held rows are sent, oldest first, through the contact's current adapter
  * (so after the owner sets ADVISOR_CHANNEL=twilio they go through Twilio; the
  * switch is never automatic). Each row is claimed held -> sending first, so
@@ -1181,7 +1185,8 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
   // Its sent_at is the mark of a handover nobody finished (channels/claim.ts), not a time it was sent.
   await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL WHERE direction='out' AND status='sending' AND (send_until IS NULL OR send_until<?)")
     .bind(isoAt(now - SEND_SKEW_MS)).run();
-  if (webInviteOn(env)) { out.skipped = 'private-preview'; return out; }   // slice P2: held texts wait (and age out) during the preview
+  if (textingHeld(env)) { out.skipped = 'private-preview'; return out; }   // slice P2: held texts wait (and age out) during the preview
+  if (!advisorSettings(env).repliesEnabled) { out.skipped = 'replies-off'; return out; }   // the soft switch stops these too (AGE-6621)
   if (advisorSettings(env).channel === 'bluebubbles' && (await relayState(env))?.state === 'down') { out.skipped = 'relay-down'; return out; }
   const rows = (await db.prepare("SELECT * FROM advisor_messages WHERE direction='out' AND status='held' ORDER BY created_at,id LIMIT ?").bind(RELEASE_BATCH).all<AdvisorMessageRow>()).results;
   const runDeps: ConsumerDeps = {...deps, now: () => now};

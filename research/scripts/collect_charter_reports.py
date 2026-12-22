@@ -1,13 +1,20 @@
-"""Read public landing-reported trip facts, retaining source URLs and coverage."""
-import argparse, concurrent.futures, datetime, hashlib, html, json, os, re, time, urllib.request
+"""Read public landing-reported trip facts, retaining source URLs and coverage.
+
+The publisher is a paused fishing-report site (`skippercast.http.REPORT_SITES`): a new day fails, and only
+days already saved under `raw` are parsed.
+"""
+import argparse, concurrent.futures, datetime, hashlib, html, json, os, re, sys, time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+from skippercast import http  # noqa: E402
 
 def plain(s):
     return re.sub('\\s+', ' ', html.unescape(re.sub('<[^>]+>', ' ', s))).strip()
 
 def urlopen_fetch(url):
-    with urllib.request.urlopen(url, timeout=25) as r:
-        return r.read(), r.status
+    r = http.default_session().get(url, timeout=25)
+    return r.body, r.status
 
 def parse_page(day, s, url):
     rows = []

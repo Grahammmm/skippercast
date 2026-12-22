@@ -52,7 +52,10 @@ for (const feed of [false, true]) {
       }
       // The feed's own rows are dated 2026 (04-01..2026-12-31), so with the feed a 2027 open date already reads closed on main.
       for (const day of feed ? ['2026-12-20'] : ['2027-04-01', '2027-08-15', '2026-12-20']) {
-        assert.doesNotMatch(await reply(key, day), /closed/i, `${key} ${day}`);
+        // Outside the window the reply may name the yearly closure (duet-hermes #590), never "open all year" and never that it is closed now.
+        const text = await reply(key, day);
+        assert.doesNotMatch(text.replace(/Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31/, ''), /closed/i, `${key} ${day}: ${text}`);
+        assert.doesNotMatch(text, /open all year/, `${key} ${day}: ${text}`);
         assert.equal((await season(key, [day])).status, 'open', `${key} ${day}`);
       }
       const edge = await season(key, ['2027-03-31', '2027-04-01']);

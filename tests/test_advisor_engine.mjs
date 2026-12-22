@@ -929,8 +929,9 @@ dbTest('tools are filtered by role: anglers never see skipper tools; offer_text_
 });
 
 dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish brief line only in the private preview; a saved mode shows in the brief', async () => {
-  const turn = async (env, mode = null) => {
-    const {sql, env: e} = setup({contact: {home_port: 'morro-bay'}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
+  const WEB = {phone_hash: null, phone_enc: null, web_session: 'session', channel: 'web'};
+  const turn = async (env, mode = null, who = WEB) => {
+    const {sql, env: e} = setup({contact: {home_port: 'morro-bay', ...who}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
     seen(sql);
     if (mode) sql.prepare('UPDATE advisor_contacts SET fishing_mode=? WHERE id=?').run(mode, 'c1');
     const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
@@ -940,11 +941,15 @@ dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish bri
   };
   const off = await turn({});
   assert.ok(!off.tools.includes('get_approach') && !off.prompt.includes('HOW THEY FISH') && !off.brief.includes('how they fish'));
-  assert.equal(off.prompt, systemPrompt('en'), 'outside the preview the cached prompt is byte for byte unchanged');
+  assert.equal(off.prompt, systemPrompt('en', {stop: false}), 'outside the preview the cached prompt is byte for byte unchanged');
   const on = await turn({ADVISOR_WEB_INVITE: 'invite-code'});
   assert.ok(on.tools.includes('get_approach') && on.prompt.includes('HOW THEY FISH'));
   assert.match(on.brief, /- how they fish: not given yet/);
   assert.match((await turn({ADVISOR_WEB_INVITE: 'invite-code'}, 'spear')).brief, /- how they fish: spearfishing or freediving \(spear\)/);
+  // AGE-6621: a text answered while the web chat is private gets the public prompt and tools, not the preview's.
+  const text = await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'}, null, {});
+  assert.equal(text.prompt, systemPrompt('en')); assert.ok(!text.tools.includes('get_approach') && !text.brief.includes('how they fish'));
+  assert.ok((await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'})).tools.includes('get_approach'), 'the web preview keeps its own');
 });
 
 dbTest('the hard-stop signal aborts the model call', async () => {

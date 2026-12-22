@@ -1,0 +1,52 @@
+--- a/source-links.js
++++ b/source-links.js
+@@ -4,6 +4,14 @@
+   return place.id==='area-'+place.region?'/map?region='+place.region:'/map';
+ }
+ 
++// Boats may not keep these from January through March, in every area: 14 CCR
++// 27.25 to 27.45 and 50 CFR 660.360 for 2027 and 2028, read Dec 22, 2026.
++// Shore anglers and divers are exempt, so other modes show nothing.
++export function winterClosure(target,day,mode) {
++  return /^202[78]-0[1-3]-/.test(day) && ['Boat','Charter','Kayak'].includes(mode) &&
++    ['reef-fish','rockfish','lingcod','cabezon','kelp-greenling'].includes(target);
++}
++
+ export function ruleText(rules,translate=text=>text) {
+   if(!rules.length)return translate('Saved notices are limited. Verify openings and protected areas with CDFW.');
+   const notes=rules.map(r=>r.expired?'An older notice may have expired.':
+--- a/views.js
++++ b/views.js
+@@ -2,7 +2,7 @@
+ import {modes,reef,targetOptions,languageSwitch} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+   nowSec, clock, format, outlook, timeline, mapChoices, ashore, ashoreNotice } from './day.js';
+-import {ruleText,ruleURL,tideReference} from './source-links.js';
++import {ruleText,ruleURL,tideReference,winterClosure} from './source-links.js';
+ import {highlights,spotlight,parkingNote} from './highlights.js';
+ 
+ const nws = 'https://www.weather.gov/marine/';
+@@ -118,6 +118,7 @@
+   const phase=windowPhase(r,now);
+   return text==='Window started'?tr(phase):[phase,text].filter(Boolean).map(value=>tr(value)).join(' · ');
+ }
++const closed='Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.';
+ function decision(ctx,notice) {
+   const {r}=ctx, hours=notice.tripHours;
+   const phase=windowPhase(notice,ctx.now);
+@@ -130,6 +131,7 @@
+     <div class="hero-top">${issue && issue!==title ? html`<strong class="data-warning">${tr(issue)}</strong>` : html`<span class="eyebrow">${tr(hours?'Boat day':'Should I go?')}</span>`}
+       <button data-do="${hours?'dayPlan':'window'}" class="when"><span>${hours || windowLabel(r.slot)} PT${phase && title!==phase && html`<br>${tr(phase)}`}</span> ${icon('down',14)}</button></div>
+     <h1>${tr(title)}</h1>
++    ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
+     <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${notice.reason}</span>${icon('next',15)}</button>
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+@@ -241,6 +243,7 @@
+       ${area && html`<p>${external(rulesURL+'/Regulations/Fishing-Map/'+area,tr('CDFW · {0} rules near {1}',tr(area.replace('-',' ')),nice(ctx.place)))}</p>`}
+       <p>${tr('Check the date, gear and exact fishing spot. Rules can change away from port.')}</p>`:
+       (ctx.target==='reef-fish'?reef:[ctx.target]).map(id=>html`<a class="rule-lookup" href="${ctx.mode==='Spearfishing'?'/rebuild-a/9ba2424af790d98fda2a/rules':ruleURL(id,ctx.day,ctx.mode)}">${id===ctx.target?tr('Check by species and area'):tr('Check {0} and area',id)} ${icon('next',15)}</a>`)}
++    ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p><strong>${tr(closed)}</strong> ${external(rulesURL+'/Regulations/Groundfish-Summary',tr('CDFW groundfish seasons'))}</p>`}
+     <p>${ruleText(ctx.r.rules,tr)}</p>
+       ${ctx.r.rules.map(r=>html`<details><summary>${tr(r.title)}</summary>
+         <p>${external(r.source_url,r.regulation)} · ${tr('Saved').toLowerCase()} ${r.checked}</p></details>`)}
