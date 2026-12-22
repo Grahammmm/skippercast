@@ -300,7 +300,7 @@
   "assets": {
     "atlas": "regions/fort-bragg-point-arena/atlas.json",
     "habitats": "regions/fort-bragg-point-arena/habitats.json",
-    "protected_areas": "data/protected-areas.geojson",
+    "protected_areas": "regions/fort-bragg-point-arena/protected-areas.geojson",
     "regulations": "data/regulations-mendocino.json",
     "charters": null,
     "ais_evidence": null,

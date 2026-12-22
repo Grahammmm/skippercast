@@ -349,7 +349,7 @@
   "assets": {
     "atlas": "regions/humboldt-bay-cape-mendocino/atlas.json",
     "habitats": "regions/humboldt-bay-cape-mendocino/habitats.json",
-    "protected_areas": "data/protected-areas.geojson",
+    "protected_areas": "regions/humboldt-bay-cape-mendocino/protected-areas.geojson",
     "regulations": "data/regulations-northern.json",
     "charters": null,
     "ais_evidence": null,

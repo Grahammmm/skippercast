@@ -330,7 +330,7 @@
   "assets": {
     "atlas": "regions/trinidad-klamath/atlas.json",
     "habitats": "regions/trinidad-klamath/habitats.json",
-    "protected_areas": "data/protected-areas.geojson",
+    "protected_areas": "regions/trinidad-klamath/protected-areas.geojson",
     "regulations": "data/regulations-northern.json",
     "charters": null,
     "ais_evidence": null,
