@@ -493,10 +493,10 @@ jobs:
             if [ "$path" != tests/test_contrast_ci_adoption.mjs ]; then files+=("$path"); fi
           done
           node --test "${files[@]}"
-      # Some scripts are only started by Node tests. Those tests run on this Python too.
+      # Some Python is only started by Node tests, directly or in a shell script. Those tests run on this Python too.
       - name: Node tests that start Python
         if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
-        run: node --test $(grep -lE "python3?['\"]" tests/test_*.mjs)
+        run: node --test $(grep -lE "python3?['\"]|'bash'" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
         if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
