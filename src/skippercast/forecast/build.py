@@ -301,7 +301,7 @@ def manifest_for(model, cycle, times, keys, lats, lons, built_at, seconds):
     }
 
 
-def _verified_previous(model_dir, model_id, *, expected_cycle=None):
+def _verified_previous(model_dir, model_id):
     """Return the manifest only when every listed tile belongs to that generation."""
 
     try:
@@ -313,7 +313,7 @@ def _verified_previous(model_dir, model_id, *, expected_cycle=None):
                 or manifest.get('schema_version') != SCHEMA):
             return None
         cycle = manifest.get('cycle')
-        if type(cycle) is not int or (expected_cycle is not None and cycle != expected_cycle):
+        if type(cycle) is not int:
             return None
         if manifest.get('cycle_iso') != stamp(datetime.fromtimestamp(cycle, timezone.utc)):
             return None
@@ -345,12 +345,14 @@ def build_one(model, output, previous, force, log):
     cycle = latest_cycle(model)
     if cycle is None:
         raise RuntimeError('no complete cycle published in the last 48 hours')
-    if previous is not None and not force:
-        source = previous / model.id
-        prior = _verified_previous(source, model.id, expected_cycle=int(cycle.timestamp()))
-        if prior is not None:
+    source = previous / model.id if previous is not None else None
+    prior = _verified_previous(source, model.id) if source is not None else None
+    if prior is not None and prior['cycle'] <= time.time():
+        found = int(cycle.timestamp())
+        # Never replace a newer published run, forced or not: while one host is down, the other may lack the newest run.
+        if found < prior['cycle'] or (found == prior['cycle'] and not force):
             _copy_previous(source, target)
-            log(f'{model.id}: {stamp(cycle)} already built; reusing')
+            log(f"{model.id}: {prior['cycle_iso']} already built; reusing")
             return prior, 'current'
     started = time.time()
     times, lats, lons, cubes, sea = fetch_model(model, cycle, log=log)

@@ -1,0 +1,574 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-22",
+  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat, `facts` the key facts, `related` the pages to read next. Every statement comes from a page in `sources`, read on `checked`. Sizes in `facts` are how big the fish grows, never a legal size. Nothing here states a legal size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
+  "species": {
+    "barred-surfperch": {
+      "names": {
+        "en": "Barred surfperch",
+        "es": "Mojarra rayada"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for barred surfperch in the surf along open sandy beaches, from Bodega Bay south to Mexico. State beach guides list October to June as the main months in Central California and September to May in Southern California.",
+        "es": "Busca la mojarra rayada en el oleaje de las playas de arena abiertas, desde Bodega Bay hasta México. Las guías estatales de playa señalan de octubre a junio como los meses principales en el centro de California y de septiembre a mayo en el sur."
+      },
+      "cues": {
+        "en": [
+          "compressed, oval body with a forked tail",
+          "vertical bars on the sides, though some fish north of Santa Cruz have none"
+        ],
+        "es": [
+          "cuerpo ovalado y comprimido, con cola ahorquillada",
+          "barras verticales en los costados, aunque algunos peces al norte de Santa Cruz no las tienen"
+        ]
+      },
+      "guide": {
+        "where": "The surf zone of open sandy beaches and pocket beaches. They also use bays and estuaries, in smaller numbers.",
+        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk.",
+        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Amphistichus argenteus",
+        "size": null,
+        "range": "Bodega Bay to central Baja California",
+        "depth": null
+      },
+      "related": [
+        "california-corbina",
+        "striped-bass",
+        "leopard-shark",
+        "halibut"
+      ]
+    },
+    "california-corbina": {
+      "names": {
+        "en": "California corbina",
+        "es": "Corbina de California"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for California corbina in the shallow surf along sandy beaches from Point Conception to the Mexican border, and sometimes in shallow bays. The state beach guide lists July to September as the main months in Southern California.",
+        "es": "Busca la corbina de California en el oleaje poco profundo de las playas de arena, desde Point Conception hasta la frontera con México, y a veces en bahías someras. La guía estatal de playa señala de julio a septiembre como los meses principales en el sur de California."
+      },
+      "cues": {
+        "en": [
+          "long, slightly flattened grey body with wavy diagonal lines on the sides",
+          "a single barbel on the chin",
+          "one weak spine at the front of the anal fin, where yellowfin croaker have two strong ones"
+        ],
+        "es": [
+          "cuerpo gris, largo y un poco comprimido, con líneas diagonales onduladas en los costados",
+          "un solo barbillón en la barbilla",
+          "una espina débil al frente de la aleta anal; la corvineta de aleta amarilla tiene dos fuertes"
+        ]
+      },
+      "guide": {
+        "where": "Shallow, wave-washed sand in Southern California, and sometimes shallow bays. The guide suggests casting near sand crab beds and learning to spot corbina feeding in the white water.",
+        "when": "July to September. The guide suggests an incoming high tide, early in the morning or in the hour before dusk.",
+        "bait": null
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Menticirrhus undulatus",
+        "size": "Largest verified by CDFW: 28 inches and 7.3 pounds",
+        "range": "Common in Southern California; fished from Point Conception to the Mexican border",
+        "depth": null
+      },
+      "related": [
+        "barred-surfperch",
+        "leopard-shark",
+        "halibut",
+        "spotted-bass"
+      ]
+    },
+    "california-scorpionfish": {
+      "names": {
+        "en": "California scorpionfish",
+        "es": "Escorpión de California"
+      },
+      "rules_key": "scorpionfish",
+      "description": {
+        "en": "Look for California scorpionfish, also called sculpin, on rocky reefs, pipes and wrecks south of Point Conception. They feed mostly at night, and they gather to spawn from April to September. Handle them with care: the spines are venomous.",
+        "es": "Busca el escorpión de California, también llamado sculpin, en arrecifes rocosos, tuberías y naufragios al sur de Point Conception. Come sobre todo de noche y se reúne para desovar de abril a septiembre. Manéjalo con cuidado: las espinas son venenosas."
+      },
+      "cues": {
+        "en": [
+          "red to brown body with dark blotches and spots on the body and fins",
+          "venomous spines"
+        ],
+        "es": [
+          "cuerpo de rojo a café, con manchas oscuras en el cuerpo y las aletas",
+          "espinas venenosas"
+        ]
+      },
+      "guide": {
+        "where": "Hard bottom such as rocky reefs, pipes and wrecks. They range north to Santa Cruz but are common only south of Point Conception.",
+        "when": "They feed mainly at night. Spawning runs from April to September and peaks in June and July.",
+        "bait": "They eat crustaceans, squid, octopus and small fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Scorpaena guttata",
+        "size": "Up to 18.5 inches and 4.4 pounds",
+        "range": "Santa Cruz to southern Baja California and the Gulf of California",
+        "depth": "Tide pools to about 626 feet"
+      },
+      "related": [
+        "cabezon",
+        "sheephead",
+        "sand-bass",
+        "rockfish"
+      ]
+    },
+    "leopard-shark": {
+      "names": {
+        "en": "Leopard shark",
+        "es": "Tiburón leopardo"
+      },
+      "rules_key": "leopard-shark",
+      "description": {
+        "en": "Look for leopard sharks near the bottom in shallow bays and along sandy beaches of Central and Southern California. In fall, large numbers can gather in San Francisco Bay and Monterey Bay.",
+        "es": "Busca el tiburón leopardo cerca del fondo en bahías someras y a lo largo de playas de arena del centro y sur de California. En otoño pueden juntarse muchos en la bahía de San Francisco y la bahía de Monterey."
+      },
+      "cues": {
+        "en": [
+          "dark saddle-shaped markings and spots along the back",
+          "slender body with a pair of triangular fins on the back"
+        ],
+        "es": [
+          "marcas oscuras en forma de silla y manchas a lo largo del lomo",
+          "cuerpo delgado con dos aletas triangulares en el lomo"
+        ]
+      },
+      "guide": {
+        "where": "Shallow bays, estuaries, kelp forest and nearshore sand, usually near the bottom and rarely in deep water.",
+        "when": "Fall is when large numbers may be found in San Francisco and Monterey bays. In bays they move in and out with the tide to feed over the flats.",
+        "bait": "They eat fish such as anchovies, squid and crabs."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/leopard-shark/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410",
+        "https://caseagrant.ucsd.edu/seafood-profiles/leopard-shark"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Triakis semifasciata",
+        "size": "4 to 7 feet",
+        "range": "Oregon to Mazatlan, Mexico",
+        "depth": "Rarely deeper than 65 feet; found as deep as 300 feet"
+      },
+      "related": [
+        "barred-surfperch",
+        "california-corbina",
+        "striped-bass",
+        "halibut"
+      ]
+    },
+    "pacific-mackerel": {
+      "names": {
+        "en": "Pacific mackerel",
+        "es": "Macarela del Pacífico"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for Pacific mackerel in schools near the surface, most often south of Point Conception. Off California they are more abundant inshore from July to November and farther offshore from March to May.",
+        "es": "Busca la macarela del Pacífico en cardúmenes cerca de la superficie, casi siempre al sur de Point Conception. Frente a California abunda más cerca de la costa de julio a noviembre y más mar adentro de marzo a mayo."
+      },
+      "cues": {
+        "en": [
+          "body that tapers at both ends, with a pointed head and a large mouth",
+          "dark blue back with about thirty dark wavy lines and silver-green undersides",
+          "typically four to six finlets behind the back fin"
+        ],
+        "es": [
+          "cuerpo que se afila en los dos extremos, con cabeza puntiaguda y boca grande",
+          "lomo azul oscuro con unas treinta líneas onduladas oscuras y vientre verde plateado",
+          "por lo general, de cuatro a seis aletillas detrás de la aleta del lomo"
+        ]
+      },
+      "guide": {
+        "where": "Within about 20 miles of shore. Young fish stay off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
+        "when": "More abundant inshore from July to November.",
+        "bait": "They eat plankton and young anchovies and sardines."
+      },
+      "sources": [
+        "https://www.fisheries.noaa.gov/species/pacific-mackerel"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Scomber japonicus",
+        "size": "Up to 25 inches and more than 6 pounds",
+        "range": "Southeastern Alaska to Mexico",
+        "depth": "Surface to almost 1,000 feet"
+      },
+      "related": [
+        "bonito",
+        "barracuda",
+        "yellowtail",
+        "kelp-bass"
+      ]
+    },
+    "pacific-sanddab": {
+      "names": {
+        "en": "Pacific sanddab",
+        "es": "Lenguadina del Pacífico"
+      },
+      "rules_key": "sanddab",
+      "description": {
+        "en": "Look for Pacific sanddabs over deep, sandy bottom, most often from 120 to 300 feet down, so this is mainly a boat fish. California spawning runs from June to September and peaks in August.",
+        "es": "Busca la lenguadina del Pacífico sobre fondos de arena profundos, casi siempre entre 120 y 300 pies, así que se pesca sobre todo en lancha. En California desova de junio a septiembre, con el punto más alto en agosto."
+      },
+      "cues": {
+        "en": [
+          "left-eyed flatfish: both eyes are on the left side of the head",
+          "brown, white, yellow and orange on the eyed side, white or light brown on the other"
+        ],
+        "es": [
+          "pez plano con los dos ojos en el lado izquierdo de la cabeza",
+          "café, blanco, amarillo y naranja en el lado de los ojos; blanco o café claro en el otro"
+        ]
+      },
+      "guide": {
+        "where": "Deep, sandy bottom. They are most abundant from about 120 to 300 feet.",
+        "when": "The source gives no best fishing months. Spawning runs from June to September.",
+        "bait": "They eat small fish, squid, octopus, shrimp, crabs and marine worms."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-sanddab/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/pacific-sanddab"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Citharichthys sordidus",
+        "size": "Up to 16 inches and 2 pounds",
+        "range": "Kodiak Island, Alaska, to Cabo San Lucas, Mexico",
+        "depth": "Shore to 1,800 feet; most abundant from about 120 to 300 feet"
+      },
+      "related": [
+        "halibut",
+        "pacific-halibut",
+        "lingcod",
+        "rockfish"
+      ]
+    },
+    "striped-bass": {
+      "names": {
+        "en": "Striped bass",
+        "es": "Lobina rayada"
+      },
+      "rules_key": "striped-bass",
+      "description": {
+        "en": "Look for striped bass in San Francisco Bay and the Delta, and in the surf from Tomales Bay to Cayucos. The state beach guide lists April to September as the main beach months in Central California.",
+        "es": "Busca la lobina rayada en la bahía de San Francisco y el Delta, y en el oleaje desde Tomales Bay hasta Cayucos. La guía estatal de playa señala de abril a septiembre como los meses principales en las playas del centro de California."
+      },
+      "cues": {
+        "en": [
+          "seven or eight unbroken dark stripes along each side, from the gills to the tail",
+          "stout body, white or silver underneath"
+        ],
+        "es": [
+          "siete u ocho rayas oscuras continuas en cada costado, de las branquias a la cola",
+          "cuerpo robusto, blanco o plateado por debajo"
+        ]
+      },
+      "guide": {
+        "where": "San Francisco Bay and the Delta give by far the largest part of the catch. On the coast, look in shallow water along sandy beaches.",
+        "when": "April to September on Central California beaches. Winter fishing is generally poor, because striped bass do not feed actively in cold water.",
+        "bait": "On sandy beaches they eat sand crabs, anchovies, surfperch and smelt."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/striped-bass/",
+        "https://wildlife.ca.gov/Fishing/Inland/Striped-Bass",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://www.fisheries.noaa.gov/species/atlantic-striped-bass"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Morone saxatilis",
+        "size": "Largest measured in California: 4 feet and 90 pounds",
+        "range": "In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
+        "depth": "Generally shallow water"
+      },
+      "related": [
+        "halibut",
+        "barred-surfperch",
+        "leopard-shark",
+        "salmon"
+      ]
+    },
+    "red-rock-crab": {
+      "names": {
+        "en": "Red rock crab",
+        "es": "Cangrejo rojo de roca"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for red rock crab around rocks and reefs in shallow coastal water and bays, all along the California coast. People take them by hand and with baited hoop nets from piers, jetties and boats.",
+        "es": "Busca el cangrejo rojo de roca entre rocas y arrecifes, en aguas costeras someras y bahías de toda la costa de California. Se captura a mano y con aros con carnada desde muelles, escolleras y lanchas."
+      },
+      "cues": {
+        "en": [
+          "orange-red to dark, rusty red shell with a strongly toothed front edge",
+          "large red claws with black tips; the other eight legs are lighter"
+        ],
+        "es": [
+          "caparazón de rojo anaranjado a rojo óxido, con el borde delantero muy dentado",
+          "pinzas rojas grandes con puntas negras; las otras ocho patas son más claras"
+        ]
+      },
+      "guide": {
+        "where": "Rocky or reef bottom along the open coast near shore and inside bays, including around piers and jetties. The three common rock crabs overlap, and this one is most common in Northern California.",
+        "when": "They can be found all year. Mating happens all year in Southern California and peaks in spring. Crabs can hold natural toxins in their insides, so read CDFW's current health advisories before you eat one.",
+        "bait": "They hunt and scavenge, and their strong claws crush snails, clams, barnacles and oysters. CDFW suggests clams for bait."
+      },
+      "sources": [
+        "https://cdfwmarine.wordpress.com/2015/11/18/creature-feature-red-rock-crab/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://caseagrant.ucsd.edu/seafood-profiles/rock-crab",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Cancer productus",
+        "size": "Up to about 8 inches across the shell",
+        "range": "Statewide, on the coast and in bays",
+        "depth": "Tide line to 750 feet"
+      },
+      "related": [
+        "dungeness",
+        "sheep-crab",
+        "lobster",
+        "rock-scallop"
+      ]
+    },
+    "sheep-crab": {
+      "names": {
+        "en": "Sheep crab",
+        "es": "Cangrejo oveja"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for sheep crab on rocky reefs, in kelp beds and around pilings, mainly in Southern California. This large spider crab moves toward shallower water when it warms. People take it by hand and in hoop nets.",
+        "es": "Busca el cangrejo oveja en arrecifes rocosos, bosques de kelp y pilotes, sobre todo en el sur de California. Este gran cangrejo araña se acerca a aguas más someras cuando hace más calor. Se captura a mano y con aros."
+      },
+      "cues": {
+        "en": [
+          "oval body covered in spines and bumps",
+          "long legs with big, knobby joints; adult males have very large claws"
+        ],
+        "es": [
+          "cuerpo ovalado cubierto de espinas y protuberancias",
+          "patas largas con articulaciones grandes y nudosas; los machos adultos tienen pinzas muy grandes"
+        ]
+      },
+      "guide": {
+        "where": "Reefs, kelp beds and pilings. It ranges north to Point Reyes, but CDFW lists Southern California as its main area in the state.",
+        "when": "Males spend winter in deep water, and both sexes move toward shallower water in warmer weather. Crabs can hold natural toxins in their insides, so read CDFW's current health advisories before you eat one.",
+        "bait": "They scavenge and hunt on the bottom, eating living and dead things, including kelp."
+      },
+      "sources": [
+        "https://caseagrant.ucsd.edu/seafood-profiles/sheep-crab",
+        "https://marinespecies.wildlife.ca.gov/sheep-crab/false/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Loxorhynchus grandis",
+        "size": "Body up to about 6.5 inches in males and 4.5 inches in females",
+        "range": "Point Reyes to Baja California, Mexico",
+        "depth": "Mostly 20 to 410 feet"
+      },
+      "related": [
+        "red-rock-crab",
+        "lobster",
+        "sheephead",
+        "cabezon"
+      ]
+    },
+    "pismo-clam": {
+      "names": {
+        "en": "Pismo clam",
+        "es": "Almeja Pismo"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for Pismo clams at low tide on flat, sandy beaches of the open coast, mostly from the Pismo Beach area south to San Diego County. They sit close to the surface, and clammers probe wet sand with a garden fork.",
+        "es": "Busca la almeja Pismo con marea baja en playas planas y arenosas de la costa abierta, sobre todo desde la zona de Pismo Beach hasta el condado de San Diego. Está cerca de la superficie y se busca con una horquilla de jardín en la arena mojada."
+      },
+      "cues": {
+        "en": [
+          "thick, heavy shell with fine growth lines and a varnish-like coating",
+          "color varies a lot, often pale beige to brown, sometimes with brown rays from the hinge; white inside"
+        ],
+        "es": [
+          "concha gruesa y pesada, con líneas finas de crecimiento y una capa como barniz",
+          "el color varía mucho, a menudo de beige claro a marrón, a veces con rayos marrones desde la bisagra; blanca por dentro"
+        ]
+      },
+      "guide": {
+        "where": "Flat, sandy beaches open to the surf. They also live offshore and in the entrance channels of bays. CDFW says the heart of the population is near Pismo Beach, with more at beaches in Santa Barbara, Ventura, Los Angeles, Orange and San Diego counties.",
+        "when": "Go at low tide in daylight. Some counties have a closed season, and undersize clams must be reburied right away where you dug them, so read the clam rules first. Clams can hold natural toxins, so check CDFW's current health advisories before you eat them.",
+        "bait": "They filter plankton and bits of food from the water, so no bait is used."
+      },
+      "sources": [
+        "https://cdfwmarine.wordpress.com/2020/09/01/creature-feature-pismo-clam/",
+        "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Clams",
+        "https://marinespecies.wildlife.ca.gov/pismo-clam/the-species/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Tivela stultorum",
+        "size": "Up to 7 inches or more",
+        "range": "Half Moon Bay south into Mexico; mostly south of Point Conception",
+        "depth": "Beach to 80 feet"
+      },
+      "related": [
+        "rock-scallop",
+        "barred-surfperch",
+        "california-corbina",
+        "halibut"
+      ]
+    },
+    "rock-scallop": {
+      "names": {
+        "en": "Rock scallop",
+        "es": "Vieira de roca"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for rock scallops fixed to reefs, rock walls and ledges where the current is strong, all along the California coast. Divers take many of them. In Northern California some can be reached from shore at low tide.",
+        "es": "Busca la vieira de roca fija en arrecifes, paredes y repisas de roca con corriente fuerte, en toda la costa de California. Los buzos sacan muchas. En el norte de California algunas se alcanzan desde la orilla con marea baja."
+      },
+      "cues": {
+        "en": [
+          "thick, rough shell with ribs and short spines, often covered in growth",
+          "orange or green mantle with tentacles, and a purple patch inside the hinge"
+        ],
+        "es": [
+          "concha gruesa y áspera, con costillas y espinas cortas, a menudo cubierta de organismos",
+          "manto naranja o verde con tentáculos, y una mancha morada dentro de la bisagra"
+        ]
+      },
+      "guide": {
+        "where": "Offshore reefs, rock piles, cracks and undercut ledges with moving water. Concrete pier pilings and jetty rocks hold them in Southern California too. They look like the rock around them, so watch for the bright lip of the mantle.",
+        "when": "CDFW calls rare, calm days with little wind the best conditions, because these scallops live in high-current places. They can hold natural toxins, so check CDFW's current health advisories before you eat them.",
+        "bait": "They filter plankton and bits of food from the current, so no bait is used."
+      },
+      "sources": [
+        "https://cdfwmarine.wordpress.com/2024/05/01/creature-feature-giant-rock-scallop/",
+        "https://cdfwmarine.wordpress.com/2024/06/20/lets-go-the-deets-on-diving-for-giant-rock-scallops/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Crassadoma gigantea",
+        "size": "Up to 8 inches or more across; 5 to 6 inches is common",
+        "range": "Statewide",
+        "depth": "Low tide line to about 150 feet"
+      },
+      "related": [
+        "pismo-clam",
+        "purple-sea-urchin",
+        "lobster",
+        "sheephead"
+      ]
+    },
+    "purple-sea-urchin": {
+      "names": {
+        "en": "Purple sea urchin",
+        "es": "Erizo de mar morado"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for purple sea urchins on rocky shores, reefs and kelp beds all along the California coast. They are small, and people gather them by hand. In places with few predators they have multiplied and grazed down the kelp.",
+        "es": "Busca el erizo morado en orillas rocosas, arrecifes y bosques de kelp de toda la costa de California. Es pequeño y se recoge a mano. Donde hay pocos depredadores se ha multiplicado y ha reducido el kelp al comérselo."
+      },
+      "cues": {
+        "en": [
+          "round body with purple spines",
+          "young ones have mostly pale green spines that darken with age"
+        ],
+        "es": [
+          "cuerpo redondo con espinas moradas",
+          "los jóvenes tienen espinas verde pálido que se oscurecen con la edad"
+        ]
+      },
+      "guide": {
+        "where": "Rocky areas between the tides and kelp beds, often nestled in holes in the rock. Tidepools and protected areas have their own rules, so check them before you take anything.",
+        "when": "They can be found all year. January to March is the main breeding season. The part people eat is the gonads, often called uni or roe.",
+        "bait": "They eat algae, including giant kelp."
+      },
+      "sources": [
+        "https://caseagrant.ucsd.edu/seafood-profiles/purple-sea-urchin",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Sea-Urchin",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Strongylocentrotus purpuratus",
+        "size": "2 to 4 inches across",
+        "range": "Alaska to Baja California, Mexico",
+        "depth": "Shore to 300 feet; reported to 525 feet"
+      },
+      "related": [
+        "rock-scallop",
+        "sheephead",
+        "lobster",
+        "red-rock-crab"
+      ]
+    }
+  },
+  "aliases": {
+    "corbina": "california-corbina",
+    "scorpionfish": "california-scorpionfish",
+    "sanddab": "pacific-sanddab",
+    "barred-sand-bass": "sand-bass",
+    "calico-bass": "kelp-bass",
+    "black-rockfish": "black",
+    "blue-rockfish": "blue",
+    "california-barracuda": "barracuda",
+    "california-sheephead": "sheephead",
+    "california-spiny-lobster": "lobster",
+    "chinook-salmon": "salmon",
+    "copper-rockfish": "copper",
+    "dungeness-crab": "dungeness",
+    "gopher-rockfish": "gopher",
+    "ocean-whitefish": "whitefish",
+    "pacific-bluefin-tuna": "bluefin",
+    "pacific-bonito": "bonito",
+    "vermilion-rockfish": "vermilion",
+    "yellowfin-tuna": "yellowfin",
+    "rock-crab": "red-rock-crab",
+    "red-crab": "red-rock-crab",
+    "spider-crab": "sheep-crab",
+    "giant-rock-scallop": "rock-scallop",
+    "purple-hinge-rock-scallop": "rock-scallop",
+    "purple-urchin": "purple-sea-urchin"
+  }
+}

@@ -1,11 +1,12 @@
-"""Forecast ranged GETs: only an exact 206 slice reaches the GRIB decoder; ordinary requests and the ECMWF mirror stay."""
+"""Forecast ranged GETs: only an exact 206 slice reaches the GRIB decoder, from either host of the provider."""
+from datetime import datetime, timezone
 import socket
 from types import SimpleNamespace
 
 import pytest
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS
+from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
 from skippercast.http import ContractError, Headers, HTTPStatusError
 
 INVALID = 'Invalid forecast byte-range response'
@@ -40,6 +41,7 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, 'getaddrinfo', refuse)
     monkeypatch.setattr(socket, 'create_connection', refuse)
     monkeypatch.setattr(fetch, 'backoff', lambda retry: 0)
+    monkeypatch.setattr(fetch, '_FAILED', set())
 
 
 def get(answer, byte_range=(100, 103)):
@@ -118,30 +120,55 @@ def patch_session(monkeypatch, answers):
     return session
 
 
-ECMWF_FILE = '/20260927/00z/ifs/0p25/enfo/x.grib2'
+FILES = {'ecmwf': (ECMWF_AWS, ECMWF_PORTAL, '/20260927/00z/ifs/0p25/oper/x.grib2'),
+         'noaa': (GFS_AWS, GFS_GOOGLE, '/gfs.20260927/00/atmos/gfs.t00z.pgrb2.0p25.f000')}
 
 
-def test_ecmwf_mirror_recovers_from_invalid_first_range(monkeypatch):
-    first, second = ECMWF_AWS + ECMWF_FILE, ECMWF_PORTAL + ECMWF_FILE
+@pytest.fixture(params=FILES)
+def copies(request):
+    """The same file on the provider's first and second host."""
+    first, second, path = FILES[request.param]
+    return first + path, second + path
+
+
+def test_mirror_recovers_from_invalid_first_range(monkeypatch, copies):
+    first, second = copies
     session = patch_session(monkeypatch, {first: ranged(status=200, content_range=None), second: ranged()})
     assert fetch.download_all([('u10', first, (100, 103))]) == {'u10': SLICE}
     assert [call[1] for call in session.calls] == [first, second]
     assert {call[2]['Range'] for call in session.calls} == {'bytes=100-103'}
 
 
-def test_ecmwf_both_hosts_invalid_fails(monkeypatch):
-    first, second = ECMWF_AWS + ECMWF_FILE, ECMWF_PORTAL + ECMWF_FILE
+def test_both_hosts_invalid_or_missing_fails(monkeypatch, copies):
+    first, second = copies
     session = patch_session(monkeypatch, {first: ranged(status=200), second: ranged(body=b'GG')})
     with pytest.raises(ContractError):
         fetch.download_all([('u10', first, (100, 103))])
     assert [call[1] for call in session.calls] == [first, second]
-
-
-def test_noaa_invalid_range_never_succeeds(monkeypatch):
-    noaa = GFS_AWS + '/gfs.20260927/00/atmos/gfs.t00z.pgrb2.0p25.f000'
-    session = patch_session(monkeypatch, {noaa: ranged(status=200)})
+    patch_session(monkeypatch, {url: HTTPStatusError('missing', 404) for url in copies})
     with pytest.raises(FileNotFoundError):
-        fetch.download_all([('u10', noaa, (100, 103))])
-    assert [call[1] for call in session.calls] == [noaa]  # no mirror for NOAA
-    session = patch_session(monkeypatch, {noaa: ranged()})
-    assert fetch.download_all([('u10', noaa, (100, 103))]) == {'u10': SLICE}
+        fetch.download_all([('u10', first, (100, 103))])
+
+
+def test_a_host_that_dies_during_a_build_is_not_waited_for_again(monkeypatch, copies):
+    first, second = copies
+    session = patch_session(monkeypatch, {first: OSError('timed out'), second: ranged()})
+    assert fetch.download_all([(name, first, (100, 103)) for name in 'abc'], workers=1) == dict.fromkeys('abc', SLICE)
+    assert [call[1] for call in session.calls] == [first, second, second, second]
+
+
+@pytest.mark.parametrize('down', [True, False])
+def test_noaa_step_missing_on_one_host_is_planned_from_the_other(monkeypatch, down):
+    def http(url, **kwargs):
+        if url.startswith(GFS_AWS):
+            if down:
+                raise OSError('AWS down')
+            return None  # 2026-11-17: AWS lacked one index of an otherwise complete run for eight hours
+        field = 'UGRD:10 m above ground' if 'sflux' in url else 'GUST:surface'
+        return f'1:0:d=2026092700:{field}:24 hour fcst:\n2:50:d=2026092700:TMP:surface:24 hour fcst:\n'.encode()
+
+    monkeypatch.setattr(fetch, 'http', http)
+    model, cycle = MODELS['gfs_global'], datetime(2026, 9, 27, tzinfo=timezone.utc)
+    plan = fetch.plan_step(model, cycle, 24, [(name, model.field(name).select) for name in ('u10', 'gust')])
+    root = GFS_GOOGLE + '/gfs.20260927/00/atmos/gfs.t00z.'
+    assert sorted(plan) == [('gust', root + 'pgrb2.0p25.f024', (0, 49)), ('u10', root + 'sfluxgrbf024.grib2', (0, 49))]

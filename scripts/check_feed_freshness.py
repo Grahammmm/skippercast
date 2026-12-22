@@ -30,7 +30,8 @@ The forecast tiles are checked by the age of the model run they hold
 (`forecasts/<model>/manifest.json`), not by when they were built: the daily feed
 samples them once a day, so a stalled model could otherwise serve an old run for
 hours unseen. Each model past its limit is one stale_event; the run fails only
-when every model of a kind (wind or waves) is past its limit.
+when every model of a kind (wind or waves) is past its limit. The intelligence
+layers have their own limit in the same file (catalog/forecast-health.json).
 
 The public route (`<FEEDS_PUBLIC_BASE>/feeds/<branch>/latest.json`) is what
 users get, so it decides the result. The GitHub branch copy is fetched second
@@ -157,6 +158,17 @@ def feed_sources(feed):
     return [(key, source) for key, source in sources.items() if isinstance(source, dict)]
 
 
+GLIDER_ELSEWHERE = "no profile with readings inside the region"  # pipeline/collect.py glider_loader: the read worked
+
+
+def no_glider_here(source):
+    """Whether every glider was read and none is in the region: not an outage. Feeds published before glider_loader
+    raised for it say `missing` for a failed read too, with the error as the reason."""
+    data = source.get("data")
+    skipped = data.get("skipped") if isinstance(data, dict) else None
+    return isinstance(skipped, list) and all(isinstance(s, dict) and s.get("reason") == GLIDER_ELSEWHERE for s in skipped)
+
+
 def degraded_sources(feed, critical_kinds=None):
     """Report producer outages and timestamp failures, critical first."""
     critical_kinds = set(HEALTH["critical_kinds"] if critical_kinds is None else critical_kinds)
@@ -177,6 +189,8 @@ def degraded_sources(feed, critical_kinds=None):
             elif age > max_age:
                 status = "stale"
         if status == "ok" and not source.get("fallback_for"):
+            continue
+        if status == "missing" and kind == "glider" and no_glider_here(source):
             continue
         rows.append({"id": source.get("id") or key, "status": status, "kind": kind,
                      "critical": kind in critical_kinds, "age_hours": age,
@@ -481,9 +495,26 @@ def check_forecasts(base, now, fetch=fetch_json, events=None):
                                       error, now, limit))
     out = [kind for kind, results in kinds.items() if not any(results)]
     if out:
-        lines.append(f"Forecast tiles: no usable {' or '.join(out)} model.")
+        lines.append(f"Forecast tiles: every {' and '.join(out)} model is late or unreadable.")
     bits = STALE if out else PARTIAL if not all(ok for results in kinds.values() for ok in results) else 0
     return bits, "\n".join(lines)
+
+
+def check_intelligence(base, now, fetch=fetch_json, events=None):
+    """The age of the intelligence layers. Return (status bits, message): PARTIAL when past the limit or unreadable.
+
+    The live cycle publishes its readings first, so a failing intelligence step no longer shows as a late feed. The
+    clock is the product's completed_at: the step rewrites its summary file even when it fails.
+    """
+    spec = FORECASTS["intelligence"]
+    feed, error = fetched(public_url(base, "/feeds/" + spec["path"]), fetch)
+    feed = {"completed_at": feed.get("completed_at")} if isinstance(feed, dict) else {}
+    ok, message = verdict(feed, now, timedelta(hours=spec["max_age_hours"]), spec["label"])
+    if error is not None:
+        message = f"{spec['label']} could not be fetched: {error}"
+    if not ok and events is not None:
+        events.append(stale_event("intelligence", feed, error, now, spec["max_age_hours"]))
+    return 0 if ok else PARTIAL, message
 
 
 def write_report(path, status, events=()):
@@ -520,9 +551,11 @@ def main(argv=None, fetch=fetch_json, now=None):
     events = []
     status, message = run_all(args.public_base, now, fetch, live_max_age_hours=args.max_age_hours,
                               data_max_age_hours=args.data_max_age_hours, live_github=args.github_url, events=events)
-    forecast_status, forecast_message = check_forecasts(args.public_base, now, fetch, events=events)
-    status |= forecast_status
-    print(message + "\n\n" + forecast_message)
+    for extra in (check_forecasts, check_intelligence):
+        extra_status, extra_message = extra(args.public_base, now, fetch, events=events)
+        status |= extra_status
+        message += "\n\n" + extra_message
+    print(message)
     if args.report:
         write_report(args.report, status, sorted(events, key=lambda e: e["feed"]))
     raise SystemExit(status & FAILING)

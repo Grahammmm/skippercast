@@ -4,9 +4,13 @@
 // caches it for an hour). Served while the advisor or PUBLIC_PAGES_ENABLED is on (pagesGate);
 // robots.txt names it under the same switch. Only pages that answer 200 are listed.
 import {SPECIES_PAGE_KEYS} from './species.ts';
+import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
 import {activePortIds} from './port.ts';
 import {escapeHtml} from './render.ts';
 import {publicVesselSql} from '../../fleet/display.ts';
+
+/** The newest day a season status was read: when those pages last changed. */
+const READ = SEASONS.rows.flatMap(r => r.spans.map(s => s.read)).sort().at(-1)!;
 
 export const SITEMAP_MAX_AGE = 3600;      // 08: cached 1 h
 export const SITEMAP_PATH = '/sitemap-advisor.xml';
@@ -31,7 +35,8 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
       ORDER BY v.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results : [];
   return [
     ...activePortIds().map(id => ({path: `/ports/${id}`, lastmod: null})),
-    ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: null})),
+    {path: IN_SEASON_PATH, lastmod: READ},
+    ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null})),
     ...boats.map(b => ({path: `/boats/${b.slug}`, lastmod: b.lastmod})),
     ...vessels.map(v => ({path: `/boats/${v.slug}`, lastmod: v.lastmod})),
   ];

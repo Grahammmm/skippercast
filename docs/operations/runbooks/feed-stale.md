@@ -39,11 +39,18 @@ export RAW=https://raw.githubusercontent.com/Grahammmm/skippercast
 
 ## A forecast model stalled
 
-An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. The app then uses the other model for wind or waves and says so. One model alone does not fail the run; both models of a kind do.
+An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. For NOAA the limit is 14 hours, 4 hours before the app stops using the run and turns to the other model. One model alone does not fail the run; both models of a kind do.
 
 - Find the reason in the latest live run: `gh run view <run-id> --log | grep "Forecast model"`. A `kept previous` warning names the provider error.
-- NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- NOAA runs reach the site about 5 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 8 to 10 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- All four models late at once, while the live feed is current, points to our own publishing step and not to a provider. Look for `Forecast tiles` and `Feed branch` messages in the same log.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
+
+## The intelligence layers stalled
+
+An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red. What a failed step has written stays in `var/live-intelligence` and is never published.
+
+- Find the reason in the latest live run: look for the warning `Intelligence layers` and the lines above it.
 
 ## Diagnose (in order)
 
@@ -83,7 +90,7 @@ The daily feed is stale past its own `schedule.max_delay_hours` (36 hours today)
    gh workflow enable live-conditions.yml          # only if it was disabled
    gh workflow run live-conditions.yml --ref main
    ```
-   The first cycle starts immediately; a normal cycle takes a few minutes, and up to about 15 when the intelligence stage runs.
+   The first cycle starts immediately. The readings are out after a few minutes; the cycle itself takes about half an hour when the intelligence step runs, and the first cycle of a job always runs it.
 2. **Fix forward on `main`.** Open a PR that fixes the failing test or source adapter (or, for a single broken provider, makes the adapter record the source as `failed` instead of raising, the existing fail-closed pattern of `source()` in `src/skippercast/pipeline/collect.py`). Never skip or weaken a live test to get the feed out. After merge, a push that touches the pipeline runs one cycle; then restart the chain (Fix 1).
 3. **Credentials or R2:** follow [R2 outage](r2-outage.md) or [secrets rotation](secrets-rotation.md), then Fix 1.
 4. **Other feeds.** The same pattern applies to the daily `data` feed (`.github/workflows/daily-data.yml`, 4:17 a.m. Pacific, and whenever the hourly check finds the feed over 4.5 hours old, at most every 3 hours; `scripts/request_daily_refresh.py`; restart with `gh workflow run daily-data.yml --ref main`) and forecast tiles (`gh workflow run forecast-tiles.yml --ref main -f force=true`). Check their age with:
