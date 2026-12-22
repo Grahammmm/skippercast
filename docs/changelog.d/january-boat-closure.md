@@ -1,0 +1,1 @@
+- From January 1, a photo reply or trip plan for copper, canary or vermilion rockfish names the January to March boat closure. It read "open all year". Sheephead now says the winter closure is for boats only, and Dungeness replies quote the season and limit, with a double-check inside the Humboldt closure.
