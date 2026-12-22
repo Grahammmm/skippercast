@@ -276,25 +276,48 @@ function sameSecond(held,incoming,now){
   return {...held,events};
 }
 
+// A row with `at` came from a feed that could not all be read. Its warnings
+// are real, but it verifies nothing. Keep them beside the verified row, each
+// with the time of its feed, until a later full check of that zone.
+const notice=({at,...e})=>e;
+const alike=(a,b)=>a.name===b.name && a.from===b.from && a.until===b.until;
+function keepUnread(held,z,now){
+  const rows=(held?.unread||[]).filter(e=>e.until>now);
+  let changed=false;
+  for(const event of z.events){
+    if(event.until<=now || held?.checked>z.at)continue;
+    const i=rows.findIndex(e=>alike(e,event));
+    if(i>=0 && rows[i].at>=z.at)continue;
+    rows.splice(i<0?rows.length:i,1,{...event,at:z.at});
+    changed=true;
+  }
+  return changed?{zone:z.zone,checked:null,events:[],...held,unread:rows}:held;
+}
 function combineZones(now){
   return (state,changes)=>{
     const merged={...state};
     let changed=false;
     for(const z of changes){
       const held=merged[z.zone];
-      if(!held || z.checked>held.checked){
-        merged[z.zone]=z;
+      let next=held;
+      if(z.at)next=keepUnread(held,z,now);
+      else if(!held || z.checked>held.checked){
+        const unread=held?.unread?.filter(e=>e.at>=z.checked && e.until>now);
+        next=unread?.length?{...z,unread}:z;
+      }else if(z.checked===held.checked)next=sameSecond(held,z,now);
+      if(next!==held){
+        merged[z.zone]=next;
         changed=true;
-      }else if(z.checked===held.checked){
-        const both=sameSecond(held,z,now);
-        if(both!==held){
-          merged[z.zone]=both;
-          changed=true;
-        }
       }
     }
     return changed?merged:state;
   };
+}
+// Add the warnings a full check has not yet confirmed or cleared. The zone is
+// then unchecked. The saved row's own bookkeeping never leaves the Worker.
+function withUnread({unread:_,...zone},saved,now){
+  const events=(saved?.unread||[]).filter(e=>e.until>now && !(zone.checked>e.at)).map(notice);
+  return events.length?preserveWarnings({...zone,checked:null},{zone:zone.zone,events},now):zone;
 }
 
 // A preview must follow the shared zone history even if a late port write
@@ -318,9 +341,10 @@ async function snapshot(trip,scope,now,storage){
     .catch(()=>({gap:true,state:progress.state}));
   const port=[...held?.zones||[],...held?.shore||[]].map(z=>z.checked<=held.saved?z:{...z,checked:null});
   const shared=Object.values(result.state||{});
-  const partial=failed || result.gap || shared.some(z=>!Number.isFinite(z.checked) || z.checked>now);
+  // A zone known only from an unfinished feed does not put other coasts in doubt.
+  const partial=failed || result.gap || shared.some(z=>!(z.unread && z.checked===null) && (!Number.isFinite(z.checked) || z.checked>now));
   // An incomplete read must not clear a known warning or advertise good weather.
-  const zones=partial?[...port,...shared]:Object.values(combine(result.state,port)||{});
+  const zones=(partial?[...port,...shared]:Object.values(combine(result.state,port)||{})).map(z=>withUnread(z,z,now));
   return {weather:partial?undefined:weather,verified:{id,saved:now,zones}};
 }
 
@@ -332,9 +356,9 @@ export function picture(url,edition,assets,storage=globalThis.caches,now=Math.fl
 // An incomplete feed may keep warnings but can never clear another zone.
 function zoneHistory(cache,scope,clock,regionalRead){
   let writing;
-  return async (zone,previous,now,active,daily)=>{
+  const resolve=async (zone,previous,now,active,daily)=>{
     if(!writing){
-      const rows=regionalRead && active?[...active.values()].filter(z=>z.checked):[];
+      const rows=regionalRead && active?[...active.values()].filter(z=>z.checked || z.at && z.events.length):[];
       const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
       const combine=combineZones(now);
       const progress={};
@@ -361,6 +385,10 @@ function zoneHistory(cache,scope,clock,regionalRead){
       if(merged!==zone)return {...merged,checked:null};
     }
     return zone;
+  };
+  return async (zone,previous,now,active,daily)=>{
+    const answer=await resolve(zone,previous,now,active,daily);
+    return withUnread(answer,(await writing).state?.[zone.zone],now);
   };
 }
 
@@ -405,13 +433,6 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
     });
     // An unchecked result can supply saved weather but never a verified response.
     if(!cache.remaining())return pack;
-    // Another visit may have saved a land warning while this one was reading.
-    // An unfinished land check must not write over it.
-    if(pack.shore?.some(z=>!z.checked) && cache.remaining()>1){
-      const latest=await (await cache.match(key))?.json();
-      if(latest?.id===id)pack.shore=pack.shore.map(z=>
-        preserveWarnings(z,latest.shore?.find(s=>s.zone===z.zone),now()));
-    }
     if(pack.zones.every(z=>z.checked))
       await cache.put(key,Response.json(pack,kept()));
     else if(fresh || Object.values(pack.points).some(p=>p.backup || p.hours.some(h=>h[1]!=null && h[4]!=null)))

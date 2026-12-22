@@ -118,6 +118,8 @@ function bulletins(list,request,clock,skip=undefined) {
       // Keep valid warnings from a partial feed, never take an all-clear from it.
       if([...result.values()].some(z=>!z.checked))
         for(const value of result.values())if(!value.events.length)value.checked=null;
+      // Date an unfinished reading, so a later full check can replace it.
+      for(const value of result.values())if(!value.checked)value.at=at;
       return result;
     }catch{ /* A failed check cannot confirm an all-clear. */ }
   }
@@ -217,6 +219,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
       read(request,'/feeds/conditions/regions/'+id+'/latest.json',id),alerts(),ashore()
     ]);
     const active=marine||land?new Map([...marine||[],...land||[]]):undefined;
+    const bulletin=zone=>{const {at:_at,...rest}=active?.get(zone)??{};return rest.zone?rest:undefined;};
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
     const sources=observations(conditions,id,now);
     sources.chlorophyll=daily.chlorophyll;
@@ -229,14 +232,14 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     const text=Object.values(pack.points).every(p=>covered(p,now))?undefined:
       coastal(area.zones[0],request,clock,deadline);
     pack.zones=await Promise.all(pack.zones.map(z=>{
-      const current=active?.get(z.zone);
+      const current=bulletin(z.zone);
       const earlier=previous?.zones?.find(old=>old.zone===z.zone);
       const partial=current?.events.length?preserveWarnings(current,z,now):{...z,checked:null};
       return resolveZone(current?.checked?current:partial,earlier,now,active,z);
     }));
     // A missing land check stays in the list as unchecked, never as no alert.
     pack.shore=await Promise.all((landZones.get(id)||[]).map(async zone=>{
-      const current=active?.get(zone),empty={zone,checked:null,events:[]};
+      const current=bulletin(zone),empty={zone,checked:null,events:[]};
       const earlier=previous?.shore?.find(old=>old.zone===zone);
       return {...await resolveZone(current?.checked || current?.events.length?current:empty,earlier,now,active),name:landNames[zone]};
     }));

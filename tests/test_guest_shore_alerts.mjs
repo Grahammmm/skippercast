@@ -142,17 +142,101 @@ test('newer saved weather cannot drop the land notice', async t => {
   }
 });
 
-test('an unfinished land check does not write over a warning saved while it was reading', async t => {
-  const storage = edge();
-  const empty = async () => new Response(null, {status: 503});
-  t.mock.method(globalThis, 'fetch', upstream(() => {
-    // Another visit saves the warning before this land request fails.
-    storage.rows.set(key, Response.json({id: 'monterey-point-sur', saved: now, points: {}, buoys: [], zones: marine, shore: land([notice], null)}));
-    return new Response(null, {status: 503});
-  }).request);
-  const pack = await regionPack('monterey-point-sur', edition, empty, storage, () => now);
-  const saved = await storage.rows.get(key).json();
-  for (const p of [pack, saved]) assert.deepEqual(p.shore.map(z => [z.checked, z.events.map(e => e.name)]), [[null, ['Coastal Flood Warning']]]);
+/** Visits to Monterey over one cache. `feeds(clock)` answers the two alert requests; each new minute asks again. */
+function visits(t, storage = edge()) {
+  let clock = now, feeds;
+  t.mock.method(globalThis, 'fetch', req => feeds(req));
+  const down = async () => new Response(null, {status: 503});
+  const feed = (rows, late = 0) => new Response(JSON.stringify({type: 'FeatureCollection', updated: iso(clock - late - 60), features: rows.map(properties => ({properties}))}),
+    {headers: {'Content-Type': 'application/geo+json', Date: new Date((clock - late) * 1000).toUTCString()}});
+  return {storage, feed, down, at: n => { clock = now + n * 60; for (const k of storage.rows.keys()) if (k.includes('alerts')) storage.rows.delete(k); }, // the edge keeps an alert read for a minute
+    visit: (land, marine) => { feeds = upstream(land, marine).request; return regionPack('monterey-point-sur', edition, down, storage, () => clock); }};
+}
+const seen = zones => zones.flatMap(z => z.events.map(e => e.name));
+const bad = {...flood, onset: 'soon'}, gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ565']}}, badSea = {...bad, geocode: gale.geocode};
+
+test('a warning from a partly unreadable feed outlives failed reads, and only a later full check ends it', async t => {
+  for (const [list, warned, other, name] of [
+    ['shore', v => v.visit(() => v.feed([flood, bad]), () => v.feed([])), v => v.visit(() => v.feed([]), () => v.feed([])), 'Coastal Flood Warning'],
+    ['zones', v => v.visit(() => v.feed([]), () => v.feed([gale, badSea])), v => v.visit(() => v.feed([]), () => v.feed([])), 'Gale Warning']]) {
+    const v = visits(t), first = await warned(v);
+    assert.deepEqual(seen(first[list]), [name]);
+    assert.ok(first[list].some(z => z.checked === null));
+    for (const minute of [2, 4]) {
+      v.at(minute);
+      const pack = await v.visit(v.down, v.down);
+      assert.deepEqual(seen(pack[list]), [name], `${name}, failed read at minute ${minute}`);
+      assert.ok(pack[list].every(z => z.checked === null));
+      assert.ok([...pack.zones, ...pack.shore].every(z => !('at' in z) && !('unread' in z)), 'no bookkeeping in the answer');
+    }
+    // The regional copy can be evicted. The shared history still has it.
+    v.storage.rows.delete(key);
+    v.at(6);
+    assert.deepEqual(seen((await v.visit(v.down, v.down))[list]), [name]);
+    v.at(8);
+    const cleared = await other(v);
+    assert.deepEqual([seen(cleared[list]), cleared[list].every(z => z.checked === now + 480)], [[], true]);
+    v.at(10);
+    assert.deepEqual(seen((await v.visit(v.down, v.down))?.[list] ?? []), [], 'a cleared warning does not come back');
+  }
+});
+
+test('the later feed decides, whichever answer is stored last', async t => {
+  const after = async (first, second) => {
+    const v = visits(t);
+    await first(v); v.at(2);
+    await second(v); v.storage.rows.delete(key); v.at(4);
+    return seen((await v.visit(v.down, v.down))?.shore ?? []);
+  };
+  const partly = late => v => v.visit(() => v.feed([flood, bad], late), () => v.feed([])), full = late => v => v.visit(() => v.feed([], late), () => v.feed([]));
+  // A full check made before the unfinished one says nothing about its warning. One made after it does.
+  assert.deepEqual(await after(partly(0), full(300)), ['Coastal Flood Warning']);
+  assert.deepEqual(await after(partly(0), full(0)), []);
+  assert.deepEqual(await after(full(0), partly(300)), []);
+  assert.deepEqual(await after(full(0), partly(0)), ['Coastal Flood Warning']);
+});
+
+test('two visits that write at once cannot lose a warning from a partly unreadable feed', async t => {
+  const down = async () => new Response(null, {status: 503});
+  for (const [list, name, good, broken] of [['shore', 'Coastal Flood Warning', flood, bad], ['zones', 'Gale Warning', gale, badSea]]) for (const slow of ['warned', 'failed']) {
+    // Both visits read the cache before either writes, and one's regional copy is stored last.
+    const rows = new Map(), waiting = [], hold = {on: null};
+    const view = who => ({open: async () => ({match: async k => rows.get(String(k))?.clone(), put: async (k, value) => {
+      const text = await value.text(), save = () => rows.set(String(k), new Response(text, {headers: value.headers}));
+      if (who === hold.on && !String(k).includes('/verified/')) await new Promise(done => waiting.push(() => { save(); done(); }));
+      else save();
+    }})});
+    hold.on = slow;
+    let calls = 0;
+    const answers = {warned: list === 'shore' ? [() => ok([]), () => ok([good, broken])] : [() => ok([good, broken]), () => ok([])], failed: list === 'shore' ? [() => ok([]), down] : [down, () => ok([])]};
+    // Each visit is its own Worker request with its own alert reads.
+    const run = async who => { const [marineFeed, landFeed] = answers[who]; t.mock.method(globalThis, 'fetch', upstream(landFeed, marineFeed).request); calls++;
+      return regionPack('monterey-point-sur', edition, down, {open: async () => { const c = await view(who).open(); const own = k => /alerts/.test(String(k)) ? `${k}#${who}` : k; return {match: k => c.match(own(k)), put: (k, v) => c.put(own(k), v)}; }}, () => now); };
+    const first = run('warned'); await new Promise(done => setTimeout(done, 5));
+    const second = run('failed'); await new Promise(done => setTimeout(done, 5));
+    for (let i = 0; i < 20 && waiting.length; i++) { waiting.shift()(); await new Promise(done => setTimeout(done, 1)); }
+    await Promise.all([first, second]);
+    assert.equal(calls, 2);
+    t.mock.method(globalThis, 'fetch', down);
+    const later = await regionPack('monterey-point-sur', edition, down, {open: async () => ({match: async k => /alerts/.test(String(k)) ? undefined : rows.get(String(k))?.clone(), put: async (k, v) => { rows.set(String(k), v.clone()); }})}, () => now + 120);
+    assert.deepEqual(seen(later[list]), [name], `${name}, ${slow} visit stored last`);
+  }
+});
+
+test('a shared picture shows a warning known only from a partly unreadable feed, and other coasts keep their forecast', async t => {
+  const v = visits(t);
+  await v.visit(() => v.feed([flood, bad]), () => v.feed([]));
+  const at = now + 60, art = name => readFile(new URL('../release/rebuild-a/client' + edition.scope + 'art/cards/' + name + '.png', import.meta.url));
+  const card = async (place, extra) => { const url = new URL(base + `share.png?place=${place}&card=Shore.2026-12-24.7.surfperch`), file = await art(place), trip = decodeCard(url, edition.directory);
+    const point = {windAt: now, seaAt: now, hours: [0, 1, 2].map(i => [trip.at + 3600 * i, 6, 8, 90, 3, 9])}, region = trip.area.region;
+    if (extra) v.storage.rows.set(base + 'data/' + region + '.json', Response.json({id: region, saved: now, points: {[trip.place.point]: point}, zones: [], shore: []}));
+    const png = await picture(url, edition, {fetch: async () => new Response(file)}, v.storage, at), hash = async b => createHash('sha256').update(new Uint8Array(await b.arrayBuffer())).digest('hex');
+    return {got: await hash(png), want: async (note, alert) => hash(await drawCard(file, {...details(trip), note, ...alert ? {alert} : {}}))}; };
+  v.storage.rows.delete(key); // only the shared history has it
+  const warned = await card('monterey');
+  assert.equal(warned.got, await warned.want('Recheck the last coastal alert', true));
+  const clear = await card('san-diego', true);
+  assert.equal(clear.got, await clear.want('Wind to 6 kt · Check surf'));
 });
 
 test('the backup lists the land zones as unchecked, whatever the alert feed would say', async t => {
