@@ -42,7 +42,10 @@
   window.guestReopen=reopen;
   setTimeout(()=>{if(!started())say(slow);},10000);
   const check=()=>{
-    if(started() || reopen())return;
+    // The app started, but one of its later modules failed before this file arrived. Its own screen stays up if the
+    // reopenings are used up.
+    const failed=page.hasAttribute('data-reopen');
+    if(started() && !failed || reopen() || failed)return;
     say(navigator.onLine?'The connection is too slow or keeps dropping. Reload to try again.':'Reconnect to open your coast.');
     window.addEventListener('online',()=>location.reload(),{once:true});
   };

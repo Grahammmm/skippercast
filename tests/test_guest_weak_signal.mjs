@@ -82,7 +82,7 @@ test('a dead request opens the saved copy after three seconds, and a live one al
 });
 
 /** Run the starter with a fake page. `reply(url, n)` answers the nth request for a file. */
-async function starter({started = false, online = true, tries = 0, reply}) {
+async function starter({started = false, failed = false, online = true, tries = 0, reply}) {
   const line = {textContent: 'Opening your coast…'}, calls = [], listeners = {}, store = new Map([['rebuild-a-slow-start', String(tries)]]);
   let reloads = 0;
   const window = {addEventListener: (k, f) => { listeners[k] = f; }}, pageUrl = origin + scope;
@@ -91,7 +91,7 @@ async function starter({started = false, online = true, tries = 0, reply}) {
     sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)},
     location: {href: pageUrl, reload: () => { reloads++; }},
     fetch: async url => { calls.push(url); return reply(url, calls.filter(u => u === url).length); },
-    document: {readyState: 'complete', documentElement: {hasAttribute: () => started},
+    document: {readyState: 'complete', documentElement: {hasAttribute: name => name === 'data-reopen' ? failed : started},
       querySelector: s => s.endsWith(' p') ? line : null, querySelectorAll: () => [{href: 'a.js'}, {href: 'b.js'}, {src: 'a.js'}]}});
   await settle(); await settle();
   return {line: line.textContent, calls, reloads, tries: store.get('rebuild-a-slow-start'), window};
@@ -113,6 +113,33 @@ test('a dropping link fetches the app one file at a time, says it is slow and re
   assert.match(spent.line, /too slow or keeps dropping/);
   const offline = await starter({online: false, reply: async () => ok});
   assert.deepEqual([offline.calls, offline.line], [[], 'Reconnect to open your coast.']);
+});
+
+test('a module that fails is recovered whether the starter arrives before the failure or after it', async () => {
+  const app = await readFile(join(root, file('app')), 'utf8');
+  const code = app.match(/let reopening=false;\nplanner\.catch\(\(\)=>\{[\s\S]*?\n\}\);\n/)[0];
+  const ok = {ok: true, status: 200, arrayBuffer: async () => {}};
+  /** The app's planner rejects. `here` says whether the starter has already arrived. */
+  const reject = async here => {
+    const marks = new Set(), asked = [];
+    const planner = Promise.reject(Error('dropped'));
+    const context = {planner, slow() {}, document: {documentElement: {setAttribute: name => marks.add(name)}}};
+    if (here) context.guestReopen = () => { asked.push(1); return true; };
+    const reopening = runInNewContext(code + '() => reopening', context);
+    await settle();
+    return {marks, asked: asked.length, reopening: reopening()};
+  };
+  const before = await reject(true);
+  assert.deepEqual([before.asked, before.reopening], [1, true], 'the starter is here: it is asked at once');
+  const after = await reject(false);
+  assert.deepEqual([after.asked, after.reopening], [0, false], 'not here yet: the app may show its own screen');
+  const late = await starter({started: true, failed: after.marks.has('data-reopen'), reply: async () => ok});
+  assert.deepEqual([late.reloads, late.tries, late.calls.length], [1, '1', 3], 'it arrives, sees the failure and reopens');
+  // Both orders reopen once: the app's request and the starter's own check share one run.
+  assert.equal(late.window.guestReopen(), true);
+  assert.equal(late.tries, '1');
+  const spent = await starter({started: true, failed: true, tries: 3, reply: async () => ok});
+  assert.deepEqual([spent.reloads, spent.calls, spent.line], [0, [], 'Opening your coast…'], 'used up: the app keeps its own screen');
 });
 
 test('a slow first visit tries the port list and guide three times before giving up', async () => {

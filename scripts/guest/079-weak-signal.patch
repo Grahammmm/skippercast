@@ -129,7 +129,7 @@
  /** @returns {import('../types/model.js').Profile} */
  function readProfile(){
    const raw=localStorage.getItem(profileKey);
-@@ -136,10 +159,17 @@
+@@ -143,10 +166,19 @@
  
  // Start the planner alongside the directory and any linked forecast.
  const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
@@ -137,6 +137,8 @@
 +// (scripts/guest/slow-start.js). The files that did arrive are kept.
 +let reopening=false;
 +planner.catch(()=>{
++  // That file may still be on its way. Leave word, so it reopens on arrival.
++  document.documentElement.setAttribute('data-reopen','');
 +  reopening=globalThis.guestReopen?.() ?? false;
 +  if(reopening)slow();
 +});
@@ -148,7 +150,7 @@
    if(ready)return places?start(places):fail();
    root.innerHTML=String(html`<main id="main" class="splash"><h1>SkipperCast</h1>
      <p>No se pudo cargar la versión en español.</p>
-@@ -585,8 +615,9 @@
+@@ -592,8 +624,9 @@
    if (c.view==='places') element('status').textContent='';
  }
  function fail() {
@@ -159,7 +161,7 @@
  }
  function supportsTarget(guide,place,id) {
    return guide?.species.some(s=>s.id===id && s.region_groups.includes(place.group));
-@@ -649,7 +680,7 @@
+@@ -656,7 +689,7 @@
    let cached=false;
    // Start only requested map modules alongside the forecast.
    if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
@@ -168,7 +170,7 @@
      if(!forSpecies)throw error;
      return null;
    });
-@@ -707,7 +738,8 @@
+@@ -716,7 +749,8 @@
    if(forSpecies && forSpecies===c.target)rememberFish(c.target);
    storeRegion(place.region);
    // A saved copy while connected stays unrated until a live check matches it.
@@ -178,7 +180,7 @@
  }
  function findPlace(id) {return c.places && [...c.places.ports,...c.places.areas].find(p=>p.id===id);}
  function pickerTarget(url) {
-@@ -1200,6 +1232,7 @@
+@@ -1230,6 +1264,7 @@
    }
    await route();
    await planner;
