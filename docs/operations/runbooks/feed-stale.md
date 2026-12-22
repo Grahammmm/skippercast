@@ -48,7 +48,7 @@ An issue titled "Published feed is stale: forecast:<model>" means the site still
 
 ## The app has no forecast or tides somewhere
 
-An issue titled "Published feed is stale: app forecast and tides" means at least one region of the app lacks wind and seas for one of the next 72 hours, or tides for the next day. Its text names each region and what the app has instead. The check reads the packs the app itself loads, so visitors see the gap now, also when every feed is fresh. The run fails only when no region is complete.
+An issue titled "Published feed is stale: app forecast and tides" means at least one region of the app lacks wind and seas for one of the next 72 hours, or tides for the next day. Its text names each region and what the app has instead, and a `changed:` comment follows when that changes. The check reads the packs the app itself loads, so visitors see the gap now, also when every feed is fresh. The run fails only when no region is complete.
 
 - `no current forecast` in every region: both NOAA runs are too old for the app and the European runs do not cover them. Follow "A forecast model stalled" above.
 - `no tides`: look at `sources.tides` in `$SITE/feeds/data/regions/<id>/latest.json`. When its status is not `ok`, restart the daily feed with `gh workflow run daily-data.yml --ref main`.

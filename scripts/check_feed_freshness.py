@@ -592,10 +592,10 @@ def check_app(base, now, fetch=fetch_json, events=None):
     try:
         scope = fetch(f"{RAW}{fetch(public_url(base, '/deploy.json'))['commit']}/{spec['edition']}")["scope"]
     except Exception as error:  # network, HTTP, JSON or shape
-        reason = f"the served edition is unknown ({error!r})"
+        message = f"{spec['label']} could not be checked: the served edition is unknown ({error!r})."
         if events is not None:
-            events.append(stale_event(APP_FEED, None, reason, now, None))
-        return PARTIAL, f"{spec['label']} could not be checked: {reason}."
+            events.append({**stale_event(APP_FEED, None, None, now, None), "says": message, "known": False})
+        return PARTIAL, message
     with ThreadPoolExecutor(max_workers=8) as pool:
         found = dict(zip(regions, pool.map(read, regions)))
     lines = [f"- {region}: {'; '.join(gaps)}" for region, (gaps, _) in found.items() if gaps]
@@ -604,7 +604,7 @@ def check_app(base, now, fetch=fetch_json, events=None):
                          f"regions have wind and seas for the next {spec['hours_ahead']} h and tides, "
                          f"{'no current run' if oldest is None else f'oldest run {oldest:.1f} h old'} ({scope}).", *lines])
     if lines and events is not None:
-        events.append({**stale_event(APP_FEED, None, None, now, None), "says": message})
+        events.append({**stale_event(APP_FEED, None, None, now, None), "says": message, "known": True})
     return STALE if len(lines) == len(regions) else PARTIAL if lines else 0, message
 
 

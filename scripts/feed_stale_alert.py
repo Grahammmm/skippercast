@@ -7,6 +7,8 @@ per missing record) and keeps one GitHub issue per feed per staleness event, lab
   * first seen  -> the issue is opened. Its body is the one alert line: feed name, last successful publish, how late.
   * still stale -> one comment `still: N h ...` per STILL_HOURS since the issue opened, never one per hourly check.
                    A second pass inside the same interval changes nothing (the comments are the state).
+  * changed     -> only the app event, which covers every region in one issue: one comment `changed: ...` as soon as
+                   the regions or what they lack change.
   * recovered   -> the issue is closed with a comment saying how long the feed was stale.
   * unknown     -> a crashed check (or a stale report naming no feed) opens one `freshness-check` issue and leaves
                    every per-feed issue open: not knowing is not a recovery.
@@ -47,7 +49,7 @@ def describe(event):
     feed = event["feed"]
     if feed == CHECK_FEED:
         return "The check did not finish or reported a stale feed without naming it. Feed freshness is unknown."
-    if event.get("says"):  # the app check: it has no publish time, and says itself what is missing where
+    if event.get("says"):  # the app event: it has no publish time, and says itself what is missing where
         return event["says"]
     if event.get("last_published") is None:
         reason = f" Reason: {event['reason']}" if event.get("reason") else ""
@@ -58,6 +60,17 @@ def describe(event):
 
 def still_line(event, opened_hours):
     return f"still: {opened_hours:d} h - {describe(event)}"
+
+
+def app_state(text):
+    """The region lines of an app event without their numbers, which change every hour. Empty: the app could not be checked."""
+    return sorted(re.sub(r"\d+", "#", line.rstrip()) for line in text.splitlines() if re.match(r"- [a-z0-9-]+: ", line))
+
+
+def last_said(issue):
+    """The newest text this script put on the issue: its last `still:` or `changed:` comment, else the body."""
+    ours = [c["body"] for c in issue.get("comments", []) if c.get("body", "").startswith(("still: ", "changed: "))]
+    return ours[-1] if ours else issue.get("body") or ""
 
 
 def last_still_hours(issue):
@@ -83,7 +96,7 @@ def issue_feed(title):
 
 def plan(events, issues, now, still_hours=STILL_HOURS):
     """Decide the actions for one pass. events: stale_feeds list; issues: open feed-stale issues
-    [{number, title, createdAt, comments: [{body}]}]. Returns [("create"|"comment"|"close", payload...)].
+    [{number, title, body, createdAt, comments: [{body}]}]. Returns [("create"|"comment"|"close", payload...)].
 
     When the only event is the CHECK_FEED sentinel the check did not say which feeds are fresh, so freshness is
     unknown: existing per-feed issues stay open (an unknown is not a recovery)."""
@@ -99,7 +112,7 @@ def plan(events, issues, now, still_hours=STILL_HOURS):
             if feed == CHECK_FEED:
                 title = CHECK_TITLE
             else:
-                known = event.get("last_published") is not None or event.get("says")
+                known = event.get("last_published") is not None or event.get("known")
                 title = (TITLE if known else UNKNOWN_TITLE) + feed
             actions.append(("create", title, describe(event)))
             continue
@@ -107,6 +120,8 @@ def plan(events, issues, now, still_hours=STILL_HOURS):
         due_hours = math.floor(opened / still_hours) * still_hours
         if due_hours > last_still_hours(issue):
             actions.append(("comment", issue["number"], still_line(event, due_hours)))
+        elif event.get("says") and app_state(event["says"]) != app_state(last_said(issue)):
+            actions.append(("comment", issue["number"], f"changed: {event['says']}"))
     for feed, issue in identified:
         if feed in wanted:
             continue
@@ -128,7 +143,7 @@ def gh(*args, **kw):
 
 def open_issues(runner=gh):
     return json.loads(runner("issue", "list", "--label", LABEL, "--state", "open", "--limit", "100",
-                             "--json", "number,title,createdAt,comments"))
+                             "--json", "number,title,body,createdAt,comments"))
 
 
 def apply(actions, runner=gh):

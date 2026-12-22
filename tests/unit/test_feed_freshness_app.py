@@ -1,6 +1,6 @@
 """What the guest app shows, in the hourly freshness check (AGE-5157). On 2026-12-21 a failed tide read left 17 of 21 regions
 of the app without tides for over half an hour. Every feed was fresh, so nothing raised an alert."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 
 import pytest
@@ -85,7 +85,7 @@ def test_regions_without_tides_raise_one_alert_that_names_them():
     assert bits == freshness.PARTIAL and not bits & freshness.FAILING
     assert "The app is incomplete: 4 of 21 regions" in message
     assert message.splitlines()[1:] == [f"- {region}: no tides" for region in REGIONS[:17]]
-    assert event["says"] == message
+    assert event["says"] == message and event["known"] is True
 
 
 def test_no_complete_region_fails_the_run():
@@ -148,36 +148,94 @@ def test_a_pack_of_another_shape_or_region_is_never_complete(reply):
 def test_an_unknown_edition_is_unknown_and_not_an_empty_app(edition):
     bits, message, [event] = check(edition=edition)
     assert bits == freshness.PARTIAL and "could not be checked: the served edition is unknown" in message
-    assert "says" not in event and "the served edition is unknown" in event["reason"]
+    assert event["says"] == message and event["known"] is False
 
 
-def test_the_real_report_opens_one_issue_says_what_is_missing_and_closes_on_recovery(tmp_path, monkeypatch):
+class GitHub:
+    """Keeps issues as GitHub does, so that each hour reads what the hours before it wrote, and only the fields it asks for."""
+
+    def __init__(self):
+        self.issues, self.done = [], []
+
+    def __call__(self, *args):
+        if args[1] == "list":
+            fields = args[args.index("--json") + 1].split(",")
+            return json.dumps([{field: issue[field] for field in fields} for issue in self.issues])
+        text = args[-1]
+        self.done.append((args[1], text))
+        if args[1] == "create":
+            self.issues.append({"number": 7, "title": args[args.index("--title") + 1], "body": text, "createdAt": NOW.isoformat(), "comments": []})
+        elif args[1] == "comment":
+            self.issues[0]["comments"].append({"body": text})
+        else:
+            self.issues.clear()
+        return ""
+
+
+@pytest.fixture
+def hour(tmp_path, monkeypatch):
+    """One hourly run: the real check and the real alert script. Returns what the alert did on GitHub."""
     for other in ("run_all", "check_forecasts", "check_intelligence"):
         monkeypatch.setattr(freshness, other, lambda *_args, **_kwargs: (0, "fresh"))
-    calls, issues = [], []
+    github = GitHub()
 
-    def github(*args):
-        calls.append(args)
-        return json.dumps(issues) if args[1] == "list" else ""
-
-    def hour(changed=None, edition=None):
+    def run(changed=None, edition=None, later=0):
         report = tmp_path / "report.json"
         with pytest.raises(SystemExit) as exited:
             freshness.main(["--public-base", BASE, "--report", str(report)], site(changed, edition), NOW)
         assert exited.value.code == 0
-        calls.clear()
-        alert.main(["--report", str(report), "--stale", "false"], runner=github, now=NOW)
-        return [call for call in calls if call[1] != "list"]
+        github.done.clear()
+        alert.main(["--report", str(report), "--stale", "false"], runner=github, now=NOW + timedelta(hours=later))
+        return list(github.done)
+    run.github = github
+    return run
 
-    dry = {"morro-bay": {**pack("morro-bay"), "tides": None}}
-    [created] = hour(dry)
-    title, body = created[created.index("--title") + 1], created[created.index("--body") + 1]
-    assert title == "Published feed is stale: app forecast and tides" and "- morro-bay: no tides" in body
-    issues.append({"number": 7, "title": title, "createdAt": NOW.isoformat(), "comments": []})
-    assert hour(dry) == []  # not repeated every hour
-    assert hour(edition=OSError("404")) == []  # the same issue stays open while nobody can tell
-    [closed] = hour()
-    assert closed[:3] == ("issue", "close", "7")
-    issues.clear()
-    [unknown] = hour(edition=OSError("404"))
-    assert "Feed freshness unknown: app forecast and tides" in unknown
+
+def dry(*regions):
+    return {region: {**pack(region), "tides": None} for region in regions}
+
+
+def test_the_real_report_opens_one_issue_says_what_is_missing_and_closes_on_recovery(hour):
+    [(action, body)] = hour(dry("morro-bay"))
+    assert action == "create" and "- morro-bay: no tides" in body
+    assert hour.github.issues[0]["title"] == "Published feed is stale: app forecast and tides"
+    assert hour(dry("morro-bay")) == []  # not repeated every hour
+    [(action, _)] = hour()
+    assert action == "close"
+
+
+def test_an_unknown_app_that_becomes_known_names_its_regions_before_it_recovers(hour):
+    [(action, body)] = hour(edition=OSError("404"))
+    assert action == "create" and "the served edition is unknown" in body
+    assert hour.github.issues[0]["title"] == "Feed freshness unknown: app forecast and tides"
+    assert hour(edition=OSError("404"), later=1) == []
+    [(action, text)] = hour(dry("morro-bay"), later=2)
+    assert action == "comment" and text.startswith("changed: The app is incomplete") and "- morro-bay: no tides" in text
+    assert hour(dry("morro-bay"), later=3) == []
+    [(action, text)] = hour(edition=OSError("404"), later=4)  # not a recovery: the issue stays open and says so
+    assert action == "comment" and "the served edition is unknown" in text
+    assert [action for action, _ in hour(later=5)] == ["close"]
+
+
+def test_a_change_of_regions_or_of_what_they_lack_is_told_once(hour):
+    hour(dry("morro-bay"))
+    for later, changed, line in ((1, dry("morro-bay", "san-diego"), "- san-diego: no tides"), (2, dry("san-diego"), "- san-diego: no tides"),
+                                 (3, {"san-diego": pack("san-diego", age=19)}, "- san-diego: no current forecast at point, the app has nothing")):
+        [(action, text)] = hour(changed, later=later)
+        assert action == "comment" and text.startswith("changed: ") and line in text
+        assert ("- morro-bay" in text) == (later == 1)
+        assert hour(changed, later=later) == []
+    [(_, text)] = hour({"san-diego": pack("san-diego", age=19)}, later=6)  # the reminder carries the state too
+    assert text.startswith("still: 6 h - The app is incomplete") and "- san-diego" in text
+    assert hour({"san-diego": pack("san-diego", age=19)}, later=7) == []
+
+
+def test_numbers_that_move_every_hour_are_not_a_change(hour):
+    def missing(last):
+        seas = [h for h in range(178) if h < 72 - last]
+        return {"morro-bay": pack("morro-bay", backup=[series("wind", "NOAA GFS", 9), series("seas", "NOAA GFS-Wave", 9, seas)])}
+    [(_, body)] = hour(missing(12))
+    assert "- morro-bay: 12 of the next 72 h have no forecast at point" in body
+    assert hour(missing(13), later=1) == []
+    hour.github.issues[0]["comments"].append({"body": "Looking into it.\n- san-diego: my own note"})  # a person's comment is not a state
+    assert hour(missing(14), later=2) == []
