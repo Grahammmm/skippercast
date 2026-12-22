@@ -26,11 +26,15 @@ interface Page {id: string; name: string; kind: string; ref?: number; point?: [n
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
 const PAGES = places.pages as unknown as Page[];
 const PIERS = places.piers as unknown as [number, string, string, string, true?][];
-const NOTICES = new Map((places.notices as [number, string, string][]).map(([id, words, url]) => [id, {words, url}]));
+/** A pier's note on /places. One that stops being true at a known moment (`at`) has the words that hold from then on. */
+const NOTICES = new Map((places.notices as [number, string, string, string?, string?][]).map(([id, words, url, at, later]) => [id, {words, url, at, later}]));
 /** A dated coast warning, shown on every page in its counties until this moment, then dropped. */
 const WARNINGS = places.coast_warnings as {counties: string[]; until: string; words: string; source: SourceKey}[];
 /** Words on a page that stop being true at a known moment (`at`), with the words that hold from then on. */
-const DATED = places.dated_lines as {places: string[]; at: string; old: string; new: string}[];
+type Dated = {places: string[]; at: string; old: string; new: string};
+const DATED = places.dated_lines as Dated[];
+/** The same for a fact's label, matched whole: a label such as "Parking closed" states the claim as much as its value does. */
+const DATED_LABELS = places.dated_labels as Dated[];
 const PAGE_BY_PIER = new Map(PAGES.filter(p => p.ref).map(p => [p.ref!, p]));
 const ACCESS = accessData.ports as Record<string, {launch: {name: string; url?: string} | null; beach: {name: string; url: string} | null}>;
 const BAY = new Set(['Alameda', 'Contra Costa', 'Marin', 'Napa', 'San Francisco', 'San Mateo', 'Solano', 'Sonoma']);
@@ -39,15 +43,21 @@ export const PLACES_UPDATED = places.updated;
 export const PLACE_PATHS: readonly string[] = ['/places', ...PAGES.map(p => `/places/${p.id}`)];
 export const placePage = (id: string): Page | null => PAGES.find(p => p.id === id) ?? null;
 
-/** The page as it reads at `now`: every dated line past its moment has its later words. */
+/** The page as it reads at `now`: every dated line past its moment has its later words, wherever the page shows it. */
 export function placeAt(p: Page, now: number): Page {
-  const due = DATED.filter(d => d.places.includes(p.id) && Date.parse(d.at) <= now);
-  const said = (words: string) => due.reduce((text, d) => text.replaceAll(d.old, () => d.new), words);
-  return due.length ? {...p, answer: said(p.answer), facts: p.facts.map(([k, v, s]) => [k, said(v), s]), qa: p.qa.map(([q, a, s]) => [q, said(a), s])} : p;
+  const due = (list: Dated[]) => list.filter(d => d.places.includes(p.id) && Date.parse(d.at) <= now), lines = due(DATED), labels = due(DATED_LABELS);
+  if (!lines.length && !labels.length) return p;
+  const said = (words: string) => lines.reduce((text, d) => text.replaceAll(d.old, () => d.new), words);
+  const label = (words: string) => said(labels.reduce((text, d) => text === d.old ? d.new : text, words));
+  return {...p, title: said(p.title), description: said(p.description), answer: said(p.answer), ...p.water ? {water: {...p.water, words: said(p.water.words)}} : {},
+    facts: p.facts.map(([k, v, s]) => [label(k), said(v), s]), qa: p.qa.map(([q, a, s]) => [said(q), said(a), s])};
 }
+const nextAfter = (moments: (string | undefined)[], now: number) => Math.min(...moments.map(at => Date.parse(at ?? '')).filter(at => at > now));
 /** The next moment a warning or a dated line on this page changes. No copy of the page may be reused after it. */
-export const nextPlaceChange = (p: Page, now: number): number => Math.min(...[...DATED.filter(d => d.places.includes(p.id)).map(d => d.at),
-  ...WARNINGS.filter(w => w.counties.includes(countyOf(p))).map(w => w.until)].map(at => Date.parse(at)).filter(at => at > now));
+export const nextPlaceChange = (p: Page, now: number): number => nextAfter([...[...DATED, ...DATED_LABELS].filter(d => d.places.includes(p.id)).map(d => d.at),
+  ...WARNINGS.filter(w => w.counties.includes(countyOf(p))).map(w => w.until)], now);
+/** The next moment a note on /places changes. */
+export const nextIndexChange = (now: number): number => nextAfter([...NOTICES.values()].map(n => n.at), now);
 
 const link = (url: string, text: string) => `<a href="${esc(url)}"${url.startsWith('/') ? '' : ' rel="noopener"'}>${esc(text)}</a>`;
 /** A link that stands in a list: its box is at least 24 px high (WCAG 2.2, 2.5.8) with a gap to the next line. */
@@ -146,11 +156,11 @@ ${forecast(p, weather)}
     + json({'@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, words]) => ({'@type': 'Question', name: q, acceptedAnswer: {'@type': 'Answer', text: words}}))})};
 }
 
-export function placesIndex(): PlaceContent {
+export function placesIndex(now = Date.now()): PlaceContent {
   const area = (region: string, county: string) => coasts.regions.find(c => c.packages.includes(region))?.id ?? (region === 'outer-islands-borderland' ? 'southern' : BAY.has(county) ? 'san-francisco' : 'southern');
   const pierRow = ([ref, name, county, region, closed]: typeof PIERS[number]) => {
     const page = PAGE_BY_PIER.get(ref), notice = NOTICES.get(ref);
-    const note = notice ? ` · ${row(notice.url, notice.words)}` : closed ? ' · CDFW lists it as closed' : '';
+    const note = notice ? ` · ${row(notice.url, notice.at && Date.parse(notice.at) <= now ? notice.later! : notice.words)}` : closed ? ' · CDFW lists it as closed' : '';
     return `<li>${page ? row(`/places/${page.id}`, name) : esc(name)} · ${esc(county)} County${note}${region ? '' : ' · outside our forecast area'}</li>`;
   };
   const sections = coasts.regions.map(c => {

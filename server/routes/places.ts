@@ -4,7 +4,7 @@ import {Hono} from 'hono';
 import type {MiddlewareHandler} from 'hono';
 import {regions, deployment} from '../config.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
-import {nextPlaceChange, placeContent, placeHtml, placePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
+import {nextIndexChange, nextPlaceChange, placeContent, placeHtml, placePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
 import {portWeather} from '../advisor/pages/port-weather.ts';
 import {feedReader} from '../advisor/data/feeds.ts';
 import {portRegion} from '../advisor/links.ts';
@@ -38,7 +38,10 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     const at = clock(), until = Math.min(weather?.validUntil ?? Infinity, nextPageHour(now), nextPlaceChange(place, at));
     maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor((until - at) / 1000)));
     content = placeContent(place, weather, origin, at);
-  } else content = placesIndex();
+  } else {
+    maxAge = Math.min(maxAge, Math.floor((nextIndexChange(now) - now) / 1000));
+    content = placesIndex(now);
+  }
   const body = template === null ? null : placeHtml(content, template, origin);
   if (body === null) return new Response('Readable page shell unavailable.', {status: 503, headers: {'Content-Type': 'text/plain;charset=utf-8', 'Cache-Control': 'no-store'}});
   return new Response(c.req.method === 'HEAD' ? null : body, {headers: {'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': maxAge > 0 ? `public, max-age=${maxAge}` : 'no-store'}});
