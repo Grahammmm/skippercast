@@ -14,7 +14,7 @@ import shutil
 from urllib.parse import quote, urlparse
 
 from . import noaa21_chlorophyll
-from .collect import Client, age_hours, budgeted, client_factory, grid_loader, legacy_chlorophyll_access_hold, source, stamp
+from .collect import Client, age_hours, budgeted, legacy_chlorophyll_access_hold, source, stamp
 from .parsers import erddap_metadata, erddap_query, erddap_grid
 from .ocean import dap, bounds_indices
 from ..platform.contracts import REPO, atomic_json, load_region, load_catalogs, read_json
@@ -29,6 +29,10 @@ OPTIONAL_LAYERS = frozenset({"chlorophyll-observation"})
 # before the comma, which credits both agencies (docs/legal/data-rights-register.md).
 SST_BACKUP = "mur-sst"
 SST_BACKUP_NAME = "NASA JPL MUR SST via NOAA CoastWatch, daily 0.01 degree"
+# It comes from the daily feed's published copy. The daily job is the one reader of MUR on CoastWatch: this step runs in
+# another workflow, so a read of its own could break the owner's limit of one request per 5 s per host.
+DAILY_FEED = "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/{}/latest.json"
+DAILY_FEED_BYTES = 30_000_000  # southern-california's was 8.1 MB on 2026-12-22
 WCOFS_URL = "https://opendap.co-ops.nos.noaa.gov/thredds/"
 WCOFS_DOC = "https://tidesandcurrents.noaa.gov/ofs/wcofs/wcofs_info.html"
 HMS_DOC = "https://www.fisheries.noaa.gov/s3/2024-10/Amend8-HMS-FMP-AppendixF-June28-Att-2.pdf"
@@ -281,25 +285,35 @@ def sst_backup(region, catalog):
     return cfg
 
 
-def sampled_sst(client, region, request):
-    """Every `stride`-th cell of the backup's grid: one small request per region, and the metadata all regions share."""
-    west, south, east, north = _bounds(region)
-    grid = grid_loader("sst", {"latitude": [south, north], "longitude": [west, east]}, request)(client)
-    return _satellite_layer({(r["latitude"], r["longitude"]): r for r in grid["samples"]},
-                            [float(v) for v in grid["native_resolution_degrees"]], {grid["sample_at"]}, grid["metadata_url"],
-                            grid["dataset"], {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}, "sst", _bounds(region),
-                            stride=request["stride"])
+def daily_sst(client, region, cfg):
+    """(layer, when it was read from the provider) of the MUR grid in the region's published daily feed. The feed's own
+    status is not asked: `source` judges the grid by its sample time, like any other read."""
+    feed = client.get(DAILY_FEED.format(region["id"]), True, max_bytes=DAILY_FEED_BYTES)
+    row = feed["sources"][SST_BACKUP]
+    grid = row["data"]
+    if not grid:
+        raise ValueError(f"The daily feed has no MUR grid: {row.get('issue')}")
+    if (feed["region_id"] != region["id"] or feed["bounds"] != region["bounds"] or grid["dataset"] != cfg["request"]["dataset"]
+            or urlparse(grid["metadata_url"]).hostname not in cfg["allowed_hosts"]
+            or any(grid["units"].get(v) != "degree_C" for v in ("analysed_sst", "analysis_error"))):
+        raise ValueError("The daily feed's MUR grid is not the reviewed one for this region")
+    layer = _satellite_layer({(r["latitude"], r["longitude"]): r for r in grid["samples"]},
+                             [float(v) for v in grid["native_resolution_degrees"]], {grid["sample_at"]}, grid["metadata_url"],
+                             grid["dataset"], {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}, "sst", _bounds(region),
+                             stride=grid["stride"])
+    return layer, row["data_retrieved_at"]
 
 
 def read_sst_backup(region, cfg, now):
-    """The backup's source row, through the polite ERDDAP session (the owner's 2026-12-10 yes: at most one request per
-    5 s) and inside the run's limit on failed reads."""
-    from . import erddap_polite
-    request = cfg["request"]
-    return budgeted(lambda skip: source("sst-analysis", SST_BACKUP_NAME, "analysis", cfg["documentation_url"],
-                                        request["max_age_hours"], skip or (lambda c: sampled_sst(c, region, request)), now,
-                                        client_factory=client_factory(erddap_polite.default_session())),
-                    SST_BACKUP, "grid", now)
+    """The backup's source row, inside the run's limit on failed reads. It keeps the time the daily job read the grid."""
+    read_at = {}
+
+    def load(client):
+        layer, read_at["data_retrieved_at"] = daily_sst(client, region, cfg)
+        return layer
+    row = budgeted(lambda skip: source("sst-analysis", SST_BACKUP_NAME, "analysis", cfg["documentation_url"],
+                                       cfg["request"]["max_age_hours"], skip or load, now), SST_BACKUP, "grid", now)
+    return {**row, **read_at} if row["status"] == "ok" else row
 
 
 def _block(das, name):
