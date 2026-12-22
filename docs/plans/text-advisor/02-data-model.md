@@ -122,7 +122,7 @@ Every inbound and outbound message on every channel.
 | `tokens_in`, `tokens_out` | integer, nullable | summed model usage for this turn (also goes to analytics) |
 | `created_by` | text, nullable | null for the engine; `users.id` when an admin replied from the queue |
 | `created_at` | text | |
-| `sent_at` | text, nullable | outbound: when it was sent; while `send_until` is set, when it was last marked as being handed to the provider (AGE-6621). A row whose sender died keeps that time |
+| `sent_at` | text, nullable | outbound: when it was sent; while `send_until` is set, when it was last marked as being handed to the provider (AGE-6621). The cron clears the mark of a sender that died |
 | `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. Nothing else does, whatever happens to `status` meanwhile |
 
 Indexes: `message_contact_time (contact_id, created_at)`, `message_status (status)`,

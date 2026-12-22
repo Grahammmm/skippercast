@@ -1124,7 +1124,8 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
   const aged = await db.prepare("UPDATE advisor_messages SET status='failed',error='held-expired' WHERE direction='out' AND status='held' AND created_at<?").bind(cutoff).run();
   out.aged = aged.meta.changes ?? 0;
   if (out.aged) advisorLog('warn', 'advisor_held_expired', {count: out.aged});
-  await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted' WHERE direction='out' AND status='sending' AND (send_until IS NULL OR send_until<?)")
+  // Its sent_at is the mark of a handover nobody finished (channels/claim.ts), not a time it was sent.
+  await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL WHERE direction='out' AND status='sending' AND (send_until IS NULL OR send_until<?)")
     .bind(isoAt(now - SEND_SKEW_MS)).run();
   if (webInviteOn(env)) { out.skipped = 'private-preview'; return out; }   // slice P2: held texts wait (and age out) during the preview
   if (advisorSettings(env).channel === 'bluebubbles' && (await relayState(env))?.state === 'down') { out.skipped = 'relay-down'; return out; }
@@ -1143,6 +1144,10 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
     let mediaKeys: string[] | undefined;
     try { const keys = row.media_json ? JSON.parse(row.media_json) : null; if (Array.isArray(keys)) mediaKeys = keys.filter((k): k is string => typeof k === 'string'); } catch { mediaKeys = undefined; }
     const result = await deliver(env, deps, contact, channelOf(env, deps, contact), {id: row.id, ...(row.body != null ? {text: row.body} : {}), ...(mediaKeys?.length ? {mediaKeys} : {})}, until);
+    if (result.status === 'failed' && result.error === 'status-unread') {   // nothing went out and no turn tries it again: the next tick does
+      await db.prepare("UPDATE advisor_messages SET status='held',error=?,sent_at=NULL,send_until=NULL WHERE id=? AND send_until=?").bind(result.error, row.id, isoAt(until)).run();
+      continue;
+    }
     if (await recordResult(db, runDeps, row.id, result, until)) out.released++; else out.failed++;
   }
   if (rows.length || out.aged) advisorLog('info', 'advisor_held_release', {...out});

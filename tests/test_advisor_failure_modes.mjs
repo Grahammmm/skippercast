@@ -407,6 +407,27 @@ dbTest('a text refused at its last look says why; when only their status could n
   assert.deepEqual(l.handset, []);
 });
 
+dbTest('a held text whose last look came too late waits for the next tick; a sender that died leaves no time of sending', async () => {
+  const mark = /^UPDATE advisor_messages SET sent_at/;
+  for (const [name, meanwhile] of [['slow', async l => { l.now += HANDOFF_MS; }], ['unreadable', null]]) {
+    const l = line();
+    await l.known();
+    l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('held1',?,'out','sms','Held.','held',?)").run(l.contact().id, iso(l.now));
+    const tick = () => quiet(() => releaseHeld(l.env, {channelFor: () => l.adapter, sleep: async () => {}, now: () => l.now}));
+    if (meanwhile) l.after = async query => { if (mark.test(query)) { l.after = null; await meanwhile(l); } }; else l.broken = mark;
+    await tick();
+    assert.deepEqual([l.handset, l.row('held1').status, l.row('held1').sent_at], [[], 'held', null], name);
+    l.broken = null;
+    for (let i = 0; i < 2; i++) await tick();
+    assert.deepEqual([l.handset, l.row('held1').status], [['Held.'], 'sent'], `${name}: sent once`);
+  }
+  const l = line();
+  await l.known();
+  l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('dead1',?,'out','sms','x','sending',?,?,?)").run(l.contact().id, iso(T0), iso(T0), iso(T0));
+  await quiet(() => releaseHeld(l.env, {channelFor: () => l.adapter, now: () => l.now}));
+  assert.deepEqual([l.row('dead1').status, l.row('dead1').sent_at, l.handset], ['unknown', null, []]);
+});
+
 // The wait can only delay a STOP, never lose it.
 dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async t => {
   const real = globalThis.setTimeout, clock = Date.now;
