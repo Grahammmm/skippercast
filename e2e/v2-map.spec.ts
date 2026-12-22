@@ -718,6 +718,8 @@ test('protected areas draw with no credit on the map, are named from zoom 11 and
 
 test('a region its snapshot does not cover, or boundaries that fail to load, say an area without an outline may still be protected', async ({page, v2}) => {
   await holdCoastData(page);
+  // Every region now names its own file (AGE-7094), so Morro Bay's areas are handed to Bodega here.
+  await page.route('**/regions/bodega-point-reyes/protected-areas.geojson', route => route.fulfill({path: 'dist/data/protected-areas.geojson'}));
   await v2.open('app', {region: 'bodega-point-reyes', presentation: 'chart', layers: 'none'});
   await expect(page.locator('.app-chart')).toHaveAttribute('data-mpa', 'incomplete');
   await showLayers(page);
