@@ -6,8 +6,9 @@ water on the open side, so ``zones`` keeps trips under different limits in diffe
 - The rules are a reviewed file (``zones --depth-rules``): the days it covers, the limits inside them, and the
   line they use. A trip on a day the file does not cover is left out, never read as "no limit".
 - A limit names the species that may be taken on its open side; the group's other species are closed on both sides.
-  A trip is evidence for that side only when every catch label of the group is a named species. Any other label
-  (a closed species, or one like "Rockfish" that does not say which) leaves only the water without limits (``OUTSIDE``).
+  A trip is evidence for that side only when each label it landed is a named species or on the rules' list of fish
+  outside the group. Any other label (a closed species, "Rockfish" without the kind, a short or local name such as
+  "Copper" or "Red Snapper") leaves only the water without limits (``OUTSIDE``): the group's own pattern misses such names.
 - The line is the published legal line, a chain of waypoints. It is not the depth under a boat.
 - **Shoreward** is the land side of the coastal line, or inside a closed line around an island or bank. The
   land lies east of the coastal line; ``Line.check_ports`` stops a build where that is not so.
@@ -55,19 +56,20 @@ class Rules:
     names: tuple[str, ...]     # every line piece the layer must hold
     ends: tuple[float, float]  # the latitudes where the coastal line begins and ends
     limits: tuple[Limit, ...]
+    others: frozenset[str]     # catch labels that are surely not of the group
 
     def covers(self, day: Date) -> bool:
         return self.first <= day <= self.last
 
     def open_side(self, day: Date, port: tuple[float, float], reach_nm: float, labels: Iterable[str]) -> str | None:
-        """Where the group's catch ``labels`` could all be taken that day: one side, or ``OUTSIDE``. None when no limit
-        holds in water a trip from ``port`` (lat, lon) can reach."""
+        """Where the catch could all be taken that day: one side, or ``OUTSIDE``. None when no limit holds in water a trip
+        from ``port`` (lat, lon) can reach. ``labels``: every label with fish, also those the group's pattern does not know."""
         if port[0] - (reach_nm + 1) / 60 >= self.south_of:      # a block may stick out 1' beyond the reach
             return None
         limit = next((x for x in self.limits if x.first <= day <= x.last), None)
         if limit is None:
             return None
-        return limit.open_side if limit.species is None or {_label(x) for x in labels} <= limit.species else OUTSIDE
+        return limit.open_side if limit.species is None or {_label(x) for x in labels} <= limit.species | self.others else OUTSIDE
 
 
 @dataclass(frozen=True)
@@ -93,11 +95,9 @@ def _label(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def _species(value: Any) -> frozenset[str] | None:
-    if value == "all":
-        return None
+def _labels(value: Any) -> frozenset[str]:
     if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
-        raise ValueError('each limit names its open species, or says "all"')
+        raise ValueError(f"expected a list of catch labels, not {value!r}")
     return frozenset(map(_label, value))
 
 
@@ -108,11 +108,12 @@ def parse_rules(doc: Any, group: str) -> Rules:
             raise ValueError(f"written for species group {doc['species_group']!r}, not {group!r}")
         line = doc["line"]
         limits = tuple(sorted((Limit(Date.fromisoformat(x["from"]), Date.fromisoformat(x["to"]), x["open_side"],
-                                      _species(x["open_species"]))
+                                      None if x["open_species"] == "all" else _labels(x["open_species"]))
                                for x in doc["limits"]), key=lambda x: x.first))
         rules = Rules(Date.fromisoformat(doc["reviewed"]["from"]), Date.fromisoformat(doc["reviewed"]["to"]),
                       str(line["source"]), int(line["fathoms"]), float(line["south_of"]),
-                      tuple(str(n) for n in line["names"]), (float(line["ends"][0]), float(line["ends"][1])), limits)
+                      tuple(str(n) for n in line["names"]), (float(line["ends"][0]), float(line["ends"][1])), limits,
+                      _labels(doc["not_in_group"]))
     except (LookupError, TypeError, ValueError) as error:
         raise ValueError(f"unreadable depth rules: {error}") from error
     days = [rules.first, *(d for x in limits for d in (x.first, x.last)), rules.last]
