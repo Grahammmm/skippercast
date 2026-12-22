@@ -129,6 +129,27 @@ test('the San Francisco coast pages name their own coast, weather office and mar
   assert.match(text(placesIndex().content), /Pacifica Pier · San Mateo County · Closed after a partial collapse/);
 });
 
+test('Central and northern pages use the marine zone they sit in, their own coast name and weather office', async () => {
+  const {portWeather} = await import('../server/advisor/pages/port-weather.ts'), {portRegion} = await import('../server/advisor/links.ts');
+  const ZONES = {
+    PZZ535: ['manresa-state-beach', 'new-brighton-state-beach', 'seacliff-state-beach', 'sunset-state-beach'],
+    PZZ565: ['limekiln-state-park'],
+    PZZ645: ['montana-de-oro-state-park', 'morro-strand-state-beach', 'pismo-state-beach'],
+    PZZ650: ['el-capitan-state-beach'],
+  };
+  const COAST = {PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
+  for (const [zone, ids] of Object.entries(ZONES)) for (const id of ids) {
+    const page = placePage(id), region = json(`regions/${page.region ?? portRegion(page.port)}/region.json`);
+    assert.equal((await portWeather(region, page.port, '2026-12-22', NOW, {feeds: async () => null}, page.point_id)).forecastZone, zone, id);
+    assert.match(text(placeContent(page, weather, origin).content), COAST[zone], id);
+  }
+});
+
+test('a closure on a page says when it was read', () => {
+  for (const id of ['limekiln-state-park', 'montana-de-oro-state-park', 'morro-strand-state-beach', 'seacliff-state-beach'])
+    assert.match(placePage(id).answer, /when checked December 22, 2026/i, id);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
   const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/big-sur-coast', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   // The Bodega and Point Reyes package and the coast north of Point Arena have none, so those areas come from CDFW's own layer (tests/fixtures).

@@ -24,7 +24,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
   const origin = deployment.public_origin, now = (pagesDeps.clock ?? Date.now)();
   let content: PlaceContent, maxAge = 3600;
   if (place) {
-    const region = regions[portRegion(place.port)!]!;
+    const region = regions[place.region ?? portRegion(place.port)!]!;
     // Read each feed once, also when the evening asks for tomorrow.
     const read = feedReader(pagesDeps), reads = new Map<string, Promise<unknown>>();
     const feeds = (url: string) => { if (!reads.has(url)) reads.set(url, read(url)); return reads.get(url)!; };

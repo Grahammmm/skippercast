@@ -15,7 +15,9 @@ import type {portWeather} from './advisor/pages/port-weather.ts';
 type SourceKey = keyof typeof places.sources;
 interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; county?: string; port: string;
   /** A forecast point of its own, for a place no home port covers (Catalina). Its button then opens the list of places. */
-  point_id?: string; title: string; description: string;
+  point_id?: string;
+  /** The forecast region of that point, when it is not the port's (Big Sur is in another marine zone than Monterey). */
+  region?: string; title: string; description: string;
   /** A standing water-quality problem at the place, with the page that gives today's status. Never today's status itself. */
   water?: {words: string; url: string; link: string; sources: SourceKey[]};
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
