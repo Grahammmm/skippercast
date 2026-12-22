@@ -3,7 +3,7 @@
   "revision": "2026-12-09-southern-map-regions-approve-all",
   "reviewed_at": "2026-12-09T15:17:05Z",
   "valid_from": "2026-09-22",
-  "valid_through": "2026-12-31",
+  "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
   "area": "Mexico border–Point Conception · recreational boat fishing",
   "scope": "U.S. waters south of 34°27′ N (Point Conception) to the international maritime boundary, including qualifying Channel Islands waters. Recreational private-boat/day-trip summary; no Mexican permits, multi-day possession clearance or local harbor/military access permission.",
@@ -345,7 +345,7 @@
   "species": {
     "lingcod": {
       "name": "Lingcod",
-      "season": "2026 boat season: Jan–Mar closed; Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish closed Oct–Dec.",
+      "season": "2026 boat season: Jan–Mar closed (Jan 1–Mar 31, 2027 too); Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed Oct–Dec.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -360,7 +360,7 @@
         {
           "start": "2026-10-01",
           "end": "2026-12-31",
-          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish closed. The 200-ft preset is not an access clearance.",
+          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed. The 200-ft preset is not an access clearance.",
           "access": "seaward-50fm"
         }
       ],
@@ -370,7 +370,8 @@
         "Use one line with no more than two hooks when targeting lingcod, or when lingcod are aboard. Your double-drop rig fits that limit.",
         "Carry a descending device ready for immediate use.",
         "Fillets aboard: at least 14 in, with all skin attached.",
-        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access."
+        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-southern",
@@ -392,7 +393,7 @@
     },
     "rockfish": {
       "name": "Rockfish / rock cod",
-      "season": "2026 boat season: Jan–Mar closed; Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish closed Oct–Dec.",
+      "season": "2026 boat season: Jan–Mar closed (Jan 1–Mar 31, 2027 too); Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed Oct–Dec.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -407,7 +408,7 @@
         {
           "start": "2026-10-01",
           "end": "2026-12-31",
-          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish closed. The 200-ft preset is not an access clearance.",
+          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed. The 200-ft preset is not an access clearance.",
           "access": "seaward-50fm"
         }
       ],
@@ -418,7 +419,8 @@
         "No retention of yelloweye, quillback, cowcod or bronzespotted rockfish.",
         "Use one line with no more than two hooks when targeting rockfish, or when rockfish are aboard. Carry a descending device ready for use.",
         "Retained rockfish fillets must have all skin attached.",
-        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access."
+        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-southern",
@@ -440,11 +442,11 @@
     },
     "halibut": {
       "name": "California halibut",
-      "season": "Year-round in the reviewed 2026 rules. This card covers waters south of Point Sur.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. This card covers waters south of Point Sur.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 fish daily and in possession south of Point Sur.",
@@ -472,16 +474,17 @@
     },
     "salmon": {
       "name": "Chinook salmon",
-      "season": "2026 fall season: Sep 1–30, Pigeon Point to the U.S.–Mexico border, unless closed early.",
+      "season": "Closed for the rest of 2026 and until CDFW sets 2027 dates in spring 2027. The 2026 fall season (Sep 1–30) is over.",
       "windows": [
         {
           "start": "2026-09-01",
           "end": "2026-09-30"
         }
       ],
-      "bag": "2 salmon per person daily; one daily limit aboard. No coho or steelhead retention.",
-      "size": "20 in minimum total length during this fall season.",
+      "bag": "None: the recreational ocean salmon fishery is closed.",
+      "size": "Not applicable while the fishery is closed.",
       "details": [
+        "CDFW salmon page: the 2026 recreational ocean salmon fishery has concluded, and 2027 regulations will be determined at the March and April 2027 Pacific Fishery Management Council meetings. The opening dates printed in the 2026 booklet are not confirmed.",
         "The fall fishery has a 20,000-Chinook harvest guideline and can close before Sep 30. Check CDFW immediately before the trip.",
         "Do not fillet salmon aboard before landing ashore.",
         "Gear rules depend on exact location and method; read the current official salmon regulations.",
@@ -506,11 +509,11 @@
     },
     "albacore": {
       "name": "Albacore tuna",
-      "season": "Year-round in the reviewed 2026 rules. U.S. waters south of Point Conception.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. U.S. waters south of Point Conception.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 albacore south of Point Conception, in addition to the general 20-finfish daily aggregate. Special multi-day possession rules require separate review.",
@@ -542,11 +545,11 @@
     },
     "bluefin": {
       "name": "Pacific bluefin tuna",
-      "season": "Year-round in the reviewed 2026 rules. Offshore U.S. waters off this part of California.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. Offshore U.S. waters off this part of California.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "2 per person daily and in possession on a day trip, in addition to the general 20-finfish limit.",
@@ -576,11 +579,11 @@
     },
     "dungeness": {
       "name": "Dungeness crab",
-      "season": "Not a promoted Southern California target. General scheduled recreational season opens November 7, 2026, subject to current restrictions; no regional grounds are qualified.",
+      "season": "Not a promoted Southern California target. The general recreational season opened November 7, 2026; crab traps are only authorized north of Point Arguello. No regional grounds are qualified.",
       "windows": [
         {
           "start": "2026-11-07",
-          "end": "2026-12-31",
+          "end": "2027-03-31",
           "requires_opening_review": true
         }
       ],
@@ -618,11 +621,16 @@
     },
     "sheephead": {
       "name": "California sheephead",
-      "season": "Boat rod-and-reel season March 1–December 31, 2026; closed January–February. Diver/shore exceptions are separate.",
+      "season": "Boat rod-and-reel season March 1–December 31; closed January 1 through the last day of February, including 2027. Diver/shore exceptions are separate.",
       "windows": [
         {
           "start": "2026-03-01",
           "end": "2026-12-31"
+        },
+        {
+          "start": "2027-03-01",
+          "end": "2027-03-31",
+          "requires_opening_review": true
         }
       ],
       "bag": "2 per person daily and in possession; these count toward the general 20-finfish aggregate, not the RCG group.",
@@ -650,11 +658,11 @@
     },
     "whitefish": {
       "name": "Ocean whitefish",
-      "season": "Open all year and all depths in the reviewed 2026 rules, subject to place-specific closures.",
+      "season": "Open all year and all depths in the reviewed 2026 and early-2027 rules, subject to place-specific closures.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily and in possession, within the general 20-finfish aggregate; separate from the 10-fish RCG group.",
@@ -682,16 +690,17 @@
     },
     "kelp-bass": {
       "name": "Kelp bass / calico bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -714,16 +723,17 @@
     },
     "sand-bass": {
       "name": "Barred sand bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -746,16 +756,17 @@
     },
     "spotted-bass": {
       "name": "Spotted sand bass / bay bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -782,13 +793,14 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "3 per person daily/in possession, except 1 from March 15 through June 15; included in the general 20-finfish aggregate.",
       "size": "28 in minimum total length. Use this agreed measurement; see the official full text for alternate-length rules.",
       "details": [
         "Identify white seabass: giant/black seabass is protected and may not be retained in this U.S. fishery.",
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.35; OAL file 2026-0917-06S) the alternate-length option is removed; only the 28 in total length counts.",
         "The reviewed CDFW summary and booklet disagree on alternate length; this card uses the 28-in total length that agrees in both sources.",
         "If filleted aboard, minimum 19 in with a one-inch-square silver-skin patch.",
         "An MPA exception for defined pelagic finfish does not automatically authorize white seabass or every fishing method."
@@ -811,11 +823,11 @@
     },
     "yellowtail": {
       "name": "California yellowtail",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession, within the general 20-finfish aggregate.",
@@ -843,16 +855,17 @@
     },
     "bonito": {
       "name": "Pacific bonito",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession, within the general 20-finfish aggregate.",
-      "size": "24 in fork length or 5 lb, with an allowance of up to 5 smaller fish; read §28.32 for the exact size/weight tolerance.",
+      "size": "24 in fork length, with an allowance of up to 5 smaller fish.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.32; OAL file 2026-0917-06S) the 5 lb minimum-weight alternative is removed; only the length counts.",
         "The undersized allowance is included in the ten-fish bag, not additional.",
         "At most ten bonito fillets may be possessed; all count toward the five-fish undersized tolerance and require a one-inch-square skin patch. Keeping fish whole avoids ambiguity."
       ],
@@ -874,16 +887,17 @@
     },
     "barracuda": {
       "name": "California barracuda",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession under the general rule, within the 20-finfish aggregate.",
-      "size": "28 in minimum total length (or the regulation’s defined 17 in alternate length).",
+      "size": "28 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.25; OAL file 2026-0917-06S) the alternate-length option is removed; only the 28 in total length counts.",
         "South of Pigeon Point, within 1,000 yd of the mainland or island mean-high-tide shoreline, metallic/wire leaders are prohibited; check §28.65 before choosing tackle.",
         "If filleted aboard: minimum 17 in with a one-inch-square silver-skin patch."
       ],
@@ -905,11 +919,11 @@
     },
     "yellowfin": {
       "name": "Yellowfin tuna",
-      "season": "Open all year in the reviewed 2026 rules; this card covers U.S. waters.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules; this card covers U.S. waters.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily, included in the general 20-finfish aggregate. The bluefin/albacore extra-limit exception does not apply to yellowfin.",
@@ -936,11 +950,11 @@
     },
     "dorado": {
       "name": "Dorado / mahi-mahi",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession under the general rule, within the 20-finfish aggregate.",
@@ -968,14 +982,13 @@
     },
     "lobster": {
       "name": "California spiny lobster",
-      "season": "Next scheduled season: October 2, 2026 at 6 p.m. Pacific through March 17, 2027; check current notices before fishing.",
+      "season": "Open since October 2, 2026 at 6 p.m. Pacific, through March 17, 2027; check current notices before fishing.",
       "windows": [
         {
           "start": "2026-10-02",
-          "end": "2026-12-31",
+          "end": "2027-03-17",
           "start_at": "2026-10-02T18:00:00-07:00",
-          "requires_opening_review": true,
-          "restriction": "Not before 6 p.m. Pacific on October 2; verify opening notices, health, MPA and local method restrictions."
+          "restriction": "Open through Mar 17, 2027. Hands or hoop nets only; local MPA and Anacapa restrictions apply."
         }
       ],
       "bag": "7 per person daily AND in possession, including retained lobsters at home. This is not a new seven-lobster allowance on top of a retained limit.",
@@ -1026,7 +1039,7 @@
     "Anacapa has additional net/trap and seasonal pelican-area restrictions. Island military operations, harbor/anchorage restrictions and the international maritime boundary require separate access checks.",
     "The selected bottom-depth limit remains in force. A center sounding or broad species depth range does not qualify an entire search area.",
     "These are reviewed summaries, not automatic legal clearance. Source changes, missing checks, health notices and exact position/method can change access; use the linked official rules before fishing.",
-    "Proposals and staff recommendations are not current rules. Pending 2026 measurement amendments and MPA petitions do not change these limits until legally effective and reviewed."
+    "Proposals and staff recommendations are not current rules. A 2026 sport-fishing rulemaking (OAL-approved, effective Jan 1, 2027) removes alternate-length measurements for barracuda, kelp and sand basses and white seabass and the 5 lb alternative for bonito, and restates how total length is measured. The proposed white seabass minimum-size change and MPA petitions are not in effect."
   ],
   "official_map_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map",
   "checks": {
@@ -1512,5 +1525,5 @@
   ],
   "review_record": "jurisdictions/reviews/2026-12-09-california-southern-map-regions.json",
   "approved_rules_content_sha256": "d6f0cb1095665e1002a35b30aaa1126eb5b92712174f6439979d21eed771e988",
-  "rules_review_status": "reviewed"
+  "rules_review_status": "content-needs-review"
 }

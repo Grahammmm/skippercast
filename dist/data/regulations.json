@@ -262,7 +262,7 @@
   "species": {
     "lingcod": {
       "name": "Lingcod",
-      "season": "Apr 1–Dec 31 · boat fishing at all depths in the Central Management Area. Closed Jan 1–Mar 31, including early 2027; CDFW has not yet published a 2027 groundfish summary.",
+      "season": "Apr 1–Dec 31 · boat fishing at all depths in the Central Management Area. Closed Jan 1–Mar 31, including early 2027. CDFW’s 2027 groundfish summary is not out yet.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -272,7 +272,8 @@
       "bag": "2 per person daily; 2 in possession. Separate from the 10-fish RCG limit.",
       "size": "22 in minimum total length.",
       "details": [
-        "Jan 1–Mar 31 is closed to rockfish and lingcod (T14 CCR §27.40(b)(1), printed without a year in the 2026 booklet). The 2027 summary is not out; check CDFW before the Apr 1 opener.",
+        "Jan 1–Mar 31 is closed to rockfish and lingcod (T14 CCR §27.40(b)(1), printed without a year in the 2026 booklet).",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener.",
         "Use one line with no more than two hooks when targeting lingcod, or when lingcod are aboard. Your double-drop rig fits that limit.",
         "Carry a descending device ready for immediate use.",
         "Fillets aboard: at least 14 in, with all skin attached."
@@ -297,7 +298,7 @@
     },
     "rockfish": {
       "name": "Rockfish / rock cod",
-      "season": "Apr 1–Dec 31 · boat fishing at all depths in the Central Management Area. Closed Jan 1–Mar 31, including early 2027; CDFW has not yet published a 2027 groundfish summary.",
+      "season": "Apr 1–Dec 31 · boat fishing at all depths in the Central Management Area. Closed Jan 1–Mar 31, including early 2027. CDFW’s 2027 groundfish summary is not out yet.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -307,7 +308,8 @@
       "bag": "10 total rockfish, cabezon and greenlings combined per person daily and in possession.",
       "size": "No minimum length for retained rockfish. Species must be identified.",
       "details": [
-        "Jan 1–Mar 31 is closed to rockfish and lingcod (T14 CCR §27.40(b)(1), printed without a year in the 2026 booklet). The 2027 summary is not out; check CDFW before the Apr 1 opener.",
+        "Jan 1–Mar 31 is closed to rockfish and lingcod (T14 CCR §27.40(b)(1), printed without a year in the 2026 booklet).",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener.",
         "Within the 10: at most 1 copper, 2 canary, and 2 vermilion/sunset rockfish combined.",
         "No retention of yelloweye, quillback, cowcod or bronzespotted rockfish.",
         "Use one line with no more than two hooks when targeting rockfish, or when rockfish are aboard. Carry a descending device ready for use.",
@@ -333,14 +335,14 @@
     },
     "halibut": {
       "name": "California halibut",
-      "season": "Year-round (T14 CCR §28.15). This card covers waters south of Point Sur. The 2027 booklet is not out; the reviewed rules are the 2026 booklet.",
+      "season": "Year-round (T14 CCR §28.15). The 5-fish limit covers waters south of Point Sur. The 2027 booklet is not out; the reviewed rules are the 2026 booklet.",
       "windows": [
         {
           "start": "2026-01-01",
           "end": "2027-03-31"
         }
       ],
-      "bag": "5 per person daily; 5 in possession.",
+      "bag": "5 per person daily south of Point Sur; 5 in possession there. Except north of Point Sur (Monterey County): 2 per person daily and 2 in possession.",
       "size": "22 in minimum total length.",
       "details": [
         "California halibut only; Pacific halibut has a different season and rules.",
@@ -371,7 +373,8 @@
       "bag": "None: the recreational ocean salmon fishery is closed until its 2027 opening.",
       "size": "Not applicable while the fishery is closed.",
       "details": [
-        "CDFW Central Region page (updated Nov 7, 2026): the recreational ocean salmon fishery is closed for the remainder of the year. 2027 dates are not yet set; check CDFW before any 2027 trip.",
+        "CDFW Central Region page (updated Dec 18, 2026): the recreational ocean salmon fishery is closed for the remainder of the year. 2027 dates are not yet set; check CDFW before any 2027 trip.",
+        "CDFW salmon page: the 2026 recreational ocean salmon fishery has concluded, and 2027 regulations will be determined at the March and April 2027 Pacific Fishery Management Council meetings. The opening dates printed in the 2026 booklet are not confirmed.",
         "2026 booklet (T14 CCR §27.80(e), (f)): closed statewide until the 2027 opening dates; Pigeon Point to the U.S./Mexico border is listed open from Apr 3, 2027, or as changed in-season. This card ends Mar 31, 2027, before that date.",
         "From Jan 1, 2027 (T14 CCR §1.73(c)), an angler holding a salmon with its adipose fin present must give a tissue sample on request.",
         "North of Point Conception: one rod and no more than two single-point, single-shank barbless hooks when targeting salmon or with salmon aboard.",
@@ -470,23 +473,23 @@
     },
     "dungeness": {
       "name": "Dungeness crab",
-      "season": "Open Nov 7, 2026 through Jun 30, 2027 (south of the Mendocino/Sonoma county line). Crab traps are prohibited until at least Jan 1, 2027 and after that depend on CDFW; hoop nets and crab snares were permitted as of Nov 7, 2026.",
+      "season": "Open Nov 7, 2026 through Jun 30, 2027 (south of the Mendocino/Sonoma county line). Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted.",
       "windows": [
         {
           "start": "2026-11-07",
-          "end": "2026-12-31",
-          "restriction": "Open from Nov 7, 2026. Crab traps are prohibited until at least Jan 1, 2027; hoop nets and crab snares are permitted."
+          "end": "2027-01-01",
+          "restriction": "Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted."
         },
         {
-          "start": "2027-01-01",
+          "start": "2027-01-02",
           "end": "2027-06-30",
-          "restriction": "Open through Jun 30, 2027. Crab traps were prohibited until at least Jan 1, 2027; whether traps are allowed after that is a CDFW risk-assessment decision not yet published, so check CDFW before setting a trap. Hoop nets and crab snares were permitted as of Nov 7, 2026."
+          "restriction": "Open through Jun 30, 2027. The trap prohibition lifts at 8:01 a.m. on Jan 2, 2027 (CDFW, Dec 18, 2026) and stays lifted until CDFW changes it; the next risk assessment is expected in mid-January, so check CDFW before setting a trap. Hoop nets and crab snares are permitted."
         }
       ],
       "bag": "When open: 10 per person daily; 10 in possession on a private boat.",
       "size": "5¾ in shell width, measured across the body just in front of the side spines, excluding those spines. Carry a crab gauge.",
       "details": [
-        "Season opening and trap permission are separate. CDFW (Nov 7, 2026): crab traps may not be set or fished in ocean waters, and a Fleet Advisory is in effect; the Oct 30 risk assessment prohibits traps until at least Jan 1, 2027. Check CDFW whale-safe and health notices.",
+        "Season opening and trap permission are separate. CDFW Director declaration, Dec 18, 2026: the recreational crab-trap prohibition in Fishing Zones 1–5 lifts at 8:01 a.m. on Jan 2, 2027; until then it stays in place. A Fleet Advisory asks crabbers to avoid areas where whales are present. Check CDFW whale-safe and health notices.",
         "A crab-trap validation is required to use traps. Maximum 10 deployed traps per person; required escape rings, destruct device, GO ID and buoy markings apply.",
         "Hoop nets and snares have separate gear rules. A trap restriction does not itself close those methods, but the season and health closures still apply.",
         "Check the current hoop-net marking rules and all gear details in §29.80 before setting gear.",
@@ -955,5 +958,5 @@
   ],
   "review_record": "jurisdictions/reviews/2026-11-14-california-central.json",
   "approved_rules_content_sha256": "7cbe11fff7f5dad3324021f80c47b261919a61bdbe28d88538abf0bd2129df9f",
-  "rules_review_status": "reviewed"
+  "rules_review_status": "content-needs-review"
 }
