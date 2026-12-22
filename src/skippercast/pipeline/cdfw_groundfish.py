@@ -17,14 +17,35 @@ SOURCE_ID = 'rules-groundfish'
 AREAS = {'california-northern': 'Northern', 'california-mendocino': 'Mendocino',
          'california-san-francisco': 'San Francisco', 'california-central': 'Central',
          'california-southern': 'Southern'}
-ACCESS = {'open all depths': None, '50 fathom - inshore only': 'shoreward-50fm',
-          '50 fathom - offshore only': 'seaward-50fm', 'closed': 'closed'}
+# A cell is read only when all of it is wording already known. A new word anywhere in it goes to a reader.
+_LINE = (' Take is prohibited {side} of the 50 fathom (300 feet) Rockfish Conservation Area boundary line, which is a '
+         'series of connected waypoints defined in Federal regulations (50 CFR Part 660, Subpart C)')
+CELLS = {'open all depths': None, 'closed - unlawful to possess in all waters': 'closed',
+         ('50 fathom - inshore only' + _LINE.format(side='seaward')).lower(): 'shoreward-50fm',
+         ('50 fathom - offshore only' + _LINE.format(side='shoreward')).lower(): 'seaward-50fm'}
+NEARSHORE_SPECIES = (
+    'Nearshore Rockfish (CCR T14, §1.91(a)(1): black, black and yellow, blue, brown, calico, China, '
+    'copper, gopher, grass, kelp, and olive rockfishes; treefish Cabezon and Greenlings (CCR T14, §28.28 '
+    'and §28.29)'
+)
+OTHER_SPECIES = (
+    'Shelf Rockfish (CCR T14, §1.91(a)(3)): bocaccio; canary, chilipepper, dusky, flag, greenblotched, '
+    'greenspotted, greenstriped, harlequin, honeycomb, Mexican, pink, redstripe, rosethorn, rosy, '
+    'shortbelly, silvergray, speckled, squarespot, starry, stripetail, tiger, vermilion/sunset, widow, '
+    'and yellowtail rockfishes Slope Rockfish (CCR T14, §1.91(a)(4)): aurora, bank, blackgill, '
+    'darkblotched, redbanded, rougheye, sharpchin, shortraker, splitnose, and yellowmouth rockfishes; '
+    'Pacific ocean perch Lingcod (CCR T14, §28.27)'
+)
+RCG_BAG = re.compile(
+    r'(\d+) fish in combination per person, except: Copper rockfish \(PDF\): 1 fish per person '
+    r'Vermilion/sunset rockfish \(PDF\): 4 fish per person combined in Northern Management Area '
+    r'2 fish per person combined in all other areas Canary rockfish \(PDF\): 2 fish per person')
 RESTRICTIONS = {'shoreward-50fm': 'Only shoreward of the legal 50-fathom RCA line; exact position must be checked.',
                 'seaward-50fm': 'Only seaward of the legal 50-fathom RCA line; exact position must be checked.'}
 MONTHS = {name: number for number, name in enumerate(
     ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
 PERIOD = re.compile(r'(?P<m1>[A-Za-z]{3})[a-z]*\.? (?P<d1>\d{1,2}) ?[-–] ?(?P<m2>[A-Za-z]{3})[a-z]*\.? (?P<d2>\d{1,2}): '
-                    r'(?P<what>open all depths|50 fathom - inshore only|50 fathom - offshore only|closed)\b', re.I)
+                    r'(?P<what>.+)')
 
 
 class _Page(HTMLParser):
@@ -76,10 +97,10 @@ def _periods(rows, year, area):
         raise ValueError(f'{area}: unexpected table header')
     periods, expected = [], date(year, 1, 1)
     for row in rows[1:]:
-        if len(row) == 2 and row[0].startswith('Nearshore') and 'Lingcod' in row[1]:
-            continue  # the row that lists the species in each column
-        cells = [PERIOD.match(cell) for cell in row]
-        if len(cells) != 2 or not all(cells):
+        if row == [NEARSHORE_SPECIES, OTHER_SPECIES]:
+            continue  # the row that lists the species in each column, unchanged
+        cells = [PERIOD.fullmatch(cell) for cell in row]
+        if len(cells) != 2 or not all(c and c['what'].rstrip('.').lower() in CELLS for c in cells):
             raise ValueError(f'{area}: unreadable row {" | ".join(row)[:120]!r}')
         spans = {(date(year, MONTHS[c['m1'].lower()], int(c['d1'])), date(year, MONTHS[c['m2'].lower()], int(c['d2'])))
                  for c in cells}
@@ -87,7 +108,7 @@ def _periods(rows, year, area):
         if start != expected or end < start:
             raise ValueError(f'{area}: periods leave a gap or overlap at {expected.isoformat()}')
         expected = end + timedelta(days=1)
-        periods.append((start, end, *(ACCESS[c['what'].lower()] for c in cells)))
+        periods.append((start, end, *(CELLS[c['what'].rstrip('.').lower()] for c in cells)))
     if expected != date(year + 1, 1, 1):
         raise ValueError(f'{area}: periods stop before the end of the year')
     return periods
@@ -109,13 +130,14 @@ def read(body):
                        for start, end, *access in _periods(table['rows'], year, area)]
     statewide = _one([t for t in page.tables if t['title'].startswith('Groundfish Regulations For All Anglers')
                       or t['title'].startswith('Statewide Daily Bag')], 'statewide table')
-    rows = {name: _one([r for r in statewide['rows'] if r and r[0].startswith(name)], name)
-            for name in ('Lingcod', 'RCG Complex')}
+    rows = statewide['rows'][1:]
+    if len(rows) != 2 or not (rows[0][0].startswith('RCG Complex') and rows[1][0] == 'Lingcod (§28.27)'):
+        raise ValueError('statewide table: expected the rockfish group and lingcod rows only')
     numbers = {}
-    for key, cell, pattern in (('lingcod_bag', rows['Lingcod'][1], r'(\d+) fish per person'),
-                               ('lingcod_size', rows['Lingcod'][2], r'(\d+)["”] total length'),
-                               ('rockfish_bag', rows['RCG Complex'][1], r'(\d+) fish in combination per person')):
-        found = re.match(pattern, cell)
+    for key, cell, pattern in (('rockfish_bag', rows[0][1], RCG_BAG),
+                               ('lingcod_bag', rows[1][1], r'(\d+) fish per person'),
+                               ('lingcod_size', rows[1][2], r'(\d+)["”] total length')):
+        found = re.fullmatch(pattern, cell)
         if not found:
             raise ValueError(f'statewide table: unreadable {key} {cell[:80]!r}')
         numbers[key] = int(found[1])
@@ -208,14 +230,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--registry', type=Path, required=True)
     parser.add_argument('--page', type=Path, required=True, help='saved HTML of the groundfish summary page')
-    parser.add_argument('--write', action='store_true', help='put differing official windows into the registry')
+    parser.add_argument('--proposal', type=Path,
+                        help='new file for the registry with differing official windows; an existing file is refused')
     args = parser.parse_args(argv)
     registry = json.loads(args.registry.read_text())
     result = assess(registry, args.page.read_text())
     print(json.dumps(result, indent=1))
-    if args.write and result['state'] == 'differs':
-        args.registry.write_text(json.dumps(propose(registry, result['differences'], result['year']),
-                                            indent=2, ensure_ascii=False) + '\n')
+    if args.proposal and result['state'] == 'differs':
+        proposed = propose(registry, result['differences'], result['year'])
+        try:
+            with args.proposal.open('x') as handle:  # never over a registry, a reviewer's edit or another proposal
+                handle.write(json.dumps(proposed, indent=2, ensure_ascii=False) + '\n')
+        except FileExistsError:
+            print(f'proposal not written: {args.proposal} already exists')
+            return 1
     return 0
 
 

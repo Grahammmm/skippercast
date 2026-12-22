@@ -15,21 +15,26 @@ from skippercast.pipeline.regulations import watch_jobs
 
 HEAD = ('<tr><th>Nearshore (PDF) Rockfish, Cabezon, and Greenlings</th>'
         '<th>Shelf (PDF) and Slope (PDF) Rockfish and Lingcod</th></tr>'
-        '<tr><td>Nearshore Rockfish: black, blue</td><td>Shelf Rockfish: bocaccio. Lingcod (§28.27)</td></tr>')
+        f'<tr><td>{tables.NEARSHORE_SPECIES}</td><td>{tables.OTHER_SPECIES}</td></tr>')
+RCG = ('10 fish in combination per person, except: Copper rockfish (PDF): 1 fish per person Vermilion/sunset rockfish '
+       '(PDF): 4 fish per person combined in Northern Management Area 2 fish per person combined in all other areas '
+       'Canary rockfish (PDF): 2 fish per person')
+LINE = (' Take is prohibited {} of the 50 fathom (300 feet) Rockfish Conservation Area boundary line, which is a series '
+        'of connected waypoints defined in Federal regulations (50 CFR Part 660, Subpart C)')
 CLOSED = 'Closed - unlawful to possess in all waters'
-INSHORE = '50 Fathom - Inshore Only Take is prohibited seaward of the line'
-OFFSHORE = '50 Fathom - Offshore Only Take is prohibited shoreward of the line'
+INSHORE = '50 Fathom - Inshore Only' + LINE.format('seaward')
+OFFSHORE = '50 Fathom - Offshore Only' + LINE.format('shoreward')
 OPEN_YEAR = [('Jan 1 - Mar 31', CLOSED, CLOSED), ('April 1 - December 31', 'Open all depths', 'Open all depths')]
 SOUTHERN = [('Jan 1 - Mar 31', CLOSED, CLOSED), ('April 1 - June 30', 'Open All Depths', 'Open All Depths'),
             ('July 1 - Sep 30', INSHORE, INSHORE), ('Oct 1 - Dec 31', CLOSED, OFFSHORE)]
 
 
-def page(southern=SOUTHERN, updated='June 23, 2026', bag='2 fish per person'):
+def page(southern=SOUTHERN, updated='June 23, 2026', bag='2 fish per person', size='22" total length', rcg=RCG):
     parts = [f'<main><h2>Regulations</h2><p><strong>Regulations Updated {updated}. <!-- note --></strong></p>',
              '<h2>Statewide Daily Bag Limits</h2><table><caption>Groundfish Regulations For All Anglers and Spearfishing'
              ' Divers</caption><tr><th>Species</th><th>Daily Bag Limit</th><th>Min. Size Limit</th></tr>'
-             '<tr><td>RCG Complex includes all species of Rockfishes</td><td>10 fish in combination per person, except'
-             f':</td><td>None</td></tr><tr><td>Lingcod (§28.27)</td><td>{bag}</td><td>22" total length</td></tr></table>']
+             f'<tr><td>RCG Complex includes all species of Rockfishes</td><td>{rcg}</td><td>None</td></tr>'
+             f'<tr><td>Lingcod (§28.27)</td><td>{bag}</td><td>{size}</td></tr></table>']
     for area in tables.AREAS.values():
         rows = ''.join(f'<tr><td><strong>{when}: {left}</strong></td><td><strong>{when}: {right}</strong></td></tr>'
                        for when, left, right in (southern if area == 'Southern' else OPEN_YEAR))
@@ -76,6 +81,13 @@ def test_a_new_bag_limit_is_reported_and_left_for_a_reviewer_to_word():
     page(SOUTHERN[:3]),
     page([SOUTHERN[0], SOUTHERN[2], SOUTHERN[3]]),
     page([SOUTHERN[0], ('April 1 - December 31', INSHORE, OFFSHORE)]),
+    page([SOUTHERN[0], ('April 1 - December 31', 'Open all depths', 'Open all depths except closed to lingcod')]),
+    page([SOUTHERN[0], *SOUTHERN[1:2], ('July 1 - Sep 30', INSHORE + ' Lingcod may not be taken.', INSHORE), SOUTHERN[3]]),
+    page(bag='2 fish per person except lingcod prohibited'),
+    page(size='22" total length except 30" minimum in one area'),
+    page(rcg=RCG.replace('Canary rockfish (PDF): 2', 'Canary rockfish (PDF): 1')),
+    page().replace('olive rockfishes', 'olive rockfishes (kelp closed)', 1),
+    page().replace('</table>', '<tr><td>All groundfish</td><td>0</td><td></td></tr></table>', 1),
     page(updated='December 28, 2026'),
     page().replace('Central Management Area', 'Middle Area'),
     '<main>Access Denied</main>',
@@ -119,11 +131,16 @@ def test_the_region_receipt_carries_the_verdict_only_for_a_page_read_today(tmp_p
     assert written['regulations-health.json'].get('groundfish_tables', {}).get('state') == expected
 
 
-def test_the_command_writes_the_proposal_only_when_asked(tmp_path, capsys):
-    saved, target = tmp_path / 'page.html', tmp_path / 'regulations.json'
+def test_the_command_writes_only_a_new_proposal_file_and_never_over_anything(tmp_path, capsys):
+    saved, target, proposal = tmp_path / 'page.html', tmp_path / 'regulations.json', tmp_path / 'proposal.json'
     saved.write_text(page([SOUTHERN[0], ('April 1 - December 31', 'Open all depths', 'Open all depths')]))
     target.write_text(json.dumps(registry()))
-    tables.main(['--registry', str(target), '--page', str(saved)])
-    assert json.loads(target.read_text()) == registry() and '"differs"' in capsys.readouterr().out
-    tables.main(['--registry', str(target), '--page', str(saved), '--write'])
-    assert json.loads(target.read_text())['species']['lingcod']['windows'] == [{'start': '2026-04-01', 'end': '2026-12-31'}]
+    command = ['--registry', str(target), '--page', str(saved)]
+    assert tables.main(command) == 0 and not proposal.exists() and '"differs"' in capsys.readouterr().out
+    assert tables.main([*command, '--proposal', str(proposal)]) == 0
+    assert json.loads(proposal.read_text())['species']['lingcod']['windows'] == [{'start': '2026-04-01', 'end': '2026-12-31'}]
+    proposal.write_text('a reviewer edited this')
+    for losing in (proposal, target):
+        before = losing.read_text()
+        assert tables.main([*command, '--proposal', str(losing)]) == 1 and losing.read_text() == before
+    assert json.loads(target.read_text()) == registry()
