@@ -1,0 +1,1 @@
+- New place pages for Stearns Wharf and six beaches: Bolsa Chica, Carlsbad, Carpinteria, Corona del Mar, Crystal Cove and Capistrano Beach. Each gives hours, fees and what the owner says about fishing.

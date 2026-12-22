@@ -67,6 +67,7 @@ import {pagesVersion, notFoundPage} from '../advisor/pages/data.ts';
 import type {PageDeps} from '../advisor/pages/data.ts';
 import {portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
 import {speciesPage, speciesPageKey, SPECIES_MAX_AGE} from '../advisor/pages/species.ts';
+import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts';
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
 import {boatPage, BOAT_MAX_AGE} from '../advisor/pages/boat.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
@@ -775,6 +776,10 @@ const portRoute = (c: Context<AppEnv>): Promise<Response> => {
 };
 advisorPublic.get('/ports/:id', portRoute); advisorPublic.get('/ports/:id/', portRoute); advisorPublic.get('/ports/', c => servePage(c, PORT_MAX_AGE, () => Promise.resolve(null)));
 
+// The two lists the page trails lead to.
+const indexOptions = (env: Env) => ({places: publicPagesSettings(env).enabled});
+advisorPublic.get('/ports', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(portsIndexPage(language, settings, indexOptions(env)))));
+advisorPublic.get('/species', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(speciesIndexPage(language, settings, indexOptions(env)))));
 advisorPublic.get('/species/:key', async c => {
   const segment = c.req.param('key'), key = speciesPageKey(segment);
   if (segment === IN_SEASON) return servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(inSeasonPage(language, settings, pagesDeps.clock)));
@@ -789,7 +794,7 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env)}), {status: 200, headers: {
+  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env), places: publicPagesSettings(env).enabled, weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });
 

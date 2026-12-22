@@ -5,7 +5,9 @@ owner never counts as a distinct one, and stored matches are redone against one 
 registry or match rule never adds a boat or an owner; one boat page is never two boats, and one owner
 under two spellings is never two owners); every zone says its boats are only "likely"
 identified; two shown zones can never be differenced down to one or two boats; no block wholly inside protected areas is
-shown, and protected areas that cannot be read stop the build; a CRFS -9999 is unavailable, never a zero catch; a changed
+shown, and protected areas that cannot be read stop the build; blocks are ordered by the tested survey value only,
+among the blocks really shown; a reach table that cannot be read or lacks a trip type, and inputs that leave no usable
+trip, stop the build and leave the earlier map as it was; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
 """
@@ -18,11 +20,12 @@ import stat
 import tempfile
 import types
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from skippercast import http
 from skippercast.fleet.grounds import __main__ as cli
-from skippercast.fleet.grounds import zones
+from skippercast.fleet.grounds import depth, zones
 from skippercast.paths import repo_root
 
 PORT = (35.0, -120.0)
@@ -48,13 +51,28 @@ def area(name, *rings):
 
 
 FAR_AREA = area("Far Reserve", square(-130.0, 40.0, -129.0, 41.0))
-CRFS_URL, AREAS_URL = "https://example.test/crfs/0", "https://example.test/areas/0"
+CRFS_URL, AREAS_URL, LINE_URL = (f"https://example.test/{name}/0" for name in ("crfs", "areas", "line"))
+SHORE_LIMIT = {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward", "open_species": "all"}
 
 
-def layers(blocks, areas=(FAR_AREA,)):
-    """A ``get`` for both layers of a zone build."""
+def depth_rules(folder, *limits):
+    path = Path(folder) / "depth.json"
+    path.write_text(json.dumps({"species_group": "rcgl", "not_in_group": ["Sanddab"], "reviewed": {"from": "2026-01-01", "to": "2026-12-31"}, "limits": limits,
+                                "line": {"source": "line-test", "fathoms": 50, "south_of": 36.0, "ends": [36.0, 34.0], "names": ["coast"]}}))
+    return str(path)
+
+
+def depth_line(lon):
+    return {"attributes": {"area_name": "coast", "START_Fath": 50}, "geometry": {"paths": [[[lon, 36.0], [lon, 34.0]]]}}
+
+
+def layers(blocks, areas=(FAR_AREA,), lines=None):
+    """A ``get`` for the layers of a zone build; the depth line may be asked for only when a test gives one."""
     def get(url):
-        fields, features = (zones.AREA_FIELDS, areas) if url.startswith(AREAS_URL) else (zones.CRFS_FIELDS, blocks)
+        if url.startswith(LINE_URL) and lines is None:
+            raise AssertionError("the depth line was asked for although no trip was under a limit")
+        fields, features = ((zones.AREA_FIELDS, areas) if url.startswith(AREAS_URL) else
+                            (depth.LINE_FIELDS, lines) if url.startswith(LINE_URL) else (zones.CRFS_FIELDS, blocks))
         doc = ({"fields": [{"name": n} for n in fields], "name": "layer"} if url.endswith("?f=json")
                else {"features": list(features)})
         return types.SimpleNamespace(body=json.dumps(doc).encode())
@@ -72,6 +90,14 @@ class TripsTest(unittest.TestCase):
         self.assertEqual(zones.trip_range("1.5 Day Trip"), 50.0)
         self.assertEqual([zones.trip_range(f"{h} Hour") for h in (6, 8, 12, 24)], [8.0, 15.0, 25.0, 50.0])
         self.assertIsNone(zones.trip_range("Whale Watch"))
+
+    def test_a_reach_table_replaces_the_assumed_reach_or_is_refused(self):
+        table = zones.parse_ranges([["half", 12], ["full", 30.5]])
+        self.assertEqual([zones.trip_range(t, table) for t in ("Half Day", "Full Day", "1/2 Day")], [12.0, 30.5, None])
+        for bad in ([], None, {}, 7, [["half"]], [["", 5]], [["(", 5]], [["half", 0]], [["half", -1]], [["half", 1000]],
+                    [["half", None]], [["half", float("nan")]], [["half", 12], ["full", "far"]]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "reach table"):
+                zones.parse_ranges(bad)
 
     def test_only_matched_group_trips_from_area_ports_once(self):
         base = {"date": "2026-07-04", "boat": "A", "landing_slug": "l", "trip_type": "1/2 Day Trip", "anglers": 10,
@@ -255,6 +281,7 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(by["1-2"]["fleet"]["trips"], 3)          # only full-day trips reach the far block
         self.assertTrue(all(z["fleet"]["boats"] >= 3 and z["fleet"]["owners"] >= 3 for z in rows))
         self.assertEqual(by["1-1"]["track_data"], "none")
+        self.assertEqual({z["survey"]["anglers"] for z in rows}, {"private and rental boats"})
         shares = [z["score"]["observed_share"] for z in rows]
         self.assertAlmostEqual(sum(shares), 1.0, places=4)
         self.assertAlmostEqual(sum(z["score"]["expected_share"] for z in rows), 1.0, places=4)
@@ -281,6 +308,17 @@ class ZonesTest(unittest.TestCase):
         far = next(z for z in rows if z["zone"] == "1-2")
         self.assertEqual((far["fleet"]["boats"], far["fleet"]["ports"], far["score"]["distance_nm"]),
                          (6, ["harbor-a", "harbor-b"], 0.6))
+
+    def test_blocks_are_ordered_by_survey_samples_times_catch_per_angler(self):
+        # Most samples and best catch per angler each point to another block; neither decides alone, and ties share.
+        blocks, _ = zones.parse_blocks([feature("1-1", 35.0, -120.02, samples=30, recent=1.0),
+                                        feature("1-2", 35.0, -120.05, samples=8, recent=5.0),
+                                        feature("1-3", 35.0, -120.08, samples=20, recent=2.0),
+                                        feature("1-4", 35.0, -120.10, samples=1, recent=9.0)])
+        bands, _ = zones.fleet_bands(self.trips)
+        rows, _ = zones.build_zones(blocks, bands, {"harbor-a": PORT}, season="summer", group="rcgl")
+        self.assertEqual({z["zone"]: z["score"]["survey_rank"] for z in rows},
+                         {"1-1": 0.375, "1-2": 0.75, "1-3": 0.75, "1-4": 0.125})
 
     def test_differencing_check_flags_a_one_boat_difference(self):
         t = {x.key: x for x in self.trips + [trip(99, "lone", "lone-owner", 25.0)]}
@@ -373,7 +411,7 @@ class ZonesCommandTest(unittest.TestCase):
             registry_file = Path(tmp) / "registry.json"
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-2", "owner-2"])))
             args = argparse.Namespace(region="XX", registry=str(registry_file), area="area-1", group="rcgl", crfs_source="crfs-test",
-                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
+                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
                                     layer_url=CRFS_URL, areas_url=AREAS_URL)
             # Three blocks: two wholly inside the reserve, one partly.
@@ -391,6 +429,33 @@ class ZonesCommandTest(unittest.TestCase):
             self.assertNotIn("vessel-", json.dumps(doc))
             self.assertEqual((doc["zones"][0]["fleet"]["boats"], doc["zones"][0]["fleet"]["owners"],
                               doc["zones"][0]["fleet"]["boat_identity"]), (4, 3, "likely"))
+            self.assertEqual((doc["method"]["trip_range_source"], doc["zones"][0]["score"]["survey_rank"]), ("assumed", 0.5))
+            mapped = json.loads((Path(tmp) / "zones" / "zones-area-1-rcgl.geojson").read_text())["features"]
+            self.assertEqual([f["properties"]["survey_rank"] for f in mapped], [0.5])
+            # A private reach table decides which blocks a trip reaches: the open block is about 4 nm out.
+            table = Path(tmp) / "reach.json"
+            for nm, count in ((3.0, 0), (5.0, 1)):
+                table.write_text(json.dumps([["1/2", nm]]))
+                reached = argparse.Namespace(**{**vars(args), "reach_table": str(table)})
+                summary = cli.run_zones(reached, get, region=region, region_port=lambda c: "harbor-a",
+                                        layer_url=CRFS_URL, areas_url=AREAS_URL)
+                method = json.loads((Path(tmp) / "zones" / "zones-area-1-rcgl.json").read_text())["method"]
+                self.assertEqual((summary["zones"]["shown"], method["trip_range_nm"], method["trip_range_source"]),
+                                 (count, [["1/2", nm]], "private table"))
+            # A day under a shore-side limit: the block west of the line loses its trips, the one east of it does not.
+            args.depth_rules = depth_rules(tmp, SHORE_LIMIT)
+            for lon, count in ((-120.04, 0), (-120.20, 1)):
+                lined = layers([feature("1-3", 35.0, -120.08)], lines=[depth_line(lon)])
+                summary = cli.run_zones(args, lined, region=region, region_port=lambda c: "harbor-a",
+                                        layer_url=CRFS_URL, areas_url=AREAS_URL, line_url=LINE_URL)
+                self.assertEqual((summary["zones"]["shown"], summary["trips_under_depth_limit"]), (count, {"shoreward": 4}))
+            built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
+            for lines, wrong in (([], "incomplete"), ([depth_line(-119.90)], "sea side")):
+                with self.assertRaisesRegex(ValueError, wrong):
+                    cli.run_zones(args, layers([feature("1-3", 35.0, -120.08)], lines=lines), region=region,
+                                  region_port=lambda c: "harbor-a", layer_url=CRFS_URL, areas_url=AREAS_URL, line_url=LINE_URL)
+            self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
+            args.depth_rules = depth_rules(tmp)
             # A protected area that cannot be read, before or after a good one, or a cut-off answer: no new map, and
             # the earlier one stays as it was.
             built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
@@ -404,6 +469,43 @@ class ZonesCommandTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incomplete" if more else "readable boundary"):
                     cli.run_zones(args, cut, region=region, region_port=lambda c: "harbor-a",
                                   layer_url=CRFS_URL, areas_url=AREAS_URL)
+            # No stored boat-day, or no boat length to match by: every trip would drop out, which must not read as a
+            # map without zones. The build stops before it asks for a layer, and the earlier map stays.
+            pages, stored = Path(tmp) / "counts" / "boat-pages.json", counts_file.read_text()
+            lengths = pages.read_text()
+
+            def no_fetch(url):
+                raise AssertionError("a layer was asked for")
+            for path, text, wrong in ((counts_file, "", " 0 stored boat-days, 4 boat-page lengths"), (pages, "{}", " 0 boat-page lengths"),
+                                      (pages, json.dumps({"boat-0": {"length_ft": None}}), " 0 boat-page lengths"),
+                                      (pages, None, " 0 boat-page lengths")):
+                with self.subTest(path=path.name, text=text):
+                    path.unlink() if text is None else path.write_text(text)
+                    with self.assertRaisesRegex(ValueError, wrong):
+                        cli.run_zones(args, no_fetch, region=region, region_port=lambda c: "harbor-a",
+                                      layer_url=CRFS_URL, areas_url=AREAS_URL)
+                    counts_file.write_text(stored)
+                    pages.write_text(lengths)
+            # Every input is there and readable, but they do not fit together. The second table fits all rows but one.
+            strangers = {"vessels": [{**v, "name": f"Other {v['id']}"} for v in registry(["o", "p", "q", "r"])["vessels"]]}
+            full_day = stored + json.dumps({**rows[0], "date": "2026-07-09", "trip_type": "Full Day Trip"}) + "\n"
+            args.reach_table = str(table)
+            for path, text, wrong in ((pages, json.dumps({"other-boat": {"length_ft": 51.0}}), "no usable trip.*'unmatched': 4"),
+                                      (registry_file, json.dumps({"vessels": []}), "no usable trip.*'unmatched': 4"),
+                                      (registry_file, json.dumps(strangers), "no usable trip.*'unmatched': 4"),
+                                      (counts_file, stored.replace("Rockfish", "Bonito"), "no usable trip.*'no-group-catch': 4"),
+                                      (Path(args.depth_rules), Path(args.depth_rules).read_text().replace("2026", "2025"),
+                                       "no usable trip.*'no-depth-rule': 4"),
+                                      (table, json.dumps([["halfday", 5.0]]), "no reach for these trip types.*1/2 Day Trip"),
+                                      (counts_file, full_day, "no reach for these trip types: .'Full Day Trip'.")):
+                with self.subTest(path=path.name, wrong=wrong):
+                    before = path.read_text()
+                    path.write_text(text)
+                    with self.assertRaisesRegex(ValueError, wrong):
+                        cli.run_zones(args, no_fetch, region=region, region_port=lambda c: "harbor-a",
+                                      layer_url=CRFS_URL, areas_url=AREAS_URL)
+                    path.write_text(before)
+            args.reach_table = None
             self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
             # The same rows, but this registry knows only two owners: nothing may be shown.
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-1", "owner-1"])))
@@ -435,10 +537,11 @@ class ZonesCommandTest(unittest.TestCase):
                 {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
                 for i, (name, port, owner) in enumerate(vessels)]}))
             args = argparse.Namespace(region="XX", registry=str(registry), area=mapped, group="rcgl", counts=None,
-                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
+                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
             self.written = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.geojson").read_text())
+            self.document = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.json").read_text())
             return summary["zones"]["shown"], summary["trips_skipped"].get("unmatched", 0)
 
     def test_the_written_map_never_gives_one_owner_away(self):
@@ -453,6 +556,23 @@ class ZonesCommandTest(unittest.TestCase):
                     seen = {f["properties"]["zone"]: tuple(f["properties"][k] for k in ("trips", "boats", "owners", "evidence_partial"))
                             for f in self.written["features"]}
                     self.assertEqual(seen, {"1-1": (3, 3, 3, False), "1-2": middle, "1-3": (3, 3, 3, False)})
+
+    def test_a_block_left_out_by_the_last_check_leaves_the_order_and_the_shares(self):
+        # With the step rule switched off, the two middle blocks of the map above give one owner away: the last check drops
+        # both. They hold the most samples, so a rank or a share that still counts them is wrong for the two others.
+        rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A" if c in "abc" else "Town B") for c in "abcdef"]
+        vessels = [(f"Boat {c}", "harbor-a" if c in "abc" else "harbor-b", o) for c, o in zip("abcdef", "ABCABD", strict=True)]
+        blocks = (("1-1", 34.95, -120.0, 2.0, 3.0, 10), ("1-2", 35.083, -120.0, 2.0, 3.0, 40),
+                  ("1-4", 35.1, -120.0, 2.0, 3.0, 50), ("1-3", 35.217, -120.0, 2.0, 3.0, 30))
+        with mock.patch.object(zones, "_hold_back_small_steps", return_value=set()):
+            self.assertEqual(self.shown([rows], vessels, points=(PORT, (35.167, -120.0)), blocks=blocks), (2, 0))
+        self.assertEqual(self.document["summary"]["zones"]["differencing_suppressed"], 2)
+        self.assertEqual({f["properties"]["zone"]: f["properties"]["survey_rank"] for f in self.written["features"]},
+                         {"1-1": 0.25, "1-3": 0.75})
+        scores = {z["zone"]: z["score"] for z in self.document["zones"]}
+        self.assertEqual({zone: (s["survey_rank"], s["observed_share"]) for zone, s in scores.items()},
+                         {"1-1": (0.25, 0.25), "1-3": (0.75, 0.75)})
+        self.assertAlmostEqual(sum(s["expected_share"] for s in scores.values()), 1.0, places=4)
 
     def test_one_boat_page_in_two_windows_never_counts_as_two_boats(self):
         # One page printed at two ports, where the registry has a same-length namesake with another owner in each.
@@ -497,7 +617,7 @@ class ZonesCommandTest(unittest.TestCase):
     def test_privacy_floor_cannot_be_lowered(self):
         with self.assertRaises(SystemExit):
             cli.main(["zones", "--region", "XX", "--area", "a", "--crfs-source", "s", "--registry", "r.json",
-                      "--protected-source", "p", "--min-boats", "2"])
+                      "--protected-source", "p", "--depth-rules", "d.json", "--min-boats", "2"])
 
     def test_catalog_sources_give_the_layer_address(self):
         listed = json.loads((repo_root() / "catalog" / "sources.json").read_text())["sources"]

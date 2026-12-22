@@ -167,8 +167,16 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.equal(await expiry(NOW), NOW + 300000, 'the first paint at noon must not immediately expire');
   assert.equal(await expiry(NOW + 60000), NOW + 360000);
   assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
-  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
+  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s Combined seas 1 ft/);
   assert.match(visible(await page()), /4 knots of wind and 1 foot of swell, 10 seconds apart/);
+  const calm = {...wave.hourly};
+  Object.assign(wave.hourly, {wave_height: calm.wave_height.map(() => 10.6), swell_wave_height: calm.swell_wave_height.map(() => 0.2), swell_wave_period: calm.swell_wave_period.map(() => 13)});
+  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas 11 ft/);
+  assert.match(visible(await page()), /0 feet of swell, 13 seconds apart\. Combined seas, with wind waves: 11 ft\./);
+  wave.hourly.wave_height = calm.wave_height.map(() => null);
+  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas –/);
+  assert.match(visible(await page()), /No combined seas reading/);
+  Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
   const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
   assert.match(await fishBadge('lingcod'), /data-trip-for="all boat[^"]*">6\/10/);

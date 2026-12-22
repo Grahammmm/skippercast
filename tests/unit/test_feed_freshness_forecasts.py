@@ -101,6 +101,7 @@ def test_unreadable_intelligence_layers_are_never_fresh(reply):
 
 def test_a_stalled_model_opens_one_issue_through_the_real_report_and_closes_on_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(freshness, "run_all", lambda *_args, **_kwargs: (0, "feeds"))
+    monkeypatch.setattr(freshness, "check_app", lambda *_args, **_kwargs: (0, "app"))  # test_feed_freshness_app.py
     calls, issues = [], []
 
     def github(*args):

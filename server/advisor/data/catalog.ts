@@ -15,6 +15,7 @@ import speciesDrivers from '../../../catalog/advisor/species-drivers.json' with 
 import portAliases from '../../../catalog/advisor/port-aliases.json' with {type: 'json'};
 import speciesSynonyms from '../../../catalog/advisor/species-synonyms.json' with {type: 'json'};
 import mpaNotice from '../../../catalog/advisor/mpa-notice.json' with {type: 'json'};
+import protectedAreas from '../../../catalog/advisor/protected-areas.json' with {type: 'json'};
 import publicGrounds from '../../../catalog/advisor/public-grounds.json' with {type: 'json'};
 import datedRules from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import protectedSpecies from '../../../catalog/advisor/protected.json' with {type: 'json'};
@@ -34,7 +35,7 @@ import fishBrainAccess from '../../../catalog/advisor/fish-brain-access.json' wi
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
-  lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
+  lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, protectedAreas, publicGrounds,
   datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay, fishBrainWeek, fishBrainHabitat, fishBrainSurf,
   fishBrainLaunches, fishBrainBeachAlerts, fishBrainTides, fishBrainBarReport, fishBrainMpaTake, fishBrainAccess,
 };

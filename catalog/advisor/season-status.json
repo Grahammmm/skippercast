@@ -296,6 +296,17 @@
    "spans": [
     {
      "from": "2026-12-22",
+     "through": "2027-01-02",
+     "status": "open",
+     "text": "Open through July 30, 2027. No crab traps until 8:01 a.m. on January 2, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-03",
      "through": "2027-07-30",
      "status": "open",
      "text": "Open through July 30, 2027.",
@@ -340,6 +351,17 @@
    "spans": [
     {
      "from": "2026-12-22",
+     "through": "2027-01-02",
+     "status": "open",
+     "text": "Open through July 30, 2027. CDFW reopened the stretch from Cape Mendocino to Ten Mile on December 14. No crab traps until 8:01 a.m. on January 2, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-03",
      "through": "2027-07-30",
      "status": "open",
      "text": "Open through July 30, 2027. CDFW reopened the stretch from Cape Mendocino to Ten Mile on December 14.",
@@ -363,6 +385,18 @@
    "spans": [
     {
      "from": "2026-12-22",
+     "through": "2027-01-02",
+     "status": "open",
+     "text": "Open in the ocean through June 30, 2027. San Francisco and San Pablo bays are always closed. No crab traps until 8:01 a.m. on January 2, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline=#page=52",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-03",
      "through": "2027-06-30",
      "status": "open",
      "text": "Open in the ocean through June 30, 2027. San Francisco and San Pablo bays are always closed.",
@@ -802,6 +836,16 @@
      "sources": [
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-02-28",
+     "status": "closed",
+     "text": "Closed to boats from January 1 through February 28, 2027. Shore anglers and divers can fish all year.",
+     "sources": [
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
      ],
      "read": "2026-12-22"
     }

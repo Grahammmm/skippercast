@@ -105,6 +105,7 @@ export interface Variables {
   owner: string;                      // the signed-in user id on private routes
   feeds: R2Bucket | null;             // FEEDS, metered, or null when unbound or degraded (server/cost-ceiling.ts)
   degraded: boolean;                  // past today's cost ceiling: no R2 reads, last-known copies
+  embed: string | undefined;          // set only by routes/widget.ts: the policy of an answer other sites may frame
   fleetJob: JobClaims;                // the verified job identity on /api/fleet/jobs/* (routes/fleet.ts requireFleetJob)
 }
 

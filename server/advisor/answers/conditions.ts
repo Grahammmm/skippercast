@@ -7,6 +7,7 @@
 // word for the reference boat (answers/comfort.ts), and the NWS small craft /
 // gale / hazardous seas alerts the daily feed recorded for the region's zones.
 // Never a catch number, never a clearance.
+import {bySeriousness} from '../../../packages/coast/src/alert-order.ts';
 import {addDays, daysBetween, localParts, PACIFIC, realDate} from './time.ts';
 import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
@@ -119,11 +120,11 @@ export function singleDay(text: string | null | undefined, now: number, tz = PAC
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Feed = any;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-/** `end` is the model's meta.data_end_time: an hour after it reads unknown, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
+/** `end` is the model's meta.data_end_time: an hour after it reads unknown, and so does an hour listed twice, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
 export function forecastSample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
   const h = data?.hourly, i = Array.isArray(h?.time) ? h.time.indexOf(time) : -1;
   if (end !== null && time > end) return null;
-  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
+  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || h.time.indexOf(time, i + 1) >= 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
   return h[key][i];
 }
 
@@ -135,6 +136,25 @@ export function forecastSample(data: Feed, key: string, time: number, unit: stri
 export function forecastPointsMatch(feed: Feed, region: Region): boolean {
   const expected = region.forecast_points.map(p => [p.id, p.latitude, p.longitude]);
   return JSON.stringify(feed?.forecast?.requested_points) === JSON.stringify(expected);
+}
+
+/**
+ * Every hour a point's forecast spans (epoch seconds, ascending): the GFS and GFS-Wave timestamps, with the hours missing between them. Reading GFS
+ * timestamps alone hid rough water whenever GFS skipped an hour the wave model had. An hour neither model has still counts, so it reads as a gap.
+ */
+export function forecastTimes(feed: Feed, point: number): number[] {
+  const m = feed?.forecast?.models ?? {};
+  const listed = (id: string): number[] => { const times = m[id]?.data?.[point]?.hourly?.time; return Array.isArray(times) ? times.filter((t: unknown): t is number => finite(t) && Number.isFinite(new Date(t * 1000).getTime())) : []; };
+  const gfs = listed('gfs_global');
+  if (!gfs.length) return [];
+  const known = [...new Set([...gfs, ...(m.ncep_gfswave016?.error ? [] : listed('ncep_gfswave016'))])].sort((a, b) => a - b), out: number[] = [];
+  for (const time of known) {
+    const last = out.at(-1);
+    // A longer jump is a broken timestamp, not a gap in one run.
+    if (last !== undefined && time - last <= HORIZON_DAYS * 86400) for (let t = last + 3600; t < time; t += 3600) out.push(t);
+    out.push(time);
+  }
+  return out;
 }
 
 export interface Hour extends FeedHour {time: number}
@@ -262,9 +282,7 @@ export function windowsAt(feed: Feed, region: Region, pointId: string) {
   const error = point < 0 || feed?.region_id !== region.id ? 'regional forecast unavailable'
     : !forecastPointsMatch(feed, region) ? 'forecast locations do not match this regional release' : null;
   const byDate = new Map<string, {hour: number; time: number}[]>();
-  const times = feed?.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time;
-  if (!error && Array.isArray(times)) for (const time of times) {
-    if (!finite(time) || !Number.isFinite(new Date(time * 1000).getTime())) continue;
+  if (!error) for (const time of forecastTimes(feed, point)) {
     const {date, hour} = localParts(time * 1000, region.timezone);
     const day = byDate.get(date) ?? [];
     day.push({time, hour});
@@ -345,14 +363,13 @@ export function marineNotices(daily: Feed, zones: readonly string[], additional?
         onset: a.onset ?? null, effective: a.effective ?? null, ends: a.ends ?? null, expires: a.expires ?? null});
     }
   }
-  const rank = (e: string) => /gale|storm|hurricane/i.test(e) ? 0 : /small craft/i.test(e) ? 1 : /hazardous seas/i.test(e) ? 2 : 3;
-  return rows.sort((a, b) => rank(a.event) - rank(b.event));
+  return rows.sort(bySeriousness);
 }
 
 /**
  * NWS alerts the daily feed recorded for the region's marine zones
  * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
- * [from, to] (epoch ms). Small craft, gale and hazardous seas come first.
+ * [from, to] (epoch ms). The most serious comes first: day.advisory names it.
  */
 export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
   const out: Advisory[] = [];
