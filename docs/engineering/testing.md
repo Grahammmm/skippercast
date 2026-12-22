@@ -29,7 +29,7 @@ python scripts/run_core_tests.py --scope live       # the live-conditions gate
 
 The root `conftest.py` turns bytecode writing off (`sys.dont_write_bytecode`, and `PYTHONDONTWRITEBYTECODE=1` for subprocesses) so a test run leaves no `__pycache__` in the checkout.
 
-The classes still run under `unittest` (the research workflows use `python -m unittest research.tests.gis.test_<name>`).
+The classes still run under `unittest` (`python -m unittest research.tests.gis.test_<name>`).
 
 ### Parallel runs
 
@@ -90,7 +90,7 @@ The rebuild ([docs/plans/front-end/](../plans/front-end/README.md)) adds the lan
 
 Before a PR, run the full list in [AGENTS.md → Before opening a PR](../../AGENTS.md#before-opening-a-pr).
 
-Other `scripts/check_*.py` files are not tests: `check_feed_freshness.py` and `check_saved_trips.py` run in scheduled workflows against production, and `check_estero_review_change.py`, `check_nbs_modeling_scheme.py` and `check_point_buchon_rov_access_change.py` watch external sources for research.
+Other `scripts/check_*.py` files are not tests: `check_feed_freshness.py` and `check_saved_trips.py` run in scheduled workflows against production.
 
 `npm test` and CI collect the same top-level `tests/test_*.mjs` glob, including
 `test_species_fit.mjs`. The test-layout contract rejects any `.mjs` module under

@@ -301,6 +301,9 @@ test('gates before fit: rules, alerts and closures veto with no place named', ()
   const warned = {...DAY, alerts: {...DAY.alerts, [coastal]: {...DAY.alerts[coastal], alerts: [{event: 'Gale Warning', onset: `${DAY.date}T05:00:00-08:00`, ends: `${DAY.date}T18:00:00-08:00`}]}}};
   cases.push([evaluateSpot(SKIFF, inputs({day: warned})), 'skip', /NWS Gale Warning covers this coast during your trip/]);
   cases.push([evaluateSpot(shore('cayucos-beach', {}), inputs({day: warned, local_surf: surfCheck(2)})), 'skip', /NWS Gale Warning covers this coast/]);
+  // The feed lists the lesser alert first: the answer still names the warning (AGE-5688).
+  const both = {...warned, alerts: {...warned.alerts, [coastal]: {...warned.alerts[coastal], alerts: [{...warned.alerts[coastal].alerts[0], event: 'Small Craft Advisory'}, ...warned.alerts[coastal].alerts]}}};
+  cases.push([evaluateSpot(SKIFF, inputs({day: both})), 'skip', /NWS Gale Warning covers this coast during your trip/]);
   const unchecked = {...DAY, alerts: {...DAY.alerts, [coastal]: {...DAY.alerts[coastal], checked_at: null}}};
   cases.push([evaluateSpot(SKIFF, inputs({day: unchecked})), 'cannot-recommend', /alert check for this coast is missing, old or dated after the replay time/]);
   const mpa = {...DAY, closures: {...DAY.closures, places: {...DAY.closures.places, 'psl-diablo-near': [{name: 'Test SMR', how: 'inside'}], 'psl-diablo-far': [{name: 'Test SMR', how: 'touches'}]}}};

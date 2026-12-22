@@ -142,6 +142,11 @@ test('verdict source outside agreement additions is unchanged', async () => {
   // SC1222-05: only the explicit unit argument changed in the long-period hold.
   assert.equal(source.split('longPeriodHour(rated, tz, lang, u)').length, 2);
   source = source.replace('longPeriodHour(rated, tz, lang, u)', 'longPeriodHour(rated, tz, lang)');
+  // AGE-5688: only the alert sentence changed: the most serious alert leads, with its start when it is later.
+  for (const [added, before] of [[/import \{(?:hazardStartMs|bySeriousness)\}.*\n/g, ''], [/\/\*\*\n \* The most serious alert leads\.[\s\S]*?\n\}\n\n/g, ''],
+    [/alertSentence\(brief\.alerts, [^\n]*, limit\);/g, 'c.alert(alert.event, limit);']]) {
+    assert.ok(added.test(source), String(added)); source = source.replace(added, before);
+  }
   const stripped = source.replace(/, agreement: (?:staleAgreement \? null : agreement|null)/g, '').split('\n').filter(line => !/agreement|Agreement/.test(line)).join('\n');
   assert.equal(createHash('sha256').update(stripped).digest('hex'), 'f7e95b3fec90ff2f6e603f5e33305536270e12ebf48ef9e18c6005301147a196');
 });

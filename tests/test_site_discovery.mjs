@@ -3,6 +3,7 @@
 // static robots.txt and sitemap.xml. FE-61 dropped v1's share card with
 // dist/index.html; these checks keep it from going missing again.
 import assert from 'node:assert/strict';
+import {PLACE_PATHS, placeContent, placeHtml, placePage, placesIndex} from '../server/places.ts';
 import test from 'node:test';
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
@@ -144,10 +145,12 @@ test('each public page has one consistent answer, address and link preview witho
   const {sitemap} = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
   const plain = s => s.replaceAll('&amp;', '&').replaceAll('&#39;', "'");
   const titles = new Set(), descriptions = new Set();
-  for (const url of sitemap) {
+  // Place pages are in the generated sitemap (test_page_guard.mjs) and meet the same standard.
+  for (const url of [...sitemap, ...PLACE_PATHS.map(path => ORIGIN + path)]) {
     const path = new URL(url).pathname;
     const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
-    const page = SERVER_PAGES.includes(path)
+    const place = path.startsWith('/places/') ? placeContent(placePage(path.slice('/places/'.length)), null, ORIGIN) : path === '/places' ? placesIndex() : null;
+    const page = place ? placeHtml(place, read('coast-readable.html'), ORIGIN) : SERVER_PAGES.includes(path)
       ? await (await serveCoastPage(new Request('https://alternate.example' + path + '?region=unknown&target=example'), {
           template: read('coast-readable.html'), regions: {}, publicOrigin: 'https://alternate.example',
           fetcher: async () => { throw Error('offline'); },
@@ -181,7 +184,8 @@ test('each public page has one consistent answer, address and link preview witho
     assert.equal(ld.breadcrumb['@type'], 'BreadcrumbList');
     assert.deepEqual(ld.breadcrumb.itemListElement, [
       {'@type': 'ListItem', position: 1, name: 'SkipperCast', item: ORIGIN + '/'},
-      {'@type': 'ListItem', position: 2, name: heading, item: url},
+      ...path.startsWith('/places/') ? [{'@type': 'ListItem', position: 2, name: 'Places to fish', item: ORIGIN + '/places'}] : [],
+      {'@type': 'ListItem', position: path.startsWith('/places/') ? 3 : 2, name: heading, item: url},
     ]);
   }
 });

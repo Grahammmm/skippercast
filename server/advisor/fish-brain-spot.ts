@@ -79,6 +79,7 @@
 // RecFIN month table (fish-brain-fit.ts), when the input carries it; `fit_basis` says what it was read from. It never
 // gates: no decision, reason or window reads it. Without the table, or for a fish with no row, fit stays 'insufficient
 // evidence'.
+import {bySeriousness} from '../../packages/coast/src/alert-order.ts';
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -600,7 +601,7 @@ function alertGate(day: FrozenDay, role: string, asOf: number, from: number | nu
   if (!zone || zone[1].status !== 'ok' || !checkedBy(zone[1].checked_at, asOf) || asOf - checked > ALERT_MAX_H * 3600_000)
     return {unchecked: 'the NWS marine alert check for this coast is missing, old or dated after the replay time'};
   if (from === null || to === null) return {};
-  const hit = zone[1].alerts.find(a => {
+  const hit = [...zone[1].alerts].sort(bySeriousness).find(a => {
     const on = a.onset ? Date.parse(a.onset) / 1000 : -Infinity, end = a.ends ? Date.parse(a.ends) / 1000 : Infinity;
     return on < to && end > from;
   });
@@ -621,8 +622,14 @@ function beachGate(inp: SpotInputs, place: string, at: number, from: number | nu
     || !checkedBy(c.checked_at, at) || at - Date.parse(c.checked_at) > ALERT_MAX_H * 3600_000)
     return {unchecked: 'the NWS beach hazard check (high surf, beach hazards, rip current, coastal flood) for this place is missing, malformed, old or dated after the replay time', check: null};
   if (from === null || to === null) return {check: c};
-  const hit = c.alerts.find(a => kinds(a) && (a.begin ? Date.parse(a.begin) / 1000 : -Infinity) < to && (a.end ? Date.parse(a.end) / 1000 : Infinity) > from);
-  return hit ? {active: `an NWS ${hit.event} for this beach zone covers your free time${hit.end ? ` (in force until ${PACIFIC_TIME.format(new Date(hit.end))} Pacific)` : ''}`, check: c} : {check: c};
+  const [hit, ...rest] = [...c.alerts].sort(bySeriousness).filter(a => kinds(a) && (a.begin ? Date.parse(a.begin) / 1000 : -Infinity) < to && (a.end ? Date.parse(a.end) / 1000 : Infinity) > from);
+  if (!hit) return {check: c};
+  // The leading alert's end is not the end of the hazard while another one over the free time runs on: that one is named too.
+  const endOf = (a: {end: string | null}) => a.end ? Date.parse(a.end) : Infinity;
+  const longest = rest.reduce((x, a) => endOf(a) > endOf(x) ? a : x, hit);
+  const until = (a: {end: string | null}) => a.end ? `in force until ${PACIFIC_TIME.format(new Date(a.end))} Pacific` : 'no end time given';
+  const words = longest !== hit ? ` (${until(hit)}; an NWS ${longest.event} also covers it, ${until(longest)})` : hit.end ? ` (${until(hit)})` : '';
+  return {active: `an NWS ${hit.event} for this beach zone covers your free time${words}`, check: c};
 }
 
 /** Rules gate for the trip date: do-not-target when every target species is closed, a missing check when none is open. */

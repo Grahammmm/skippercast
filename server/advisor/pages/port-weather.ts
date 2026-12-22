@@ -1,5 +1,6 @@
 // One local 6 am to 6 pm outlook per port. Only use the port's bound forecast point,
 // marine zones and station identities. Unavailable inputs never become calm.
+import {alertOrder} from '../../../packages/coast/src/alert-order.ts';
 import {marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
 import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
@@ -29,8 +30,7 @@ const PORT_ALERTS = new Set([
 ]);
 // Lead with warnings across all zones, then advisories and watches (NWSI 10-315, p. 23).
 // Preserve the feed reader's ordering for ties.
-export const alertOrder = (event: string) => /warning\s*$/i.test(event) ? 0 :
-  /advisory\s*$/i.test(event) ? 1 : /watch\s*$/i.test(event) ? 2 : 3;
+export {alertOrder};
 
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
 
@@ -58,7 +58,8 @@ function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
   // Keep an earlier bulletin in the lead until the event ends or a fresh
   // check replaces it. Its expiry alone cannot describe a later ride.
   const mentions = (to: number) => records.filter(a => !(a.start > to || a.end <= now));
-  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions};
+  const after = (to: number) => records.filter(a => a.start > to);
+  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions, after};
 }
 
 // Use the same exclusive deadline as the open page. Keep the shared
@@ -127,10 +128,10 @@ function dailyRide(rides: Ride[]): Ride {
   return rides.includes('bumpy') ? 'bumpy' : 'nice';
 }
 
-export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps) {
+export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps, pointId?: string) {
   const read = feedReader(deps);
   const [daily, intel] = await Promise.all([dailyFeed(region, read), intelligenceFeed(region, read)]);
-  const point = portForecastPoint(port), points = region.forecast_points ?? [];
+  const point = pointId ?? portForecastPoint(port), points = region.forecast_points ?? [];
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
   const waters = area?.marine_zones;
@@ -208,9 +209,6 @@ export async function portWeather(region: Region, port: string, date: string, no
   const warnings = alerts.mentions(through)
     .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || Number(a.expiredAt !== null) - Number(b.expiredAt !== null))
     .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i);
-  // Known alerts that start after the chart's last hour. The page leads with today; a reader that says
-  // "none listed" must count these too.
-  const later = alerts.mentions(Infinity).filter(a => a.start > through);
   const feels = alerts.during(now, through).length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
@@ -255,6 +253,8 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
+  // A page that says "no alert" must also know of one that starts after the last block, such as tonight.
+  const later = alerts.after(through).sort((a, b) => a.start - b.start);
   return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
