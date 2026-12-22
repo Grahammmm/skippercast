@@ -38,11 +38,13 @@ export const SPECIES_MAX_AGE = 900;       // 08: edge 15 min
 interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]}
 // A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
 // and what it eats (species-guides.json, AGE-3645).
-interface SpeciesGuide {names: SpeciesPage['names']; rules_key: string | null; description: SpeciesPage['description']; cues: {en: string[]; es: string[]};
-  guide: {where: string; when: string; bait: string | null}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
+// Text with no Spanish yet shows its English on both pages.
+interface SpeciesGuide {names: {en: string; es?: string}; rules_key: string | null; description: {en: string; es?: string}; cues: {en: string[]; es?: string[]};
+  guide: {where: string; when: string; bait: string | null; how?: string | null; apart?: string | null; eat?: string}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
 const GUIDES = speciesGuides.species as Record<string, SpeciesGuide>;
 const ALIASES = speciesGuides.aliases as Record<string, string>;
-const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key, {...g, parent: null}]))};
+const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key,
+  {sources: g.sources, names: {en: g.names.en, es: g.names.es ?? g.names.en}, description: {en: g.description.en, es: g.description.es ?? g.description.en}, parent: null}]))};
 interface Lookalike {lookalikes: string[]; source: string}
 const LOOKALIKES = lookalikes.species as Record<string, Lookalike>;
 const COASTS = coasts.regions as {id: string; name: string}[];
@@ -111,9 +113,9 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam".
-  const spoken = language === 'en' && !/^(?:California|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
-  const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
+  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish".
+  const spoken = language === 'en' && !/^(?:California|China|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const answers = (['where', 'when', 'how', 'bait', 'apart', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
 <dl class="adv-facts">${facts.map(f => html`<div><dt>${copy.guideFacts[f]}</dt><dd lang="${f === 'scientific' ? 'la' : 'en'}">${guide.facts[f]}</dd></div>`)}</dl>
@@ -237,7 +239,8 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const name = page.names[language];
   const look = lookalikeEntry(key);
   const guide = Object.hasOwn(GUIDES, key) ? GUIDES[key]! : null;
-  const cues = guide ? guide.cues[language] : speciesCues(key, language);
+  const cues = guide ? guide.cues[language] ?? guide.cues.en : speciesCues(key, language);
+  const english = guide && language === 'es' && !guide.description.es ? html` lang="en"` : '';
   const release = PROTECTED.find(p => p.key === key && p.must_release);
   const reminder = release ? html`<p class="adv-warn">${copy.releaseReminder}
 <a href="${release.source}" rel="noopener">${copy.releaseSource}</a></p>` : undefined;
@@ -274,7 +277,7 @@ ${release ? card : ''}
 ${open?.top}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
-<p>${page.description[language]}</p>
+<p${english}>${page.description[language]}</p>
 ${guide ? html`<p class="adv-note">${guideSources(guide, copy, language)}</p>` : ''}
 ${release || open ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
 ${guide ? '' : html`<p><strong>${rating.monthly} · ${season ? Math.round(season.points) : 0}/10</strong> · <time datetime="${today}">${today}</time></p>
@@ -286,7 +289,7 @@ ${season ? html`<p>${rating.season}</p>
 </section>
 <section class="adv-card" aria-labelledby="id-title">
 <h2 id="id-title">${copy.idHeading}</h2>
-${cues.length ? html`<ul class="adv-list">${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
+${cues.length ? html`<ul class="adv-list"${english}>${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
 ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">${others.map(k => html`<li><a href="/species/${k}${lang}">${PAGES[k]!.names[language]}</a></li>`)}</ul>` : ''}
 </section>
 ${open?.questions}
