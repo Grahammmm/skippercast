@@ -1,0 +1,1 @@
+- The coastal report, methods and about pages now say they are a planning aid, not a navigation chart, as the map and port pages already did.
