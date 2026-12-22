@@ -71,27 +71,50 @@ for (const lang of ['en', 'es']) {
   }
 }
 
-/** The page state at one instant, read once (no retries), so a blank capture cannot pass later. */
-function paintState(page: Page) {
-  return page.evaluate(() => {
-    const splash = document.querySelector('main.splash');
-    const root = document.getElementById('root');
-    return {
-      splash: !!splash,
-      title: splash?.querySelector('h1')?.textContent?.trim() ?? '',
-      line: splash?.querySelector('p')?.textContent?.trim() ?? '',
-      outline: splash ? parseFloat(getComputedStyle(splash, '::after').height) || 0 : 0,
-      rootText: (root?.innerText ?? '').trim().length,
+/** What is on the page at one instant, read once (no retries), so a blank capture cannot pass later. */
+interface PaintState {splash: boolean; title: string; line: string; outline: number; rootText: number}
+/** The first contentful paint. `served`: the shell was already in the parsed page, before any app script ran. */
+interface FirstPaint extends PaintState {served: boolean}
+type PaintWindow = Window & {paintState: () => PaintState; served?: boolean; paints: string[]; firstPaint?: FirstPaint};
+
+/**
+ * Record the state at the first contentful paint, from inside the page. The stylesheet blocks rendering, so
+ * before that paint there is nothing on screen to judge, however long a busy runner takes to get there.
+ */
+async function watchFirstPaint(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as PaintWindow;
+    w.paintState = () => {
+      const splash = document.querySelector('main.splash');
+      const root = document.getElementById('root');
+      return {
+        splash: !!splash,
+        title: splash?.querySelector('h1')?.textContent?.trim() ?? '',
+        line: splash?.querySelector('p')?.textContent?.trim() ?? '',
+        outline: splash ? parseFloat(getComputedStyle(splash, '::after').height) || 0 : 0,
+        rootText: (root?.innerText ?? '').trim().length,
+      };
     };
+    // "interactive" comes after the HTML is parsed and before module scripts run.
+    document.addEventListener('readystatechange', () => { w.served ??= !!document.querySelector('main.splash h1'); });
+    // Read the observer's entries: the fixed test clock (page.clock) empties performance.getEntries().
+    w.paints = [];
+    new PerformanceObserver(list => {
+      w.paints.push(...list.getEntries().map(entry => entry.name));
+      if (!w.firstPaint && w.paints.includes('first-contentful-paint')) w.firstPaint = {...w.paintState(), served: !!w.served};
+    }).observe({type: 'paint', buffered: true});
   });
 }
-type PaintState = Awaited<ReturnType<typeof paintState>>;
+const paintState = (page: Page) => page.evaluate(() => (window as unknown as PaintWindow).paintState());
+const firstPaint = (page: Page) => page.evaluate(() => (window as unknown as PaintWindow).firstPaint ?? null);
 /** Not blank: the loading shell with its name, line and drawn outline, or an already rendered trip. */
 const painted = (s: PaintState) => s.splash ? s.title === 'SkipperCast' && /Opening|Abriendo/.test(s.line) && s.outline > 100 : s.rootText > 0;
+const shellFirst = (s: FirstPaint | null) => !!s && s.served && painted(s);
 
 test('F29 the first paint on a throttled phone shows the app shell, not a blank page', async ({page}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
   const scope = await guest(page);
+  await watchFirstPaint(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', {rate: THROTTLED_MOBILE.cpu});
   await cdp.send('Network.emulateNetworkConditions', {offline: false, latency: THROTTLED_MOBILE.latency,
@@ -101,32 +124,56 @@ test('F29 the first paint on a throttled phone shows the app shell, not a blank 
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**' + scope + 'data/san-diego*.json', async route => { await held; await route.fallback(); });
   await page.route('**' + scope + 'data/south*.json', async route => { await held; await route.fallback(); });
-  const opened = Date.now();
   await page.goto(scope + '?place=san-diego', {waitUntil: 'commit'});
-  for (const at of [100, 500]) {
-    await page.waitForTimeout(Math.max(0, at - (Date.now() - opened)));
-    // Read the state at the capture instant and judge that value, never a later one.
-    const state = await paintState(page);
-    const shot = await page.screenshot();
-    await info.attach(`first-paint-${at}ms.png`, {body: shot, contentType: 'image/png'});
-    await info.attach(`first-paint-${at}ms.json`, {body: JSON.stringify(state), contentType: 'application/json'});
-    expect(painted(state), `capture at ${at} ms: ${JSON.stringify(state)}`).toBe(true);
-  }
+  // Wait for the paint, not for a time. The state was recorded once, at that paint, so waiting cannot improve it.
+  await expect.poll(() => firstPaint(page), {message: 'the page never painted any content'}).not.toBeNull();
+  const first = await firstPaint(page);
+  await info.attach('first-paint.json', {body: JSON.stringify(first), contentType: 'application/json'});
+  await info.attach('first-paint.png', {body: await page.screenshot(), contentType: 'image/png'});
+  expect(shellFirst(first), `first paint: ${JSON.stringify(first)}`).toBe(true);
+  // The page does not go blank after that while the forecast is still loading.
+  await page.waitForTimeout(400);
+  const later = await paintState(page);
+  await info.attach('still-loading.png', {body: await page.screenshot(), contentType: 'image/png'});
+  expect(painted(later), `400 ms after the first paint: ${JSON.stringify(later)}`).toBe(true);
   release();
 });
 
-// Negative control for F29: the same capture check rejects a page that is blank when captured.
-test('F29 the first-paint check rejects a blank page at capture time', async ({page}, info) => {
+// Negative controls for F29: the same first-paint record rejects pages that open blank or half drawn.
+test('F29 the first-paint check rejects a blank page', async ({page}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
   const scope = await guest(page);
-  await page.route('**' + scope, route => route.fulfill({contentType: 'text/html', body: '<!doctype html><div id="root"></div>'}));
+  await watchFirstPaint(page);
+  const styled = '<style>body{background:#062f39}.splash::after{content:"";display:block;height:300px}</style>';
+  const splash = '<main class="splash"><h1>SkipperCast</h1><p>Opening your coast…</p></main>';
+  let body = '';
+  await page.route('**' + scope, route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width">' + body}));
+
+  // Never any content: the browser draws its background and nothing else.
+  body = styled + '<div id="root"></div>';
   await page.goto(scope);
-  const blank = await paintState(page);
-  expect(blank).toEqual({splash: false, title: '', line: '', outline: 0, rootText: 0});
-  expect(painted(blank)).toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as unknown as PaintWindow).paints)).toEqual(['first-paint']);
+  expect(await paintState(page)).toEqual({splash: false, title: '', line: '', outline: 0, rootText: 0});
+  expect(shellFirst(await firstPaint(page))).toBe(false);
+
+  // Blank until a script draws the shell: complete when it appears, but the served page was empty.
+  body = styled + `<div id="root"></div><script type="module">document.getElementById('root').innerHTML = '${splash.replaceAll('</', '<\\/')}'</script>`;
+  await page.goto(scope);
+  await expect.poll(() => firstPaint(page)).toMatchObject({splash: true, outline: 300, served: false});
+  expect(painted(await paintState(page))).toBe(true);
+  expect(shellFirst(await firstPaint(page))).toBe(false);
+
   // A splash without its outline (the skeleton missing) is not enough either.
-  await page.setContent('<!doctype html><div id="root"><main class="splash"><h1>SkipperCast</h1><p>Opening your coast…</p></main></div>');
-  expect(painted(await paintState(page))).toBe(false);
+  body = `<div id="root">${splash}</div>`;
+  await page.goto(scope);
+  await expect.poll(() => firstPaint(page)).toMatchObject({splash: true, outline: 0, served: true});
+  expect(shellFirst(await firstPaint(page))).toBe(false);
+
+  // And the check does accept the same shell once its outline is drawn.
+  body = styled + `<div id="root">${splash}</div>`;
+  await page.goto(scope);
+  await expect.poll(() => firstPaint(page)).not.toBeNull();
+  expect(shellFirst(await firstPaint(page))).toBe(true);
 });
 
 /** Computed ::after of the splash and of its first line: the skeleton and progress bar. */

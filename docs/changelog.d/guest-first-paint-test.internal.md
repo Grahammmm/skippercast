@@ -1,0 +1,1 @@
+- The guest first-paint browser test now judges the page at its first contentful paint instead of 100 ms after opening, so a busy CI runner no longer fails it.
