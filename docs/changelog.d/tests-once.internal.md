@@ -1,0 +1,1 @@
+- CI runs each test suite once per Python version: Python without extra packages on 3.11, Node on 3.13, everything on 3.13 in the full suite. About 9 runner-minutes less per run.
