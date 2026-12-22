@@ -1,4 +1,4 @@
-// Fishing Friend audience test set (spec 012 FR-005, AgentOrange AGE-937): 5 questions per way of fishing x region
+// Fishing Friend audience test set (spec 012 FR-005, AGE-937): 5 questions per way of fishing x region
 // group in tests/fixtures/advisor/audience-questions.json, plus 3 with no way of fishing said or saved. This offline run
 // goes with the rules tests (test_advisor_rules.mjs) on every change; scripts/advisor/eval.mjs --questions runs the same
 // file live in the private preview for a reader to score reply_must (SC-002). Contracts and the bugs they catch:
