@@ -24,7 +24,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     // Read each feed once, also when the evening asks for tomorrow.
     const read = feedReader(pagesDeps), reads = new Map<string, Promise<unknown>>();
     const feeds = (url: string) => { if (!reads.has(url)) reads.set(url, read(url)); return reads.get(url)!; };
-    const today = localDate(now, region.timezone), on = (date: string): Promise<Weather | null> => portWeather(region, place.port, date, now, {feeds}).catch(() => null);
+    const today = localDate(now, region.timezone), on = (date: string): Promise<Weather | null> => portWeather(region, place.port, date, now, {feeds}, place.point_id).catch(() => null);
     let weather = await on(today);
     if (weather && !weather.remaining.length) weather = await on(addDays(today, 1)); // the outlook covers 6 am to 6 pm
     // A stated alert check or forecast must not outlive its own clock.

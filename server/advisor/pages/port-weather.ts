@@ -128,10 +128,10 @@ function dailyRide(rides: Ride[]): Ride {
   return rides.includes('bumpy') ? 'bumpy' : 'nice';
 }
 
-export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps) {
+export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps, pointId?: string) {
   const read = feedReader(deps);
   const [daily, intel] = await Promise.all([dailyFeed(region, read), intelligenceFeed(region, read)]);
-  const point = portForecastPoint(port), points = region.forecast_points ?? [];
+  const point = pointId ?? portForecastPoint(port), points = region.forecast_points ?? [];
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
   const waters = area?.marine_zones;

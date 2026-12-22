@@ -13,7 +13,9 @@ import {publicPageTags} from '../packages/coast/src/public-page.ts';
 import type {portWeather} from './advisor/pages/port-weather.ts';
 
 type SourceKey = keyof typeof places.sources;
-interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; port: string; title: string; description: string;
+interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; county?: string; port: string;
+  /** A forecast point of its own, for a place no home port covers (Catalina). Its button then opens the list of places. */
+  point_id?: string; title: string; description: string;
   /** A standing water-quality problem at the place, with the page that gives today's status. Never today's status itself. */
   water?: {words: string; url: string; link: string; sources: SourceKey[]};
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
@@ -29,6 +31,7 @@ export const placePage = (id: string): Page | null => PAGES.find(p => p.id === i
 const link = (url: string, text: string) => `<a href="${esc(url)}"${url.startsWith('/') ? '' : ' rel="noopener"'}>${esc(text)}</a>`;
 const day = (iso: string) => new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(`${iso}T12:00:00Z`));
 const planner = (port: string) => `/?place=${port}&view=port`;
+const plan = (p: Page) => p.point_id ? '/?view=places' : planner(p.port);
 const portName = (id: string) => portData.ports.find(p => p.id === id)?.name ?? id;
 const launchOf = (p: Page) => launchData.launch_points.find(l => l.id === p.launch);
 /** [latitude, longitude] of the place in its own source record. */
@@ -37,7 +40,7 @@ export function placePoint(p: Page): [number, number] {
   const launch = launchOf(p), pier = pierData.piers.find(x => x.source_objectid === p.ref);
   return launch ? [launch.latitude, launch.longitude] : [pier!.point[1]!, pier!.point[0]!];
 }
-const countyOf = (p: Page) => PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
+const countyOf = (p: Page) => p.county ?? PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
 /** The NWS office that issues beach and coastal flood alerts for the county. */
 const officeOf = (p: Page): [string, string] => countyOf(p) === 'Monterey' ? ['https://www.weather.gov/mtr/', 'NWS San Francisco Bay Area'] : ['Orange', 'San Diego'].includes(countyOf(p)) ? ['https://www.weather.gov/sgx/', 'NWS San Diego'] : ['https://www.weather.gov/lox/', 'NWS Los Angeles'];
 const miles = (a: [number, number], b: [number, number]) =>
@@ -61,7 +64,7 @@ function forecast(p: Page, w: Weather | null): string {
   const alert = named ? `<p><strong>${esc(named)}</strong> Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
-  if (!w || !rows.length) return `${head}${alert}<p>No current forecast could be read here. ${link(planner(p.port), 'Open the planner')} for the next days.</p>${beach}`;
+  if (!w || !rows.length) return `${head}${alert}<p>No current forecast could be read here. ${link(plan(p), 'Open the planner')} for the next days.</p>${beach}`;
   return `${head}${alert}<p>NOAA model forecast for ${dated.format(rows[0]!.from)} at ${esc(w.pointName ?? portName(p.port))}, on open water. It can differ from the water at the ${p.kind === 'pier' ? 'pier' : 'launch'}.</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Wind and swell forecast"><table><thead><tr><th scope="col">Time (Pacific)</th><th scope="col">Wind</th><th scope="col">Swell</th></tr></thead><tbody>${rows.map(b =>
     `<tr><td>${time.format(b.from)} – ${time.format(b.to + 1)}</td><td>${span(b.day!.wind_kt, 'kt')}</td><td>${span(b.day!.swell_ft, 'ft')}${b.day!.swell_period_s ? ` at ${b.day!.swell_period_s} s` : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -88,7 +91,7 @@ export function placeContent(p: Page, weather: Weather | null, origin: string): 
 <h1>${esc(p.name)}</h1>
 <p><strong>${esc(p.answer)}</strong></p>
 <p class="small">Source: ${source(p.answerSource)}.</p>
-${p.water ? `<p><strong>${esc(p.water.words)}</strong> ${link(p.water.url, p.water.link)} before you go in or fish from the sand.</p>\n` : ''}<p><a class="button" href="${esc(planner(p.port))}">See this week near ${esc(portName(p.port))} in the planner</a></p>
+${p.water ? `<p><strong>${esc(p.water.words)}</strong> ${link(p.water.url, p.water.link)} before you go in or fish from the sand.</p>\n` : ''}<p><a class="button" href="${esc(plan(p))}">${p.point_id ? 'Choose a place in the planner' : `See this week near ${esc(portName(p.port))} in the planner`}</a></p>
 ${forecast(p, weather)}
 <h2>Key facts</h2><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 <h2>${esc(a![0])}</h2><p>${esc(a![1])}</p>
@@ -113,7 +116,7 @@ export function placesIndex(): PlaceContent {
   };
   const sections = coasts.regions.map(c => {
     const ports = portData.ports.filter(p => area(p.region, '') === c.id), piers = PIERS.filter(p => area(p[3], p[2]) === c.id);
-    const launches = PAGES.filter(p => p.launch && ports.some(o => o.id === p.port));
+    const launches = PAGES.filter(p => p.kind !== 'pier' && ports.some(o => o.id === p.port));
     return `<h2 id="${c.id}">${esc(c.name)} coast</h2>
 <h3>Ports, launches and beaches</h3><ul>${ports.map(p => { const {launch, beach} = ACCESS[p.id]!;
       return `<li>${link(planner(p.id), p.name)}${launch?.url ? ` · launch: ${link(launch.url, launch.name)}` : ''}${beach ? ` · beach: ${link(beach.url, beach.name)}` : ''}</li>`; }).join('')}</ul>
