@@ -55,7 +55,7 @@ class IndexLevelTests(unittest.TestCase):
             calls.append(url)
             return text.encode()
 
-        with mock.patch.object(fetch, 'http', fake_http), mock.patch.object(fetch, 'ecmwf_base', lambda m, c: fetch.ECMWF_AWS):
+        with mock.patch.object(fetch, 'http', fake_http), mock.patch.object(fetch, '_FAILED', set()):
             plan = fetch.plan_step(model, cycle, 24, [('wind_u', ('10u',)), ('gust', ('gust_a', '10u')), ('gone', ('gust_a',))])
         self.assertEqual(calls, [fetch.index_url(model, cycle, 24, fetch.ECMWF_AWS)])
         url = fetch.ecmwf_url(model, cycle, 24, fetch.ECMWF_AWS)

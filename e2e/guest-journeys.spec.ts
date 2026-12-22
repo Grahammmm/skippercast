@@ -2,7 +2,8 @@
 // (1440 px) width, so that parallel fixes cannot silently break each other. Each test walks one journey end to end on the
 // built edition with a synthetic saved forecast and no network (e2e/guest-edition.ts):
 //   1. first visit: the place picker, its modes and ports, and no sideways scroll;
-//   2. plan a shore trip: Shore → Morro Bay opens the shore day (breakers, shore conditions, shore rules);
+//   2. plan a shore trip: Shore → Morro Bay opens the shore day (breakers, shore conditions, shore rules), and without a
+//      land alert check it says so and shows no score;
 //   3. plan a boat trip: the boat-day planner routes the first leg around mapped boundaries, and with no weather routing
 //      the share is blocked ("Comparison only. No schedule or sharing.");
 //   4. plan a charter: Charter → Morro Bay says ask the landing, and the fleet leads to the port's boats;
@@ -40,7 +41,16 @@ test.describe('guest AAA journeys', () => {
     expect(await sideScroll(page)).toBe(false);
   });
 
+  test('a shore trip without a land alert check says so and shows no score', async ({page}) => {
+    await page.goto(scope + `?place=morro-bay#seeDay:trip:Shore:${DAY}:7:surfperch`);
+    await expect(page.getByRole('heading', {level: 1, name: 'Check the coast'})).toBeVisible();
+    await expect(page.getByRole('main')).toContainText('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.');
+    await expect(page.getByRole('main')).not.toContainText(/Shore comfort\s*\d/);
+    expect(await sideScroll(page)).toBe(false);
+  });
+
   test('plan a shore trip', async ({page}) => {
+    scope = await serveGuest(page, {warning: null});
     await page.goto(scope);
     await page.getByRole('group', {name: 'Fishing from'}).getByRole('button', {name: 'Shore', exact: true}).click();
     await page.getByRole('button', {name: 'Morro Bay', exact: true}).click();

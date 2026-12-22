@@ -1,0 +1,1077 @@
+{
+ "about": "What is open in the ocean, by fish and area (AGE-3645). Every span is a dated reading of the official page beside it: `from` and `through` are the days the text is true, `read` is the day a person or agent read the page. server/advisor/pages/season-status.ts shows a span only inside its dates and for max_age_days after it was read; on any other day the page says to check CDFW. To refresh: read each page again, correct the text and dates, then change `read`. Never move `read` without reading the page.",
+ "max_age_days": 30,
+ "areas": {
+  "northern": {
+   "name": "Northern",
+   "line": "Oregon border to Cape Mendocino",
+   "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
+  },
+  "mendocino": {
+   "name": "Mendocino",
+   "line": "Cape Mendocino to Point Arena",
+   "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino"
+  },
+  "san-francisco": {
+   "name": "San Francisco",
+   "line": "Point Arena to Pigeon Point",
+   "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco"
+  },
+  "central": {
+   "name": "Central",
+   "line": "Pigeon Point to Point Conception",
+   "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central"
+  },
+  "southern": {
+   "name": "Southern",
+   "line": "Point Conception to the Mexico border",
+   "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+  }
+ },
+ "answers": {
+  "rockfish": {
+   "question": "Is rockfish season open?",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "text": "By boat, yes in the Northern, Mendocino and Central areas through December 31. San Francisco needs a check. South of Point Conception, nearshore rockfish are closed by boat, and deeper species are open only outside the 50-fathom line. Shore anglers and divers can fish all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "text": "By boat, no. Rockfish and lingcod are closed to boats in every California area from January 1 through March 31, 2027. Shore anglers and spear divers are exempt from the season, but size, bag and protected area rules still apply.",
+     "sources": [
+      "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  "dungeness": {
+   "question": "Is Dungeness crab season open?",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-01-01",
+     "text": "Yes, in most ocean waters. It is closed from Reading Rock to Cape Mendocino for a health hazard, and always closed inside San Francisco Bay. Crab traps are banned north of Point Conception until 8:01 a.m. on January 2, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-02",
+     "through": "2027-06-30",
+     "text": "Yes, in most ocean waters. It is closed from Reading Rock to Cape Mendocino for a health hazard, and always closed inside San Francisco Bay. CDFW set the trap ban to lift at 8:01 a.m. on January 2, 2027. Look for a newer notice before you set traps.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  "salmon": {
+   "question": "Is ocean salmon season open?",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "text": "No. The ocean salmon season is closed in all of California for the rest of 2026. CDFW says the 2027 dates will be set at meetings in March and April 2027. This covers the ocean only: rivers have their own rules.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "text": "Not that we can confirm. The 2026 ocean season is over, and CDFW says the 2027 dates will be set at meetings in March and April 2027. This covers the ocean only: rivers have their own rules.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  "lobster": {
+   "question": "Is spiny lobster season open?",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-03-17",
+     "text": "Yes. Recreational spiny lobster season runs through March 17, 2027. The daily limit is seven, each at least 3¼ inches along the upper shell. Everyone taking lobster needs a Spiny Lobster Report Card, whatever their age.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-03-18",
+     "through": "2027-09-30",
+     "text": "No. The 2026–27 season ended on March 17, 2027. Check CDFW for the next opening date and time.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "fish": "rockfish",
+   "label": "Rockfish, cabezon, greenlings and lingcod, by boat",
+   "areas": [
+    "northern",
+    "mendocino",
+    "central"
+   ],
+   "where": "Northern, Mendocino and Central areas, by boat",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "open",
+     "text": "Open at all depths through December 31, 2026.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "status": "closed",
+     "text": "Closed to boats from January 1 through March 31, 2027.",
+     "sources": [
+      "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "rockfish",
+   "label": "Rockfish, cabezon, greenlings and lingcod, by boat",
+   "areas": [
+    "san-francisco"
+   ],
+   "where": "San Francisco area, by boat",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "check",
+     "text": "CDFW's table says open at all depths through December 31. The federal rule for December allows only water deeper than the 50-fathom line. Ask NOAA or CDFW before you go.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+      "https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "status": "closed",
+     "text": "Closed to boats from January 1 through March 31, 2027.",
+     "sources": [
+      "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "rockfish",
+   "label": "Nearshore rockfish, cabezon and greenlings, by boat",
+   "areas": [
+    "southern"
+   ],
+   "where": "Southern area, by boat: nearshore rockfish, cabezon and greenlings",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "closed",
+     "text": "Closed in all waters through December 31, 2026. You cannot keep them on a boat.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "status": "closed",
+     "text": "Closed to boats from January 1 through March 31, 2027.",
+     "sources": [
+      "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "rockfish",
+   "label": "Shelf and slope rockfish and lingcod, by boat",
+   "areas": [
+    "southern"
+   ],
+   "where": "Southern area, by boat: shelf and slope rockfish and lingcod",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "open",
+     "text": "Open only on the offshore side of the 50-fathom line through December 31, 2026.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "status": "closed",
+     "text": "Closed to boats from January 1 through March 31, 2027.",
+     "sources": [
+      "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "rockfish",
+   "label": "Rockfish, cabezon, greenlings and lingcod, from shore or by spear diving",
+   "areas": [
+    "northern",
+    "mendocino",
+    "san-francisco",
+    "central",
+    "southern"
+   ],
+   "where": "All areas, from shore or by spear diving",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. Shore anglers and spear divers are exempt from the boat seasons and depths.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "dungeness",
+   "label": "Dungeness crab, Oregon border to Reading Rock",
+   "areas": [
+    "northern"
+   ],
+   "where": "Oregon border to Reading Rock",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-07-30",
+     "status": "open",
+     "text": "Open through July 30, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "dungeness",
+   "label": "Dungeness crab, Reading Rock to Cape Mendocino",
+   "areas": [
+    "northern"
+   ],
+   "where": "Reading Rock to Cape Mendocino",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "closed",
+     "text": "Closed for a health hazard (domoic acid) until CDFW lifts it. Humboldt Bay ports are inside this stretch. You cannot take or possess Dungeness there.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+      "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "dungeness",
+   "label": "Dungeness crab",
+   "areas": [
+    "mendocino"
+   ],
+   "where": "Cape Mendocino to the Mendocino–Sonoma county line",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-07-30",
+     "status": "open",
+     "text": "Open through July 30, 2027. CDFW reopened the stretch from Cape Mendocino to Ten Mile on December 14.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "dungeness",
+   "label": "Dungeness crab",
+   "areas": [
+    "san-francisco",
+    "central"
+   ],
+   "where": "South of the Mendocino–Sonoma county line",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-06-30",
+     "status": "open",
+     "text": "Open in the ocean through June 30, 2027. San Francisco and San Pablo bays are always closed.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline=#page=52"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "salmon",
+   "label": "Ocean salmon",
+   "areas": [
+    "northern",
+    "mendocino",
+    "san-francisco",
+    "central",
+    "southern"
+   ],
+   "where": "All ocean waters",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "closed",
+     "text": "Closed statewide for the rest of 2026.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-01-01",
+     "through": "2027-03-31",
+     "status": "check",
+     "text": "No 2027 dates when we read the page. CDFW says they will be set in March and April 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": "lobster",
+   "label": "Spiny lobster",
+   "areas": [
+    "central",
+    "southern"
+   ],
+   "where": "All waters where lobster live, mostly south of Point Conception",
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-03-17",
+     "status": "open",
+     "text": "Open through March 17, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    },
+    {
+     "from": "2027-03-18",
+     "through": "2027-09-30",
+     "status": "closed",
+     "text": "The 2026–27 season ended on March 17, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California halibut",
+   "areas": [
+    "northern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California halibut",
+   "areas": [
+    "mendocino"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California halibut",
+   "areas": [
+    "san-francisco"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California halibut",
+   "areas": [
+    "central"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California halibut",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Surfperch, ocean waters",
+   "areas": [
+    "northern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Surfperch, ocean waters",
+   "areas": [
+    "mendocino"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Surfperch, ocean waters",
+   "areas": [
+    "san-francisco"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Surfperch, ocean waters",
+   "areas": [
+    "central"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Surfperch, ocean waters",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Pacific halibut",
+   "areas": [
+    "northern",
+    "mendocino"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Conservation/Marine/Pacific-Halibut",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2027-03-31",
+     "status": "closed",
+     "text": "Closed north of Point Arena. CDFW schedules it to reopen on April 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "White seabass",
+   "areas": [
+    "san-francisco"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "White seabass",
+   "areas": [
+    "central"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "White seabass",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way it is measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Kelp bass and sand bass",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year. The way they are measured changes on January 1, 2027.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+      "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Yellowtail",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "open",
+     "text": "Open all year.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "California sheephead, by boat",
+   "areas": [
+    "central",
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": "2026-12-31",
+     "status": "open",
+     "text": "Open to boats through December 31, 2026.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Red abalone",
+   "areas": [
+    "northern",
+    "mendocino",
+    "san-francisco"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "closed",
+     "text": "Closed until at least April 1, 2036.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Razor clams",
+   "areas": [
+    "northern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "closed",
+     "text": "Closed in Humboldt and Del Norte counties for a health hazard.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+      "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "fish": null,
+   "label": "Giant sea bass",
+   "areas": [
+    "southern"
+   ],
+   "where": null,
+   "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+   "spans": [
+    {
+     "from": "2026-12-22",
+     "through": null,
+     "status": "closed",
+     "text": "No take at any time.",
+     "sources": [
+      "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+     ],
+     "read": "2026-12-22"
+    }
+   ]
+  }
+ ],
+ "questions": {
+  "rockfish": [
+   {
+    "question": "How deep can you fish for rockfish?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2026-12-31",
+      "text": "Through December 31, 2026, boats in the Northern, Mendocino and Central areas have no depth limit. In the Southern area, boats may keep only shelf and slope rockfish and lingcod, and only on the offshore side of the 50-fathom (300-foot) line. That line is a set of waypoints, so a depth sounder cannot tell you which side you are on. Protected areas and groundfish exclusion areas stay closed at every depth.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+      ],
+      "read": "2026-12-22"
+     },
+     {
+      "from": "2027-01-01",
+      "through": "2027-03-31",
+      "text": "From January 1 through March 31, 2027, no depth is open to boats. The federal rule reopens boats on April 1, 2027 at all depths outside closed areas. Check CDFW for the state rule before then. Shore anglers and spear divers have no season or depth limit.",
+      "sources": [
+       "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "How many vermilion and copper rockfish can you keep?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2026-12-31",
+      "text": "The limit is 10 rockfish, cabezon and greenlings combined. Inside that 10, you may keep 1 copper, 2 canary, and vermilion and sunset combined up to 4 in the Northern area or 2 everywhere else. Bronzespotted, cowcod, quillback and yelloweye must go back.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+      ],
+      "read": "2026-12-22"
+     },
+     {
+      "from": "2027-01-01",
+      "through": "2027-12-31",
+      "text": "In federal waters, beyond 3 nautical miles, the 2027 limit is 2 vermilion and sunset combined in every area. CDFW's table gave 4 in the Northern area and 2 elsewhere when we read it. Check the current table before you keep more than 2.",
+      "sources": [
+       "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf",
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "When does rockfish season reopen for boats?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-03-31",
+      "text": "April 1, 2027, under the federal rule for 2027 and 2028. It opens April through December at all depths in all five areas, outside closed areas. State rules can differ, so check CDFW's table before the opener.",
+      "sources": [
+       "https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   }
+  ],
+  "dungeness": [
+   {
+    "question": "When can you use crab traps?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-01-01",
+      "text": "Not until 8:01 a.m. on January 2, 2027. Until then, crab traps are banned from the Oregon border to Point Conception to protect whales and turtles. Hoop nets, loop traps (crab snares) and hands are allowed.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+       "https://wildlife.ca.gov/News/Archive/recreational-dungeness-crab-fishing-begins-in-most-areas-nov-7-with-trap-restrictions-commercial-season-delayed"
+      ],
+      "read": "2026-12-22"
+     },
+     {
+      "from": "2027-01-02",
+      "through": "2027-06-30",
+      "text": "CDFW's December 18 notice set the ban to lift statewide at 8:01 a.m. on January 2, 2027. It can bring a ban back if whales are at risk, so look for a newer notice before you set gear.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "When does Dungeness crab season end?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-07-30",
+      "text": "July 30, 2027 in Del Norte, Humboldt and Mendocino counties, and June 30, 2027 south of the Mendocino–Sonoma county line. A health or whale notice can close an area sooner.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "What does CDFW say about domoic acid in crab?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": null,
+      "text": "State health officials advise people to throw away the insides of Dungeness crab and not to use the cooking water, because domoic acid can collect there. That advice applies in open areas too.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   }
+  ],
+  "salmon": [
+   {
+    "question": "When does ocean salmon season open in 2027?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-03-31",
+      "text": "No date is set yet. CDFW says the 2027 ocean rules will be decided at the March and April 2027 meetings of the Pacific Fishery Management Council. A date you see before then is a guess or last year's.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "When did ocean salmon close in 2026?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-12-31",
+      "text": "Oregon border to 40°10′ N: after July 19. From there to Point Arena: after August 9. Point Arena to Pigeon Point: the summer season ended August 23, and the fall season from Point Reyes south ended October 31. South of Pigeon Point: after September 30.",
+      "sources": [
+       "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   }
+  ],
+  "lobster": [
+   {
+    "question": "When does lobster season end?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-03-17",
+      "text": "March 17, 2027. The season opened at 6 p.m. on October 2, 2026.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+      ],
+      "read": "2026-12-22"
+     },
+     {
+      "from": "2027-03-18",
+      "through": "2027-09-30",
+      "text": "It ended on March 17, 2027. Check CDFW for the next opener.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   },
+   {
+    "question": "What do you need to catch lobster?",
+    "check": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
+    "spans": [
+     {
+      "from": "2026-12-22",
+      "through": "2027-03-17",
+      "text": "A Spiny Lobster Report Card, even if you are under 16. Hoop netters may use up to five nets each and ten per boat, and must check each net at least every two hours. Divers may carry a speargun but may not use it to take lobster.",
+      "sources": [
+       "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"
+      ],
+      "read": "2026-12-22"
+     }
+    ]
+   }
+  ]
+ }
+}
