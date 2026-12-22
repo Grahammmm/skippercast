@@ -31,3 +31,15 @@ test('pages that mention the crab trap ban give the time it lifts', () => {
     assert.match(words, /8:01 a\.m\. on January 2, 2027/, page);
   }
 });
+
+// CDFW's December 14, 2026 notice, read on 2026-12-22: open from Cape Mendocino to Ten Mile, closed north of the cape.
+test('no page still shows the Dungeness health closure south of Cape Mendocino', () => {
+  const pages = ['ports', 'species'].flatMap(dir => readdirSync(new URL(`${edition}/${dir}/`, root)).filter(name => name.endsWith('.html')).map(name => `${dir}/${name.slice(0, -5)}`));
+  const found = pages.map(page => [page, text(page)]).filter(([, words]) => /Reading Rock|Ten Mile|health closure/i.test(words) && /Dungeness/.test(words));
+  assert.deepEqual(found.map(([page]) => page).sort(), ['ports/humboldt-bay', 'ports/shelter-cove', 'species/dungeness']);
+  for (const [page, words] of found) {
+    assert.doesNotMatch(words, /Reading Rock protected areas to the south edge of Ten Mile|Skip Dungeness here/, page);
+    assert.match(words, /reopened the coast from Cape Mendocino to the south edge of Ten Mile State Marine Reserve on December 14, 2026/, page);
+    assert.match(words, /can’t take or possess Dungeness|Don’t take or keep Dungeness/, page);
+  }
+});
