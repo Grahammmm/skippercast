@@ -580,6 +580,7 @@ class MatchState:
             if advance is not None:
                 if self.state.get(_cursor(source)) != advance[0]:
                     return False
+                self._recover_origin()
                 self.state.put(_cursor(source), advance[2])
                 if advance[0] is None:
                     self.state.put(_origin(source), advance[1])
@@ -599,6 +600,19 @@ class MatchState:
             self.db.executemany("INSERT OR IGNORE INTO match_presence VALUES(?,?,?)", sorted(inside))
             self.db.executemany("INSERT OR IGNORE INTO match_away VALUES(?,?)", sorted(away))
         return True
+
+    def _recover_origin(self) -> None:
+        """Settle where an earlier processor's scan began, which it did not keep, before this one writes anything.
+
+        That scan ran without a gap from its start to its cursor and recorded a sighting for every report, so it counted
+        nothing before the earliest sighting. Once another source has been scanned the sightings no longer tell them
+        apart; the earlier scan is then taken to have counted nothing, so a report may count twice but never not at all."""
+        cursor = self.state.get(_cursor(INCUMBENT))
+        if cursor is None or self.state.get(_origin(INCUMBENT)) is not None:
+            return
+        shared = any(self.state.get(_cursor(s)) is not None for s in LIVE if s != INCUMBENT)
+        first = None if shared else self.db.execute("SELECT MIN(first_ms) FROM match_seen").fetchone()[0]
+        self.state.put(_origin(INCUMBENT), cursor if first is None else first)
 
     def _merged(self, statics: Iterable) -> dict[int, Static]:
         """The stored statics these change: the newest value wins, an older one only fills a gap."""
@@ -635,7 +649,7 @@ def _cursor(source: str) -> str:
 
 
 def _origin(source: str) -> str:
-    """The state key of where a source's first scan began; absent for a scan from before it was kept."""
+    """The state key of where a source's first scan began; ``_recover_origin`` settles it for one from before it was kept."""
     return f"match_scanned_from:{source}"
 
 

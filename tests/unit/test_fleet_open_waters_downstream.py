@@ -320,6 +320,43 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(as_before(), ([(MMSI, 4)], cursor), 'rollback: every count is there, and its own cursor')
         self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 4, 'and upgrading again adds nothing')
 
+    def earlier(self, state, sightings):
+        """The state file as the earlier processor leaves it: one count for each ``(mmsi, ts)``, and no scan start."""
+        match.MatchState(state)
+        for mmsi, ts in sightings:
+            state.db.execute('INSERT INTO match_days VALUES(?,?,1)', (mmsi, datetime.fromtimestamp(ts / 1000, timezone.utc).date().isoformat()))
+            state.db.execute("INSERT INTO match_seen VALUES(?,?,?,'aisstream')", (mmsi, ts, ts))
+        state.put('match_scanned_ms', self.now - match.SETTLE_MS)
+
+    def test_a_switch_from_the_earlier_processor_counts_reports_from_before_it_started(self):
+        day, other = 24 * HOUR, MMSI + 1
+        old, new = -20 * day / 1000, -5 * day / 1000        # it started seven days ago: it counted the second one only
+        for first in ('open-waters', 'aisstream'):          # the switch may come at once or after a run on the old source
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp:
+                self.root = Path(tmp) / 'CA' / 'ais'
+                self.incumbent = AisStore(self.root)
+                self.both([(old, 0), (new, 0)], [(old + 2, 0), (new + 2, 0)])
+                with closing(process.State(self.root / 'state.sqlite')) as state:
+                    # Another boat heard first shows how far back that scan had read.
+                    self.earlier(state, [(other, T0 - 7 * day), (MMSI, T0 - 5 * day)])
+                    for source in (first, 'open-waters', 'aisstream', 'open-waters'):
+                        seen = self.scan(source, state=state).seen('2026-01-01')
+                        if source == 'open-waters':
+                            self.assertEqual(seen[MMSI].positions_30d, 2, 'each report once, the old one included')
+                    self.assertEqual(state.get('match_scanned_from:aisstream'), T0 - 7 * day)
+
+    def test_an_earlier_scan_whose_start_cannot_be_known_never_hides_a_report(self):
+        day = 24 * HOUR
+        with closing(process.State(self.root / 'state.sqlite')) as state:
+            # Open Waters ran first, then a rollback let the earlier processor scan aisstream.
+            self.scan('open-waters', now=T0 - HOUR, state=state)
+            self.earlier(state, [(MMSI + 1, T0 - 25 * day)])
+            self.both([(0, 0)], [(2, 0)])
+            self.assertEqual(self.scan('open-waters', state=state).seen('2026-01-01')[MMSI].positions_30d, 1)
+        with closing(process.State(Path(self.root) / 'nothing.sqlite')) as state:   # it ran but heard nothing at all
+            self.earlier(state, [])
+            self.assertEqual(self.scan('open-waters', state=state).seen('2026-01-01')[MMSI].positions_30d, 1)
+
     def test_open_waters_ranks_after_aisstream_and_before_the_backfill(self):
         order = process.SOURCE_PRECEDENCE
         self.assertLess(order.index('aisstream'), order.index('open-waters'))
