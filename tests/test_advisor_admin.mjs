@@ -331,6 +331,7 @@ dbTest('skipper: verify sets verified, verified_at and verified_by and texts the
   const {sql, env, ch, withChannel} = setup();
   addContact(sql, {id: 'c1', role: 'skipper', boat_id: 'b1'});
   addContact(sql, {id: 'c2', role: 'skipper', boat_id: 'b2', language: 'es'});
+  for (const id of ['c1', 'c2']) addMessage(sql, id, 'in', 'register my boat');
   addBoat(sql, {id: 'b1', slug: 'sea-example', name: 'Sea Example', owner: 'c1'});
   addBoat(sql, {id: 'b2', slug: 'example-two', name: 'Example Two', owner: 'c2'});
   const [v, r] = [await addReview(sql, 'skipper', 'b1', 'new_skipper'), await addReview(sql, 'skipper', 'b2', 'new_skipper')];

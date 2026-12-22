@@ -6,7 +6,7 @@
 // area closure rows, whose recurring closed window now carries that 2027 confirmation. Contracts, on the real dataset
 // seeded as the deploy seeds it (with and without the published feed), every row approved:
 // (1) a 2027-01-15 boat answer for rockfish, lingcod and cabezon, in every groundfish area, is closed or double-check,
-// never open: the Fish Brain gate (every row, host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
+// never open: the every-row read (host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
 // gate reads double-check, never a 2026 window as open, and the photo ID reply (Apr and Nov 2027) quotes no 2026 window
 // (fishid expired() honors "2026 only."); 2026 boat days, 2026 photo replies and 2027 shore days are unchanged.
 // Offline.

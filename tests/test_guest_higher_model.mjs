@@ -112,6 +112,33 @@ test('an hour that one model misses is unknown, never calm', () => {
   assert.equal(visit(feed(CALM, m => { m.ecmwf_wam = {error: 'down'}; m.ncep_gfswave016.data[0].hourly.wave_height.fill(6); })).r.comfortScore, 2);
 });
 
+test('a missing or unusable ECMWF gust is a gap, never a calm hour', () => {
+  const gust = (value, hour = 1) => feed(CALM, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', hour, value));
+  const none = feed(CALM, m => { delete m.ecmwf_ifs025.data[0].hourly.wind_gusts_10m; }), unit = feed(CALM, m => { m.ecmwf_ifs025.data[0].hourly_units.wind_gusts_10m = 'km/h'; });
+  const short = feed(CALM, m => { m.ecmwf_ifs025.data[0].hourly.wind_gusts_10m.pop(); });
+  // Absent, below its own 3 kt wind, not a number, past the cap, a missing field, another unit, a short list.
+  for (const [name, forecast] of Object.entries({absent: gust(null), 'below the wind': gust(2), text: gust('5'), 'past the cap': gust(251), 'no field': none, unit, short})) {
+    const {r} = visit(forecast);
+    assert.deepEqual([r.comfort, r.comfortScore, r.title, r.reason], [null, null, 'Check before you go', 'Some hours or readings are missing.'], name);
+    assert.ok(!(r.estimate?.score > 5), name);
+    assert.deepEqual([visit(forecast, 'Charter').r.comfortScore, visit(forecast, 'Charter').r.title], [null, 'Ask the landing'], name);
+  }
+  assert.equal(visit(gust(2, 5)).r.comfortScore, 10, 'an hour outside the trip does not matter');
+  // A rough day stays rough on one model.
+  assert.equal(visit(feed({...CALM, ecmwf_wam: {wave_height: 6.6}}, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 1, null))).r.comfortScore, 2);
+});
+
+test('the shore rows name the hours whose wind or next gust was not compared', () => {
+  // Peak gusts at the end of an hour cover that hour. test_guest_editions.mjs checks what Shore comfort does with the list.
+  const gaps = edit => packOf(feed(CALM, edit)).points[place.point].second.coast.filter(t => t >= start && t < start + 4 * HOUR).map(t => (t - start) / HOUR);
+  assert.deepEqual(gaps(), []);
+  assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, null)), [0, 1]);
+  assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, null)), [1]);
+  assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, 2)), [1], 'a gust below its own wind');
+  assert.deepEqual(gaps(m => { m.ecmwf_ifs025 = {error: 'down'}; }), [0, 1, 2, 3]);
+  assert.deepEqual(gaps(m => { m.ecmwf_wam = {error: 'down'}; }), [], 'offshore seas say nothing about the wind on the beach');
+});
+
 test('an old ECMWF run can make a day rougher but cannot vouch for a calm one', () => {
   const age = hours => ({ecmwf_ifs025: hours, ecmwf_wam: hours});
   assert.equal(visit(feed(CALM, undefined, age(18))).r.comfortScore, 10);
@@ -200,11 +227,29 @@ test('a boat route reads the higher model on every leg', async () => {
     const field = weatherField(await readWeather(region, [lon - .06, lat - .06, lon + .06, lat + .06], start, now, get));
     return field?.([lon, lat], start);
   };
-  const pick = s => [s.wind, s.gust, s.sea, s.over];
-  assert.deepEqual(pick(await sample(CALM)), [4, 6, 2.3, false]);
-  assert.deepEqual(pick(await sample(ROUGH)), [4, 6, 6.6, true]);
-  assert.deepEqual(pick(await sample({...CALM, ecmwf_ifs025: {wind_speed_10m: 18, wind_gusts_10m: 24}})), [18, 24, 2.3, true]);
+  const pick = s => [s.wind, s.gust, s.sea, s.over, s.alone];
+  assert.deepEqual(pick(await sample(CALM)), [4, 6, 2.3, false, false]);
+  assert.deepEqual(pick(await sample(ROUGH)), [4, 6, 6.6, true, false]);
+  assert.deepEqual(pick(await sample({...CALM, ecmwf_ifs025: {wind_speed_10m: 18, wind_gusts_10m: 24}})), [18, 24, 2.3, true, false]);
   // ECMWF cannot stand in for a missing NOAA hour.
   assert.equal(await sample(ROUGH, m => at(m, 'ncep_gfswave016', 'wave_height', 0, null)), null);
-  assert.deepEqual(pick(await sample(CALM, m => { m.ecmwf_wam = {error: 'down'}; })), [4, 6, 2.3, false]);
+  // A leg on one model alone is marked, so the plan cannot call it checked. A gust below its own wind is no reading.
+  for (const edit of [m => { m.ecmwf_wam = {error: 'down'}; }, m => { delete m.ecmwf_ifs025; }, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 0, null), m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 0, 2),
+    m => { const old = now - 19 * HOUR; m.ecmwf_wam.meta = {last_run_initialisation_time: old, cycle_iso: iso(old)}; }]) assert.deepEqual(pick(await sample(CALM, edit)), [4, 6, 2.3, false, true]);
+});
+
+test('a plan whose legs were read from one model has no comfort score and is not complete', async () => {
+  const [{orderDay, launches, chartGrid}, {locationOf}, {limitsFor}] = await Promise.all(['itinerary', 'plotter', 'map'].map(load));
+  const chartData = async suffix => JSON.parse(await readFile(new URL('client' + scope + 'maps/morro-bay' + suffix + '.json', kit), 'utf8'));
+  const [chart, habitat] = await Promise.all(['', '.habitat'].map(chartData));
+  chart.limits = await limitsFor(chart.frame);
+  const from = day.windowStart('2026-12-21', 10), launch = launches('port-san-luis')[0], xy = locationOf([1692, 1229], chart.frame);
+  const hour = {checked: true, comfort: 10, over: false, warnings: [], fishing: 6, wind: 4, windFrom: 285, sea: 2, waveFrom: 265};
+  const plan = extra => orderDay({grid: chartGrid(chart, habitat, from), start: from, back: from + 6 * HOUR, speed: 12,
+    field: () => ({east: .1, north: 0, wind: 4, gust: 6, windFrom: 285, sea: 1, period: 12, waveFrom: 265, swell: 1, swellFrom: 275, swellPeriod: 12, over: false, ...extra})},
+  launch, [{letter: 'A', x: 1692, y: 1229, xy}], () => hour)[0];
+  const seen = r => [r.complete, r.over, r.legs.map(l => l.comfort !== null), r.legs.map(l => l.over)];
+  assert.deepEqual(seen(plan({alone: false})), [true, false, [true, true], [false, false]]);
+  assert.deepEqual(seen(plan({alone: true})), [false, null, [false, false], [null, null]]);
+  assert.deepEqual(seen(plan({alone: true, over: true}))[1], true, 'over a limit on one model is still over');
 });

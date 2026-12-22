@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {AREAS, MIN_HOURS, monday, saveReport, stationRows, weeklyReport} from '../scripts/build_weekly_report.mjs';
-import {REPORTS, alertLine, chart, highlights, meaning, weekPage, weeklyHtml, weeklyIndex, weeklyRss} from '../server/weekly-report.ts';
+import {REPORTS, alertLine, chart, highlights, meaning, span, weekPage, weeklyHtml, weeklyIndex, weeklyRss} from '../server/weekly-report.ts';
 
 const HOUR = 3600000, origin = 'https://skippercast.com', read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const text = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
@@ -233,4 +233,10 @@ test('every saved report is a complete page and in the feed', () => {
     for (const sentence of highlights(r)) assert.ok(text(page.content).includes(sentence), sentence);
     for (const kind of ['waves', 'water']) { assert.match(chart(r, kind), /^<svg xmlns/); assert.ok(page.content.includes(`src="/report/weekly/${r.week}/${kind}.svg"`)); }
   }
+});
+
+test('a week across New Year names both years', () => {
+  assert.equal(monday('2026-53'), '2026-12-28');
+  assert.equal(span({from: '2026-12-28', to: '2027-01-03'}), 'Dec 28, 2026 to Jan 3, 2027');
+  assert.equal(span({from: '2026-12-14', to: '2026-12-20'}), 'Dec 14 to Dec 20, 2026');
 });

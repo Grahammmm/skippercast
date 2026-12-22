@@ -64,7 +64,9 @@ test('a shared route has a single preview with the actual plan, and ordinary pag
     const plain=await (await read(suffix)).text(),en=base+suffix;
     const prefix=en+(suffix?'&amp;':'?')+'lang=';
     const english=prefix+'en',es=prefix+'es';
-    assert.equal(plain,edition.html.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
+    // The port list leaves the planner's files to app.js. A trip still names them.
+    const shell=suffix?edition.html:edition.html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,'');
+    assert.equal(plain,shell.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
       '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
       '<link rel="alternate" hreflang="es" href="'+es+'">\n</head>'));
   }

@@ -561,5 +561,15 @@ self.addEventListener('push',event=>{
   event.waitUntil(self.registration.showNotification(data.title||'SkipperCast',{body:data.body,tag:data.eventId,renotify:false,data:{url:ALERTS_URL},icon:'/app-icon.svg'}));
 });
 self.addEventListener('notificationclick',event=>{
-  event.notification.close();event.waitUntil((async()=>{const origin=self.location.origin,windows=await clients.matchAll({type:'window',includeUncontrolled:true});const target=windows.find(w=>new URL(w.url).origin===origin);if(target){await target.navigate(alertsTarget(target.url,origin));return target.focus();}return clients.openWindow(ALERTS_URL);})());
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const origin=self.location.origin;
+    for(const open of await clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(new URL(open.url).origin!==origin)continue;
+      // Another page is another window object: the one from before navigate() is gone by then.
+      try{const shown=await open.navigate(alertsTarget(open.url,origin));return (shown??open).focus();}
+      catch{/* The front page has its own worker. Browsers refuse to let this one steer that window. */}
+    }
+    return clients.openWindow(ALERTS_URL);
+  })());
 });

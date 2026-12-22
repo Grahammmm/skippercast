@@ -168,4 +168,8 @@ dbTest('P2: during the private preview (ADVISOR_WEB_INVITE set) the cron runs no
   assert.equal(ran, 0, 'no slot ran'); assert.equal(relay.calls.length, 0, 'no relay ping');
   assert.equal(await advisorCron({...ON, ...RELAY, DB: db, ADVISOR_WEB_INVITE: '  '}, now, {slots, fetcher: relay.fetch}), 'ok');
   assert.equal(ran, 1); assert.equal(relay.calls.length, 1);
+  // AGE-6621: texting open beside the private chat needs the daily answers.
+  const next = advisorDatabase();
+  assert.equal(await advisorCron({...ON, DB: next.db, ADVISOR_WEB_INVITE: 'fixture-invite', ADVISOR_TEXTING_OPEN: 'true'}, now, {slots}), 'ok');
+  assert.equal(ran, 2);
 });

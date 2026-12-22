@@ -148,3 +148,12 @@ test('the pages answer first, link to each other, and stay behind the public pag
     assert.doesNotMatch(await (await get('/species/lingcod', env)).text(), /season-title/, 'other fish have no status card');
   } finally { pagesDeps.clock = before; sql.close?.(); }
 });
+
+test('a change dated January 1, 2027 is said as past from that day', () => {
+  const rows = SEASONS.rows.filter(r => r.spans.some(s => /changed? on January 1, 2027|changes on January 1, 2027/.test(s.text)));
+  assert.equal(rows.length, 4);
+  for (const r of rows) {
+    assert.match(current(r.spans, '2026-12-31').text, /changes on January 1, 2027/, r.label);
+    assert.match(current(r.spans, '2027-01-01').text, /changed on January 1, 2027/, r.label);
+  }
+});
