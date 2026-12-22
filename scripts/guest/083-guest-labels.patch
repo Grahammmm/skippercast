@@ -61,15 +61,15 @@
  const rulesURL = 'https://wildlife.ca.gov/Fishing/Ocean';
  const mpa = 'https://wildlife.ca.gov/Conservation/Marine/MPAs/';
  const stamp = sec => tr('{0} at {1} PT',shortDay(sec),clock(sec));
-@@ -128,6 +131,7 @@
+@@ -131,6 +134,7 @@
      ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
        ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
          html`<div class="data-warning">${r.reason}</div>`}`}
 +    ${ctx.mode==='Shore' && ctx.target==='bluefin' && html`<div class="data-warning">${tr('Bluefin tuna live offshore and are not a usual catch from shore. Choose another fish or a boat trip.')}</div>`}
      <div class="scores">
-       ${score('scores','Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
+       ${score('scores','Fishing outlook',fish,scoreBasis(ctx,r,fish<4?'Poor':fish<7?'Fair':'Promising'))}
        ${score('comfort',r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?r.warnings.length?'Estimated · Alert on file':'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
-@@ -439,7 +443,7 @@
+@@ -442,7 +446,7 @@
        <div class="scale"><span id="scale"></span></div>
        ${!guestOnly && html`<span class="nav-warning">${tr('Not for navigation')}</span>
        <span class="area-key">${tr('Red · check restrictions')}</span>`}
@@ -77,8 +77,8 @@
 +      <div id="spots" role="group" aria-label="${tr(ctx.mode==='Shore'?'Shore spots':'Ranked fishing spots')}"></div>
      </div>
      <section id="key-panel" class="map-sheet">
-       <div id="map-detail" role="status"></div>
-@@ -497,7 +501,7 @@
+       ${ctx.offline && html`<p class="map-saved">${ctx.pack?tr('Saved forecast')+' · '+stamp(ctx.pack.saved):tr('No saved forecast')}</p>`}
+@@ -501,7 +505,7 @@
      <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}</p>
      ${r.tripHours && html`<p>${tr('Route gaps can mark land or restricted water. Check each leg.')}</p>`}
      ${r.tripHours && row('window','clock','Change departure')}
