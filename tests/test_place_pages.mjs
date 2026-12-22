@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PLACE_PATHS, fishGuides, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
+import {portWeather} from '../server/advisor/pages/port-weather.ts';
+import {planningWeather} from './_port_weather.mjs';
 
 const json = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -66,6 +68,25 @@ test('an alert that starts tonight is named, never read as no alert', () => {
   const words = text(placeContent(page, {...weather, later: [{event: 'Gale Warning', zone: 'PZZ645', start: tonight}, {event: 'Gale Warning', zone: 'PZZ670', start: tonight}]}, origin).content);
   assert.match(words, /Starting later: Gale Warning, from Tue, Dec 22, 8:00 PM\./);
   assert.doesNotMatch(words, /No alert was listed|in effect or due/);
+});
+
+test('an alert whose bulletin has expired is named as expired, never as in effect, and never as no alert', async () => {
+  const now = Date.parse('2026-12-22T19:00:00Z'), hour = 3600_000, iso = h => new Date(now + h * hour).toISOString();
+  const say = async alerts => {
+    const {deps, sources} = planningWeather(now);
+    for (const zone of ['PZZ645', 'PZZ670']) sources['alerts-' + zone].data.alerts = alerts;
+    const page = placePage('cayucos-pier');
+    return text(placeContent(page, await portWeather(json('regions/morro-bay/region.json'), page.port, '2026-12-22', now, {feeds: deps.feeds}), 'https://skippercast.com').content);
+  };
+  const alert = (event, over = {}) => ({event, onset: iso(-6), effective: iso(-6), ends: iso(12), expires: iso(6), ...over});
+  assert.match(await say([alert('Gale Warning')]), /Alerts in effect or due: Gale Warning\./);
+  const old = await say([alert('Gale Warning', {expires: iso(-1)})]);
+  assert.match(old, /In the last bulletin, now expired: Gale Warning\. Check for an update\./);
+  assert.doesNotMatch(old, /in effect or due|No alert was listed/);
+  const both = await say([alert('Gale Warning', {expires: iso(-1)}), alert('Small Craft Advisory')]);
+  assert.match(both, /Alerts in effect or due: Small Craft Advisory\. In the last bulletin, now expired: Gale Warning\./);
+  const renewed = await say([alert('Gale Warning', {expires: iso(-1)}), alert('Gale Warning')]);
+  assert.match(renewed, /in effect or due: Gale Warning\./); assert.doesNotMatch(renewed, /now expired/);
 });
 
 test('Imperial Beach warns of sewage closures and links the live status; Santa Monica limits its elevator', () => {

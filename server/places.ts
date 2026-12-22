@@ -74,11 +74,14 @@ function forecast(p: Page, w: Weather | null): string {
   const dated = new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles'});
   const time = new Intl.DateTimeFormat('en-US', {hour: 'numeric', timeZone: 'America/Los_Angeles'});
   const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft || b.day?.seas_ft);
-  const alerts = [...new Set((w?.warnings ?? []).map(a => a.event))];
+  // An alert whose bulletin has run out stays named until the event ends, as the port page and the widget do, but never as in effect.
+  const events = (lapsed: boolean) => [...new Set((w?.warnings ?? []).filter(a => (typeof a.expiredAt === 'number') === lapsed).map(a => a.event))];
+  const alerts = events(false), lapsed = events(true).filter(event => !alerts.includes(event));
   // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
   const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
-  const later = [...new Set((w?.later ?? []).map(a => `${a.event}, from ${at.format(a.start)}`))];
-  const named = [alerts.length ? `Alerts in effect or due: ${alerts.join(', ')}.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
+  const later = [...new Set((w?.later ?? []).map(a => `${a.event}, from ${at.format(a.start)}${typeof a.expiredAt === 'number' ? ' (bulletin now expired)' : ''}`))];
+  const named = [alerts.length ? `Alerts in effect or due: ${alerts.join(', ')}.` : '',
+    lapsed.length ? `In the last bulletin, now expired: ${lapsed.join(', ')}. Check for an update.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
   const alert = named ? `<p><strong>${esc(named)}</strong> Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
