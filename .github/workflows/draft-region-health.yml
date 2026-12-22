@@ -1,15 +1,14 @@
 # Ops report, not a code check (G1, 2026-10-29): legal source changes, source
 # fetch failures and unavailable critical feeds are outside data, so this runs
-# only on a schedule or by hand. Its failure is reported in the job summary and
-# artifacts for legal/source review; it does not turn main red. Do not add a
-# push or pull_request trigger. The code check for the same collector is
-# draft-region-rehearsal.yml.
+# by hand only, for a region that is still a draft. Its failure is reported in
+# the job summary and artifacts for legal/source review; it does not turn main
+# red. Do not add a push or pull_request trigger. Do not schedule it for a
+# published region: daily-data.yml collects that one with the same collector,
+# reports its rules and keeps the last good copy, which this run does not have.
+# The code check for the same collector is draft-region-rehearsal.yml.
 name: Draft region legal and source health
 
 on:
-  schedule:
-    - cron: "23 6 * * *"
-      timezone: America/Los_Angeles
   workflow_dispatch:
 
 permissions:
