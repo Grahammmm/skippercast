@@ -58,7 +58,7 @@ SHORE_LIMIT = {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward
 
 def depth_rules(folder, *limits):
     path = Path(folder) / "depth.json"
-    path.write_text(json.dumps({"species_group": "rcgl", "reviewed": {"from": "2026-01-01", "to": "2026-12-31"}, "limits": limits,
+    path.write_text(json.dumps({"species_group": "rcgl", "not_in_group": ["Sanddab"], "reviewed": {"from": "2026-01-01", "to": "2026-12-31"}, "limits": limits,
                                 "line": {"source": "line-test", "fathoms": 50, "south_of": 36.0, "ends": [36.0, 34.0], "names": ["coast"]}}))
     return str(path)
 

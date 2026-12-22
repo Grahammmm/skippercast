@@ -3,7 +3,22 @@
   "species_group": "rcgl",
   "checked": "2026-12-22",
   "source_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed at every depth). open_species holds CDFW's shelf and slope lists and lingcod as catch labels; a label that is not on it, also a plain \"Rockfish\", is never read as open there. January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
+  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed at every depth). open_species holds CDFW's shelf and slope lists and lingcod as catch labels; not_in_group holds the labels of the 2026 count pages that are surely other fish. A label on neither list, such as a plain \"Rockfish\", \"Copper\" or \"Red Snapper\", is never read as open there. January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
+  "not_in_group": [
+    "calico bass", "kelp bass", "sand bass", "barred sand bass", "striped bass", "white seabass", "yellowtail",
+    "bonito", "pacific bonito", "whitefish", "ocean whitefish", "sheephead", "sculpin", "barracuda", "dorado",
+    "pompano dorado", "wahoo", "opah", "monchong", "pacific pomfret", "albacore", "yellowfin tuna", "bluefin tuna",
+    "pacific bluefin tuna", "bigeye tuna", "bullet tuna", "skipjack tuna", "black skipjack", "striped marlin",
+    "blue marlin", "swordfish", "shortbill spearfish", "king salmon", "chinook salmon", "chinoook salmon",
+    "halibut", "california halibut", "pacific halibut", "petrale sole", "rock sole", "sand sole", "fantail sole",
+    "starry flounder", "sanddab", "sandab", "opaleye", "halfmoon", "blue perch", "rubberlip seaperch",
+    "redtail perch", "sargo", "blacksmith", "croaker", "black croaker", "white croaker", "yellowfin croaker",
+    "triggerfish", "finescale triggerfish", "mackerel", "pacific mackerel", "jack mackerel", "spanish mackerel",
+    "pilot fish", "popeye catalufa", "pacific porgy", "wolf eel", "sturgeon", "white sturgeon", "mako shark",
+    "blue shark", "thresher shark", "leopard shark", "soupfin shark", "sevengill shark", "seven gill shark",
+    "brown smoothhound", "spiny lobster", "lobster", "dungeness crab", "rock crab", "red rock crab", "giant squid",
+    "octopus"
+  ],
   "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
   "line": {
     "source": "cdfw-rockfish-depth-lines",

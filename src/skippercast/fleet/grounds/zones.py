@@ -35,7 +35,7 @@ Method, per area (the region config's port ``region``) and season:
    expected share is near zero, from reading as a huge ratio);
    ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
 5. **Depth limits.** A trip on a day when only one side of the legal depth line was open is evidence for that
-   side only, and only when every species of the group it landed could be taken there; any other trip that day is
+   side only, and only when every label it landed is known to be open there or not of the group; any other trip that day is
    evidence only for water north of the limits (``depth``). Bands are made per port and open side, so trips under different limits never mix,
    and a block counts for a band only when some unprotected water in it was open to those trips.
 6. **Order.** ``survey_rank`` is the only order the map gives: the share of the season's shown blocks with a
@@ -227,7 +227,7 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
             continue
         found = row.get("match") or {}
         fish = group_fish(row.get("catches") or (), group)
-        labels = [str(c["species"]) for c in row.get("catches") or () if group_fish([c], group) > 0]
+        labels = [str(c.get("species") or "") for c in row.get("catches") or () if int(c.get("count") or 0) > 0]
         reach = trip_range(row.get("trip_type"), ranges)
         season = _season(str(row.get("date")), seasons)
         # An unknown owner is never counted as a distinct owner (it could be any of the others): the trip

@@ -22,7 +22,7 @@ SUMMER = date(2026, 7, 10)
 
 def rules_doc(**changes):
     """A coast line and one island; before July no limit, then the shore side, then the sea side."""
-    return {"species_group": "rcgl", "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
+    return {"species_group": "rcgl", "not_in_group": ["Sanddab", "Ocean  whitefish"], "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
             "line": {"source": "line-test", "fathoms": 50, "south_of": 35.5, "ends": [36.0, 34.5],
                      "names": ["coast", "island"]},
             "limits": [{"from": "2026-10-01", "to": "2026-12-31", "open_side": "seaward", "open_species": ["Lingcod", "vermilion rockfish"]},
@@ -70,7 +70,9 @@ class RulesTest(unittest.TestCase):
     def test_only_a_catch_that_was_open_there_points_to_the_limited_water(self):
         rules = depth.parse_rules(rules_doc(), "rcgl")
         for labels, winter in ((["Lingcod"], "seaward"), (["LINGCOD ", "Vermilion  Rockfish"], "seaward"), (["Cabezon"], depth.OUTSIDE),
-                               (["Rockfish"], depth.OUTSIDE), (["Lingcod", "Rockfish"], depth.OUTSIDE), (["Lingcod", "Cabezon"], depth.OUTSIDE)):
+                               (["Rockfish"], depth.OUTSIDE), (["Lingcod", "Rockfish"], depth.OUTSIDE), (["Lingcod", "Cabezon"], depth.OUTSIDE),
+                               (["Lingcod", "sanddab", "Ocean Whitefish"], "seaward"), (["Sanddab", "Lingcod", "Copper"], depth.OUTSIDE),
+                               (["Copper", "Lingcod"], depth.OUTSIDE), (["Lingcod", ""], depth.OUTSIDE)):
             with self.subTest(labels=labels):
                 self.assertEqual([rules.open_side(day, PORT, 8.0, labels) for day in (date(2026, 6, 1), SUMMER, date(2026, 12, 1))],
                                  [None, "shoreward", winter])
@@ -87,7 +89,7 @@ class RulesTest(unittest.TestCase):
                         {"reviewed": {"from": "2026-04-01"}}, {"line": {**good, "names": []}},
                         {"line": {**good, "south_of": float("nan")}}, {"line": {**good, "fathoms": None}},
                         {"line": {**good, "ends": [35.4, 34.5]}}, {"line": {**good, "ends": [36.0, 35.5]}},
-                        {"line": {**good, "ends": [36.0]}}):
+                        {"line": {**good, "ends": [36.0]}}, *({"not_in_group": x} for x in (None, [], "Sanddab", ["Sanddab", ""]))):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "unreadable depth rules"):
                 depth.parse_rules(rules_doc(**changes), "rcgl")
 
@@ -99,9 +101,12 @@ class RulesTest(unittest.TestCase):
             rules = depth.parse_rules(doc, doc["species_group"])
             self.assertIn(doc["species_group"], zones.GROUPS)
             self.assertTrue(cli._catalog_access_url(rules.source).startswith("https://"))
-            # Labels the real count pages print that are closed in limited water, or do not say which rockfish it is.
+            self.assertFalse({x for x in rules.others if zones.GROUPS[doc["species_group"]].search(x)})
+            # Labels the real count pages print, and short names, that are closed in limited water or do not say which fish it is.
             for limit in (x for x in rules.limits if x.species is not None):
-                self.assertFalse(limit.species & {"rockfish", "rockcod", "red rockfish", "red rockcod", "bolina", "treefish", "cabezon", "greenling",
+                self.assertFalse(limit.species & rules.others)
+                self.assertFalse((limit.species | rules.others) & {"red snapper", "salmon grouper", "ocean perch", "perch", "black bass", "blue bass", "copper",
+                                                  "gopher", "olive", "brown", "china", "grass", "kelp", "calico", "blue", "black", "rockfish", "rockcod", "red rockfish", "red rockcod", "bolina", "treefish", "cabezon", "greenling",
                                                   *(f"{n} rockfish" for n in ("black", "black and yellow", "blue", "brown", "calico", "china",
                                                                               "copper", "gopher", "grass", "kelp", "olive"))})
 
@@ -204,7 +209,8 @@ class TripsUnderLimitsTest(unittest.TestCase):
             bands, _ = zones.fleet_bands(trips)
             rows, counts = zones.build_zones(blocks, bands, {"harbor-a": PORT}, season="winter", group="rcgl")
             return {z["zone"]: z["open_when_fished"] for z in rows}, counts["closed-by-depth-limit"]
-        for catch in (["Cabezon"], ["Rockfish"], ["Lingcod", "Copper Rockfish"], ["Lingcod", "Rockfish"]):
+        for catch in (["Cabezon"], ["Rockfish"], ["Lingcod", "Copper Rockfish"], ["Lingcod", "Rockfish"], ["Lingcod", "Copper"],
+                      ["Gopher", "Lingcod"], ["Red Snapper", "Lingcod", "Vermilion Rockfish"]):
             with self.subTest(catch=catch):
                 self.assertEqual(shown("12", *catch), ({"1-1": {depth.OUTSIDE: 1.0}}, 2))
         self.assertEqual(shown("12", "Lingcod", "Vermilion Rockfish"), ({"1-1": {"seaward": 1.0}, "1-2": {"seaward": 1.0}}, 1))
