@@ -4,7 +4,7 @@
   "shore_directory": "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing#freefishing",
   "protected_directory": "https://wildlife.ca.gov/Conservation/Marine/MPAs/",
   "protected_credit": "California Department of Fish and Wildlife. Regional examples from the MPA directory and the ds582 map layers. Check exact boundaries and all local rules.",
-  "ground_basis": "Rounded nautical miles for the nearer and farther sectors from just outside the breakwater in catalog/advisor/fish-brain-spots.json (2026-12-09), matched by area and forecast point to public-grounds.json and best-bet-grounds.json. No positions or route guidance.",
+  "ground_basis": "Rounded nautical miles for the nearer and farther sectors from just outside the breakwater (2026-12-09), matched by area and forecast point to public-grounds.json and best-bet-grounds.json. No positions or route guidance.",
   "ports": {
     "crescent-city": {
       "launch": {"name": "Crescent City Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/5"},
