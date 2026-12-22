@@ -138,9 +138,10 @@ test('Central and northern pages use the marine zone they sit in, their own coas
     PZZ650: ['el-capitan-state-beach', 'refugio-state-beach'],
     PZZ455: ['big-river-beach', 'greenwood-state-beach', 'van-damme-state-park', 'albion-river-campground-marina', 'shelter-cove-boat-launch', 'black-sands-beach-shelter-cove', 'mackerricher-state-park', 'manchester-state-park', 'mendocino-headlands-state-park', 'navarro-beach', 'russian-gulch-state-park'],
     PZZ450: ['trinidad-harbor', 'crescent-city-harbor', 'gold-bluffs-beach', 'sue-meg-state-park', 'trinidad-state-beach'],
-    PZZ540: ['sonoma-coast-state-park', 'wrights-beach'],
+    PZZ540: ['sonoma-coast-state-park', 'wrights-beach', 'gualala-point-regional-park', 'salt-point-state-park', 'schoolhouse-beach-sonoma', 'shell-beach-sonoma'],
+    PZZ545: ['linda-mar-beach', 'montara-state-beach', 'muir-beach', 'ocean-beach-san-francisco', 'pescadero-state-beach', 'pomponio-state-beach', 'san-gregorio-state-beach'],
   };
-  const COAST = {PZZ540: /San Francisco coast ·.*NWS San Francisco Bay Area/, PZZ450: /Northern coast ·.*NWS Eureka/, PZZ455: /Mendocino coast ·.*NWS Eureka/, PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
+  const COAST = {PZZ545: /San Francisco coast ·.*NWS San Francisco Bay Area/, PZZ540: /San Francisco coast ·.*NWS San Francisco Bay Area/, PZZ450: /Northern coast ·.*NWS Eureka/, PZZ455: /Mendocino coast ·.*NWS Eureka/, PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
   for (const [zone, ids] of Object.entries(ZONES)) for (const id of ids) {
     const page = placePage(id), region = json(`regions/${page.region ?? portRegion(page.port)}/region.json`);
     assert.equal((await portWeather(region, page.port, '2026-12-22', NOW, {feeds: async () => null}, page.point_id)).forecastZone, zone, id);
@@ -168,10 +169,17 @@ test('a pier or launch with limited or doubtful access says so first', () => {
   for (const id of ['morro-bay-state-park', 'monterey-breakwater-ramp']) assert.match(placePage(id).answer, /^Fishing (?:here )?is limited(?: here)?.*finfish/, id);
 });
 
+test('San Francisco coast beaches name their no-take line and dated water postings first', () => {
+  assert.match(placePage('montara-state-beach').answer, /but not south of latitude 37° 32\.700′ N/);
+  assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
+  assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
+  for (const id of ['linda-mar-beach', 'pomponio-state-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
   const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/big-sur-coast', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   // The Bodega and Point Reyes package and the coast north of Point Arena have none, so those areas come from CDFW's own layer (tests/fixtures).
-  for (const f of ['bodega-marin', 'north-coast'].flatMap(name => json(`tests/fixtures/${name}-protected-areas.geojson`).features)) areas.set(f.properties.FULLNAME, f.geometry);
+  for (const f of ['bodega-marin', 'north-coast', 'san-francisco-bay'].flatMap(name => json(`tests/fixtures/${name}-protected-areas.geojson`).features)) areas.set(f.properties.FULLNAME, f.geometry);
   for (const {id} of data.pages) {
     const [lat, lon] = placePoint(placePage(id)), k = Math.cos(lat * Math.PI / 180);
     const listed = new Map(data.protected_areas[id]), farthest = Math.max(...listed.values());
