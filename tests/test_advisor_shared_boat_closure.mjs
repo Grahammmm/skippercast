@@ -55,6 +55,13 @@ dbTest('the feed alone: the gap between two reviewed seasons reads double-check 
     assert.deepEqual([open.status, open.stale], ['open', false], `${day}: ${open.line}`);
   }
   assert.equal((await ask('2027-04-01')).stale, true, 'past the last reviewed day');
+  // Asked before the gap, about days at the gap and the reopening: the requested day decides, not the day of asking.
+  const early = day => seasonFor(db, 'san-diego', 'sheephead', 'sheephead', [day], Date.parse('2026-12-31T20:00:00Z'), 'en');
+  for (const [day, status, stale] of [['2026-12-31', 'open', false], ['2027-01-01', 'closed', true], ['2027-02-28', 'closed', true],
+    ['2027-03-01', 'open', false], ['2027-03-31', 'open', false], ['2027-04-01', 'closed', true]]) {
+    const trip = await early(day);
+    assert.deepEqual([trip.status, trip.stale], [status, stale], `${day} asked on Dec 31: ${trip.line}`);
+  }
   // The later season's row changes nothing while the current one runs: best bets needs every row of a fish to agree.
   const rows = await lookupGateRules(db, {region: 'san-diego', speciesKey: 'sheephead', now: NOW});
   assert.equal(rows.length, 2);
