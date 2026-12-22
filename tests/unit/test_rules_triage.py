@@ -28,7 +28,7 @@ class Official:
 
     def receipt(self, region, now):
         status = 'unchanged' if self.text == OLD else 'changed'
-        return {'checked_at': self.checked.isoformat(),
+        return {'checked_at': self.checked.isoformat(), 'rules_watch': {'state': status},
                 'checks': {'rules-area': {'status': status, 'content_sha256': sha(self.text)}},
                 'species': {'lingcod': {'name': 'Lingcod', 'required_sources': ['rules-area']}}, 'areas': {}}
 
@@ -94,6 +94,7 @@ def test_a_changed_page_makes_one_bundle_with_the_old_text_the_new_text_and_who_
     assert folder == str(bundle) and first['model_calls'] == 0
     diff = (bundle / 'diff.txt').read_text()
     assert '-Season opens April 1.' in diff and '+Season opens May 1.' in diff
+    assert first['regions'] == {'morro-bay': 'changed'}
     meta = json.loads((bundle / 'meta.json').read_text())
     assert meta['used_by'] == ['california-central:rules-area'] and meta['affected'] == ['morro-bay: Lingcod']
     assert run(official, tmp_path)['new_bundles'] == [] and official.fetches == 2

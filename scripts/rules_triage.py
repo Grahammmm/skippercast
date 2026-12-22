@@ -94,14 +94,16 @@ def _html(archive, digest):
 
 
 def read_state(jurisdictions, receipt, now):
-    """Every cited document as today's receipts report it, keyed by URL, plus what could not be read."""
-    documents, problems = {}, []
+    """Every cited document as today's receipts report it, keyed by URL, each region's watch state, and
+    what could not be read."""
+    documents, regions, problems = {}, {}, []
     for ident, jurisdiction, registry in jurisdictions:
         checks, affected = {}, {}
         for region in registry.get('reviewed_regions', []):
             try:
                 data = receipt(region['id'], now)
                 checked = datetime.fromisoformat(data['checked_at'].replace('Z', '+00:00'))
+                regions[region['id']] = (data.get('rules_watch') or {}).get('state', 'unknown')
                 if now - checked > STALE_RECEIPT:
                     problems.append(f"{region['id']}: daily check is {int((now - checked).total_seconds() // 3600)} h old")
                 for source_id, check in data['checks'].items():
@@ -132,7 +134,7 @@ def read_state(jurisdictions, receipt, now):
                 row['registries'].append(registry)
             elif approved and check['status'] in ('unavailable', 'identity-mismatch', 'normalization-mismatch'):
                 problems.append(f"{ident}:{source_id}: {check['status']}")
-    return documents, problems
+    return documents, regions, problems
 
 
 def _diff(old, latest):
@@ -212,7 +214,7 @@ def read_bundles(archive, reader, documents):
 
 
 def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None):
-    documents, problems = read_state(jurisdictions, receipt, now)
+    documents, regions, problems = read_state(jurisdictions, receipt, now)
     fetched, bundles = 0, []
     for url, row in sorted(documents.items()):
         new = {d for d in row['changed'] if not (archive / 'proposals' / d[:16]).is_dir()}
@@ -249,7 +251,7 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
         calls, proposals, failed = read_bundles(archive, reader, documents)
         problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
-            'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems,
+            'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
             'model_calls': calls}
 
 
