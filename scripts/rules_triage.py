@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from difflib import unified_diff
 import json
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -132,6 +133,12 @@ def read_state(jurisdictions, receipt, now):
     return documents, problems
 
 
+def _diff(old, latest):
+    """The changed sentences with a little around them; the saved page text is mostly one long line."""
+    before, after = ([s for line in text.splitlines() for s in re.split(r'(?<=[.;:!?]) ', line)] for text in (old, latest))
+    return '\n'.join(unified_diff(before, after, 'reviewed', 'today', n=2, lineterm=''))
+
+
 def _records(row):
     """The species and area records that cite this source, once each, with the jurisdictions that carry them."""
     cited = {}
@@ -151,7 +158,7 @@ def _records(row):
 def _prompt(url, row, old, latest):
     if old is not None and latest is not None:
         heading = 'DIFFERENCE FROM THE REVIEWED PAGE TO TODAY (- reviewed, + today):'
-        text = '\n'.join(unified_diff(old.splitlines(), latest.splitlines(), lineterm=''))
+        text = _diff(old, latest)
     else:
         heading, text = "TODAY'S PAGE (no copy of the reviewed page is held):", latest or '(no text could be extracted)'
     if len(text) > PAGE_LIMIT:
@@ -224,8 +231,7 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
             if latest is not None:
                 (folder / 'new.txt').write_text(latest)
             if old is not None and latest is not None:
-                (folder / 'diff.txt').write_text('\n'.join(unified_diff(
-                    old.splitlines(), latest.splitlines(), 'approved', 'today', lineterm='')) + '\n')
+                (folder / 'diff.txt').write_text(_diff(old, latest) + '\n')
             meta = {'url': url, 'content_sha256': digest, 'used_by': sorted(set(row['used_by'])),
                     'affected': sorted(row['affected']), 'approved_copy': old is not None,
                     'found_at': now.isoformat(timespec='seconds')}

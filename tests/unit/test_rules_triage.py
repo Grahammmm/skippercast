@@ -1,4 +1,5 @@
 """The rules triage: nothing on an unchanged day, one bundle and at most one reading per new change (AGE-7408)."""
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -107,6 +108,27 @@ def test_a_page_the_receipt_does_not_call_unchanged_is_never_fetched_just_for_a_
         return data
     result = run(official, tmp_path, mismatch)
     assert official.fetches == 0 and result['problems'] == ['california-central:rules-area: normalization-mismatch']
+
+
+def test_a_one_line_page_is_compared_by_sentence(tmp_path):
+    keep = ' '.join(f'Rule {n} stays.' for n in range(40))
+    official = Official(OLD)
+    official.text = f'{keep} Season opens April 1. {keep}'
+    old, new = official.text, official.text.replace('April 1', 'May 1')
+    jurisdictions = deepcopy(JURISDICTIONS)
+    jurisdictions[0][2]['sources']['rules-area']['approved_content_sha256'] = sha(old)
+
+    def receipt(region, now):
+        data = official.receipt(region, now)
+        data['checks']['rules-area']['status'] = 'unchanged' if official.text == old else 'changed'
+        return data
+    def day():
+        return triage(jurisdictions, tmp_path, NOW, receipt, official.fetch, pause=lambda seconds: None)
+    day()
+    official.text = new
+    day()
+    diff = (tmp_path / 'proposals' / sha(new)[:16] / 'diff.txt').read_text()
+    assert '-Season opens April 1.' in diff and '+Season opens May 1.' in diff and len(diff) < 200
 
 
 def test_without_an_approved_copy_the_bundle_says_so(tmp_path):
