@@ -208,7 +208,8 @@ test('commands table: every 04 word in en and es, exact match after trim and low
 test('an opt-out in other words is STOP; fishing talk, photo consent and questions with the same words are not', () => {
   const optOut = {
     en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
-      'do not contact me', 'No more texts.', 'I want to unsubscribe', 'unsubscribe me', 'please opt me out', 'remove me from your list', 'Take me off this list', 'leave me alone'],
+      'do not contact me', 'No more texts.', 'I want to unsubscribe', 'unsubscribe me', 'please opt me out', 'remove me from your list', 'Take me off this list', 'leave me alone',
+      'Can you stop texting me?', 'could you please take me off your list?', 'Please stop texting me?', 'would you stop', "I don't want any more texts", 'I do not want to receive these messages anymore'],
     es: ['Darme de baja', 'quiero darme de baja', 'dame de baja por favor', 'Alto, por favor', 'Deja de escribirme', 'dejen de mandarme mensajes', 'No me escribas más', 'no me mandes mas mensajes',
       'ya no me envíen mensajes', 'No más mensajes', 'no quiero recibir más mensajes', 'Ya no quiero mensajes'],
   };
@@ -217,7 +218,7 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
     assert.equal(optOutLanguage(text), language, text);
   }
   for (const text of ['stop by the dock at noon', 'where do I stop for bait', 'no more wind please', 'no more rockfish', 'stop sending the rockfish report to my deckhand', "don't stop texting me",
-    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
+    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'unsubscribe?', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
     'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '']) assert.equal(parseCommand(text), null, text);
 });
 
@@ -796,6 +797,24 @@ dbTest('consumer: a STOP from someone an admin blocked is not answered, and hold
     assert.deepEqual([contactRow(sql).status, phone.sent], ['blocked', []], body);
     await quiet(() => setBlocked(db, 'c1', false, T0));
     assert.equal(contactRow(sql).status, after, body);
+  }
+});
+
+dbTest('consumer: a STOP that crosses an admin block or unblock is never lost, whichever is saved first', async () => {
+  const {setBlocked} = await import('../server/advisor/admin/skippers.ts');
+  for (const first of [true, false]) for (const block of [true, false]) {
+    const {sql, env, db} = setup(), label = `${block ? 'block' : 'unblock'}, ${first ? 'the STOP saved inside it' : 'it saved inside the STOP'}`;
+    seen(sql);
+    if (!block) await quiet(() => setBlocked(db, 'c1', true, T0));
+    const stop = on => consumeAdvisor(batchOf(inbound(sql, 'STOP', {status: 'queued'}).id), {...env, DB: on}, {channel: recorder(), handler: engineHandler, now: () => T0});
+    const admin = on => setBlocked(on, 'c1', block, T0);
+    // The outer one has read everything it reads; the inner one runs whole just before each write of the outer one.
+    let crossed = 0;
+    const crossing = inner => ({...db, async batch(statements) { if (!crossed++) await inner(db); return db.batch(statements); }});
+    await quiet(() => first ? admin(crossing(stop)) : stop(crossing(admin)));
+    assert.ok(crossed, label);
+    if (block) { assert.equal(contactRow(sql).status, 'blocked', label); await quiet(() => setBlocked(db, 'c1', false, T0)); }
+    assert.equal(contactRow(sql).status, 'stopped', label);
   }
 });
 

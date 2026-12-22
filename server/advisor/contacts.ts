@@ -148,10 +148,12 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
 /** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it changed. */
 export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
   const at = now.toISOString(), id = requireId(contactId);
-  const r = await db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(at, id).run();
-  if (r.meta.changes) return true;
-  await db.prepare("UPDATE job_state SET value='stopped',updated_at=? WHERE key=?").bind(at, `advisor.block.${id}`).run();   // what unblocking restores (admin/skippers.ts)
-  return false;
+  // One batch: an admin may lift the block at this moment, and the STOP must be in the status or in what unblocking restores.
+  const [stopped] = await db.batch([
+    db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(at, id),
+    db.prepare("UPDATE job_state SET value='stopped',updated_at=? WHERE key=?").bind(at, `advisor.block.${id}`),   // admin/skippers.ts setBlocked
+  ]);
+  return (stopped!.meta.changes ?? 0) > 0;
 }
 /**
  * START reactivates a stopped contact, unless they sent a STOP after it. The queue does not keep order, so the START `messageId`
