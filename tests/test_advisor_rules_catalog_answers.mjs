@@ -65,9 +65,13 @@ dbTest('California halibut stays open across the new year, with the limit for it
 dbTest('Pacific halibut ends November 15 north of Point Arena and December 31 south of it', async t => {
   const {gate} = table(t);
   const days = ['2026-11-15', '2026-11-16', '2026-12-31', '2027-01-01'], of = async region => Promise.all(days.map(d => gate('pacific-halibut', region, d)));
-  // Days before the row was checked read double-check, never closed.
+  // Days before the row was checked read double-check, never closed; 2027 is past what the 2026 announcement covers.
   assert.deepEqual(await of('fort-bragg-point-arena'), ['double_check', 'double_check', 'closed', 'closed']);
-  for (const region of ['point-reyes-pigeon', 'morro-bay']) assert.deepEqual(await of(region), ['double_check', 'double_check', 'open', 'closed'], region);
+  for (const region of ['point-reyes-pigeon', 'morro-bay', 'san-diego', 'santa-barbara-channel']) {
+    assert.deepEqual(await of(region), ['double_check', 'double_check', 'open', 'double_check'], region);
+    // A 2027 day inside the same months is not confirmed on the 2026 announcement.
+    assert.equal(await gate('pacific-halibut', region, '2027-06-01'), 'double_check', region);
+  }
 });
 
 dbTest('surfperch and jacksmelt state their limits in every area', async t => {
