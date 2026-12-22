@@ -12,7 +12,9 @@ const ORIGIN = 'https://skippercast.test';
 function loadWorker(windows = []) {
   const listeners = {}, shown = [], opened = [], navigated = [], focused = [];
   const clients = {
-    matchAll: async () => windows.map(url => ({url, navigate: async to => { navigated.push(to); }, focus: async () => { focused.push(url); }})),
+    // A window another worker controls refuses, as browsers do.
+    matchAll: async () => windows.map(w => typeof w === 'string' ? {url: w} : w).map(({url, foreign}) => ({url, focus: async () => { focused.push(url); },
+      navigate: async to => { if (foreign) throw new TypeError('This service worker is not the client\'s active service worker.'); navigated.push(to); }})),
     openWindow: async url => { opened.push(url); }, claim: async () => {}, get: async () => undefined,
   };
   const self = {location: new URL(ORIGIN + '/sw.js'), navigator: {}, clients,
@@ -76,6 +78,39 @@ test('a tap from the landing page navigates that window to /map#alerts', async (
   assert.deepEqual(worker.navigated, ['/map#alerts']);
   assert.deepEqual(worker.focused, [ORIGIN + '/']);
   assert.equal(worker.opened.length, 0);
+});
+
+test('a tap while only the new front page is open opens the alerts beside it', async () => {
+  const worker = loadWorker([{url: ORIGIN + '/', foreign: true}]);
+  await click(worker);
+  assert.deepEqual([worker.opened, worker.navigated, worker.focused], [['/map#alerts'], [], []]);
+});
+
+test('an open map behind the new front page is still used', async () => {
+  const worker = loadWorker([{url: ORIGIN + '/', foreign: true}, ORIGIN + '/map?region=morro-bay']);
+  await click(worker);
+  assert.deepEqual([worker.opened, worker.navigated, worker.focused], [[], ['/map?region=morro-bay#alerts'], [ORIGIN + '/map?region=morro-bay']]);
+});
+
+test('a tap focuses the window navigate() gives back, not the one that is gone', async () => {
+  const navigated = [], focused = [];
+  let gone = false;
+  const about = {url: ORIGIN + '/about',
+    focus: async () => { if (gone) throw new TypeError('The client was not found.'); focused.push('/about'); },
+    navigate: async to => { navigated.push(to); gone = true; return {url: ORIGIN + to, focus: async () => { focused.push(to); }}; }};
+  const worker = loadWorker();
+  worker.context.clients.matchAll = async () => [about];
+  await click(worker);
+  assert.deepEqual([navigated, focused, worker.opened], [['/map#alerts'], ['/map#alerts'], []]);
+});
+
+test('a window that has the alerts but may not come to the front gets no second page', async () => {
+  const navigated = [], refused = new Error('Not allowed to focus a window.');
+  const map = {url: ORIGIN + '/map', focus: async () => { throw refused; }, navigate: async to => { navigated.push(to); return map; }};
+  const worker = loadWorker();
+  worker.context.clients.matchAll = async () => [map];
+  await assert.rejects(click(worker), refused);
+  assert.deepEqual([navigated, worker.opened], [['/map#alerts'], []]);
 });
 
 test('a tap with no same-origin window opens /map#alerts once', async () => {

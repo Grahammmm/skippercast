@@ -1,0 +1,1 @@
+- Trip alerts: a tap on an alert opens your saved trip alerts again while the front page is open. Before, nothing happened.
