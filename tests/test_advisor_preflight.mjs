@@ -39,7 +39,7 @@ function deployment(overrides = {}) {
     '/boats/one': [200, '<html>'], '/boats/two': [200, '<html>'], '/boats/three': [200, '<html>'],
     '/contact.vcf': [200, 'BEGIN:VCARD'],
     '/text': [302, '', {location: 'sms:+15555550100?&body=hi'}],
-    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'],
+    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We do not sell or share your SMS opt-in data with third parties for marketing purposes. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'],
     '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'],
     '/ports/morro-bay': [200, '<html>'], '/species/rockfish': [200, '<html>'],
     ...overrides,
@@ -71,6 +71,8 @@ test('a ready deployment: every automatic item passes, the rest are manual; GET 
   assert.deepEqual(failed, []);
   assert.ok(results.filter(r => r.status === 'pass').length >= 18);
   for (const id of ['1', '3', '4', '6', '7', '8', '10', '12', '13', '15', '17', '18']) assert.ok(results.some(r => r.id === id && r.status === 'manual'), `item ${id} has a manual part`);
+  // Words on a page never pass on their own: a person reads both.
+  assert.deepEqual(results.filter(r => /^(?:Privacy|Terms) page/.test(r.title)).map(r => [r.id, r.status, r.detail]), [['15', 'manual', 'GET /privacy.html: 200, every word is there'], ['15', 'manual', 'GET /terms.html: 200, every word is there']]);
   for (const r of results) assert.match(r.id, /^\d{1,2}$/);
   assert.ok(d.requests.every(r => r.method === 'GET'));
   for (const r of d.requests) assert.equal(r.cookie !== null, r.path.startsWith('/api/admin/'), r.path);
@@ -132,8 +134,10 @@ test('a Twilio launch: ready without the Mac relay or Meta; every missing piece 
     ['the preview caps are still set', health(h => { h.caps.llm.limit = 60; }), /^8 /],
     ['port pages are private', {'/ports/morro-bay': [404, '']}, /^19 .*\/ports\/morro-bay 404/],
     ['species pages are private', {'/species/rockfish': [404, '']}, /^19 .*\/species\/rockfish 404/],
-    ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: message frequency, message and data rates, STOP, HELP, carriers not liable, privacy policy$/],
-    ['the privacy page says nothing about texts', {'/privacy.html': [200, '<p>We do not sell your data.</p>']}, /^15 Privacy page.*missing: text messages, mobile number not sold, 180 days, 90 days, message frequency, message and data rates$/],
+    ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: text messages, message frequency, message and data rates, STOP, HELP, carriers not liable, privacy policy$/],
+    ['the terms page has the words, but not about texts', {'/terms.html': [200, '<p>Message frequency varies. Message and data rates may apply. STOP HELP. Carriers are not liable. Privacy policy.</p>']}, /^15 Terms page.*missing: text messages$/],
+    ['the privacy page shares numbers', {'/privacy.html': [200, '<p>Text messages: we do not sell your mobile number. We share mobile numbers for marketing. 180 days, 90 days. Message frequency varies. Message and data rates may apply.</p>']}, /^15 Privacy page.*missing: opt-in data not sold or shared$/],
+    ['the privacy page says nothing about texts', {'/privacy.html': [200, '<p>We do not sell your data.</p>']}, /^15 Privacy page.*missing: text messages, mobile number not sold, opt-in data not sold or shared, 180 days, 90 days, message frequency, message and data rates$/],
   ]) {
     const failed = await check(routes);
     assert.equal(failed.length, 1, `${name}: ${failed.join(' | ')}`);

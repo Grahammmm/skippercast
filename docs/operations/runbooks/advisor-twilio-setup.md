@@ -28,10 +28,10 @@ Before step 6 the only text sent is the one to yourself in step 5. Keep every to
 
 Twilio's reviewers open the first two pages and look for how people opt in. Texts link to the port and species pages.
 
-- [ ] The privacy page names SkipperCast, says what we keep and for how long, says that mobile numbers and the consent to texts are not sold or shared for marketing, and gives the message frequency and "message and data rates may apply".
+- [ ] The privacy page names SkipperCast, says what we keep and for how long, says that mobile numbers and the consent to texts are not sold or shared for marketing ("We do not sell or share your SMS opt-in data …"), and gives the message frequency and "message and data rates may apply".
 - [ ] The terms page gives the program name and what it does, message frequency, "message and data rates may apply", STOP and HELP in bold, a contact, a link to the privacy page, and "Carriers are not liable for any delayed or undelivered messages".
 - [ ] The port and species pages are public (`PUBLIC_PAGES_ENABLED`).
-- [ ] *Check:* `node scripts/advisor/preflight.mjs` passes items 15 and 19.
+- [ ] *Check:* `node scripts/advisor/preflight.mjs` passes item 19 and finds nothing missing for item 15. It only looks for words there, so read both pages against this list yourself.
 
 ## 4. Campaign
 

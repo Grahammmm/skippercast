@@ -39,10 +39,13 @@ export const MIN_SKIPPERS = 3;
 export const RUNBOOKS = ['advisor-relay-setup', 'advisor-relay-down', 'advisor-twilio-setup', 'advisor-port-to-twilio', 'advisor-meta-app-review', 'advisor-queue-stuck'];
 /** Pages the text replies link to (server/advisor/strings.ts link placeholders): a dead one is a dead link in a text. */
 export const LINKED_PAGES = ['/ports/morro-bay', '/species/rockfish'];
-/** AGE-6621: what a texting campaign's reviewer looks for on each page (advisor-twilio-setup.md § 3), and the periods retention.ts uses. */
+/**
+ * AGE-6621: words a texting campaign's reviewer looks for on each page (advisor-twilio-setup.md § 3), and the periods retention.ts
+ * uses. A page without one of them fails. Words cannot show that the page says the right thing, so with all of them a person reads it.
+ */
 const RATES = [['message frequency', /\bmessage frequency\b/i], ['message and data rates', /\bmessage and data rates\b/i]];
-const PRIVACY_SAYS = [['text messages', /\btext messages?\b/i], ['mobile number not sold', /\bnot (?:sell|share|sell or share)\b[^.]*\b(?:mobile|phone) numbers?\b/i], ['180 days', /\b180 days\b/], ['90 days', /\b90 days\b/], ...RATES];
-const TERMS_SAYS = [...RATES, ['STOP', /\bSTOP\b/], ['HELP', /\bHELP\b/], ['carriers not liable', /\bcarriers are not liable\b/i], ['privacy policy', /\bprivacy policy\b/i]];
+const PRIVACY_SAYS = [['text messages', /\btext messages?\b/i], ['mobile number not sold', /\bnot (?:sell|sell or share)\b[^.]*\b(?:mobile|phone) numbers?\b/i], ['opt-in data not sold or shared', /\bnot sell or share\b[^.]*\bopt-in data\b/i], ['180 days', /\b180 days\b/], ['90 days', /\b90 days\b/], ...RATES];
+const TERMS_SAYS = [['text messages', /\btext(?:s|ing| messages?)\b/i], ...RATES, ['STOP', /\bSTOP\b/], ['HELP', /\bHELP\b/], ['carriers not liable', /\bcarriers are not liable\b/i], ['privacy policy', /\bprivacy policy\b/i]];
 const CHECKLIST_DOC = 'docs/plans/text-advisor/11-testing-rollout.md#launch-checklist-ta-p1';
 
 export function parseArgs(argv) {
@@ -182,8 +185,8 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
     // Without the key every question gets the "warming up" text, so being listed in the chain is not enough.
     add('4', 'ANTHROPIC_API_KEY set (Claude answers texts and reads photos)', (ah.vision ?? []).some(v => v.name === 'claude' && v.configured === true) ? 'pass' : 'fail',
       (ah.vision ?? []).map(v => `${v.name}${v.configured ? '' : ' (no key)'}${v.down_until ? ' (down)' : ''}`).join(', ') || 'none');
-    for (const [name, field] of [['ADVISOR_PHONE_KEY', 'phone_key'], ['ADVISOR_WEBHOOK_TOKEN', 'webhook_token']])
-      add('4', `${name} set`, ah.texting?.[field] === true ? 'pass' : 'fail', ah.texting ? (ah.texting[field] ? 'set' : 'not set') : 'not reported by this build');
+    for (const [name, field, bad] of [['ADVISOR_PHONE_KEY', 'phone_key', 'not set, or not 32 bytes in base64: no text can be stored'], ['ADVISOR_WEBHOOK_TOKEN', 'webhook_token', 'not set']])
+      add('4', `${name} set`, ah.texting?.[field] === true ? 'pass' : 'fail', ah.texting ? (ah.texting[field] ? 'set' : bad) : 'not reported by this build');
     add('4', 'Instagram webhook secrets (for the inbox, after App Review)', ah.inbox?.webhook_ready ? 'pass' : 'manual', ah.inbox?.webhook_ready ? 'set' : 'not set: needed only for TA-O5');
   } else add('4', 'Secrets seen by the admin health', 'fail', adminWhy);
   add('4', 'Every secret and variable in Owner to-do, D and E is set', 'manual', '', 'gh secret list; gh variable list');
@@ -264,10 +267,11 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
 
   // 15. Privacy.
   const privacy = await get(fetcher, base, '/privacy.html'), terms = await get(fetcher, base, '/terms.html');
-  for (const [title, path, page, says] of [['Privacy page covers texting, with how long messages are kept', '/privacy.html', privacy, PRIVACY_SAYS], ['Terms page covers texting', '/terms.html', terms, TERMS_SAYS]]) {
+  for (const [title, path, page, says] of [['Privacy page: its texting section says what Twilio requires, and how long messages are kept', '/privacy.html', privacy, PRIVACY_SAYS], ['Terms page: its texting section says what Twilio requires', '/terms.html', terms, TERMS_SAYS]]) {
     const words = String(page.text ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
     const missing = says.filter(([, pattern]) => !pattern.test(words)).map(([name]) => name);
-    add('15', title, page.status === 200 && !missing.length ? 'pass' : 'fail', `GET ${path}: ${page.status || page.error}${page.status === 200 && missing.length ? `, missing: ${missing.join(', ')}` : ''}`);
+    add('15', title, page.status === 200 && !missing.length ? 'manual' : 'fail', `GET ${path}: ${page.status || page.error}${page.status !== 200 ? '' : missing.length ? `, missing: ${missing.join(', ')}` : ', every word is there'}`,
+      'read the section yourself, against advisor-twilio-setup.md § 3: words alone do not show what it says');
   }
   add('15', 'SEND ME MY DATA link and FORGET ME + DELETE tested end to end from the owner\'s phone', 'manual', '', 'Owner to-do, H');
 
