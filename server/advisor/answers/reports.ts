@@ -335,20 +335,22 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   const hash = await hashInputs(inputs);
   const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(key).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
   // Stored or model-written words stand, but they never decide whether to say that the alerts were not checked or that the forecast is old.
-  // Said at every read, so an outage is told even when the stored answer is from before it.
-  const told = (text: string, to: Language): string => {
-    const missing = ([inputs.conditions.alerts_unchecked && 'daily_alerts_unchecked', inputs.conditions.forecast_old && 'daily_forecast_old'] as const).filter(id => !!id).map(id => t(to, id)).filter(s => !text.includes(s));
+  // Said at every read, so an outage is told even when the stored answer is from before it. A stored answer read while the forecast
+  // feed is down may hold wind and seas of any age (its row can also be a late write from older inputs), so that is said too.
+  const told = (text: string, to: Language, stored = false): string => {
+    const missing = ([inputs.conditions.alerts_unchecked && 'daily_alerts_unchecked', inputs.conditions.forecast_old && 'daily_forecast_old',
+      stored && !inputs.feeds.intelligence && 'daily_forecast_unread'] as const).filter(id => !!id).map(id => t(to, id)).filter(s => !text.includes(s));
     return missing.length ? capReply([...missing, text].join(' '), text.match(/https?:\/\/\S+|\{\{link:[^}]+\}\}/g) ?? [], DAILY_MAX) : text;
   };
   if (row && canUseDailyCache(inputs, row.inputs_hash, hash)) {
-    const en = told(row.text_en, 'en'), es = told(row.text_es, 'es');
+    const en = told(row.text_en, 'en', true), es = told(row.text_es, 'es', true);
     return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: row.inputs_hash, generated_at: row.generated_at, source: 'cache'};
   }
 
   const link = `{{link:port:${port}}}`;
   // Compose from the surviving evidence, without sending retained catch facts to the model or storing a partial answer.
   if (options.generate === false || mixedDailyFeeds(inputs) || staleLandingFeed(inputs)) {
-    const en = capped(composeDaily(inputs, 'en'), settings.publicBase), es = capped(composeDaily(inputs, 'es'), settings.publicBase);
+    const en = told(capped(composeDaily(inputs, 'en'), settings.publicBase), 'en'), es = told(capped(composeDaily(inputs, 'es'), settings.publicBase), 'es');
     return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: new Date(now).toISOString(), source: 'composed'};
   }
   const nothing = !inputs.skipper_reports.length && !inputs.landing.activity.some(a => a.trips > 0);

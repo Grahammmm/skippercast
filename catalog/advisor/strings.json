@@ -570,6 +570,10 @@
       "en": "That forecast is getting old, so check a newer one before you go.",
       "es": "Ese pronóstico ya es viejo, así que busca uno más nuevo antes de salir."
     },
+    "daily_forecast_unread": {
+      "en": "I couldn't read the forecast just now, so any wind and seas here may be old.",
+      "es": "No pude leer el pronóstico, así que el viento y el mar de aquí pueden ser viejos."
+    },
     "daily_seas": {
       "en": "seas {range} ft at {period} s",
       "es": "mar de {range} pies a {period} s"
