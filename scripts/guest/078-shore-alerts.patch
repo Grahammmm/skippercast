@@ -1,8 +1,29 @@
 --- a/day.js
 +++ b/day.js
-@@ -82,22 +82,26 @@
+@@ -84,5 +84,5 @@
+ // and for each zone the later check. At the same second, or when the new answer
+ // could not check, keep both sets of warnings and do not call the zone checked.
+-// `seen` then holds the last confirmed check, so an older clear cannot pass it.
++// `seen` orders warnings from an incomplete reading. It cannot clear one.
+ export function keepWarnings(next,held,now) {
+   if(!next || next===held || next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
+@@ -90,8 +90,10 @@
+   const merge=(list,known)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone)).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
+     const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old?at(old):0;
+-    if(!Array.isArray(old?.events) || !Array.isArray(zone.events) || a>b)return zone;
+-    if(a && a<b)return old;
++    if(!Array.isArray(old?.events) || !Array.isArray(zone.events))return zone;
++    if(zone.checked && a>b)return zone;
++    if(old.checked && a && a<b)return old;
+     const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>same(o,e)));
+-    return !lost.length && zone.checked?zone:{...zone,checked:null,...b?{seen:b}:{},events:[...zone.events,...lost]};
++    const seen=Math.max(a,b);
++    return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen?{seen}:{},events:[...zone.events,...lost]};
+   });
+   // The coastal land list is not in every answer.
+@@ -101,22 +103,26 @@
  export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
- 
+
 +// Flood, surf and wind notices for the beach use NWS land zones. A trip
 +// from shore needs both lists. A missing land list is never an all-clear.
 +export const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
@@ -36,34 +57,34 @@
 -  return {warnings:warnings.sort(bulletinPriority),checked};
 +  return {warnings:warnings.sort(bulletinPriority),checked,landChecked};
  }
- 
-@@ -121,4 +125,5 @@
+
+@@ -140,4 +146,5 @@
  }
- 
+
 +export const ashoreNotice=warnings=>warnings.some(w=>w.land);
  // A point forecast cannot clear a passage.
  /** @param {import('../types/model.js').Selection} selection */
-@@ -126,5 +131,5 @@
+@@ -145,5 +152,5 @@
    const matching = area.region === place.region && pack?.id === place.region ? pack : null;
    const point = matching?.points?.[place.point];
 -  const bulletin = checkZones(area,matching,start,now,duration);
 +  const bulletin = checkZones(area,matching,start,now,duration,mode);
    const {warnings} = bulletin, checked = !offline && bulletin.checked;
    const verified = checked && !warnings.some(w => w.stale);
-@@ -144,5 +149,5 @@
+@@ -163,5 +170,5 @@
        tr('Check for updates on the {0} before leaving.',names) :
        mode==='Boat' ? tr('The {0} makes this a poor time to head out by boat.',names) :
 -      mode==='Charter' ? tr('Ask your captain about the {0} before leaving.',names) : tr('Check the {0} for these waters.',names);
 +      mode==='Charter' ? tr('Ask your captain about the {0} before leaving.',names) : tr(ashoreNotice(warnings)?'Check the {0} before going to the shore.':'Check the {0} for these waters.',names);
    } else if (mode !== 'Boat') {
      title = mode === 'Charter' ? 'Ask your captain' : 'Check local conditions';
-@@ -178,5 +183,5 @@
+@@ -197,5 +204,5 @@
      ? warnings.length ? 1 : recent && metrics && (rough || swell || lowVisibility) ? 2 : comfort
      : null;
 -  return {start,warnings,checked,metrics,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
 +  return {start,warnings,checked,landChecked:bulletin.landChecked,metrics,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
  }
- 
+
 --- a/conditions.js
 +++ b/conditions.js
 @@ -2,5 +2,5 @@
@@ -72,8 +93,8 @@
 -import {fresh,shortDay,clock} from './day.js';
 +import {fresh,shortDay,clock,ashoreNotice} from './day.js';
  import {parkingNote} from './highlights.js';
- 
-@@ -226,5 +226,8 @@
+
+@@ -234,5 +234,8 @@
    const points=Math.max(1,10-cost);
    const base=!Number.isFinite(wind)?null:!partial?points:shore?Math.ceil(points/2):Math.min(5,points);
 -  const comfortScore=!active?null:dive && bulletin && !check?1:base!==null && dive?Math.min(base,check?3:7):base;
@@ -83,7 +104,7 @@
 +  const comfortScore=!active || land || unread?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,check?3:7):base;
    const title=comfortScore==null?'Check the coast':dive && bulletin?'Recheck the entry':
      strong?'Strong coastal wind':feet>=5?'Big sets near shore':long?'Long sets near shore':dive?'Check the entry':
-@@ -232,9 +235,9 @@
+@@ -240,9 +243,9 @@
    const windText=Number.isFinite(wind)?tr('Wind up to {0} kt',decimal(wind)):tr('Check the wind');
    const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} mm of rain',mm(rain));
 -  const reason=dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
@@ -94,8 +115,8 @@
 -    comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
 +    land?'Coastal alert':comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
  }
- 
-@@ -264,5 +267,6 @@
+
+@@ -272,5 +275,6 @@
    const label=!checked || warnings.some(e=>e.stale)?'Check for updates on the {0} before leaving.':
      mode==='Charter'?'Ask your captain about the {0} before leaving.':
 -    mode==='Spearfishing'?'Check the {0} and watch the entry with your buddy.':'Check the {0} for these waters.';
@@ -103,7 +124,7 @@
 +    ashoreNotice(warnings)?'Check the {0} before going to the shore.':'Check the {0} for these waters.';
    return tr(label,bulletinNames(warnings));
  }
-@@ -277,5 +281,5 @@
+@@ -285,5 +289,5 @@
    const {r,place,mode,guide,diveLimit}=ctx,d=r.style;
    const dive=mode==='Spearfishing',ref=guide.access[place.id],{buoy,color,grid}=d;
 -  const warning=r.warnings.length?row('warnings','warning',bulletinNames(r.warnings),r.checked?'Marine waters':'Recheck marine bulletins'):
@@ -150,10 +171,10 @@
 +  // A coastal land notice is already the whole reason for a Shore trip.
 +  return mode==='Shore' && r.reason!==warning?warning+' '+r.reason:warning;
  }
- 
+
 --- a/app.js
 +++ b/app.js
-@@ -620,6 +620,11 @@
+@@ -627,6 +627,11 @@
    // A recovered pack cannot displace an earlier known warning in this tab.
    const prior=c.pack;
 -  if(prior && prior.id===place.region)for(const zone of back.zones){
@@ -167,7 +188,7 @@
 +    const known=[...prior.zones,...land].find(z=>z.zone===zone.zone);
      for(const e of known?.events||[])if(e.until>nowSec() && !zone.events.some(
        a=>a.name===e.name && a.from===e.from && a.until===e.until && a.expires===e.expires))zone.events.push(e);
-@@ -1103,5 +1108,5 @@
+@@ -1112,5 +1117,5 @@
      old.estimate?.score!==c.r.estimate?.score ||
      crossed(c.itinerary?.route.expires) ||
 -    c.pack?.zones.some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||

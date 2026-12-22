@@ -388,7 +388,18 @@ function zoneHistory(cache,scope,clock,regionalRead){
   };
   return async (zone,previous,now,active,daily)=>{
     const answer=await resolve(zone,previous,now,active,daily);
-    return withUnread(answer,(await writing).state?.[zone.zone],now);
+    const shared=(await writing).state?.[zone.zone];
+    const result=withUnread(answer,shared,now);
+    if(result.checked || !result.events.length)return result;
+    // A phone can get another edge's older clear after this warning. Carry
+    // the source time for ordering only. Never upgrade it to a full check.
+    const reading=active?.get(zone.zone);
+    const sources=[result,previous,shared,reading,daily];
+    let seen=0;
+    for(const row of sources)if(row?.events?.length)
+      seen=Math.max(seen,row.checked||row.seen||row.at||0);
+    for(const e of shared?.unread||[])if(e.until>now)seen=Math.max(seen,e.at);
+    return seen?{...result,seen}:result;
   };
 }
 
