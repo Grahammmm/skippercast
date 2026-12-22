@@ -5,7 +5,7 @@
 import {publicPiers as catalog} from '../data/catalog.ts';
 import {portPlace} from '../links.ts';
 import {echoText} from '../tools/tool.ts';
-import {findPort, fold} from './resolve.ts';
+import {findPort, fold, namesSaid} from './resolve.ts';
 
 export interface PublicPier {
   id: number; name: string; kind: 'pier' | 'jetty' | 'breakwater'; county: string; towns: string[]; region: string; at: [number, number]; closed?: true; license_note?: string;
@@ -44,9 +44,7 @@ function named(text: string): PublicPier[] | null {
   // The place without "pier", "the" and the like: "the pier in Eureka" is Eureka.
   const place = asked.split(' ').filter(w => !/^(?:a|any|at|ca|california|fishing|in|near|off|on|piers?|public|the)$/.test(w)).join(' ');
   const byName = LIST.piers.filter(p => holds(plain(p.name), asked) || holds(asked, plain(p.name)) || (!/^\d*$/.test(place) && holds(plain(p.name), place)));
-  // "South San Francisco" holds "San Francisco" too, but is only itself.
-  const said = TOWNS.filter(t => holds(asked, t));
-  const towns = said.length ? said.filter(t => !said.some(o => o !== t && holds(o, t))) : TOWNS.filter(t => holds(t, place));
+  const said = namesSaid(asked, TOWNS), towns = said.size ? [...said] : TOWNS.filter(t => holds(t, place));
   const byTown = LIST.piers.filter(p => !byName.includes(p) && p.towns.some(t => towns.includes(plain(t))));
   const found = [...ranked(byName), ...ranked(byTown)];
   if (found.length) return [...found.filter(p => !p.closed), ...found.filter(p => p.closed)];

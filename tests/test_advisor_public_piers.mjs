@@ -73,6 +73,10 @@ test('public piers: near, not listed and no place are said as such', () => {
     assert.equal(block.listed.length + (block.more_not_shown ?? 0), own.length, town);
     assert.deepEqual(block.listed.filter(p => !own.includes(p.name)), [], town);
   }
+  for (const text of ['San Francisco or South San Francisco', 'South San Francisco, San Francisco']) {   // and named together they are both meant
+    const {block} = publicPiersFor(text, null), either = LIST.piers.filter(p => p.towns.some(t => ['San Francisco', 'South San Francisco'].includes(t)));
+    assert.equal(block.listed.length + (block.more_not_shown ?? 0), either.length, text);
+  }
   for (const place of [null, 'the pier', 'a jetty', '  ']) {   // no place in the words: near home, else ask
     assert.deepEqual([publicPiersFor(place, 'morro-bay').block.near, names(place, 'morro-bay').includes('Morro Bay North T-Pier')], ['their home port', true], String(place));
     assert.deepEqual(publicPiersFor(place, null).block, {need_place: true}, String(place));
