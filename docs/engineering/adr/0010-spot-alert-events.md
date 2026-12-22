@@ -5,7 +5,7 @@
 
 ## Context
 
-Roadmap 03 defines private, owner-scoped spot watches (R1), idempotent push delivery (R5), and watch deletion and export (R9). [`nextWatchState` (`server/spot-watch-state.ts:33–49`)](../../../server/spot-watch-state.ts#L33-L49) fires only on a false-to-true transition for a newer sample. Queue redelivery still needs a durable event identity so replaying a sample does not create another push. The existing trip event table requires a trip ID ([`db/schema.ts:36–40`](../../../db/schema.ts#L36-L40)); a saved-spot watch can fire without a trip.
+Roadmap 03 defines private, owner-scoped spot watches (R1), idempotent push delivery (R5), and watch deletion and export (R9). `nextWatchState` (removed 2026-12-21, read it with `git show 76a5d20d9a6:server/spot-watch-state.ts`) fires only on a false-to-true transition for a newer sample. Queue redelivery still needs a durable event identity so replaying a sample does not create another push. The existing trip event table requires a trip ID ([`db/schema.ts:36–40`](../../../db/schema.ts#L36-L40)); a saved-spot watch can fire without a trip.
 
 ## Decision
 
