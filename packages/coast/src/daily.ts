@@ -8,7 +8,8 @@ import {KAYAK_WIND_RANK, kayakDay, kayakHours, kayakWindText, kayakWindowOk, typ
 import {seaward, shoreDay, shoreHours, surf, surfText, surfWindowOk, type ShoreDay, type ShoreHour} from './shore-conditions.ts';
 import {BAR_CHECK, barDay, barHours, crossingCheck, crossingHours, entranceFor, type BarDay, type BarHour} from './bar-conditions.ts';
 import {clampLimits, defaultLimits, limitsText, looserFields, sameLimits, stricterFields, type ComfortLimits} from './limits.ts';
-import {dateTimeFormat} from './date-format.ts';
+import {dateTimeFormat, zonedHour} from './date-format.ts';
+import {bySeriousness} from './alert-order.ts';
 import {hazardEndMs, hazardStartMs} from './alert-window.ts';
 
 export type DailyDay = {date:string;label:string;weekday:string;dayNumber:number;provisional:boolean};
@@ -39,9 +40,7 @@ const finite=(value:unknown):value is number=>typeof value==='number'&&Number.is
 export function dateKey(at:string|Date,tz:string):string {
  const value=at instanceof Date?at:new Date(at);
  if(!Number.isFinite(value.getTime()))throw new RangeError('Invalid date');
- const parts=dateTimeFormat('en-US',tz,{year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(value);
- const get=(type:string)=>parts.find(part=>part.type===type)!.value;
- return `${get('year')}-${get('month')}-${get('day')}`;
+ return zonedHour(value.getTime(),tz).day;
 }
 function calendarDate(date:string):Date {
  const value=new Date(`${date}T00:00:00Z`);
@@ -97,7 +96,7 @@ function relevantAlerts(report:Report,area:Area,start:number,end:number,now:Date
   const from=hazardStartMs(alert),to=hazardEndMs(alert);
   // Invalid warning clocks are treated conservatively rather than disappearing.
   return (Number.isNaN(from)||from<end)&&(Number.isNaN(to)||to>Math.max(start,now.getTime()));
- });
+ }).sort(bySeriousness);
 }
 function astro(date:string,county:County,area:Area) {
  const noon=localInstant(date,county.timezone,12);

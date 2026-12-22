@@ -685,7 +685,7 @@ test('Fish Brain wave 2 hb: California halibut from a sand beach or a pier only;
   assert.deepEqual([pier.title, pier.changed, pier.request.target, pier.request.species], ['Cayucos Pier, California halibut from the pier', ['target'], 'California halibut', ['halibut']]);
   const perch = await answer({place: 'cayucos-pier'});
   assert.equal(pier.result.decision, perch.result.decision, 'the pier\'s own closure comes first for every fish');
-  assert.match(pier.result.data.rules_checked ?? '', /^2026-12-\d\d$/, 'the Central halibut row was read');
+  assert.equal(pier.result.data.rules_checked, central.map(r => r.reviewed_at.slice(0, 10)).sort()[0], 'the Central halibut row was read');
   // An open pier (Pismo Beach): the halibut answer reaches the same decision and reasons as surfperch, past the rules gate.
   const [pismoHb, pismoPerch] = [await answer({place: 'pismo-beach-pier', target: 'California halibut'}), await answer({place: 'pismo-beach-pier'})];
   assert.deepEqual([pismoHb.result.decision, pismoHb.result.reasons], [pismoPerch.result.decision, pismoPerch.result.reasons]);

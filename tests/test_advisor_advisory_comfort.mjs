@@ -77,6 +77,14 @@ test('two advisories: the advisory named is the first in advisoriesFrom order (g
   assert.deepEqual([day.comfort, day.advisory], ['rough', 'Gale Warning']);
 });
 
+test('a watch listed first never hides the warning a texted answer must name (AGE-5688)', () => {
+  const hours = ['2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00'], [from, to] = conditions.windowEpochs('2026-09-28', REGION.timezone);
+  for (const [events, first] of [[['Gale Watch', 'Gale Warning'], 'Gale Warning'], [['Storm Watch', 'Hazardous Seas Warning'], 'Hazardous Seas Warning'], [['Gale Warning', 'Storm Warning'], 'Storm Warning']]) {
+    const found = conditions.advisoriesFrom(dailyWith(...events.map(event => alert(event, ...hours))), ZONES, from, to);
+    assert.equal(conditions.windowConditions(SEP28(), REGION, 'central', '2026-09-28', conditions.WINDOW, null, found).advisory, first);
+  }
+});
+
 test('an advisory outside the window is excluded by advisoriesFrom and leaves comfort unchanged', () => {
   const daily = dailyWith(alert('Small Craft Advisory', '2026-09-28T16:00:00-07:00', '2026-09-28T23:00:00-07:00'),
     alert('Gale Warning', '2026-09-27T12:00:00-07:00', '2026-09-28T05:00:00-07:00'));

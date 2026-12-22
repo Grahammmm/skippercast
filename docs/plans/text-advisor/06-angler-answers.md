@@ -445,7 +445,17 @@ Where the code differs from § "Is Saturday worth going" above:
 - **Size.** The engine passes the model at most 4000 characters of a tool
   result (`TOOL_RESULT_MAX`, now in `tools/tool.ts`); a longer JSON would be cut
   and no longer parse, so `fit` drops the advisory headlines first, then the
-  oldest skipper reports, then count lines past three.
+  oldest skipper reports, then count lines past three. `get_rules` alone has more
+  room (`resultMax`, 18000): a rockfish question has up to 18 rows, and with
+  4000 the bag limit was among the rows cut (AGE-3341). Its rows go in the order
+  the trip day needs them (`rowsByNeed`): limits, seasons and closures in force
+  first, then closures on other days, gear and transit rules, and expired rows.
+  `rules_not_shown` counts every row left out. Lingcod, cabezon and greenlings
+  also get the rockfish season rows whose label names them; lingcod gets no limit
+  from them (it has its own). A row whose words cover only the other side of Point
+  Sur is not quoted (`coversRegion`); halibut has its own row for Monterey and
+  Santa Cruz. `checked` is the day a person read the source: the importer takes
+  it from the feed file, never from its own clock.
 - **Prompt.** RULES OF EVIDENCE has the planning order (advisory_line first, a
   closed season, conditions and comfort, the season line, reports with date and
   boat, `confidence_phrase` exactly once, the closer last; `horizon_line` past

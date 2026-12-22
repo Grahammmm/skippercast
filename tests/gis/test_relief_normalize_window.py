@@ -11,7 +11,7 @@ from rasterio.windows import Window
 
 from scripts.relief.region import main as region_main
 from skippercast.relief import normalize as norm, normalize_window as nw, receipts
-from tests.gis.test_coastal_vr_refinements import make_vr_bag
+from tests.gis._vr_bag import make_vr_bag
 from tests.gis import test_regular_bag_native_window as bag_fixture  # module import: no re-collected tests
 from tests.gis.test_relief_normalize import result_files, tif, values
 from tests.gis import test_relief_select as sel  # module import: no re-collected tests

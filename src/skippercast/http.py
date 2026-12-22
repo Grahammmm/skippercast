@@ -91,8 +91,8 @@ EXTRA_HOSTS = frozenset({
     # Morro Bay monitor (monitor/collector.py)
     "forecast.weather.gov", "www.morrobayca.gov", "wildlife.ca.gov", "www.virgslanding.com",
     # Forecast model grids (forecast/models.py, forecast/ensemble.py)
-    "noaa-gfs-bdp-pds.s3.amazonaws.com", "noaa-gefs-pds.s3.amazonaws.com",
-    "ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "data.ecmwf.int",
+    "noaa-gfs-bdp-pds.s3.amazonaws.com", "storage.googleapis.com", "noaa-gefs-pds.s3.amazonaws.com",
+    "data.ecmwf.int",
     # Seafloor originals and references (seafloor/io.py, fetch.py, reference.py)
     "noaa-ocs-nationalbathymetry-pds.s3.amazonaws.com", "cmgds.marine.usgs.gov",
     "pubs.usgs.gov", "data.ngdc.noaa.gov", "naciscdn.org",

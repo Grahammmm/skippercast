@@ -1,0 +1,1 @@
+- New place pages answer "fishing at" eleven more Southern California places: Newport, Balboa, Belmont, Crystal, Hermosa Beach and Manhattan Beach piers, the pier and Cabrillo Mole at Avalon, the Santa Barbara and Oceanside harbor ramps, and Crown Cove. Hermosa Beach and Manhattan Beach piers were closed in the latest reports, and their pages say so first.

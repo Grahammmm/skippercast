@@ -72,20 +72,20 @@ class IndexRangeTests(unittest.TestCase):
                     return lines(row('10u', offset, length, levtype='sfc')).encode()
 
                 with mock.patch.object(fetch, 'http', fake_http), \
-                        mock.patch.object(fetch, 'ecmwf_base', lambda m, c: fetch.ECMWF_AWS):
+                        mock.patch.object(fetch, '_FAILED', set()):
                     with self.assertRaises(ValueError) as ctx:
                         fetch.plan_step(model, cycle, 24, selectors)
                 self.assertEqual(str(ctx.exception), MESSAGE)
-                self.assertEqual(calls, [fetch.index_url(model, cycle, 24, fetch.ECMWF_AWS)])
+                self.assertEqual(calls, [fetch.index_url(model, cycle, 24, fetch.ECMWF_GOOGLE)])
         calls = []
 
         def healthy(url, **kwargs):
             calls.append(url)
             return lines(row('10u', 0, 10)).encode()
 
-        with mock.patch.object(fetch, 'http', healthy), mock.patch.object(fetch, 'ecmwf_base', lambda m, c: fetch.ECMWF_AWS):
+        with mock.patch.object(fetch, 'http', healthy), mock.patch.object(fetch, '_FAILED', set()):
             plan = fetch.plan_step(model, cycle, 24, selectors)
-        self.assertEqual(plan, [('wind_u', fetch.ecmwf_url(model, cycle, 24, fetch.ECMWF_AWS), (0, 9))])
+        self.assertEqual(plan, [('wind_u', fetch.ecmwf_url(model, cycle, 24, fetch.ECMWF_GOOGLE), (0, 9))])
         self.assertEqual(len(calls), 1)
 
     def test_missing_keys_and_json_errors_keep_existing_exceptions(self):

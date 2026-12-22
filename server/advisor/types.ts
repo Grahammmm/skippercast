@@ -6,7 +6,7 @@
 import type {Env} from '../env.ts';
 import type {LlmUsage} from '../analytics.ts';
 import type {VisionChain} from './vision/index.ts';
-import type {ReefRules} from './fish-brain-door.ts';
+import type {ReefRules} from './answers/rules.ts';
 
 export type AdvisorChannel = 'bluebubbles' | 'twilio';
 export type VisionProviderName = 'hermes' | 'claude';
@@ -189,7 +189,7 @@ export interface EngineDeps {
   sleep?: (ms: number) => Promise<void>;                              // the 429/529 back-off; default setTimeout
   vision?: VisionChain;                                               // TA-I2: a vision chain; default visionChain(env) with this fetcher, clock and sleep
   feeds?: (url: string) => Promise<unknown>;                          // TA-E2: the data tools' feed reader; default readFeed (tests pass fixtures)
-  reefRules?: ReefRules;                                              // FB02: get_best_bets' rules read; the Fish Brain card passes its one shared read (default reefLegal)
+  reefRules?: ReefRules;                                              // get_best_bets' rules read (default reefLegal in answers/rules.ts)
 }
 
 /**
@@ -209,8 +209,8 @@ export interface OutboundMessage {
   files?: {name: string; mime: string; base64: string}[];   // TA-E1: small inline attachments (the contact card); BlueBubbles only
 }
 export interface SendResult {providerId: string | null; status: 'sent' | 'failed' | 'unknown'; error?: string}
-/** Milliseconds the sender of a message may still use to hand it to a provider (its claim, consumer.ts); 0 or less: none. */
-export type TimeLeft = () => number;
+/** Milliseconds the sender of a message may still use to hand it to a provider; 0 or less: none, as its claim ran out or the person no longer wants it (consumer.ts deliver). Ask right before the call: a STOP waits for a text that was given time (channels/claim.ts). */
+export type TimeLeft = () => number | Promise<number>;
 /** The part of 03's ChannelAdapter the consumer needs (channels/index.ts ChannelAdapter implements it). */
 export interface OutboundChannel {name?: string; send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult>}
 

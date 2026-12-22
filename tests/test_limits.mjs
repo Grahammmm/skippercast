@@ -128,6 +128,27 @@ test('spear: a stricter surge band blocks nearshore windows; Heavy is never reac
   assert.deepEqual(heavy.windows, [], 'Heavy surge stays out whatever the limit says');
 });
 
+test('the brief headline and summary lead with the most serious alert, whatever the feed order (AGE-5688)', () => {
+  const alert = (id, event) => ({id, event, headline: `${event} issued`, description: '', effective: null, expires: null, url: 'https://weather.gov'});
+  const day = buildDaily(report({alerts: [alert('a', 'Small Craft Advisory'), alert('b', 'Gale Watch'), alert('c', 'Gale Warning'), alert('d', 'Storm Warning')]}), slo, area, 'boat', date, now, loosest('boat'));
+  assert.deepEqual(day.alerts.map(a => a.event), ['Storm Warning', 'Gale Warning', 'Small Craft Advisory', 'Gale Watch']);
+  assert.equal(day.headline, 'Storm Warning'); assert.match(day.summary, /Storm Warning issued/);
+});
+
+test('a tsunami or special marine warning leads a gale warning, in the NWS hazard order (AGE-5688)', () => {
+  // https://www.weather.gov/help-map lists these events in this order; the lesser kinds follow.
+  const order = ['Tsunami Warning', 'Hurricane Force Wind Warning', 'Special Marine Warning', 'Storm Warning', 'Tsunami Advisory', 'Gale Warning',
+    'Hazardous Seas Warning', 'High Surf Warning', 'Small Craft Advisory', 'Storm Watch', 'Gale Watch', 'Marine Weather Statement'];
+  const alert = event => ({id: event, event, headline: `${event} issued`, description: '', effective: null, expires: null, url: 'https://weather.gov'});
+  for (const events of [order, [...order].reverse()]) {
+    const day = buildDaily(report({alerts: events.map(alert)}), slo, area, 'boat', date, now, loosest('boat'));
+    assert.deepEqual(day.alerts.map(a => a.event), order);
+    assert.equal(day.headline, 'Tsunami Warning');
+  }
+  const watch = buildDaily(report({alerts: ['Small Craft Advisory', 'Tsunami Watch'].map(alert)}), slo, area, 'boat', date, now, loosest('boat'));
+  assert.equal(watch.headline, 'Tsunami Watch');
+});
+
 test('hazard rules are never relaxed by the loosest limits', () => {
   const alert = {id: 'sca', event: 'Small Craft Advisory', headline: 'Small Craft Advisory in effect', description: '', effective: null, expires: null, url: 'https://weather.gov'};
   for (const mode of ['boat', 'shore', 'spear', 'kayak']) {

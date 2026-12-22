@@ -5,11 +5,11 @@
 // and the prompt makes the model say "double-check" for a stale row. Rows are
 // stored per jurisdiction (region '*', from scripts/advisor/import-rules.mjs)
 // or for one region; a region-specific row comes first.
-import {jurisdictionFor} from '../data/regions.ts';
+import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
-import {bindsSpecies, isDate, NAMED_IN_LABEL} from '../score/legal.ts';
+import {bindsSpecies, everyRowLegal, isDate, NAMED_IN_LABEL, REEF_SPECIES, shutDays, type SpeciesLegal} from '../score/legal.ts';
 
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
@@ -102,6 +102,20 @@ export function evidenceLapsed(rules: readonly Rule[], row: Rule, date: string):
   if (closedOn(row, date) && !expired(row, date)) return false;
   return rules.some(r => r.applies_as === row.applies_as && outOfEvidenceYear(r, date));
 }
+/** Point Sur as the regions' bounds draw it (monterey-point-sur starts there). */
+const POINT_SUR = 36.3;
+/**
+ * False for a row whose own words cover only waters the region is not in (AGE-3341). The Central halibut card is 5 fish, "This card
+ * covers waters south of Point Sur"; Monterey and Santa Cruz are in the Central area too, but north of it, where the limit is 2
+ * (14 CCR 28.15(a)(1)) and the table has a row of their own for each.
+ */
+function coversRegion(row: Pick<RuleRow, 'area_notes'>, region: string): boolean {
+  const side = /\bcovers waters (north|south) of Point Sur\b/.exec(row.area_notes ?? '')?.[1];
+  const bounds = side ? (regionConfig(region) as {bounds?: unknown} | null)?.bounds : null;
+  if (!Array.isArray(bounds) || typeof bounds[1] !== 'number' || typeof bounds[3] !== 'number') return true;
+  return side === 'south' ? bounds[1] < POINT_SUR : bounds[3] > POINT_SUR;
+}
+
 /**
  * Active and review rows for a species in a region (and the jurisdiction's
  * '*' rows), never retired. A sub-species also gets its parent group's rows,
@@ -113,13 +127,13 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   if (!keys.length) return [];
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
-  return rows.map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+  return rows.filter(row => coversRegion(row, args.region)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
 /**
  * The Fish Brain rules gates' read (wave 2 ln, AGE-2378): lookupRules, plus for a fish the table binds through a host row's
- * label (score/legal.ts NAMED_IN_LABEL: lingcod, cabezon and kelp greenling under the rockfish groundfish rows) the host
- * rows that name it. get_rules and the chat keep lookupRules as it is.
+ * label (score/legal.ts NAMED_IN_LABEL: lingcod, cabezon and greenlings under the rockfish groundfish rows) the host
+ * rows that name it. get_rules reads them too (AGE-3341), without the host's limits where the fish has its own (OWN_LIMIT).
  */
 export async function lookupGateRules(db: D1Database, args: {region: string; speciesKey: string; now?: number}): Promise<Rule[]> {
   const own = await lookupRules(db, args), named = NAMED_IN_LABEL[args.speciesKey];
@@ -127,6 +141,21 @@ export async function lookupGateRules(db: D1Database, args: {region: string; spe
   const host = await lookupRules(db, {...args, speciesKey: named.host});
   return [...own, ...host.filter(r => bindsSpecies(r, args.speciesKey))];
 }
+
+export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
+export type ReefRules = (db: D1Database | null | undefined, region: string, dates: readonly string[], now: number) => Promise<ReefLegal | null>;
+/**
+ * Each reef fish's rule status per trip day and the days its seasons leave out every reef fish, or null when the table
+ * cannot be read (get_best_bets). Every one of the fish's own rows counts (everyRowLegal), not the first by label: the
+ * first central rockfish row is a gear rule with no season, which read open through the Jan-Mar boat closure.
+ */
+export const reefLegal: ReefRules = async (db, region, dates, now) => {
+  if (!db) return null;
+  try {
+    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupGateRules(db, {region, speciesKey, now})));
+    return {legal: REEF_SPECIES.map((species, i) => everyRowLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+  } catch { return null; }
+};
 
 /**
  * Put every active row of a jurisdiction back into review (the rule-change

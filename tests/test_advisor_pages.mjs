@@ -23,6 +23,7 @@ const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
 const {portPage, portSpeciesKeys, portSeasons} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
+const {default: {species: SPECIES_GUIDES}} = await import('../catalog/advisor/species-guides.json', {with: {type: 'json'}});
 const {fishingSeason} = await import('../server/advisor/pages/fishing-season.ts');
 const {bumpPagesVersion, speciesKeyFor} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
@@ -166,8 +167,16 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.equal(await expiry(NOW), NOW + 300000, 'the first paint at noon must not immediately expire');
   assert.equal(await expiry(NOW + 60000), NOW + 360000);
   assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
-  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
+  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s Combined seas 1 ft/);
   assert.match(visible(await page()), /4 knots of wind and 1 foot of swell, 10 seconds apart/);
+  const calm = {...wave.hourly};
+  Object.assign(wave.hourly, {wave_height: calm.wave_height.map(() => 10.6), swell_wave_height: calm.swell_wave_height.map(() => 0.2), swell_wave_period: calm.swell_wave_period.map(() => 13)});
+  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas 11 ft/);
+  assert.match(visible(await page()), /0 feet of swell, 13 seconds apart\. Combined seas, with wind waves: 11 ft\./);
+  wave.hourly.wave_height = calm.wave_height.map(() => null);
+  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas –/);
+  assert.match(visible(await page()), /No combined seas reading/);
+  Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
   const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
   assert.match(await fishBadge('lingcod'), /data-trip-for="all boat[^"]*">6\/10/);
@@ -629,7 +638,8 @@ dbTest('species previews only mention catches that readers can see, with a local
         'the rules pointer follows more of the guide’s identification details');
       assert.match(report.body, /href="\/ports\/morro-bay/);
       const review = await preview('rockfish');
-      assert.match(review.summary, recent);
+      // The English title of a fish with a season status asks the season question instead (season-status.ts).
+      assert.match(review.summary, lang === 'es' ? recent : /^Rockfish season: open or closed\?/);
       assert.doesNotMatch(review.summary, /current rules|reglas vigentes/i);
       const rulesOnly = await preview('halibut');
       assert.doesNotMatch(rulesOnly.summary, recent);
@@ -1040,7 +1050,9 @@ dbTest('no page says a percentage or "hotspot": every species page, the ports an
     assert.doesNotMatch(text, /%/, `${path}${q} has a percentage`);
     assert.doesNotMatch(text, /hot ?spot/i, `${path}${q} says hotspot`);
     if (path.startsWith('/species/')) {
-      assert.match(text, q ? /Perspectiva de pesca · [0-7]\/10/ : /Fishing outlook · [0-7]\/10/);
+      // A guide fish has no boat survey months of its own, so its page carries no score (tests/test_species_guides.mjs).
+      const score = q ? /Perspectiva de pesca · [0-7]\/10/ : /Fishing outlook · [0-7]\/10/;
+      if (Object.hasOwn(SPECIES_GUIDES, path.split('/').at(-1))) assert.doesNotMatch(text, score, path + q); else assert.match(text, score, path + q);
       if (path.endsWith('/dungeness')) assert.match(text, q ? /Usamos varias especies/ : /use a mix of fish/);
       if (path.endsWith('/lingcod')) assert.match(text, /RecFIN CTE001/);
     }
@@ -1057,7 +1069,7 @@ dbTest('the sitemap lists active ports, every species and verified boats only; r
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace(ORIGIN, ''));
   assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), ['/ports/morro-bay', '/ports/port-san-luis'], 'active regions only');
-  assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length);
+  assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1, 'and what is in season');
   assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example'], 'verified boats only');
   assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
   assert.match(xml, /hreflang="es" href="https:\/\/skippercast.com\/species\/lingcod\?lang=es"/);

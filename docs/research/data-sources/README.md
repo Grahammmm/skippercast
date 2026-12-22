@@ -52,7 +52,7 @@ Keep credentials in the job secret store (Cloudflare/GitHub secrets), never in t
 | Repo source ids | Layer | Competitor apps using the same data |
 |---|---|---|
 | open-meteo (noaa-gfs, ecmwf-ifs, noaa-gfs-wave, ecmwf-wam, open-meteo-api) | Wind, weather, waves | Go or No, Fish or Pass, Fishare, Windy, PredictWind, SeaLegs, Orca, SkeeterCast |
-| ECMWF open data + GFS direct from AWS (src/skippercast/forecast/fetch.py ECMWF_AWS/ECMWF_PORTAL/GFS_AWS) | Wind, weather | Windy, PredictWind, SeaLegs, Orca |
+| ECMWF open data + GFS direct from public cloud copies (src/skippercast/forecast/models.py ECMWF_GOOGLE/ECMWF_PORTAL/GFS_AWS/GFS_GOOGLE) | Wind, weather | Windy, PredictWind, SeaLegs, Orca |
 | ndbc-buoys, ndbc-history | Wind, gusts, waves, water temp | SeaStatus, BlueFronts, Go or No |
 | cdip-mop (candidate) | Nearshore waves | Surfline/Buoyweather class apps |
 | noaa-tides (CO-OPS) | Tides | SeaStatus, Go or No, Cobia, Navionics, Aqua Map |

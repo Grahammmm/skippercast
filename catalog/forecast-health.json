@@ -1,10 +1,20 @@
 {
-  "description": "How old a served forecast model's run may get before the app stops using it, read by scripts/check_feed_freshness.py. NOAA runs four times a day. ECMWF runs twice and each run arrives about 9 hours later, so its limit is longer. Every model of one kind past its limit fails the check; one alone is reported and opens its own issue. Kept apart from catalog/feed-health.json, which is bundled into the web pages: a monitoring limit must not change a pinned page build.",
+  "description": "How old a served forecast model's run may get before the hourly check reports it, read by scripts/check_feed_freshness.py. NOAA runs four times a day and a healthy run is replaced when it is about 11 hours old. The app stops using it at 18 hours, so its limit is 14: late, but not yet missing. ECMWF runs twice a day and is replaced at about 20 to 22 hours. Every model of one kind past its limit fails the check; one alone is reported and opens its own issue. Kept apart from catalog/feed-health.json, which is bundled into the web pages: a monitoring limit must not change a pinned page build.",
   "path": "forecasts/{model}/manifest.json",
   "models": {
-    "gfs_global": {"label": "NOAA GFS wind", "kind": "wind", "max_run_age_hours": 18},
+    "gfs_global": {"label": "NOAA GFS wind", "kind": "wind", "max_run_age_hours": 14},
     "ecmwf_ifs025": {"label": "ECMWF IFS wind", "kind": "wind", "max_run_age_hours": 24},
-    "ncep_gfswave016": {"label": "NOAA GFS Wave", "kind": "wave", "max_run_age_hours": 18},
+    "ncep_gfswave016": {"label": "NOAA GFS Wave", "kind": "wave", "max_run_age_hours": 14},
     "ecmwf_wam": {"label": "ECMWF WAM waves", "kind": "wave", "max_run_age_hours": 24}
+  },
+  "intelligence": {"label": "Morro Bay intelligence layers", "path": "conditions/regions/morro-bay/intelligence.json", "max_age_hours": 6},
+  "app": {
+    "description": "What the app must have in every region: wind and seas for each of the next hours_ahead hours, and the next day's tides. The run and tide limits are the app's own (skippercast-next tools/feeds.mjs and public/day.js). edition names the file whose scope is the address of the served app. southern-california is a region of the older map only; the app has smaller regions for that coast.",
+    "label": "The app",
+    "edition": "release/rebuild-a/guest.json",
+    "not_in_app": ["southern-california"],
+    "hours_ahead": 72,
+    "max_run_age_hours": {"NOAA": 18, "ECMWF": 24},
+    "max_tide_age_hours": 36
   }
 }
