@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync, readdirSync} from 'node:fs';
-import {PLACE_PATHS, fishGuides, placeContent, placePage, placesIndex} from '../server/places.ts';
+import {PLACE_PATHS, fishGuides, placeContent, placePage, placePoint, placesIndex} from '../server/places.ts';
 
 const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), json = path => JSON.parse(file(path));
 const first = json('catalog/public-places.json'), data = json('catalog/public-places-checked.json'), origin = 'https://skippercast.com';
@@ -77,6 +77,30 @@ test('a page for several piers shows no single position, and the bay pages show 
     if (p.bay) { assert.match(words, /Not on this page\. Our forecasts are for the open ocean/, p.id); assert.match(content, /href="\/\?view=places"/); assert.doesNotMatch(content, /place=pillar-point|\/ports\/pillar-point/, p.id); }
   }
   for (const id of ['coronado-ferry-landing-pier', 'j-street-pier-chula-vista']) assert.match(text(show(id).content), /forecast on this page is for the open ocean, not the bay/, id);
+});
+
+test('a page for several piers is measured from the closest one, on its own list and on other pages', () => {
+  const points = json('tests/fixtures/checked-pier-positions.json'), groups = data.pages.filter(p => p.members), pages = new Map(all.map(p => [p.id, placePage(p.id)]));
+  const miles = (a, b) => Math.hypot((a[0] - b[0]) * 69.05, (a[1] - b[1]) * 69.17 * Math.cos((a[0] + b[0]) * Math.PI / 360));
+  const of = p => p.members ? p.members.map(ref => points[ref]) : [placePoint(p)], closest = (a, b) => Math.min(...of(a).flatMap(x => of(b).map(y => miles(x, y))));
+  assert.ok(groups.length >= 5);
+  for (const p of groups) assert.deepEqual(p.member_points, p.members.map(ref => points[ref]), p.id);
+  // The Alameda piers run from Emeryville to Dumbarton, about 24 miles: one of them cannot stand for the rest.
+  const [alameda] = groups.filter(p => p.id === 'alameda-county-piers'), spread = Math.max(...of(alameda).map(y => miles(of(alameda)[0], y)));
+  assert.ok(spread > 20, `${spread}`);
+  let group = 0, single = 0;
+  for (const p of all) {
+    const {content} = show(p.id), list = /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/s.exec(content)[1], rows = [...list.matchAll(/href="\/places\/([a-z0-9-]+)">.*?<\/a>[^:]*: (next to it|[\d.]+ mi)/g)];
+    const wanted = all.filter(o => o.id !== p.id).map(o => closest(p, o)).sort((a, b) => a - b);
+    assert.equal(rows.length, 5, p.id);
+    rows.forEach(([, id, said], i) => {
+      const d = closest(p, pages.get(id)); assert.ok(Math.abs(d - wanted[i]) < 1e-6, `${p.id}: ${id} is not number ${i + 1}`);
+      assert.equal(said, d < 0.1 ? 'next to it' : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`, `${p.id}: ${id}`);
+      if (p.members) group++; else if (pages.get(id).members) single++;
+    });
+    assert.equal(/measured from the closest one/.test(content), Boolean(p.members) || rows.some(([, id]) => pages.get(id).members), p.id);
+  }
+  assert.ok(group > 0 && single > 0, 'both directions are covered');
 });
 
 test('Point Arena Pier uses the water and marine zone it stands on', async () => {

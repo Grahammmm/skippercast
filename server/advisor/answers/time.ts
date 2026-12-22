@@ -16,6 +16,8 @@ export function localParts(epochMs: number, tz = PACIFIC): {date: string; hour: 
 }
 /** The local date of `epochMs` in `tz`. */
 export const localDate = (epochMs: number, tz = PACIFIC): string => localParts(epochMs, tz).date;
+/** The Pacific time of `epochMs` to the minute, "2027-01-02T08:01" (its offset is whole hours). */
+export const pacificMinute = (epochMs: number): string => { const {date, hour} = localParts(epochMs); return `${date}T${String(hour).padStart(2, '0')}:${new Date(epochMs).toISOString().slice(14, 16)}`; };
 /** A YYYY-MM-DD date plus `days` (calendar arithmetic, no time zone). */
 export const addDays = (date: string, days: number): string => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 /** A real YYYY-MM-DD day: V8 rolls `2026-02-30` over to 03-02, so the date must survive a toISOString round trip. */
