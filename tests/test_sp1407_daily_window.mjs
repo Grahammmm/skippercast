@@ -66,7 +66,7 @@ if (process.env.SP1407_SUITE !== 'baseline') {
     assert.deepEqual(actual.skipper_reports.map(r => [r.id, r.boat, r.verified]), [['today', 'Synthetic Boat', true], ['anonymous', 'a boat', false]]);
     const empty = setup();
     report(empty.sql, 'old', '2026-10-22');
-    assert.equal(daily.composeDaily(await inputs(empty.env), 'en'), "No reports from the last three days for Morro Bay yet. Today's forecast isn't in yet.");
+    assert.equal(daily.composeDaily(await inputs(empty.env), 'en'), "I couldn't check NWS marine alerts just now, so look at the NWS marine forecast. No reports from the last three days for Morro Bay yet. Today's forecast isn't in yet.");
     const answer = await daily.dailyAnswer(empty.env, 'morro-bay', F.answer_date, 'en', deps, {generate: false});
     assert.equal(answer.source, 'composed');
     assert.equal(answer.text, daily.composeDaily(await inputs(empty.env), 'en'));

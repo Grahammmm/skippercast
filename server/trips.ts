@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {assessTrip,alertDecision,alertMessage,dateInZone} from './alert-policy.ts';
+import {assessTrip,alertDecision,alertMessage,dateInZone,localHour} from './alert-policy.ts';
 import type {Assessment} from './alert-policy.ts';
 import {readFeed} from './feeds.ts';
 import {regions,deployment,regionById} from './config.ts';
@@ -258,7 +258,7 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   await retryVisibleAlerts(env,trip,now);
   if(trip.final_delivered_at)return {outcome:'skipped',created:false};
   const today=dateInZone(now,region.timezone),tomorrow=plusDays(today,1);
-  const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:region.timezone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
+  const hour=localHour(now/1000,region.timezone);
   const finalId=await hash(trip.id+':final');
   let missed=false;
   if(trip.date<=today&&!trip.final_delivered_at){
