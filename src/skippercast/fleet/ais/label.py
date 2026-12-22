@@ -60,7 +60,7 @@ from ...paths import repo_root
 from ..config import FleetConfigError, load_region
 from .classify import classify_trip
 from .events import iso_utc, trip_id
-from .process import HOUR, STORES, WorkerError, downsample
+from .process import HOUR, STORES, WorkerError, downsample, primary_source
 from .segment import BASIS, ActivityThresholds, offshore_nm, prepare, split_trips
 from .store import ais_root, fleet_var
 from .validate import LABELS, LABELS_FILE, TRIP_ID, _ms, _write_json, job_worker, validation_dir
@@ -128,7 +128,7 @@ def export(region, out: str, *, source: str | None = None, window: tuple[int, in
 
     ``source`` is the region's ``ais.source`` when not given, as in ``process.run``."""
     if source is None:
-        source = region.ais.source if region.ais.source in STORES else "aisstream"
+        source = primary_source(region)
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r}")
     root = Path(root) if root is not None else ais_root(region.id)
