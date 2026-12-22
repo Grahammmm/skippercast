@@ -8,7 +8,8 @@ Writes, under ``<FLEET_VAR>/<region>/grounds/counts/`` (or ``--out``), mode 0600
   page is read about twice a year (every match needs a length check, see ``match``).
 
 Matches are ``likely``, never confirmed (``match``). A name printed by another boat page at the same port or
-landing in any other window in the output directory counts as reused. ``zones`` does not use the stored
+landing in any other window in the output directory counts as reused, and a boat page that matches another
+vessel in any other window is refused. ``zones`` does not use the stored
 matches: it matches every stored boat-day again against the one ``--registry`` it is given, so windows
 collected under an older registry or an older rule can never make one boat or owner count twice.
 Every page fetched (count pages and boat pages) is checked against the publisher's robots.txt first.
@@ -139,17 +140,17 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
     results = counts.collect(dates, get, can_fetch)
     stem = f"{dates[0]}_{dates[-1]}"
     out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
-    # Reused names are judged over every printed boat of every collected window.
-    others = read_rows([p for p in sorted(out.glob("counts-*.jsonl")) if p.name != f"counts-{stem}.jsonl"])
-    reused = match.reused_names([row for result in results for row in result.rows] + [boat_day(d) for d in others],
-                                region_port)
+    # Reused names and shared pages are judged over every printed boat of every collected window.
+    others = [boat_day(d) for d in read_rows([p for p in sorted(out.glob("counts-*.jsonl"))
+                                              if p.name != f"counts-{stem}.jsonl"])]
+    reused = match.reused_names([row for result in results for row in result.rows] + others, region_port)
     rows = [row for result in results for row in result.rows if row.state in (None, args.region)]
     out_of_region = sum(len(result.rows) for result in results) - len(rows)
     pairs = [(row, match.match(row, registry, region_port=region_port, reused=reused)) for row in rows]
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
     pairs = match.refuse_shared([(row, match.match(row, registry, lengths.get(row.boat_slug or ""), region_port,
-                                                   reused)) for row in rows])
+                                                   reused)) for row in [*rows, *others]])[:len(rows)]
     write_private(out / f"counts-{stem}.jsonl", "".join(
         json.dumps({**row.to_json(), "match": match_doc(found)}, sort_keys=True) + "\n"
         for row, found in pairs))

@@ -257,6 +257,25 @@ class MatchTest(unittest.TestCase):
         alone = match.refuse_shared([(r, match.match(r, registry, 55.0)) for r in (a, second_trip)])
         self.assertEqual([p[1].vessel_id for p in alone], ["v-a", "v-a"])
 
+    def test_one_boat_page_on_two_vessels_is_refused_on_every_day(self):
+        registry = [REGISTRY[0], vessel("v-b", "SYNTHETICSTAR", "far-harbor", "far-landing", "op-2", 55.0), REGISTRY[1]]
+        home, away = row(), row(landing_slug="far-landing", city="Far Harbor")
+        away = counts.BoatDay(**{**away.to_json(), "date": "2026-09-01", "catches": ()})
+        other = row("Second Wind", landing_slug="other-landing", city="x", slug="second-wind")
+        lengths = {"synthetic-star": 55.0, "second-wind": 40.0}
+        pairs = match.refuse_shared([(r, match.match(r, registry, lengths[r.boat_slug])) for r in (home, other, away)])
+        self.assertEqual([(p[1].reason, p[1].vessel_id) for p in pairs],
+                         [("shared-page", None), (None, "v-wind"), ("shared-page", None)])
+
+    def test_registry_loader_gives_one_owner_one_id(self):
+        names = {"a": "Example Sportfishing", "b": "EXAMPLE Charters, L.L.C.", "c": "Example's Boats", "d": "Sport Fishing Inc",
+                 "e": "Charter Boats", "f": ""}
+        doc = {"operators": [{"id": k, "name": v} for k, v in names.items()],
+               "vessels": [{"id": f"v-{k}", "name": k, "operator_id": k} for k in [*names, "unlisted", None]]}
+        # Only generic words, or no name, say nothing about the owner: those keep their own ids.
+        self.assertEqual([v.operator_id for v in match.load_registry(doc)],
+                         ["a", "a", "c", "d", "e", "f", "unlisted", None])
+
     def test_registry_loader_skips_inactive_and_removal_requests(self):
         doc = {"snapshot": {"vessels": [
             {"id": "a", "name": "Synthetic Star", "status": "active", "length_ft": 55,
@@ -275,12 +294,12 @@ BOAT_PAGE_56 = (b"<html><div><h3>Boat Information</h3><table><tr><td>Boat</td><t
 
 
 class CountsCommandTest(unittest.TestCase):
-    def run_command(self, routes, out, today=None):
+    def run_command(self, routes, out, today=None, more_vessels=()):
         registry = out.parent / "registry.json"
         registry.write_text(json.dumps({"snapshot": {"vessels": [
             {"id": "v-star", "name": "Synthetic Star", "name_norm": "SYNTHETICSTAR", "status": "active",
              "port_id": "synthetic-harbor", "landing_id": "synthetic-landing", "operator_id": "op-1",
-             "length_ft": 55}]}}), encoding="utf-8")
+             "length_ft": 55}, *more_vessels]}}), encoding="utf-8")
         args = argparse.Namespace(start="2026-07-03", end="2026-07-05", registry=str(registry), region="CA",
                                   out=str(out))
         self.session = http.FakeSession(routes)
@@ -332,6 +351,18 @@ class CountsCommandTest(unittest.TestCase):
             older.write_text(json.dumps(twin) + "\n", encoding="utf-8")
             self.assertEqual(self.run_command(self.routes(), out)["match"]["all"]["unmatched"],
                              {"no-registry-name": 1, "reused-name": 1})
+
+    def test_a_boat_page_on_another_vessel_in_another_window_is_unmatched(self):
+        namesake = {"id": "v-b", "name": "Synthetic Star", "port_id": "far-harbor", "length_ft": 55, "operator_id": "op-2"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "counts"
+            out.mkdir()
+            far = {**row("Synthetic Star (SH)", landing_slug="x", city="Far Harbor", slug="synthetic-star-sh").to_json(),
+                   "date": "2026-05-01"}
+            (out / "counts-2026-05-01_2026-05-02.jsonl").write_text(json.dumps(far) + "\n", encoding="utf-8")
+            self.assertEqual(self.run_command(self.routes(), out)["match"]["all"]["matched"], 1)
+            whole = self.run_command(self.routes(), out, more_vessels=[namesake])["match"]["all"]
+            self.assertEqual((whole["boat_days"], whole["unmatched"]), (2, {"no-registry-name": 1, "shared-page": 1}))
 
     def test_robots_refusal_fetches_no_count_page(self):
         with tempfile.TemporaryDirectory() as tmp:

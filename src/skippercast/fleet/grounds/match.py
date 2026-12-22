@@ -17,7 +17,10 @@ in an aggregate, and must never be shown as a statement about a named boat. A bo
   missing length on either side is never read as agreement (``no-registry-length`` / ``no-boat-length``)
   and a disagreeing length refuses the match.
 
-Two different printed boats that land on one vessel on the same day are both refused (``refuse_shared``).
+Across every row matched together, one boat page is one boat: a page whose rows match two vessels (one name,
+two ports, a namesake in each) is refused in every window, and two pages that land on one vessel on the same
+day are both refused (``refuse_shared``). So the matched vessels never outnumber the boat pages behind them.
+Registry operators whose names differ only by company or trade words are one owner (``load_registry``).
 """
 from __future__ import annotations
 
@@ -34,6 +37,9 @@ __all__ = ["CONFIDENCE", "LENGTH_TOLERANCE_FT", "Match", "Vessel", "candidates",
 
 CONFIDENCE = "likely"      # the only level: nothing here confirms a boat's identity
 LENGTH_TOLERANCE_FT = 3.0
+# Words that do not tell two owners apart ("Example Sportfishing" and "Example Charters, Inc." count as one).
+OWNER_WORDS = frozenset("the and co company corp corporation inc incorporated llc ltd boat boats charter charters "
+                        "fishing fleet sport sportfishing".split())
 
 
 @dataclass(frozen=True)
@@ -54,7 +60,7 @@ class Match:
     operator_id: str | None
     basis: str | None          # landing | port (what the page and the registry agree on; length always agrees)
     reason: str | None         # why unmatched: no-registry-name | not-at-home-port | reused-name |
-    #                            no-registry-length | no-boat-length | length-disagrees | shared-vessel
+    #                            no-registry-length | no-boat-length | length-disagrees | shared-page | shared-vessel
     length_agrees: bool | None  # None: no boat-page length or no registry length to compare
 
     @property
@@ -66,12 +72,26 @@ class Match:
         return CONFIDENCE if self.matched else None
 
 
+def _owner_ids(operators: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """One id per owner: the registry gives each spelling of an operator's name its own id, which would let one
+    owner count twice. Joining two real owners by mistake only hides more, so the comparison is loose."""
+    first: dict[str, str] = {}
+    owners = {}
+    for ident, name in sorted((row["id"], row.get("name") or "") for row in operators):
+        words = re.findall(r"[a-z0-9]+", re.sub(r"['.\u2019]", "", name.lower()))
+        key = "".join(word for word in words if word not in OWNER_WORDS)
+        owners[ident] = first.setdefault(key, ident) if key else ident
+    return owners
+
+
 def load_registry(doc: Mapping[str, Any]) -> list[Vessel]:
-    """Vessels from a registry ingest snapshot (``{"snapshot": {"vessels": [...]}}``) or ``{"vessels": [...]}``."""
+    """Vessels from a registry ingest snapshot (``{"snapshot": {"vessels": [...]}}``) or ``{"vessels": [...]}``,
+    with one ``operator_id`` per owner when the document lists its ``operators`` (``_owner_ids``)."""
     body = doc.get("snapshot", doc)
     rows = body.get("vessels") if isinstance(body, Mapping) else None
     if not isinstance(rows, list):
         raise ValueError("registry document has no vessels list")
+    owners = _owner_ids(body.get("operators") or ())
     vessels = []
     for row in rows:
         if row.get("status", "active") != "active" or row.get("removal_requested"):
@@ -81,7 +101,7 @@ def load_registry(doc: Mapping[str, Any]) -> list[Vessel]:
         length = row.get("length_ft")
         vessels.append(Vessel(id=row["id"], name_norm=row.get("name_norm") or name_norm(row.get("name") or ""),
                               aliases=aliases, port_id=row.get("port_id"), landing_id=row.get("landing_id"),
-                              operator_id=row.get("operator_id"),
+                              operator_id=owners.get(row.get("operator_id"), row.get("operator_id")),
                               length_ft=float(length) if isinstance(length, (int, float)) else None,
                               mmsi=bool(row.get("mmsi"))))
     return vessels
@@ -158,16 +178,29 @@ def match(row: BoatDay, registry: Iterable[Vessel], boat_length_ft: float | None
 
 
 def refuse_shared(pairs: list[tuple[BoatDay, Match]]) -> list[tuple[BoatDay, Match]]:
-    """Two different printed boats matched to one vessel on the same day cannot both be it (e.g. a
-    registry "former name" that is in fact a second boat): every such boat-day becomes unmatched
-    with ``shared-vessel``. One boat's two trips on a day (same boat page) are not a conflict."""
+    """Refuse matches that cannot all be true; pass every row that will be counted together.
+
+    - One boat page matched to two vessels, on any dates (``shared-page``): the page is one boat, and which
+      vessel it is cannot be told, so none of its rows match.
+    - Two boat pages matched to one vessel on the same day (``shared-vessel``), e.g. a registry "former name"
+      that is in fact a second boat. One boat's two trips on a day (same boat page) are not a conflict."""
     boats: dict[tuple[str, str], set[str]] = {}
+    vessels: dict[str, set[str]] = {}
     for row, found in pairs:
         if found.vessel_id:
             boats.setdefault((row.date, found.vessel_id), set()).add(row.boat_slug or row.boat)
-    return [(row, Match(None, None, None, "shared-vessel", found.length_agrees)
-             if found.vessel_id and len(boats[(row.date, found.vessel_id)]) > 1 else found)
-            for row, found in pairs]
+            vessels.setdefault(row.boat_slug or row.boat, set()).add(found.vessel_id)
+
+    def conflict(row: BoatDay, found: Match) -> str | None:
+        if not found.vessel_id:
+            return None
+        if len(vessels[row.boat_slug or row.boat]) > 1:
+            return "shared-page"
+        return "shared-vessel" if len(boats[(row.date, found.vessel_id)]) > 1 else None
+
+    reasons = [conflict(row, found) for row, found in pairs]
+    return [(row, Match(None, None, None, reason, found.length_agrees) if reason else found)
+            for (row, found), reason in zip(pairs, reasons, strict=True)]
 
 
 def summarize(pairs: Iterable[tuple[BoatDay, Match]]) -> dict[str, Any]:

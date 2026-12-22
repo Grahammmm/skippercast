@@ -2,7 +2,8 @@
 
 Contracts protected: no shown zone rests on fewer than 3 boats or 3 known owners (HOLDS H8; an unknown
 owner never counts as a distinct one, and stored matches are redone against one registry, so an older
-registry or match rule never adds a boat or an owner); every zone says its boats are only "likely"
+registry or match rule never adds a boat or an owner; one boat page is never two boats, and one owner
+under two spellings is never two owners); every zone says its boats are only "likely"
 identified; two shown zones can never be differenced down to one or two boats; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
@@ -195,6 +196,57 @@ class ZonesCommandTest(unittest.TestCase):
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
                                     layer_url="https://example.test/FeatureServer/0")
             self.assertEqual((summary["zones"]["shown"], summary["trips_dropped_small_bands"]["summer"]), (0, 4))
+
+    def shown(self, windows, vessels, operators=()):
+        """Zones shown, and the unmatched trips, for stored count windows and one registry with two ports."""
+        towns = {"Town A": "harbor-a", "Town B": "harbor-b"}
+        region = types.SimpleNamespace(ports=tuple(types.SimpleNamespace(id=p, point=PORT, region="area-1")
+                                                   for p in towns.values()), seasons={"summer": (6, 7, 8)})
+        meta = {"fields": [{"name": n} for n in zones.CRFS_FIELDS], "name": "layer"}
+        layer = {"features": [feature("1-1", 35.0, -120.02)]}
+
+        def get(url):
+            return types.SimpleNamespace(body=json.dumps(meta if url.endswith("?f=json") else layer).encode())
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "counts"
+            store.mkdir()
+            for i, window in enumerate(windows):
+                (store / f"counts-{i}.jsonl").write_text("".join(json.dumps(
+                    {"date": day, "boat": boat, "boat_name": boat, "boat_slug": slug, "landing_slug": None,
+                     "city": town, "anglers": 10, "trip_type": "1/2 Day Trip",
+                     "catches": [{"species": "Rockfish", "count": 30}]}) + "\n" for day, boat, slug, town in window))
+            slugs = {slug for window in windows for _, _, slug, _ in window}
+            (store / "boat-pages.json").write_text(json.dumps({s: {"length_ft": 50.0} for s in slugs}))
+            registry = Path(tmp) / "registry.json"
+            registry.write_text(json.dumps({"operators": list(operators), "vessels": [
+                {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
+                for i, (name, port, owner) in enumerate(vessels)]}))
+            args = argparse.Namespace(region="XX", registry=str(registry), area="area-1", group="rcgl", counts=None,
+                                      crfs_source="crfs-test", out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
+            summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url="https://example.test/0")
+            return summary["zones"]["shown"], summary["trips_skipped"].get("unmatched", 0)
+
+    def test_one_boat_page_in_two_windows_never_counts_as_two_boats(self):
+        # One page printed at two ports, where the registry has a same-length namesake with another owner in each.
+        # With one other boat that would read as three boats and three owners from two pages.
+        vessels = [("Sea Star", "harbor-a", "o1"), ("Sea Star", "harbor-b", "o2"), ("Other Boat", "harbor-a", "o3")]
+        other = ("2026-07-02", "Other Boat", "other-boat", "Town A")
+        first = [("2026-07-01", "Sea Star", "sea-star", "Town A"), other]
+        second = [other, ("2026-07-03", "Sea Star", "sea-star", "Town B")]
+        self.assertEqual(self.shown([first, second], vessels), (0, 2))
+        # Two pages, one per port, are two boats: the same registry then gives three.
+        second = [other, ("2026-07-03", "Sea Star", "sea-star-b", "Town B")]
+        self.assertEqual(self.shown([first, second], vessels), (1, 0))
+
+    def test_one_owner_under_two_spellings_never_counts_as_two_owners(self):
+        rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A") for c in "abc"]
+        vessels = [(f"Boat {c}", "harbor-a", f"o{i}") for i, c in enumerate("abc")]
+
+        def operators(*names):
+            return [{"id": f"o{i}", "name": name} for i, name in enumerate(names)]
+        self.assertEqual(self.shown([rows], vessels, operators("Blue Sea", "Red Sea", "Example Sportfishing")), (1, 0))
+        self.assertEqual(self.shown([rows], vessels, operators("Blue Sea", "Example Sportfishing, Inc.",
+                                                               "Example Sportfishing")), (0, 0))
 
     def test_privacy_floor_cannot_be_lowered(self):
         with self.assertRaises(SystemExit):
