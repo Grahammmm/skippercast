@@ -1,0 +1,1 @@
+- The San Luis Obispo County report no longer prints impossible readings, and an alert it cannot read no longer hides a warning beside it.
