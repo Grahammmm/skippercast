@@ -96,10 +96,15 @@ export function bagLimit(text) {
   return m ? Number(m[1]) : null;
 }
 
-/** Season bounds from the reviewed windows: one or more -> first start, last end; none -> closed (null, null, closed). */
+/**
+ * Season bounds from the reviewed windows: first start to the end of the last window that follows on without a gap; none ->
+ * closed (null, null, closed). A gap is a closure, and one pair of bounds cannot hold it: sheephead's Mar 1 to Dec 31 and next
+ * March's window read as open through its January and February boat closure (duet-hermes #601). Past the gap the row has ended.
+ */
 function season(windows) {
-  const list = Array.isArray(windows) ? windows.filter(w => w?.start && w?.end) : [];
-  if (!list.length) return {open: null, close: null, closed: true};
+  const all = Array.isArray(windows) ? windows.filter(w => w?.start && w?.end) : [];
+  if (!all.length) return {open: null, close: null, closed: true};
+  const gap = all.findIndex((w, i) => i > 0 && Date.parse(w.start) - Date.parse(all[i - 1].end) > DAY), list = gap < 0 ? all : all.slice(0, gap);
   return {open: list[0].start, close: list.at(-1).end, closed: false, notes: list.map(w => w.restriction).filter(Boolean)};
 }
 

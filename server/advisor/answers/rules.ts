@@ -172,10 +172,12 @@ function coversRegion(row: Pick<RuleRow, 'area_notes'>, region: string): boolean
 /**
  * True for a row whose words close part of its waters with no end date, between two latitudes the region reaches: the 2026
  * Dungeness row, "Closed for domoic acid from Reading Rock (41°17.6' N) to Cape Mendocino (40°10' N) until CDFW lifts it".
- * The row's season is not the answer there, so it reads as due for a double-check, never as open (duet-hermes #590).
+ * The row's season is not the answer there, so it reads as due for a double-check, never as open (duet-hermes #590). The published
+ * feed says it the other way round: "From 41°17.6′ N south to Cape Mendocino (40°10′ N), ...: closed until CDFW lifts" (#601).
  */
+const OPEN_CLOSURE = [/\bClosed for [^.]*?\((\d{2})°([\d.]+)['′] N\)[^.]*?\((\d{2})°([\d.]+)['′] N\) until CDFW lifts\b/, /\bFrom (\d{2})°([\d.]+)['′] N [^.]*?\((\d{2})°([\d.]+)['′] N\)[^.:]*: closed until CDFW lifts\b/];
 function openClosure(row: Pick<RuleRow, 'area_notes'>, region: string): boolean {
-  const said = /\bClosed for [^.]*?\((\d{2})°([\d.]+)' N\)[^.]*?\((\d{2})°([\d.]+)' N\) until CDFW lifts it/.exec(row.area_notes ?? '');
+  const said = OPEN_CLOSURE.map(words => words.exec(row.area_notes ?? '')).find(Boolean);
   const bounds = said ? (regionConfig(region) as {bounds?: unknown} | null)?.bounds : null;
   if (!said || !Array.isArray(bounds)) return false;
   const lat = [Number(said[1]) + Number(said[2]) / 60, Number(said[3]) + Number(said[4]) / 60];
