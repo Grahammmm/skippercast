@@ -25,7 +25,7 @@ With --census, census-bind runs before select. Normalize separately, per source.
 the resulting cache and the source-label file given by --provenance (without it, select falls
 back to $SC_RELIEF_PROVENANCE, else PROVENANCE-LABELS.json in the working directory; an --inputs
 record can SHA-256 pin it). The run holds right after select while select skipped a BlueTopo original
-for want of a normalized twin in that cache. Zone fills omitted coarse and water paths from done stage receipts;
+that reaches the region for want of a normalized twin in that cache. Zone fills omitted coarse and water paths from done stage receipts;
 when using stage coarse it defaults the source ID to the family in the receipted coarse.json.
 ``--shore-edge`` (needs --water) also passes that NOAA ocean GeoJSON to tiles, so the relief ends at
 the official shoreline with an anti-aliased edge and z14-15 native gaps show the mosaic overview
@@ -317,7 +317,26 @@ def symlinked_census_rows(out, region):
 NO_TWIN_SKIPS = ('not an admissible single-band projected metre elevation grid', 'no_admissible_normalized_twin')
 
 
-def unnormalized_bluetopo(cfg, out, region, norm):
+def census_paths_outside(cfg, out, region, region_config=None):
+    """Census paths whose footprint does not reach the region's box (select's own --region-config or default).
+
+    select rejects a raw three-band original before it looks at where it lies, so its reason cannot say this.
+    A box or footprint that cannot be read proves nothing: such a row is not listed, so it still holds.
+    """
+    config = region_config or Path(cfg.region_py).resolve().parents[2] / 'regions' / region / 'region.json'
+    try:
+        west, south, east, north = json.loads(Path(config).read_bytes())['bounds']
+        outside = set()
+        for row in json.loads((Path(out) / region / 'census.json').read_bytes())['files']:
+            box = row.get('bounds_wgs84')
+            if box and (box[2] <= west or box[0] >= east or box[3] <= south or box[1] >= north):
+                outside.add(row['path'])
+    except (OSError, ValueError, TypeError, LookupError, AttributeError):
+        return set()
+    return outside
+
+
+def unnormalized_bluetopo(cfg, out, region, norm, select_argv=()):
     """After select: why the run must stop because select skipped BlueTopo originals with no twin, or None.
 
     select records such a row as skipped and carries on, so the region builds without BlueTopo and nothing
@@ -332,6 +351,11 @@ def unnormalized_bluetopo(cfg, out, region, norm):
         return f'cannot read {path} to check for BlueTopo originals without a normalized twin: {exc!r}'
     rows = [row for row in files if isinstance(row, dict) and row.get('source_id') == 'noaa-bluetopo'
             and row.get('reason') in NO_TWIN_SKIPS]
+    if rows:
+        argv = list(select_argv)
+        config = argv[argv.index('--region-config') + 1] if '--region-config' in argv[:-1] else None
+        outside = census_paths_outside(cfg, out, region, config)
+        rows = [row for row in rows if row.get('path') not in outside]
     if not rows:
         return None
     return (f'{region}: select skipped {len(rows)} BlueTopo originals that have no normalized twin in {norm} '
@@ -1450,7 +1474,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
-                                                         or unnormalized_bluetopo(cfg, out, region, norm)
+                                                         or unnormalized_bluetopo(cfg, out, region, norm,
+                                                                                  extra.get('select', ()))
                                                          or cfg.spacing_check(cfg, out, region,
                                                                               **selected_set(extra))):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')
