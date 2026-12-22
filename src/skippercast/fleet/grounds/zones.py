@@ -12,18 +12,21 @@ Method, per area (the region config's port ``region``) and season:
    overridable, to be calibrated from tracked ports). Unknown trip types are skipped and counted.
    Boat identity is only ``likely`` (``match``), so it is used to count different boats and owners and
    for nothing else, and every zone says so (``boat_identity``).
-2. **Fleet groups.** Trips are grouped by reach band. A band with fewer than ``min_boats`` boats or
-   ``min_owners`` owners is merged into its shorter neighbour (the merged band keeps the shorter reach)
-   until every band passes; a lone failing band is dropped. Each zone's fleet evidence is the union of
-   the whole bands that reach it, so two zones can only differ by whole passing bands: no zone pair can
-   be differenced down to one or two boats (``differencing_violations`` checks the output anyway).
+2. **Fleet groups.** Trips are grouped by departure port and reach band, and a band reaches only the blocks
+   within its reach of its own port. A band with fewer than ``min_boats`` boats or ``min_owners`` owners is
+   merged into its shorter neighbour at the same port (the merged band keeps the shorter reach) until every
+   band passes; a port whose trips fail together is left out, never lent to another port. Each zone's fleet evidence is the union of
+   whole bands that reach it, so two zones can only differ by whole passing bands. Bands can still share
+   boats or owners, so a shown count could step by one or two from one zone to the next. Such a zone
+   shows the smaller zone's evidence instead and says so (``evidence_partial``), until no count gives one
+   or two away (``differencing_violations``, which also checks the output).
 3. **Zones.** CRFS 1' blocks (``BlockBox`` = ``<10' block>-<row><col>``) within reach of a band. A
    block is shown only with at least ``min_boats`` boats and ``min_owners`` owners of reaching trips.
    A block wholly inside mapped marine protected areas is left out (``screen_blocks``). Every mapped area
    counts as closed, also one that allows some take, so some legal ground is missing. A block partly
    inside is shown with its protected share and the areas' names.
 4. **Score.** Expected effort spreads each band's trips over the blocks it reaches with a distance
-   decay from the nearest area port (``exp(-d / decay_nm)``) times the block's open share: where boats
+   decay from the band's port (``exp(-d / decay_nm)``) times the block's open share: where boats
    would go if distance and protected areas alone decided. Observed effort is the block's CRFS survey sample share among the same blocks.
    ``effort_ratio`` = (observed share + 1/n) / (expected share + 1/n) over the n shown blocks (> 1: more
    fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
@@ -89,6 +92,7 @@ class Trip:
 
 @dataclass(frozen=True)
 class Band:
+    port: str
     reach_nm: float
     trips: tuple[Trip, ...]
 
@@ -179,17 +183,27 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
 
 
 def fleet_bands(trips: Sequence[Trip], min_boats: int = 3, min_owners: int = 3) -> tuple[list[Band], list[Band]]:
-    """Reach bands that each hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    """Reach bands of each port that hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    kept: list[Band] = []
+    lost: list[Band] = []
+    for port in sorted({t.port for t in trips}):
+        passing, failing = _port_bands(port, [t for t in trips if t.port == port], min_boats, min_owners)
+        kept += passing
+        lost += failing
+    return kept, lost
+
+
+def _port_bands(port: str, trips: Sequence[Trip], min_boats: int, min_owners: int) -> tuple[list[Band], list[Band]]:
     by_reach: dict[float, list[Trip]] = defaultdict(list)
     for t in trips:
         by_reach[t.reach_nm].append(t)
-    bands = [Band(r, tuple(ts)) for r, ts in sorted(by_reach.items())]
+    bands = [Band(port, r, tuple(ts)) for r, ts in sorted(by_reach.items())]
     ok = lambda b: b.boats >= min_boats and b.owners >= min_owners  # noqa: E731
     while len(bands) > 1 and not all(ok(b) for b in bands):
         i = next(i for i, b in enumerate(bands) if not ok(b))
         j = i - 1 if i > 0 else i + 1                     # the shorter neighbour, else the next one
         lo, hi = sorted((i, j))
-        merged = Band(min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
+        merged = Band(port, min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
         bands[lo:hi + 1] = [merged]
     kept = [b for b in bands if ok(b)]
     return kept, [b for b in bands if not ok(b)]
@@ -381,13 +395,18 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                 decay_nm: float = 10.0) -> tuple[list[dict], Counter]:
     """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest."""
     counts: Counter = Counter()
-    near = {b.block: min(distance_nm(b.center, p) for p in ports.values()) for b in blocks} if ports else {}
-    reach = {b.block: [band for band in bands if near[b.block] <= band.reach_nm] for b in blocks}
-    weight = {b.block: math.exp(-near[b.block] / decay_nm) * (1 - b.protected) for b in blocks} if ports else {}
-    band_total = {id(band): sum(weight[b.block] for b in blocks if band in reach[b.block]) for band in bands}
+    away = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
+    reach = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
+
+    partial = _hold_back_small_steps(reach, min_boats, min_owners)
+
+    def weight(b: Block, band: Band) -> float:
+        return math.exp(-away[b.block, band.port] / decay_nm) * (1 - b.protected)
+
+    band_total = {id(band): sum(weight(b, band) for b in blocks if band in reach[b.block]) for band in bands}
     candidates = []
     for b in blocks:
-        reaching = reach.get(b.block) or []
+        reaching = reach[b.block]
         if not reaching:
             counts["out-of-fleet-reach"] += 1
             continue
@@ -396,7 +415,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
         if boats < min_boats or owners < min_owners:
             counts["suppressed-few-boats-or-owners"] += 1
             continue
-        expected = sum(len(band.trips) * weight[b.block] / band_total[id(band)] for band in reaching)
+        expected = sum(len(band.trips) * weight(b, band) / band_total[id(band)] for band in reaching)
         candidates.append((b, trips, boats, owners, expected))
     sample_total = sum(b.samples for b, *_ in candidates) or 1
     expected_total = sum(e for *_, e in candidates) or 1.0
@@ -413,34 +432,71 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                       "fish_per_angler": round(sum(t.fish for t in trips.values()) / anglers, 2),
                       "ports": sorted({t.port for t in trips.values()}),
                       "reach_nm": max(band.reach_nm for band in reach[b.block]),
-                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)"},
+                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)",
+                      "evidence_partial": b.block in partial},
             "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
             "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
             "score": {"effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
                       "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,
                       "observed_share": round(observed_share, 5), "expected_share": round(expected_share, 5),
-                      "distance_nm": round(near[b.block], 1)},
+                      "distance_nm": round(min(away[b.block, band.port] for band in reach[b.block]), 1)},
             "strength": _strength(len(trips), b.samples),
             "_trip_keys": sorted(trips),
         })
         counts["shown"] += 1
+        counts["evidence-partial"] += b.block in partial
     return zones, counts
+
+
+def _hold_back_small_steps(reach: dict[str, list[Band]], min_boats: int, min_owners: int) -> set[str]:
+    """Give blocks the bands of a smaller shown block until no two or three shown counts give away 1..min-1 boats
+    or owners. Changes ``reach``; returns the blocks that now show less than reaches them. Every swap takes trips
+    away, so this ends."""
+    trips = {t.key: t for bands in reach.values() for band in bands for t in band.trips}
+    partial: set[str] = set()
+    while True:
+        alike: dict[tuple[int, ...], list[str]] = defaultdict(list)
+        for block, bands in reach.items():
+            alike[tuple(id(band) for band in bands)].append(block)
+        rows = []
+        for blocks in alike.values():
+            keys = [t.key for band in reach[blocks[0]] for t in band.trips]
+            if (len({trips[k].vessel for k in keys}) >= min_boats and len({trips[k].owner for k in keys}) >= min_owners):
+                rows.append({"zone": blocks[0], "_trip_keys": keys})
+        rows.sort(key=lambda row: len(row["_trip_keys"]))      # the largest smaller set is found last, and is used
+        swaps = {large: reach[small] for small, large in differencing_violations(rows, trips, min_boats, min_owners)}
+        if not swaps:
+            return partial
+        for blocks in alike.values():
+            if blocks[0] in swaps:
+                reach.update(dict.fromkeys(blocks, swaps[blocks[0]]))
+                partial.update(blocks)
 
 
 def differencing_violations(zones: Sequence[Mapping[str, Any]], trips: Mapping[int, Trip],
                             min_boats: int = 3, min_owners: int = 3) -> list[tuple[str, str]]:
-    """Zone pairs whose trip sets nest with a difference of 1..min-1 boats or owners (re-identifying)."""
+    """(smaller, larger) zones whose shown counts together give away a group of 1..min-1 boats or owners.
+
+    Two zones, one holding all trips of the other: the added trips must come from enough boats and owners, and the
+    counts may rise by none or by enough. Three zones, one holding exactly the trips of the two others: those two may
+    share none or enough, because their counts minus the joint count give the shared number."""
     sets: dict[frozenset, str] = {}
     for z in zones:
         sets.setdefault(frozenset(z["_trip_keys"]), z["zone"])
+    who = {keys: ({trips[k].vessel for k in keys}, {trips[k].owner for k in keys}) for keys in sets}
+    least = (min_boats, min_owners)
     bad = []
     items = list(sets.items())
     for a, za in items:
         for b, zb in items:
             if a < b:
                 rest = [trips[k] for k in b - a]
-                boats, owners = len({t.vessel for t in rest}), len({t.owner for t in rest})
-                if boats < min_boats or owners < min_owners:
+                added = ({t.vessel for t in rest}, {t.owner for t in rest})
+                if (any(len(x) < n for x, n in zip(added, least, strict=True))
+                        or any(0 < len(y - x) < n for x, y, n in zip(who[a], who[b], least, strict=True))):
                     bad.append((za, zb))
+            elif len(a) >= len(b) and not b < a and a != b and a | b in sets:
+                if any(0 < len(x & y) < n for x, y, n in zip(who[a], who[b], least, strict=True)):
+                    bad.append((za, sets[a | b]))
     return bad
