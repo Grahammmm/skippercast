@@ -1,0 +1,1 @@
+- The private Pro Grounds tools now label a boat match "likely" and never treat it as a confirmed identity. A match needs the name, length and home landing or port to agree with one registry vessel, and the zone map matches every stored boat-day again against one registry. No public page changed.
