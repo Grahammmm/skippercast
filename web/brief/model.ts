@@ -12,7 +12,8 @@
 //   stale (shown with its age), never silently replaced.
 //
 // Erasable syntax only: Node tests import this file by type stripping.
-import {buildDaily, dateKey, type DailyBrief} from '../../packages/coast/src/daily.ts';
+import {beachAlert} from '../../packages/coast/src/alert-order.ts';
+import {buildDaily, dateKey, LAND_ALERT_SOURCE, type DailyBrief} from '../../packages/coast/src/daily.ts';
 import type {ComfortLimits} from '../../packages/coast/src/limits.ts';
 import {periodSecondsText} from '../../packages/coast/src/period-display.ts';
 import {resolveReportBinding, type CoastReportContext} from '../../packages/coast/src/state/report-binding.ts';
@@ -228,7 +229,28 @@ export function chlorophyllNear(daily: RegionalDailyFeed | null | undefined, lat
   return {mgM3: median, sampleAt: data.sample_at, cells: values.length, label: source.name, url: source.url};
 }
 
+/** A region's beach and coastal land zones as the page last read them (web/land-alerts.ts); `failed` when the newest read did not answer. */
+export type LandReading = {zones: readonly {zone: string; checked: number | null; events: readonly {name: string; from: number; until: number}[]}[]; failed: boolean};
+
+/**
+ * K-23: the report for a trip from the beach, with the surf, beach and coastal flood notices of the region's land zones.
+ * A complete reading replaces the report's own copies, which carry the bulletin's expiry and not the hazard's end.
+ * Without a complete reading what is known stays and the check is marked failed: a missing one never reads as no notice.
+ */
+export function withLandAlerts(report: Report, land: LandReading | null | undefined, profile: Profile): Report {
+  if (profile === 'boat') return report;
+  const iso = (s: number) => new Date(s * 1000).toISOString(), zones = land?.zones ?? [], checks = zones.map(z => z.checked);
+  const complete = !land?.failed && checks.length > 0 && checks.every(finite);
+  const notices: Alert[] = zones.flatMap(z => z.events.filter(e => beachAlert(e.name)).map(e => ({id: `${z.zone}-${e.name}-${e.from}`, event: e.name, headline: e.name, description: '',
+    effective: iso(e.from), expires: iso(e.until), url: `https://forecast.weather.gov/MapClick.php?zoneid=${z.zone}`})));
+  const own = report.alerts.filter(a => !beachAlert(a.event) || (!complete && !notices.some(n => n.event === a.event)));
+  return {...report, alerts: [...notices, ...own], sources: [...report.sources, {id: LAND_ALERT_SOURCE, label: 'NWS beach and coastal land zones', url: 'https://www.weather.gov/', kind: 'forecast',
+    outcome: complete ? 'ok' : 'error', fetchedAt: complete ? iso(Math.min(...checks as number[])) : new Date(0).toISOString()}]};
+}
+
 export type CoastBriefInput = {report: Report; county: County; areaId: string; profile: Profile; date: string; now: Date; at?: string; reports?: readonly LandingReport[]; port?: string | readonly string[];
+  /** The region's land-zone reading; anything but Boat says it was not checked without one. */
+  land?: LandReading | null;
   /** The region's daily feed, read for satellite chlorophyll near the area. */
   daily?: RegionalDailyFeed;
   /** The user's own comfort limits for the profile (web/limits.ts); the defaults when absent. */
@@ -239,8 +261,8 @@ export function buildCoastBrief(input: CoastBriefInput): Brief {
   const area = input.county.areas.find(item => item.id === input.areaId);
   if (!area) throw new RangeError(`No coast area ${input.areaId}`);
   const chlorophyll = chlorophyllNear(input.daily, area.lat, area.lon);
-  const report = chlorophyll ? {...input.report, chlorophyll} : input.report;
-  const daily = buildDaily(report, input.county, area, input.profile, input.date, input.now, input.limits);
+  const report = withLandAlerts(chlorophyll ? {...input.report, chlorophyll} : input.report, input.land, input.profile);
+  const daily = buildDaily(report, input.county, area, input.profile, input.date, input.now, input.limits, input.at);
   // The coast report producer requests both the curve and events in MLLW (pipeline/coast_report.py).
   return briefFromDaily(daily, 'coast-report', {...input, report, area, tideDatum: 'MLLW', charterReports: input.daily?.charter_reports, gaps: reportGaps(report, input.county, area, input.now)});
 }
@@ -313,12 +335,12 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   return {report, county, area, tideDatum, buoyBackupFor: buoyStation?.backupFor ?? null};
 }
 
-export type RegionalBriefInput = {daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace; profile: Profile; date: string; now: Date; at?: string; limits?: ComfortLimits | null};
+export type RegionalBriefInput = {land?: LandReading | null; daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace; profile: Profile; date: string; now: Date; at?: string; limits?: ComfortLimits | null};
 
 /** The regional brief: buildDaily over the converted regional feeds; the local-report line is unavailable. */
 export function buildRegionalBrief(input: RegionalBriefInput): Brief {
-  const {report, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place);
-  const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits);
+  const {report: base, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place), report = withLandAlerts(base, input.land, input.profile);
+  const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits, input.at);
   return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: input.daily.reports ?? [], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
     charterReports: input.daily.charter_reports, gaps: sourceGaps(input.daily, input.now)});
 }
@@ -427,12 +449,13 @@ export type BriefInput = {
   regional: {daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace};
   profile: Profile; date: string; now: Date; at?: string;
   limits?: ComfortLimits | null;
+  land?: LandReading | null;
 };
 
 /** The coast report only where resolveReportBinding binds the place and a report is loaded; the regional brief elsewhere. */
 export function buildBrief(input: BriefInput): Brief {
-  const {profile, date, now, at, regional, limits} = input;
+  const {profile, date, now, at, regional, limits, land} = input;
   const binding = input.coast ? resolveReportBinding(input.context) : null;
-  if (input.coast && binding) return buildCoastBrief({...input.coast, areaId: binding.areaId, profile, date, now, at, reports: regional.daily.reports ?? [], port: regional.daily.landing_names ?? regional.place.port, daily: regional.daily, limits});
-  return buildRegionalBrief({...regional, profile, date, now, at, limits});
+  if (input.coast && binding) return buildCoastBrief({...input.coast, areaId: binding.areaId, profile, date, now, at, reports: regional.daily.reports ?? [], port: regional.daily.landing_names ?? regional.place.port, daily: regional.daily, limits, land});
+  return buildRegionalBrief({...regional, profile, date, now, at, limits, land});
 }

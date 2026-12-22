@@ -17,6 +17,8 @@ import {createVerdictLoad, type ForecastSlot, type InputSet, type Source, type V
 import type {ComponentChildren} from 'preact';
 import {batch, effect, signal} from '@preact/signals';
 import {counties} from '../../packages/coast/src/counties.ts';
+import {beachAlert} from '../../packages/coast/src/alert-order.ts';
+import {hazardEndMs, hazardStartMs} from '../../packages/coast/src/alert-window.ts';
 import {dateKey} from '../../packages/coast/src/daily.ts';
 import type {Report} from '../../packages/coast/src/types.ts';
 import {coastBinding, coastData, coastReport, coastStatus, type CoastData} from '../coast-data.ts';
@@ -35,15 +37,16 @@ import {regionInfo, type RegionInfo} from '../app/region-info.ts';
 import {RuleReason} from '../app/RuleReason.tsx';
 import {Popover} from '../ui/Popover.tsx';
 import {Button} from '../ui/Button.tsx';
-import {buildCoastBrief, buildRegionalBrief, FLEET_WINDOW_DAYS} from './model.ts';
+import {buildCoastBrief, buildRegionalBrief, FLEET_WINDOW_DAYS, type LandReading} from './model.ts';
+import {landReading, loadLandAlerts} from '../land-alerts.ts';
 import {Tiles} from './Tiles.tsx';
 import {sourceGapText} from './tile-copy.ts';
 import {TideStationControl} from './TideStationControl.tsx';
 import {tideSelection} from '../tide-selection.ts';
 import {withTideSelection} from '../tide-stations.ts';
-import {isBarReason, windowCopy} from './verdict-copy.ts';
+import {isBarReason, verdictCopy, windowCopy} from './verdict-copy.ts';
 import {units} from '../unit-choice.ts';
-import {briefVerdict, clockText, feedReader, type BriefVerdict} from './verdict.ts';
+import {beachNotices, briefVerdict, clockText, feedReader, type BriefVerdict} from './verdict.ts';
 import {loadSkill, skillFile, skillLine, skillSummary} from './skill.ts';
 import {activeBoatFactors, savedBoat} from '../../dist/boat-handling.js';
 import {boatBasisName, boatRangeNote, REFERENCE_BOAT_NAME, type SavedBoatLike} from '../boat-range.ts';
@@ -231,7 +234,7 @@ const GAP_IDS: readonly StringId[] = ['brief.gap.both', 'brief.gap.daily', 'brie
 const gapText = (text: string, lang: Language): string => { const id = GAP_IDS.find(i => t(i) === text); return id ? t(id, lang) : text; };
 
 /** SC2022-03: the fixed sentences packages/coast/src/daily.ts writes into `missing`, each a catalogue entry whose English is the producer's exact text. */
-const MISSING_IDS: readonly StringId[] = ['brief.missing.forecast', 'brief.missing.noHours', 'brief.missing.alertCheck', 'brief.missing.tideCurve', 'brief.missing.tidePart', 'brief.missing.tideEvents',
+const MISSING_IDS: readonly StringId[] = ['brief.missing.forecast', 'brief.missing.noHours', 'brief.missing.alertCheck', 'brief.missing.landCheck', 'brief.missing.tideCurve', 'brief.missing.tidePart', 'brief.missing.tideEvents',
   'brief.missing.seaTempObs', 'brief.missing.seaTempForecast', 'brief.missing.boatCheck', 'brief.missing.shoreCheck', 'brief.missing.kayakCheck', 'brief.missing.kayakBearing',
   'brief.missing.kayakNoDirection', 'brief.missing.kayakLaunch', 'brief.missing.fog', 'brief.missing.daylight', 'brief.missing.shoreSurf', 'brief.missing.shoreSide',
   'brief.missing.shoreNoDirection', 'brief.missing.shoreTide', 'brief.missing.barSwell', 'brief.missing.barTide', 'brief.missing.spearVisibility', 'brief.missing.spearSurge'];
@@ -542,6 +545,7 @@ export function refreshBriefNow(online: () => boolean = () => globalThis.navigat
   const selected = region.peek(), fc = forecastRequest, df = dailyRequest;
   if (!selected || (fc && fc.id !== selected) || (df && df.id !== selected) || (coastBinding.peek() && coastPlaceRegion !== selected)) return Promise.resolve();
   manualRefresh.value = 'refreshing';
+  if (profile.peek() !== 'boat') void loadLandAlerts(selected);   // its own answer, shown when it comes; a failure says so on the brief
   let run!: Promise<void>; // the async body below compares manualRun with it after its first await
   run = manualRun = (async () => {
     let ok = false;
@@ -593,27 +597,27 @@ function bindVisibility() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void refreshForecastIfStale(); void refreshDailyIfStale(); } });
 }
 
-export type BriefSources = {info: RegionInfo | null; feed: RegionalDailyFeed | null; forecast?: ConditionsForecast | null; coast: {report: Report; areaId: string} | null; profile: Profile; hour: string | null;
+export type BriefSources = {/** The land-zone reading (web/land-alerts.ts); Boat does not read it. */ land?: LandReading | null; info: RegionInfo | null; feed: RegionalDailyFeed | null; forecast?: ConditionsForecast | null; coast: {report: Report; areaId: string} | null; profile: Profile; hour: string | null;
   /** The user's own comfort limits for the profile (web/limits.ts); null or absent uses the defaults. */
   limits?: ComfortLimits | null};
 
 /** The brief for these sources at `now`, or null when the region's feed is not in hand. */
-export function briefFrom({info, feed, forecast = null, coast, profile: p, hour: at, limits = null}: BriefSources, now: Date): BriefModel | null {
+export function briefFrom({info, feed, forecast = null, coast, profile: p, hour: at, limits = null, land = null}: BriefSources, now: Date): BriefModel | null {
   if (!info || !feed || feed.region_id !== info.id) return null;
   const pivot = at && Number.isFinite(Date.parse(at)) ? at : undefined;
   const date = dateKey(new Date(pivot ?? now), info.timezone);
   try {
     const county = coast ? counties[coast.report.countyId] : undefined;
-    if (coast && county) return buildCoastBrief({report: coast.report, county, areaId: coast.areaId, profile: p, date, now, at: pivot, reports: feed.reports ?? [], port: feed.landing_names ?? [], daily: feed, limits});
+    if (coast && county) return buildCoastBrief({report: coast.report, county, areaId: coast.areaId, profile: p, date, now, at: pivot, reports: feed.reports ?? [], port: feed.landing_names ?? [], daily: feed, limits, land});
     const [lat, lon] = info.center;
-    return buildRegionalBrief({daily: feed, forecast: forecast?.region === info.id ? briefForecast(forecast) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits});
+    return buildRegionalBrief({daily: feed, forecast: forecast?.region === info.id ? briefForecast(forecast) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits, land});
   } catch { return null; }
 }
 
 /** The brief the shell shows now, read from the signals so a component re-renders when they change. `at` defaults to the dock's hour. */
 export function currentBrief(now: Date, at: string | null = hour.value): BriefModel | null {
   const report = coastReport.value, binding = coastBinding.value;
-  const brief = briefFrom({info: shownRegion(), feed: dailyFeed.value, forecast: regionalForecast.value, coast: report && binding ? {report: report.data, areaId: binding.areaId} : null, profile: profile.value, hour: at,
+  const brief = briefFrom({info: shownRegion(), feed: dailyFeed.value, forecast: regionalForecast.value, coast: report && binding ? {report: report.data, areaId: binding.areaId} : null, profile: profile.value, hour: at, land: landReading(shownRegion()?.id),
     limits: hasOwnLimits(profile.value) ? limitsFor(profile.value) : null}, now);
   const chosen = tideSelection.choice.value, config = tideSelection.region.value;
   if (!brief || !chosen || !config || config.id !== shownRegion()?.id || chosen === config.station) return brief;
@@ -717,14 +721,26 @@ function selectSnapshot(): Selected {
   return {state: 'live', inputs: epoch.inputs, restored: false, forecastFailed: false}; // no metadata or feed: the unavailable brief, never a weather word
 }
 
+/**
+ * K-23: until an hour is chosen the lead answers for tomorrow while the tiles beside it read now. The beach notices in force now
+ * that are over by the lead's day, each with its end, to say before that answer; '' when there is none.
+ */
+function noticesNow(sources: BriefSources, lead: BriefModel | null, now: Date, lang: Language): string {
+  if (!lead || sources.profile === 'boat' || hour.value !== null) return '';
+  const tz = sources.info?.timezone ?? DEFAULT_ZONE, ms = now.getTime(), later = new Set(lead.alerts.map(a => a.event)), c = verdictCopy(lang);
+  const over = (briefFrom({...sources, hour: null}, now)?.alerts ?? []).filter(a => beachAlert(a.event) && !later.has(a.event) && !(hazardStartMs(a) > ms) && Number.isFinite(hazardEndMs(a)));
+  return [...new Map(over.map(a => [a.event, a])).values()].map(a => `${c.alertNow(a.event, hazardEndMs(a), tz)} `).join('');
+}
+
 /** The brief and verdict one snapshot gives for the hour `selected` (undefined: the lead's hour). */
 function assess(inputs: InputSet, now: Date, at: string | null | undefined, lang: Language) {
   const info = inputs.metadata.data ?? null, tz = info?.timezone ?? DEFAULT_ZONE;
   const forecast = inputs.forecast.data && inputs.forecast.data.forecast.region === info?.id ? inputs.forecast.data.forecast : null; // only this region's, as currentVerdict
   const selected = at === undefined ? leadHour(hour.value, day.value, now, tz) : at, coast = inputs.coast.data;
-  let brief = briefFrom({info, forecast, feed: mergeFeeds(inputs.daily.data?.feed ?? null, inputs.conditions.data?.feed ?? null),
+  const sources: BriefSources = {info, forecast, feed: mergeFeeds(inputs.daily.data?.feed ?? null, inputs.conditions.data?.feed ?? null),
     coast: coast && Date.parse(coast.snapshot.expiresAt) > now.getTime() ? {report: coast.snapshot.data, areaId: coast.areaId} : null,
-    profile: profile.value, hour: selected, limits: hasOwnLimits(profile.value) ? limitsFor(profile.value) : null}, now);
+    profile: profile.value, hour: selected, land: landReading(info?.id), limits: hasOwnLimits(profile.value) ? limitsFor(profile.value) : null};
+  let brief = briefFrom(sources, now);
   // The tide station chosen beside the brief (a choice, not a load) applies as it does to the raw brief.
   const chosen = tideSelection.choice.value, config = tideSelection.region.value;
   if (brief && info && chosen && config?.id === info.id && chosen !== config.station) {
@@ -732,7 +748,8 @@ function assess(inputs: InputSet, now: Date, at: string | null | undefined, lang
     brief = withTideSelection(brief, station, tideSelection.reading.value, tz, now, selected);
   }
   void boatSaved.value; // a boat saved on first use (boat-entry.ts) re-rates the answer
-  return {brief, verdict: briefVerdict(brief, forecast, now, tz, activeBoatFactors() as BoatFactors, lang), info, forecast};
+  const verdict = briefVerdict(brief, forecast, now, tz, activeBoatFactors() as BoatFactors, lang), first = at === undefined ? noticesNow(sources, brief, now, lang) : '';
+  return {brief, verdict: verdict && first ? {...verdict, notices: (first + (verdict.notices ?? '')).trim()} : verdict, info, forecast};
 }
 
 /** Assess the selected snapshot for the hour `at` (the lead's hour by default; the chips pass theirs, so they never follow scrubbing). */
@@ -854,14 +871,26 @@ export function DockVerdictGuard({children, now = new Date()}: {children: Compon
  */
 export const Verdict = ({now}: {now: Date}) => <DockVerdictGuard now={now}><SettledVerdict now={now} /></DockVerdictGuard>;
 
+/** The surf and beach notices, above the verdict they come before; nothing when there is nothing to say. */
+const NoticeLine = ({text}: {text: string | undefined}) => text ? <p class="app-beach-notice">{text}</p> : null;
+
+/** K-23: with no forecast or no brief to say them in, the surf and beach notices still stand on their own, and a missing check still says so. */
+function BeachNotices({now}: {now: Date}) {
+  const info = shownRegion(), lang = language.value;
+  if (!info || profile.value === 'boat') return null;
+  const sources: BriefSources = {info, feed: {region_id: info.id, sources: {}} as RegionalDailyFeed, coast: null, profile: profile.value, hour: leadHour(hour.value, day.value, now, info.timezone), land: landReading(info.id)}, brief = briefFrom(sources, now);
+  if (!brief) return null;
+  return <NoticeLine text={(noticesNow(sources, brief, now, lang) + beachNotices(brief, now.getTime(), info.timezone, verdictCopy(lang))).trim()} />;
+}
+
 /** The verdict for the settled day and hour. */
 function SettledVerdict({now}: {now: Date}) {
   const view = verdictPresentation(now), {brief, verdict: v} = view, lang = language.value;
   const tz = view.info?.timezone ?? DEFAULT_ZONE, date = leadDate(now, brief), rulesLine = <LeadRules date={date} now={now} />;
   // Source pending: the guard shows Updating; the hidden settled slot keeps the page's waiting headline, never a weather word.
   if (view.state === 'pending') return <><h1>{t('common.waiting', lang)}</h1>{rulesLine}</>;
-  if (view.state === 'failed') return <div class="app-verdict app-verdict-failed"><ForecastFailure failure={view} />{rulesLine}</div>;
-  if (!v) return <><h1>{t('brief.unavailable', lang)}</h1>{rulesLine}</>;
+  if (view.state === 'failed') return <div class="app-verdict app-verdict-failed"><BeachNotices now={now} /><ForecastFailure failure={view} />{rulesLine}</div>;
+  if (!v) return <><BeachNotices now={now} /><h1>{t('brief.unavailable', lang)}</h1>{rulesLine}</>;
   const when = leadDayText(date, now, tz, lang);
   const window = lang === 'es' && v.windowBounds ? v.windowBounds.map(ms => clock(ms, tz, lang)).join('–') : v.window;
   const provisional = !!brief?.provisional;
@@ -873,6 +902,7 @@ function SettledVerdict({now}: {now: Date}) {
   const boat = v.basis === 'comfort-score' ? storedBoat() : null, rangeNote = boat && boatRangeNote(boat.loa_ft) ? t('brief.boat.note', lang) : null;
   return (
     <div class="app-verdict" data-verdict={v.verdict} data-provisional={provisional ? 'true' : undefined}>
+      <NoticeLine text={v.notices} />
       <div class="app-verdict-head">
         <h1><span class="app-verdict-word">{t(`brief.verdict.${v.verdict}` as StringId, lang)}</span>{' '}<span class="app-verdict-window ui-mono" data-day={date}>{window ? `${when}, ${window}` : when}</span>{provisional ? ' ' : null}{provisional ? <span class="app-verdict-window app-verdict-provisional ui-mono">{t('brief.provisional', lang)}</span> : null}</h1>
         <Popover align="end" accessibleName={t('a11y.basis.verdict', lang)}>{v.basis === 'comfort-score' ? comfortBasis(boat, lang) : t('brief.basis.profile', lang)}{rangeNote ? ` ${rangeNote}` : ''}{provisional ? ` ${t('brief.provisional.basis', lang)}` : ''}{v.score !== null ? ` ${t('brief.worst', lang, {score: num(v.score, lang, 20)})}` : ''}</Popover>

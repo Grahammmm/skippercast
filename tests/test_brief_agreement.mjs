@@ -142,6 +142,13 @@ test('verdict source outside agreement additions is unchanged', async () => {
   // SC1222-05: only the explicit unit argument changed in the long-period hold.
   assert.equal(source.split('longPeriodHour(rated, tz, lang, u)').length, 2);
   source = source.replace('longPeriodHour(rated, tz, lang, u)', 'longPeriodHour(rated, tz, lang)');
+  // K-23: only a trip from the beach changed: its notices are named first and a missing land-zone check is said. Boat's code is untouched.
+  for (const [now, before] of [["import {beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';\nimport {notCoastal} from '../../release/rebuild-a/server/worker/regions.mjs';\n", "import {bySeriousness} from '../../packages/coast/src/alert-order.ts';\n"],
+    [/\/\*\* K-23: the line it adds[^\n]*\nexport const LAND_CHECK_MISSING = [^\n]*\n/, ''], [/  \/\*\* K-23: what a trip from the beach reads[^\n]*\n  readonly notices\?: string;\n/, ''], [/\/\*\* K-23: every surf, beach and coastal flood notice[\s\S]*?\n\}\n\n/, ''],
+    [/  \/\/ A freeze or cold notice[^\n]*\n  const notices = [^\n]*\n  const others = [^\n]*\n/, ''], ['return {...first, verdict: ', 'return {verdict: '], ['return {...first, verdict,', 'return {verdict,'], ['if (others.length) limit = alertSentence(others,', 'if (alert) limit = alertSentence(brief.alerts,'],
+    [/  if \(brief\.missing\.includes\(LAND_CHECK_MISSING\)\) reasons[^\n]*\n/, ''], ['else if (!others.length && ', 'else if (!alert && ']]) {
+    assert.notEqual(source.search(now instanceof RegExp ? now : now.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), -1, String(now)); source = source.replace(now, before);
+  }
   // AGE-5688: only the alert sentence changed: the most serious alert leads, with its start when it is later.
   for (const [added, before] of [[/import \{(?:hazardStartMs|bySeriousness)\}.*\n/g, ''], [/\/\*\*\n \* The most serious alert leads\.[\s\S]*?\n\}\n\n/g, ''],
     [/alertSentence\(brief\.alerts, [^\n]*, limit\);/g, 'c.alert(alert.event, limit);']]) {

@@ -22,3 +22,10 @@ const kind = (event: string): number => /tsunami (?:advisory|watch)\s*$/i.test(e
 /** Most serious first: by kind, then by the hazard. Equal alerts keep their order in a stable sort. */
 export const bySeriousness = (a: {readonly event: string}, b: {readonly event: string}): number =>
   kind(a.event) - kind(b.event) || strength(a.event) - strength(b.event);
+
+/** A notice about the surf, the beach or the sea coming over it: what someone on the shoreline reads first (K-23). */
+export const beachAlert = (event: string): boolean => /\b(?:surf|beach|coastal flood|rip current|storm surge|tsunami)\b/i.test(event);
+const breakers = (event: string): number => Number(/\b(?:surf|rip current)\b/i.test(event));
+/** The order for a trip from the beach (kayak, shore, spear): beach notices, then the rest, each most serious first; between equals the surf before the flood. */
+export const byBeach = (a: {readonly event: string}, b: {readonly event: string}): number =>
+  Number(beachAlert(b.event)) - Number(beachAlert(a.event)) || bySeriousness(a, b) || breakers(b.event) - breakers(a.event);

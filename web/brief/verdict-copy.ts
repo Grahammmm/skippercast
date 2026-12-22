@@ -143,7 +143,11 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     alert: (event: string, limit: string): string => say('alert', {event, limit}),
     /** An alert that has not started: "Gale Warning from 8 pm." */
     alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
+    /** A notice in force now, with the day and hour it ends: "High Surf Advisory in effect now, until Wed 3 am." */
+    alertNow: (event: string, end: number, tz: string): string => say('alertNow', {event, end: `${new Intl.DateTimeFormat(localeOf(lang), {weekday: 'short', timeZone: tz}).format(end)} ${clock(end, tz)}`}),
     noAlertCheck: (): string => say('noAlertCheck'),
+    noLandCheck: (): string => say('noLandCheck'),
+    landMissing: (): string => say('landMissing'),
     held: (reasons: readonly string[]): string | null => reasons.length ? say('held', {reasons: reasons.join('; ')}) : null,
     partial: (): string => say('partial'),
     missing: (missing: number, total: number, profile = false): string => say(profile ? 'missingProfile' : 'missingForecast', {missing, total}),

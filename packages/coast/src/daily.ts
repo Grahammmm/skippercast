@@ -9,7 +9,7 @@ import {seaward, shoreDay, shoreHours, surf, surfText, surfWindowOk, type ShoreD
 import {BAR_CHECK, barDay, barHours, crossingCheck, crossingHours, entranceFor, type BarDay, type BarHour} from './bar-conditions.ts';
 import {clampLimits, defaultLimits, limitsText, looserFields, sameLimits, stricterFields, type ComfortLimits} from './limits.ts';
 import {dateTimeFormat, zonedHour} from './date-format.ts';
-import {bySeriousness} from './alert-order.ts';
+import {beachAlert, byBeach, bySeriousness} from './alert-order.ts';
 import {hazardEndMs, hazardStartMs} from './alert-window.ts';
 
 export type DailyDay = {date:string;label:string;weekday:string;dayNumber:number;provisional:boolean};
@@ -89,14 +89,22 @@ function textRange(value:{min:number|null;max:number|null},unit:string):string|n
  const format=(n:number)=>Number(n.toFixed(1)).toString();
  return `${value.min===value.max?format(value.min):`${format(value.min)}–${format(value.max)}`} ${unit}`;
 }
-function relevantAlerts(report:Report,area:Area,start:number,end:number,now:Date):Alert[] {
+/** The source row for the beach and coastal land zones; only a caller that reads them adds it (web/brief/model.ts). */
+export const LAND_ALERT_SOURCE='nws-land-alerts';
+/** A land check older than this is not current. The page reads the zones again every 10 minutes. */
+export const LAND_ALERT_MAX_AGE_MS=30*60_000;
+/**
+ * The alerts for the day. For a trip from the beach the beach notices lead, and one that ends before both the hour
+ * asked about and first light (`first`) is over for that trip.
+ */
+function relevantAlerts(report:Report,area:Area,start:number,end:number,now:Date,beach:boolean,first:number):Alert[] {
  return report.alerts.filter(alert=>{
   if(alert.areaIds&&!alert.areaIds.includes(area.id))return false;
   // The hazard's own start and end (onset ?? effective, ends ?? expires), not the message's issue and expiry.
   const from=hazardStartMs(alert),to=hazardEndMs(alert);
   // Invalid warning clocks are treated conservatively rather than disappearing.
-  return (Number.isNaN(from)||from<end)&&(Number.isNaN(to)||to>Math.max(start,now.getTime()));
- }).sort(bySeriousness);
+  return (Number.isNaN(from)||from<end)&&(Number.isNaN(to)||to>Math.max(start,now.getTime(),beach&&beachAlert(alert.event)?first:start));
+ }).sort(beach?byBeach:bySeriousness);
 }
 function astro(date:string,county:County,area:Area) {
  const noon=localInstant(date,county.timezone,12);
@@ -140,20 +148,22 @@ export function windowHourHazards({hour,sunrise,sunset,nearJudged,bar,shore,spea
  * Calmer hour at Marginal. Alerts and windowHourHazards (long-period swell, the bar, Rough hours, offshore wind,
  * launch surf, daylight) never move.
  */
-export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,date:string,now=new Date(),limits?:Partial<ComfortLimits>|null):DailyBrief {
+export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,date:string,now=new Date(),limits?:Partial<ComfortLimits>|null,at?:string):DailyBrief {
  const defaults=defaultLimits(mode),mine=limits?clampLimits(mode,limits):defaults,custom=!sameLimits(mode,mine,defaults);
  const strict=stricterFields(mode,mine),loose=looserFields(mode,mine),loosened=custom&&(loose.fields.length>0||loose.surge);
  const day=dayInfo(date,county,now),start=localInstant(date,county.timezone).getTime(),end=localInstant(addDay(date,1),county.timezone).getTime();
  const today=dateKey(now,county.timezone),isToday=date===today;
  const forecast=freshForecast(report,area,now);
  const source=report.sources.find(item=>item.id===forecast?.sourceId);
- const alerts=relevantAlerts(report,area,start,end,now);
  // Spear and shore windows judge surge or surf from a fresh nearshore model where one covers the hour, not the generic 3 ft rule.
  // Kayak reads the launch beach's surf from the same model.
  const site=mode==='spear'||mode==='shore'||mode==='kayak'?freshNearshore(report,area.id,now)[0]:undefined;
  // Only spear and shore judge the place itself from the model; a kayak's nearshore sample is the launch, not the paddle.
  const nearJudged=(hour:ForecastHour)=>{const near=site?nearshoreAt(site,hour.at):undefined;return !!near&&(mode==='spear'?surge(hour,near).basis==='nearshore':mode==='shore'&&surf(hour,near).basis==='nearshore');};
  const astronomy=astro(date,county,area);
+ const asked=at?Date.parse(at):isToday?now.getTime():NaN,light=astronomy.sunrise?Date.parse(astronomy.sunrise):localInstant(date,county.timezone,6).getTime();
+ const landSource=mode==='boat'?undefined:report.sources.find(item=>item.id===LAND_ALERT_SOURCE);
+ const alerts=relevantAlerts(report,area,start,end,now,!!landSource,Number.isFinite(asked)?Math.min(asked,light):light);
  const hours=(forecast?.hours??[]).filter(hour=>{
   const at=Date.parse(hour.at);
   return Number.isFinite(at)&&at>=Math.max(start,now.getTime()-HOUR)&&at<Math.min(end,now.getTime()+72*HOUR);
@@ -218,6 +228,9 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
  const alertAge=alertSource?now.getTime()-Date.parse(alertSource.fetchedAt):NaN;
  const alertCheckFresh=alertSource?.outcome==='ok'&&Number.isFinite(alertAge)&&alertAge>=-HOUR&&alertAge<=2*HOUR;
  if(!alertCheckFresh)missing.push('Current marine alert check unavailable');
+ const landAge=landSource?now.getTime()-Date.parse(landSource.fetchedAt):NaN;
+ const landUnchecked=!!landSource&&!(landSource.outcome==='ok'&&landAge>=-HOUR&&landAge<=LAND_ALERT_MAX_AGE_MS);
+ if(landUnchecked)missing.push('Surf and beach alerts were not checked');
  for(const [label,field] of [['Wind','windKnots'],['Gusts','gustKnots'],['Offshore seas','waveFt'],['Wave period','wavePeriodS'],['Air temperature','airTempF'],['Rain probability','precipPct']] as const){
   if(hours.some(hour=>!finite(hour[field])))missing.push(`${label} missing for some forecast hours`);
  }
@@ -253,7 +266,7 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
   if(spear.basis!=='nearshore'&&hours.length)missing.push('Surge judged from offshore swell where no fresh nearshore model covers the hour');
  }
  const complete=hours.length>0&&hours.every(hour=>finite(hour.windKnots)&&finite(hour.gustKnots)&&finite(hour.waveFt)&&finite(hour.wavePeriodS));
- const screen=(assessed:Assessment):Window[]=>assessed.status==='Unknown'||alerts.length||!alertCheckFresh||!complete?[]:assessed.windows.filter(window=>{
+ const screen=(assessed:Assessment):Window[]=>assessed.status==='Unknown'||alerts.length||!alertCheckFresh||landUnchecked||!complete?[]:assessed.windows.filter(window=>{
   const from=Date.parse(window.start),to=Date.parse(window.end);
   // Every window hour passes the per-hour hazard check (assess already skips flagged hours; this keeps the rule in one place),
   // and a window whose return hour [end - 1 h, end] reads a hazardous bar is not suggested either.
@@ -276,7 +289,7 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
  const shoreCaution=!!shore&&(shore.sneakerPeriodS!==null||(shore.hours.length>0&&!shore.best));
  // Kayak reads Caution with offshore wind, surf at the launch, a fog alert or no calmer or marginal daylight hour.
  const kayakCaution=!!kayak&&(kayak.offshore.length>0||kayak.launch.length>0||kayak.fog||(kayak.hours.length>0&&!kayak.best));
- const status:DailyBrief['status']=alerts.length?'Caution':!forecast||!hours.length||!alertCheckFresh||!complete?'Unknown':shoreCaution||kayakCaution||!!bar?.hazardous.length?'Caution':mode==='shore'||mode==='kayak'||windows.length?'Mixed':'Caution';
+ const status:DailyBrief['status']=alerts.length?'Caution':!forecast||!hours.length||!alertCheckFresh||landUnchecked||!complete?'Unknown':shoreCaution||kayakCaution||!!bar?.hazardous.length?'Caution':mode==='shore'||mode==='kayak'||windows.length?'Mixed':'Caution';
  const conditions=[textRange(wind,'kt winds'),textRange(seas,'ft offshore seas')].filter((item):item is string=>item!==null);
  const spearHeadline=spear?.surge?`${surgeText(spear.surge)} surge · ${clarityText(spear.clarity)}`:null;
  const shoreHeadline=shore?.surf?`${surfText(shore.surf)} surf${shore.basis==='nearshore'?'':' (offshore estimate)'} · ${shore.sneakerPeriodS!==null?'sneaker-wave risk':shore.best?`${shore.best.verdict.toLowerCase()} at ${hourText(shore.best.at,county.timezone)}`:'no calmer hour'}`:null;
@@ -291,6 +304,7 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
  else if(seas.period!==null)summaryParts.push(seas.period>=LONG_PERIOD_SWELL.period?`Long-period waves reach ${seas.period} seconds; check local surge and breaking surf.`:`Wave periods reach ${seas.period} seconds.`);
  if(alerts.length)summaryParts.push(alerts[0]!.headline);
  if(!alertCheckFresh)summaryParts.push('The current marine alert check is unavailable; conditions windows are withheld.');
+ if(landUnchecked)summaryParts.push('Surf and beach alerts were not checked; conditions windows are withheld.');
  if(!forecast||!hours.length)summaryParts.push('A fresh forecast covering this date is needed.');
  if(bar&&bar.hours.length)summaryParts.push(...barSummary(bar,county.tideStation.name,county.timezone));
  if(mode==='boat')summaryParts.push('Check your harbor entrance, route and return conditions separately.');

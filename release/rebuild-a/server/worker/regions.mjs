@@ -64,7 +64,7 @@ export const landZones=new Map([
 ]);
 // Air temperature and air quality do not change the water at the entry.
 // Every other product stays, including names this file has never seen.
-const notCoastal=/^(?:Frost|(?:Hard )?Freeze|(?:Extreme )?Cold(?: Weather)?|(?:Extreme |Excessive )?Heat|Air Quality|Air Stagnation) (?:Advisory|Watch|Warning|Alert)$/;
+export const notCoastal=/^(?:Frost|(?:Hard )?Freeze|(?:Extreme )?Cold(?: Weather)?|(?:Extreme |Excessive )?Heat|Air Quality|Air Stagnation) (?:Advisory|Watch|Warning|Alert)$/;
 
 async function read(request,path,id) {
   try {
