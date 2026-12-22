@@ -111,8 +111,8 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina".
-  const spoken = language === 'en' && !/^(?:California|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam".
+  const spoken = language === 'en' && !/^(?:California|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
   const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
