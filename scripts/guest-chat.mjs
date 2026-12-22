@@ -37,15 +37,23 @@ export async function addGuestChat(dist,source=reviewed()){
     return name??path;
   };
   const {tripCatalog}=await import(pathToFileURL(join(root,module('places.js'))));
-  const files=chatFiles({folder:'chat',read:path=>source.get(path),guest,module,
+  const folder='chat',files=chatFiles({folder,read:path=>source.get(path),guest,module,
     loaded:[...edition.html.matchAll(/"([^"]+\.js)"/g)].map(([,path])=>path.replace(scope,'')),
     species:tripCatalog(JSON.parse(guest('data/guide.json')).species,true),art:'ivory-'});
-  // Guest files are cached for a year. A changed Chat gets a new folder.
-  const folder='chat-'+digest(JSON.stringify([...files])).slice(0,16);
-  for(const [name,text] of files){
+  // A browser may keep a guest file for a year only if its name holds the hash of
+  // its bytes. Name the files it refers to first, then the file itself.
+  const names=new Map();
+  const publish=id=>{
+    if(names.has(id))return names.get(id);
+    const text=files.get(id).replace(/(['"])(\.\/)?([a-z]+\.(?:js|css))\1/g,
+      (same,quote,here='',other)=>files.has(other)?quote+here+publish(other)+quote:same);
+    const name=id.replace('.','.'+digest(text).slice(0,16)+'.');
     write(join(root,folder,name),text);
     staticFiles.push(folder+'/'+name);
-  }
+    names.set(id,name);
+    return name;
+  };
+  for(const id of files.keys())publish(id);
   writeFileSync(entry,'export default '+JSON.stringify(edition)+';\n');
 
   const server=join(dist,'server/chat'),shared=new Set();
@@ -62,7 +70,7 @@ export async function addGuestChat(dist,source=reviewed()){
 import edition from './edition.mjs';
 import {withChat} from './chat/worker/chat.mjs';
 export * from './candidate.mjs';
-const chat={chatStart:${JSON.stringify(folder+'/start.js')},targets:${JSON.stringify(targets)}};
+const chat={chatStart:${JSON.stringify(folder+'/'+names.get('start.js'))},targets:${JSON.stringify(targets)}};
 export default withChat(site,fetch,{...edition,chatStart:chat.chatStart,directory:{...edition.directory,targets:chat.targets}});
 `);
 }

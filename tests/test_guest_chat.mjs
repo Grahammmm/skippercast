@@ -1,6 +1,7 @@
 // Chat travels with the site switched off: what it may add, what it must leave
 // alone, and what answers before anyone turns it on.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -33,24 +34,29 @@ test('Chat adds its own folder, and stays shut until it is switched on', async t
 
   await t.test('the ordinary guest is unchanged', () => {
     assert.deepEqual({...after, staticFiles: after.staticFiles.slice(0, before.staticFiles.length)}, before);
-    assert.ok(added.length > 10 && added.every(name => /^chat-[0-9a-f]{16}\/[a-z]+\.(js|css)$/.test(name)), String(added));
-    assert.doesNotMatch(before.html + before.sw, /chat-[0-9a-f]{16}/);
+    assert.ok(added.length > 10, String(added));
+    // Browsers keep these for a year, so each name holds the hash of its bytes.
+    for (const name of added) {
+      const hash = createHash('sha256').update(readFileSync(join(root, name))).digest('hex').slice(0, 16);
+      assert.match(name, new RegExp('^chat/[a-z]+[.]' + hash + '[.](js|css)$'));
+    }
+    assert.doesNotMatch(before.html + before.sw, /chat\/[a-z]+\./);
   });
 
-  const folder = added[0].split('/')[0];
+  const own = id => added.find(name => name.startsWith('chat/' + id + '.'));
   await t.test('every import exists in this guest, and is fetched before Chat starts', async () => {
     // esbuild refuses a missing file or a name the guest no longer exports.
-    const {metafile} = await build({entryPoints: [join(root, folder, 'site.js')], bundle: true, write: false, format: 'esm',
+    const {metafile} = await build({entryPoints: [join(root, own('site'))], bundle: true, write: false, format: 'esm',
       metafile: true, logLevel: 'silent', absWorkingDir: root});
-    const list = JSON.parse(readFileSync(join(root, folder, 'start.js'), 'utf8').match(/^const files=(\[.*\]);$/m)[1])
-      .map(name => new URL(name, origin + '/' + folder + '/').pathname.slice(1));
+    const list = JSON.parse(readFileSync(join(root, own('start')), 'utf8').match(/^const files=(\[.*\]);$/m)[1])
+      .map(name => new URL(name, origin + '/chat/').pathname.slice(1));
     const loaded = [...after.html.matchAll(/"([^"]+\.js)"/g)].map(([, name]) => name.replace(scope, '')), needed = new Set(loaded);
     // Spanish loads on demand, as it does for the guest page.
     (function follow(name) {
       if (needed.has(name)) return;
       needed.add(name);
       for (const next of metafile.inputs[name].imports) if (next.kind === 'import-statement') follow(next.path);
-    })(folder + '/site.js');
+    })(own('site'));
     assert.deepEqual([...needed].filter(name => !loaded.includes(name)).sort(), list.filter(name => name.endsWith('.js')).sort());
     for (const name of list) assert.ok(after.staticFiles.includes(name), name);
   });
