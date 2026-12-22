@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -261,6 +263,47 @@ class CommandTest(VerdictCase):
                        '--alert-stopped-ms', '--alert-seen-ms'):
             self.assertIn(needed, command)
         self.assertNotIn('fleet-ais.env', command)
+
+        self.assertNotRegex(runbook, r'sudo -|sudo systemctl')
+
+
+@unittest.skipUnless(shutil.which('bash'), 'bash not installed')
+class ListenerCommandTest(unittest.TestCase):
+    """The runbook's stop and start blocks as written, against a stand-in for one user's systemd manager."""
+
+    def run_block(self, verb, *, active, fails=()):
+        text = (ROOT / 'docs/operations/runbooks/fleet-ais-cutover.md').read_text(encoding='utf-8')
+        block = next(b for b in re.findall(r'```bash\n(.*?)```', text, re.S) if f'--user {verb} "$UNIT"' in b)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, log = root / 'active', root / 'log'
+            if active:
+                state.touch()
+            stub = root / 'systemctl'
+            stub.write_text('#!/bin/sh\necho "$XDG_RUNTIME_DIR $*" >> "$LOG"\n[ "$1" = --user ] || exit 9\n'
+                            'case " $FAILS " in *" $2 "*) exit 1;; esac\n'
+                            'case "$2" in is-active) [ -e "$STATE" ];; stop) rm -f "$STATE";; start) : > "$STATE";; esac\n', encoding='utf-8')
+            stub.chmod(0o755)
+            done = subprocess.run(['bash', '-c', block], capture_output=True, text=True, timeout=20, check=False,
+                                  env={'PATH': f'{root}:{os.environ["PATH"]}', 'LOG': str(log), 'STATE': str(state), 'FAILS': ' '.join(fails)})
+            return done, state.exists(), log.read_text(encoding='utf-8')
+
+    def test_the_stop_time_is_printed_only_after_a_real_stop(self):
+        done, active, log = self.run_block('stop', active=True)
+        self.assertEqual((done.returncode, active), (0, False))
+        self.assertRegex(done.stdout, r'^ALERT_STOPPED=\d{10}000\n$')
+        self.assertIn(f'/run/user/{os.getuid()} --user stop skippercast-fleet-ais@CA', log)
+        # Another user's manager does not have the unit, and a stop can fail: no time, a failing status.
+        for options in ({'active': False}, {'active': True, 'fails': ('stop',)}):
+            done, _, log = self.run_block('stop', **options)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (1, '', 'NOT STOPPED\n'), options)
+        self.assertNotIn('stop skippercast', self.run_block('stop', active=False)[2], 'the wrong user never tries')
+
+    def test_a_failed_start_is_not_reported_as_started(self):
+        done, active, _ = self.run_block('start', active=False)
+        self.assertEqual((done.returncode, done.stdout, active), (0, 'STARTED\n', True))
+        done, _, _ = self.run_block('start', active=False, fails=('start',))
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (1, '', 'NOT STARTED\n'))
 
 
 if __name__ == '__main__':

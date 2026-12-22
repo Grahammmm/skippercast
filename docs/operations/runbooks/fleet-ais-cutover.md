@@ -1,7 +1,7 @@
 # Runbook: move fleet AIS from aisstream to Open Waters
 
 **When:** aisstream shuts down on December 31, 2026. The listener pauses its aisstream feed at `2026-12-31T00:00:00Z`, which is **4 pm Pacific on December 30**. A comparison needs both feeds, so it must finish before then.
-**Owner:** the repository owner, for every step marked **Graham**. An agent can do the rest with a shell on the box.
+**Owner:** the repository owner, for every step marked **Graham**. An agent can do the rest with a shell on the box, without `sudo`.
 **Related:** [the listener is down](fleet-ais-down.md), [issue #4112](https://github.com/Grahammmm/skippercast/issues/4112), [Open Waters API](https://openwaters.io/api/ais/).
 
 AIS data stays internal only. Print counts, never an MMSI, a position or a vessel name.
@@ -69,28 +69,37 @@ The hourly health check looks at the newest message from **either** feed. While 
 
 After the switch this alert is all that reports a dead feed, so prove it first. Do this **before** the 24 hours that decide step 5: the stop is a hole in the data, and nothing heard during it can be recovered. Allow four hours.
 
+**Graham** runs the two listener commands, and stays reachable until the listener is back. They need a shell that already belongs to the data runner's user, because the listener is a unit of that user's own systemd manager; any other user's `systemctl --user` does not reach it. An agent must not use `sudo` or switch user to get there. It can do steps 1, 3 and 5.
+
 1. Check that no `fleet-ais-stale` issue is open, and that both feeds have been connected for at least an hour (step 3).
-2. Stop the listener, which stops both feeds, and write down the time:
+2. **Graham**, in the runner user's shell: stop the listener, which stops both feeds. Write down the time it prints. If it prints `NOT STOPPED`, there is no test yet: this is not the listener's user, or the stop failed.
 
    ```bash
-   systemctl --user stop skippercast-fleet-ais@CA; echo "ALERT_STOPPED=$(date +%s)000"
+   export XDG_RUNTIME_DIR="/run/user/$(id -u)"; UNIT=skippercast-fleet-ais@CA
+   if systemctl --user is-active --quiet "$UNIT" && systemctl --user stop "$UNIT" && ! systemctl --user is-active --quiet "$UNIT"
+   then echo "ALERT_STOPPED=$(date +%s)000"; else echo "NOT STOPPED" >&2; false; fi
    ```
 
 3. Wait for the hourly *Fleet AIS health* workflow to open a `fleet-ais-stale` issue. It must report `last_message` as stale. That takes over two hours without a message, plus up to an hour for the next run, and GitHub can start a run late.
-4. Write down when the issue opened, then start the listener and repeat step 3:
+4. **Graham**, in the same shell: start the listener again, then repeat step 3.
 
    ```bash
-   gh issue list --repo Grahammmm/skippercast --label fleet-ais-stale --state open --json createdAt --jq '.[0].createdAt | fromdate | "ALERT_SEEN=\(.)000"'
-   systemctl --user start skippercast-fleet-ais@CA
+   export XDG_RUNTIME_DIR="/run/user/$(id -u)"; UNIT=skippercast-fleet-ais@CA
+   if systemctl --user start "$UNIT" && systemctl --user is-active --quiet "$UNIT"
+   then echo "STARTED"; else echo "NOT STARTED" >&2; false; fi
    ```
 
-5. Check that the workflow closes the issue on a later run.
+5. From any machine signed in to GitHub, read when the issue opened, and check that the workflow closes it on a later run:
 
-If no issue has opened four hours after the stop, start the listener again. The test failed: fix the alert and repeat it. Do not switch.
+   ```bash
+   gh issue list --repo Grahammmm/skippercast --label fleet-ais-stale --state all --limit 1 --json createdAt --jq '.[0].createdAt | fromdate | "ALERT_SEEN=\(.)000"'
+   ```
+
+If no issue has opened four hours after the stop, start the listener again (4). The test failed: fix the alert and repeat it. Do not switch.
 
 ## 5. Decide: go or no-go
 
-Run it as the runner user (`sudo -iu runner`) over the last full 24 hours or more, before 4 pm Pacific on December 30. Put in the two times from step 4:
+**Graham** runs it in the same runner user's shell as step 4, because the store is private to that user (mode 0700). It covers the last full 24 hours or more, and must finish before 4 pm Pacific on December 30. Put in the two times from step 4:
 
 ```bash
 APP="$HOME/.local/share/skippercast/app/current"; VAR="$HOME/.local/share/skippercast/fleet"
