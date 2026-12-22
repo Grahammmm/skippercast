@@ -389,14 +389,26 @@ def _reusable_manifest(path):
     return prior
 
 
-def _intact(prior_dir, prior):
-    """Whether every region file the manifest names is readable and from the manifest's own run."""
+def _usable(prior_dir, prior):
+    """Whether the app's own reader takes every region file the manifest names, at the points saved in that file.
+
+    The saved points and regions may differ from the ones asked for now; they are not compared here."""
+    from ..pipeline.intelligence import ensemble_evidence   # function-local: that module imports this one
     try:
-        documents = [json.loads((prior_dir / 'regions' / f'{region}.json').read_text()) for region in prior['regions']]
-    except (OSError, ValueError):
+        for region in prior['regions']:
+            data = json.loads((prior_dir / 'regions' / f'{region}.json').read_text())
+            points = [{'id': None, 'latitude': p['latitude'], 'longitude': p['longitude']} for p in data['points']]
+            if not points or data['cycle'] != prior['cycle'] or not all(_number(p[k]) for p in points for k in ('latitude', 'longitude')):
+                return False
+            if not all('grid' in p for p in data['points']):  # null is a point on land; absent is damage
+                return False
+            # The reader leaves out members without values. A point at sea with none at all shows no wind range.
+            if any(p['frames'] and not any(f['members'] for f in p['frames'])
+                   for p in ensemble_evidence(prior, data, points)['points']):
+                return False
+    except Exception:  # whatever the reader trips over, the app would trip over too
         return False
-    return bool(documents) and all(isinstance(d, dict) and d.get('cycle') == prior['cycle'] and isinstance(d.get('points'), list)
-                                   and d['points'] for d in documents)
+    return bool(prior['regions'])
 
 
 def build(output, previous=None, force=False, now=None, regions=None, http=None, exists=None, log=log_err):
@@ -413,7 +425,7 @@ def build(output, previous=None, force=False, now=None, regions=None, http=None,
         prior = _reusable_manifest(prior_manifest) if prior_manifest else None
         found, clock = int(cycle.timestamp()), (now or datetime.now(timezone.utc)).timestamp()
         # Never replace a newer published run, forced or not: the newest run can be missing or partial upstream for a while.
-        newer = bool(prior) and found < prior['cycle'] <= clock and _intact(prior_dir, prior)
+        newer = bool(prior) and found < prior['cycle'] <= clock and _usable(prior_dir, prior)
         if newer or (prior and not force and prior['cycle'] == found and sorted(prior['regions']) == sorted(by_region)
                      and _same_points(prior_dir, by_region)):
             if target.resolve() != prior_dir.resolve():

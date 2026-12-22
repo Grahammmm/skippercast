@@ -26,7 +26,7 @@ class Collector:
         if self.fail:
             raise RuntimeError(self.fail)
         samples = [{'latitude': lat, 'longitude': lon, 'grid': [lat, lon], 'distance_km': 0.0,
-                    'wind_speed_10m': [[1.0]], 'wind_gusts_10m': [[2.0]]} for lat, lon in points]
+                    'wind_speed_10m': [[1.0]] * ensemble.MEMBERS, 'wind_gusts_10m': [[2.0]] * ensemble.MEMBERS} for lat, lon in points]
         return samples, {'messages': 7, 'missing': []}
 
 
@@ -160,6 +160,20 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(self.collector.calls, [])
                     self.assertEqual(self.region_file('out').read_bytes(), before)
 
+    def test_gaps_that_the_app_can_show_do_not_bring_back_an_older_run(self):
+        # A point on land has no grid cell and no values. One missing member or gust leaves the rest usable.
+        points = {'a': [(35.5, -121.0), (35.6, -120.0)]}
+        with patch.object(ensemble, 'MEMBERS', 2):
+            self.first(points)
+            file = self.region_file('published')
+            saved = json.loads(file.read_text())
+            saved['points'][0].update(wind_speed_10m=[[None], [4.0]], wind_gusts_10m=[[None], [None]])
+            saved['points'][1].update(grid=None, distance_km=None, wind_speed_10m=[[None]] * 2, wind_gusts_10m=[[None]] * 2)
+            file.write_text(json.dumps(saved))
+            with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
+                status = self.build(points)
+        self.assertEqual((status['state'], status['cycle']), ('current', ensemble.stamp(CYCLE)))
+
     def test_a_partly_published_newest_run_does_not_bring_back_an_older_one(self):
         # The control member of the newest run is up and the last one is not, so the search falls back six hours.
         points = {'a': [(35.5, -121.0)]}
@@ -167,28 +181,52 @@ class ReuseTests(unittest.TestCase):
         for force in (False, True):
             with self.subTest(force=force):
                 shutil_rm(self.tmp)
-                self.first(points)
-                with patch.object(ensemble, 'latest_cycle', LATEST_CYCLE), patch.object(ensemble, 'MEMBERS', 2):
-                    self.assertEqual(LATEST_CYCLE(NOW, exists=partial), OLDER)
-                    status = ensemble.build(self.tmp / 'out', self.published, force, now=NOW, regions=points, exists=partial,
-                                            log=lambda *_: None)
+                with patch.object(ensemble, 'MEMBERS', 2):
+                    self.first(points)
+                    with patch.object(ensemble, 'latest_cycle', LATEST_CYCLE):
+                        self.assertEqual(LATEST_CYCLE(NOW, exists=partial), OLDER)
+                        status = ensemble.build(self.tmp / 'out', self.published, force, now=NOW, regions=points, exists=partial,
+                                                log=lambda *_: None)
                 self.assertEqual((status['state'], status['cycle']), ('current', ensemble.stamp(CYCLE)))
                 self.assertEqual(self.collector.calls, [])
 
     def test_an_older_cycle_replaces_a_damaged_or_future_one(self):
         # Nothing usable is published, so an older run is better than none.
-        def absent(path): path.unlink()
-        def broken(path): path.write_text('{not json')
-        def other_run(path): path.write_text(json.dumps({**json.loads(path.read_text()), 'cycle': 1}))
-        def empty(path): path.write_text(json.dumps({**json.loads(path.read_text()), 'points': []}))
-        for damage in (absent, broken, other_run, empty):
-            with self.subTest(damage.__name__):
-                shutil_rm(self.tmp)
-                self.first({'a': [(35.5, -121.0)]})
-                damage(self.region_file('published'))
-                with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
-                    status = self.build({'a': [(35.5, -121.0)]}, force=True)
-                self.assertEqual((status['state'], status['cycle']), ('built', ensemble.stamp(OLDER)))
+        points = {'a': [(35.5, -121.0)], 'b': [(36.0, -122.0), (36.1, -122.1)]}
+        start = int(CYCLE.timestamp())
+        region = {  # name: what to change in region b's file; a function changes its last point
+            'other run': {'cycle': 1}, 'no run': {'cycle': None},
+            'no points': {'points': []}, 'points missing': {'points': None}, 'point not an object': {'points': [[36.0, -122.0]]},
+            'members': {'members': 30}, 'no members': {'members': None}, 'units': {'units': {'wind_speed_10m': 'kn'}}, 'no units': {'units': None},
+            'no times': {'times': []}, 'times missing': {'times': None}, 'late first time': {'times': [start + 3600]},
+            'uneven times': {'times': [start, start + 3600]}, 'times are text': {'times': [str(start)]},
+            'no wind': lambda p: p.pop('wind_speed_10m'), 'no gusts': lambda p: p.pop('wind_gusts_10m'),
+            'wind is null': lambda p: p.update(wind_speed_10m=None), 'a member short': lambda p: p.update(wind_speed_10m=[]),
+            'an hour short': lambda p: p.update(wind_gusts_10m=[[]]), 'only empty values': lambda p: p.update(wind_speed_10m=[[None]]),
+            'values are text': lambda p: p.update(wind_speed_10m=[['1.0']]), 'no grid': lambda p: p.pop('grid'),
+            'no latitude': lambda p: p.pop('latitude'), 'longitude is text': lambda p: p.update(longitude='-122.1')}
+        manifest = {'no meta': {'meta': None}, 'meta is a list': {'meta': [1]}, 'other model': {'model': 'gfs_global'}, 'no model': {'model': None},
+                    'meta of another run': {'meta': {'last_run_initialisation_time': 1}}, 'upstream is a list': {'upstream': [1]},
+                    'newer than its files': {'cycle': start + 3600}}
+
+        def damaged(path, change):
+            document = json.loads(path.read_text())
+            change(document['points'][-1]) if callable(change) else document.update(change)
+            path.write_text(json.dumps(document))
+
+        cases = {'absent': lambda file, _: file.unlink(), 'broken': lambda file, _: file.write_text('{not json'),
+                 'not an object': lambda file, _: file.write_text('[]'),
+                 **{name: lambda file, _, change=change: damaged(file, change) for name, change in region.items()},
+                 **{name: lambda _, file, change=change: damaged(file, change) for name, change in manifest.items()}}
+        for name, damage in cases.items():
+            for force in (False, True):
+                with self.subTest(name, force=force):
+                    shutil_rm(self.tmp)
+                    self.first(points)
+                    damage(self.region_file('published', 'b'), self.published / 'ncep_gefs025' / 'manifest.json')
+                    with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
+                        status = self.build(points, force=force)
+                    self.assertEqual((status.get('state'), status.get('cycle')), ('built', ensemble.stamp(OLDER)))
         shutil_rm(self.tmp)
         future = NOW + timedelta(hours=7)
         with patch.object(ensemble, 'latest_cycle', lambda now, **_: future):
