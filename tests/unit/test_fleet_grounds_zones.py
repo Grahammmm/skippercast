@@ -323,6 +323,63 @@ class ZonesTest(unittest.TestCase):
                 {"zone": "c", "_trip_keys": [0, 1, 2, 10, 11, 12]}]
         self.assertEqual(zones.differencing_violations(rows, t), [("a", "b")])
 
+    def test_shown_counts_never_step_by_one_or_two_boats_or_owners(self):
+        # Harbor B lies 20 nm north. The south block is in reach of harbor A only, the north one of harbor B only, the
+        # middle one of both. Counts are (boats, owners) as shown, and whether the block shows less than reaches it.
+        ports = {"harbor-a": PORT, "harbor-b": (35.33, -120.0)}
+        blocks, _ = zones.parse_blocks([feature("1-1", 35.0, -120.02), feature("1-2", 35.165, -120.0),
+                                        feature("1-3", 35.33, -120.02)])
+        cases = {
+            # Three owners, then four: the fourth is one owner of harbor B. The middle block shows one harbor only.
+            "one new owner": ("ABC", "ABD", "abc", "def", [(3, 3, False), (3, 3, True), (3, 3, False)]),
+            "two new owners": ("ABC", "ADE", "abc", "def", [(3, 3, False), (3, 3, True), (3, 3, False)]),
+            # Every step is three or more, but 4 + 4 - 7 gives away the one owner that both harbors share.
+            "one shared owner": ("ABCX", "DEFX", "abcd", "efgh", [(4, 4, False), (4, 4, True), (4, 4, False)]),
+            "same owners": ("ABC", "ABC", "abc", "def", [(3, 3, False), (6, 3, False), (3, 3, False)]),
+            "no shared owner": ("ABC", "DEF", "abc", "def", [(3, 3, False), (6, 6, False), (3, 3, False)]),
+        }
+        for name, (south, north, south_boats, north_boats, expected) in cases.items():
+            t = ([trip(i, v, o, 12.0) for i, (v, o) in enumerate(zip(south_boats, south, strict=True))]
+                 + [trip(10 + i, v, o, 12.0, port="harbor-b") for i, (v, o) in enumerate(zip(north_boats, north, strict=True))])
+            bands, _ = zones.fleet_bands(t)
+            for order in (blocks, blocks[::-1]):
+                with self.subTest(name, first=order[0].block):
+                    rows, counts = zones.build_zones(order, bands, ports, season="summer", group="rcgl")
+                    by = {z["zone"]: z["fleet"] for z in rows}
+                    self.assertEqual([(by[b.block]["boats"], by[b.block]["owners"], by[b.block]["evidence_partial"])
+                                      for b in blocks], expected)
+                    self.assertEqual(counts["evidence-partial"], sum(p for *_, p in expected))
+                    # A block that shows one harbor says nothing of the other one, in no other field either.
+                    self.assertEqual((len(by["1-2"]["ports"]), by["1-2"]["trips"]),
+                                     (1, len(south)) if expected[1][2] else (2, len(south) + len(north)))
+                    self.assertAlmostEqual(sum(z["score"]["expected_share"] for z in rows), 1.0, places=4)
+                    self.assertEqual(zones.differencing_violations(rows, {x.key: x for x in t}), [])
+
+    def test_boats_that_run_two_trip_types_never_leave_one_boat_over(self):
+        # Three boats run full days and also half days, where `more` boats join them: 3 boats far out, 3 + more near port.
+        full = [trip(i, f"v{i}", f"o{i}", 25.0) for i in range(3)]
+        for more, near in ((0, (6, 3, False)), (1, (3, 3, True)), (2, (3, 3, True)), (3, (9, 6, False))):
+            with self.subTest(more=more):
+                bands, _ = zones.fleet_bands(full + [trip(10 + i, f"v{i}", f"o{i}", 8.0) for i in range(3 + more)])
+                rows, _ = zones.build_zones(self.blocks, bands, {"harbor-a": PORT}, season="summer", group="rcgl")
+                self.assertEqual({z["zone"]: (z["fleet"]["trips"], z["fleet"]["boats"], z["fleet"]["evidence_partial"]) for z in rows},
+                                 {"1-1": near, "1-2": (3, 3, False)})
+
+    def test_the_output_check_flags_counts_that_give_a_boat_or_owner_away(self):
+        def check(sets):
+            t = {i: trip(i, v, o, 8.0) for i, (v, o) in enumerate(m for members in sets.values() for m in members)}
+            at = iter(t)
+            keys = {zone: [next(at) for _ in members] for zone, members in sets.items()}
+            keys["joint"] = [k for ks in keys.values() for k in ks]
+            return zones.differencing_violations([{"zone": z, "_trip_keys": k} for z, k in keys.items()], t)
+        abc = [("a", "A"), ("b", "B"), ("c", "C")]
+        self.assertEqual(check({"x": abc}), [])
+        self.assertEqual(check({"x": abc, "y": [("d", "D"), ("e", "E"), ("f", "F")]}), [])
+        self.assertIn(("x", "joint"), check({"x": abc, "y": [("d", "A"), ("e", "B"), ("f", "D")]}))
+        self.assertIn(("x", "joint"), check({"x": abc, "y": [("a", "A"), ("b", "B"), ("d", "C")]}))
+        shared = check({"x": [*abc, ("s", "S")], "y": [("d", "D"), ("e", "E"), ("f", "F"), ("t", "S")]})
+        self.assertEqual({larger for _, larger in shared}, {"joint"})
+
 
 class ZonesCommandTest(unittest.TestCase):
     def test_private_outputs_and_counts_only_summary(self):
@@ -431,12 +488,15 @@ class ZonesCommandTest(unittest.TestCase):
                                     layer_url=CRFS_URL, areas_url=AREAS_URL)
             self.assertEqual((summary["zones"]["shown"], summary["trips_dropped_small_bands"]["summer"]), (0, 4))
 
-    def shown(self, windows, vessels, operators=(), mapped="area-1", regions=("area-1", "area-1")):
-        """Zones shown, and the unmatched trips, for stored count windows and one registry with two ports."""
+    def shown(self, windows, vessels, operators=(), mapped="area-1", regions=("area-1", "area-1"),
+              points=(PORT, PORT), blocks=(("1-1", 35.0, -120.02),)):
+        """Zones shown, and the unmatched trips, for stored count windows and one registry with two ports.
+        The written map stays in ``self.written``."""
         towns = {"Town A": "harbor-a", "Town B": "harbor-b"}
-        region = types.SimpleNamespace(ports=tuple(types.SimpleNamespace(id=p, point=PORT, region=r)
-                                                   for p, r in zip(towns.values(), regions, strict=True)), seasons={"summer": (6, 7, 8)})
-        get = layers([feature("1-1", 35.0, -120.02)])
+        region = types.SimpleNamespace(ports=tuple(types.SimpleNamespace(id=p, point=at, region=r)
+                                                   for p, r, at in zip(towns.values(), regions, points, strict=True)),
+                                       seasons={"summer": (6, 7, 8)})
+        get = layers([feature(*block) for block in blocks])
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "counts"
             store.mkdir()
@@ -455,7 +515,21 @@ class ZonesCommandTest(unittest.TestCase):
                                       crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
+            self.written = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.geojson").read_text())
             return summary["zones"]["shown"], summary["trips_skipped"].get("unmatched", 0)
+
+    def test_the_written_map_never_gives_one_owner_away(self):
+        # Two ports 10 nm apart share two owners; a block between them is in reach of both, one beyond each of one only.
+        rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A" if c in "abc" else "Town B") for c in "abcdef"]
+        for owners, middle in (("ABCABD", (3, 3, 3, True)), ("ABCABC", (6, 6, 3, False))):
+            vessels = [(f"Boat {c}", "harbor-a" if c in "abc" else "harbor-b", o) for c, o in zip("abcdef", owners, strict=True)]
+            for order in (1, -1):
+                with self.subTest(owners=owners, order=order):
+                    blocks = (("1-1", 34.95, -120.0), ("1-2", 35.083, -120.0), ("1-3", 35.217, -120.0))[::order]
+                    self.assertEqual(self.shown([rows], vessels, points=(PORT, (35.167, -120.0)), blocks=blocks), (3, 0))
+                    seen = {f["properties"]["zone"]: tuple(f["properties"][k] for k in ("trips", "boats", "owners", "evidence_partial"))
+                            for f in self.written["features"]}
+                    self.assertEqual(seen, {"1-1": (3, 3, 3, False), "1-2": middle, "1-3": (3, 3, 3, False)})
 
     def test_one_boat_page_in_two_windows_never_counts_as_two_boats(self):
         # One page printed at two ports, where the registry has a same-length namesake with another owner in each.
@@ -476,6 +550,16 @@ class ZonesCommandTest(unittest.TestCase):
         self.assertEqual(self.shown([rows], vessels, mapped="harbor-a", regions=(None, "area-1")), (1, 0))
         # An area name wins over a port of the same name, so the area's other ports are never lost.
         self.assertEqual(self.shown([rows], vessels, mapped="harbor-b", regions=("harbor-b", "harbor-b")), (1, 0))
+
+    def test_a_port_inside_an_area_gets_no_map_of_its_own(self):
+        # Nothing compares two files, so the port's map beside its area's map could give one owner away.
+        region = types.SimpleNamespace(ports=(types.SimpleNamespace(id="harbor-a", point=PORT, region="area-1"),), seasons={})
+
+        def no_read(*_):
+            raise AssertionError("the build went on")
+        summary = cli.run_zones(argparse.Namespace(region="XX", area="harbor-a", registry="/nonexistent"), no_read, region=region,
+                                region_port=no_read)
+        self.assertEqual(summary["status"], "failed")
 
     def test_one_owner_under_two_spellings_never_counts_as_two_owners(self):
         rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A") for c in "abc"]
