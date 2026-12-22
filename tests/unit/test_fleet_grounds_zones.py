@@ -309,6 +309,20 @@ class ZonesCommandTest(unittest.TestCase):
             self.assertNotIn("vessel-", json.dumps(doc))
             self.assertEqual((doc["zones"][0]["fleet"]["boats"], doc["zones"][0]["fleet"]["owners"],
                               doc["zones"][0]["fleet"]["boat_identity"]), (4, 3, "likely"))
+            # A protected area that cannot be read, before or after a good one, or a cut-off answer: no new map, and
+            # the earlier one stays as it was.
+            built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
+            broken = area("Broken", [[-120.05, 35.0]] * 4)
+            for areas, more in (([broken, reserve], False), ([reserve, broken], False), ([reserve], True)):
+                def cut(url, whole=layers([feature("1-1", 35.0, -120.02)], areas), more=more):
+                    doc = json.loads(whole(url).body)
+                    if more and url.startswith(AREAS_URL) and "features" in doc:
+                        doc = {"features": [] if "resultOffset=1&" in url else doc["features"], "exceededTransferLimit": True}
+                    return types.SimpleNamespace(body=json.dumps(doc).encode())
+                with self.assertRaisesRegex(ValueError, "incomplete" if more else "readable boundary"):
+                    cli.run_zones(args, cut, region=region, region_port=lambda c: "harbor-a",
+                                  layer_url=CRFS_URL, areas_url=AREAS_URL)
+            self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
             # The same rows, but this registry knows only two owners: nothing may be shown.
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-1", "owner-1"])))
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
