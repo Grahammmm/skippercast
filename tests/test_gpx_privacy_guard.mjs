@@ -47,3 +47,28 @@ test('C4: the checked-out GPX source must pass the guard unchanged', async t => 
     assert.deepEqual(violations, [], violations.join('\n'));
   });
 });
+
+test('C3: exporting a saved spot leaves its private note out, logs nothing and sends nothing', async t => {
+  const consoleCalls = [], networkCalls = [];
+  for (const method of Object.keys(console).filter(key => typeof console[key] === 'function')) {
+    t.mock.method(console, method, () => { consoleCalls.push(method); });
+  }
+  t.mock.method(globalThis, 'fetch', async () => {
+    networkCalls.push('fetch');
+    throw new Error('GPX privacy fixture is offline');
+  });
+  t.mock.getter(globalThis, 'navigator', () => ({
+    sendBeacon() { networkCalls.push('sendBeacon'); return false; },
+  }));
+
+  const {exportSpots} = await import('../dist/account.js');
+  const spot = {id: 'fixture-spot-1', name: 'Synthetic plotter mark', lat: 35.125, lon: -121.625, note: 'PRIVATE-GPX-NOTE-7D2A9C41'};
+  const screen = {ready: () => true, pointAllowed: () => true};
+  const region = {id: 'synthetic', mpa: {bounds: [-122, 35, -121, 36]}};
+  const {gpx, ...counts} = await exportSpots([spot], screen, region, new Date('2025-06-15T12:00:00Z'));
+  assert.deepEqual(counts, {exported: 1, withheld: 0});
+  assert.match(gpx, /<wpt lat="35\.125" lon="-121\.625">\s*<name>Synthetic plotter mark<\/name>/);
+  assert.equal(gpx.includes(spot.note), false, 'the private note marker must be absent from the entire GPX');
+  assert.deepEqual(consoleCalls, [], 'no console calls during export');
+  assert.deepEqual(networkCalls, [], 'no network calls during export');
+});
