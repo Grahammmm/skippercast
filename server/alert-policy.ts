@@ -3,13 +3,15 @@ import type {Region, ExternalJSON} from './types.ts';
 import {LONG_PERIOD_SWELL} from '../web/score.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../packages/coast/src/types.ts';
+import {tripCall, type HourReading, type TripCall} from './trip-call.ts';
 
 /** The trip fields an assessment reads (a TripRow, or a trip under test). */
-export interface AlertTrip {point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; plan?: string | null}
+export interface AlertTrip {point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; plan?: string | null; launch_point?: string | null}
 export type Values = {wind: number | null; gust: number | null; sea: number | null; chop: number | null};
 export interface Assessment {status: string; legal: string; values: Values; chop_limit?: number; issues: string[]; checked_at: string; runs: Record<string, number | null>; legs?: {depart: boolean; return: boolean}; hazards?: string[];
   /** Season and rule-page notes. */ rules?: string[]; /** Hours no model could answer, in words. */ unchecked?: string;
-  /** What was not looked at. */ notes?: string[]; /** Longest wave period of the trip, from 15 s. */ swell_period?: number}
+  /** What was not looked at. */ notes?: string[]; /** Longest wave period of the trip, from 15 s. */ swell_period?: number;
+  /** The hour rule: within, close or above, and from which hour. No text or status reads it yet. */ call?: TripCall}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
 const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
@@ -60,10 +62,10 @@ const modelUsable=(intelligence:ExternalJSON,model:string,now:number):boolean=>{
   const m=intelligence?.forecast?.models?.[model],source=intelligence?.sources?.['model-'+model],run=m?.meta?.last_run_initialisation_time;
   return !(source?.status!=='ok'||m?.error||!finite(run)||now/1000-run>36*3600||run>now/1000+3600);
 };
-/** Saved-trip bar notes (SC0922-02). The same shared estimate as the brief and the advisor, offshore basis, at the saved forecast point; an estimate, never a status. */
-function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,daily:ExternalJSON,now:number):string[]{
+/** Saved-trip bar notes, and the first hour the estimate reads hazardous (SC0922-02). The same shared estimate as the brief and the advisor, offshore basis, at the saved forecast point; an estimate, never a status. */
+function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,daily:ExternalJSON,now:number):{notes:string[];hit:number|null}{
   const entrance=entranceFor(region.id,region.id);
-  if(!entrance)return [];
+  if(!entrance)return {notes:[],hit:null};
   const lead=(hit:number|null)=>hit===null?`Regional ${entrance.name}: bar not judged for the complete saved window; this does not establish the trip's launch or crossing.`:`Regional ${entrance.name}: the offshore bar estimate reads hazardous at ${hourWords(localHour(hit,region.timezone))}; this does not establish the trip's launch or crossing.`;
   const note=(hit:number|null,partial:boolean,windUnknown:boolean)=>`${lead(hit)} ${BAR_CHECK}${hit!==null&&partial?' The bar was not judged for the complete saved window.':''}${windUnknown?' Wind against the ebb was not judged.':''}`;
   try{
@@ -89,8 +91,8 @@ function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,dai
     const hit=bar.filter(h=>h.band==='Hazardous').map(h=>Date.parse(h.at)/1000).sort((a,b)=>a-b)[0]??null;
     const partial=!bar.length||bar.some(h=>h.swell.heightFt===null||h.swell.periodS===null||h.tide.stage===null||h.band==='Unknown');
     const windUnknown=entrance.seawardDeg===null||!forecast.length||forecast.some(h=>h.windKnots===null||h.windDirectionDeg==null);
-    return hit!==null||partial||windUnknown?[note(hit,partial,windUnknown)]:[];
-  }catch{return [note(null,true,true)];}
+    return {notes:hit!==null||partial||windUnknown?[note(hit,partial,windUnknown)]:[],hit};
+  }catch{return {notes:[note(null,true,true)],hit:null};}
 }
 /** The chop limit a trip carries: the saved boat's. Without a boat there is none, and chop is shown, not judged. */
 const chopLimitOf=(trip:AlertTrip):number|null=>finite(trip.boat_sea)?tripChopLimit(trip):null;
@@ -101,6 +103,10 @@ function hourSpans(times:number[],zone:string):string{
   for(const t of times){const last=spans.at(-1);if(last&&t-last[1]===3600)last[1]=t;else spans.push([t,t]);}
   return spans.map(([a,b])=>hourWords(localHour(a,zone))+(b>a?' to '+hourWords(localHour(b,zone)):'')).join(', ');
 }
+/** The launches of the Morro Bay region that never cross the Morro Bay entrance. */
+const PORT_SAN_LUIS=['port-san-luis-launch','olde-port-beach'];
+/** A trip with no launch saved counts as one from Morro Bay, unless its water is Avila. */
+const fromMorroBay=(trip:AlertTrip,region:Region):boolean=>region.id==='morro-bay'&&(trip.launch_point?!PORT_SAN_LUIS.includes(trip.launch_point):trip.point!=='avila');
 /** The season and its rule pages. Said in their own line; nothing here changes what the forecast says. */
 function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[],now:number):{legal:string;rules:string[]}{
   const notes:string[]=[];
@@ -126,21 +132,29 @@ function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[
 /**
  * Each hour counts the higher of NOAA and ECMWF; where one has no reading, the other's stands. An hour that lacks wind, gusts or seas in
  * both is unchecked: never calm, so the trip is never "within". Over a limit in any hour is "above", whatever else is open.
+ * `coastGuard`: does a Coast Guard restriction at the trip's entrance apply to this boat? Null, no report ever read, holds a Morro Bay trip as a restriction does.
  */
-export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSON,rules:ExternalJSON,advisories:ExternalJSON[]|null|undefined,now=Date.now(),daily:ExternalJSON|null=null):Assessment{
+export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSON,rules:ExternalJSON,advisories:ExternalJSON[]|null|undefined,now=Date.now(),daily:ExternalJSON|null=null,coastGuard:boolean|null=null):Assessment{
   const point=region.forecast_points.findIndex(p=>p.id===trip.point);
   const issues:string[]=[],values:Values={wind:null,gust:null,sea:null,chop:null};
+  const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end),bar=tripBarNotes(trip,region,intelligence,daily,now);
+  const limits:Values={wind:trip.wind_limit,gust:trip.gust_limit,sea:trip.sea_limit,chop:chopLimitOf(trip)};
+  const advised=Array.isArray(advisories)&&advisories.some((a:unknown)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
+  const callOf=(readings:HourReading[]):TripCall=>{
+    // Launch is the minute the plan gives; without one, the first hour of the window.
+    const minutes=hours.depart===hours.start?Number(planWindow(trip).depart!.slice(3)):0,morro=fromMorroBay(trip,region);
+    return tripCall({launch:(times[0]??0)+minutes*60,hours:readings,limits,conditions:{nws:advised,coastGuard:coastGuard===true||coastGuard===null&&morro,entrance:morro&&bar.hit!==null,unchecked:!Array.isArray(advisories),numbersOnly:false}},
+      {hour:t=>hourWords(localHour(t,region.timezone)),hours:ts=>hourSpans(ts,region.timezone)});
+  };
   // Only the four regulated harbours have a bar note; any other region keeps its old assessment shape.
-  const early=(message:string):Assessment=>{const bar=tripBarNotes(trip,region,intelligence,daily,now);return {status:'unverified',legal:'unverified',issues:[message],values,checked_at:new Date(now).toISOString(),runs:{},...(bar.length?{hazards:bar}:{})};};
+  const early=(message:string):Assessment=>({status:'unverified',legal:'unverified',issues:[message],values,checked_at:new Date(now).toISOString(),runs:{},...(bar.notes.length?{hazards:bar.notes}:{}),call:callOf([])});
   if(point<0||intelligence?.region_id!==region.id)return early('Regional forecast unavailable');
   const expectedPoints=region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]);
   if(JSON.stringify(intelligence.forecast?.requested_points)!==JSON.stringify(expectedPoints))return early('Forecast locations do not match this regional release');
   const fresh=feedTimeOk(intelligence,now);
   if(!fresh)issues.push('Forecast feed time is missing, stale or invalid');
   const models=intelligence.forecast?.models||{};
-  const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end);
   const legs=hours.start<trip.start_hour||hours.end>trip.end_hour?{depart:false,return:false}:undefined;
-  const limits:Values={wind:trip.wind_limit,gust:trip.gust_limit,sea:trip.sea_limit,chop:chopLimitOf(trip)};
   const usable=new Set(['gfs_global','ecmwf_ifs025','ncep_gfswave016','ecmwf_wam'].filter(model=>fresh&&modelUsable(intelligence,model,now)));
   // One reading of a usable model, at an hour its published run covers. A negative number is no reading.
   const read=(model:string,key:string,t:number,unit:string):number|null=>{
@@ -152,13 +166,14 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const either=(a:string,b:string,key:string,t:number,unit:string)=>higher(read(a,key,t,unit),read(b,key,t,unit));
   // Long-period swell: height and period from the same wave model, point and hour. A hazard note, never an issue.
   const swell:{t:number;model:string;height:number;period:number}[]=[];
-  const unchecked:number[]=[],missing=new Set<string>(),open={fog:false,storm:false,period:false,chop:false};
+  const readings:HourReading[]=[],unchecked:number[]=[],missing=new Set<string>(),open={fog:false,storm:false,period:false,chop:false};
   let above=false,longest=0;
   for(const t of times){
     const h=localHour(t,region.timezone),leg=!legs?null:h<trip.start_hour?'depart':h>trip.end_hour?'return':null;
     const wind=either('gfs_global','ecmwf_ifs025','wind_speed_10m',t,'kn'),gust=either('gfs_global','ecmwf_ifs025','wind_gusts_10m',t,'kn');
     // GFS takes its wind and its gusts from two grids, so a gust can come out under the wind. It is never less than the wind.
     const hour:Values={wind,gust:gust===null?null:higher(gust,wind),sea:either('ncep_gfswave016','ecmwf_wam','wave_height',t,'ft'),chop:read('ncep_gfswave016','wind_wave_height',t,'ft')};
+    readings.push({t,...hour});
     for(const key of ['wind','gust','sea','chop'] as const){
       const value=hour[key],limit=limits[key];
       if(value===null){if(key==='chop')open.chop=true;else missing.add(key);continue;}
@@ -184,18 +199,18 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   if(!times.length)issues.push('The saved window has no hours');
   if(fresh&&missing.size)issues.push(`No ${[...missing].join(', ')} forecast from either model for part of the trip`);
   if(!Array.isArray(advisories))issues.push('Marine advisories unavailable');
-  else if(advisories.some((a:unknown)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null)))issues.push('Applicable marine advisory');
+  else if(advised)issues.push('Applicable marine advisory');
   const status=above?'above limits':issues.length?'unverified':'within limits';
   // Earliest real hour wins; ties take the greater height, then period, then model id. Raw values decide, rounded values only display.
   const first=[...swell].sort((a,b)=>a.t-b.t||b.height-a.height||b.period-a.period||(a.model<b.model?-1:a.model>b.model?1:0))[0];
-  const hazards=[...first?[`Long-period swell (${Number(first.height.toFixed(1))} ft at ${Math.round(first.period)} s) at ${hourWords(localHour(first.t,region.timezone))}; surge and entrance conditions need a separate check.`]:[],...tripBarNotes(trip,region,intelligence,daily,now)];
+  const hazards=[...first?[`Long-period swell (${Number(first.height.toFixed(1))} ft at ${Math.round(first.period)} s) at ${hourWords(localHour(first.t,region.timezone))}; surge and entrance conditions need a separate check.`]:[],...bar.notes];
   // What was not looked at, once some of the trip was.
   const notes=unchecked.length===times.length?[]:[...open.fog?['Fog not checked']:[],...open.storm?['Thunderstorms not checked']:[],...open.period?['Swell period not reported']:[],
     ...open.chop&&values.chop!==null?['Chop not reported for every hour']:[],...longest?['Long swell: watch shallow reef']:[]];
   const season=tripRules(trip,region,rules,times,now);
   return {status,legal:season.legal,values,...(limits.chop===null?{}:{chop_limit:limits.chop}),...(legs?{legs}:{}),issues:[...new Set(issues)],checked_at:new Date(now).toISOString(),
     runs:Object.fromEntries(Object.entries(models).map(([id,m]:[string,ExternalJSON])=>[id,m.meta?.last_run_initialisation_time??null])),...(hazards.length?{hazards}:{}),
-    ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{})};
+    ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings)};
 }
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
