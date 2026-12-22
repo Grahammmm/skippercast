@@ -10,7 +10,8 @@ Before step 6 the only text sent is the one to yourself in step 5. Keep every to
 ## 1. Account and registration
 
 - [ ] Create the Twilio account in the owner's name, turn on two-factor authentication, add billing.
-- [ ] Messaging → Regulatory Compliance → Onboarding. Without an EIN, choose **Sole Proprietor**: own legal name and address, and a code sent to your own mobile, answered within 24 hours. It allows one campaign, one number and about 1,000 message segments a day to T-Mobile. An EIN rules this route out; then choose **Low Volume Standard** with the business name and EIN exactly as the IRS has them.
+- [ ] Messaging → Regulatory Compliance → Onboarding. Without an EIN, choose **Sole Proprietor**: own legal name and address, and a code sent to your own mobile, answered within 24 hours. It allows one campaign, one number and about 1,000 message segments a day to T-Mobile. An EIN rules this route out; then choose **Low Volume Standard** with the business name and EIN exactly as on the IRS letter (CP 575).
+- [ ] A new company: the EIN can take 30 to 90 days to reach the databases behind the brand check. If the brand fails for that reason, send Twilio support the CP 575 letter; that appeal usually takes 5 to 7 business days and has a fee ([brand approval](https://help.twilio.com/articles/4405758341659), read 2026-12-22).
 - [ ] Register the brand as **SkipperCast**.
 
 ## 2. Number and opt-out words
@@ -27,20 +28,21 @@ Before step 6 the only text sent is the one to yourself in step 5. Keep every to
 
 Twilio's reviewers open the first two pages and look for how people opt in. Texts link to the port and species pages.
 
-- [ ] The privacy page says what we keep and for how long, and that mobile numbers are not sold or shared for marketing.
-- [ ] The terms page gives the program name, message frequency, "message and data rates may apply", STOP, HELP and a contact.
+- [ ] The privacy page names SkipperCast, says what we keep and for how long, says that mobile numbers and the consent to texts are not sold or shared for marketing, and gives the message frequency and "message and data rates may apply".
+- [ ] The terms page gives the program name and what it does, message frequency, "message and data rates may apply", STOP and HELP in bold, a contact, a link to the privacy page, and "Carriers are not liable for any delayed or undelivered messages".
 - [ ] The port and species pages are public (`PUBLIC_PAGES_ENABLED`).
 - [ ] *Check:* `node scripts/advisor/preflight.mjs` passes items 15 and 19.
 
 ## 4. Campaign
 
 - [ ] Register the campaign on the Messaging Service with the text in [the 10DLC package](advisor-port-to-twilio.md#10dlc-package). Paste it as written.
+- [ ] The site shows the number only once replies are on, so the reviewers cannot see the opt-in. Add a public link to a screenshot of it under the opt-in text. [Twilio asks for one](https://help.twilio.com/articles/11847054539547) when the page is not public yet.
 - [ ] Wait for **Approved**: Twilio says up to 5 business days. If it is rejected, fix what the rejection names and send it again. Texts sent before approval are blocked by the carriers.
 
 ## 5. Secrets and the account check
 
 - [ ] See which secrets already exist: `gh secret list`. Leave an existing `ADVISOR_PHONE_KEY` alone: a new one makes every stored number unreadable. Set the missing ones, each at its own prompt: `ADVISOR_PHONE_KEY`, `ADVISOR_WEBHOOK_TOKEN`, `ANTHROPIC_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (the number, `+1` and ten digits). [How each is made](../../plans/text-advisor/11-testing-rollout.md#d-secrets-gh-secret-set-name-the-value-on-standard-input).
-- [ ] Twilio → the number → Messaging configuration → **A message comes in**: Webhook, HTTP POST, `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>`. No `www` and no slash at the end, or the signature check fails. Leave the status callback empty.
+- [ ] Twilio → the number → Messaging configuration → **A message comes in**: Webhook, HTTP POST, `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>#rc=3&rp=all`. No `www` and no slash at the end, or the signature check fails. Keep the ending: with it Twilio tries again when our site could not save a text; without it that text is lost, and it may be an opt-out. Leave the status callback empty.
 - [ ] *Check* the account without sending anything:
 
   ```bash

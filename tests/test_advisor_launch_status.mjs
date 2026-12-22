@@ -33,8 +33,8 @@ function deployment(overrides = {}, boats = ['one', 'two', 'three']) {
     '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, jurisdiction: 'california-central', region: '*', status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
     '/api/admin/boats': [200, {boats: boats.map(slug => ({slug, status: 'verified'})).concat([{slug: 'invited', status: 'pending'}])}],
     '/contact.vcf': [200, 'BEGIN:VCARD'], '/text': [302, '', {location: 'sms:+15550100'}],
-    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We delete message text after 180 days and photos after 90 days.</p>'], '/ports/morro-bay': [200, ''], '/species/rockfish': [200, ''],
-    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,
+    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'], '/ports/morro-bay': [200, ''], '/species/rockfish': [200, ''],
+    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,
   };
   return async url => { const [status, body, headers = {}] = routes[url.slice(BASE.length)] ?? [404, {}]; return new Response(typeof body === 'string' ? body : JSON.stringify(body), {status, headers}); };
 }

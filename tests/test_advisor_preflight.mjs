@@ -39,8 +39,8 @@ function deployment(overrides = {}) {
     '/boats/one': [200, '<html>'], '/boats/two': [200, '<html>'], '/boats/three': [200, '<html>'],
     '/contact.vcf': [200, 'BEGIN:VCARD'],
     '/text': [302, '', {location: 'sms:+15555550100?&body=hi'}],
-    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We delete message text after 180 days and photos after 90 days.</p>'],
-    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.</p>'],
+    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'],
+    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'],
     '/ports/morro-bay': [200, '<html>'], '/species/rockfish': [200, '<html>'],
     ...overrides,
   };
@@ -132,8 +132,8 @@ test('a Twilio launch: ready without the Mac relay or Meta; every missing piece 
     ['the preview caps are still set', health(h => { h.caps.llm.limit = 60; }), /^8 /],
     ['port pages are private', {'/ports/morro-bay': [404, '']}, /^19 .*\/ports\/morro-bay 404/],
     ['species pages are private', {'/species/rockfish': [404, '']}, /^19 .*\/species\/rockfish 404/],
-    ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: message frequency, message and data rates, STOP, HELP/],
-    ['the privacy page says nothing about texts', {'/privacy.html': [200, '<p>We do not sell your data.</p>']}, /^15 Privacy page.*missing: text messages, mobile number not sold, 180 days, 90 days/],
+    ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: message frequency, message and data rates, STOP, HELP, carriers not liable, privacy policy$/],
+    ['the privacy page says nothing about texts', {'/privacy.html': [200, '<p>We do not sell your data.</p>']}, /^15 Privacy page.*missing: text messages, mobile number not sold, 180 days, 90 days, message frequency, message and data rates$/],
   ]) {
     const failed = await check(routes);
     assert.equal(failed.length, 1, `${name}: ${failed.join(' | ')}`);

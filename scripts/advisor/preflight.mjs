@@ -40,8 +40,9 @@ export const RUNBOOKS = ['advisor-relay-setup', 'advisor-relay-down', 'advisor-t
 /** Pages the text replies link to (server/advisor/strings.ts link placeholders): a dead one is a dead link in a text. */
 export const LINKED_PAGES = ['/ports/morro-bay', '/species/rockfish'];
 /** AGE-6621: what a texting campaign's reviewer looks for on each page (advisor-twilio-setup.md § 3), and the periods retention.ts uses. */
-const PRIVACY_SAYS = [['text messages', /\btext messages?\b/i], ['mobile number not sold', /\bnot (?:sell|share|sell or share)\b[^.]*\b(?:mobile|phone) numbers?\b/i], ['180 days', /\b180 days\b/], ['90 days', /\b90 days\b/]];
-const TERMS_SAYS = [['message frequency', /\bmessage frequency\b/i], ['message and data rates', /\bmessage and data rates\b/i], ['STOP', /\bSTOP\b/], ['HELP', /\bHELP\b/]];
+const RATES = [['message frequency', /\bmessage frequency\b/i], ['message and data rates', /\bmessage and data rates\b/i]];
+const PRIVACY_SAYS = [['text messages', /\btext messages?\b/i], ['mobile number not sold', /\bnot (?:sell|share|sell or share)\b[^.]*\b(?:mobile|phone) numbers?\b/i], ['180 days', /\b180 days\b/], ['90 days', /\b90 days\b/], ...RATES];
+const TERMS_SAYS = [...RATES, ['STOP', /\bSTOP\b/], ['HELP', /\bHELP\b/], ['carriers not liable', /\bcarriers are not liable\b/i], ['privacy policy', /\bprivacy policy\b/i]];
 const CHECKLIST_DOC = 'docs/plans/text-advisor/11-testing-rollout.md#launch-checklist-ta-p1';
 
 export function parseArgs(argv) {
