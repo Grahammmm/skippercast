@@ -1,0 +1,1 @@
+- The private Pro Grounds zone map now orders blocks by survey samples times catch per angler, the one ranking that was tested on tracked boats at other ports. The effort ratio stays as evidence but no longer orders anything. The reach of each trip type can come from a private table. No public page changed.

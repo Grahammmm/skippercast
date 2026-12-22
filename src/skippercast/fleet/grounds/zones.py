@@ -8,8 +8,9 @@ fish was caught; every row says which evidence it rests on.
 Method, per area (the region config's port ``region``) and season:
 
 1. **Fleet trips.** Matched boat-days (``counts`` + ``match``) from the area's ports whose catch holds
-   the species group, each with a one-way reach from its trip type (``TRIP_RANGE_NM``; an assumption,
-   overridable, to be calibrated from tracked ports). Unknown trip types are skipped and counted.
+   the species group, each with a one-way reach from its trip type (``TRIP_RANGE_NM``, an assumption, or
+   a private table measured at ports with tracked boats, ``parse_ranges``). Unknown trip types are skipped
+   and counted.
    Boat identity is only ``likely`` (``match``), so it is used to count different boats and owners and
    for nothing else, and every zone says so (``boat_identity``).
 2. **Fleet groups.** Trips are grouped by departure port and reach band, and a band reaches only the blocks
@@ -30,14 +31,19 @@ Method, per area (the region config's port ``region``) and season:
    fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
    expected share is near zero, from reading as a huge ratio);
    ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
+5. **Order.** ``survey_rank`` is the only order the map gives: the share of the season's shown blocks with a
+   smaller survey samples x catch per angler (ties count half). It is the one ranking that was tested, as
+   written beforehand, on where tracked boats fished from other ports. ``effort_ratio`` did not pass that
+   kind of test: it stays as evidence and must not be used to order blocks.
 
 Gaps this version names instead of guessing: no legal-depth band, sea state or SST in the baseline;
 the baseline knows only the area's charter ports, while CRFS effort also comes from private boats and
 other launch points; CRFS mixes fishing modes and pools 2021-2024 (samples span 2004-2024); reach
-bands are assumptions.
+bands are assumptions unless a measured table is given.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import date as Date
@@ -52,7 +58,7 @@ from .match import CONFIDENCE
 
 __all__ = ["Area", "Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
            "distance_nm", "fetch_areas", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_areas",
-           "parse_blocks", "protected_share", "screen_blocks", "trip_range"]
+           "parse_blocks", "parse_ranges", "protected_share", "screen_blocks", "trip_range"]
 
 # Species groups by the publisher's labels. "rcgl" follows CDFW's grid: rockfish (incl. "rockcod",
 # bocaccio, bolina), cabezon, greenling and lingcod.
@@ -67,6 +73,7 @@ TRIP_RANGE_NM: tuple[tuple[str, float], ...] = (
     (r"full|\b1[0-4]\s*hour", 25.0),
     (r"overnight|extended|\d+(\.\d+)?\s*day|\b(1[5-9]|[2-9]\d)\s*hour", 50.0),
 )
+MAX_REACH_NM = 200.0
 MISSING = -9999
 CRFS_FIELDS = ("BlockBox", "CPUA_All", "All_21_24", "Samples", "Catch", "Trip")
 AREA_FIELDS = ("NAME", "Type")
@@ -134,6 +141,17 @@ def trip_range(trip_type: str | None, ranges: Sequence[tuple[str, float]] = TRIP
         if trip_type and re.search(pattern, trip_type, re.I):
             return nm
     return None
+
+
+def parse_ranges(doc: Any) -> tuple[tuple[str, float], ...]:
+    """A reach table ``[[trip-type pattern, one-way nautical miles], ...]``; the first pattern that fits wins."""
+    try:
+        ranges = tuple((str(re.compile(pattern).pattern), float(nm)) for pattern, nm in doc)
+    except (TypeError, ValueError, re.error) as error:
+        raise ValueError(f"unreadable reach table: {error}") from error
+    if not ranges or not all(pattern and 0 < nm <= MAX_REACH_NM for pattern, nm in ranges):
+        raise ValueError(f"a reach table needs patterns with a reach over 0 and up to {MAX_REACH_NM:g} nm")
+    return ranges
 
 
 def group_fish(catches: Iterable[Mapping[str, Any]], group: re.Pattern) -> int:
@@ -416,11 +434,14 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
     sample_total = sum(b.samples for b, *_ in candidates) or 1
     expected_total = sum(e for *_, e in candidates) or 1.0
     mean_cpua = sum(b.cpua * b.samples for b, *_ in candidates) / sample_total
+    values = sorted(b.cpua * b.samples for b, *_ in candidates)
     zones = []
     prior = 1.0 / len(candidates) if candidates else 0.0   # uniform pseudo-share: bounds the ratio at the reach edge
     for b, trips, boats, owners, expected in candidates:
         anglers = sum(t.anglers for t in trips.values())
         observed_share, expected_share = b.samples / sample_total, expected / expected_total
+        value = b.cpua * b.samples
+        rank = (bisect_left(values, value) + bisect_right(values, value)) / 2 / len(values)
         zones.append({
             "zone": b.block, "ten_minute_block": b.ten_minute, "species_group": group, "season": season,
             "track_data": "none",
@@ -432,7 +453,8 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
             "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
             "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
-            "score": {"effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
+            "score": {"survey_rank": round(rank, 3),
+                      "effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
                       "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,
                       "observed_share": round(observed_share, 5), "expected_share": round(expected_share, 5),
                       "distance_nm": round(min(away[b.block, band.port] for band in reach[b.block]), 1)},

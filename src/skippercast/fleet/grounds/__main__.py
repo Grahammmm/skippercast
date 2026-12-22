@@ -203,9 +203,11 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
     rows = rematch(read_rows(files), registry, lengths, region_port)
     group = zones.GROUPS[args.group]
+    ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
+              if args.reach_table else zones.TRIP_RANGE_NM)
     trips, skipped = zones.load_trips(rows, port_of=lambda city: match.port_id(city, region_port),
-                                      area_ports=ports, seasons=region.seasons, group=group)
-    reach = max((r for _, r in zones.TRIP_RANGE_NM), default=0.0) + 2.0
+                                      area_ports=ports, seasons=region.seasons, group=group, ranges=ranges)
+    reach = max(nm for _, nm in ranges) + 2.0
     lats, lons = [p[0] for p in ports.values()], [p[1] for p in ports.values()]
     dlat, dlon = reach / 60.0, reach / (60.0 * math.cos(math.radians(sum(lats) / len(lats))))
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
@@ -245,7 +247,9 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                "boats_min": min((z["fleet"]["boats"] for z in shown), default=0),
                "owners_min": min((z["fleet"]["owners"] for z in shown), default=0)}
     method = {"min_boats": args.min_boats, "min_owners": args.min_owners, "decay_nm": args.decay_nm,
-              "trip_range_nm": [list(r) for r in zones.TRIP_RANGE_NM], "track_data": "none",
+              "trip_range_nm": [list(r) for r in ranges],
+              "trip_range_source": "private table" if args.reach_table else "assumed", "track_data": "none",
+              "order": "survey_rank only: survey samples x catch per angler, tested at ports with tracked boats",
               "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
               "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed"}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
@@ -255,6 +259,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
         {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in rings[z["zone"]]]]},
          "properties": {"zone": z["zone"], "season": z["season"], "trips": z["fleet"]["trips"],
                         "boats": z["fleet"]["boats"], "owners": z["fleet"]["owners"],
+                        "survey_rank": z["score"]["survey_rank"],
                         "effort_ratio": z["score"]["effort_ratio"], "catch_ratio": z["score"]["catch_ratio"],
                         "boat_identity": z["fleet"]["boat_identity"], "protected_share": z["protected"]["share"],
                         "strength": z["strength"]}} for z in shown]}) + "\n")
@@ -282,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")
+    z.add_argument("--reach-table", help="private JSON [[trip-type pattern, one-way nm], ...] (default: assumed reach)")
     z.add_argument("--min-boats", type=int, default=3)
     z.add_argument("--min-owners", type=int, default=3)
     z.add_argument("--decay-nm", type=float, default=10.0, help="distance decay of the expected-effort baseline")
