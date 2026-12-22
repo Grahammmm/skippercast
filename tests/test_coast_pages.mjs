@@ -344,7 +344,7 @@ test('readable report distinguishes a missing end from an ended hazard on the re
  const exact=await get('2026-10-07T15:00Z','central',[notice]);
  assert.doesNotMatch(exact,/No active marine alerts/);
  assert.match(exact,/Hazard end time unconfirmed/);
- for(const row of [{...notice,ends},{...notice,ends:null},{...notice,areaIds:['north']},{...notice,onset:'2026-10-09T07:00:00Z'}]){
+ for(const row of [{...notice,ends},{...notice,areaIds:['north']},{...notice,onset:'2026-10-09T07:00:00Z'}]){
   const clear=await get('2026-10-08T22:00Z','central',[row]);
   assert.match(clear,/No active marine alerts were reported/);
   assert.ok(!clear.includes(notice.url));
@@ -357,8 +357,8 @@ const HAZARDS=[
  hazardAlert('High Surf Advisory',{expires:'2026-10-07T11:00:00Z',onset:'2026-10-07T11:30:00Z',ends:'2026-10-09T00:00:00Z'}),
  hazardAlert('Coastal Flood Watch',{onset:'2026-10-07T18:00:00Z',ends:'2026-10-08T00:00:00Z'}),
  hazardAlert('Gale Warning',{ends:'2026-10-07T11:00:00Z'}),
- hazardAlert('Dense Fog Advisory',{effective:'2026-10-08T00:00:00Z',onset:null,unreadableHazardTime:['onset']}),
- hazardAlert('Small Craft Advisory',{expires:'2026-10-07T13:00:00Z'}),
+ hazardAlert('Dense Fog Advisory',{effective:'2026-10-08T00:00:00Z',onset:null,ends:null,unreadableHazardTime:['onset']}),
+ hazardAlert('Small Craft Advisory',{expires:'2026-10-07T13:00:00Z',ends:null}),
 ];
 for(const [name,fetchedAt] of [['selected hour','2026-10-07T11:50:00Z'],['retrieval-time snapshot','2026-10-07T12:20:00Z']])test('SCB2222-02: the '+name+' list uses the hazard start and end and the article names the hazard end',async()=>{
  const html=await hazardPage(HAZARDS,fetchedAt);
@@ -366,6 +366,37 @@ for(const [name,fetchedAt] of [['selected hour','2026-10-07T11:50:00Z'],['retrie
  assert.match(html,/<h3>High Surf Advisory<\/h3>[^]*?Hazard starts <time datetime="2026-10-07T11:30:00Z">[^]*?; hazard ends <time datetime="2026-10-09T00:00:00Z">/,'the message expired at 11:00; the hazard runs on to Oct 9');
  assert.ok(!html.includes('Coastal Flood Watch'),'the onset is hours after the selected time');
  assert.ok(!html.includes('<h3>Gale Warning</h3>'),'the hazard ended at 11:00 although the message is still live');
- assert.match(html,/<h3>Dense Fog Advisory<\/h3><p>Source: [^]*?Effective Unknown time; expires <time/,'an unreadable onset applies; the issue time is not the start');
- assert.match(html,/<h3>Small Craft Advisory<\/h3><p>Source: [^]*?Effective <time datetime="2026-10-07T10:00:00Z">[^]*?; expires <time datetime="2026-10-07T13:00:00Z">/,'no onset or ends: the message times, worded as before');
+ assert.match(html,/<h3>Dense Fog Advisory<\/h3><p>Source: [^]*?Hazard starts Unknown time\. This bulletin expires <time/,'an unreadable onset applies; the issue time is not the start');
+ assert.match(html,/<h3>Small Craft Advisory<\/h3><p>Source: [^]*?Bulletin issued <time datetime="2026-10-07T10:00:00Z">[^]*?This bulletin expires <time datetime="2026-10-07T13:00:00Z">[^<]*<\/time>; the hazard can last longer/,'NWS gave no onset or end: only the bulletin expires');
+});
+// AGE-5688 (D08): the shape the live report served on 2026-12-22: a multi-day alert, no onset or ends field, and a message that expires first.
+test('a snapshot without hazard times says its bulletin expires, never that the alert does',async()=>{
+ const flood=hazardAlert('Coastal Flood Advisory',{effective:'2026-10-07T03:14:00Z',expires:'2026-10-07T17:30:00Z',areaIds:['north','central'],
+  headline:'Coastal Flood Advisory issued October 6 at 8:14PM PDT until October 11 at 12:00PM PDT by NWS Los Angeles/Oxnard CA'});
+ for(const fetchedAt of ['2026-10-07T11:50:00Z','2026-10-07T12:20:00Z']){
+  const html=await hazardPage([flood],fetchedAt),article=/<article><h3>Coastal Flood Advisory[^]*?<\/article>/.exec(html)[0];
+  assert.match(article,/Bulletin issued <time datetime="2026-10-07T03:14:00Z">[^<]*<\/time>\. This bulletin expires <time datetime="2026-10-07T17:30:00Z">[^<]*<\/time>; the hazard can last longer\./);
+  assert.match(article,/until October 11 at 12:00PM PDT/);
+  assert.doesNotMatch(article,/Effective|; expires|hazard ends/);
+ }
+ const own=await hazardPage([{...flood,onset:'2026-10-07T03:14:00Z',ends:'2026-10-11T19:00:00Z'}],'2026-10-07T11:50:00Z');
+ assert.match(own,/hazard ends <time datetime="2026-10-11T19:00:00Z">/); assert.doesNotMatch(own,/bulletin expires/);
+});
+// NWS sends `ends: null` for "until further notice" (duet #517 review): the bulletin's expiry is not the end of the hazard.
+test('an alert NWS gives no end for never reads as expiring, and stays listed after its bulletin expires',async()=>{
+ const seas=hazardAlert('Hazardous Seas Warning',{effective:'2026-10-07T02:00:00Z',onset:'2026-10-07T03:00:00Z',expires:'2026-10-07T17:00:00Z',ends:null,
+  headline:'Hazardous Seas Warning in effect until further notice'});
+ const at=async(hour,row)=>(await serveCoastPage(request('/report?area=central&hour='+hour),options(hazardReport([row],'2026-10-07T11:55:00Z')))).text();
+ const before=/<article><h3>Hazardous Seas Warning[^]*?<\/article>/.exec(await at('2026-10-07T16:00Z',seas))[0];
+ assert.match(before,/Hazard starts <time datetime="2026-10-07T03:00:00Z">[^<]*<\/time>\. This bulletin expires <time datetime="2026-10-07T17:00:00Z">[^<]*<\/time>; the hazard can last longer\./);
+ assert.doesNotMatch(before,/; expires|hazard ends/);
+ for(const hour of ['2026-10-07T17:00Z','2026-10-07T18:00Z','2026-10-08T21:00Z']){
+  const after=await at(hour,seas);
+  assert.doesNotMatch(after,/No active marine alerts/,hour);
+  assert.match(after,/Hazard end time unconfirmed[^]*<h3>Hazardous Seas Warning<\/h3><p>Hazardous Seas Warning in effect until further notice/,hour);
+ }
+ // An end that NWS gave and that has passed still clears the hour; one that could not be read keeps the alert active, as before.
+ assert.match(await at('2026-10-07T18:00Z',{...seas,ends:'2026-10-07T17:30:00Z'}),/No active marine alerts were reported/);
+ const unread=await at('2026-10-07T18:00Z',{...seas,unreadableHazardTime:['ends']});
+ assert.match(unread,/<h3>Hazardous Seas Warning<\/h3><p>Source: /); assert.doesNotMatch(unread,/unconfirmed|No active/);
 });
