@@ -1,0 +1,223 @@
+"""Read CDFW's groundfish summary tables and compare them with the reviewed lingcod and rockfish rules.
+
+No model and no network. The page has one table per management area (a row per season period,
+a column for nearshore fish and one for shelf, slope and lingcod) and one statewide bag table.
+Anything this module cannot read exactly raises ValueError: the change then needs a reader.
+A difference is a proposal for review. Nothing here approves or publishes a rule.
+"""
+import argparse
+from copy import deepcopy
+from datetime import date, timedelta
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+
+SOURCE_ID = 'rules-groundfish'
+AREAS = {'california-northern': 'Northern', 'california-mendocino': 'Mendocino',
+         'california-san-francisco': 'San Francisco', 'california-central': 'Central',
+         'california-southern': 'Southern'}
+ACCESS = {'open all depths': None, '50 fathom - inshore only': 'shoreward-50fm',
+          '50 fathom - offshore only': 'seaward-50fm', 'closed': 'closed'}
+RESTRICTIONS = {'shoreward-50fm': 'Only shoreward of the legal 50-fathom RCA line; exact position must be checked.',
+                'seaward-50fm': 'Only seaward of the legal 50-fathom RCA line; exact position must be checked.'}
+MONTHS = {name: number for number, name in enumerate(
+    ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
+PERIOD = re.compile(r'(?P<m1>[A-Za-z]{3})[a-z]*\.? (?P<d1>\d{1,2}) ?[-–] ?(?P<m2>[A-Za-z]{3})[a-z]*\.? (?P<d2>\d{1,2}): '
+                    r'(?P<what>open all depths|50 fathom - inshore only|50 fathom - offshore only|closed)\b', re.I)
+
+
+class _Page(HTMLParser):
+    """Every table with the heading or caption above it, and the page's text."""
+
+    def __init__(self):
+        super().__init__()
+        self.tables, self.text, self._heading, self._title, self._row, self._cell = [], [], False, [], None, None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('h2', 'h3', 'caption'):
+            self._heading, self._title = True, []
+        elif tag == 'table':
+            self.tables.append({'title': ' '.join(''.join(self._title).split()), 'rows': []})
+        elif tag == 'tr' and self.tables:
+            self._row = []
+        elif tag in ('td', 'th') and self._row is not None:
+            self._cell = []
+
+    def handle_endtag(self, tag):
+        if tag in ('h2', 'h3', 'caption'):
+            self._heading = False
+            if tag == 'caption' and self.tables:
+                self.tables[-1]['title'] = ' '.join(''.join(self._title).split())
+        elif tag in ('td', 'th') and self._cell is not None:
+            self._row.append(' '.join(''.join(self._cell).split()))
+            self._cell = None
+        elif tag == 'tr' and self._row is not None:
+            self.tables[-1]['rows'].append(self._row)
+            self._row = None
+
+    def handle_data(self, data):
+        self.text.append(data)
+        if self._heading:
+            self._title.append(data)
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def _one(items, what):
+    if len(items) != 1:
+        raise ValueError(f'{what}: expected one, found {len(items)}')
+    return items[0]
+
+
+def _periods(rows, year, area):
+    """(start, end, nearshore access, shelf/slope/lingcod access), covering the year without a gap."""
+    if len(rows) < 2 or len(rows[0]) != 2 or not rows[0][0].startswith('Nearshore') or 'Lingcod' not in rows[0][1]:
+        raise ValueError(f'{area}: unexpected table header')
+    periods, expected = [], date(year, 1, 1)
+    for row in rows[1:]:
+        if len(row) == 2 and row[0].startswith('Nearshore') and 'Lingcod' in row[1]:
+            continue  # the row that lists the species in each column
+        cells = [PERIOD.match(cell) for cell in row]
+        if len(cells) != 2 or not all(cells):
+            raise ValueError(f'{area}: unreadable row {" | ".join(row)[:120]!r}')
+        spans = {(date(year, MONTHS[c['m1'].lower()], int(c['d1'])), date(year, MONTHS[c['m2'].lower()], int(c['d2'])))
+                 for c in cells}
+        start, end = _one(list(spans), f'{area}: dates of one row')
+        if start != expected or end < start:
+            raise ValueError(f'{area}: periods leave a gap or overlap at {expected.isoformat()}')
+        expected = end + timedelta(days=1)
+        periods.append((start, end, *(ACCESS[c['what'].lower()] for c in cells)))
+    if expected != date(year + 1, 1, 1):
+        raise ValueError(f'{area}: periods stop before the end of the year')
+    return periods
+
+
+def read(body):
+    """The year, each area's season periods and the statewide lingcod and rockfish numbers."""
+    page = _Page()
+    page.feed(re.sub(r'<!--.*?(?:-->|$)', '', body, flags=re.S))
+    text = ' '.join(''.join(page.text).split())
+    updated = _one(re.findall(r'Regulations Updated (\w+) \d{1,2}, (20\d\d)', text), 'page update date')
+    month, year = MONTHS.get(updated[0][:3].lower()), int(updated[1])
+    if not month or month >= 11:  # a late-year update may already show next year's table
+        raise ValueError('page update date does not say which year the tables are for')
+    areas = {}
+    for area in AREAS.values():
+        table = _one([t for t in page.tables if t['title'].startswith(f'{area} Management Area Recreational')], area)
+        areas[area] = [(start.isoformat(), end.isoformat(), *access)
+                       for start, end, *access in _periods(table['rows'], year, area)]
+    statewide = _one([t for t in page.tables if t['title'].startswith('Groundfish Regulations For All Anglers')
+                      or t['title'].startswith('Statewide Daily Bag')], 'statewide table')
+    rows = {name: _one([r for r in statewide['rows'] if r and r[0].startswith(name)], name)
+            for name in ('Lingcod', 'RCG Complex')}
+    numbers = {}
+    for key, cell, pattern in (('lingcod_bag', rows['Lingcod'][1], r'(\d+) fish per person'),
+                               ('lingcod_size', rows['Lingcod'][2], r'(\d+)["”] total length'),
+                               ('rockfish_bag', rows['RCG Complex'][1], r'(\d+) fish in combination per person')):
+        found = re.match(pattern, cell)
+        if not found:
+            raise ValueError(f'statewide table: unreadable {key} {cell[:80]!r}')
+        numbers[key] = int(found[1])
+    return {'year': year, 'areas': areas, **numbers}
+
+
+def _merged(spans):
+    """Join back-to-back periods with the same access, so a split row is not a difference."""
+    out = []
+    for start, end, access in sorted(spans, key=lambda s: s[0]):
+        if out and out[-1][2] == access and date.fromisoformat(out[-1][1]) + timedelta(days=1) == date.fromisoformat(start):
+            out[-1] = (out[-1][0], end, access)
+        else:
+            out.append((start, end, access))
+    return out
+
+
+def official_windows(facts, area, species):
+    spans = []
+    for start, end, nearshore, other in facts['areas'][area]:
+        open_access = {other} if species == 'lingcod' else {nearshore, other}
+        open_access.discard('closed')
+        if len(open_access) > 1:
+            raise ValueError(f'{area}: rockfish columns give two different depths from {start}')
+        if open_access:
+            spans.append((start, end, open_access.pop()))
+    return _merged(spans)
+
+
+def compare(registry, facts):
+    """Every reviewed lingcod or rockfish value that differs from the official tables."""
+    area = AREAS[registry['jurisdiction_id']]
+    year, differences = str(facts['year']), []
+    for species in ('lingcod', 'rockfish'):
+        profile = registry['species'][species]
+        reviewed = _merged((w['start'], w['end'], w.get('access')) for w in profile['windows'] if w['start'][:4] == year)
+        official = official_windows(facts, area, species)
+        if reviewed != official:
+            differences.append({'species': species, 'field': 'windows', 'registry': reviewed, 'official': official})
+        numbers = [('bag', facts[f'{species}_bag'])] + ([('size', facts['lingcod_size'])] if species == 'lingcod' else [])
+        for field, official_number in numbers:
+            first = re.match(r'\d+', profile[field])
+            if not first or int(first[0]) != official_number:
+                differences.append({'species': species, 'field': field, 'registry': profile[field],
+                                    'official': official_number})
+    return differences
+
+
+def propose(registry, differences, year):
+    """The registry with the official windows. Its text and numbers stay for a reviewer to rewrite."""
+    data = deepcopy(registry)
+    for difference in differences:
+        if difference['field'] != 'windows':
+            continue
+        profile = data['species'][difference['species']]
+        windows = [w for w in profile['windows'] if w['start'][:4] != str(year)]
+        for start, end, access in difference['official']:
+            window = {'start': start, 'end': end}
+            if access:
+                window.update(restriction=RESTRICTIONS[access], access=access)
+            windows.append(window)
+        profile['windows'] = sorted(windows, key=lambda w: w['start'])
+    return data
+
+
+def facts(body):
+    """``read``, or the reason it could not. The daily collection keeps this beside the page's hash."""
+    try:
+        return read(body)
+    except (ValueError, KeyError, IndexError) as error:
+        return {'reason': str(error)}
+
+
+def judge(registry, found):
+    """One answer for a page: the tables match the reviewed rules, differ, or cannot be read by rule."""
+    if 'reason' not in found:
+        try:
+            differences = compare(registry, found)
+            return {'state': 'differs' if differences else 'matches', 'year': found['year'], 'differences': differences}
+        except (ValueError, KeyError, IndexError) as error:
+            found = {'reason': str(error)}
+    return {'state': 'not-mapped', 'reason': found['reason']}
+
+
+def assess(registry, body):
+    return judge(registry, facts(body))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--registry', type=Path, required=True)
+    parser.add_argument('--page', type=Path, required=True, help='saved HTML of the groundfish summary page')
+    parser.add_argument('--write', action='store_true', help='put differing official windows into the registry')
+    args = parser.parse_args(argv)
+    registry = json.loads(args.registry.read_text())
+    result = assess(registry, args.page.read_text())
+    print(json.dumps(result, indent=1))
+    if args.write and result['state'] == 'differs':
+        args.registry.write_text(json.dumps(propose(registry, result['differences'], result['year']),
+                                            indent=2, ensure_ascii=False) + '\n')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

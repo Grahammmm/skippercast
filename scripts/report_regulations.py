@@ -30,10 +30,16 @@ def _region_lines(ident, data):
              'Species requiring review or a fresh check: ' + (', '.join(affected) or 'none'),
              'Area notices requiring a fresh rule check: ' + (', '.join(areas) or 'none'),
              'Source review is not live military, harbor or entrance clearance.', '']
+    tables = data.get('groundfish_tables')
+    if tables:
+        lines.insert(-1, {'matches': 'CDFW groundfish tables: match the reviewed lingcod and rockfish rules.',
+                          'differs': 'CDFW groundfish tables DIFFER from the reviewed rules: ' + '; '.join(
+                              f"{d['species']} {d['field']}" for d in tables.get('differences', [])),
+                          'not-mapped': f"CDFW groundfish tables: not readable by rule ({tables.get('reason')})."}[tables['state']])
     for source_id in data['review_required']:
         s = data['checks'][source_id]
         lines.append(f"- {source_id}: {s['status']} · {s['source_status']} · checked {s.get('checked_at')}")
-    return lines, bool(affected or areas or data['review_required'])
+    return lines, bool(affected or areas or data['review_required'] or (tables and tables['state'] != 'matches'))
 
 
 def report(root):
