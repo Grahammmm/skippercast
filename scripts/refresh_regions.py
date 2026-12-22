@@ -15,6 +15,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import shutil
 import sys
 import time
@@ -126,7 +127,9 @@ def refresh_region(kind, region, output, previous_root, now, default, manifest=N
         rules_watch.carry(rules_health, previous_receipt(previous_root, ident), now)
         groundfish = data['sources'].get(cdfw_groundfish.SOURCE_ID) or {}
         if groundfish.get('status') == 'ok' and (groundfish.get('data') or {}).get('tables'):
-            rules_health['groundfish_tables'] = cdfw_groundfish.judge(data['regulations'], groundfish['data']['tables'])
+            rules_health['groundfish_tables'] = cdfw_groundfish.judge(
+                data['regulations'], groundfish['data']['tables'],
+                now.astimezone(ZoneInfo(data['regulations']['timezone'])).year)
     atomic_json(target/"latest.json",data,kind=kind+"-feed")  # validated before the region's first write
     atomic_json(target/"health.json",{"region_id":ident,"generated_at":data["generated_at"],**data["health"]})
     if kind=="daily":

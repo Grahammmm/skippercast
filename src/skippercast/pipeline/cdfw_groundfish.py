@@ -7,11 +7,12 @@ A difference is a proposal for review. Nothing here approves or publishes a rule
 """
 import argparse
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+from zoneinfo import ZoneInfo
 
 SOURCE_ID = 'rules-groundfish'
 AREAS = {'california-northern': 'Northern', 'california-mendocino': 'Mendocino',
@@ -232,8 +233,14 @@ def facts(body):
         return {'reason': str(error)}
 
 
-def judge(registry, found):
-    """One answer for a page: the tables match the reviewed rules, differ, or cannot be read by rule."""
+def judge(registry, found, year=None):
+    """One answer for a page: the compared values match the reviewed rules, differ, or cannot be judged.
+
+    ``year`` is today's in California. Tables for any other year say nothing about today's rules.
+    """
+    year = year or datetime.now(ZoneInfo('America/Los_Angeles')).year
+    if 'reason' not in found and found['year'] != year:
+        found = {'reason': f"the page's tables are for {found['year']}, not {year}"}
     if 'reason' not in found:
         try:
             differences = compare(registry, found)
@@ -243,8 +250,8 @@ def judge(registry, found):
     return {'state': 'not-mapped', 'reason': found['reason']}
 
 
-def assess(registry, body):
-    return judge(registry, facts(body))
+def assess(registry, body, year=None):
+    return judge(registry, facts(body), year)
 
 
 def main(argv=None):

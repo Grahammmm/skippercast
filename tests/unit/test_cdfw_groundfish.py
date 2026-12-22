@@ -52,14 +52,26 @@ def registry():
 
 
 def test_a_page_whose_prose_changed_but_whose_tables_did_not_matches_the_reviewed_rules():
-    assert tables.assess(registry(), page()) == {'state': 'matches', 'year': 2026, 'differences': []}
+    assert tables.assess(registry(), page(), 2026) == {'state': 'matches', 'year': 2026, 'differences': []}
+
+
+def test_last_years_tables_never_match_and_the_report_says_so():
+    result = tables.assess(registry(), page(), 2027)
+    assert result == {'state': 'not-mapped', 'reason': "the page's tables are for 2026, not 2027"}
+    receipt = {'jurisdiction_id': 'california-southern', 'reviewed_at': 'then', 'valid_through': 'later',
+               'rules_review_status': 'reviewed', 'valid_for_current_date': True, 'checks': {}, 'review_required': [],
+               'species': {}, 'areas': {}, 'groundfish_tables': result}
+    lines, attention = _region_lines('san-diego', receipt)
+    assert attention and "CDFW groundfish tables: not compared (the page's tables are for 2026, not 2027)." in lines
+    receipt['groundfish_tables'] = tables.assess(registry(), page(), 2026)
+    assert any('sub-limits and other rules not compared' in line for line in _region_lines('san-diego', receipt)[0])
 
 
 def test_a_moved_season_date_is_named_exactly_and_proposed_without_touching_anything_else():
     moved = [SOUTHERN[0], ('April 1 - May 31', 'Open All Depths', 'Open All Depths'),
              ('June 1 - Sep 30', INSHORE, INSHORE), SOUTHERN[3]]
     before = registry()
-    result = tables.assess(before, page(moved))
+    result = tables.assess(before, page(moved), 2026)
     assert result['state'] == 'differs'
     assert [(d['species'], d['field']) for d in result['differences']] == [('lingcod', 'windows'), ('rockfish', 'windows')]
     assert result['differences'][0]['official'][:2] == [('2026-04-01', '2026-05-31', None),
@@ -71,7 +83,7 @@ def test_a_moved_season_date_is_named_exactly_and_proposed_without_touching_anyt
 
 
 def test_a_new_bag_limit_is_reported_and_left_for_a_reviewer_to_word():
-    result = tables.assess(registry(), page(bag='1 fish per person'))
+    result = tables.assess(registry(), page(bag='1 fish per person'), 2026)
     assert result['differences'] == [{'species': 'lingcod', 'field': 'bag', 'registry': '2 per person daily', 'official': 1}]
 
 
@@ -100,7 +112,7 @@ def test_a_new_bag_limit_is_reported_and_left_for_a_reviewer_to_word():
     '<main>Access Denied</main>',
 ])
 def test_anything_the_rule_cannot_read_exactly_goes_to_a_reader(body):
-    result = tables.assess(registry(), body)
+    result = tables.assess(registry(), body, 2026)
     assert result['state'] == 'not-mapped' and result['reason']
 
 
@@ -115,7 +127,7 @@ def test_the_daily_collection_keeps_the_tables_and_the_report_says_when_they_dif
     found = json.loads(json.dumps(collected['tables']))  # as read back from the published feed
     receipt = {'jurisdiction_id': 'california-southern', 'reviewed_at': 'then', 'valid_through': 'later',
                'rules_review_status': 'reviewed', 'valid_for_current_date': True, 'checks': {}, 'review_required': [],
-               'species': {}, 'areas': {}, 'groundfish_tables': tables.judge(registry(), found)}
+               'species': {}, 'areas': {}, 'groundfish_tables': tables.judge(registry(), found, 2026)}
     lines, attention = _region_lines('san-diego', receipt)
     assert attention and 'CDFW groundfish tables DIFFER from the reviewed rules: lingcod bag' in lines
 
@@ -138,7 +150,9 @@ def test_the_region_receipt_carries_the_verdict_only_for_a_page_read_today(tmp_p
     assert written['regulations-health.json'].get('groundfish_tables', {}).get('state') == expected
 
 
-def test_the_command_writes_only_a_new_proposal_file_and_never_over_anything(tmp_path, capsys):
+def test_the_command_writes_only_a_new_proposal_file_and_never_over_anything(tmp_path, capsys, monkeypatch):
+    judge = tables.judge
+    monkeypatch.setattr(tables, 'judge', lambda registry, found, year=None: judge(registry, found, 2026))
     saved, target, proposal = tmp_path / 'page.html', tmp_path / 'regulations.json', tmp_path / 'proposal.json'
     saved.write_text(page([SOUTHERN[0], ('April 1 - December 31', 'Open all depths', 'Open all depths')]))
     target.write_text(json.dumps(registry()))

@@ -32,10 +32,11 @@ def _region_lines(ident, data):
              'Source review is not live military, harbor or entrance clearance.', '']
     tables = data.get('groundfish_tables')
     if tables:
-        lines.insert(-1, {'matches': 'CDFW groundfish tables: match the reviewed lingcod and rockfish rules.',
+        lines.insert(-1, {'matches': 'CDFW groundfish tables: lingcod and rockfish season dates, bag totals and lingcod '
+                                     'size match (sub-limits and other rules not compared).',
                           'differs': 'CDFW groundfish tables DIFFER from the reviewed rules: ' + '; '.join(
                               f"{d['species']} {d['field']}" for d in tables.get('differences', [])),
-                          'not-mapped': f"CDFW groundfish tables: not readable by rule ({tables.get('reason')})."}[tables['state']])
+                          'not-mapped': f"CDFW groundfish tables: not compared ({tables.get('reason')})."}[tables['state']])
     for source_id in data['review_required']:
         s = data['checks'][source_id]
         lines.append(f"- {source_id}: {s['status']} · {s['source_status']} · checked {s.get('checked_at')}")
