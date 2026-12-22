@@ -125,7 +125,7 @@ test('the San Francisco coast pages name their own coast, weather office and mar
     assert.equal((await portWeather(region, page.port, '2026-12-22', NOW, {feeds: async () => null})).forecastZone, zone, id);
   }
   assert.match(placePage('pacifica-pier').answer, /^You cannot fish from Pacifica Pier: it is closed\./);
-  for (const id of ['doran-regional-park', 'westside-regional-park']) assert.match(placePage(id).answer, /through December 29, 2026 the Coast Guard can close the water outside to all vessels/, id);
+  for (const id of ['doran-regional-park', 'westside-regional-park']) assert.match(placePage(id).answer, /through December 29, 2026 the Coast Guard can close the Bodega Bay bar to all vessels/, id);
   assert.match(text(placesIndex().content), /Pacifica Pier · San Mateo County · Closed after a partial collapse/);
 });
 
