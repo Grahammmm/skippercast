@@ -1,0 +1,1 @@
+- Internal: some owner-only admin pages moved to a private repository. The site, the text advisor and the other admin pages work as before.

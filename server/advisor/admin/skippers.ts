@@ -29,7 +29,7 @@ import {localDate} from '../answers/time.ts';
 import {bumpPagesVersion} from '../intake/reports.ts';
 import {consentState, flowKey, parseBooking, parseInstagram, parseLanding, parseName, parsePort, startRegistration} from '../intake/skippers.ts';
 import {takeDaily} from '../tools/offer_text_link.ts';
-import {checkOutbound, RECIPIENT_PER_DAY, RECIPIENT_PER_WEEK, ORIGIN_PER_DAY} from '../outbound-guard.ts';
+import {checkOutbound, hasTexted, RECIPIENT_PER_DAY, RECIPIENT_PER_WEEK, ORIGIN_PER_DAY} from '../outbound-guard.ts';
 import type {OutboundRefusal} from '../outbound-guard.ts';
 import {decideReview, reviewRow, setBoatVerification, NOTE_MAX} from './decisions.ts';
 import type {DecisionDeps, TeamSend} from './decisions.ts';
@@ -45,6 +45,7 @@ export const INVITE_LIMIT_KEY = 'admin:skipper-invite';
 /** Why the outbound guard refused an invite, for the admin (the admin may know; a requester on the web never does). */
 export const OUTBOUND_REFUSED: Readonly<Record<OutboundRefusal, string>> = Object.freeze({
   stopped: 'that number has opted out or is blocked',
+  cold: 'that number has never texted SkipperCast; ask the skipper to text us first, then invite them',
   recipient: `at most ${RECIPIENT_PER_DAY} invitations or codes a day, and ${RECIPIENT_PER_WEEK} a week, go to one number`,
   origin: `at most ${ORIGIN_PER_DAY.admin_invite} invites a day per admin`,
   ip: 'too many requests from this address today',
@@ -294,18 +295,20 @@ export async function inviteSkipper(env: Env, input: InviteInput, deps: {send: T
   const language: Language = input.language === 'es' ? 'es' : 'en';
   if (!env.ADVISOR_PHONE_KEY) return {status: 'unavailable', error: 'ADVISOR_PHONE_KEY is not set'};
   if (!deps.sendsEnabled) return {status: 'conflict', error: 'replies are switched off (ADVISOR_REPLIES_ENABLED)'};
-  if (!await takeDaily(db, INVITE_LIMIT_KEY, INVITES_PER_DAY, input.now)) return {status: 'conflict', error: `at most ${INVITES_PER_DAY} invites a day`};
   const keys = await deriveKeys(env.ADVISOR_PHONE_KEY);
   const hash = await phoneHash(keys, phone), enc = await encryptPhone(keys, phone);
   const at = iso(input.now);
   const existed = await db.prepare('SELECT id FROM advisor_contacts WHERE phone_hash=?').bind(hash).first<{id: string}>();
   // Hardening (outbound-guard.ts): the per-number, per-admin and global limits on texts we start; the owner may see why.
-  const outbound = existed && await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE id=?').bind(await inviteOutboundId(existed.id, input.now)).first()
-    ? null : await checkOutbound(db, settings, {kind: 'admin_invite', recipientHash: hash, origin: input.by, now: input.now});
-  if (outbound && !outbound.ok) {
-    advisorLog('warn', 'advisor_outbound_refused', {kind: 'admin_invite', reason: outbound.reason});
-    return {status: 'conflict', error: OUTBOUND_REFUSED[outbound.reason]};
+  // Today's invitation to them again counts once against those limits, but the person must still have texted us (AGE-6621).
+  const again = existed && await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE id=?').bind(await inviteOutboundId(existed.id, input.now)).first();
+  const outbound = again ? null : await checkOutbound(db, settings, {kind: 'admin_invite', recipientHash: hash, origin: input.by, now: input.now});
+  const refused = outbound ? !outbound.ok && outbound.reason : !settings.coldInvites && !await hasTexted(db, existed!.id) && 'cold';
+  if (refused) {
+    advisorLog('warn', 'advisor_outbound_refused', {kind: 'admin_invite', reason: refused});
+    return {status: 'conflict', error: OUTBOUND_REFUSED[refused]};
   }
+  if (!await takeDaily(db, INVITE_LIMIT_KEY, INVITES_PER_DAY, input.now)) return {status: 'conflict', error: `at most ${INVITES_PER_DAY} invites a day`};
   const contact = await db.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,language,source,last_seen_at,created_at,updated_at) VALUES(?,?,?,'sms',?,'skipper-invite',?,?,?)
     ON CONFLICT(phone_hash) DO UPDATE SET updated_at=advisor_contacts.updated_at RETURNING *`).bind(randomId(), hash, enc, language, at, at, at).first<AdvisorContactRow>();
   if (!contact) return {status: 'unavailable', error: 'the contact could not be stored'};

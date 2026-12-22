@@ -6,7 +6,7 @@
 // area closure rows, whose recurring closed window now carries that 2027 confirmation. Contracts, on the real dataset
 // seeded as the deploy seeds it (with and without the published feed), every row approved:
 // (1) a 2027-01-15 boat answer for rockfish, lingcod and cabezon, in every groundfish area, is closed or double-check,
-// never open: the Fish Brain gate (every row, host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
+// never open: the every-row read (host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
 // gate reads double-check, never a 2026 window as open, and the photo ID reply (Apr and Nov 2027) quotes no 2026 window
 // (fishid expired() honors "2026 only."); 2026 boat days, 2026 photo replies and 2027 shore days are unchanged.
 // Offline.
@@ -63,9 +63,9 @@ test('the 2026 boat groundfish season rows are 2026 only; the Jan-Mar closure ro
     assert.match(r.area_notes, /https:\/\/www\.govinfo\.gov\/content\/pkg\/FR-2026-11-30\/pdf\/2026-24262\.pdf/, r.id);
     assert.match(r.area_notes, /Cabezon and greenlings in 2027: closed to boats inside 3 nm only/, r.id);
   }
-  // 5 area seasons, 3 Southern windows, the Southern Oct-Dec nearshore closure and 16 own-key rows.
+  // 5 area seasons, 3 Southern windows, the Southern Oct-Dec nearshore closure and 17 own-key rows.
   const seasons = boat.filter(r => !closures.includes(r));
-  assert.equal(seasons.length, 24);
+  assert.equal(seasons.length, 25);
   for (const r of seasons) assert.match(r.area_notes, /check CDFW\. 2026 only\.$/, r.id);
   // Shore and dive rows are not boat seasons: the shore and diving exemptions continue in 2027.
   const exempt = table.filter(r => /(groundfish|gf)-rcg-lingcod-\w+-(shore|dive)-2026/.test(r.id));

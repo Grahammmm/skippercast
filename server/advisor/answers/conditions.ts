@@ -144,15 +144,15 @@ export function forecastPointsMatch(feed: Feed, region: Region): boolean {
 }
 
 /**
- * Every hour a point's forecast spans (epoch seconds, ascending): the GFS and GFS-Wave timestamps, with the hours missing between them. Reading GFS
- * timestamps alone hid rough water whenever GFS skipped an hour the wave model had. An hour neither model has still counts, so it reads as a gap.
+ * Every hour a point's forecast spans (epoch seconds, ascending): the timestamps of all four models readHour scores, with the hours missing between them.
+ * Reading fewer models hid rough water whenever they skipped, or ended before, an hour another one had. An hour no model has still counts, so it reads as a gap.
  */
 export function forecastTimes(feed: Feed, point: number): number[] {
   const m = feed?.forecast?.models ?? {};
   const listed = (id: string): number[] => { const times = m[id]?.data?.[point]?.hourly?.time; return Array.isArray(times) ? times.filter((t: unknown): t is number => finite(t) && Number.isFinite(new Date(t * 1000).getTime())) : []; };
   const gfs = listed('gfs_global');
   if (!gfs.length) return [];
-  const known = [...new Set([...gfs, ...(m.ncep_gfswave016?.error ? [] : listed('ncep_gfswave016'))])].sort((a, b) => a - b), out: number[] = [];
+  const known = [...new Set([...gfs, ...['ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].flatMap(id => m[id]?.error ? [] : listed(id))])].sort((a, b) => a - b), out: number[] = [];
   for (const time of known) {
     const last = out.at(-1);
     // A longer jump is a broken timestamp, not a gap in one run.
@@ -294,7 +294,10 @@ export function windowsAt(feed: Feed, region: Region, pointId: string) {
     byDate.set(date, day);
   }
   return (date: string, window: Window, boat: BoatFactors | null, advisories: readonly {event: string}[], advisoriesChecked: boolean, stale: readonly string[]) => {
-    const hours = (byDate.get(date) ?? []).filter(t => t.hour >= window.start && t.hour <= window.end).map(t => readHour(feed, point, t.time));
+    const listed = (byDate.get(date) ?? []).filter(t => t.hour >= window.start && t.hour <= window.end), last = listed.at(-1);
+    // A forecast that ends inside the window leaves its last hours unread: they count as missing, never as covered.
+    if (last) for (let hour = last.hour + 1; hour <= window.end; hour++) listed.push({hour, time: last.time + (hour - last.hour) * 3600});
+    const hours = listed.map(t => readHour(feed, point, t.time));
     return rateWindow(region, date, window, boat, advisories, advisoriesChecked, stale, hours, error);
   };
 }

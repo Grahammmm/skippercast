@@ -219,7 +219,7 @@ accounts, devices, money, approval or judgment.
   ```
 
 - [ ] Seed one review: text "I run the Test Boat out of Morro Bay" and answer its questions; the admin-test text arrives; reject the registration in Admin › Queue (a rejected boat has no page).
-- [ ] Invite 3–5 skippers (Admin › Skippers › Invite); each finishes registration and photo consent by text; verify each boat; write the boat names in § Pilot. Crew: once a boat is verified, its owner texts "add my deckhand <number>"; the deckhand joins only by replying YES.
+- [ ] Invite 3–5 skippers (Admin › Skippers › Invite; each texts SkipperCast first, unless you set `ADVISOR_COLD_INVITES` to `true`); each finishes registration and photo consent by text; verify each boat; write the boat names in § Pilot. Crew: once a boat is verified, its owner texts "add my deckhand <number>"; the deckhand joins only by replying YES.
 - [ ] The Instagram profile live (name, bio, the link `https://skippercast.com/text?s=ig`, highlights).
 - [ ] `node scripts/advisor/preflight.mjs` (live stage) fails nothing; tag the release `v0.4.0` on the launch commit and push the tag.
 - [ ] Flip step 4 on the first day a skipper report is published; publish one test post (Admin › Posts › Post now) and delete it on Instagram and the Page by hand.

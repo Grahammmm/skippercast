@@ -2,7 +2,7 @@ import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {brotliCompressSync,constants} from 'node:zlib';
-import {build} from 'esbuild';
+import {build, transform} from 'esbuild';
 import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {runInNewContext} from 'node:vm';
@@ -19,6 +19,8 @@ const data = async id => JSON.parse(await read(new URL('client' + scope + 'data/
 let dist, root, previous, edition;
 const file = (id, release = edition) => release.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = (id, release) => import(pathToFileURL(join(root, file(id, release))));
+// The entry ships without its spaces. Print it again, so that a case can find and run one function of it.
+const printed = async () => (await transform(await read(join(root,file('app'))),{format:'esm',target:'es2022',charset:'utf8'})).code;
 
 before(async () => {
   dist = await mkdtemp(join(tmpdir(), 'guest-edition-'));
@@ -175,9 +177,9 @@ test('a shared course uses the original public patches after a ranking change', 
 
   // Dispatch through the installed app, including its share-menu state.
   // The older permission prompt can finish after an immediate point copy.
-  const app=await readFile(join(root,file('app')),'utf8');
-  const menu=app.slice(app.indexOf('let sharing=c'),app.indexOf('function show(key'));
-  const actions=app.slice(app.indexOf("case 'sharePlan':"),app.indexOf("case 'selectLink':"));
+  const app=await printed();
+  const menu=app.slice(app.indexOf('let sharing = c'),app.indexOf('function show(key'));
+  const actions=app.slice(app.indexOf('case "sharePlan":'),app.indexOf('case "selectLink":'));
   const dialog={open:true,querySelector:()=>dialog.status};
   const writes=[],pasted=[];
   let grant;
@@ -326,6 +328,13 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
+});
+
+test('a lettered pin says which spot it is, where it is and its score', async () => {
+  const {pinButtons} = await load('spots');
+  const pin = cell => String(pinButtons([{name: 'Rock · 5.9 mi northwest', cell}]));
+  assert.match(pin({letter: 'A', score: 6}), /aria-label="Spot A, Rock · 5\.9 mi northwest, Fishing 6 out of 10"><b>A<\/b>/);
+  assert.match(pin({letter: 'S'}), /aria-label="Spot S, Rock · 5\.9 mi northwest"><b>S<\/b>/);
 });
 
 test('Shore access keeps public parking separate from habitat and withholds the closed Ventura pier', async () => {
@@ -699,6 +708,24 @@ test('the destination map reopens coastal pins in all 21 regions without routing
   await assert.rejects(chart(m.id,path=>path.endsWith('.habitat.json')?null:json(path)));
 });
 
+test('a typo finds the nearest names and an uncovered town leads to covered places',async()=>{
+  const {closeNames,nearestCovered,searchCoast,coastSites}=await load('coast-names');
+  const places=await data('places');
+  const all=[...places.ports,...places.areas];
+  const names=(query,...rest)=>closeNames(query,all,...rest).map(({p,place})=>(p || place).name);
+  for(const [typo,name] of [['montery','Monterey'],['san deigo','San Diego'],['san fransisco','San Francisco'],['pismo beech','Pismo Beach']]){
+    assert.equal(searchCoast(typo).length,0,typo);
+    assert.equal(names(typo)[0],name);
+  }
+  for(const query of ['','sf','xyzzyqq','constructor'])assert.deepEqual(names(query),[],query);
+  assert.ok(closeNames('montery',all,false).every(o=>o.place),'a species plan offers ports and regions only');
+  for(const spot of coastSites.filter(p=>!p.region)){
+    const near=nearestCovered(places,spot);
+    assert.equal(near.length,3,spot.name);
+    assert.ok(near.every(({p,port})=>port?places.ports.includes(p):p.region && p.access && !p.caution),spot.name);
+  }
+});
+
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
   const {searchCoast,lookup}=await load('coast-names');
   const {nearby}=await load('coast');
@@ -787,7 +814,7 @@ test('the picker and language install with Trip and visited coastal search and e
     if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
     return new Response(await read(join(root,url.slice(scope.length))),{headers:{'Content-Type':'text/javascript'}});
   };
-  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,fetch});
   let task;
   events.install({waitUntil:p=>{task=p;}});await task;
   assert.ok(added.includes(scope+file('app')));
@@ -825,8 +852,8 @@ test('the picker and language install with Trip and visited coastal search and e
 });
 
 test('a pending map retry survives an older controlling worker without taking credit for its earlier save',async()=>{
-  const app=await read(join(root,file('app')));
-  const receiver=app.match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
+  const app=await printed();
+  const receiver=app.match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
   const send=app.match(/function storeRegion\(region\) \{[\s\S]*?\n\}/)[0];
   for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
     const events={},sent=[],messages=[],origin='https://sc.test',region='morro-bay',saved=222;
@@ -1206,9 +1233,9 @@ test('changing language keeps the hours, zone and official name of a marine warn
 
 test('a shared camera or reef angle is bounded by this chart and current candidates',async()=>{
   const {focus,resume}=await load('sharing');
-  const app=await read(join(root,file('app')));
-  assert.ok(app.includes("import('./"+file('sharing')+"')"));
-  assert.match(app,/framed\?\.page===page \|\| incoming/);
+  const app=await printed();
+  assert.ok(app.includes('import("./'+file('sharing')+'")'));
+  assert.match(app,/framed\?\.page === page \|\| incoming/);
   assert.match(app,/Reconnect to compare spots/);
   const ctx={view:'map',place:{id:'monterey'},heat:true,mode:'Boat',mapData:{frame:[100,200,1500,800]},
     mapCamera:{place:'monterey',x:462.542,y:501.4,across:5294.21,adjusted:true},now:999,r:{start:1000}};
@@ -1687,8 +1714,8 @@ test('boat marks keep the first eligible patch in each area and load its explana
 });
 
 test('render keeps the regional name out of the home title and preserves a selected port', async () => {
-  const app = await read(join(root, file('app')));
-  const line = app.match(/^  document\.title=.+;$/m)[0];
+  const app = await printed();
+  const line = app.match(/^  document\.title = .+;$/m)[0];
   const title = view => {
     const document = {};
     runInNewContext(line, {document, c:{view,place:'Morro Bay'},nice:place=>place,screens:{trip:['home','Trip']}});
@@ -1717,11 +1744,11 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (['chart-frame','plotter','transit','planned-stops'].includes(id)) {
+    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops'].includes(id)) {
       assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
       continue;
     }
-    if (!['spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['reads','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
@@ -1985,7 +2012,7 @@ test('an interrupted check displays the distance and estimate without rating or 
 });
 
 test('offline second tab can fall back to the earlier cached chart with its own pins', async () => {
-  const app = await read(join(root, file('app')));
+  const app = await printed();
   const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0];
   const fixture = join(root, 'test-loader.mjs');
   await writeFile(fixture, 'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
@@ -2019,7 +2046,7 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   const name=file('conditions');
   assert.match(name || '',/^conditions\.[a-f0-9]{16}\.js$/);
   assert.ok(!edition.html.includes(name));
-  assert.ok((await read(join(root,file('app')))).includes("import('./"+name+"')"));
+  assert.ok((await printed()).includes('import("./'+name+'")'));
   const styleGuide=await load('conditions');
   const {outlook,windowStart}=await load('day');
   const {trip,port,panel}=await load('views');
@@ -2194,6 +2221,9 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
   const {windowStart}=await load('day');
   const chartData=async suffix=>JSON.parse(await read(new URL('client'+scope+'maps/morro-bay'+suffix+'.json',kit)));
   const [chart,habitat]=await Promise.all([chartData(''),chartData('.habitat')]);
+  const plain=windowStart('2026-12-21',10);
+  assert.throws(()=>chartGrid(chart,habitat,plain),/Missing boat limits/,'no plan without the mapped closures');
+  chart.limits=await (await load('map')).limitsFor(chart.frame);
   const start=windowStart('2026-12-21',10),grid=chartGrid(chart,habitat,start);
   const launch=launches('port-san-luis')[0],projected=p=>project(p,chart.frame);
   const ramp=projected(launch.xy),gate=projected(launch.outer);
@@ -2328,7 +2358,7 @@ const answer=(checked,warned,saved=T0-7200)=>({id:'morro-bay',saved,points:{cent
 const names=pack=>pack.zones.flatMap(z=>z.events.map(e=>e.name));
 
 test('a later warning survives the service worker message, whatever its forecast stamp and order',async()=>{
-  const receiver=(await read(join(root,file('app')))).match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
+  const receiver=(await printed()).match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
   const {keepWarnings}=await load('day'),origin='https://sc.test';
   const open=held=>{
     const events={},worker={scriptURL:origin+scope+'sw.js'},c={pack:held,cached:false,regionReady:true},drawn=[];
@@ -2362,7 +2392,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
     const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null};
     const self={location:{origin},registration:{scope:origin+scope},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
     const caches={open:async()=>({match:async key=>store.get(key)?.clone(),put:async(key,r)=>{store.set(key,r.clone());}})};
-    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,setTimeout,clearTimeout,Date,fetch:async url=>{
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,Date,fetch:async url=>{
       if(url!==path || !net.next)throw Error('Offline');
       return json(net.next);
     }});
@@ -2456,7 +2486,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
 });
 
 test('a later warning survives the backup forecast, and an older clear after it',async()=>{
-  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const body=(await printed()).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
   const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
   const c={places:{areas:[{region:place.region,zones:['PZZ645']}]},pack:answer(T0-60,true)};
   const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true});
@@ -2543,7 +2573,7 @@ test('a Shore or Spearfishing trip shows the coastal land warning and never read
 });
 
 test('the backup forecast adds to the land notices in the tab and never clears or checks them',async()=>{
-  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const body=(await printed()).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
   const place={region:'monterey-point-sur',point:'p'},now=1_800_000_000;
   const event=(name,until=now+9000)=>({name,from:now,until,expires:until});
   const list=(zone,events,checked=null)=>({zone,name:zone,checked,events});
@@ -2567,4 +2597,170 @@ test('the backup forecast adds to the land notices in the tab and never clears o
   assert.deepEqual(await run({},[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
   assert.deepEqual(await run(null,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
   assert.deepEqual(await run(null,undefined),[]);
+});
+
+// The two cases below drive the site's own copy of the worker with a simulated clock.
+test('the offline copy waits for a slow line, and stops for a silent or endless one',async()=>{
+  const forecast=JSON.stringify({id:'sound',saved:100,buoys:[],zones:[],points:{a:{hours:[]}}});
+  const files={'/data/sound.json':forecast,'/maps/sound.json':'{"m":1}','/maps/sound.webp':'art',
+    '/maps/sound.habitat.json':'{"h":1}','/depth/sound.json':'x'.repeat(30)};
+  const survey='/depth/sound.json',digest=body=>createHash('sha256').update(body).digest();
+  const sums=Object.fromEntries(Object.entries(files).filter(([path])=>path!=='/data/sound.json')
+    .map(([path,body])=>[path,digest(body).toString('base64')]));
+  const script=edition.sw.replace(/^const charts = .*$/m,()=>'const charts = '+JSON.stringify(sums)+';');
+  assert.notEqual(script,edition.sw);
+  const settle=async()=>{for(let i=0;i<40;i++)await new Promise(resolve=>setImmediate(resolve));};
+  // The small files arrive at once. The survey arrives in <pieces>, one every <gap> ms.
+  // <page> is what an open page sends over its port, as [ms, message] pairs.
+  async function save({gap,pieces=5,damage=false,page}){
+    let clocks=[],now=0,reads=0;
+    const later=(run,ms)=>{const clock={at:now+ms,run};clocks.push(clock);return clock;};
+    const drop=clock=>{clocks=clocks.filter(c=>c!==clock);};
+    const stored=new Map(),sent=[],on={};
+    const cache={match:async path=>stored.get(path)?.clone(),put:async(path,r)=>{stored.set(path,r);}};
+    const fetch=async(path,{signal})=>{
+      signal.throwIfAborted();
+      if(path===survey)reads++;
+      const text=damage && path===survey?'y'.repeat(30):files[path],n=path===survey?pieces:1;
+      const parts=Array.from({length:n},(_,i)=>text.slice(i*text.length/n,(i+1)*text.length/n));
+      return new Response(new ReadableStream({start(out){
+        signal.addEventListener('abort',()=>out.error(signal.reason));
+        parts.forEach((part,i)=>later(()=>{
+          if(signal.aborted)return;
+          out.enqueue(new TextEncoder().encode(part));
+          if(i===parts.length-1)out.close();
+        },path===survey?gap*(i+1):0));
+      }}),{headers:{'Content-Type':path.endsWith('.webp')?'image/webp':'application/json'}});
+    };
+    const signals={timeout:ms=>{const c=new AbortController();later(()=>c.abort(),ms);return c.signal;}};
+    const subtle={digest:async(_,data)=>new Uint8Array(digest(new Uint8Array(data))).buffer};
+    runInNewContext(script,{Response,Headers,URL,Blob,AbortController,AbortSignal:signals,crypto:{subtle},btoa,fetch,
+      setTimeout:later,clearTimeout:drop,caches:{open:async()=>cache},
+      self:{addEventListener(type,run){on[type]=run;},navigator:{},location:{origin:'https://sc.test'}}});
+    const port={addEventListener(type,run){if(type==='close')port.closed=run;}};
+    on.message({data:{region:'sound',saved:100,attempt:7},source:{postMessage:m=>sent.push(m)},waitUntil(){},ports:page?[port]:[]});
+    for(const [at,data] of page||[])later(()=>data==='gone'?port.closed():port.onmessage({data}),at);
+    await settle();
+    while(!sent.length && clocks.length){
+      const next=clocks.reduce((a,b)=>b.at<a.at?b:a);
+      drop(next);now=next.at;next.run();
+      await settle();
+    }
+    const kept=stored.get(survey);
+    return {ready:sent[0]?.ready,at:now,survey:kept && await kept.text(),files:stored.size,reads};
+  }
+  const whole={ready:true,survey:files[survey],files:5};
+  // 45 seconds for one survey, never silent for ten.
+  assert.deepEqual(await save({gap:9000}),{...whole,at:45000,reads:1});
+  // Ten silent seconds or two minutes end it. Nothing partial is kept and the small files stay.
+  const lost={ready:false,survey:undefined,files:4};
+  assert.deepEqual(await save({gap:10001}),{...lost,at:10000,reads:1});
+  assert.deepEqual(await save({gap:9000,pieces:30}),{...lost,at:120000,reads:1});
+  assert.deepEqual(await save({gap:9000,damage:true}),{...lost,at:45000,reads:1},'a slow file still has to match');
+  // A first visit's page may already be reading the survey. Take its bytes without a second read.
+  const bytes=text=>new TextEncoder().encode(text).buffer;
+  assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]]}),{...whole,at:18001,reads:0});
+  // Never trust the page. Another file, a failed read or a closed page means one ordinary read.
+  for(const last of [bytes('y'.repeat(30)),null,'gone'])
+    assert.deepEqual(await save({gap:10,page:[[5000,true],[6000,last]]}),{...whole,at:6050,reads:1});
+  assert.deepEqual(await save({gap:10,page:[[4000,true]]}),{...lost,at:14000,reads:0},'a silent page');
+});
+
+test('a returning launch reads its own forecast once, and a later warning still survives it',async()=>{
+  const origin='https://sc.test',directory=await read(new URL('client'+scope+'data/places.json',kit));
+  const settle=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const visit=async(coasts,query,held=answer(T0-600,false))=>{
+    const events={},store=new Map(),reads=[],kept=[],net={next:null};
+    for(const id of coasts)store.set(scope+'data/'+id+'.json',Response.json({...held,id}));
+    store.set(scope+'data/places.json',new Response(directory,{headers:{'Content-Type':'application/json'}}));
+    const self={location:{origin},registration:{scope:origin+scope},navigator:{},addEventListener:(k,f)=>{events[k]=f;}};
+    // The directory and the forecasts are in separate caches.
+    const caches={open:async name=>{
+      const mine=key=>/-regions-v1-/.test(name)===(key!==scope+'data/places.json');
+      return {match:async key=>mine(key)?store.get(key)?.clone():undefined,put:async(key,r)=>{store.set(key,r.clone());},
+        keys:async()=>[...store.keys()].filter(mine).map(key=>({url:origin+key}))};
+    }};
+    const fetch=async req=>{
+      if(typeof req!=='string')return new Promise(()=>{});
+      reads.push(req.slice(scope.length));
+      if(!net.next)throw Error('Disconnected');
+      return Response.json({...net.next,id:req.match(/([a-z-]+)\.json$/)[1]});
+    };
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch,clearTimeout(){},Date:class extends Date{static now(){return T0*1000;}},
+      setTimeout:(run,ms)=>kept.push({run,ms})});
+    const launch=async()=>{
+      events.fetch({request:{url:origin+scope+query,method:'GET',mode:'navigate'},waitUntil(){},respondWith(){}});
+      await settle();
+    };
+    const forecast=async()=>{
+      let reply;
+      events.fetch({request:{url:origin+scope+'data/morro-bay.json',method:'GET',mode:'cors',cache:'no-cache'},waitUntil(){},respondWith:p=>{reply=p;}});
+      await settle();
+      for(const k of kept.splice(0))if(k.ms===9000)k.run();
+      const r=await reply;
+      return {held:r.headers.has('X-SC-Saved'),names:names(await r.json())};
+    };
+    return {launch,forecast,reads,kept,net};
+  };
+  // The page arrives after the forecast and shares the finished live read, warnings included.
+  for(const [coasts,query] of [[['morro-bay'],''],[['morro-bay','san-diego'],'?place=morro-bay'],[['morro-bay'],'?place=port-san-luis']]){
+    const v=await visit(coasts,query);
+    v.net.next=answer(T0-60,true);
+    await v.launch();
+    assert.deepEqual(v.reads,['data/morro-bay.json'],query);
+    const brief=v.kept.filter(k=>k.ms===3000);
+    assert.deepEqual(await v.forecast(),{held:false,names:['Gale Warning']});
+    assert.equal(v.reads.length,1);
+    // Only briefly. A later check is a new read, and an earlier clear cannot remove the warning.
+    for(const k of brief)k.run();
+    v.net.next=answer(T0-600,false);
+    assert.deepEqual(await v.forecast(),{held:false,names:['Gale Warning']});
+    assert.equal(v.reads.length,2);
+  }
+  // No guess when the next coast is unclear or was never saved.
+  for(const [coasts,query] of [[['morro-bay','san-diego'],''],[['morro-bay'],'?place=san-diego'],
+    [['morro-bay'],'?place=unknown'],[['morro-bay'],'?plan=x'],[[],'']]){
+    const v=await visit(coasts,query);
+    await v.launch();
+    assert.deepEqual(v.reads,[],coasts+query);
+  }
+  // A failed early read is not shared. The page still tries for itself.
+  const v=await visit(['morro-bay'],'',answer(T0-60,true));
+  await v.launch();
+  assert.deepEqual(await v.forecast(),{held:true,names:['Gale Warning']});
+  assert.equal(v.reads.length,2);
+});
+
+test('each page names only scripts of this release, and those its first screen needs',async()=>{
+  const {frontDoor}=await import('../release/rebuild-a/server/worker/front-door.mjs');
+  const door=frontDoor({},edition,'candidate'),{limitsFor}=await load('map');
+  const page=async query=>(await door.fetch(new Request('https://skippercast.com'+scope+query,{headers:{'Sec-Fetch-Mode':'navigate',Accept:'text/html'}}),{})).text();
+  const named=html=>[...html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)].map(([,url])=>url);
+  const files=ids=>ids.map(id=>scope+file(id)),coasts=['chart-frame','chart-frame-north','chart-frame-central'];
+  const used=new Set();
+  for(const lang of ['','&lang=es'])for(const place of [...edition.directory.ports,...edition.directory.areas])for(const view of ['trip','port','map']){
+    const html=await page('?place='+place.id+'&view='+view+lang),urls=named(html);
+    for(const url of urls)assert.ok(url.startsWith(scope) && edition.staticFiles.includes(url.slice(scope.length)),url);
+    // The addresses the early script reads are the ones the app would read.
+    const reads=html.match(/data-reads="([^"]+)"/)?.[1].split(' ');
+    assert.deepEqual(reads,[scope+'data/'+place.region+'.json',scope+'data/guide.json'],place.id);
+    assert.equal(urls.filter(url=>url===scope+file('reads')).length,2);
+    assert.ok(urls.includes(scope+file('day')),'a linked place shows the planner at once');
+    const obstacles=urls.filter(url=>files(coasts).includes(url));
+    if(view!=='map' || !place.center){assert.deepEqual(obstacles,[]);continue;}
+    for(const url of files(['map','spots','depth','itinerary','plotter']))assert.ok(urls.includes(url),url);
+    // The map picks its own file by the top of the chart. The hint must agree.
+    const {frame}=JSON.parse(await read(new URL('client'+scope+'maps/'+place.region+'.json',kit)));
+    const hint=await import(pathToFileURL(join(root,obstacles[0].slice(scope.length))));
+    assert.equal(obstacles.length,1);
+    assert.deepEqual((await limitsFor(frame)).vesselAreas,hint.vesselAreas,place.id);
+    used.add(obstacles[0]);
+  }
+  assert.equal(used.size,3);
+  const home=await page(''),urls=named(home);
+  assert.ok(urls.includes(scope+file('picker')) && !urls.includes(scope+file('day')) && !home.includes('data-reads'));
+  // app.js asks for every planner file that the page of the list leaves out.
+  const app=await printed();
+  for(const [,url] of edition.html.matchAll(/href="([^"]+\.js)" fetchpriority="low"/g))
+    assert.ok(app.includes('import("./'+url.slice(scope.length)+'")'),url);
 });

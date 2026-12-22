@@ -204,6 +204,7 @@ jobs:
       production: ${{ steps.production.outputs.sha }}
       production_state: ${{ steps.production.outputs.state }}
       deployed: ${{ steps.smoke.outputs.deployed }}
+      rollback: ${{ steps.rollback.outputs.result }}
     env:
       # The commit the source job selected; the deploy script names it in the Worker version's message.
       DEPLOY_SHA: ${{ needs.source.outputs.sha }}
@@ -390,6 +391,7 @@ jobs:
           ADVISOR_DAILY_LLM_PER_IP: ${{ vars.ADVISOR_DAILY_LLM_PER_IP }}
           ADVISOR_GLOBAL_DAILY_LLM_WEB: ${{ vars.ADVISOR_GLOBAL_DAILY_LLM_WEB }}
           ADVISOR_GLOBAL_DAILY_COLD: ${{ vars.ADVISOR_GLOBAL_DAILY_COLD }}
+          ADVISOR_COLD_INVITES: ${{ vars.ADVISOR_COLD_INVITES }}
           ADVISOR_AUTO_PUBLISH_AFTER: ${{ vars.ADVISOR_AUTO_PUBLISH_AFTER }}
           ADVISOR_ADMIN_CONTACT_ID: ${{ vars.ADVISOR_ADMIN_CONTACT_ID }}
           ADVISOR_INBOX_PUBLIC_REPLIES: ${{ vars.ADVISOR_INBOX_PUBLIC_REPLIES }}
@@ -451,6 +453,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Roll back after a failed smoke test
+        id: rollback
         if: (failure() || cancelled()) && (steps.deploy.outputs.deployed == 'true' || steps.smoke.outputs.rollout_started == 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -460,6 +463,8 @@ jobs:
           SITE: ${{ vars.CLOUDFLARE_SITE_URL }}
           SMOKE: ${{ steps.smoke.outcome }}
         run: |
+          # Read by the report job; replaced only once Cloudflare lists the previous version live.
+          echo 'result=unconfirmed' >> "$GITHUB_OUTPUT"
           if [ "$SMOKE" = "failure" ]; then reason="failed its smoke test"; else reason="failed after the Worker was deployed (the deploy step did not finish)"; fi
           # Restore exactly the version that served production before this run, not
           # Wrangler's default (which can be an intermediate deployment of this commit).
@@ -488,6 +493,7 @@ jobs:
             echo "::error::Deployment of ${DEPLOY_SHA} ${reason}; the rollback to Worker version ${PREVIOUS} did not take effect: Cloudflare reports version ${live} live. See docs/operations/runbooks/rollback-release.md."
             exit 1
           fi
+          echo 'result=confirmed' >> "$GITHUB_OUTPUT"
           # The site's build id is only reported, never a reason to fail.
           served=""
           note=" (site build not checked: CLOUDFLARE_SITE_URL is unset)"
@@ -506,7 +512,7 @@ jobs:
               note=" (site serves build ${served})"
             fi
           fi
-          echo "::error::Deployment of ${DEPLOY_SHA} ${reason} and was rolled back to Worker version ${PREVIOUS}, now live${note}. D1 migrations, if any, were not reverted; see docs/operations/runbooks/rollback-release.md."
+          echo "::error title=Rolled back::Deployment of ${DEPLOY_SHA} ${reason} and was rolled back to Worker version ${PREVIOUS}, now live${note}. D1 migrations, if any, were not reverted; see docs/operations/runbooks/rollback-release.md."
           exit 1
 
   import_rules:
@@ -646,12 +652,12 @@ jobs:
   report:
     # A run that deploys nothing still ends "success" in GitHub Actions (a skipped job is not a
     # failure), so this job states the outcome: a "Cloudflare deploy" check run on the commit,
-    # neutral when held or unconfigured and success when deployed, plus the job summary. A
-    # failed deploy fails its own job and this one does not run.
+    # neutral when held or unconfigured, success when deployed and failure when the deploy job
+    # failed (its title tells a verified rollback from any other failure), plus the job summary.
     needs: [source, deploy]
     if: >-
       needs.source.result == 'success' && !cancelled() &&
-      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped' || needs.deploy.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     # The only write this workflow's token gets: check runs. No checkout and no secrets here.
@@ -667,10 +673,11 @@ jobs:
       DEPLOY_HELD: ${{ needs.deploy.outputs.held }}
       DEPLOY_REASON: ${{ needs.deploy.outputs.reason }}
       DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+      ROLLBACK: ${{ needs.deploy.outputs.rollback }}
       PRODUCTION_SHA: ${{ needs.deploy.outputs.production }}
       PRODUCTION_STATE: ${{ needs.deploy.outputs.production_state }}
     steps:
-      - name: Report deployed or held
+      - name: Report deployed, held or rolled back
         run: |
           python3 - <<'PY'
           import json
@@ -686,10 +693,23 @@ jobs:
 
           env = os.environ
           trigger, selected, production = env.get('TRIGGER_SHA', ''), env.get('SELECTED_SHA', ''), env.get('PRODUCTION_SHA', '')
-          held = 'Held: nothing deployed'
+          held, outcome = 'Held: nothing deployed', 'HELD (nothing deployed)'
           if env.get('SOURCE_ELIGIBLE') != 'true':
               conclusion, sha, title = 'neutral', trigger, held
               text = env.get('SOURCE_REASON') or 'no main commit was eligible'
+          elif env.get('DEPLOY_RESULT') == 'failure' and env.get('ROLLBACK') == 'confirmed':
+              conclusion, sha, title, outcome = 'failure', selected, 'Rolled back: rollout of ' + selected[:9] + ' failed', 'ROLLED BACK'
+              # A manual redeploy can restore an older version of this same commit, so name the version, not the commit.
+              text = ('the new Worker version of ' + selected + ' failed its rollout and Cloudflare confirmed the previous version live again'
+                      + (', serving ' + production if production else ''))
+          elif env.get('DEPLOY_RESULT') == 'failure':
+              conclusion, sha, outcome = 'failure', selected, 'FAILED'
+              if env.get('ROLLBACK'):
+                  title = 'Deploy failed: rollback NOT confirmed'
+                  text = 'check production by hand (docs/operations/runbooks/rollback-release.md)'
+              else:
+                  title = 'Deploy failed: no rollback was run'
+                  text = 'the deploy job for ' + selected + ' failed without starting a rollback; see its failed step'
           elif env.get('DEPLOY_RESULT') != 'success':
               conclusion, sha, title = 'neutral', selected, held
               text = 'the deploy job did not run for ' + selected
@@ -697,7 +717,7 @@ jobs:
               conclusion, sha, title = 'neutral', selected, held
               text = env.get('DEPLOY_REASON') or 'held before production writes'
           elif env.get('DEPLOYED') == 'true':
-              conclusion, sha, title = 'success', selected, 'Deployed ' + selected[:9]
+              conclusion, sha, title, outcome = 'success', selected, 'Deployed ' + selected[:9], 'deployed'
               text = ('deployed ' + selected + ' (' + (env.get('SOURCE_REASON') or 'selected') + ') and its smoke test passed'
                       + ('; production served ' + production + ' before' if production else ''))
           elif env.get('PRODUCTION_STATE') == 'unconfigured':
@@ -706,7 +726,7 @@ jobs:
           else:
               conclusion, sha, title = 'neutral', selected, held
               text = 'the deploy step reported no deployment of ' + selected
-          lines = ['### Deploy to Cloudflare: ' + ('deployed' if conclusion == 'success' else 'HELD (nothing deployed)'), '',
+          lines = ['### Deploy to Cloudflare: ' + outcome, '',
                    '- Outcome: ' + title, '- Why: ' + text, '- Triggered by: `' + (trigger or 'unknown') + '`',
                    '- Selected: `' + (selected or 'none') + '`', '- Production before this run: `' + (production or 'not read') + '`']
           if env.get('GITHUB_STEP_SUMMARY'):

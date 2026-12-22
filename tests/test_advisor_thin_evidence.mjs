@@ -240,3 +240,13 @@ test('thin_all_advisor_paths: daily inputs hold the same way, project the reason
   assert.equal(await hashInputs(again), await hashInputs(missing), 'the same feeds hash the same');
   assert.notEqual(await hashInputs(missing), await hashInputs(ok), 'a recovered check changes the hash');
 });
+
+test('AGE-3645: hours only the other models cover are rated, and hours no model reaches count as missing', () => {
+  const ids = ['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'], ten = at(DATE, 10);
+  const end = (f, names) => { for (const id of names) { const h = f.forecast.models[id].data[INDEX].hourly, n = h.time.indexOf(ten); for (const k of Object.keys(h)) h[k] = h[k].slice(0, n); } return f; };
+  const say = f => windowConditions(f, REGION, POINT, DATE);
+  assert.equal(say(feed()).comfort, 'comfortable');
+  for (const values of [{wam: 12}, {ecmwf_wind: 32, ecmwf_gust: 40}]) assert.equal(say(end(feed({by: only([10], values)}), ids.slice(0, 2))).comfort, 'rough');
+  const missing = WINDOW.end - 10 + 1, total = WINDOW.end - WINDOW.start + 1, short = say(end(feed(), ids));
+  assert.deepEqual([short.comfort, short[HELD]], ['bumpy', `${missing} of ${total} hours have no forecast`]);
+});

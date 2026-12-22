@@ -221,7 +221,7 @@ The admin queue (OP-1). One row per thing needing a human.
 | `id` | text PK | deterministic `sha256(kind + ':' + ref_id + ':' + reason)[:32]` so repeats update rather than duplicate |
 | `kind` | text | `media` (person in photo, angler submission), `report` (flagged or unverified-boat first report), `post` (every social draft until auto-approval exists), `skipper` (new registration), `conversation` (refusal, abuse, low confidence), `rule` (change-watch flagged a page) |
 | `ref_id` | text | the row in the kind's table |
-| `reason` | text | short code: `has_person`, `angler_photo`, `new_skipper`, `unverified_boat`, `owner_forgotten`, `refused`, `low_confidence`, `rules_without_tool`, `tool_loop`, `rule_source_changed`, `social_draft` |
+| `reason` | text | short code: `has_person`, `angler_photo`, `new_skipper`, `unverified_boat`, `owner_forgotten`, `refused`, `low_confidence`, `rules_without_tool`, `tool_loop`, `model_timeout`, `cut_off`, `rule_source_changed`, `social_draft` |
 | `status` | text | `open`, `approved`, `edited`, `rejected` |
 | `note` | text, nullable | admin note |
 | `opened_at`, `decided_at` | text | |
@@ -519,10 +519,12 @@ takes to send the text again. The database's clock alone judges all of this.
 
 The text that stopped someone keeps `intent = 'stop'` while it waits: its turn owes
 the one confirmation, and fetches no photo sent with it.
+An opt-out only the model can read (`stop_texts`) is saved when it answers, and marks its text the same way, so a retry
+confirms it without asking the model again.
 
 The queue does not keep order, so a START (or a YES that counts as one) can be
 handled after a STOP that was sent later: `applyStart` reads the person's later
-texts and changes nothing when one of them is a STOP, handled or not. The other way
+texts and changes nothing when one of them is a STOP (by its words or its `intent`), handled or not. The other way
 round, a STOP handled after a later START still stops: when in doubt, no texts.
 A STOP from a blocked
 contact is not answered, and holds when the block is lifted.

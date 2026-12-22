@@ -132,7 +132,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      const html=primary?guestDocument(edition.html,url,directory):edition.html;
+      const html=primary?guestDocument(edition.html,url,directory,undefined,staticFiles):edition.html;
       const page=primary && url.searchParams.has('card')?shareHTML(url,{...edition,html}):html;
       return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
     }
