@@ -99,12 +99,13 @@ def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
 
 
 def test_a_missing_depth_is_never_a_way_through(tmp_path, monkeypatch):
-    # The wall has gaps without a usable depth: the declared value, sentinels nobody declared, and a line one pixel wide.
+    # The wall has gaps full of water, each with a line one pixel wide that has no usable depth: the declared value, and
+    # values nobody declared, below and above every real one.
     z, transform = coast((-6, -20, -5, 10))
     wall = slice(740, 750)
-    for k, value in enumerate((-50.0, -9999.0, -30740.5, -np.inf, np.nan)):
-        z[770 + 10 * k:780 + 10 * k, wall] = value
-    z[820:830, wall], z[820:830, 745] = -10.0, -50.0
+    for k, value in enumerate((-50.0, -9999.0, -30740.5, -np.inf, np.nan, np.inf, 9999.0, 1e20)):
+        z[770 + 10 * k:780 + 10 * k, wall] = -10.0
+        z[770 + 10 * k:780 + 10 * k, 745] = value
     assert reader(tmp_path, monkeypatch, z, transform, {"coast": PORT}, nodata=-50.0)("coast", PORT)["coast"]["behind"] > 20
     # The same place with a real depth is a way through, and the straight line stands.
     z[790:800, wall] = -10.0
@@ -122,6 +123,8 @@ def test_a_route_does_not_start_past_missing_depths():
     for value, found in ((5.0, {}), (np.nan, None)):
         z[790:810, 790:810] = value
         assert bw.port_distances(bw.Sea(z, transform, PORT), [block("sea", 35.5, -120.0)]) == found
-    # All water again, but the grid stops half a mile north of the port: what lies past its edge is not known either.
+    # All water again, but the grid stops half a mile north of the port, or inside the port's own cell: what lies past its
+    # edge is not known either.
     z[790:810, 790:810] = -10.0
-    assert bw.port_distances(bw.Sea(z[:795], transform, PORT), [block("sea", 35.5, -120.0)]) is None
+    for rows in (795, 800):
+        assert bw.port_distances(bw.Sea(z[:rows], transform, PORT), [block("sea", 35.5, -120.0)]) is None

@@ -36,9 +36,14 @@ STEP_MIN = 0.25                # the route grid, minutes of arc (about 460 m nor
 RADIUS_NM = 60.0
 MIN_EXTRA_NM = 0.5             # a smaller detour changes no map: a block is about this wide
 GRID_ERROR = 1.03              # a route in 16 directions is up to 3 percent longer than the line it follows
-DEEPEST_M = -9000.0            # a value below this is a missing depth the file does not declare, such as -9999
+USABLE_M = -9000.0, 9000.0     # a value outside these is a missing depth the file does not declare, such as -9999 or infinity
 START_NM = 3.0                 # a port further than this from open water has no route here
 MOVES = [(i, j) for i in range(-2, 3) for j in range(-2, 3) if math.gcd(i, j) == 1]
+
+
+def usable(z):
+    """Where the depth grid holds a real depth or height. Every other value, also not-a-number, is a missing depth."""
+    return (z >= USABLE_M[0]) & (z <= USABLE_M[1])
 
 
 def passes(wet, i: int, j: int, di: int, dj: int) -> bool:
@@ -103,27 +108,26 @@ class Sea:
         n = math.ceil((RADIUS_NM + 2) / STEP_MIN)
         m = math.ceil((RADIUS_NM + 2) / STEP_MIN / self.cos)
         self.mid = n, m
-        self.pixel, self.shape = ~transform, (z.shape[1], z.shape[0])
+        self.pixel = ~transform
         rows = [self._cut(port[1], port[0] + (i - n + d) * step, 1) for i in range(2 * n + 1) for d in (0.5, -0.5)]
         cols = [self._cut(port[1] + (j - m + d) * step, port[0], 0) for j in range(2 * m + 1) for d in (-0.5, 0.5)]
         wet = np.zeros((2 * n + 1, 2 * m + 1), bool)
         self.unknown = ~wet
         for i in range(2 * n + 1):
-            band = z[rows[2 * i]:rows[2 * i + 1]]
-            if not band.size:
+            if not 0 <= rows[2 * i] < rows[2 * i + 1] <= z.shape[0]:
                 continue
-            total, missing = (np.concatenate([[0], np.cumsum(x.sum(axis=0))]) for x in (band < 0, ~(band >= DEEPEST_M)))
+            band = z[rows[2 * i]:rows[2 * i + 1]]
+            total, missing = (np.concatenate([[0], np.cumsum(x.sum(axis=0))]) for x in (band < 0, ~usable(band)))
             for j in range(2 * m + 1):
                 a, b = cols[2 * j], cols[2 * j + 1]
-                self.unknown[i, j] = b <= a or missing[b] > missing[a]
+                self.unknown[i, j] = not 0 <= a < b <= z.shape[1] or missing[b] > missing[a]
                 wet[i, j] = not self.unknown[i, j] and total[b] - total[a] >= 0.5 * band.shape[0] * (b - a)
         self.wet = open_water(wet)
 
     def _cut(self, lon: float, lat: float, axis: int) -> int:
-        """The depth grid's column (axis 0) or row (axis 1) at a place, held inside the grid."""
+        """The depth grid's column (axis 0) or row (axis 1) at a place; it can lie outside the grid."""
         p = self.pixel
-        at = p.a * lon + p.b * lat + p.c if axis == 0 else p.d * lon + p.e * lat + p.f
-        return min(self.shape[axis], max(0, round(at)))
+        return round(p.a * lon + p.b * lat + p.c if axis == 0 else p.d * lon + p.e * lat + p.f)
 
     def cell(self, lat: float, lon: float) -> tuple[int, int]:
         return round((lat - self.port[0]) * 60 / STEP_MIN) + self.mid[0], round((lon - self.port[1]) * 60 / STEP_MIN) + self.mid[1]
@@ -181,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         if not src.crs or not src.crs.is_geographic:
             raise SystemExit("the grid is not in latitude and longitude")
         z, transform = src.read(1, masked=True).astype("float32").filled(np.nan), src.transform
-    print("no usable depth, never crossed:", int((~(z >= DEEPEST_M)).sum()), "of", z.size, "places")
+    print("no usable depth, never crossed:", int((~usable(z)).sum()), "of", z.size, "places")
     found = {}
     for port, point in sorted(ports.items()):
         found[port] = port_distances(Sea(z, transform, point), blocks)
