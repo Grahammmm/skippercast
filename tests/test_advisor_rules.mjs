@@ -38,6 +38,9 @@ function regulationFiles() {
   return [...paths].map(p => ({path: p, data: read(`../${p}`)}));
 }
 
+/** The newest review date in the published files: a clock after it stays valid each time the sources are reviewed again. */
+const latestReview = () => Math.max(...regulationFiles().flatMap(f => [f.data.reviewed_at, ...Object.values(f.data.sources).map(s => s.reviewed_at)]).filter(Boolean).map(d => Date.parse(d)));
+
 function seeded(now = T0) {
   const {sql, db} = advisorDatabase();
   sql.exec(importer.rulesSql(importer.importRows(now, reviewedBy(importer.regulationFiles(), now))));
@@ -290,7 +293,7 @@ dbTest('get_rules sends every rule that decides the trip day, for every fish and
 
 // AGE-3341: the checked date of a feed row was only the day it was imported.
 dbTest('a feed row carries the day a person checked its source, never the import time', async t => {
-  const now = Date.parse('2026-12-21T20:00:00Z');
+  const now = latestReview() + DAY;
   const {db, sql} = seeded(now);
   t.after(() => sql.close());
   const files = new Map(regulationFiles().map(f => [f.data.jurisdiction_id, f.data]));
@@ -321,7 +324,7 @@ test('a rule whose source has no valid review date stops the import; it is never
 });
 
 dbTest('a stored feed row with the import time gets its source date on the next import; an approved or edited row is left alone', async t => {
-  const now = Date.parse('2026-12-21T20:00:00Z'), old = '2026-12-09T15:00:00.000Z';
+  const now = latestReview() + 2 * DAY, old = new Date(latestReview() + DAY).toISOString();
   const {sql} = seeded(now);
   t.after(() => sql.close());
   const read = () => new Map(sql.prepare('SELECT id,species_key,reviewed_at,review_due,status,updated_by FROM advisor_rules').all().map(r => [r.id, r]));

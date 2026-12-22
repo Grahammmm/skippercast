@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, reviewedBy, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 // One region per groundfish management area: Northern, Mendocino, San Francisco, Central, Southern.
@@ -44,7 +44,7 @@ const WINDOWS_2026 = /open Apr 1 to (Dec 31|Sep 30|Jun 30)|open Jul 1 to Sep 30|
 function approved(feed) {
   const now = Date.parse('2026-12-20T18:00:00Z');
   const {sql, db} = advisorDatabase();
-  if (feed) sql.exec(importer.rulesSql(importer.importRows(now)));
+  if (feed) sql.exec(importer.rulesSql(importer.importRows(now, reviewedBy(importer.regulationFiles(), now))));
   sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
   sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
   return {sql, db};
