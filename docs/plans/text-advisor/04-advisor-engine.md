@@ -442,7 +442,7 @@ and the web chat route). Where the code differs from the text above:
   like the rules guard; no review is opened. The 480-character cap keeps
   sentences from the start, so the advisory survives it.
 - `TOOL_RESULT_MAX` (4000) lives in `tools/tool.ts`; the engine and the
-  planning brief share it.
+  planning brief share it. A tool can set its own `resultMax` (`get_rules` does).
 - New engine fixtures `trip-planning-brief` (the reply leads; no backstop) and
   `trip-planning-backstop` (the reply does not lead; the line is put first and
   logged); the model-turn runner checks `expect.log` / `expect.log_not`.

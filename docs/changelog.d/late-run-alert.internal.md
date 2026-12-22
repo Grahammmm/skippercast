@@ -1,0 +1,1 @@
+- The hourly check reports a NOAA forecast run at 14 hours old, before the app stops using it at 18.

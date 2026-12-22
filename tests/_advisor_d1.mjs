@@ -37,6 +37,16 @@ export function advisorDatabase() {
   return {sql, db};
 }
 
+/**
+ * Regulation files (import-rules.mjs regulationFiles) as if a person had reviewed each of them by `now`: for a test that replays a
+ * day before the files' own dates. The importer itself never moves a date.
+ */
+export function reviewedBy(files, now) {
+  const by = date => date && Date.parse(date) > now ? new Date(now).toISOString() : date;
+  return files.map(({jurisdiction, data}) => ({jurisdiction, data: {...data, reviewed_at: by(data.reviewed_at),
+    sources: Object.fromEntries(Object.entries(data.sources ?? {}).map(([id, s]) => [id, {...s, reviewed_at: by(s.reviewed_at)}]))}}));
+}
+
 /** A minimal R2 bucket: put/list(prefix, cursor, limit)/delete(keys). */
 export function fakeBucket(keys = []) {
   const store = new Set(keys);
