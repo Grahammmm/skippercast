@@ -9,6 +9,8 @@ import os
 import shlex
 import subprocess
 
+import pytest
+
 from scripts.relief import provision_shots as P
 from scripts.relief import run_region as rr
 
@@ -86,6 +88,25 @@ def test_an_installed_package_at_another_version_than_the_pin_is_refused(tmp_pat
     assert rr.shots_runtime_problem(config) is None
     (stale / 'package.json').write_text('{"dependencies": ')
     assert 'package.json cannot be read' in str(rr.shots_runtime_problem(config))
+
+
+@pytest.mark.parametrize('damaged', [
+    '[]', 'null', '{"dependencies": []}', '{"dependencies": null}', '{"devDependencies": "x"}',
+    '{"dependencies": {"later": null}}', '{"devDependencies": {"esbuild": 1}}'])
+def test_a_checkout_manifest_of_the_wrong_shape_is_refused(tmp_path, damaged):
+    """#4865 RETURN: parseable JSON of another shape raised instead of refusing."""
+    root = checkout(tmp_path / 'root')
+    (root / 'package.json').write_text(damaged)
+    assert 'package.json cannot be read' in str(rr.shots_runtime_problem(rr.Config(node_modules=root / 'node_modules')))
+
+
+@pytest.mark.parametrize('damaged', ['[]', 'null', '"6.22.0"'])
+def test_an_installed_manifest_of_the_wrong_shape_is_refused(tmp_path, damaged):
+    root = checkout(tmp_path / 'root', packages=('@playwright/test', 'esbuild', 'later'))
+    (root / 'package.json').write_text('{"dependencies": {"later": "^6.0.0"}}\n')
+    (root / 'node_modules/later/package.json').write_text(damaged)
+    problem = str(rr.shots_runtime_problem(rr.Config(node_modules=root / 'node_modules')))
+    assert 'damaged package.json for later' in problem
 
 
 def test_the_printed_recovery_command_runs_as_displayed(tmp_path):

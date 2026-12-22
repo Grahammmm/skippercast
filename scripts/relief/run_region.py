@@ -460,13 +460,22 @@ def shots_runtime_problem(cfg):
         declared = {}
     except (OSError, ValueError) as exc:
         return f'shots-runtime: {manifest} cannot be read: {exc}'
-    pins = {**(declared.get('devDependencies') or {}), **(declared.get('dependencies') or {})}
+    if not isinstance(declared, dict):
+        return f'shots-runtime: {manifest} cannot be read: not a JSON object'
+    development, runtime = (declared.get(key, {}) for key in ('devDependencies', 'dependencies'))
+    if not all(isinstance(table, dict) and all(isinstance(pin, str) for pin in table.values())
+               for table in (development, runtime)):
+        return f'shots-runtime: {manifest} cannot be read: a dependency list is not names to version strings'
+    pins = {**development, **runtime}
     missing, other = [], []
-    for name in dict.fromkeys((*SHOTS_PACKAGES, *sorted(declared.get('dependencies') or ()))):
+    for name in dict.fromkeys((*SHOTS_PACKAGES, *sorted(runtime))):
         try:
             installed = json.loads((cfg.node_modules / name / 'package.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             missing.append(name)
+            continue
+        if not isinstance(installed, dict):
+            other.append(f'a damaged package.json for {name}')
             continue
         pin = pins.get(name, '')
         if re.fullmatch(r'\d+\.\d+\.\d+([-+][\w.+-]+)?', pin) and installed.get('version') != pin:
