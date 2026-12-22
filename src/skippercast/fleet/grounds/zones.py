@@ -71,6 +71,8 @@ MISSING = -9999
 CRFS_FIELDS = ("BlockBox", "CPUA_All", "All_21_24", "Samples", "Catch", "Trip")
 AREA_FIELDS = ("NAME", "Type")
 SHARE_STEPS = 12               # a block's protected share is sampled on a 12 x 12 grid (about 150 m apart)
+EDGE_DEG = 1e-9                # a hole's corner this close to its outer ring touches it (about 0.1 mm)
+MIN_AREA_DEG2 = 1e-12          # a ring with less surface than this (about 0.01 m2) is a line or a point
 EARTH_NM = 3440.065
 
 
@@ -250,6 +252,7 @@ def _fetch(get: Callable[[str], http.Response], layer_url: str, bbox: tuple[floa
     if missing:
         raise ValueError(f"{label} layer schema changed: missing {missing}")
     features: list[dict] = []
+    last: list[dict] = []
     while True:
         query = {"where": "1=1", "geometry": ",".join(f"{v:.4f}" for v in bbox),
                  "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
@@ -259,8 +262,11 @@ def _fetch(get: Callable[[str], http.Response], layer_url: str, bbox: tuple[floa
         if "error" in doc or "features" not in doc:
             raise ValueError(f"{label} query failed: {str(doc.get('error'))[:200]}")
         features += doc["features"]
-        if not doc.get("exceededTransferLimit") or not doc["features"]:
+        if not doc.get("exceededTransferLimit"):
             break
+        if not doc["features"] or doc["features"] == last:   # more is promised, but this page did not advance
+            raise ValueError(f"{label} answer is incomplete: it stopped after {len(features)} features")
+        last = doc["features"]
     return features, {"data_last_edit": (meta.get("editingInfo") or {}).get("dataLastEditDate"),
                       "name": meta.get("name")}
 
@@ -271,9 +277,12 @@ def parse_areas(features: Iterable[Mapping[str, Any]]) -> list[Area]:
     areas = []
     for f in features:
         name = str((f.get("attributes") or {}).get("NAME") or "").strip()
-        rings = tuple(tuple((float(x), float(y)) for x, y, *_ in ring)
-                      for ring in (f.get("geometry") or {}).get("rings") or [])
-        if not name or not rings or any(len(ring) < 4 for ring in rings):
+        try:
+            rings = tuple(tuple((float(x), float(y)) for x, y, *_ in ring)
+                          for ring in (f.get("geometry") or {}).get("rings") or [])
+        except (TypeError, ValueError):
+            rings = ()
+        if not name or not _readable(rings):
             raise ValueError("protected-area feature without a name or a readable boundary")
         areas.append(Area(name, rings))
     if not areas:
@@ -289,8 +298,54 @@ def _crosses(x: float, y: float, ring: Sequence[tuple[float, float]]) -> bool:
     return hit
 
 
+def _signed_area(ring: Sequence[tuple[float, float]]) -> float:
+    """Square degrees, positive when clockwise; measured from the first corner so a small ring keeps its digits."""
+    x0, y0 = ring[0]
+    return sum((x2 - x0) * (y1 - y0) - (x1 - x0) * (y2 - y0) for (x1, y1), (x2, y2) in zip(ring, ring[1:])) / 2
+
+
 def _clockwise(ring: Sequence[tuple[float, float]]) -> bool:
-    return sum((x2 - x1) * (y2 + y1) for (x1, y1), (x2, y2) in zip(ring, (*ring[1:], ring[0]), strict=True)) > 0
+    return _signed_area(ring) > 0
+
+
+def _on_edge(x: float, y: float, ring: Sequence[tuple[float, float]]) -> bool:
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) or 1.0)))
+        if math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= EDGE_DEG:
+            return True
+    return False
+
+
+def _inner_point(ring: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """A point inside the ring: the middle of its widest stretch, halfway between two corner latitudes."""
+    lats = sorted({y for _, y in ring})
+    low, high = max(zip(lats, lats[1:]), key=lambda pair: pair[1] - pair[0])
+    y = (low + high) / 2
+    cuts = sorted((x2 - x1) * (y - y1) / (y2 - y1) + x1
+                  for (x1, y1), (x2, y2) in zip(ring, ring[1:]) if (y1 > y) != (y2 > y))
+    west, east = max(zip(cuts[::2], cuts[1::2]), key=lambda pair: pair[1] - pair[0])
+    return (west + east) / 2, y
+
+
+def _readable(rings: Sequence[Sequence[tuple[float, float]]]) -> bool:
+    """Whether the rings draw closed water: finite closed rings with a surface, and every hole inside an outer ring.
+
+    A ring drawn the wrong way round reads as a hole, that is as open water. So each hole must lie in one outer ring
+    and must open water that is closed without it."""
+    for ring in rings:
+        if (len(ring) < 4 or ring[0] != ring[-1] or not all(abs(x) <= 180 and abs(y) <= 90 for x, y in ring)
+                or abs(_signed_area(ring)) < MIN_AREA_DEG2):
+            return False
+    outers = [r for r in rings if _clockwise(r)]
+    holes = [r for r in rings if not _clockwise(r)]
+    for hole in holes:
+        if not any(all(_crosses(*p, outer) or _on_edge(*p, outer) for p in hole) for outer in outers):
+            return False
+        point = _inner_point(hole)
+        if sum(_crosses(*point, r) for r in outers) <= sum(_crosses(*point, r) for r in holes if r is not hole):
+            return False
+    return bool(outers)
 
 
 def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[str, ...]]:
