@@ -1,0 +1,1 @@
+- Guide pages for fifteen more California fish: brown, China, grass, kelp, olive, yellowtail, widow, starry and greenspotted rockfish, treefish, rock greenling, opaleye, halfmoon, white croaker and yellowfin croaker. Seven include the state's eating advice.
