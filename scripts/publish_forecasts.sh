@@ -8,11 +8,12 @@ out=var/forecasts
 pub=var/forecasts-published
 mkdir -p var
 
-# This folder only carries "$out" to the branch. What an earlier cycle of this job left in it (a new index.json without
-# a new run, or tiles whose push failed) was never published, and --load refuses a changed folder in every later cycle.
-bash scripts/publish_branch_snapshot.sh --discard forecasts "$pub"
 # Reloaded only when another job (the manual Forecast tiles workflow) published.
 bash scripts/publish_branch_snapshot.sh --load forecasts "$pub"
+# --load refuses a changed folder, so "$pub" now holds only what is published. What this run adds and does not publish
+# (a new index.json without a new run, tiles whose push failed) is undone here, or every later cycle would be refused.
+# Set only after --load: work that was in the folder before this run is never touched.
+trap 'git -C "$pub" reset -q --hard; git -C "$pub" clean -q -fd' EXIT
 
 # FORCE=1 rebuilds every model even when its newest cycle is already published.
 python -m skippercast.forecast.build --output "$out" --previous "$pub" ${FORCE:+--force} > var/forecast-build.json

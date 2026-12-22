@@ -261,72 +261,45 @@ esac
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], run)
 
-    def unsaved_work(self, path):
-        """A commit, then one tracked, one untracked and one ignored file that exist nowhere else."""
-        (path / '.gitignore').write_text('*.secret\n')
-        (path / 'tracked.txt').write_text(f'committed in {path.name}')
-        self.git('add', '.gitignore', 'tracked.txt', cwd=path)
-        self.git('commit', '-q', '-m', 'work', cwd=path)
-        work = {'tracked.txt': 'work in progress', 'new.txt': 'not added', 'local.secret': 'ignored'}
-        for name, text in work.items():
-            (path / name).write_text(text)
-        return lambda: ({name: (path / name).read_text() for name in work if (path / name).exists()} == work,
-                        self.git('rev-parse', 'HEAD', cwd=path))
+    def test_a_copy_that_stops_halfway_is_made_good_by_the_next_cycle(self):
+        self.assertEqual(self.forecast_cycle('12Z', '22:37').returncode, 0)
+        (self.checkout / 'var' / 'forecasts' / 'new.json').write_text('{}')
+        readme = self.checkout / 'docs' / 'forecast-data.md'
+        readme.rename(readme.with_suffix('.away'))  # the step after the copy fails, before anything is staged
+        self.assertNotEqual(self.forecast_cycle('18Z', '23:07').returncode, 0)
+        readme.with_suffix('.away').rename(readme)
+        out = self.forecast_cycle('18Z', '23:37')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        files = self.remote_files('forecasts')
+        self.assertEqual((files['gfs_global/manifest.json'], files['new.json']), ('18Z', '{}'))
 
-    def test_forecast_cleanup_refuses_every_folder_the_publisher_did_not_make(self):
-        # The branch exists on origin and is not what these folders hold, so --load would check it out over them too.
-        self.seed_history('forecasts', 1)
-        remote = self.remote_head('forecasts')
+    def test_a_cycle_never_drops_work_it_did_not_write(self):
+        # The staging folder of another checkout, with work not pushed yet, moved to where this checkout keeps its own:
+        # a plain repository before the branch exists on origin, a worktree after that.
         pub = self.checkout / 'var' / 'forecasts-published'
         pub.parent.mkdir()
-        checkout_work = self.unsaved_work(self.checkout)
-        clone = self.clone('colleague')
-        clone_work = self.unsaved_work(clone)
-        neighbor = self.load('forecasts', 'var/forecasts-published', cwd=clone)  # the staging folder of another checkout
-        (neighbor / 'tiles.bin').write_text('not pushed yet')
-        worktree = self.base / 'worktree'
-        self.git('worktree', 'add', '-q', '-b', 'topic', str(worktree), cwd=self.checkout)
-        worktree_work = self.unsaved_work(worktree)
-        before = checkout_work(), clone_work(), worktree_work()
-        self.assertEqual([kept for kept, _ in before], [True] * 3)
-        def refused():
-            out = self.forecast_cycle('12Z', '22:37')
-            self.assertNotEqual(out.returncode, 0)
-            self.assertIn('not a published-feed repository', out.stderr)
-
-        for name, target in (('this checkout', self.checkout), ('another clone', clone), ("another checkout's staging folder", neighbor)):
-            with self.subTest(link_to=name):
-                pub.symlink_to(target)
-                refused()
-                pub.unlink()
-        with self.subTest('a plain folder'):
-            pub.mkdir()
-            refused()
-            pub.rmdir()
-        with self.subTest('another clone in its place'):
-            clone.rename(pub)
-            refused()
-            pub.rename(clone)
-        with self.subTest('a worktree of this checkout in its place'):
-            self.git('worktree', 'move', str(worktree), str(pub), cwd=self.checkout)
-            refused()
-            self.git('worktree', 'move', str(pub), str(worktree), cwd=self.checkout)
-        self.assertEqual((checkout_work(), clone_work(), worktree_work()), before)
-        self.assertEqual((neighbor / 'tiles.bin').read_text(), 'not pushed yet')
-        self.assertEqual(self.remote_head('forecasts'), remote)
+        for name, seeded in (('repository', False), ('worktree', True)):
+            with self.subTest(name):
+                if seeded:
+                    self.seed_history('forecasts', 1)
+                other = self.clone(f'other-{name}')
+                staging = self.load('forecasts', 'var/forecasts-published', cwd=other)
+                (staging / 'latest.json').write_text('work in progress')
+                (staging / 'tiles.bin').write_text('not pushed yet')
+                if seeded:
+                    self.git('worktree', 'move', str(staging), str(pub), cwd=other)
+                else:
+                    staging.rename(pub)
+                out = self.forecast_cycle('12Z', '22:37')
+                self.assertEqual(out.returncode, 1)
+                self.assertIn('var/forecasts-published is dirty', out.stderr)
+                self.assertEqual(((pub / 'latest.json').read_text(), (pub / 'tiles.bin').read_text()),
+                                 ('work in progress', 'not pushed yet'))
+                pub.rename(self.base / f'kept-{name}')
+        self.assertEqual(list(self.remote_files('forecasts')), ['latest.json'])
         # The control: with nothing in the way the same cycle publishes.
         self.assertEqual(self.forecast_cycle('12Z', '22:37').returncode, 0)
         self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], '12Z')
-
-    def test_discard_needs_the_branch_the_folder_was_loaded_for(self):
-        pub = self.load('conditions', 'var/live-published')
-        (pub / 'latest.json').write_text('not pushed yet')
-        out = self.run_script('--discard', 'forecasts', 'var/live-published')
-        self.assertEqual(out.returncode, 1)
-        self.assertIn('not a published-feed repository', out.stderr)
-        self.assertEqual((pub / 'latest.json').read_text(), 'not pushed yet')
-        self.assertEqual(self.run_script('--discard', 'conditions', 'var/live-published').returncode, 0)
-        self.assertFalse((pub / 'latest.json').exists())
 
 
 class WiringTests(unittest.TestCase):

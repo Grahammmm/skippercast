@@ -9,11 +9,6 @@
 #       <dir> on their commit (and discards local changes). When HEAD matches
 #       origin, refuse local changes and leave the directory intact.
 #
-#   scripts/publish_branch_snapshot.sh --discard <branch> <dir>
-#       Drop everything in <dir> that was never published. Only for a <dir> that
-#       --load itself created for <branch>; a link, a plain folder or any other
-#       repository is refused untouched. Nothing to do when <dir> does not exist.
-#
 #   scripts/publish_branch_snapshot.sh <branch> <dir> <message>
 #       Commit everything in <dir> (git add -A: the directory IS the snapshot)
 #       as a commit with no parent and force-push it with a lease on the commit
@@ -35,30 +30,12 @@ own_repo() {  # <dir> must be its own repository or worktree, never a folder ins
     echo "::error title=Feed branch::$1 is not a published-feed repository" >&2; return 1; }
 }
 
-owner_mark() {  # the file in <dir>'s own git directory where --load notes the branch it created <dir> for
-  local gitdir
-  gitdir=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
-  echo "$gitdir/skippercast-feed-branch"
-}
-
-discard() {
-  local branch=$1 dir=$2 mark
-  [ -e "$dir" ] || [ -L "$dir" ] || return 0
-  if [ -L "$dir" ] || ! mark=$(owner_mark "$dir") || [ "$(cat "$mark" 2>/dev/null)" != "$branch" ]; then
-    echo "::error title=Feed branch::$dir is not a published-feed repository that --load made for $branch; left untouched. Move it away to continue" >&2
-    return 1
-  fi
-  own_repo "$dir"
-  git -C "$dir" reset -q --hard
-  git -C "$dir" clean -q -fdx
-}
-
 remote_head() {  # sha of origin's <branch>, or empty when it does not exist
   git ls-remote origin "refs/heads/$1" | cut -f1
 }
 
 load() {
-  local branch=$1 dir=$2 remote current status mark
+  local branch=$1 dir=$2 remote current status
   remote=$(remote_head "$branch")
   if [ -d "$dir" ]; then
     own_repo "$dir"
@@ -92,8 +69,6 @@ load() {
     header=$(git config --get http.https://github.com/.extraheader || true)
     if [ -n "$header" ]; then git -C "$dir" config http.https://github.com/.extraheader "$header"; fi
   fi
-  mark=$(owner_mark "$dir")
-  echo "$branch" > "$mark"
 }
 
 publish() {
@@ -121,9 +96,6 @@ publish() {
 if [ "${1:-}" = "--load" ]; then
   [ $# -eq 3 ] || { echo "usage: $0 --load <branch> <dir>" >&2; exit 2; }
   load "$2" "$3"
-elif [ "${1:-}" = "--discard" ]; then
-  [ $# -eq 3 ] || { echo "usage: $0 --discard <branch> <dir>" >&2; exit 2; }
-  discard "$2" "$3"
 else
   [ $# -eq 3 ] || { echo "usage: $0 <branch> <dir> <message>" >&2; exit 2; }
   publish "$1" "$2" "$3"
