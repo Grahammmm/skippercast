@@ -84,24 +84,28 @@ const PARTLY = /^[^,]*\b(?:about(?! any(?:thing|more))|until|till|unless|except|
  */
 const NOT_SURE = /\b(?:water|sink\w*|sank|mayday|overboard|(?<!\bfor (?:all )?(?:the|your|ur) )help|911|coast guard|hurt|bleed\w*|drown\w*|rescue|emergency|stuck|strand\w*|rocks?|reef|fire|smoke|fog|swell|leak\w*|injur\w*|breath\w*|capsiz\w*|adrift|chest|chok\w*|swept|fell (?:off|down|from|over)|cliff|bluff|bilge|without (?:him|her|them)|giving out|cant (?:stand|feel|move|see|swim)|agua|hund\w*|ayuda|auxilio|socorro|emergencia|herid\w*|ahog\w*|fuego|incendio|cayo|rocas?|muelle|orilla|corriente|respira\w*|aire|quitarme la vida)\b|\b(?:solo|solamente|nomas) (?:el|la|los|las|alertas|quiero|manden|mandenme)\b|\bpero (?:yo|si|sigan)\b/;
 
-/** What somebody may want to keep. After the request, naming one is enough: "stop texting me, weather alerts are fine". */
-const TOPIC = '(?:alerts?|warnings?|advisor(?:y|ies)|forecasts?|reminders?|notices?|updates?|reports?(?! (?:you|u|this|it|them)\\b)|conditions|weather|tides?|closures?|confirmations?|rule changes?)';
-const POLITELY = '(?:(?:please|pls|plz|just|only|also|do|still|you can|u can|feel free to) )*';
+/**
+ * Something to keep, anywhere outside the request: a kind of text ("weather alerts are fine"), "keep", "only the ...", or a clause
+ * that asks ("but send me the tides"). Naming one is enough, on either side: the words alone cannot tell "your alerts are useless,
+ * please stop" from "I love the alerts, please stop", and the model can ask. Not "you keep texting me" or "text me again and I
+ * call my lawyer".
+ */
+const TOPIC = 'alerts?|warnings?|advisor(?:y|ies)|forecasts?|reminders?|notices?|updates?|reports?(?! (?:you|u|this|it|them)\\b)|conditions|weather|tides?|closures?|confirmations?|rule changes?|alertas?';
 const SEND = '(?:send|tell (?:me|us)|text|txt|message|msg|give|continue|resume|allow|notify|alert|warn|let (?:me|us) know|leave (?:\\w+ ){1,3}on)';
-/** Anywhere: something is to stay ("keep weather alerts", "only the closures", "but send me the tides"). "You keep texting me" is not that. */
-const KEEPS = new RegExp([
-  'keep(?! (?:texting|messaging|contacting|bothering|spamming|harassing|blowing|getting|receiving|up)\\b)',
-  'still (?:the|my|your|sending|send|them|want|like|coming)', '(?:just|only) (?:the|send|want)',
-  `(?<!\\b(?:dont|not|never|longer) )(?:want|need|like) (?:to \\w+ )?(?:(?:the|my|your|some) )?(?:\\w+ )?${TOPIC}`, `(?:just|only) (?:\\w+ ){0,2}${TOPIC}`, `${TOPIC}(?: \\w+){0,2} (?:only|fine|ok|okay|good|great|welcome|on|useful|helpful)`,
-].map(source => `\\b(?:${source})\\b`).join('|'));
-/** A clause that asks for something: "but send me the tides". Not "text me again and I call my lawyer". */
-const SENDS = `(?:^|, |\\b(?:and|but|then|instead) )${POLITELY}${SEND}\\b(?!(?: me| us)? (?:again|one more|once more|any ?more)\\b)`;
+const WISH = [
+  `\\b(?:${TOPIC})\\b`, '\\bkeep(?! (?:texting|messaging|contacting|bothering|spamming|harassing|blowing|getting|receiving|up)\\b)',
+  '\\bstill (?:the|my|your|sending|send|them|want|like|coming)\\b', '\\b(?:just|only) (?:the|send|want)\\b',
+  `(?:^|, |\\b(?:and|but|then|instead) )(?:(?:please|pls|plz|just|only|also|do|still|you can|u can|feel free to) )*${SEND}\\b(?!(?: me| us)? (?:again|one more|once more|any ?more)\\b)`,
+].join('|');
 /** After the request any "but" is enough too: "stop texting me, but if a storm comes ...". */
-const WANTS_BEFORE = new RegExp(SENDS), WANTS_AFTER = new RegExp(`\\b(?:${TOPIC}|alertas?|(?:but|pero|menos)(?! (?:thanks|thank you|thx|gracias)\\b))\\b|${SENDS}`);
+const WISH_BEFORE = new RegExp(WISH), WISH_AFTER = new RegExp(`${WISH}|\\b(?:but|pero|menos)\\b(?! (?:thanks|thank you|thx|gracias)\\b)`);
+
+/** The last words of a sentence that says why: "too many texts, please stop", "this is spam, stop". */
+const ENDS = /(?<=, |(?:,| so| and| but) (?:please|pls|plz) )(?:stop|unsubscribe)(?: (?:it|now|this))?$/g;
 
 const asks = (words: string, patterns: readonly RegExp[], notTheirs: RegExp): boolean => patterns.some(pattern => [...words.matchAll(pattern)].some(match => {
   const before = words.slice(0, match.index).replace(/(?:please|pls|plz|por favor) $/, ''), after = words.slice(match.index + match[0].length);
-  return (THEIRS.test(before) || !notTheirs.test(before)) && !PARTLY.test(after) && !WANTS_BEFORE.test(before) && !WANTS_AFTER.test(after);
+  return (THEIRS.test(before) || !notTheirs.test(before)) && !PARTLY.test(after) && !WISH_BEFORE.test(before) && !WISH_AFTER.test(after);
 }));
 
 /** Nothing but the request: "please stop", "can you stop?", "No thanks, stop", "I asked you to stop", "stop and unsubscribe". */
@@ -118,21 +122,20 @@ const NAMED = new RegExp(`\\n[ \\t]*(?:[-–—]+\\s*)?${NAME}(?: ${NAME}){0,2}\
 /** The language of a clear request to end the texts anywhere in the message, or null. */
 export function optOutInside(text: string): Found {
   const found = request(text);
-  const words = wordsOf(text);
-  return found && !NOT_SURE.test(words) && !KEEPS.test(words) && !mayBeDanger(text) ? found : null;
+  return found && !NOT_SURE.test(wordsOf(text)) && !mayBeDanger(text) ? found : null;
 }
 
 function request(text: string): Found {
   const sentences = text.trim().replace(NAMED, '').split(/(?<=[.!?;])\s+|\n+/).map(s => s.trim()).filter(s => s && !SIGNED.test(wordsOf(s)));
-  // Another sentence may ask for something: "Stop texting me. Send me the tides".
-  const said = sentences.map(wordsOf), firstWish = said.findIndex(s => WANTS_BEFORE.test(s)), lastWish = said.findLastIndex(s => WANTS_AFTER.test(s));
+  // Every way to STOP below looks at the rest of its own sentence (asks) and at the other ones: "Stop texting me. Send me the tides".
+  const said = sentences.map(wordsOf), firstWish = said.findIndex(s => WISH_BEFORE.test(s)), lastWish = said.findLastIndex(s => WISH_AFTER.test(s));
   const wishBeside = (i: number): boolean => lastWish > i || (firstWish >= 0 && firstWish < i);
   // "I never signed up. Please stop". Not the first sentence: "Stop! The bite is on".
   const last = text.includes('?') || wishBeside(said.length - 1) ? null : bare((said.at(-1) ?? '').replace(/ ,/g, ''));
   if (last) return last;
   for (const [i, words] of said.entries()) {
     if (wishBeside(i)) continue;
-    if (/(?:,|(?:,| so| and| but) (?:please|pls|plz)) (?:stop|unsubscribe)(?: (?:it|now|this))?$/.test(words)) return 'en';   // "too many texts, please stop", "this is spam, stop"
+    if (asks(words, [ENDS], EN_NOT)) return 'en';
     if (ABOUT.test(words) || (sentences[i]!.endsWith('?') && /^(?:no|zero) /.test(words))) continue;   // "no more texts?"
     if (asks(words, ES, ES_NOT)) return 'es';
     if (asks(words, EN, EN_NOT)) return 'en';
