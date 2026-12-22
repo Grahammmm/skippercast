@@ -1019,6 +1019,41 @@ test('select alerts for the chosen hours before showing regional notices or expi
   assert.match(draw(),/Window ended/);
 });
 
+// Duet #239: Coverage region links keep the Coverage language through the front door
+// and the guest then opens in it, for an area and for the Southern California place list.
+test('a Coverage region link opens the guest in the language chosen on Coverage',async()=>{
+  const {coverageModel,renderList}=await import('../dist/coverage-map.js');
+  const {frontDoor}=await import('../release/rebuild-a/server/worker/front-door.mjs');
+  const index=JSON.parse(await read(new URL('../dist/regions/index.json',import.meta.url)));
+  const rows=coverageModel(index).rows.filter(r=>['morro-bay','southern-california'].includes(r.id));
+  assert.equal(rows.length,2);
+  const worker=frontDoor({fetch:()=>assert.fail('a Coverage link reached the legacy app')},original,'candidate');
+  const entry=file('places');
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[entry],write:false,bundle:true,
+    format:'cjs',define:{'import.meta.url':JSON.stringify(pathToFileURL(join(root,entry)).href)}});
+  // An English browser with no guest choice, and a Spanish browser with an English guest choice.
+  for(const [lang,languages,choice] of [['es',['en-US'],null],['en',['es-MX'],'es']]){
+    const hrefs=[...renderList({...coverageModel(index),rows},lang,{checkDepth:false}).matchAll(/<a href="([^"]+)">/g)]
+      .map(m=>m[1].replaceAll('&amp;','&'));
+    assert.deepEqual(hrefs,['/?place=area-morro-bay&view=map&lang='+lang,'/?view=places&lang='+lang]);
+    for(const href of hrefs){
+      const response=await worker.fetch(new Request(new URL(href,'https://skippercast.com'),
+        {headers:{'Sec-Fetch-Mode':'navigate',Accept:'text/html'}}));
+      assert.equal(response.status,302,href);
+      const location=new URL(response.headers.get('location'),'https://skippercast.com');
+      assert.equal(location.pathname,scope);
+      assert.equal(location.searchParams.get('lang'),lang);
+      const module={exports:{}},documentElement={hasAttribute:k=>k==='data-guest-only'};
+      const localStorage={getItem:()=>choice,setItem(){}};
+      const history={replaceState(_state,_title,url){location.href=url.href;}};
+      runInNewContext(outputFiles[0].text,{module,URL,location,history,localStorage,navigator:{languages},
+        document:{documentElement,querySelector:()=>null}});
+      assert.equal(await module.exports.loadLanguage(),true);
+      assert.equal(documentElement.lang,lang,href);
+    }
+  }
+});
+
 test('the guest uses browser order only when the link and device give no language',async()=>{
   const entry=file('places');
   const {outputFiles}=await build({absWorkingDir:root,entryPoints:[entry],write:false,bundle:true,

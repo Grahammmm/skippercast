@@ -41,4 +41,4 @@ Text Advisor transcripts, photos, videos, contact data (phone numbers, Instagram
 
 Charter fleet registry data (operator and vessel records, contacts and facts), OSINT agent output and manifests, AIS positions and outreach notes are private records too: they stay in D1 or under the fleet `var/` directory and never enter the repository. Fleet fixtures are synthetic (invented boats, 555-01XX numbers, listed handles, `999xxxxxx` MMSIs), and the same scan covers `tests/fixtures/fleet/` and `docs/plans/charter-fleet/` ([design § 17](docs/plans/charter-fleet/design.md#17-privacy-data-rights-and-repo-hygiene)).
 
-Use an issue to describe a concrete bug or proposed change. Include a minimal synthetic reproduction for bugs. Pull requests should explain the resulting behavior, evidence, and relevant tests. Record material changes in [CHANGELOG.md](CHANGELOG.md).
+Use an issue to describe a concrete bug or proposed change. Include a minimal synthetic reproduction for bugs. Pull requests should explain the resulting behavior, evidence, and relevant tests. Record material changes in a [changelog note](docs/operations/release-process.md#keeping-the-changelog).

@@ -282,9 +282,11 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
     // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
     const held = !previewBlocks(env, adapter) && await relayHold(env, adapter);
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
-    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until) VALUES(?,?,'out',?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at, held ? null : isoAt(until)).run();
-    if (!r.meta.changes) return false;   // a concurrent delivery got there first
+    // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
+    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until)
+      SELECT ?,?,'out',?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
+      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
+    if (!r.meta.changes) return false;   // a concurrent delivery got there first, or the contact is gone
     if (held) { advisorLog('warn', 'advisor_send_held', {reason: 'relay-down'}); return false; }
   }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
@@ -369,7 +371,8 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
       }
       case 'forget': {
         // The confirmation goes out first: the send needs the number, which the delete removes (02 § forget me).
-        sends += await sendText(env, deps, contact, message.id, index, t(action.language, 'forget_done'));
+        // None to a stopped contact: STOP means no outbound of any kind, and Twilio would refuse it (21610).
+        if (contact.status === 'active') sends += await sendText(env, deps, contact, message.id, index, t(action.language, 'forget_done'));
         const removed = await forgetContact(db, env.ADVISOR_MEDIA, contact.id, new Date(clock(deps)));
         advisorLog('info', 'advisor_forget', {...removed});
         break;

@@ -103,7 +103,7 @@ export type Action =
   | {type: 'log'; event: string; fields?: Record<string, unknown>}
   // TA-E1: the engine's commands and flows (04 § stage 1, 02 § retention and deletion, 03 § web linking, 08 § text admin).
   | {type: 'set_status'; status: 'stopped' | 'active'}               // STOP / START through contacts.ts applyStop / applyStart
-  | {type: 'forget'; language: Language}                              // send the confirmation, then forgetContact
+  | {type: 'forget'; language: Language}                              // send the confirmation (not to a stopped contact), then forgetContact
   | {type: 'export'; language: Language}                              // exportContact -> R2 -> a signed 24 h link by text
   | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string}  // inlineBytes: base64
   | {type: 'link_start'; phoneHash: string; phoneEnc: string; codeHash: string; expiresAt: number; codeText: string}

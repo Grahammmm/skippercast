@@ -190,6 +190,7 @@ function localCharters(p,assets){
     <div class="scene"><img src="${image}" alt="" width="820" height="240"></div>
     <p class="eyebrow">SkipperCast · Local operators</p>
     <h1>${heading}</h1>
+    <p>We don’t list individual ${p.name} boats yet. Book through one of these local operators instead.</p>
     <p>Check the operator’s site for your date. Confirm the check-in time, gear and full fare before you pay.</p>
     <div class="grid">${landings[p.id].map(([name,detail,url])=>{
       const u=new URL(url);

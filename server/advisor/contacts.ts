@@ -9,6 +9,7 @@
 // Storage is raw D1 statements, like server/auth.ts.
 import type {AdvisorContactRow, PhoneKeys} from './types.ts';
 import {hex, sha256, randomId} from './ids.ts';
+import {parseCommand} from './intents.ts';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -187,9 +188,13 @@ async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
  * owner_contact_id, and the admin queue gets a 'skipper' review 'owner_forgotten'.
  * TA-S1: social posts of its photos that never went out are deleted with their
  * reviews and cached caption lines (a posted one stays: the record of what was
- * published). The contact row goes last. The job_state keys named by its id (flow, web phone link, block,
+ * published). The contact row goes last; a stopped number's row is emptied instead
+ * (AGE-6621): under a new id it keeps the encrypted number, its keyed hash and
+ * 'stopped', nothing else, so an erase does not undo the STOP, and a new
+ * ADVISOR_PHONE_KEY carries it over like any contact (scripts/advisor/rekey-phones.mjs).
+ * A STOP still waiting in the queue, or being handled, counts too (eraseBatch). The job_state keys named by its id (flow, web phone link, block,
  * share, crew invitation) and any web visitor's pending link to its number go in the same batch. The
- * caller sends the confirmation text before this.
+ * caller sends the confirmation text before this (none to a stopped contact).
  */
 export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined, contactId: string, now: Date = new Date()): Promise<ForgetResult> {
   const id = requireId(contactId), at = now.toISOString();
@@ -210,7 +215,7 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
     db.prepare('DELETE FROM advisor_messages WHERE contact_id=?').bind(id),
     db.prepare('UPDATE advisor_reports SET contact_id=NULL,updated_at=? WHERE contact_id=?').bind(at, id),
     db.prepare('UPDATE advisor_boats SET owner_contact_id=NULL,updated_at=? WHERE owner_contact_id=?').bind(at, id),
-    db.prepare('DELETE FROM advisor_contacts WHERE id=?').bind(id),
+    db.prepare("DELETE FROM advisor_contacts WHERE id=? AND NOT (status='stopped' AND phone_hash IS NOT NULL)").bind(id),
     // TA-I3: the AC-1 share offer names one of the contact's photos (intake/anglers.ts shareKey).
     db.prepare('DELETE FROM job_state WHERE key=?').bind(`advisor.share.${id}`),
     // TA-A1: the one-time home-port question after a daily answer (answers/reports.ts homePortOnceKey).
@@ -242,9 +247,43 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   statements.push(db.prepare('DELETE FROM job_state WHERE key IN (?,?,?)').bind(`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.block.${id}`),
     db.prepare(`DELETE FROM job_state WHERE key LIKE 'advisor.link.%'
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
-  const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0);
+  // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP
+  // that landed after the caller read the contact still counts.
+  statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
+    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
+    WHERE id=?`).bind(randomId(), at, at, at, id));
+  const changes = await eraseBatch(db, id, statements);
   const n = (i: number) => changes[i] ?? 0;
-  return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8), posts: postIds.length ? n(12) : 0, r2Objects};
+  return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8) + n(changes.length - 1), posts: postIds.length ? n(12) : 0, r2Objects};
+}
+
+/** The contact's texts not handled yet. */
+const WAITING = "m.contact_id=? AND m.direction='in' AND m.channel<>'instagram_comment' AND m.status IN ('queued','processing')";
+const ERASE_TRIES = 5;
+
+/**
+ * Runs the erase as one batch and returns the changes of each statement. A STOP not handled yet would be deleted with the
+ * messages, so parseCommand reads every waiting text first, and one that is STOP marks the contact stopped. A text can still
+ * arrive between that read and the batch. SQL cannot judge it, so the batch then fails and undoes itself (`status` may
+ * not be null), and the texts are read again: nothing is erased, and nobody is opted out, on a text the parser has not read.
+ */
+async function eraseBatch(db: D1Database, id: string, statements: D1PreparedStatement[]): Promise<number[]> {
+  const waiting = async () => (await db.prepare(`SELECT m.id,m.body FROM advisor_messages m WHERE ${WAITING}`).bind(id).all<{id: string; body: string | null}>()).results;
+  let texts = await waiting();
+  for (let attempt = 1; ; attempt++) {
+    const read = new Set(texts.map(m => m.id)), stops = texts.filter(m => parseCommand(m.body ?? '') === 'stop').map(m => m.id);
+    try {
+      const results = await db.batch([
+        db.prepare(`UPDATE advisor_contacts SET status=NULL WHERE id=? AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING} AND m.id NOT IN (SELECT value FROM json_each(?)))`).bind(id, id, JSON.stringify([...read])),
+        db.prepare(`UPDATE advisor_contacts SET status='stopped' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM advisor_messages m WHERE ${WAITING} AND m.id IN (SELECT value FROM json_each(?)))`).bind(id, id, JSON.stringify(stops)),
+        ...statements]);
+      return results.slice(2).map(r => r.meta.changes ?? 0);
+    } catch (error) {
+      texts = await waiting();
+      // Any other failure is the caller's: the queue delivers the message again.
+      if (attempt >= ERASE_TRIES || texts.every(m => read.has(m.id))) throw error;
+    }
+  }
 }
 
 /**

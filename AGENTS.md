@@ -129,7 +129,9 @@ Ask only when a genuinely new decision needs the owner's authorization.
 
 - Imperative subject under 72 characters, then a body saying why.
 - Agents add their attribution trailer (`Co-Authored-By: ...`).
-- Material user-facing changes get a line in [CHANGELOG.md](CHANGELOG.md).
+- Material user-facing changes get a note: a new file `docs/changelog.d/<slug>.md`
+  holding one `- ` line. Do not edit `CHANGELOG.md` itself; open PRs would conflict
+  ([how](docs/operations/release-process.md#keeping-the-changelog)).
 
 ## Releases
 
