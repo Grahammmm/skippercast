@@ -174,6 +174,44 @@ class ProtectedTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 zones.parse_areas(bad)
 
+    def test_a_boundary_that_draws_no_closed_water_stops_the_build(self):
+        # Each of these used to be accepted beside a valid area, and its water then read as open.
+        good, box = area("Reserve", square(-120.1, 34.9, -119.9, 35.1)), square(-120.1, 34.9, -119.9, 35.1)
+        hole, island = square(-120.08, 34.92, -119.92, 35.08), square(-120.05, 34.95, -119.95, 35.05)
+        bad = {
+            "four times the same point": [[[-120.0, 35.0]] * 4],
+            "a speck without surface": [square(-120.0, 35.0, -119.9999999, 35.0000001)],
+            "a line there and back": [[[-120.1, 34.9], [-120.0, 35.0], [-119.9, 35.1], [-120.1, 34.9]]],
+            "not a number": [[[-120.1, 34.9], [-120.1, float("nan")], [-119.9, 35.1], [-120.1, 34.9]]],
+            "infinite": [[[-120.1, 34.9], [-120.1, float("inf")], [-119.9, 35.1], [-120.1, 34.9]]],
+            "no number at all": [[[-120.1, 34.9], [-120.1, None], [-119.9, 35.1], [-120.1, 34.9]]],
+            "not degrees": [square(-13370000.0, 4100000.0, -13350000.0, 4120000.0)],
+            "not closed": [box[:-1]],
+            "only a hole": [box[::-1]],
+            "a hole beside its outer ring": [box, square(-119.8, 34.9, -119.7, 35.1)[::-1]],
+            "a hole that sticks out of its outer ring": [box, square(-120.05, 34.95, -119.85, 35.05)[::-1]],
+            "a hole in a hole": [box, hole[::-1], island[::-1]],
+        }
+        for label, rings in bad.items():
+            with self.subTest(label), self.assertRaises(ValueError):
+                zones.parse_areas([good, area("Broken", *rings)])
+        # An island in a hole, and a hole that touches its outer ring, are ordinary shapes.
+        self.assertEqual(self.share(box, hole[::-1], island), (1.0, ("Reserve",)))
+        self.assertEqual(self.share(box, square(-120.05, 34.95, -119.9, 35.05)[::-1]), (0.0, ()))
+
+    def test_an_incomplete_answer_stops_the_build(self):
+        # The layer says there is more, but the next page is empty or the same page again.
+        first = [FAR_AREA]
+        for second in ([], first):
+            pages = [{"features": first, "exceededTransferLimit": True},
+                     {"features": second, "exceededTransferLimit": True}]
+
+            def get(url, pages=pages):
+                meta = {"fields": [{"name": n} for n in zones.AREA_FIELDS]}
+                return types.SimpleNamespace(body=json.dumps(meta if url.endswith("?f=json") else pages.pop(0)).encode())
+            with self.subTest(second=len(second)), self.assertRaisesRegex(ValueError, "incomplete"):
+                zones.fetch_areas(get, AREAS_URL, (-121.0, 34.0, -119.0, 36.0))
+
     def test_areas_are_asked_for_beyond_the_block_box(self):
         # A block at the edge sticks out of the box, so an area touching only that part must be in the answer.
         seen = []
