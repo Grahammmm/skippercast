@@ -97,7 +97,7 @@ import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
 import {webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
-import {t} from './strings.ts';
+import {noAnswer, t} from './strings.ts';
 import {parseCommand} from './intents.ts';
 import {cleanDisplayName} from './display-name.ts';
 import {localClock} from './cron.ts';
@@ -233,7 +233,7 @@ async function othersSent(db: D1Database, deps: ConsumerDeps, contactId: string)
   }
 }
 
-const isStop = (row: AdvisorMessageRow): boolean => row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop';
+const isStop = (row: AdvisorMessageRow): boolean => row.intent === 'stop' || (row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop');
 
 /**
  * The photo work of a REVOKE that gets no turn (AGE-6621): replies, the advisor or its channel are switched off, or every try
@@ -399,7 +399,7 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         break;
       // ---- TA-E1: the engine's actions ----
       case 'set_status': {
-        const changed = action.status === 'stopped' ? await applyStop(db, contact.id, new Date(clock(deps))) : action.status === 'active' ? await applyStart(db, contact.id, message.id, new Date(clock(deps))) : false;
+        const changed = action.status === 'stopped' ? await applyStop(db, contact.id, new Date(clock(deps)), message.id) : action.status === 'active' ? await applyStart(db, contact.id, message.id, new Date(clock(deps))) : false;
         if (changed) contact.status = action.status;
         else if (action.status === 'active') return sends;   // a STOP sent after this START holds: no welcome either
         break;
@@ -983,7 +983,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     }
     // The one retry also ran out of time: give up as the dead-letter path would.
     await setStatus(db, id, 'failed', ['processing'], 'timeout');
-    out.sends += Number(await apologise(env, deps, contact, id));
+    out.sends += Number(await apologise(env, deps, contact, row));
     advisorLog('error', 'advisor_turn_timeout', {attempt: message.attempts, final: true});
     message.ack(); out.failed++; turn(env, started, deps, message, 'timeout', 'failed'); return;
   }
@@ -1000,7 +1000,8 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     out.retried++; turn(env, started, deps, message, intent, 'retried', actions.length); return;
   }
   const usage = result.usage ?? {};
-  await db.prepare("UPDATE advisor_messages SET status='done',intent=?,error=?,tokens_in=?,tokens_out=? WHERE id=?")
+  // An opt-out stays one, also when a slower copy of this turn read the text differently: a late START goes by it (contacts.ts applyStart).
+  await db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' THEN intent ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
     .bind(intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id).run();   // TA-C4: mediaError, else NULL
   message.ack();
   out.done++; out.sends += sends;
@@ -1048,7 +1049,7 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
  * outbound row (key 'error'). Never to a stopped or blocked contact, and not
  * while replies are switched off.
  */
-async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<boolean> {
+async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, row: AdvisorMessageRow): Promise<boolean> {
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
   if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
@@ -1056,7 +1057,7 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
   const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
     .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
   if (!claim.meta.changes) return false;
-  return sendOnce(env, deps, contact, inId, 'error', {text: t(contact.language, 'apology')});
+  return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
 }
 
 /**
@@ -1076,7 +1077,7 @@ export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessa
       if (!await setStatus(env.DB, id, 'failed', ['queued', 'processing'], row.error ?? 'dead-letter')) continue;
       failed++;
       const contact = await env.DB.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
-      if (contact && !isStop(row) && await apologise(env, deps, contact, id)) apologies++;
+      if (contact && !isStop(row) && await apologise(env, deps, contact, row)) apologies++;
     } catch (error) { advisorLog('error', 'advisor_dead_letter_failed', {reason: reason(error)}); }
   }
   batch.ackAll();
