@@ -24,7 +24,8 @@ default ``--survey none`` skips both and packages relief without survey layers, 
 With --census, census-bind runs before select. Normalize separately, per source. Select reads
 the resulting cache and the source-label file given by --provenance (without it, select falls
 back to $SC_RELIEF_PROVENANCE, else PROVENANCE-LABELS.json in the working directory; an --inputs
-record can SHA-256 pin it). Zone fills omitted coarse and water paths from done stage receipts;
+record can SHA-256 pin it). The run holds right after select while select skipped a BlueTopo original
+for want of a normalized twin in that cache. Zone fills omitted coarse and water paths from done stage receipts;
 when using stage coarse it defaults the source ID to the family in the receipted coarse.json.
 ``--shore-edge`` (needs --water) also passes that NOAA ocean GeoJSON to tiles, so the relief ends at
 the official shoreline with an anti-aliased edge and z14-15 native gaps show the mosaic overview
@@ -128,7 +129,7 @@ not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
 or input check refused, 4 held right after select because select skipped census rows whose path
-crosses a symlink, or because selected originals lack the reviewed
+crosses a symlink, or BlueTopo originals with no normalized twin, or because selected originals lack the reviewed
 grid spacing their ft-v3 contours need (``original_spacing.py`` names them and pins them), 5 region
 already running or three runs already on the box (3 when
 that cannot be established), 6 stopped by this run's own stop file, anything else is the code of
@@ -185,7 +186,7 @@ STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
 EXIT_REFUSED = 3
-EXIT_HELD = 4  # held after select: census rows skipped behind a symlink, or contours withheld (original_spacing.py)
+EXIT_HELD = 4  # held after select: rows skipped (symlink, BlueTopo with no twin) or contours withheld
 EXIT_RUNNING = 5
 EXIT_STOPPED = 6  # this run's own stop file: distinct from 3/5, which waiters retry
 
@@ -310,6 +311,33 @@ def symlinked_census_rows(out, region):
             f'({named}; first {rows[0].get("path")}). Rebind the census with each such path resolved to the '
             f'real file (same size and SHA-256): {CENSUS_REALPATHS_COMMAND} --census CENSUS --to NEW, '
             'then rerun with the --census/--census-sha256 it prints')
+
+
+# select's reasons for a BlueTopo original it can only read through a normalized twin (the original has three bands).
+NO_TWIN_SKIPS = ('not an admissible single-band projected metre elevation grid', 'no_admissible_normalized_twin')
+
+
+def unnormalized_bluetopo(cfg, out, region, norm):
+    """After select: why the run must stop because select skipped BlueTopo originals with no twin, or None.
+
+    select records such a row as skipped and carries on, so the region builds without BlueTopo and nothing
+    fails (Channel Islands North showed CoNED's 30 m offshore fill where 4 m BlueTopo was on disk).
+    """
+    path = Path(out) / region / 'select' / 'selection.json'
+    try:
+        files = json.loads(path.read_bytes()).get('files', [])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError) as exc:
+        return f'cannot read {path} to check for BlueTopo originals without a normalized twin: {exc!r}'
+    rows = [row for row in files if isinstance(row, dict) and row.get('source_id') == 'noaa-bluetopo'
+            and row.get('reason') in NO_TWIN_SKIPS]
+    if not rows:
+        return None
+    return (f'{region}: select skipped {len(rows)} BlueTopo originals that have no normalized twin in {norm} '
+            f'(first {rows[0].get("path")}). Normalize each one into that cache: {cfg.python} {cfg.region_py} '
+            f'normalize --source PATH --family nbs_bluetopo --region {region} --out {out} --cache {norm}; '
+            'or name a cache that already holds them with --norm. Then rerun')
 
 
 @dataclass
@@ -1422,6 +1450,7 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
+                                                         or unnormalized_bluetopo(cfg, out, region, norm)
                                                          or cfg.spacing_check(cfg, out, region,
                                                                               **selected_set(extra))):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')
