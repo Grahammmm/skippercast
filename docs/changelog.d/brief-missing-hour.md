@@ -1,1 +1,1 @@
-- The day brief and the hour-by-hour table no longer skip an hour that one weather model leaves out. Rough water in that hour counts, and an hour with no forecast is said to be missing.
+- The day brief, the hour-by-hour table, port pages and texts now read every hour that any of the four weather models covers. Rough water in one model counts even where another model stops early, and an hour with no forecast is said to be missing.

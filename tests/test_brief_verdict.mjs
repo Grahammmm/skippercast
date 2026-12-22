@@ -337,3 +337,32 @@ test('an hour the wind model skips still counts in the brief and the hourly tabl
   assert.equal(feedReader(edit(forecast(), ['ncep_gfswave016'], v => [...v, 9e11]), NOW).times.length <= TIMES.length + 1, true);
   assert.deepEqual(feedReader(forecast({drop: ['gfs_global', 'ecmwf_ifs025']}), NOW).times, []);
 });
+
+test('a morning only the other models cover is rated on them, and one no model finishes is said to be missing', async () => {
+  const {hourlyTable} = await import('../web/hourly-table.ts');
+  const ten = hourAt(10), noaa = ['gfs_global', 'ncep_gfswave016'], ecmwf = ['ecmwf_ifs025', 'ecmwf_wam'];
+  const end = (f, ids, n = f.models.gfs_global.data.hourly.time.indexOf(ten)) => { for (const id of ids) { const h = f.models[id].data.hourly; for (const k of Object.keys(h)) h[k] = h[k].slice(0, n); } return f; };
+  const say = f => boatVerdict(brief(), f, NOW, TZ);
+  for (const [name, values] of [['WAM seas', {wam: 12}], ['ECMWF wind', {ecmwf_wind: 32, ecmwf_gust: 40}]]) {
+    const f = end(forecast({at: t => t === ten ? values : {}}), noaa), seen = say(f);
+    assert.deepEqual([seen.verdict, seen.window], ['rough', '8 am–noon'], name); assert.match(seen.limit, /10 am/, name);
+    const {rows} = hourlyTable(f, null, DATE, TZ, NOW);
+    assert.equal(rows.length, 24, name); assert.deepEqual([verdictFor({conditions: rows[10].score}), rows[10].limited, rows[10].seas], ['no-go', true, null], name);
+  }
+  assert.equal(say(end(forecast(), noaa)).verdict, 'marginal', 'one calm model alone is a limited estimate');
+  assert.equal(say(end(forecast({at: t => t === ten ? {wam: 12, wave_height: 12} : {}}), ['gfs_global', 'ecmwf_ifs025'])).verdict, 'marginal', 'the score needs a wind: seas alone leave the hours missing, never Comfortable');
+  const short = say(end(forecast(), [...noaa, ...ecmwf]));
+  assert.deepEqual([short.verdict, short.window], ['marginal', '8 am–noon']); assert.match(short.held, /2 of 4 hours/);
+});
+
+test('a kayak or shore morning whose graded hours stop early or skip one is said to be missing them', () => {
+  const graded = keep => TIMES.filter((_, i) => keep(i)).map(t => ({at: new Date(t * 1000).toISOString(), verdict: 'Calmer', reasons: ['Light wind']}));
+  for (const profile of ['kayak', 'shore', 'spear']) {
+    const say = keep => profileVerdict(brief({profile, [profile]: {hours: graded(keep)}}), NOW, TZ);
+    assert.deepEqual([say(() => true).verdict, say(() => true).held], ['comfortable', null], profile);
+    for (const [keep, count] of [[i => i < 10, 2], [i => i !== 10, 1]]) {
+      const v = say(keep);
+      assert.deepEqual([v.verdict, v.window], ['marginal', '8 am–noon'], profile); assert.match(v.held, new RegExp(`${count} of 4`), profile);
+    }
+  }
+});
