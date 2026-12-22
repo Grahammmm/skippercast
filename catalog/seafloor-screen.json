@@ -108,10 +108,10 @@
       "longitude_hemisphere": "W",
       "inland_closure_lon": -120.5,
       "planning_margin_m": 250,
-      "reviewed_xml_sha256": "637990c375cd4b039cf03f97d38d98a1773a331a8c961ca61a5dcdf29987c541",
+      "reviewed_xml_sha256": "413c0e432294ceca05a726c53ccde786d489005ba1449815c290ab45faebe263",
       "source_url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1130",
-      "reviewed_at": "2026-09-30",
-      "source_up_to_date_as_of": "2026-09-28"
+      "reviewed_at": "2026-12-21",
+      "source_up_to_date_as_of": "2026-12-18"
     },
     {
       "id": "morro-bay-entrance-planning-exclusion",
