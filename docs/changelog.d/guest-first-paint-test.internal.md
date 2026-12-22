@@ -1,1 +1,1 @@
-- The guest first-paint browser test judges every opening on the frames the browser really drew, and holds the 100 ms and 500 ms limits against the time the page itself needs, so a busy runner cannot fail it and a bad opening cannot be retried away.
+- The guest first-paint browser test judges every opening on the frames the browser really drew. It holds each one to a real 500 ms deadline from navigation, less the time the browser queued for a processor, and holds the page's own waits to 100 ms, so a busy runner cannot fail it and a bad opening cannot be retried away.

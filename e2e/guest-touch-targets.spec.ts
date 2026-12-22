@@ -4,7 +4,9 @@
 // and Spanish. F29: on a throttled phone the first paint already shows the app
 // name, the loading line and the trip outline, never a blank page.
 import {readFile} from 'node:fs/promises';
+import {once} from 'node:events';
 import {join} from 'node:path';
+import {Worker} from 'node:worker_threads';
 import type {Browser, Page, TestInfo} from '@playwright/test';
 import {test, expect, THROTTLED_MOBILE} from './fixtures.ts';
 
@@ -75,52 +77,71 @@ for (const lang of ['en', 'es']) {
 // F29 is judged on the frames the browser really drew, taken from its own trace, not on the DOM: a script can change
 // the page between a paint and any observer that hears about it.
 //
-// A busy runner can add hundreds of milliseconds to any paint, so the 100 ms and 500 ms limits are not read off a clock.
-// They are held against the time the page itself keeps the phone waiting (pageTime below), which load does not change.
-// So every opening is judged and none is tried again.
+// Every opening is judged and none is tried again. Two measures hold it to 100 ms and 500 ms:
+// - clockMs, the real time from navigation to the first frame, whatever caused it. A busy runner can add a second to that,
+//   so the time the browser spent queueing for a processor is taken off (runner-wait.mjs), as is one round trip. An
+//   ideal page still reads 100 to 300 ms here, all of it the browser's own start, so this is the 500 ms deadline.
+// - pageMs, the waits and work known to be the page's own (pageTime below). It leaves the browser's start out, so it can
+//   also hold the 100 ms limit, which is too fine for the clock.
 interface Frame {ms: number; jpeg: string}
 /** Where the shell's parts are, as shares of the screen. */
 interface Box {x: number; y: number; w: number; h: number}
 type Boxes = Record<'title' | 'line' | 'card', Box>;
-/** `pageMs`: how long the page kept the first frame waiting. `frames`: from that frame on. No frame: nothing was drawn. */
-interface Opening {pageMs: number; frames: Frame[]; boxes: Boxes | null}
-/** `css`: how long the stylesheet takes to come back; one round trip unless given, 0 when the phone already has it. */
-interface Variant {change?: (html: string) => string; css?: number}
+/** `frames`: from the first one the page drew. No frame: nothing was drawn. */
+interface Opening {clockMs: number; pageMs: number; frames: Frame[]; boxes: Boxes | null}
+/**
+ * `css`: how long the stylesheet takes to come back; one round trip unless given, 0 when the phone already has it.
+ * `html`: how long the page itself takes to come back. `unseen`: that wait is kept from pageMs, so only the clock can tell.
+ */
+interface Variant {change?: (html: string) => string; css?: number; html?: number; unseen?: boolean}
 interface Trace {name: string; ph: string; ts: number; dur?: number; tdur?: number; pid: number; tid: number;
   args: {snapshot?: string; source_id?: number; begin_frame_id?: {source_id?: number}; data?: {documentLoaderURL?: string; url?: string; renderBlocking?: string}}}
 /** One answer: when the request came in, when it was answered, and how long it was held on purpose. */
-interface Answer {url: string; from: number; to: number; held: number}
-const CHECKPOINTS = [100, 500];
+interface Answer {url: string; from: number; to: number; held: number; document: boolean}
+const CHECKPOINTS = [100, 500], DEADLINE = 500;
+
+/** Processor time a new browser needs for its own first layout and style. On a cold machine it was seen from 30 to 170 ms. */
+const OWN_WORK = 100;
 
 /**
  * How long the page itself keeps its first frame waiting: the answers that block drawing, less the one round trip every
- * page with a stylesheet needs, plus the work the page gives the main thread. Work is counted in processor time and an
+ * page with a stylesheet needs, plus the main thread's work beyond OWN_WORK. Work is counted in processor time and an
  * answer by the time it was held, so waiting for a busy runner adds nothing. A blocking script counts by the clock, as
  * it can also wait.
  */
 function pageTime(work: Trace[], answers: Answer[]) {
+  // The page's own answer is held only by a control, so all of that wait counts.
+  const page = answers.filter(answer => answer.document).reduce((sum, {held}) => sum + held, 0);
   let waited = 0, until = -Infinity, longest = 0;
-  for (const {from, to, held} of answers.sort((x, y) => x.from - y.from)) {
+  for (const {from, to, held} of answers.filter(answer => !answer.document).sort((x, y) => x.from - y.from)) {
     // Answers held together are one wait; one asked for after the last came back is another.
     if (from >= until) { waited += longest; longest = 0; }
     longest = Math.max(longest, held); until = Math.max(until, to);
   }
   const busy = work.reduce((sum, e) => sum + (e.name === 'EvaluateScript' ? e.dur || 0
     : /^(ParseHTML|v8\.evaluateModule|UpdateLayoutTree|Layout|PrePaint|Paint|Layerize)$/.test(e.name) ? e.tdur || 0 : 0), 0) / 1000;
-  return Math.max(0, waited + longest - THROTTLED_MOBILE.latency) + busy;
+  return page + Math.max(0, waited + longest - THROTTLED_MOBILE.latency) + Math.max(0, busy - OWN_WORK);
+}
+
+/** Real time from navigation to the first frame, less the time spent queueing for a processor and one round trip. */
+function clockTime(from: number, to: number, runner: {ts: number; ms: number}[]) {
+  let queued = 0;
+  for (const [i, {ts, ms}] of runner.entries()) if (i) queued += Math.max(0, Math.min(ms, (Math.min(ts, to) - Math.max(runner[i - 1].ts, from)) / 1000));
+  return (to - from) / 1000 - queued - THROTTLED_MOBILE.latency;
 }
 
 /** Open the guest app on a throttled phone, with its forecast held back, and return what was drawn. */
-async function open(browser: Browser, {change = h => h, css = THROTTLED_MOBILE.latency}: Variant = {}): Promise<Opening> {
+async function open(browser: Browser, {change = h => h, css = THROTTLED_MOBILE.latency, html = 0, unseen = false}: Variant = {}): Promise<Opening> {
   const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, colorScheme: 'dark', serviceWorkers: 'block'});
   const page = await context.newPage();
   try {
     const scope = await guest(page, change), answers: Answer[] = [];
     // Playwright's own answers skip the browser's emulated latency, so it is added here.
-    await page.route(`**${scope}*.*`, async route => {
-      const url = route.request().url(), from = performance.now(), held = /\/style[^/]*\.css$/.test(url) ? css : THROTTLED_MOBILE.latency;
+    await page.route(`**${scope}**`, async route => {
+      const url = route.request().url(), document = route.request().isNavigationRequest(), from = performance.now();
+      const held = document ? html : /\/style[^/]*\.css$/.test(url) ? css : THROTTLED_MOBILE.latency;
       if (held) await new Promise(resolve => setTimeout(resolve, held));
-      answers.push({url, from, to: performance.now(), held});
+      if (!document || !unseen) answers.push({url, from, to: performance.now(), held, document});
       await route.fallback().catch(() => {});   // the page may have closed meanwhile
     });
     // Never answered, so the loading shell stays up for the whole recording.
@@ -128,16 +149,24 @@ async function open(browser: Browser, {change = h => h, css = THROTTLED_MOBILE.l
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', {rate: THROTTLED_MOBILE.cpu});
     await browser.startTracing(page, {categories: ['loading', 'blink.user_timing', 'devtools.timeline', 'disabled-by-default-devtools.screenshot']});
-    let events: Trace[];
+    const {processInfo} = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo');
+    const runner = new Worker(new URL('./runner-wait.mjs', import.meta.url), {workerData: {browser: processInfo.find(({type}) => type === 'browser')!.id}});
+    await once(runner, 'message');
+    let events: Trace[], queue: {ts: number; ms: number}[];
     try {
       await page.goto(`http://localhost:${process.env.E2E_PORT || '8787'}${scope}?place=san-diego`, {waitUntil: 'commit'});
       // The fixed clock replaces `performance`, so the paint is heard from an observer. A page that never draws is given up on.
       await Promise.race([page.waitForTimeout(10_000), page.evaluate(() => new Promise<void>(resolve => new PerformanceObserver(() => resolve()).observe({type: 'paint', buffered: true})))]);
       await page.waitForTimeout(CHECKPOINTS.at(-1)! + 200);
-    } finally { events = JSON.parse((await browser.stopTracing()).toString()).traceEvents; }
+      runner.postMessage('stop');
+      [queue] = await once(runner, 'message');
+    } finally {
+      await runner.terminate();
+      events = JSON.parse((await browser.stopTracing()).toString()).traceEvents;
+    }
     const start = events.find(e => e.name === 'navigationStart' && e.args.data?.documentLoaderURL?.includes(scope))!;
     const paint = events.find(e => e.name === 'firstPaint' && e.pid === start.pid && e.ts >= start.ts);
-    if (!paint) return {pageMs: Infinity, frames: [], boxes: null};
+    if (!paint) return {clockMs: Infinity, pageMs: Infinity, frames: [], boxes: null};
     const before = events.filter(e => e.pid === start.pid && e.ts >= start.ts && e.ts < paint.ts);
     const blocking = new Set(before.filter(e => e.name === 'ResourceSendRequest' && /^(blocking|in_body_parser_blocking)$/.test(e.args.data?.renderBlocking || '')).map(e => e.args.data!.url));
     const shots = events.filter(e => e.name === 'Screenshot' && e.ts >= start.ts).sort((x, y) => x.ts - y.ts);
@@ -151,7 +180,8 @@ async function open(browser: Browser, {change = h => h, css = THROTTLED_MOBILE.l
       const box = (r: DOMRect) => share(r.x, r.y, r.width, r.height), width = parseFloat(after.width), height = parseFloat(after.height);
       return {title: box(h1.getBoundingClientRect()), line: box(text), card: share((innerWidth - width) / 2, text.bottom + gap, width, height)};
     });
-    return {pageMs: pageTime(before.filter(e => e.ph === 'X' && e.tid === start.tid), answers.filter(({url}) => blocking.has(url))), boxes,
+    return {clockMs: clockTime(start.ts, paint.ts, queue), boxes,
+      pageMs: pageTime(before.filter(e => e.ph === 'X' && e.tid === start.tid), answers.filter(({url, document}) => document || blocking.has(url))),
       frames: shots.slice(first).map(e => ({ms: (e.ts - shots[first].ts) / 1000, jpeg: e.args.snapshot!}))};
   } finally { await context.close(); }
 }
@@ -176,13 +206,14 @@ async function missing(browser: Browser, frames: Frame[], boxes: Boxes) {
   } finally { await page.close(); }
 }
 
-/** What is wrong with one opening: its first frame, how long the page took to show it, and every frame after it. */
-async function openingFaults(browser: Browser, {pageMs, frames, boxes}: Opening) {
+/** What is wrong with one opening: its first frame, how long it took to show, and every frame after it. */
+async function openingFaults(browser: Browser, {clockMs, pageMs, frames, boxes}: Opening) {
   if (!frames.length) return ['first frame: nothing was drawn'];
   if (!boxes) return ['first frame: no loading shell in the page'];
   const parts = await missing(browser, frames, boxes), later = parts.findIndex((lacks, i) => i > 0 && lacks.length);
   return [parts[0].length ? `first frame: no ${parts[0].join(', ')}` : '',
     ...CHECKPOINTS.map(ms => pageMs > ms ? `${ms} ms: nothing drawn, the page takes ${Math.round(pageMs)} ms` : ''),
+    clockMs > DEADLINE ? `${DEADLINE} ms: nothing drawn, the clock reads ${Math.round(clockMs)} ms` : '',
     later > 0 ? `${Math.round(frames[later].ms)} ms after the first frame: no ${parts[later].join(', ')}` : ''].filter(Boolean);
 }
 /** Open the app once for each variant and report the faults of every opening. A good opening never makes up for a bad one. */
@@ -193,7 +224,7 @@ async function judge(launch: () => Promise<Browser>, variants: Variant[], info: 
     const browser = await launch();
     try {
       const opening = await open(browser, variant), wrong = await openingFaults(browser, opening);
-      info.annotations.push({type: `opening ${i + 1}`, description: `page time ${Math.round(opening.pageMs)} ms; ${wrong.join('; ') || 'complete'}`});
+      info.annotations.push({type: `opening ${i + 1}`, description: `clock ${Math.round(opening.clockMs)} ms; page time ${Math.round(opening.pageMs)} ms; ${wrong.join('; ') || 'complete'}`});
       if (opening.frames.length) await info.attach(`first-frame-${i + 1}.jpg`, {body: Buffer.from(opening.frames[0].jpeg, 'base64'), contentType: 'image/jpeg'});
       faults.push(...wrong.map(fault => `opening ${i + 1}, ${fault}`));
     } finally { await browser.close(); }
@@ -214,15 +245,20 @@ const SPLASH = /<main class="splash">[\s\S]*?<\/main>/;
 const late: Variant = {css: THROTTLED_MOBILE.latency + 900};
 const blankFirst: Variant = {change: html => html.replace(SPLASH, main => `<script>new PerformanceObserver(() => setTimeout(() => { document.getElementById('root').innerHTML = ${
   JSON.stringify(main).replaceAll('</', '<\\/')}; }, 50)).observe({type: 'paint', buffered: true})</script>`)};
+// The clock may agree. On an overloaded runner it can forgive part of a wait, and then the page's own time still tells.
+const LATE = /^opening 1, 100 ms: [^;]*(;opening 1, 500 ms: [^;]*){1,2}$/;
 const BROKEN: [string, Variant[], RegExp][] = [
-  ['waits 900 ms for its stylesheet', [late], /^opening 1, 100 ms: .*;opening 1, 500 ms: [^;]*$/],
+  ['waits 900 ms for its stylesheet', [late], LATE],
+  ['waits 900 ms for its document', [{html: 900}], LATE],
+  // The deadline is a real one: nothing has to know about a wait for the clock to see it.
+  ['waits 1,500 ms where only the clock can tell, then opens on time', [{html: 1500, unseen: true}, {}, KEPT], /^opening 1, 500 ms: nothing drawn, the clock reads [^;]*$/],
   ['needs one more round trip before it can draw', [{change: html => html.replace(/(<link rel="stylesheet" href="[^"]*\/)(style[^"]*)"/, '$1chain.css?$2"')}], /^opening 1, 100 ms: [^;]*$/],
   ['opens on its background, then draws a complete shell', [blankFirst], /^opening 1, first frame: no name, loading line, trip outline/],
   ['never draws its shell', [{change: html => html.replace(SPLASH, '')}], /^opening 1, first frame: no loading shell/],
   ['has no trip outline', [{change: html => html.replace('</head>', '<style>.splash::after{background:none!important;box-shadow:none!important}</style></head>')}], /^opening 1, first frame: no trip outline;/],
   // One bad opening fails the check, whatever the openings after it look like.
   ['opens blank once, then well', [blankFirst, {}, KEPT], /^opening 1, first frame: no name, loading line, trip outline(;opening 1, [^;]*)*$/],
-  ['is late once, then on time', [late, {}, KEPT], /^opening 1, 100 ms: .*;opening 1, 500 ms: [^;]*$/],
+  ['is late once, then on time', [late, {}, KEPT], LATE],
 ];
 for (const [name, variants, expected] of BROKEN) test(`F29 the check fails a page that ${name}`, async ({playwright, launchOptions}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
