@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions,applyGuestDiff} from '../scripts/guest-editions.mjs';
+import {addGuestEditions,applyGuestDiff,guestEditionOrder} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
 import {addGuestBoats,draftBoats} from '../scripts/guest-boats.mjs';
 
@@ -24,6 +24,27 @@ const marks=boats.map(b=>[b.id,new RegExp('(?<![\\w-])(?:'+[b.id,b.name].map(lit
   [b.boatSource,b.booking].map(url=>literal(url)+'(?=["\'<\\s])').join('|'))]);
 // Two places in Mission Bay share their name with a boat.
 const named=text=>marks.filter(([,mark])=>mark.test(text.replace(/Fiesta (?:Bay|Island)/g,''))).map(([id])=>id);
+
+// The next guest release reconstructs the source with the same public patch reader.
+test('a later guest release can replay the removal without copying the boat table',async()=>{
+  const file='highlights.js',source={[file]:await read(new URL('client'+scope+file,kit))};
+  const folder=new URL('../scripts/guest/',import.meta.url);
+  for(const patch of guestEditionOrder){
+    if(patch==='086-withhold-boats.patch')break;
+    const parts=(await read(new URL(patch,folder))).split(/^(?=--- a\/)/m);
+    for(const part of parts)if(part.startsWith('--- a/'+file+'\n'))applyGuestDiff(source,part);
+  }
+  const removal=await read(new URL('086-withhold-boats.patch',folder));
+  assert.ok(named(source[file]).length>0);
+  assert.deepEqual(named(removal),[]);
+  const drift={[file]:source[file].replace("'morro-bay':","'morro-bay': ")};
+  assert.ok(drift[file]!==source[file]);
+  assert.throws(()=>applyGuestDiff(drift,removal),/does not match/);
+  applyGuestDiff(source,removal);
+  assert.deepEqual(named(source[file]),[]);
+  assert.ok(source[file].includes('Find local charters'));
+  assert.throws(()=>applyGuestDiff(source,removal),/does not match/);
+});
 
 test('the guest edition publishes local charter help and no named boat until its owner approves',async t=>{
   const dist=await mkdtemp(join(tmpdir(),'guest-boats-'));
