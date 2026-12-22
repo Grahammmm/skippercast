@@ -16,8 +16,10 @@ Method, per area (the region config's port ``region``) and season:
    within its reach of its own port. A band with fewer than ``min_boats`` boats or ``min_owners`` owners is
    merged into its shorter neighbour at the same port (the merged band keeps the shorter reach) until every
    band passes; a port whose trips fail together is left out, never lent to another port. Each zone's fleet evidence is the union of
-   the whole bands that reach it, so two zones can only differ by whole passing bands: no zone pair can
-   be differenced down to one or two boats (``differencing_violations`` checks the output anyway).
+   whole bands that reach it, so two zones can only differ by whole passing bands. Bands can still share
+   boats or owners, so a shown count could step by one or two from one zone to the next. Such a zone
+   shows the smaller zone's evidence instead and says so (``evidence_partial``), until no count gives one
+   or two away (``differencing_violations``, which also checks the output).
 3. **Zones.** CRFS 1' blocks (``BlockBox`` = ``<10' block>-<row><col>``) within reach of a band. A
    block is shown only with at least ``min_boats`` boats and ``min_owners`` owners of reaching trips.
    A block wholly inside mapped marine protected areas is left out (``screen_blocks``). Every mapped area
@@ -396,6 +398,8 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
     away = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
     reach = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
 
+    partial = _hold_back_small_steps(reach, min_boats, min_owners)
+
     def weight(b: Block, band: Band) -> float:
         return math.exp(-away[b.block, band.port] / decay_nm) * (1 - b.protected)
 
@@ -428,7 +432,8 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                       "fish_per_angler": round(sum(t.fish for t in trips.values()) / anglers, 2),
                       "ports": sorted({t.port for t in trips.values()}),
                       "reach_nm": max(band.reach_nm for band in reach[b.block]),
-                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)"},
+                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)",
+                      "evidence_partial": b.block in partial},
             "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
             "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
@@ -440,22 +445,58 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
             "_trip_keys": sorted(trips),
         })
         counts["shown"] += 1
+        counts["evidence-partial"] += b.block in partial
     return zones, counts
+
+
+def _hold_back_small_steps(reach: dict[str, list[Band]], min_boats: int, min_owners: int) -> set[str]:
+    """Give blocks the bands of a smaller shown block until no two or three shown counts give away 1..min-1 boats
+    or owners. Changes ``reach``; returns the blocks that now show less than reaches them. Every swap takes trips
+    away, so this ends."""
+    trips = {t.key: t for bands in reach.values() for band in bands for t in band.trips}
+    partial: set[str] = set()
+    while True:
+        alike: dict[tuple[int, ...], list[str]] = defaultdict(list)
+        for block, bands in reach.items():
+            alike[tuple(id(band) for band in bands)].append(block)
+        rows = []
+        for blocks in alike.values():
+            keys = [t.key for band in reach[blocks[0]] for t in band.trips]
+            if (len({trips[k].vessel for k in keys}) >= min_boats and len({trips[k].owner for k in keys}) >= min_owners):
+                rows.append({"zone": blocks[0], "_trip_keys": keys})
+        rows.sort(key=lambda row: len(row["_trip_keys"]))      # the largest smaller set is found last, and is used
+        swaps = {large: reach[small] for small, large in differencing_violations(rows, trips, min_boats, min_owners)}
+        if not swaps:
+            return partial
+        for blocks in alike.values():
+            if blocks[0] in swaps:
+                reach.update(dict.fromkeys(blocks, swaps[blocks[0]]))
+                partial.update(blocks)
 
 
 def differencing_violations(zones: Sequence[Mapping[str, Any]], trips: Mapping[int, Trip],
                             min_boats: int = 3, min_owners: int = 3) -> list[tuple[str, str]]:
-    """Zone pairs whose trip sets nest with a difference of 1..min-1 boats or owners (re-identifying)."""
+    """(smaller, larger) zones whose shown counts together give away a group of 1..min-1 boats or owners.
+
+    Two zones, one holding all trips of the other: the added trips must come from enough boats and owners, and the
+    counts may rise by none or by enough. Three zones, one holding exactly the trips of the two others: those two may
+    share none or enough, because their counts minus the joint count give the shared number."""
     sets: dict[frozenset, str] = {}
     for z in zones:
         sets.setdefault(frozenset(z["_trip_keys"]), z["zone"])
+    who = {keys: ({trips[k].vessel for k in keys}, {trips[k].owner for k in keys}) for keys in sets}
+    least = (min_boats, min_owners)
     bad = []
     items = list(sets.items())
     for a, za in items:
         for b, zb in items:
             if a < b:
                 rest = [trips[k] for k in b - a]
-                boats, owners = len({t.vessel for t in rest}), len({t.owner for t in rest})
-                if boats < min_boats or owners < min_owners:
+                added = ({t.vessel for t in rest}, {t.owner for t in rest})
+                if (any(len(x) < n for x, n in zip(added, least, strict=True))
+                        or any(0 < len(y - x) < n for x, y, n in zip(who[a], who[b], least, strict=True))):
                     bad.append((za, zb))
+            elif len(a) >= len(b) and not b < a and a != b and a | b in sets:
+                if any(0 < len(x & y) < n for x, y, n in zip(who[a], who[b], least, strict=True)):
+                    bad.append((za, sets[a | b]))
     return bad
