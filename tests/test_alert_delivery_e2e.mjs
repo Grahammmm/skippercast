@@ -150,6 +150,10 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     const subscribed = await call('subscription', {owner: 'alice', method: 'POST', body: {endpoint: ENDPOINT, expirationTime: null,
       keys: {p256dh: b64(new Uint8Array(await crypto.subtle.exportKey('raw', device.publicKey))), auth: b64(auth)}}});
     assert.ok(subscribed.ok, `subscribe: ${subscribed.status} ${await subscribed.clone().text()}`);
+    // Someone else's phone: alice's alerts must never reach it (a request there would be listed in `unexpected`).
+    const other = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+    assert.ok((await call('subscription', {owner: 'bob', method: 'POST', body: {endpoint: 'https://fcm.googleapis.com/fcm/send/bob-device', expirationTime: null,
+      keys: {p256dh: b64(new Uint8Array(await crypto.subtle.exportKey('raw', other.publicKey))), auth: b64(crypto.getRandomValues(new Uint8Array(16)))}}})).ok);
     const saved = await call('trips', {owner: 'alice', method: 'POST', body: {region: 'morro-bay', point: 'north', species: 'reef', date,
       start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3}});
     assert.equal(saved.status, 201, await saved.clone().text());

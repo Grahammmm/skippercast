@@ -223,7 +223,8 @@ for (const [when, now] of [['the evening before', EVENING], ['on the trip date',
         assert.equal(pushes.length, 1);assert.equal(finalAt(), null);
         push.resolve(reply);
         await a;
-        assert.equal(event(), after);
+        // A final reported as missed is held, so no later check sends it after that report.
+        assert.equal(event(), now === NOON && after === 'pending' ? 'held' : after);
         // On the trip date the caller that made the attempt reports a failed final itself, once.
         assert.deepEqual(kinds(), now === NOON && after !== 'delivered' ? ['final', 'missed-final'] : ['final']);
         if (now === EVENING && after === 'pending') {
@@ -234,3 +235,90 @@ for (const [when, now] of [['the evening before', EVENING], ['on the trip date',
     });
   }
 }
+
+/** env.DB as one caller sees it: `before(k, query)` runs ahead of its k-th database call (a batch is one call). */
+function watched(env, before) {
+  let k = 0;
+  const step = query => before(k++, query);
+  return {...env.DB,
+    prepare(query) {
+      const statement = env.DB.prepare(query), raw = {...statement};
+      for (const name of ['first', 'all', 'run']) statement[name] = async function () { if (!statement.batched) await step(query); return raw[name].call(statement); };
+      return statement;
+    },
+    async batch(queries) { await step('BATCH'); for (const q of queries) q.batched = true; return env.DB.batch(queries); }};
+}
+const addFinal = (sql, eventId) => sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
+const missedCount = sql => sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final'").get().n;
+
+test('a second caller that claims the next attempt just before the missed decision keeps it from being reported', async t => {
+  const second = Promise.withResolvers();
+  await scenario({'sub-1': [503, second.promise, 201]}, async ({sql, env, eventId, pushes, event, receipt, finalAt}) => {
+    t.mock.timers.enable({apis: ['Date'], now: NOON});
+    addFinal(sql, eventId);
+    let b;
+    // A has its 503 and has seen the final neither delivered nor in flight; B's push opens before A's write.
+    const seen = watched(env, async (_, query) => {
+      if (query !== 'BATCH' || b) return;
+      b = checkTrips(env);
+      while (pushes.length < 2) await new Promise(setImmediate);
+      assert.equal((await receipt('sub-1', 2)).status, 'sending');
+    });
+    const a = await checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
+    assert.ok(b, 'the decision was reached');
+    assert.deepEqual([a.checked, a.changes, a.delivered, a.held], [1, 0, 0, 0]);
+    assert.deepEqual([event(), missedCount(sql), finalAt()], ['pending', 0, null], 'A leaves the final to B');
+    second.resolve(201);
+    assert.equal((await b).delivered, 1);
+    assert.deepEqual([event(), missedCount(sql), pushes.length], ['delivered', 0, 2]);
+    assert.ok(finalAt());
+  });
+});
+
+test('whenever a second caller starts, the angler gets the final or the missed report, never both and never neither', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  let points = 0, finals = 0, reports = 0;
+  for (let at = 0; ; at++) {
+    let started = false;
+    const second = Promise.withResolvers();
+    await scenario({'sub-1': [503, second.promise, 201, 201]}, async ({sql, env, eventId, pushes}) => {
+      addFinal(sql, eventId);
+      let b, done = false;
+      const seen = watched(env, async k => {
+        if (k !== at) return;
+        started = true;
+        b = checkTrips(env).then(result => { done = true; return result; });
+        const from = pushes.length;
+        while (!done && pushes.length === from) await new Promise(setImmediate);   // B is sending, or had nothing to do
+      });
+      const a = checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
+      // Let A run as far as it can while B's push is open, then answer that push.
+      let settled = false; void a.finally(() => { settled = true; });
+      for (let i = 0; i < 500 && !settled; i++) await new Promise(setImmediate);
+      second.resolve(201);
+      await a; await b;
+      for (let i = 0; i < 3; i++) await checkTrips(env);   // the checks after it
+      const accepted = kind => sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.status='accepted' AND e.kind=?").get(kind).n;
+      assert.equal(accepted('final') + accepted('missed-final'), 1, `B started before A's database call ${at}`);
+      assert.equal(missedCount(sql), accepted('missed-final'), 'a report that was not sent is not listed either');
+      finals += accepted('final'); reports += accepted('missed-final');
+    });
+    if (!started) break;
+    points++;
+  }
+  assert.ok(points > 15 && finals > 0 && reports > 0, JSON.stringify({points, finals, reports}));
+});
+
+test('a claim older than the push timeout, but younger than two minutes, is still another caller\'s', async t => {
+  await scenario({'sub-1': [201]}, async ({sql, env, eventId, pushes, event}) => {
+    t.mock.timers.enable({apis: ['Date'], now: NOON});
+    addFinal(sql, eventId);
+    sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) VALUES(?,?,?,?,?)')
+      .run(await hash(eventId + ':sub-1'), eventId, 'sub-1', 'sending', new Date(NOON - 13000).toISOString());
+    await checkTrips(env);
+    assert.deepEqual([event(), missedCount(sql), pushes.length], ['pending', 0, 0]);
+    t.mock.timers.setTime(NOON + 180000);   // left by a crash: now the final is missed
+    await checkTrips(env);
+    assert.deepEqual([event(), missedCount(sql), pushes.length], ['held', 1, 1]);
+  });
+});
