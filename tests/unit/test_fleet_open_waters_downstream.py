@@ -4,6 +4,7 @@ Everything is synthetic and offline: a fake socket, a made-up MMSI (999xxxxxx) a
 event documented at https://openwaters.io/api/ais/ (read 2026-12-22), which has no ``attribution`` field.
 """
 import asyncio
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -229,12 +230,51 @@ class ProcessorTests(unittest.TestCase):
         static = self.scan('open-waters').statics()[MMSI]
         self.assertEqual((static.name, static.call_sign), ('NEW NAME', 'WTS1234'), 'the older one only fills the gap')
 
-    def test_reports_both_sources_heard_are_counted_once(self):
-        self.incumbent.write(positions=track())
-        self.fill('aishub')
-        once = self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d
-        self.assertEqual(once, len(track()))
-        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, once)
+    def both(self, mine, theirs):
+        """aisstream's store and the Open Waters store, each with its own ``(seconds after T0, metres north)`` reports."""
+        at = lambda s, north, cls, **more: cls(**{**vars(track()[0]), 'ts': T0 + round(s * 1000), 'lat': 35.36 + north / 111_200, **more})
+        self.incumbent.write(positions=[at(s, n, AisPosition) for s, n in mine])
+        OpenWatersStore(self.incumbent).write(positions=[at(s, n, OpenWatersPosition, source='aishub', station='s', attribution='')
+                                                         for s, n in theirs])
+
+    def test_a_report_both_sources_heard_counts_once_and_every_other_report_counts(self):
+        alike = [(0, 0), (30, 50), (60, 100)]
+        moored = [(s, 0) for s in (0, 180, 360)]
+        for name, mine, theirs, expected in (
+                ('identical', alike, alike, 3),
+                ('stamped seconds apart, rounded differently', alike, [(s + 4, n + .5) for s, n in alike], 3),
+                ('disjoint', [(0, 0), (30, 50)], [(300, 400), (330, 450)], 4),
+                ('interleaved', [(0, 0), (60, 100)], [(30, 50), (90, 150)], 4),
+                ('partly shared', alike, [(62, 100), (90, 150)], 4),
+                ('one of two reports from a still boat', [(0, 0)], [(2, 0), (40, 0)], 2),
+                ('a still boat, both heard all', moored, [(s + 3, 0) for s, _ in moored], 3),
+                ('the same place much later', [(0, 0)], [(180, 0)], 2)):
+            for order in (('aisstream', 'open-waters'), ('open-waters', 'aisstream')):
+                with self.subTest(name=name, order=order), tempfile.TemporaryDirectory() as tmp:
+                    self.root = Path(tmp) / 'CA' / 'ais'
+                    self.incumbent = AisStore(self.root)
+                    self.both(mine, theirs)
+                    for source in (*order, order[0]):
+                        with closing(process.State(self.root / 'state.sqlite')) as state:
+                            seen = self.scan(source, state=state).seen('2026-01-01')
+                    self.assertEqual(seen[MMSI].positions_30d, expected)
+
+    def test_a_shared_report_on_a_slice_edge_counts_once_whichever_source_reads_it_first(self):
+        first = self.now - match.SETTLE_MS - int(REGION.thresholds['retention']['discovery_days']) * 24 * HOUR
+        edge = (first + 4 * match.SCAN_SLICE_MS * 5 - T0) / 1000     # a slice of both scans ends here
+        self.both([(edge - 1, 0)], [(edge + 1, 0)])
+        # Each scan has read up to between the two stamps when the other one starts.
+        middle = T0 + round(edge * 1000) + match.SETTLE_MS
+        for now in (middle, middle + HOUR):
+            for source in ('aisstream', 'open-waters'):
+                state = self.scan(source, now)
+        self.assertEqual(state.seen('2026-01-01')[MMSI].positions_30d, 1)
+
+    def test_a_report_the_other_source_never_scanned_is_counted(self):
+        day = 24 * HOUR
+        self.both([(-20 * day / 1000, 0)], [(-20 * day / 1000, 0)])     # before aisstream's first scan looked
+        self.assertEqual(self.scan('aisstream').seen('2026-01-01'), {})
+        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 1)
 
     def test_a_slice_is_never_counted_twice_by_a_retry_or_a_second_run(self):
         self.fill('aishub')
@@ -259,17 +299,26 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(state.seen('2026-01-01')[MMSI].positions_30d, len(track()))
         self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, len(track()))
 
-    def test_a_state_from_before_the_change_keeps_its_counts_and_cursor(self):
-        self.incumbent.write(positions=track())
-        state = process.State(self.root / 'state.sqlite')
-        state.db.executescript('CREATE TABLE match_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, positions INTEGER NOT NULL, PRIMARY KEY (mmsi, day))')
-        state.db.execute("INSERT INTO match_days VALUES(?, ?, 5)", (MMSI, datetime.fromtimestamp(T0 / 1000, timezone.utc).date().isoformat()))
-        state.db.execute('CREATE TABLE IF NOT EXISTS match_seen (mmsi INTEGER PRIMARY KEY, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_source TEXT)')
-        state.db.execute("INSERT INTO match_seen VALUES(?, 1, 2, 'aisstream')", (MMSI,))
-        state.put('match_scanned_ms', self.now - match.SETTLE_MS)
-        state.close()
-        for _ in range(2):
-            self.assertEqual(self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d, 5, 'kept once, and nothing scanned again')
+    def test_counts_survive_the_upgrade_and_a_rollback(self):
+        """The earlier processor reads ``match_days`` and ``match_scanned_ms``; both must stay as it left and expects them."""
+        def as_before():
+            with closing(process.State(self.root / 'state.sqlite')) as state:
+                return (state.db.execute('SELECT mmsi, SUM(positions) FROM match_days WHERE day>=? GROUP BY mmsi',
+                                         ('2026-01-01',)).fetchall(), state.get('match_scanned_ms'))
+        self.both([(0, 0), (60, 100)], [(1, 0), (90, 150), (120, 200)])
+        cursor = self.now - match.SETTLE_MS
+        with closing(process.State(self.root / 'state.sqlite')) as state:   # as the earlier processor leaves it: 2 counted
+            state.db.executescript("""CREATE TABLE match_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, positions INTEGER NOT NULL,
+              PRIMARY KEY (mmsi, day));
+              CREATE TABLE match_seen (mmsi INTEGER PRIMARY KEY, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_source TEXT);""")
+            state.db.execute('INSERT INTO match_days VALUES(?,?,2)', (MMSI, datetime.fromtimestamp(T0 / 1000, timezone.utc).date().isoformat()))
+            state.db.execute("INSERT INTO match_seen VALUES(?,?,?,'aisstream')", (MMSI, T0, T0 + 60_000))
+            state.put('match_scanned_ms', cursor)
+        self.assertEqual(self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d, 2, 'upgrade: kept, nothing read again')
+        self.assertEqual(as_before(), ([(MMSI, 2)], cursor))
+        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 4, 'the switch adds its own two')
+        self.assertEqual(as_before(), ([(MMSI, 4)], cursor), 'rollback: every count is there, and its own cursor')
+        self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 4, 'and upgrading again adds nothing')
 
     def test_open_waters_ranks_after_aisstream_and_before_the_backfill(self):
         order = process.SOURCE_PRECEDENCE
