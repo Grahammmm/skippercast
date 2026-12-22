@@ -531,6 +531,12 @@ def push_heartbeat(ctx: Context) -> dict:
             delta = (reconnects, dropped)
         state.add_listener_counts(current, *delta)
         state.put("listener", {"started_at": beat.get("started_at"), "reconnects": reconnects, "dropped": dropped})
+        # With two feeds side by side the listener's own clock is the newest message of either. Trips come from this run's
+        # feed alone, so its clock is the one the health check must see: a live second feed cannot hide its silence.
+        feeds = beat.get("sources")
+        own = feeds.get(ctx.source) if isinstance(feeds, dict) else None
+        if isinstance(own, dict):
+            beat = {**beat, "last_message_at": own.get("last_message_at"), "connected": own.get("connected")}
         sent = {k: beat[k] for k in HEARTBEAT_FIELDS if beat.get(k) is not None}
         sent["dropped"] = dropped
     ctx.worker.post("heartbeat", {"region": ctx.region.id, "heartbeat": sent, "hours": state.hours(first),

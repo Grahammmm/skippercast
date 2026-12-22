@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from skippercast.fleet.ais import match, process
+from skippercast.fleet.ais import label, match, process
 from skippercast.fleet.ais.listener import Listener, Settings
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
 from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition, OpenWatersSource
@@ -376,11 +376,35 @@ class ProcessorTests(unittest.TestCase):
             self.earlier(state, [])
             self.assertEqual(self.scan('open-waters', state=state).seen('2026-01-01')[MMSI].positions_30d, 1)
 
+    def test_label_export_follows_the_regions_primary_source(self):
+        self.fill('station:example')
+        for primary, vessels in (('open-waters', 1), ('aisstream', 0), ('local-nmea', 0)):
+            region = replace(REGION, ais=replace(REGION.ais, source=primary, sources=(primary,)))
+            out = self.root / primary
+            with self.subTest(primary=primary), mock.patch.object(label, '_out_dir', return_value=out):
+                counts = label.export(region, 'out', root=self.root, now_ms=self.now)
+                self.assertEqual((counts['vessels'], bool(counts['written'])), (vessels, bool(vessels)))
+
     def test_open_waters_ranks_after_aisstream_and_before_the_backfill(self):
         order = process.SOURCE_PRECEDENCE
         self.assertLess(order.index('aisstream'), order.index('open-waters'))
         self.assertLess(order.index('open-waters'), order.index('marinecadastre'))
         self.assertEqual(set(process.STORES) - set(order), set(), 'every source the processor reads has a rank')
+
+    def test_the_health_clock_is_the_processed_feeds_own(self):
+        """Side by side after aisstream's end, Open Waters is alive but no trip comes from it: health must not read as fresh."""
+        live, dead = '2026-10-05T11:59:00Z', '2026-10-05T06:00:00Z'
+        self.root.mkdir(parents=True, exist_ok=True)
+        beat = {'written_at': live, 'started_at': dead, 'connected': True, 'paused': False, 'last_message_at': live}
+        feeds = {'aisstream': {'connected': False, 'messages': 5, 'reconnects': 0, 'last_message_at': dead},
+                 'open-waters': {'connected': True, 'messages': 9, 'reconnects': 0, 'last_message_at': live}}
+        for sources, source, expected in ((feeds, 'aisstream', (dead, False)), (feeds, 'open-waters', (live, True)),
+                                          (None, 'aisstream', (live, True)), ('broken', 'aisstream', (live, True)),
+                                          ({**feeds, 'aisstream': {'connected': False, 'last_message_at': None}}, 'aisstream', (None, False))):
+            with self.subTest(source=source, sources=sources):
+                (self.root / 'heartbeat.json').write_text(json.dumps({**beat, **({} if sources is None else {'sources': sources})}))
+                sent = self.run_once(source=source).posts('heartbeat')[0]['heartbeat']
+                self.assertEqual((sent.get('last_message_at'), sent['connected']), expected)
 
     def test_the_scheduled_run_follows_the_regions_primary_source(self):
         self.fill('aishub')

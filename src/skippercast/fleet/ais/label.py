@@ -122,9 +122,13 @@ def _out_dir(root: Path, out: str) -> Path:
     return path
 
 
-def export(region, out: str, *, source: str = "aisstream", window: tuple[int, int] | None = None,
+def export(region, out: str, *, source: str | None = None, window: tuple[int, int] | None = None,
            root: Path | None = None, now_ms: int | None = None) -> dict:
-    """Write one summary file per unlabelled trip (module docstring); returns counts."""
+    """Write one summary file per unlabelled trip (module docstring); returns counts.
+
+    ``source`` is the region's ``ais.source`` when not given, as in ``process.run``."""
+    if source is None:
+        source = region.ais.source if region.ais.source in STORES else "aisstream"
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r}")
     root = Path(root) if root is not None else ais_root(region.id)
@@ -395,7 +399,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     ex = sub.add_parser("export", help="write a minute-by-minute summary of each unlabelled trip")
     ex.add_argument("--region", required=True)
-    ex.add_argument("--source", choices=sorted(STORES), default="aisstream")
+    ex.add_argument("--source", choices=sorted(STORES), help="raw store to read (default: the region's ais.source)")
     ex.add_argument("--from", dest="start", type=date.fromisoformat, help="first region-local day of departures")
     ex.add_argument("--to", dest="end", type=date.fromisoformat, help="last region-local day (inclusive)")
     ex.add_argument("--out", required=True, help="directory under <FLEET_VAR>/<region>/ais (or an absolute one under FLEET_VAR)")

@@ -531,6 +531,12 @@ def read_port_presence(state_path: Path, mmsi: int, port_id: str | None, day: st
         return "ais-port-summary-unavailable"
 
 
+def raw_day_files(fleet_var: Path, region: str, day: str) -> list[Path]:
+    """The raw files of one UTC day: the listener's aisstream store and its separate Open Waters store."""
+    root = fleet_var / region / "ais"
+    return [path for path in (root / "raw" / f"{day}.sqlite", root / "open-waters" / "raw" / f"{day}.sqlite") if path.is_file()]
+
+
 def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime, end: datetime,
                        date_start: datetime, date_end: datetime) -> dict:
     """Summarize readable matching receipt times, never vessel absence or trip proof.
@@ -539,8 +545,9 @@ def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime,
     inclusive one-day padding in UTC. Missing
     buffer/future days remain partial, rather than being called readable empty.
     Coordinates, identities, raw bodies and database error text are not retained.
+    While two feeds run side by side a report heard by both is two receipts, one per store.
     """
-    raw_dir = fleet_var / region / "ais" / "raw"
+    root = fleet_var / region / "ais"
     first_day = min(start, date_start).astimezone(timezone.utc).date() - timedelta(days=1)
     last_day = max(end, date_end).astimezone(timezone.utc).date() + timedelta(days=1)
     expected_days = [(first_day + timedelta(days=i)).isoformat()
@@ -548,27 +555,28 @@ def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime,
     by_table: dict[str, int] = {"positions": 0, "discovery": 0}
     observations: dict[str, list[tuple[int, int]]] = {"positions": [], "discovery": []}
     readable_days, missing_days, unreadable_days = [], [], []
-    store_available = raw_dir.is_dir()
+    store_available = (root / "raw").is_dir() or (root / "open-waters" / "raw").is_dir()
     for day in expected_days:
-        path = raw_dir / f"{day}.sqlite"
-        if not path.is_file():
+        paths = raw_day_files(fleet_var, region, day)
+        if not paths:
             missing_days.append(day)
             continue
-        # Commit a day's observations only when both tables were read completely.
+        # Commit a day's observations only when both tables of every store were read completely.
         # A later table/query error cannot leave a misleading partial day count.
         day_observations = {"positions": [], "discovery": []}
         try:
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
-            try:
-                for table in ("positions", "discovery"):
-                    for ts_ms, received_ms in conn.execute(
-                        f"SELECT ts,received_at FROM {table} WHERE mmsi=? AND ts>=? AND ts<? ORDER BY received_at",
-                        (mmsi, int(start.timestamp()*1000), int(end.timestamp()*1000))):
-                        received_ms, ts_ms = int(received_ms), int(ts_ms)
-                        _millis_stamp(received_ms)  # invalid receipt dates hold this day
-                        day_observations[table].append((received_ms, ts_ms))
-            finally:
-                conn.close()
+            for path in paths:
+                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+                try:
+                    for table in ("positions", "discovery"):
+                        for ts_ms, received_ms in conn.execute(
+                            f"SELECT ts,received_at FROM {table} WHERE mmsi=? AND ts>=? AND ts<? ORDER BY received_at",
+                            (mmsi, int(start.timestamp()*1000), int(end.timestamp()*1000))):
+                            received_ms, ts_ms = int(received_ms), int(ts_ms)
+                            _millis_stamp(received_ms)  # invalid receipt dates hold this day
+                            day_observations[table].append((received_ms, ts_ms))
+                finally:
+                    conn.close()
         except (sqlite3.Error, ValueError, TypeError, OverflowError, OSError):
             unreadable_days.append(day)
             continue
@@ -617,15 +625,12 @@ def read_identity_observations(fleet_var: Path, region: str, mmsi: int, start: d
     each field is paired with the source and time of the row that holds it. An unreadable
     or missing day contributes nothing: no pairing is better than a wrong one.
     """
-    raw_dir = fleet_var / region / "ais" / "raw"
     start_ms, end_ms = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
     first_day = start.astimezone(timezone.utc).date()
     last_day = end.astimezone(timezone.utc).date()
     observations: set[tuple[str, str, str, str]] = set()
-    for offset in range((last_day - first_day).days + 1):
-        path = raw_dir / f"{(first_day + timedelta(days=offset)).isoformat()}.sqlite"
-        if not path.is_file():
-            continue
+    days = [(first_day + timedelta(days=offset)).isoformat() for offset in range((last_day - first_day).days + 1)]
+    for path in (path for day in days for path in raw_day_files(fleet_var, region, day)):
         try:
             conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
             try:
