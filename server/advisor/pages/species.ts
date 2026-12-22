@@ -27,6 +27,7 @@ import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
+import {seasonStatus} from './season-status.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -250,6 +251,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
+  const open = seasonStatus(key, today, language);
   const season = release || guide ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
@@ -269,11 +271,12 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
 ${page.names.en === page.names.es ? '' : html`<p class="adv-sub">${copy.speciesNames(page.names.en, page.names.es)}</p>`}
 </header>
 ${release ? card : ''}
+${open?.top}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
 <p>${page.description[language]}</p>
 ${guide ? html`<p class="adv-note">${guideSources(guide, copy, language)}</p>` : ''}
-${release ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
+${release || open ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
 ${guide ? '' : html`<p><strong>${rating.monthly} · ${season ? Math.round(season.points) : 0}/10</strong> · <time datetime="${today}">${today}</time></p>
 ${season ? html`<p>${rating.season}</p>
 <details><summary>ⓘ ${rating.basis}</summary>
@@ -286,6 +289,7 @@ ${season ? html`<p>${rating.season}</p>
 ${cues.length ? html`<ul class="adv-list">${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
 ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">${others.map(k => html`<li><a href="/species/${k}${lang}">${PAGES[k]!.names[language]}</a></li>`)}</ul>` : ''}
 </section>
+${open?.questions}
 ${release ? '' : card}
 ${release ? '' : html`<section class="adv-card" aria-labelledby="catches-title">
 <h2 id="catches-title">${copy.catchesHeading}</h2>
@@ -308,7 +312,7 @@ ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title
 ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, language))}</p>` : ''}
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
-  const title = release ? copy.releaseTitle(name) : guide ? copy.guideTitle(name) : copy.speciesTitle(name, catches.length > 0);
+  const title = open && language === 'en' ? `${name} season: open or closed?` : release ? copy.releaseTitle(name) : guide ? copy.guideTitle(name) : copy.speciesTitle(name, catches.length > 0);
   // Keep space for the guide's identification details and the rules pointer; the reporting ports are listed below.
   const pointer = copy.speciesPointer(applicable.some(rule => !pendingImport(rule)));
   return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(!release && !guide && title.length > TITLE_MAX ? copy.speciesTitle(name, false) : title),
