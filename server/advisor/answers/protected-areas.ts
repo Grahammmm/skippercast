@@ -6,7 +6,7 @@
 // position.
 import {protectedAreas as catalog} from '../data/catalog.ts';
 import {regionConfig} from '../data/regions.ts';
-import {fold} from './resolve.ts';
+import {fold, namesSaid} from './resolve.ts';
 
 export type AreaKind = 'SMR' | 'SMCA' | 'SMP' | 'SMRMA' | 'closure';
 export interface ProtectedArea {
@@ -68,9 +68,9 @@ export function findArea(text: string, c: AreaCatalog = AREA_CATALOG): AreaMatch
   if (!asked || (COMMON.test(asked) && !c.areas.some(a => names(a).includes(asked)))) return null;
   // Part of an official name is enough to ask with; another name for an area must be given whole ("Catalina" is not Cat Harbor).
   let found = c.areas.filter(a => holds(plain(a.name), asked) || names(a).includes(asked));
-  if (!found.length) {   // their words hold a whole area name; one name inside another ("Cabrillo" in "Point Cabrillo") gives way
-    const held = c.areas.flatMap(a => names(a).filter(name => holds(asked, name)).map(name => ({a, name})));
-    found = [...new Set(held.filter(h => !held.some(o => o.name !== h.name && holds(o.name, h.name))).map(h => h.a))];
+  if (!found.length) {   // their words hold whole area names
+    const whole = namesSaid(asked, c.areas.flatMap(names));
+    found = c.areas.filter(a => names(a).some(name => whole.has(name)));
   }
   if (!found.length) return null;
   const ofKind = said.length ? found.filter(a => said.includes(a.kind)) : found;

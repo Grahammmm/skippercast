@@ -68,6 +68,19 @@ test('protected areas: one area only when the words can mean no other', () => {
     'Upper Newport Bay SMR or SMCA': ['Upper Newport Bay SMCA'],                             // unsure of the kind, though only one exists
     'Harris Point Federal Marine Reserve': ['Harris Point SMR'], 'Harris Point FMR': ['Harris Point SMR']};   // the federal area beside it is not in 632
   for (const [text, want] of Object.entries(ask)) assert.deepEqual(named(text), want, text);
+  // Two areas named together are both asked about, also when one name (or other name) holds the other, in either order.
+  const all = areas.flatMap(a => [a.name, ...a.aka ?? []].map(name => ({a, name}))), held = [];
+  for (const x of all) for (const y of all) {
+    if (x.a === y.a || x.name === y.name || !` ${y.name} `.includes(` ${x.name} `)) continue;
+    held.push(x.name);
+    for (const pair of [[x, y], [y, x]]) for (const joined of [' or ', ', ']) {
+      const text = pair.map(({a, name}) => `${name} ${kinds[a.kind]}`).join(joined), got = named(text);
+      assert.ok(Array.isArray(got) && got.includes(label(x.a)) && got.includes(label(y.a)), `${text}: ${got}`);
+    }
+  }
+  assert.ok(['Cabrillo', 'Ten Mile', 'Point Reyes'].every(name => held.includes(name)), `${held}`);
+  assert.deepEqual(named('Cabrillo SMR or Point Cabrillo SMR'), ['Point Cabrillo SMR', 'Cabrillo SMR']);
+  assert.equal(named('Point Cabrillo SMR, is Point Cabrillo open'), 'Point Cabrillo SMR', 'one area named twice');
   for (const text of ['', 'MPA', 'the reserve', 'the bay', 'Point', 'Catalina', 'Monterey Bay sanctuary', 'Atlantis SMR']) assert.equal(named(text), null, text);
 });
 

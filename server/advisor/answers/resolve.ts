@@ -14,6 +14,13 @@ import type {AdvisorContactRow, AdvisorSettings} from '../types.ts';
 export const fold = (text: string | null | undefined): string => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** The folded `names` said in `text` as whole words. One gives way only where it stands inside a longer one: "point cabrillo" is not "cabrillo", but "cabrillo or point cabrillo" is both. */
+export function namesSaid(text: string, names: readonly string[]): Set<string> {
+  const hay = ` ${text} `, spots: {name: string; from: number; to: number}[] = [];
+  for (const name of new Set(names)) if (name) for (let i = hay.indexOf(` ${name} `); i >= 0; i = hay.indexOf(` ${name} `, i + 1)) spots.push({name, from: i, to: i + name.length});
+  return new Set(spots.filter(s => !spots.some(o => o.from <= s.from && o.to >= s.to && o.name.length > s.name.length)).map(s => s.name));
+}
+
 type Table = [phrase: string, id: string][];
 /** Longest phrase first, so "pacific halibut" beats "halibut" and "port san luis" beats "san luis". */
 const sorted = (rows: Table): Table => rows.filter(([p]) => p).sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
