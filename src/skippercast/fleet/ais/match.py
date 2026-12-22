@@ -118,7 +118,7 @@ OPS_PER_POST = 400
 FT_PER_M = round(units.FT_PER_M, 5)  # 3.28084: RF0708-1 keeps this precision (1/0.3048 flips a 20 % length verdict)
 FACT_SOURCE = "ais-static"
 SOURCE_URLS = {"aisstream": "https://aisstream.io/", "marinecadastre": "https://hub.marinecadastre.gov/",
-               "datalastic": "https://datalastic.com/",
+               "datalastic": "https://datalastic.com/", "open-waters": "https://openwaters.io/ais/",
                "local-nmea": "https://github.com/Grahammmm/skippercast/blob/main/src/skippercast/fleet/ais/sources/local_nmea.py"}
 CONFIDENCE = {"admin": 1.0, "registry": 0.9, "registry-disagrees": 0.5, "call-sign": 0.8, "ais-static-name": 0.7,
               "unknown": 0.1, "contradicted": 0.4, SCHEDULE: 0.85}

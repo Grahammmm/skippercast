@@ -1,21 +1,31 @@
-"""Read-only Open Waters AIS adapter (aiscast /v1/stream at 12535803)."""
+"""Read-only Open Waters AIS adapter (aiscast /v1/stream at 12535803).
+
+An event's ``msg_type`` is aisstream's type name and its ``message`` the same decoded payload, and a static message
+carries the vessel's last known position, so a box subscription delivers it (https://openwaters.io/api/ais/, "Messages
+you receive", read 2026-12-22). Names, call signs, types and sizes therefore go through aisstream's own normaliser.
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import datetime
 import json
 import os
 from urllib.parse import urlsplit
 
 from .. import ws
-from .aisstream import POSITION_TYPES, MalformedMessage, _number
-from .base import AisPosition, Bbox, NotConfigured, Unsupported, bbox_contains, valid_mmsi
+from .aisstream import MESSAGE_TYPES, POSITION_TYPES, MalformedMessage, _number, normalise
+from .base import AisPosition, AisStatic, Bbox, NotConfigured, Unsupported, bbox_contains, valid_mmsi
 
 
 @dataclass(frozen=True)
 class OpenWatersPosition(AisPosition):
     station: str
     attribution: str
+
+
+@dataclass(frozen=True)
+class OpenWatersStatic(AisStatic):
+    """A static record for the Open Waters store; ``source`` is ``open-waters``, whichever feed heard it."""
 
 
 def valid_endpoint(url: str) -> bool:
@@ -42,16 +52,16 @@ def _frame(raw) -> dict:
     return frame
 
 
-def _position(frame: dict) -> OpenWatersPosition:
-    source, station, attribution = (frame.get(key) for key in ("source", "station", "attribution"))
+def _provenance(frame: dict) -> tuple[str, str, str]:
+    """Native source, station and credit line. The documented event has no credit line, so it may be absent."""
+    source, station, attribution = frame.get("source"), frame.get("station"), frame.get("attribution")
     if (not isinstance(source, str) or not source.strip() or not isinstance(station, str)
-            or not isinstance(attribution, str)):
-        raise MalformedMessage("v1 position lacks native provenance")
-    mmsi = frame.get("mmsi")
-    lat = _number(frame.get("lat"), low=-90, high=90)
-    lon = _number(frame.get("lon"), low=-180, high=180)
-    if not isinstance(mmsi, int) or not valid_mmsi(mmsi) or lat is None or lon is None:
-        raise MalformedMessage("invalid v1 position")
+            or not isinstance(attribution, (str, type(None)))):
+        raise MalformedMessage("v1 event lacks native provenance")
+    return source, station, attribution or ""
+
+
+def _event_ms(frame: dict) -> int:
     try:
         time = frame.get("time")
         if not isinstance(time, str):
@@ -59,9 +69,33 @@ def _position(frame: dict) -> OpenWatersPosition:
         moment = datetime.fromisoformat(time)
         if moment.utcoffset() is None:
             raise ValueError
-        ts = int(moment.timestamp() * 1000)
+        return int(moment.timestamp() * 1000)
     except (ValueError, TypeError, OverflowError):
         raise MalformedMessage("invalid v1 event time") from None
+
+
+def _static(frame: dict) -> OpenWatersStatic | None:
+    """The name, call sign, type and size of a static or extended Class B event; ``None`` when it carries none."""
+    _provenance(frame)
+    mmsi, ts, body = frame.get("mmsi"), _event_ms(frame), frame.get("message")
+    if not isinstance(mmsi, int) or not valid_mmsi(mmsi) or not isinstance(body, dict):
+        raise MalformedMessage("invalid v1 static")
+    kind = frame["msg_type"]
+    for record in normalise({"MessageType": kind, "Message": {kind: {**body, "UserID": mmsi}}, "MetaData": {}},
+                            received_at=ts, source=OpenWatersSource.id):
+        if isinstance(record, AisStatic) and any(value is not None for value in astuple(record)[2:-2]):
+            return OpenWatersStatic(*astuple(record))
+    return None
+
+
+def _position(frame: dict) -> OpenWatersPosition:
+    source, station, attribution = _provenance(frame)
+    mmsi = frame.get("mmsi")
+    lat = _number(frame.get("lat"), low=-90, high=90)
+    lon = _number(frame.get("lon"), low=-180, high=180)
+    if not isinstance(mmsi, int) or not valid_mmsi(mmsi) or lat is None or lon is None:
+        raise MalformedMessage("invalid v1 position")
+    ts = _event_ms(frame)
     body = frame.get("message")
     body = body if isinstance(body, dict) else {}
     nav = body.get("NavigationalStatus")
@@ -75,17 +109,23 @@ def _position(frame: dict) -> OpenWatersPosition:
     )
 
 
+def _in_box(bbox: Bbox, frame: dict) -> bool:
+    """A static event's last known position is inside the box, or it carries none (the server already matched it)."""
+    lat, lon = _number(frame.get("lat"), low=-90, high=90), _number(frame.get("lon"), low=-180, high=180)
+    return lat is None or lon is None or bbox_contains(bbox, lat, lon)
+
+
 class OpenWatersSource:
     id = "open-waters"
     realtime = True
 
-    def __init__(self, *, url, token_env, message_types=POSITION_TYPES, environ=None):
+    def __init__(self, *, url, token_env, message_types=MESSAGE_TYPES, environ=None):
         if not valid_endpoint(url):
             raise NotConfigured("invalid Open Waters endpoint")
         self.url = url
         self.token_env = token_env
         self._environ = os.environ if environ is None else environ
-        self._position_types = tuple(kind for kind in message_types if kind in POSITION_TYPES)
+        self._types = tuple(kind for kind in message_types if kind in MESSAGE_TYPES)
         self.on_malformed = None
 
     @staticmethod
@@ -112,15 +152,20 @@ class OpenWatersSource:
             while True:
                 try:
                     frame = _frame(await socket.recv())
-                    if frame.get("type") != "event" or frame.get("msg_type") not in self._position_types:
+                    if frame.get("type") != "event" or frame.get("msg_type") not in self._types:
                         continue
-                    position = _position(frame)
+                    kind = frame["msg_type"]
+                    static = None if kind in ("PositionReport", "StandardClassBPositionReport") else _static(frame)
+                    position = _position(frame) if kind in POSITION_TYPES else None
                 except MalformedMessage as error:
                     if self.on_malformed is not None:
                         self.on_malformed(error)
                     continue
-                if bbox_contains(bbox, position.lat, position.lon) and (mmsis is None or position.mmsi in mmsis):
+                if position is not None and bbox_contains(bbox, position.lat, position.lon) \
+                        and (mmsis is None or position.mmsi in mmsis):
                     yield position
+                if static is not None and _in_box(bbox, frame) and (mmsis is None or static.mmsi in mmsis):
+                    yield static
         finally:
             await socket.close()
 
