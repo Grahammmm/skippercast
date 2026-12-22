@@ -27,9 +27,10 @@ interface Page {id: string; name: string; kind: string; ref?: number; point?: [n
 const PAGES = places.pages as unknown as Page[];
 const PIERS = places.piers as unknown as [number, string, string, string, true?][];
 const NOTICES = new Map((places.notices as [number, string, string][]).map(([id, words, url]) => [id, {words, url}]));
-/** A dated coast warning, shown on every page in its counties through its last Pacific day, then dropped. */
-const WARNINGS = places.coast_warnings as {counties: string[]; through: string; words: string; source: SourceKey}[];
-const pacificDay = (now: number) => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(now);
+/** A dated coast warning, shown on every page in its counties until this moment, then dropped. */
+const WARNINGS = places.coast_warnings as {counties: string[]; until: string; words: string; source: SourceKey}[];
+/** Words on a page that stop being true at a known moment (`at`), with the words that hold from then on. */
+const DATED = places.dated_lines as {places: string[]; at: string; old: string; new: string}[];
 const PAGE_BY_PIER = new Map(PAGES.filter(p => p.ref).map(p => [p.ref!, p]));
 const ACCESS = accessData.ports as Record<string, {launch: {name: string; url?: string} | null; beach: {name: string; url: string} | null}>;
 const BAY = new Set(['Alameda', 'Contra Costa', 'Marin', 'Napa', 'San Francisco', 'San Mateo', 'Solano', 'Sonoma']);
@@ -37,6 +38,16 @@ const NORTH = new Set(['Del Norte', 'Humboldt', 'Mendocino']);
 export const PLACES_UPDATED = places.updated;
 export const PLACE_PATHS: readonly string[] = ['/places', ...PAGES.map(p => `/places/${p.id}`)];
 export const placePage = (id: string): Page | null => PAGES.find(p => p.id === id) ?? null;
+
+/** The page as it reads at `now`: every dated line past its moment has its later words. */
+export function placeAt(p: Page, now: number): Page {
+  const due = DATED.filter(d => d.places.includes(p.id) && Date.parse(d.at) <= now);
+  const said = (words: string) => due.reduce((text, d) => text.replaceAll(d.old, () => d.new), words);
+  return due.length ? {...p, answer: said(p.answer), facts: p.facts.map(([k, v, s]) => [k, said(v), s]), qa: p.qa.map(([q, a, s]) => [q, said(a), s])} : p;
+}
+/** The next moment a warning or a dated line on this page changes. No copy of the page may be reused after it. */
+export const nextPlaceChange = (p: Page, now: number): number => Math.min(...[...DATED.filter(d => d.places.includes(p.id)).map(d => d.at),
+  ...WARNINGS.filter(w => w.counties.includes(countyOf(p))).map(w => w.until)].map(at => Date.parse(at)).filter(at => at > now));
 
 const link = (url: string, text: string) => `<a href="${esc(url)}"${url.startsWith('/') ? '' : ' rel="noopener"'}>${esc(text)}</a>`;
 /** A link that stands in a list: its box is at least 24 px high (WCAG 2.2, 2.5.8) with a gap to the next line. */
@@ -96,11 +107,12 @@ const source = (key: SourceKey) => { const s = places.sources[key]; return `${li
 const json = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value).replaceAll('<', '\\u003c')}</script>`;
 export interface PlaceContent {title: string; heading: string; description: string; path: string; content: string; data: string}
 
-export function placeContent(p: Page, weather: Weather | null, origin: string, now = weather?.now ?? Date.now()): PlaceContent {
+export function placeContent(page: Page, weather: Weather | null, origin: string, now = weather?.now ?? Date.now()): PlaceContent {
+  const p = placeAt(page, now);
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
-  const near = PAGES.filter(o => o !== p).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
-  const warnings = WARNINGS.filter(n => n.counties.includes(county) && pacificDay(now) <= n.through);
+  const near = PAGES.filter(o => o !== page).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
+  const warnings = WARNINGS.filter(n => n.counties.includes(county) && now < Date.parse(n.until));
   const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], ...warnings.map(n => n.source), 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
   const facts: [string, string][] = [['Type', pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
     ...p.facts.map(([label, words]) => [label, words] as [string, string]),
