@@ -19,12 +19,12 @@
   "dependencies": {
     "@block65/webcrypto-web-push": "2.0.0",
     "@mapbox/vector-tile": "3.0.0",
-    "@maplibre/vt-pbf": "4.3.4",
+    "@maplibre/vt-pbf": "4.3.5",
     "@preact/signals": "2.12.0",
-    "@simplewebauthn/server": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.19",
-    "maplibre-gl": "6.22.0",
+    "maplibre-gl": "6.23.0",
     "pbf": "5.2.1",
     "pmtiles": "4.5.0",
     "polygon-clipping": "0.15.7",
@@ -34,14 +34,14 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@cloudflare/workers-types": "5.20261210.1",
-    "@playwright/test": "1.66.0",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@playwright/test": "1.66.1",
     "@types/suncalc": "1.9.2",
     "@types/three": "0.187.0",
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
     "preact-render-to-string": "6.8.4",
-    "typescript": "7.0.2",
-    "vite": "8.4.2"
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
   }
 }
