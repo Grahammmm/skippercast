@@ -1,0 +1,1 @@
+- The Data status page no longer reports a provider problem when there is simply no ocean glider near Morro Bay.
