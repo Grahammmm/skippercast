@@ -29,7 +29,7 @@ import {localDate} from '../answers/time.ts';
 import {bumpPagesVersion} from '../intake/reports.ts';
 import {consentState, flowKey, parseBooking, parseInstagram, parseLanding, parseName, parsePort, startRegistration} from '../intake/skippers.ts';
 import {takeDaily} from '../tools/offer_text_link.ts';
-import {checkOutbound, RECIPIENT_PER_DAY, RECIPIENT_PER_WEEK, ORIGIN_PER_DAY} from '../outbound-guard.ts';
+import {checkOutbound, hasTexted, RECIPIENT_PER_DAY, RECIPIENT_PER_WEEK, ORIGIN_PER_DAY} from '../outbound-guard.ts';
 import type {OutboundRefusal} from '../outbound-guard.ts';
 import {decideReview, reviewRow, setBoatVerification, NOTE_MAX} from './decisions.ts';
 import type {DecisionDeps, TeamSend} from './decisions.ts';
@@ -300,11 +300,13 @@ export async function inviteSkipper(env: Env, input: InviteInput, deps: {send: T
   const at = iso(input.now);
   const existed = await db.prepare('SELECT id FROM advisor_contacts WHERE phone_hash=?').bind(hash).first<{id: string}>();
   // Hardening (outbound-guard.ts): the per-number, per-admin and global limits on texts we start; the owner may see why.
-  const outbound = existed && await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE id=?').bind(await inviteOutboundId(existed.id, input.now)).first()
-    ? null : await checkOutbound(db, settings, {kind: 'admin_invite', recipientHash: hash, origin: input.by, now: input.now});
-  if (outbound && !outbound.ok) {
-    advisorLog('warn', 'advisor_outbound_refused', {kind: 'admin_invite', reason: outbound.reason});
-    return {status: 'conflict', error: OUTBOUND_REFUSED[outbound.reason]};
+  // Today's invitation to them again counts once against those limits, but the person must still have texted us (AGE-6621).
+  const again = existed && await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE id=?').bind(await inviteOutboundId(existed.id, input.now)).first();
+  const outbound = again ? null : await checkOutbound(db, settings, {kind: 'admin_invite', recipientHash: hash, origin: input.by, now: input.now});
+  const refused = outbound ? !outbound.ok && outbound.reason : !settings.coldInvites && !await hasTexted(db, existed!.id) && 'cold';
+  if (refused) {
+    advisorLog('warn', 'advisor_outbound_refused', {kind: 'admin_invite', reason: refused});
+    return {status: 'conflict', error: OUTBOUND_REFUSED[refused]};
   }
   if (!await takeDaily(db, INVITE_LIMIT_KEY, INVITES_PER_DAY, input.now)) return {status: 'conflict', error: `at most ${INVITES_PER_DAY} invites a day`};
   const contact = await db.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,language,source,last_seen_at,created_at,updated_at) VALUES(?,?,?,'sms',?,'skipper-invite',?,?,?)

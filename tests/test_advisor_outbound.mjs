@@ -157,7 +157,7 @@ dbTest('cold invites are off by default: crew and skipper invites need an earlie
 });
 
 dbTest('cold invites off: an invitation held or failed while they were on is not sent later, nor one to a contact erased meanwhile; a refusal uses up no invite', async () => {
-  const {inviteSkipper, INVITES_PER_DAY} = await import('../server/advisor/admin/skippers.ts');
+  const {inviteSkipper, INVITES_PER_DAY, INVITE_LIMIT_KEY} = await import('../server/advisor/admin/skippers.ts');
   const {forgetContact} = await import('../server/advisor/contacts.ts');
   const {teamSender} = await import('../server/advisor/consumer.ts');
   const relay = (sql, state) => sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
@@ -165,6 +165,14 @@ dbTest('cold invites off: an invitation held or failed while they were on is not
   const invite = (env, n, ch) => quiet(() => inviteSkipper(env, {phone: number(n), by: 'admin-1', now: T0},
     {sendsEnabled: true, send: teamSender(env, {channelFor: () => ch, now: () => T0, sleep: async () => {}})})).then(x => x.value);
   const out = sql => sql.prepare("SELECT status,error FROM advisor_messages WHERE direction='out'").all().map(r => [r.status, r.error]);
+  const used = sql => sql.prepare('SELECT SUM(count) n FROM request_limits WHERE id LIKE ?').get(`${INVITE_LIMIT_KEY}:%`).n;
+  /** The admin presses Invite again the same day: refused with the reason and at no cost, or as before when the setting is still on. */
+  const again = async (env, sql, n, ch, later, name) => {
+    const before = used(sql), result = await invite({...env, ADVISOR_COLD_INVITES: later}, n, ch);
+    assert.equal(result.status, later ? 'ok' : 'conflict', name);
+    if (!later) assert.match(result.error, /never texted SkipperCast/, name);
+    assert.equal(used(sql) - before, later ? 1 : 0, name);
+  };
   for (const later of [undefined, 'true']) {
     const sent = later ? 1 : 0, label = later ? 'still on' : 'turned off';
     // Held while the relay was down.
@@ -172,6 +180,8 @@ dbTest('cold invites off: an invitation held or failed while they were on is not
     relay(held.sql, 'down');
     await invite(held.env, 620, one);
     assert.deepEqual(out(held.sql), [['held', 'relay-down']]);
+    await again(held.env, held.sql, 620, one, later, `held, then ${label}`);
+    assert.deepEqual([one.sent, out(held.sql)], [[], [['held', 'relay-down']]]);
     relay(held.sql, 'up');
     await quiet(() => releaseHeld(after, {channelFor: () => one, sleep: async () => {}}, T0 + 60000));
     assert.equal(one.sent.length, sent, `held, then ${label}`);
@@ -179,7 +189,7 @@ dbTest('cold invites off: an invitation held or failed while they were on is not
     // Failed at the provider; the admin presses Invite again the same day.
     const failed = setup(), two = recorder();
     await invite(failed.env, 621, {name: 'bluebubbles', send: async () => ({providerId: null, status: 'failed', error: 'test'})});
-    await invite({...failed.env, ADVISOR_COLD_INVITES: later}, 621, two);
+    await again(failed.env, failed.sql, 621, two, later, `failed, then ${label}`);
     assert.equal(two.sent.length, sent, `failed, then ${label}`);
   }
   // "Forget me" commits after the guard found their text and before the invitation stores the contact again.
