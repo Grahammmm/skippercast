@@ -753,7 +753,8 @@
       "params": {
         "base": "https://www.socalfishreports.com",
         "directory": "/charter_boats/index.php"
-      }
+      },
+      "note": "Paused: the HTTP client refuses this site (skippercast.http.REPORT_SITES) until counsel clears it. Kept enabled so a run lists it as unavailable and never counts its boats as gone."
     },
     {
       "id": "sandiegofishreports",
@@ -763,7 +764,8 @@
       "params": {
         "base": "https://www.sandiegofishreports.com",
         "directory": "/charter_boats/index.php"
-      }
+      },
+      "note": "Paused: the HTTP client refuses this site (skippercast.http.REPORT_SITES) until counsel clears it. Kept enabled so a run lists it as unavailable and never counts its boats as gone."
     },
     {
       "id": "norcalfishreports",
@@ -773,7 +775,8 @@
       "params": {
         "base": "https://www.norcalfishreports.com",
         "directory": "/charter_boats/index.php"
-      }
+      },
+      "note": "Paused: the HTTP client refuses this site (skippercast.http.REPORT_SITES) until counsel clears it. Kept enabled so a run lists it as unavailable and never counts its boats as gone."
     },
     {
       "id": "sportfishingreport",
@@ -785,7 +788,7 @@
         "directory": "/landings/",
         "role": "dedupe-index"
       },
-      "note": "Cross-site dedupe index; out-of-state landings are dropped."
+      "note": "Cross-site dedupe index; out-of-state landings are dropped. Paused: the HTTP client refuses this site (skippercast.http.REPORT_SITES) until counsel clears it. Kept enabled so a run lists it as unavailable and never counts its boats as gone."
     },
     {
       "id": "fishermans-landing",
