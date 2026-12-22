@@ -564,8 +564,9 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-
     assert.equal(seen.rules.length + (seen.rules_not_shown ?? 0), total, 'every row is sent or counted');
     for (const r of seen.rules) assert.deepEqual([typeof r.bag_limit, r.source_url.startsWith('https://'), typeof r.stale], ['number', true, 'boolean'], 'whole rows only');
     assert.equal(seen.any_stale, true, 'any_stale covers every row, sent or not');
-    // The imported table row (region '*', in review = stale) sorts last, so it is the first to give way.
-    if (seen.rules_not_shown) assert.ok(seen.rules.every(r => !r.stale), 'any_stale came from a row not sent');
+    // The imported table row (region '*', in review = stale) sorts last, so it is the first to give way. The long rows are the
+    // 2026 season (to 2026-12-31): current on a 2026 day, stale on a 2027 one (AGE-915).
+    if (seen.rules_not_shown) assert.ok(seen.rules.every(r => r.stale === (date > '2026-12-31')), 'on a 2026 day any_stale came from a row not sent');
     if (seen.rules_not_shown) assert.match(seen.note, new RegExp(`${seen.rules_not_shown} more rule rows? not shown`));
   });
 }
