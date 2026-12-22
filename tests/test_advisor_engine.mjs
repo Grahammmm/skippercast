@@ -659,6 +659,30 @@ for (const file of engineFixtures) {
   });
 }
 
+// AGE-6621: thinking counts toward max_tokens, so a reply can stop mid-sentence, before any text, or inside a tool call.
+dbTest('an answer the model could not finish is never sent: the person gets the check-back line and a person gets a review', async () => {
+  const say = text => ({type: 'text', text}), rules = id => ({type: 'tool_use', id, name: 'get_rules', input: {species: 'lingcod'}});
+  const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
+  const later = 'Let me check on that and get back to you. Reply STOP to end all texts.';
+  for (const [name, responses, want, review] of [
+    ['mid-sentence', [reply('max_tokens', say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off'],
+    ['while thinking', [reply('max_tokens', {type: 'thinking', thinking: '', signature: 's'})], later, 'cut_off'],
+    ['inside a tool call', [reply('max_tokens', say('Let me look at the rules.'), rules('t1'))], later, 'cut_off'],
+    ['after a tool ran', [reply('tool_use', say('Checking the rules.'), rules('t1')), reply('max_tokens', say('Lingcod is open, but'))], later, 'cut_off'],
+    ['sending them to 911', [reply('max_tokens', say('Call 911 now. Put on your life jacket and'))], /^If you're in immediate danger, call 911 now/, 'cut_off'],
+    ['control: finished', [reply('end_turn', say('The bar is rough today.'))], 'The bar is rough today.', null],
+  ]) {
+    const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    seen(sql);
+    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, 'is it safe to take my skiff out past the harbor mouth?'), {fetcher: api.fetcher}));
+    assert.equal(api.remaining(), 0, name);
+    const sent = texts(result);
+    assert.equal(sent.length, 1, name);
+    if (typeof want === 'string') assert.equal(sent[0], want, name); else assert.match(sent[0], want, name);
+    assert.deepEqual(result.actions.filter(a => a.type === 'review_open').map(a => a.reason), review ? [review] : [], name);
+  }
+});
+
 dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
   const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'}, env: {ADVISOR_WEB_INVITE: 'test'}});
   const turn = body => runTurn({env, now: T0, contact: contactRow(sql), message: inbound(sql, body)});

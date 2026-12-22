@@ -68,7 +68,8 @@ import {leadsWithAdvisory} from './answers/planning.ts';
 import {classifyComment, keywordReply} from './social/inbox.ts';
 
 export const API = 'https://api.anthropic.com/v1/messages';
-export const MAX_TOKENS = 700;
+/** The model may think first, and that counts too: a full reply is about 200 tokens, the rest is room to think (AGE-6621). */
+export const MAX_TOKENS = 2000;
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_PAUSES = 3;
 export const TURN_BUDGET_MS = 30_000;
@@ -268,7 +269,7 @@ const count = (v: unknown): number => typeof v === 'number' && Number.isFinite(v
 class BudgetSpent extends Error { constructor() { super('advisor turn budget spent'); this.name = 'BudgetSpent'; } }
 
 export interface ModelTurn {
-  text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget';
+  text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget' | 'cut_off';
   /** TA-A2: the first get_conditions result with an advisory: its line (reply language) and events, for the advisory backstop. */
   advisory?: {line: string; events: string[]} | null;
   /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
@@ -280,7 +281,8 @@ export interface ModelTurn {
  * tool_use is not executed (outcome 'tool_loop'). pause_turn continues the
  * assistant turn (as lookupBoat does) up to MAX_PAUSES times. 429/529 are
  * retried once after 2 s; any other HTTP error throws (the consumer retries
- * the message). The 30 s budget ends the loop with outcome 'budget'; the
+ * the message). A response stopped at MAX_TOKENS ends the loop with outcome
+ * 'cut_off'. The 30 s budget ends it with outcome 'budget'; the
  * consumer's hard-stop signal aborts it with an error.
  */
 export async function modelTurn(args: {env: Env; settings: AdvisorSettings; system: unknown[]; messages: ApiMessage[]; tools: readonly AdvisorTool[];
@@ -329,16 +331,18 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       // Text continued after a pause_turn belongs to the same assistant turn.
       const raw = carry + content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join('');
       carry = '';
+      const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
+      // An opt-out ends the turn here, whatever else the model called or wrote and however often: a later call could fail and lose it.
+      const optOut = uses.find(use => use.name === 'stop_texts');
+      if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
+      // An answer cut off at the limit: its text may stop mid-sentence and its tool call may be incomplete, so runTurn sends neither.
+      if (data.stop_reason === 'max_tokens') return {text: raw.trim(), toolsCalled, usableRules, actions, outcome: 'cut_off', advisory};
       if (raw.trim()) lastText = raw.trim();
       if (data.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
         pauses++; carry = raw;
         messages.push({role: 'assistant', content});
         continue;
       }
-      const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
-      // An opt-out ends the turn here, whatever else the model called or wrote and however often: a later call could fail and lose it.
-      const optOut = uses.find(use => use.name === 'stop_texts');
-      if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
       if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
       if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
       rounds++;
@@ -611,6 +615,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
+  // Half an answer can lose its warning (AGE-6621): none of it is sent. One that was sending the person to 911 becomes the fixed text.
+  if (turn.outcome === 'cut_off') reply = emergencyDuringReview(reply, language) ?? '';
   // The model cannot issue receipts, even after a successful dispatchTool:
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
@@ -633,9 +639,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
   }
   if (turn.outcome !== 'ok') {
-    // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
+    // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04). A cut-off answer: the same, without its text.
     if (!reply) reply = noAnswer(language, 'tool_loop', message.channel);
-    actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'tool_loop' ? 'tool_loop' : 'model_timeout'});
+    actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'budget' ? 'model_timeout' : turn.outcome});
   }
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
   if (!reply && !comment && turn.outcome === 'ok' && turn.actions.some(a => a.type === 'send_text')) {

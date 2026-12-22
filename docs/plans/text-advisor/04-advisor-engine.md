@@ -96,7 +96,13 @@ headers and `pause_turn` handling as `lookupBoat`):
   classified as count board, 22 anglers…]").
 - `tools`: the set below, filtered by role (anglers never see skipper tools;
   nobody sees admin tools).
-- `max_tokens: 700`. No `temperature`: Claude Sonnet 5 returns a 400 for it.
+- `max_tokens: 2000`. The default model thinks first when a question needs it, and
+  that counts toward the limit; a full reply is about 200 tokens. A response
+  stopped at the limit is never sent, because half an answer can lose its
+  warning: the person gets "Let me check on that and get back to you" and a
+  `conversation` review opens with reason `cut_off` (AGE-6621). If it was
+  sending the person to 911, they get the fixed emergency text.
+- No `temperature`: Claude Sonnet 5 returns a 400 for it.
 - Loop: at most 4 tool rounds, 30 s total; a fifth `tool_use` is not
   executed: the last text is the reply or, if none, "Let me check on that and
   get back to you" plus a `review.conversation` action with reason `tool_loop`.
