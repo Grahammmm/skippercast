@@ -335,6 +335,21 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
     assert.deepEqual(busy.handset, wanted, body);
   }
 
+  // Nobody knows whether it arrived, nor the answer that says it: once more on its own. If that is refused, or nobody knows
+  // again, the queue tries again, and in the end the apology names 911.
+  for (const [body, results, wanted] of [
+    [DANGER, [503, 503], ['ack', help]], [DANGER, [429, 429, 503], ['ack', help]], ['Our boat is sinking', [503], ['ack', help]],
+    [DANGER, [503, 503, 429], ['retry', 'ack', help]], [DANGER, [503, 503, 503], ['retry', 'retry', 'retry', 'retry', noAnswer('en', 'apology', 'sms')]],
+  ]) {
+    const unsure = await known(), id = await unsure.text(body), got = [];
+    unsure.twilio = async () => { const status = results[unsure.tries.length - 1]; return status ? reply(status, {code: 20001, status}) : null; };
+    while (got.at(-1) !== 'ack' && got.length < MAX_ATTEMPTS) got.push(await unsure.run(id, got.length + 1));
+    if (got.at(-1) !== 'ack') await unsure.dead(id);
+    assert.deepEqual([...got, ...unsure.handset], wanted, `${body} ${results}`);
+    await unsure.run(id, 2);
+    assert.equal(unsure.handset.length, 1, `${body} ${results}: a later copy`);
+  }
+
   // The model is told to say the same text. The person has it already, so only what the model adds follows; when it did not
   // go out for certain, the answer keeps it.
   const AID = 'Keep her warm and lying down.';

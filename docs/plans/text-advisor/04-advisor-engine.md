@@ -283,7 +283,8 @@ and the web chat route). Where the code differs from the text above:
     same message is still sending it, the answer waits (50 s at most). If the
     text was refused twice or may not have arrived, the answer says it, and it
     is not sent on its own after that. If that is refused too, the queue tries
-    again. The web chat shows it with the answer, when the turn ends.
+    again. If that may not have arrived either, the 911 text goes out once more
+    on its own (key `danger-again`): twice is better than never. The web chat shows it with the answer, when the turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
     steps, or 911 and VHF channel 16), intent `safety` and no model call.

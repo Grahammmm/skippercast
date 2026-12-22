@@ -1043,8 +1043,12 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   try {
     const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0, by: null};
     sends = said.sends + await applyActions(env, deps, contact, row, said.actions);
-    // Refused every time: the queue tries again, and after its last try the apology names 911.
-    if (said.by !== null && await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE id=? AND status='failed'").bind(await outboundId(id, said.by)).first()) throw Error('911-refused');
+    // Not out for certain. It may not have arrived: once more on its own, since twice is better than never. Refused, or nobody
+    // knows again: the queue tries again, and after its last try the apology names 911.
+    const outcome = async (key: number | string) => (await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(id, key)).first<{status: string}>())?.status;
+    let told = said.by === null ? 'sent' : await outcome(said.by);
+    if (alarm && told === 'unknown') { sends += await sendText(env, deps, contact, id, 'danger-again', alarm); told = await outcome('danger-again'); }
+    if (told === 'failed' || told === 'unknown') throw Error('911-not-out');
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.
