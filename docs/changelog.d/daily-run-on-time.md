@@ -1,0 +1,1 @@
+- The daily forecast feed no longer misses an update because one data provider is slow or not answering. The rest is published on time, and that provider's data keeps its last copy and date.

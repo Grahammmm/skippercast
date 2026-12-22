@@ -33,7 +33,7 @@ def check(**replies):
 
 
 def test_runs_inside_their_limits_are_fresh_including_a_normal_22_hour_ecmwf_run():
-    bits, message, events = check(gfs_global=18, ncep_gfswave016=18, ecmwf_ifs025=22, ecmwf_wam=24)
+    bits, message, events = check(gfs_global=14, ncep_gfswave016=12, ecmwf_ifs025=22, ecmwf_wam=24)
     assert (bits, events) == (0, {})
     assert message.count("is fresh: run ") == len(MODELS) == 4
 
@@ -50,9 +50,16 @@ def test_one_stalled_model_alerts_by_name_without_failing_the_run(model):
     assert f"Forecast {model} ({MODELS[model]['label']}) is stale: run 2026-12-20T15:00:00Z, 30.0 h old" in message
 
 
+def test_a_noaa_run_is_reported_hours_before_the_app_drops_it():
+    # 2026-11-19 to 12-21: most cycles could not publish a new run. NOAA runs were served up to 18.7 h old, and nothing fired.
+    bits, message, events = check(gfs_global=16, ncep_gfswave016=16)
+    assert bits == freshness.PARTIAL and set(events) == {"forecast:gfs_global", "forecast:ncep_gfswave016"}
+    assert "16.0 h old (limit 14 h)" in message
+
+
 def test_no_usable_model_of_a_kind_fails_the_run():
     bits, message, events = check(gfs_global=30, ecmwf_ifs025=30)
-    assert bits == freshness.STALE and "no usable wind model" in message and len(events) == 2
+    assert bits == freshness.STALE and "every wind model is late or unreadable" in message and len(events) == 2
     assert check(gfs_global=30, ecmwf_wam=30)[0] == freshness.PARTIAL  # one wind and one wave model are still good
 
 

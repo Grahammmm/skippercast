@@ -53,8 +53,11 @@ and a run log. If it is lost, re-run the
 windows still in the raw store (``--from``); events older than the raw store's
 ``raw_days`` then drop out of the aggregates until a backfill (CF-47).
 
+The source is the region's primary live source (``ais.source``) unless ``--source`` names another, so moving a
+region to Open Waters moves its trips and activity too. While two feeds run side by side only the primary is processed.
+
 Rights: aisstream has no published terms, so everything derived from it is
-``internal-only``; MarineCadastre is ``noaa-planning-only`` (D9).
+``internal-only``; so is Open Waters, whose free token is non-commercial; MarineCadastre is ``noaa-planning-only`` (D9).
 """
 from __future__ import annotations
 
@@ -86,7 +89,7 @@ from .events import Event, TripContext, build_events, iso_utc, season_of, segmen
     simplify_tolerance_m, trip_id
 from .segment import ActivityThresholds, prepare, split_trips
 from .sources.base import mmsi_arg
-from .store import AisStore, ais_root, retention_limits
+from .store import AisStore, OpenWatersFeed, ais_root, retention_limits
 
 __all__ = ["SOURCE_RIGHTS", "Context", "Derived", "State", "VesselRef", "Worker", "WorkerError", "derive",
            "downsample", "hooks", "hour_counts", "main", "historical_targets", "registry_refs", "registry_targets", "run"]
@@ -100,11 +103,11 @@ POST_BYTES = 768 * 1024          # under the Worker's 1 MB body limit
 POST_WINDOWS = 50
 CELLS_PER_POST = 500
 SOURCE_RIGHTS = {"aisstream": "internal-only", "datalastic": "internal-only", "marinecadastre": "noaa-planning-only",
-                "local-nmea": "internal-only"}
+                "local-nmea": "internal-only", "open-waters": "internal-only"}
 # A trip heard by two sources counts once in the aggregates: the live sources win; the backfill fills the rest.
-SOURCE_PRECEDENCE = ("aisstream", "datalastic", "marinecadastre")
+SOURCE_PRECEDENCE = ("aisstream", "open-waters", "datalastic", "marinecadastre")
 # Raw store per source under <FLEET_VAR>/<region>/ais: the listener's, and the backfill's (ais/backfill.py).
-STORES: dict[str, Callable[[Path], AisStore]] = {"aisstream": AisStore,
+STORES: dict[str, Callable[[Path], AisStore]] = {"aisstream": AisStore, "open-waters": OpenWatersFeed,
                                                  "marinecadastre": lambda root: AisStore(Path(root) / "backfill")}
 HOOKS = ("refresh_watch", "match")
 HEARTBEAT_FIELDS = ("source", "written_at", "started_at", "last_message_at", "connected", "paused", "messages_per_min",
@@ -683,17 +686,21 @@ def live_positions_paused(root: Path, now_ms: int) -> bool:
     return automatic_pause
 
 
-def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str = "aisstream",
+def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str | None = None,
         window: tuple[int, int] | None = None, mmsis: Iterable[int] | None = None,
         hook_table: Mapping[str, Callable] | None = None, allow_prune: bool = False,
         expected_targets: Mapping[int, VesselRef] | None = None,
         clock: Callable[[], float] | None = None) -> dict:
     """One processor run (module docstring); ``window`` re-runs only that departure window.
 
+    ``source`` is the region's ``ais.source`` when not given (aisstream if that source has no store here).
+
     ``clock`` (seconds) is read again just before each retention step (live store, then backfill
     store) to decide the region's live-feed pause, whatever ``source`` the run processes, so a
     run that starts before the aisstream cutoff and reaches retention after it keeps history; a
     fixed ``now_ms`` without a ``clock`` holds that time throughout."""
+    if source is None:
+        source = region.ais.source if region.ais.source in STORES else "aisstream"
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r} yet")
     if clock is None:
@@ -759,7 +766,7 @@ def main(argv=None) -> int:
     parser.add_argument("--region", required=True)
     parser.add_argument("--from", dest="start", type=_day, help="first region-local day of a re-run window")
     parser.add_argument("--to", dest="end", type=_day, help="last region-local day of a re-run window (inclusive)")
-    parser.add_argument("--source", choices=sorted(STORES), default="aisstream")
+    parser.add_argument("--source", choices=sorted(STORES), help="raw store to read (default: the region's ais.source)")
     parser.add_argument("--mmsi", type=mmsi_arg, action="append", help="only this MMSI (repeatable)")
     parser.add_argument("--allow-prune", action="store_true",
                         help="let a season new to the state replace the Worker's cells for it (a full rebuild)")
