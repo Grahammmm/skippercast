@@ -1,0 +1,89 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -74,6 +74,8 @@
+   "Island": "Isla",
+   "Town": "Localidad",
+   "Closed": "Cerrado",
++  "Bluefin tuna live offshore and are not a usual catch from shore. Choose another fish or a boat trip.": "El atún aleta azul vive mar adentro y no es una captura habitual desde la costa. Elige otro pez o una salida en barco.",
++  "Shore spots": "Lugares en la costa",
+   "Closure notice": "Anuncio de cierre",
+   "Listed closed": "Figura como cerrado",
+   "Tamarack lot closed": "Estacionamiento de Tamarack cerrado",
+--- a/style.css
++++ b/style.css
+@@ -154,9 +154,12 @@
+ .islands,.islands a,.coast-plan>.link{display:flex;align-items:center;min-height:44px;gap:10px;font-size:14px}
+ .islands{justify-content:space-evenly}
+ .coast-results.port-stack{margin:0 auto 12px}
+-.coast-results button.row{flex-direction:row;align-items:center;border:0;border-radius:0}
+-.coast-results button.row span{padding:0;width:auto}
+-.coast-results button.row .symbol{flex:0 0 42px}
++.coast-results button.row{flex-direction:row;align-items:center;gap:13px;border:0;border-radius:0;box-shadow:none}
++.coast-results button.row span{display:grid;padding:0;width:auto;justify-content:start;gap:2px}
++.coast-results button.row .icon{color:inherit}
++.coast-results button.row>.icon{color:#637b7d}
++.coast-results button.row small{margin:0}
++.coast-results button.row .symbol{flex:0 0 42px;justify-content:center}
+ .coast-results button.row+.row{border-top:1px solid var(--edge)}
+ .coast-results~.depart{margin-bottom:12px}
+ .coast-plan .eyebrow{color:var(--sea);margin-bottom:6px}
+--- a/views.js
++++ b/views.js
+@@ -6,6 +6,9 @@
+ import {highlights,spotlight,parkingNote} from './highlights.js';
+ 
+ const nws = 'https://www.weather.gov/marine/';
++// The bar and bay zones at Humboldt carry alerts but no written forecast.
++const zoneLinks = area => area.zones.filter(z=>!['PZZ410','PZZ415'].includes(z)).map(z=>
++  html` ${external('https://forecast.weather.gov/shmrn.php?mz='+z.toLowerCase(),z)}`);
+ const rulesURL = 'https://wildlife.ca.gov/Fishing/Ocean';
+ const mpa = 'https://wildlife.ca.gov/Conservation/Marine/MPAs/';
+ const stamp = sec => tr('{0} at {1} PT',shortDay(sec),clock(sec));
+@@ -128,6 +131,7 @@
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+         html`<div class="data-warning">${r.reason}</div>`}`}
++    ${ctx.mode==='Shore' && ctx.target==='bluefin' && html`<div class="data-warning">${tr('Bluefin tuna live offshore and are not a usual catch from shore. Choose another fish or a boat trip.')}</div>`}
+     <div class="scores">
+       ${score('scores','Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
+       ${score('comfort',r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?r.warnings.length?'Estimated · Alert on file':'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+@@ -439,7 +443,7 @@
+       <div class="scale"><span id="scale"></span></div>
+       ${!guestOnly && html`<span class="nav-warning">${tr('Not for navigation')}</span>
+       <span class="area-key">${tr('Red · check restrictions')}</span>`}
+-      <div id="spots" role="group" aria-label="${tr('Ranked fishing spots')}"></div>
++      <div id="spots" role="group" aria-label="${tr(ctx.mode==='Shore'?'Shore spots':'Ranked fishing spots')}"></div>
+     </div>
+     <section id="key-panel" class="map-sheet">
+       <div id="map-detail" role="status"></div>
+@@ -497,7 +501,7 @@
+     <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}</p>
+     ${r.tripHours && html`<p>${tr('Route gaps can mark land or restricted water. Check each leg.')}</p>`}
+     ${r.tripHours && row('window','clock','Change departure')}
+-    <div class="marine-check">${external(nws,'View the current marine forecast')}</div>
++    <div class="marine-check">${tr('Current marine forecast')}${zoneLinks(ctx.area)}</div>
+     ${!r.checked && html`<p><strong>${tr('Marine bulletins need a fresh check.')}</strong></p>`}
+     <h3>${tr('During this trip')}</h3>
+     ${selected.length?selected.map(entry):r.checked && r.draft!=='Marine alert' && html`<p>${tr('No listed alert overlaps this window.')}</p>`}
+--- a/spots.js
++++ b/spots.js
+@@ -146,7 +146,7 @@
+   const caption=(name,prefix)=>prefix && name.startsWith(prefix)?
+     html`<span>${prefix}</span>${name.slice(prefix.length)}`:name;
+   return html`${pins.map(({name,cell,sign,prefix},i)=>cell.letter?
+-    html`<button class="spot-pin mark" data-do="pin:${cell.letter}" aria-description="${cell.score!=null?tr('{0}, Fishing {1} out of 10',name,cell.score):name}"><b>${cell.letter}</b></button>`:html`<button class="spot-pin ${sign===1?'east':'west'}" data-do="pin:${i}"
++    html`<button class="spot-pin mark" data-do="pin:${cell.letter}" aria-label="${tr('Spot {0}',cell.letter)}, ${cell.score!=null?tr('{0}, Fishing {1} out of 10',name,cell.score):name}"><b>${cell.letter}</b></button>`:html`<button class="spot-pin ${sign===1?'east':'west'}" data-do="pin:${i}"
+     aria-description="${tr('Spot {0}, {1}, Fishing {2} out of 10',i+1,name,cell.score)}">
+     <b>${i+1}</b><span><span class="spot-name">${caption(name,prefix)}</span><strong>${cell.score}<small>/10</small></strong></span></button>`)}`;
+ }
+--- a/map.js
++++ b/map.js
+@@ -379,7 +379,7 @@
+       if(layer.count){
+         // The first line may still be a season or survey warning.
+         const hint=document.createElement('small');
+-        hint.textContent=tr('Violet · estimated rock');
++        hint.append(tr('Orange · surveyed rock'),document.createElement('br'),tr('Violet · estimated rock'));
+         keyButton.firstElementChild?.append(hint);
+       }
+       panFrame=null;render();
