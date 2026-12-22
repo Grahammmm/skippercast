@@ -5,6 +5,7 @@
   "reviewed_at": "2026-12-22T17:01:59Z",
   "record_path": "jurisdictions/reviews/2026-12-22-california-southern.json",
   "reviewed_by": "Claude Sonnet 5.6, AGE-7408, under the owner request of 2026-12-22; independent exact-head review on the pull request",
+  "authority": "Graham, 2026-12-22 13:08 PST, decision card item 101, verbatim: \"YES: show CDFW's December changes as current + fix halibut\". It answers the AGE-7408 question on the pages whose meaning changed.",
   "rules_content_sha256": "a0f5a3a967874545c4acbed5c5a14b9cf3e2e618a89866994d6f2732bb6f3d20",
   "reviewed_species": [
     "lingcod",
