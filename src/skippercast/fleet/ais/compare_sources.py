@@ -1,7 +1,9 @@
 """Compare persisted AIS coverage over the same UTC window; output counts only.
 
 ``--go-no-go`` adds a verdict for replacing aisstream with Open Waters: of the vessels aisstream heard, how many Open
-Waters also heard without relaying aisstream (that relay ends with aisstream). Watched fleet boats (the ``positions``
+Waters also heard on a source that outlives the switch. Two of its sources end on January 1, 2027: aisstream, and AISHub,
+whose new terms forbid passing its positions on (https://openwaters.io/updates/ais-coverage-is-changing/, read
+2026-12-22), so a vessel heard only through either does not count (``ENDING``). Watched fleet boats (the ``positions``
 table) are measured apart from all vessels, so harbour traffic cannot hide missing boats; so is each port's geofence.
 
 - ``INSUFFICIENT``: the window cannot decide (short, old, still open, few vessels, aisstream itself missing or thin), or
@@ -26,9 +28,14 @@ from .listener import Geofence
 from .store import AisStore, OpenWatersStore, POSITION_TABLES
 
 
-def _is_aisstream(source: str) -> bool:
+ENDING = ("aisstream", "aishub")   # Open Waters sources that stop on January 1, 2027
+
+
+def _counts(feed: str, source: str) -> bool:
+    """Whether a stored position is evidence for its feed: Open Waters positions from an ending source are not."""
     # aiscast's peer relay preserves the source kind and adds ':<peer name>'.
-    return source.partition(":")[0] == "aisstream"
+    kind = source.partition(":")[0]
+    return kind == "aisstream" if feed == "aisstream" else kind not in ENDING
 
 
 def compare(store: AisStore, start_ms: int, end_ms: int) -> dict:
@@ -38,7 +45,7 @@ def compare(store: AisStore, start_ms: int, end_ms: int) -> dict:
         positions = 0
         for table in POSITION_TABLES:
             for position in data.read_positions(start_ms, end_ms, table=table):
-                if _is_aisstream(position.source) != (label == "aisstream"):
+                if not _counts(label, position.source):
                     continue
                 positions += 1
                 vessels.add(position.mmsi)
@@ -64,11 +71,11 @@ FEEDS = {"aisstream": "aisstream", "open-waters": "Open Waters"}
 
 
 def _positions(store: AisStore, start_ms: int, end_ms: int):
-    """Every stored position as ``(feed, table, position)``; an aisstream report relayed by Open Waters has no feed."""
+    """Every stored position as ``(feed, table, position)``; an Open Waters report from an ending source has no feed."""
     for feed, data in (("aisstream", store), ("open-waters", OpenWatersStore(store))):
         for table in POSITION_TABLES:
             for position in data.read_positions(start_ms, end_ms, table=table):
-                yield (feed if _is_aisstream(position.source) == (feed == "aisstream") else None), table, position
+                yield (feed if _counts(feed, position.source) else None), table, position
 
 
 def _longest(flags: Iterable[bool]) -> int:
