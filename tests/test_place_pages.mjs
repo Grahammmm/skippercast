@@ -132,14 +132,15 @@ test('the San Francisco coast pages name their own coast, weather office and mar
 test('Central and northern pages use the marine zone they sit in, their own coast name and weather office', async () => {
   const {portWeather} = await import('../server/advisor/pages/port-weather.ts'), {portRegion} = await import('../server/advisor/links.ts');
   const ZONES = {
-    PZZ535: ['manresa-state-beach', 'new-brighton-state-beach', 'seacliff-state-beach', 'sunset-state-beach', 'twin-lakes-state-beach'],
+    PZZ535: ['manresa-state-beach', 'new-brighton-state-beach', 'seacliff-state-beach', 'sunset-state-beach', 'twin-lakes-state-beach', 'monterey-beach-kayak-launch', 'monterey-breakwater-ramp', 'moss-landing-north-harbor-ramp', 'capitola-wharf', 'santa-cruz-wharf'],
     PZZ565: ['limekiln-state-park'],
-    PZZ645: ['montana-de-oro-state-park', 'morro-strand-state-beach', 'pismo-state-beach'],
-    PZZ650: ['el-capitan-state-beach'],
+    PZZ645: ['montana-de-oro-state-park', 'morro-strand-state-beach', 'pismo-state-beach', 'leffingwell-landing', 'morro-bay-state-park', 'avila-pier'],
+    PZZ650: ['el-capitan-state-beach', 'refugio-state-beach'],
     PZZ455: ['big-river-beach', 'greenwood-state-beach', 'van-damme-state-park', 'albion-river-campground-marina', 'shelter-cove-boat-launch', 'black-sands-beach-shelter-cove', 'mackerricher-state-park', 'manchester-state-park', 'mendocino-headlands-state-park', 'navarro-beach', 'russian-gulch-state-park'],
     PZZ450: ['trinidad-harbor', 'crescent-city-harbor', 'gold-bluffs-beach', 'sue-meg-state-park', 'trinidad-state-beach'],
+    PZZ540: ['sonoma-coast-state-park', 'wrights-beach'],
   };
-  const COAST = {PZZ450: /Northern coast ·.*NWS Eureka/, PZZ455: /Mendocino coast ·.*NWS Eureka/, PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
+  const COAST = {PZZ540: /San Francisco coast ·.*NWS San Francisco Bay Area/, PZZ450: /Northern coast ·.*NWS Eureka/, PZZ455: /Mendocino coast ·.*NWS Eureka/, PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
   for (const [zone, ids] of Object.entries(ZONES)) for (const id of ids) {
     const page = placePage(id), region = json(`regions/${page.region ?? portRegion(page.port)}/region.json`);
     assert.equal((await portWeather(region, page.port, '2026-12-22', NOW, {feeds: async () => null}, page.point_id)).forecastZone, zone, id);
@@ -158,6 +159,13 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('navarro-beach').answer, /was closed.*when checked December 22, 2026.*only for salmonids/);
   assert.match(placePage('russian-gulch-state-park').answer, /fishing in the creek is not/);
   assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026.*Dungeness crab is under a health closure/);
+});
+
+test('a pier or launch with limited or doubtful access says so first', () => {
+  assert.match(placePage('avila-pier').answer, /^Do not plan on fishing Avila Pier without calling/);
+  assert.match(placePage('capitola-wharf').answer, /^Check that Capitola Wharf is open first\./);
+  assert.match(placePage('leffingwell-landing').answer, /^Check access before you go\./);
+  for (const id of ['morro-bay-state-park', 'monterey-breakwater-ramp']) assert.match(placePage(id).answer, /^Fishing (?:here )?is limited(?: here)?.*finfish/, id);
 });
 
 test('each page lists its nearest protected areas, at the published distances', () => {
