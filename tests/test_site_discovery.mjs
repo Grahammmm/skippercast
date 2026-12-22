@@ -3,6 +3,7 @@
 // static robots.txt and sitemap.xml. FE-61 dropped v1's share card with
 // dist/index.html; these checks keep it from going missing again.
 import assert from 'node:assert/strict';
+import {PLACE_PATHS, placeContent, placeHtml, placePage, placesIndex} from '../server/places.ts';
 import test from 'node:test';
 import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
@@ -102,7 +103,7 @@ test('robots.txt allows crawling and names the sitemap; the sitemap lists only i
   for (const alias of ['/coverage.html', '/skill.html']) assert.ok(!locs.includes(`${ORIGIN}${alias}`), `${alias} is not listed; the page is served at its extensionless path`);
   // Every entry is a page in dist (by its served path) or a server-rendered public page, and none is noindex.
   const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html'};
-  const serverPages = new Set(['/report', '/about', '/methodology']);
+  const serverPages = new Set(['/report', '/about', '/methodology', ...PLACE_PATHS]);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${ORIGIN}/`), loc);
     const path = loc.slice(ORIGIN.length);
@@ -147,7 +148,8 @@ test('each public page has one consistent answer, address and link preview witho
   for (const url of sitemap) {
     const path = new URL(url).pathname;
     const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
-    const page = SERVER_PAGES.includes(path)
+    const place = path.startsWith('/places/') ? placeContent(placePage(path.slice('/places/'.length)), null, ORIGIN) : path === '/places' ? placesIndex() : null;
+    const page = place ? placeHtml(place, read('coast-readable.html'), ORIGIN) : SERVER_PAGES.includes(path)
       ? await (await serveCoastPage(new Request('https://alternate.example' + path + '?region=unknown&target=example'), {
           template: read('coast-readable.html'), regions: {}, publicOrigin: 'https://alternate.example',
           fetcher: async () => { throw Error('offline'); },
@@ -181,7 +183,8 @@ test('each public page has one consistent answer, address and link preview witho
     assert.equal(ld.breadcrumb['@type'], 'BreadcrumbList');
     assert.deepEqual(ld.breadcrumb.itemListElement, [
       {'@type': 'ListItem', position: 1, name: 'SkipperCast', item: ORIGIN + '/'},
-      {'@type': 'ListItem', position: 2, name: heading, item: url},
+      ...path.startsWith('/places/') ? [{'@type': 'ListItem', position: 2, name: 'Places to fish', item: ORIGIN + '/places'}] : [],
+      {'@type': 'ListItem', position: path.startsWith('/places/') ? 3 : 2, name: heading, item: url},
     ]);
   }
 });
