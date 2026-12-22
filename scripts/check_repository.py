@@ -21,6 +21,8 @@ PATTERNS = {
     "private key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 }
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+# These files moved to the private repository; no file or folder with the name comes back.
+PRIVATE_NAME = re.compile(r"fish[-_]?brain", re.I)
 
 # Text Advisor fixtures, plan and runbooks (docs/plans/text-advisor/02-data-model.md
 # § Privacy invariants): phone numbers only from the fictional 555 series, and
@@ -171,6 +173,8 @@ def main():
             continue
         if not path.is_file() or set(relative.parts) & IGNORED or any(p.endswith(".egg-info") for p in relative.parts):
             continue
+        if PRIVATE_NAME.search(relative.as_posix()):
+            errors.append(f"{relative}: belongs in the private repository")
         if path.name in {"state.json", "config.json"} or path.suffix in {".pem", ".key"}:
             errors.append(f"{relative}: forbidden private/runtime filename")
         try:

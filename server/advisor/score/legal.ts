@@ -160,7 +160,7 @@ export function bindsSpecies(row: Pick<Rule, 'species_key' | 'species_label' | '
 export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule\b/i.test(row.area_notes ?? '');
 
 /**
- * The Fish Brain spot and week rules gate (wave 2, AGE-2378): every one of the species' own rows, not the first by label.
+ * A species' rule status per day from every one of its own rows, not the first by label.
  * The table can hold several rows under one key (surfperch: family, redtail and shiner rows; rockfish: closures, gear and
  * mode rows), and lookupRules orders them by label, so the first is not the season row. A day is open only when the species
  * has a row and every row is reviewed, in date and open that day; closed only when every row says closed; otherwise

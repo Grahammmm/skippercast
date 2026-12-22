@@ -19,6 +19,7 @@ export type {AdvisorTool, ToolAudience, ToolContext, ToolOutput} from './tool.ts
 import {updateProfile} from './update_profile.ts';
 import {profileRequested} from './profile-intent.ts';
 import {escalate} from './escalate.ts';
+import {stopTexts} from './stop_texts.ts';
 import {sendUploadLink} from './send_upload_link.ts';
 import {sendContactCard} from './send_contact_card.ts';
 import {offerTextLink} from './offer_text_link.ts';
@@ -47,7 +48,7 @@ export const ANYONE = ALL;
 export const TOOLS: readonly AdvisorTool[] = [
   updateProfile, getPortReport, getConditions, getBestBets, getApproach, getRules, getSpecies, getStrategy, getTrips, identifyFish,
   readCountBoard, proposeReport, editReport, proposePost, registerBoat, addCrew, removeCrew, shareAnglerPhoto,
-  sendUploadLink, sendContactCard, offerTextLink, escalate,
+  sendUploadLink, sendContactCard, offerTextLink, stopTexts, escalate,
 ];
 export const TOOL_BY_NAME: ReadonlyMap<string, AdvisorTool> = new Map(TOOLS.map(tool => [tool.name, tool]));
 
@@ -60,13 +61,13 @@ export const isWebOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_se
  * the web chat. get_best_bets only with ADVISOR_BEST_BETS on (settings.bestBets;
  * no settings means off). offer_text_link never during the private preview (slice P2:
  * `preview`, ADVISOR_WEB_INVITE set); get_approach (spec 012 audience playbook and
- * driver cards) only during it. Nobody sees an admin tool: there is none.
+ * driver cards) only during it. stop_texts only for someone we can text or message. Nobody sees an admin tool: there is none.
  */
 export function toolsForRole(contact: Pick<AdvisorContactRow, 'role' | 'phone_enc' | 'web_session'>, settings?: Pick<AdvisorSettings, 'bestBets'> & {preview?: boolean}): AdvisorTool[] {
   const role: ToolAudience = contact.role === 'skipper' || contact.role === 'crew' ? contact.role : 'angler';
   const web = isWebOnly(contact);
   return TOOLS.filter(tool => (tool !== getBestBets || settings?.bestBets === true) && (tool !== offerTextLink || settings?.preview !== true)
-    && (tool !== getApproach || settings?.preview === true)
+    && (tool !== getApproach || settings?.preview === true) && (tool !== stopTexts || !web)
     && (tool.roles.includes('web') ? web : tool.roles.includes(role)));
 }
 

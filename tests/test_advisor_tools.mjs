@@ -41,6 +41,7 @@ const BUILT = ['update_profile', 'escalate', 'send_upload_link', 'send_contact_c
   'identify_fish', 'share_angler_photo',                                                                                // TA-I3 (tests/test_advisor_fishid.mjs)
   'propose_post',                                                                                                       // TA-S1 (tests/test_advisor_social_drafts.mjs)
   'get_best_bets',                                                                                                      // fishing friend 1b, behind ADVISOR_BEST_BETS (tests/test_advisor_score.mjs)
+  'stop_texts',                                                                                                         // AGE-6621 (tests/test_advisor_engine.mjs)
   'get_approach'];                                                                                                      // spec 012 check 2, private preview only (tests/test_advisor_audience.mjs)
 
 test('the registry has every tool in 04 § Tools, once, with a valid schema and an intent', () => {
@@ -77,6 +78,8 @@ test('toolsForRole: anglers, skippers, crew, admin-test and web visitors', () =>
   assert.deepEqual(admin, angler, 'admin-test is an angler to the model: no admin tool exists');
   assert.ok(web.includes('offer_text_link') && !angler.includes('offer_text_link') && !skipper.includes('offer_text_link'));
   assert.equal(isWebOnly(contact({phone_enc: null, web_session: 'w'})), true);
+  for (const list of [angler, skipper, crew, admin, names({phone_enc: null, ig_sid: 'g', channel: 'instagram_dm'})]) assert.ok(list.includes('stop_texts'), 'whoever we write to can end it in their own words');
+  assert.ok(!web.includes('stop_texts'), 'a web visitor gets no texts');
 });
 
 test('P2: toolsForRole never offers offer_text_link during the private preview, and offers get_approach (spec 012) only then; everything else is unchanged', () => {

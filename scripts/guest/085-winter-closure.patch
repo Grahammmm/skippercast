@@ -4,8 +4,8 @@
    return place.id==='area-'+place.region?'/map?region='+place.region:'/map';
  }
  
-+// Boats may not keep these from January through March, in every area. CDFW's
-+// groundfish table and 50 CFR 660.360 for 2027 and 2028, read Dec 22, 2026.
++// Boats may not keep these from January through March, in every area: 14 CCR
++// 27.25 to 27.45 and 50 CFR 660.360 for 2027 and 2028, read Dec 22, 2026.
 +// Shore anglers and divers are exempt, so other modes show nothing.
 +export function winterClosure(target,day,mode) {
 +  return /^202[78]-0[1-3]-/.test(day) && ['Boat','Charter','Kayak'].includes(mode) &&

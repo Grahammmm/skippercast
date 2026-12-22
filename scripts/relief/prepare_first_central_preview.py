@@ -25,7 +25,6 @@ from skippercast.relief import envelope, package, qa as relief_qa, receipts, sta
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
 OVERVIEW = 'layers/contours/contours-overview.geojson'
-FISH_BRAIN_BUILD = 'scripts/advisor/build-fish-brain-regions.mjs'
 
 
 def git(tree, *args):
@@ -123,14 +122,6 @@ def no_survey_left(root, pins):
                          'rebuild with --survey detail-and-gap')
 
 
-def rebuild_fish_brain(tree):
-    """Rebuild the Fish Brain door list, which records each region's relief pointer (tests/test_fish_brain_door.mjs
-    fails on drift); return its path when the new pointer changed it. Stage scope admits only that field."""
-    subprocess.run(['node', str(tree / FISH_BRAIN_BUILD)], cwd=tree, check=True, timeout=120,
-                   stdout=subprocess.DEVNULL)
-    return {controller.FISH_BRAIN} if git(tree, 'diff', '--name-only', '--', controller.FISH_BRAIN) else set()
-
-
 def candidate_paths_ok(changed, paths, ptr, replace):
     """A first preview changes exactly its paths. A replacement changes the pointer and may leave the rest as
     served: region.json, the Sources page, and the contours when only the survey layers were rebuilt (Fort Bragg
@@ -198,7 +189,6 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
                     raise ValueError(f'previous chart differs from protected base: {leaf}')
         if sources.main(['--root', str(tree)]) or sources.main(['--root', str(tree), '--check']):
             raise ValueError('Sources rebuild failed')
-        paths |= rebuild_fish_brain(tree)
         for path, raw in zip(chart, pair, strict=True):
             # Repository publishing may change review metadata, not the QA'd geometry or attributes.
             generated = package.decode_document((tree / path).read_bytes())

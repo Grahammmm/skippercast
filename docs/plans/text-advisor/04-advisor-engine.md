@@ -24,9 +24,9 @@ In order; the first that applies ends the turn.
 1. `contact.status === 'blocked'` → drop silently.
 2. Daily cap (OP-3): `messages_today >= ADVISOR_DAILY_MESSAGES_PER_CONTACT`
    → one reply per day: "You've reached today's message limit. Ask again
-   tomorrow, or see skippercast.com/<port>." Record `intent = 'capped'`.
+   tomorrow, or see skippercast.com/<port>. Reply STOP to end all texts." Record `intent = 'capped'`.
 3. Global LLM cap reached → "I'm swamped right now. Try again in a bit, or
-   see skippercast.com." (`intent = 'global_cap'`). Checked with the same
+   see skippercast.com. Reply STOP to end all texts." (`intent = 'global_cap'`). Checked with the same
    `request_limits` UPSERT…RETURNING idiom as `routes/boat.ts`.
 4. Group chat → "I only work in one-to-one chats. Text me directly." once
    per group per day.
@@ -37,7 +37,7 @@ Exact-match commands after trimming and lower-casing, in any language listed:
 
 | Input | Action |
 | --- | --- |
-| `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe." (es: "SkipperCast: te diste de baja…") |
+| `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911." (es: "SkipperCast: te diste de baja…") |
 | `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome |
 | `help`, `ayuda`, `?` | the help text (what you can ask, message frequency and rates, STOP, "forget me", link) |
 | `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure. When stopped: run it at once and send nothing (02) |
@@ -140,6 +140,7 @@ it may not do without it.
 | `send_upload_link` | all | → `{url}` (03). |
 | `send_contact_card` | all | → `card.send` action (FC-3). |
 | `offer_text_link` | web only | asks for the phone, `{phone}` → the 6-digit code flow (03 § web). |
+| `stop_texts` | all but web-only | → `set_status` stopped: an opt-out in words the pre-router does not know. The turn ends at this call and sends the STOP confirmation. |
 | `escalate` | all | `{reason}` → `review.conversation`; reply "I've flagged this for the team." |
 
 Admin actions (verify a skipper, approve a post, change a rule, publish)
@@ -273,10 +274,15 @@ and the web chat route). Where the code differs from the text above:
   enlace`, `enlace`). `yes` is START only for a stopped contact. DELETE runs
   forget only when the contact's previous inbound message (within 24 h) was
   answered with the forget prompt (`intent = 'forget.ask'`). `optout`, `opt out`
-  and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). An
-  opt-out in other words stops too, in either language, when it is the whole message or every sentence of it ("stop texting me",
-  "STOP. Do not text me again.", "darme de baja", "no más mensajes"; `OPT_OUT`), and so does a stop word with a "please", said twice,
-  or "Stop?" (`STOP_WORD`). `BAJA` alone does not: it is a place. On Twilio SMS the
+  and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). So does a stop word with a "please",
+  said twice, or "Stop?" (`STOP_WORD`). `BAJA` alone does not: it is a place. An opt-out in other words stops too, in
+  either language, and one clear request anywhere in the message is enough (`opt-out.ts`: "darme de baja", "I sold the boat and I
+  dont want any more texts"), unless it is refused ("don't stop texting me"), somebody
+  else's, about part of the texts ("stop texting me at night"), or the person may be in trouble ("Stop! We are taking on
+  water": a stopped person gets no answer; `danger.ts`). Those, and what the patterns miss, reach the model, which calls `stop_texts`.
+  With no key, over a cap or while blocked, only the patterns read a text, so every reply that is not an answer (a limit,
+  busy, "let me check", not understood, warming up, the apology) ends with "Reply STOP to end all texts." on every channel but the web (`noAnswer`). A registration answer about our texts goes to
+  the model too, not into the boat's name. On Twilio SMS the
   engine skips its own STOP confirmation for the words Twilio answers itself
   (03 § Twilio "As built"). STOP is decided before the engine reads anything
   from the database, so nothing can hold it up (02 § STOP). HELP is the
