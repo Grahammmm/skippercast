@@ -152,6 +152,16 @@ def test_a_cover_with_its_own_mask_replaces_nothing(tmp_path):
     assert not (tmp_path / 'out.tif').exists()
 
 
+def test_only_the_southern_tiles_thin_and_cudem_covers_nothing(tmp_path):
+    fill, blue = coned(tmp_path), cover(tmp_path)[0]
+    for source_id, other in (('usgs-coned-ca-9181', 'noaa-bluetopo'), ('usgs-coned-ca-8658', 'noaa-cudem-ca-ninth-8483')):
+        selected = [row(fill, source_id, 1.0), row(blue, other, 4.0)]
+        before = [dict(entry) for entry in selected]
+
+        assert coarse_fill.replace(selected, tmp_path / 'building', tmp_path / 'select') == {}
+        assert selected == before
+
+
 def test_another_coned_tile_is_no_cover(tmp_path):
     other = write(tmp_path / 'next.tif', measured())
     selected = [row(coned(tmp_path), 'usgs-coned-ca-8658', 1.0), row(other, 'usgs-coned-ca-8657', 1.0)]

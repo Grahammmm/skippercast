@@ -15,6 +15,9 @@ from rasterio.windows import Window, bounds as window_bounds
 from . import receipts
 
 PRODUCT_PREFIX = 'usgs-coned-'
+THINNED = 'usgs-coned-ca-8658'  # southern California: the only tiles the limits below were measured on
+# Compiled grids are judged by their spacing alone, and NOAA's CUDEM interpolates its gaps: never a cover.
+NOT_A_COVER = (PRODUCT_PREFIX, 'noaa-cudem-')
 BLOCK = 32                 # cells; a block is judged as a whole
 CHUNK = 64 * BLOCK
 LINEAR_M = 1e-4            # |second difference| of a linear resample: float32 rounding only
@@ -121,10 +124,10 @@ def replace(sources, output, final):
     ``output`` is the stage's build folder and ``final`` the folder it becomes.
     """
     others = [(row['path'], row['resolution_m']) for row in sources
-              if not row['source_id'].startswith(PRODUCT_PREFIX)]
+              if not row['source_id'].startswith(NOT_A_COVER)]
     dropped = {}
     for row in sources:
-        if not (row['source_id'].startswith(PRODUCT_PREFIX) and row['support_path'] is None):
+        if not (row['source_id'] == THINNED and row['support_path'] is None):
             continue
         name = f"coarse-fill/{row['id']}.tif"
         count = drop_fill(row['path'], others, output / name)
