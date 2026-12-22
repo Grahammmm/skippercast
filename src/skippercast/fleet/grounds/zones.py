@@ -174,21 +174,23 @@ def parse_ranges(doc: Any) -> tuple[tuple[str, float], ...]:
     return ranges
 
 
-def parse_water(doc: Any, ports: Iterable[str], *, source: str, layer_edit: Any,
+def parse_water(doc: Any, ports: Mapping[str, tuple[float, float]], *, source: str, layer_edit: Any,
                 reach_nm: float) -> dict[str, dict[str, float]]:
     """Per port, the water distance of each block that a straight line gets wrong (``scripts/build_grounds_water.py``).
 
     A block that is not listed is as far as the straight line says. That holds only for the blocks the file was made
-    from, inside its radius and for a port it could measure, so anything else raises."""
+    from, inside its radius and for a port it could measure, at the place it measured from, so anything else raises."""
     try:
         if doc["source"] != source or doc["layer_last_edit"] != layer_edit or layer_edit is None:
             raise ValueError("made for another version of the survey layer: run scripts/build_grounds_water.py again")
         if not reach_nm <= doc["radius_nm"]:
             raise ValueError(f"measured to {doc['radius_nm']} nm, but trips reach {reach_nm} nm")
         found = {}
-        for port in ports:
+        for port, point in ports.items():
             if doc["ports"].get(port) is None:
                 raise ValueError(f"no water distances for port {port!r}")
+            if tuple(doc["points"][port]) != tuple(point):
+                raise ValueError(f"port {port!r} has moved since: run scripts/build_grounds_water.py again")
             found[port] = {str(block): math.inf if nm is None else float(nm) for block, nm in doc["ports"][port].items()}
             if not all(nm > 0 for nm in found[port].values()):
                 raise ValueError(f"a distance of port {port!r} is not above zero")

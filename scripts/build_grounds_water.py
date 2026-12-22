@@ -5,7 +5,7 @@ A straight line crosses land: from a bay port, or around a headland, a block can
 writes a private JSON file with, for every port, the blocks whose shortest water route is at least
 ``MIN_EXTRA_NM`` longer than the straight line, and ``null`` for a block with no water route inside ``RADIUS_NM``. A block
 that is not listed is as far as the straight line says. ``skippercast.fleet.grounds`` reads the file and stops when the
-survey layer has changed since, because a new block would not be in it.
+survey layer has changed since, because a new block would not be in it, or when a port has moved.
 
 Input: a depth grid as GeoTIFF in latitude and longitude, below zero = water. GMRT serves one (catalog id gmrt-synthesis, CC BY
 4.0). It is a candidate source, so the output must not be committed or published. Needs numpy and rasterio (the survey extra).
@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         print(port, "no open water near" if row is None else f"longer {sum(v is not None for v in row.values())} no route {sum(v is None for v in row.values())}",
               flush=True)
     head = {"schema_version": 1, "source": args.crfs_source, "layer_last_edit": layer["data_last_edit"], "radius_nm": RADIUS_NM,
-            "min_extra_nm": MIN_EXTRA_NM, "made": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "min_extra_nm": MIN_EXTRA_NM, "points": ports, "made": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             "grid": {"url": args.grid_url, "sha256": hashlib.sha256(args.grid.read_bytes()).hexdigest(),
                      "credit": "Global Multi-Resolution Topography (GMRT) Synthesis, Ryan et al. 2009, doi:10.1029/2008GC002332, CC BY 4.0"},
             "note": "Shortest water route in nautical miles from the port to the block, only where it is longer than the straight line. "

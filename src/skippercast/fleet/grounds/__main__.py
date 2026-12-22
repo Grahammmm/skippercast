@@ -226,7 +226,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
     features, layer = zones.fetch_blocks(get, layer_url or _catalog_access_url(args.crfs_source), bbox)
     blocks, block_skips = zones.parse_blocks(features)
-    water = zones.parse_water(json.loads(Path(args.water_distances).read_text(encoding="utf-8")), sorted({t.port for t in trips}),
+    water = zones.parse_water(json.loads(Path(args.water_distances).read_text(encoding="utf-8")), {t.port: ports[t.port] for t in trips},
                               source=args.crfs_source, layer_edit=layer.get("data_last_edit"),
                               reach_nm=max(t.reach_nm for t in trips))
     area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)

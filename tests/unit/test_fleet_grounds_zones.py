@@ -64,7 +64,8 @@ def depth_rules(folder, *limits):
 
 
 def water_doc(**changes):
-    return {"source": "crfs-test", "layer_last_edit": 7, "radius_nm": 60.0, "ports": {"harbor-a": {}, "harbor-b": {}}, **changes}
+    return {"source": "crfs-test", "layer_last_edit": 7, "radius_nm": 60.0, "points": {"harbor-a": PORT},
+            "ports": {"harbor-a": {}, "harbor-b": {}}, **changes}
 
 
 def water_file(folder, **changes):
@@ -325,7 +326,7 @@ class ZonesTest(unittest.TestCase):
         bands, _ = zones.fleet_bands(self.trips)
         for nm, boats, distance in ((7.9, 6, 7.9), (8.1, 3, 8.1), (25.1, None, None), (None, None, None)):
             with self.subTest(water=nm):
-                water = zones.parse_water(water_doc(ports={"harbor-a": {"1-1": nm}}), ["harbor-a"], source="crfs-test", layer_edit=7,
+                water = zones.parse_water(water_doc(ports={"harbor-a": {"1-1": nm}}), {"harbor-a": PORT}, source="crfs-test", layer_edit=7,
                                           reach_nm=25.0)
                 rows, counts = zones.build_zones(self.blocks, bands, {"harbor-a": PORT}, season="summer", group="rcgl", water=water)
                 by = {z["zone"]: z for z in rows}
@@ -336,7 +337,7 @@ class ZonesTest(unittest.TestCase):
 
     def test_water_distances_that_do_not_fit_the_build_are_refused(self):
         def read(doc, port="harbor-a", edit=7, reach=60.0):
-            return zones.parse_water(doc, [port], source="crfs-test", layer_edit=edit, reach_nm=reach)
+            return zones.parse_water(doc, {port: PORT}, source="crfs-test", layer_edit=edit, reach_nm=reach)
         self.assertEqual(read(water_doc(ports={"harbor-a": {"1-1": 9}})), {"harbor-a": {"1-1": 9.0}})
         for wrong, call in (("another version", lambda: read(water_doc(), edit=8)),
                             ("another version", lambda: read(water_doc(layer_last_edit=None), edit=None)),
@@ -344,6 +345,8 @@ class ZonesTest(unittest.TestCase):
                             ("measured to 60.0 nm", lambda: read(water_doc(), reach=60.1)),
                             ("no water distances for port", lambda: read(water_doc(), port="harbor-c")),
                             ("no water distances for port", lambda: read(water_doc(ports={"harbor-a": None}))),
+                            ("'harbor-a' has moved", lambda: read(water_doc(points={"harbor-a": [PORT[0], PORT[1] - 0.01]}))),
+                            ("unreadable", lambda: read(water_doc(points={}))),
                             ("not above zero", lambda: read(water_doc(ports={"harbor-a": {"1-1": 0}}))),
                             ("not above zero", lambda: read(water_doc(ports={"harbor-a": {"1-1": float("nan")}}))),
                             ("unreadable", lambda: read(water_doc(ports={"harbor-a": [1]}))),
@@ -597,7 +600,9 @@ class ZonesCommandTest(unittest.TestCase):
                 {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
                 for i, (name, port, owner) in enumerate(vessels)]}))
             args = argparse.Namespace(region="XX", registry=str(registry), area=mapped, group="rcgl", counts=None,
-                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), water_distances=water_file(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
+                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp),
+                                      water_distances=water_file(tmp, points=dict(zip(towns.values(), points, strict=True))),
+                                      min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
             self.written = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.geojson").read_text())
