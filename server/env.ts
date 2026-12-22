@@ -14,9 +14,10 @@ export interface Env {
   FEEDS?: R2Bucket;                  // r2_buckets: published feeds and tiles
   PUBLIC_LIMITER?: RateLimit;        // ratelimits: /api/om and /api/telemetry, 60 a minute per IP each
   FEED_LIMITER?: RateLimit;          // ratelimits: /feeds/, 300 a minute per IP
-  // Added to the deploy config only with ENABLE_ANALYTICS / ENABLE_QUEUES=true (scripts/wrangler_config.mjs):
+  // Added to the deploy config only with ENABLE_ANALYTICS / ENABLE_QUEUES / ENABLE_PRIVATE_ADMIN=true (scripts/wrangler_config.mjs):
   ANALYTICS?: AnalyticsEngineDataset; // analytics_engine_datasets: skippercast_events (server/analytics.ts)
   TRIP_QUEUE?: Queue<TripCheckMessage>; // queues.producers: skippercast-trip-checks (server/trip-queue.ts)
+  PRIVATE_ADMIN?: Fetcher;           // services: the owner's private pages, behind the admin check (routes/admin.ts)
   // Added only with ENABLE_ADVISOR=true (docs/plans/text-advisor/01-architecture.md):
   ADVISOR_MEDIA?: R2Bucket;          // r2_buckets: skippercast-advisor-media, private (never served directly)
   ADVISOR_QUEUE?: Queue<AdvisorMessage>; // queues.producers: skippercast-advisor (inbound messages to process)

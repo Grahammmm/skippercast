@@ -105,6 +105,7 @@ export const ADMIN_COPY = {
   pageTitle: 'SkipperCast admin',
   brand: 'SkipperCast admin',
   navLabel: 'Admin views',
+  privatePages: 'Private pages',
   views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health'},
   loading: 'Loading…',
   loadFailed: 'Could not load this view. Reload to try again.',
