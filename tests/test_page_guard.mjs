@@ -41,8 +41,17 @@ function buildSheet(name, sources) {
   if (sources.every(source => existsSync(source))) writeFileSync(join(built, file), sources.map(source => readFileSync(source, 'utf8')).join('\n'));
   return file;
 }
+/** Scripts the same way: the built file when its source exists, otherwise an address that answers 404. */
+function buildScript(name, source) {
+  const file = `assets/${name}.0123456789.js`;
+  if (existsSync(source)) writeFileSync(join(built, file), readFileSync(source));
+  return file;
+}
+const PAGE_SCRIPT = /(<script type="module" src=")([^"]+)(")/g;
 for (const name of PAGES) {
-  const text = readFileSync(join(DIST, name), 'utf8'), sources = [...text.matchAll(PAGE_STYLESHEET)].map(match => join(DIST, match[1]));
+  let scripts = 0;
+  const text = readFileSync(join(DIST, name), 'utf8').replace(PAGE_SCRIPT, (_, before, src, after) => `${before}./${buildScript(`${name.slice(0, -'.html'.length)}${scripts++ || ''}`, join(DIST, src))}${after}`);
+  const sources = [...text.matchAll(PAGE_STYLESHEET)].map(match => join(DIST, match[1]));
   const file = sources.length && buildSheet(name.slice(0, -'.html'.length), sources);
   writeFileSync(join(built, name), file ? text.replace(PAGE_STYLESHEET, '').replace('</head>', `<link rel="stylesheet" crossorigin href="./${file}">\n</head>`) : text);
 }
@@ -50,7 +59,7 @@ const portScript = join(DIST, PORT_ENTRY), portSheets = [...readFileSync(portScr
 assert.ok(portSheets.length, 'the port planner imports its stylesheet');
 // The Worker's own pages link the chat page's built sheet and the port planner's.
 globalThis.ADVISOR_ASSETS = advisorAssetPaths({'chat.html': {isEntry: true, file: 'assets/chat.0123456789.js', css: ['assets/chat.0123456789.css']},
-  [PORT_ENTRY]: {isEntry: true, file: 'assets/port.0123456789.js', css: [buildSheet('port', portSheets)]}});
+  [PORT_ENTRY]: {isEntry: true, file: buildScript('port', portScript), css: [buildSheet('port', portSheets)]}});
 const {buildId, shells} = await hashPages(built, PAGES, DIST);
 globalThis.BUILD_ID = buildId; globalThis.SHELLS = shells;
 globalThis.DEPLOYMENT = json('deployments/production.json');
@@ -81,7 +90,7 @@ globalThis.fetch = async url => { throw Error(`this test is offline: ${url}`); }
 const ASSETS = {async fetch(request) {
   const path = decodeURIComponent(new URL(request.url).pathname).slice(1);
   for (const file of [join(built, path), join(built, `${path}.html`), join(DIST, path)])
-    if (path && existsSync(file) && statSync(file).isFile()) return new Response(readFileSync(file), {headers: {'Content-Type': file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : /\.(jpg|png|svg)$/.test(file) ? 'image/*' : 'text/plain'}});
+    if (path && existsSync(file) && statSync(file).isFile()) return new Response(readFileSync(file), {headers: {'Content-Type': file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : /\.(jpg|png|svg)$/.test(file) ? 'image/*' : 'text/plain'}});
   return new Response('Not found', {status: 404});
 }};
 
@@ -174,8 +183,20 @@ const CHECKS = {
       return sheet.type.startsWith('text/css') && sheet.text.trim() ? '' : `${href} is not a stylesheet`;
     }))).filter(Boolean);
   },
+  // Every script a page asks for by address must load: a port page without its script has no planner.
+  scripts: async ({web, page, path}) => {
+    const hrefs = [...new Set([...page.text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>/g)].flatMap(match => all(match[0], /\ssrc="([^"]*)"/g)))];
+    return (await Promise.all(hrefs.map(async href => {
+      const broken = href ? await brokenLink(web, href, path) : 'a script without an address';
+      if (broken) return broken;
+      const url = new URL(href, ORIGIN + path);
+      if (url.origin !== ORIGIN) return `${href} is on another site`;
+      const script = await web.get(url.pathname + url.search);
+      return script.type.startsWith('text/javascript') && script.text.trim() ? '' : `${href} is not a script`;
+    }))).filter(Boolean);
+  },
   links: ({web, page, path}) => {
-    // Stylesheets have their own check. A preload names a Vite input, which the build replaces.
+    // Stylesheets and scripts have their own checks. A preload names a Vite input, which the build replaces.
     const body = page.text.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/g, '').replace(/<link rel="(?:stylesheet|preload|modulepreload)"[^>]*>/g, '');
     return faultsOf(web, path, all(body, /\s(?:href|src)="([^"]*)"/g));
   },
@@ -244,5 +265,24 @@ test('the stylesheet check finds a page that would ship unstyled', {skip: sqlite
     }
     globalThis.ADVISOR_ASSETS = {};
     assert.deepEqual(await check(await site('public pages and texting').get('/ports/morro-bay'), '/ports/morro-bay'), ['no stylesheet']);
+  } finally { globalThis.ADVISOR_ASSETS = assets; web.sql.close(); }
+});
+
+test('the script check finds a page that would ship without its script', {skip: sqliteUnavailable || false}, async () => {
+  const web = site('public pages and texting'), assets = globalThis.ADVISOR_ASSETS, missing = '/assets/missing.0123456789.js';
+  const check = (page, path) => CHECKS.scripts({web, page, path});
+  try {
+    assert.deepEqual(await check({text: '<script type="application/ld+json">{}</script>'}, '/about'), [], 'inline data is not a script to load');
+    assert.deepEqual(await check({text: `<script type="module" src="${missing}"></script>`}, '/about'), [`${missing} answers 404`]);
+    assert.deepEqual(await check({text: `<script src="${missing}" type="module"></script>`}, '/about'), [`${missing} answers 404`], 'attributes in the other order');
+    assert.deepEqual(await check({text: '<script type="module" src="/about"></script>'}, '/about'), ['/about is not a script']);
+    // The Worker's pages, with each of their scripts taken out of the build in turn.
+    for (const [path, name] of [['/ports/morro-bay', 'advisor/port.js'], ['/ports/morro-bay', 'advisor/chat.js'], ['/species/lingcod', 'advisor/chat.js'], ['/boats/example-verified', 'advisor/chat.js']]) {
+      assert.ok(assets[name], `${name} is in the build`);
+      globalThis.ADVISOR_ASSETS = assets;
+      assert.deepEqual(await check(await site('public pages and texting').get(path), path), [], path);
+      globalThis.ADVISOR_ASSETS = {...assets, [name]: missing};
+      assert.deepEqual(await check(await site('public pages and texting').get(path), path), [`${missing} answers 404`], `${path} ${name}`);
+    }
   } finally { globalThis.ADVISOR_ASSETS = assets; web.sql.close(); }
 });
