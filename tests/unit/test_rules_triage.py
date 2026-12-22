@@ -1,9 +1,9 @@
-"""The rules triage: nothing to do when nothing changed, one bundle per new change, never a model (AGE-7408)."""
+"""The rules triage: nothing on an unchanged day, one bundle and at most one reading per new change (AGE-7408)."""
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 
-from scripts.rules_triage import triage
+from scripts.rules_triage import command_reader, triage
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 URL = 'https://wildlife.ca.gov/rules'
@@ -34,11 +34,45 @@ class Official:
 
 JURISDICTIONS = [('california-central', {'watches': {'rules-area': {'url': URL}}},
                   {'jurisdiction_id': 'california-central', 'reviewed_regions': [{'id': 'morro-bay'}],
-                   'sources': {'rules-area': {'url': URL, 'approved_content_sha256': sha(OLD)}}})]
+                   'sources': {'rules-area': {'url': URL, 'approved_content_sha256': sha(OLD)}},
+                   'species': {'lingcod': {'season': 'Opens April 1', 'source_ids': ['rules-area']},
+                               'crab': {'season': 'All year', 'source_ids': ['rules-other']}}})]
 
 
-def run(official, archive, receipt=None):
-    return triage(JURISDICTIONS, archive, NOW, receipt or official.receipt, official.fetch, pause=lambda seconds: None)
+def run(official, archive, receipt=None, reader=None):
+    return triage(JURISDICTIONS, archive, NOW, receipt or official.receipt, official.fetch, pause=lambda seconds: None,
+                  reader=reader)
+
+
+def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp_path):
+    official, prompts = Official(), []
+
+    def reader(prompt):
+        prompts.append(prompt.read_text())
+        return 'Here it is: ' + json.dumps({'rule_change': True, 'why': 'later opener', 'test': 't', 'changes': [
+            {'record': 'lingcod', 'quote': 'Season opens May 1.'}, {'record': 'lingcod', 'quote': 'Season opens June 1.'}]})
+
+    assert run(official, tmp_path, reader=reader)['model_calls'] == 0  # unchanged: nobody is asked
+    official.text = NEW
+    first = run(official, tmp_path, reader=reader)
+    assert first['model_calls'] == 1 and run(official, tmp_path, reader=reader)['model_calls'] == 0
+    [prompt] = prompts
+    assert '+Season opens May 1.' in prompt and 'Opens April 1' in prompt and 'All year' not in prompt
+    proposal = json.loads((tmp_path / 'proposals' / sha(NEW)[:16] / 'proposal.json').read_text())
+    assert [c['quote_on_page'] for c in proposal['changes']] == [True, False]
+
+
+def test_an_unusable_answer_saves_no_proposal_and_is_asked_again_next_run(tmp_path):
+    official = Official(NEW)
+    first = run(official, tmp_path, reader=lambda prompt: 'I could not tell.')
+    assert first['model_calls'] == 1 and first['proposals'] == [] and 'reading failed' in first['problems'][0]
+    assert run(official, tmp_path, reader=lambda prompt: '{"rule_change": false, "changes": []}')['proposals']
+
+
+def test_the_reader_command_gets_the_prompt_file(tmp_path):
+    prompt = tmp_path / 'prompt.md'
+    prompt.write_text('{"asked": true}')
+    assert command_reader('cat {prompt}')(prompt) == '{"asked": true}'
 
 
 def test_an_unchanged_day_copies_the_approved_page_once_and_then_asks_nothing(tmp_path):

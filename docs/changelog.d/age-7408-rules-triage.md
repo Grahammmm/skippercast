@@ -1,1 +1,1 @@
-- A rules triage job keeps a copy of each approved official page and writes one review bundle when a cited page changes.
+- A rules triage job keeps a copy of each approved official page and writes one review bundle, with an optional single model reading, when a cited page changes.
