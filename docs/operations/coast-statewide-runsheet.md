@@ -51,9 +51,9 @@ edge 32.5 is below discovery coverage 32.5343 and it overlaps the SoCal regions.
    recipe or green CI cannot replace that attended admission.
 2. The hot-cache ceiling and reserve are available, including preflight for the
    actual segment. The recipe cap remains 25,000,000,000 bytes; no cap increase.
-3. `prefetch_receipts_check.py` passes on the admitted inputs, with all retained
+3. `prefetch_receipts_check.py` (commit `c95eada7b2b`) passes on the admitted inputs, with all retained
    source, host, size and receipt holds respected.
-4. The receipt validates against run admission with `validate_coast_receipt.py`.
+4. The receipt validates against run admission with `validate_coast_receipt.py` (same commit).
    Missing, synthetic, unclosed or invalid receipts are not completed runs.
 5. Each segment has approved sign-off via `skills/coast-sign-off`; any regression
    pauses the entire loop for correction, not an automatic retry.
