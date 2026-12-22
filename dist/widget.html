@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ocean conditions widget · SkipperCast</title>
+    <link rel="canonical" href="https://skippercast.com/widget" />
+    <meta name="description" content="Add wind, swell, tide and water temperature for a California harbor to your website. Pick a place, preview the widget and copy one line of code." />
+    <!--PAGE_PREVIEW-->
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="app-icon.svg" />
+    <link rel="stylesheet" href="../web/tokens.css" />
+    <link rel="stylesheet" href="coast-readable.css" />
+    <link rel="stylesheet" href="widget-page.css" />
+  </head>
+  <body class="coast-readable">
+    <a class="skip-link" href="#widget-content">Skip to the widget</a>
+    <header>
+      <a class="brand" href="./">SkipperCast</a>
+      <nav aria-label="Public information"><a href="./">Back to the map</a><a href="/coverage">Coverage map</a><a href="/status">Data status</a><a href="/methodology">Methods</a><a href="/about">About</a><a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></nav>
+    </header>
+    <main id="widget-content">
+      <h1>Ocean conditions widget</h1>
+      <h2>How do I add harbor conditions to my website?</h2>
+      <p>Pick a place, copy the line of code and paste it into your page. The widget shows forecast wind and swell, the next tides, a nearby buoy’s water temperature and any marine alerts, each with its time and source. There is no sign-up and no cost to embed.</p>
+      <form id="widget-form" class="widget-form" hidden>
+        <label>Place
+        <select id="widget-place">
+          <option value="crescent-city" data-region="crescent-city">Crescent City</option>
+          <option value="humboldt-bay" data-region="humboldt-bay-cape-mendocino">Humboldt Bay</option>
+          <option value="shelter-cove" data-region="shelter-cove-north-mendocino">Shelter Cove</option>
+          <option value="noyo-harbor" data-region="fort-bragg-point-arena">Noyo Harbor · Fort Bragg</option>
+          <option value="bodega-bay" data-region="bodega-point-reyes">Bodega Bay</option>
+          <option value="pillar-point" data-region="point-reyes-pigeon">Pillar Point · Half Moon Bay</option>
+          <option value="santa-cruz" data-region="santa-cruz-monterey-bay">Santa Cruz</option>
+          <option value="monterey" data-region="monterey-point-sur">Monterey</option>
+          <option value="morro-bay" data-region="morro-bay" selected>Morro Bay</option>
+          <option value="port-san-luis" data-region="morro-bay">Port San Luis · Avila Beach</option>
+          <option value="santa-barbara" data-region="southern-california">Santa Barbara</option>
+          <option value="ventura" data-region="southern-california">Ventura / Channel Islands</option>
+          <option value="marina-del-rey" data-region="southern-california">Marina del Rey</option>
+          <option value="long-beach" data-region="southern-california">Long Beach / San Pedro</option>
+          <option value="newport-beach" data-region="southern-california">Newport Beach</option>
+          <option value="dana-point" data-region="southern-california">Dana Point</option>
+          <option value="oceanside" data-region="southern-california">Oceanside</option>
+          <option value="san-diego" data-region="southern-california">San Diego</option>
+        </select></label>
+        <label>Size
+        <select id="widget-size"><option value="compact">Compact, for a sidebar</option><option value="wide">Wide, for a page</option></select></label>
+        <label>Colors
+        <select id="widget-theme"><option value="auto">Match the visitor</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      </form>
+      <iframe id="widget-preview" title="Widget preview" hidden></iframe>
+      <h2 id="widget-code-title">Your embed code</h2>
+      <textarea id="widget-code" class="widget-code" rows="7" readonly spellcheck="false" aria-labelledby="widget-code-title">&lt;iframe src="https://skippercast.com/widget/morro-bay?size=compact&amp;amp;theme=auto" title="Morro Bay conditions by SkipperCast" height="520" style="width:100%;max-width:340px;height:520px;border:0" loading="lazy">&lt;/iframe>&lt;p>&lt;a href="https://skippercast.com/map?region=morro-bay&amp;amp;port=morro-bay">Morro Bay on SkipperCast&lt;/a>&lt;/p></textarea>
+      <p class="widget-actions"><button id="widget-copy" type="button" hidden>Copy code</button> <span id="widget-status" role="status"></span></p>
+      <noscript><p>This is the code for Morro Bay. The place picker needs JavaScript.</p></noscript>
+      <h2>What do visitors see?</h2>
+      <p>The widget loads a new copy every five minutes. If a source is late or missing, that line says so. An old number is never shown as current. The widget is forecast data, not a safety assessment, and it says that too.</p>
+      <h2>Does the widget track visitors?</h2>
+      <p>It sets no cookies, runs no scripts and loads nothing from other companies. Like any web page, it is delivered by our server when someone opens yours. <a href="/privacy">Read the privacy notice</a>.</p>
+      <h2>Can I change or remove it?</h2>
+      <p>Yes. You can change the size, or remove the frame or the link below it, whenever you like. The link is a courtesy.</p>
+    </main>
+    <script type="module" src="widget-page.js"></script>
+  </body>
+</html>

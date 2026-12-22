@@ -1,0 +1,13 @@
+/* The widget picker (/widget): the choices, the preview frame and the code box, on coast-readable.css. */
+.coast-readable .widget-form { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin: var(--space-4) 0; }
+.coast-readable .widget-form[hidden] { display: none; }
+.coast-readable .widget-form label { display: grid; gap: var(--space-1); flex: 1 1 200px; color: var(--muted); font-size: var(--text-13); }
+.coast-readable .widget-form select, .coast-readable .widget-actions button {
+  min-height: var(--touch-min); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--panel); color: var(--text); font: var(--weight-medium) var(--text-15) / var(--leading-body) var(--font-sans);
+}
+.coast-readable .widget-actions button { cursor: pointer; }
+.coast-readable .widget-code {
+  display: block; width: 100%; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel); color: var(--text); font: var(--text-13) / var(--leading-body) var(--font-mono); overflow-wrap: anywhere;
+}
