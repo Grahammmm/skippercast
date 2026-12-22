@@ -318,11 +318,21 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
     assert.deepEqual(waiting.map(id => backlog.out(id).filter(r => r.body === help).length), [...Array(10).fill(1), 0, 0], `after midnight: ${late}`);
   }
 
-  // The provider refuses it: tried once more, before the answer. If it may have been accepted, it is not.
-  for (const [status, wanted] of [[429, [help, KNOT]], [503, [KNOT]]]) {
+  // The provider refuses it: tried once more, before the answer. Refused again, or perhaps not arrived: the answer says it.
+  for (const [status, refusals, wanted] of [[429, 1, [help, KNOT]], [429, 2, [`${help} ${KNOT}`]], [503, 1, [`${help} ${KNOT}`]]]) {
     const refused = await known();
-    refused.twilio = async () => refused.tries.length === 1 ? reply(status, {code: 20001, status}) : null;
-    assert.deepEqual(await refused.say(DANGER), wanted, String(status));
+    refused.twilio = async () => refused.tries.length <= refusals ? reply(status, {code: 20001, status}) : null;
+    assert.deepEqual(await refused.say(DANGER), wanted, `${status} ${refusals}`);
+  }
+
+  // Everything is refused, with or without an answer: the queue tries again.
+  for (const [body, refusals, wanted] of [[DANGER, 3, [`${help} ${KNOT}`]], ['Our boat is sinking', 3, [help]]]) {
+    const busy = await known(), id = await busy.text(body);
+    busy.twilio = async () => busy.tries.length <= refusals ? reply(429, {code: 20001, status: 429}) : null;
+    assert.equal(await busy.run(id), 'retry', body);
+    assert.deepEqual(busy.handset, [], body);
+    assert.equal(await busy.run(id, 2), 'ack', body);
+    assert.deepEqual(busy.handset, wanted, body);
   }
 
   // The model is told to say the same text. The person has it already, so only what the model adds follows; when it did not
@@ -386,7 +396,8 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
 dbTest('two deliveries of one message at the same time: the 911 text goes out once, and is never lost', async () => {
   const DANGER = 'sinkin fast s of moss landing. three kids aboard', AID = 'Keep her warm and lying down.', help = emergency.en, whole = `${help} ${AID}`;
   const refused = () => reply(429, {code: 20001, status: 429});
-  for (const [name, results, wanted, tries] of [
+  // Whether or not the answer repeats the text itself.
+  for (const says of [whole, AID]) for (const [name, results, wanted, tries] of [
     ['accepted', [null], [help, AID], 2],
     ['refused, then accepted', [refused, null], [help, AID], 3],
     ['refused twice', [refused, refused], [whole], 3],
@@ -394,7 +405,7 @@ dbTest('two deliveries of one message at the same time: the 911 text goes out on
   ]) {
     const l = line(), first = gate();
     await l.known();
-    l.model = async () => answer(whole);
+    l.model = async () => answer(says);
     l.twilio = async () => { const n = l.tries.length; if (n === 1) await first.wait; return results[n - 1]?.() ?? null; };
     const id = await l.text(DANGER), one = l.run(id);
     while (!l.tries.length) await new Promise(setImmediate);
@@ -426,17 +437,6 @@ dbTest('two deliveries of one message at the same time: the 911 text goes out on
     assert.ok(dead.now - began >= least && dead.now - began <= most, `${later}: waited ${dead.now - began} ms`);
     never.open(); await stalled;
   }
-
-  // An answer without the text waits for nothing.
-  const quick = line(), held = gate();
-  await quick.known();
-  quick.twilio = async () => { if (quick.tries.length === 1) await held.wait; return null; };
-  const both = await quick.text(DANGER), slow = quick.run(both);
-  while (!quick.tries.length) await new Promise(setImmediate);
-  assert.equal(await quick.run(both, 2, {sleep: async () => assert.fail('no wait')}), 'ack');
-  assert.deepEqual(quick.handset, ['An improved clinch knot.']);
-  held.open(); await slow;
-  assert.deepEqual(quick.handset, ['An improved clinch knot.', help]);
 
   // Refused twice, so the answer carries it; then that send fails before Twilio is asked. The next try's answer still says it.
   const unlucky = line();

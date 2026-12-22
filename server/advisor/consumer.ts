@@ -156,7 +156,6 @@ export const RELEASE_BATCH = 50;               // held rows sent per cron tick
 export const SEND_MS = 45000;
 export const SEND_SKEW_MS = 5000;              // another worker's clock may be this far off
 export const STOP_POLL_MS = 500;
-const IN_ANSWER = 'in-answer';                // the 911 text's row: the answer carries it, so it is not sent on its own (onceOnly)
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
 // ADVISOR_QUEUES), so the fourth delivery is the last: it always runs the handler.
@@ -378,30 +377,29 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
 const isAnswer = (action: Action): action is Extract<Action, {type: 'send_text'}> => action?.type === 'send_text' && !action.key && typeof action.text === 'string' && action.text.trim() !== '';
 
 /**
- * AGE-6621: the model is told to start with the 911 text, and so do the replies that replace an unsafe answer. The row of that
- * text (key 'danger') decides who says it, also when two deliveries of one message run at the same time:
- *   sent or held      -> an answer keeps only what it adds. An emptied text keeps its place, so a retry finds the others under the same id.
- *   being sent now    -> an answer that repeats it waits for the outcome.
- *   refused again, or its sender ran out of time -> the answer says it, and the row becomes 'unknown' ("in-answer") in one step,
- *                        so no delivery sends it on its own after that.
- *   may have arrived  -> the answer says it too: twice is better than never.
+ * AGE-6621: who says the 911 text once the answer is ready. Its row (key 'danger') decides, also when two deliveries of one
+ * message run at the same time:
+ *   sent or held   -> the answer keeps only what it adds: the model is told to start with that text, and so do the replies that
+ *                     replace an unsafe answer. An emptied text keeps its place, so a retry finds the others under the same id.
+ *   being sent now -> the answer waits for the outcome.
+ *   anything else  -> it was refused again, its sender ran out of time, or it may not have arrived. The answer says it, also when
+ *                     that is twice. An open row becomes 'unknown' in the same step, so no delivery sends it on its own later.
+ * `by` is the key of the text that has to say it, or null when it is out.
  */
-async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, alarm: string, actions: Action[]): Promise<{actions: Action[]; sends: number}> {
+async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, alarm: string, actions: Action[]): Promise<{actions: Action[]; sends: number; by: number | string | null}> {
   const db = env.DB!, id = await outboundId(inId, 'danger');
-  const repeats = actions.some(action => isAnswer(action) && besidesEmergency(action.text) !== action.text.trim());
+  const says = actions.findIndex(action => isAnswer(action) && besidesEmergency(action.text) !== action.text.trim());
+  const by = says < 0 ? actions.findIndex(isAnswer) : says;
   let sends = 0;
   for (let waited = 0; ; waited += STOP_POLL_MS) {
     sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused
-    const out = await db.prepare('SELECT status,error FROM advisor_messages WHERE id=?').bind(id).first<{status: string; error: string | null}>();
-    if (out?.status === 'sent' || out?.status === 'held') return {sends, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
-    if (!repeats) {
-      // An earlier try left it to its answer. That one may not have gone out, so this one says it.
-      const first = out?.error === IN_ANSWER ? actions.findIndex(isAnswer) : -1;
-      return {sends, actions: actions.map((action, n) => n === first && isAnswer(action) ? {...action, text: `${alarm} ${action.text}`} : action)};
-    }
-    const left = await db.prepare(`UPDATE advisor_messages SET status='unknown',error='${IN_ANSWER}',sent_at=NULL,send_until=NULL WHERE id=? AND (status='failed' OR (status='sending' AND send_until<?))`)
+    const out = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
+    if (out?.status === 'sent' || out?.status === 'held') return {sends, by: null, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
+    if (by < 0) return {sends, by: 'danger', actions};
+    const left = await db.prepare("UPDATE advisor_messages SET status='unknown',error='in-answer',sent_at=NULL,send_until=NULL WHERE id=? AND (status='failed' OR (status='sending' AND send_until<?))")
       .bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
-    if (left.meta.changes || !out || out.status === 'unknown' || waited >= SEND_MS + SEND_SKEW_MS) return {sends, actions};
+    if (left.meta.changes || !out || out.status === 'unknown' || waited >= SEND_MS + SEND_SKEW_MS)
+      return {sends, by, actions: says < 0 ? actions.map((action, n) => n === by && isAnswer(action) ? {...action, text: `${alarm} ${action.text}`} : action) : actions};
     await sleep(deps, STOP_POLL_MS);
   }
 }
@@ -1043,8 +1041,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
   try {
-    const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0};
+    const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0, by: null};
     sends = said.sends + await applyActions(env, deps, contact, row, said.actions);
+    // Refused every time: the queue tries again, and after its last try the apology names 911.
+    if (said.by !== null && await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE id=? AND status='failed'").bind(await outboundId(id, said.by)).first()) throw Error('911-refused');
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.
