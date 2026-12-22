@@ -81,7 +81,7 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
     return {id, name: json.name, center: [center[0], center[1]], timezone,
       ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {}, ...reference ? {reference} : {},
       localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {},
-      ...charters ? {charters} : {}, ...marineZones.length ? {marineZones} : {},
+      ...charters ? {charters} : {}, marineZones,
       ...Object.keys(unavailable).length ? {unavailableTargets: unavailable} : {},
       ...typeof json.jurisdiction_id === 'string' ? {rules: {id, timezone: json.timezone, species: json.species, jurisdiction_id: json.jurisdiction_id,
         regulatory_authority_hosts: json.regulatory_authority_hosts, assets: json.assets as RulesRegion['assets']}} : {}};

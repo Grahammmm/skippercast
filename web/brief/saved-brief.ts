@@ -75,7 +75,8 @@ export function readSaved(store: SavedStore | null, region: string, now: number)
     const forecast = f && finiteTime(f.at, now) && fc?.region === region && typeof fc.retrieved === 'number' && Number.isFinite(fc.retrieved) && fc.models && typeof fc.models === 'object' && fc.point
       ? {at: f.at, data: fc as ConditionsForecast} : null;
     const ri = e.region_info as Partial<SavedRegion> | undefined;
-    const region_info = ri && typeof ri.name === 'string' && validCenter(ri.center) && validZone(ri.timezone) ? displayedRegion(ri as SavedRegion) : undefined;
+    // An entry saved before the zones were kept cannot say whether its feed checked them all, so its region waits for region.json (duet-hermes #591).
+    const region_info = ri && Array.isArray(ri.marineZones) && typeof ri.name === 'string' && validCenter(ri.center) && validZone(ri.timezone) ? displayedRegion(ri as SavedRegion) : undefined;
     return {v: 1, region, ...region_info ? {region_info} : {}, daily: {at: d.at, data: d.data}, forecast};
   } catch { return null; }
 }
