@@ -1,0 +1,110 @@
+# The staging copy
+
+A second SkipperCast for testing, on a separate, free Cloudflare account that holds nothing else. Features are tried there from start to finish before they reach a real member. It can't touch the live site, its data or its address.
+
+[cloudflare.md](cloudflare.md) calls the live Worker's own workers.dev address "the staging URL". That is an older use of the word: it is the live site under a second name. This page is about the separate copy.
+
+| | Live | Staging |
+| --- | --- | --- |
+| Cloudflare account | The live one | The test one |
+| Worker | `skippercast` | `skippercast-staging` |
+| Database (D1) | `skippercast` | `skippercast-staging` |
+| Bucket (R2) | `skippercast-feeds` | `skippercast-feeds-staging` |
+| Queues | `skippercast-trip-checks`, `skippercast-trip-checks-dlq` | the same names with `-staging` |
+| Timer | Every 15 minutes | Every 15 minutes |
+| Address | skippercast.com | One workers.dev address, no domain |
+| Forecasts | Its own bucket | Read from skippercast.com over https |
+| Sends messages | Web push | Nothing |
+| Deployed by | A merge to `main` | A push to the branch `staging` |
+
+## How it works
+
+- `scripts/staging/plan.mjs` makes the config with the same code as the live deploy, then checks it against a written list. A production name, a route, a domain, an unknown binding, key or variable is refused.
+- `scripts/staging/account.mjs` checks the account before anything is made in it: every Worker there must end in `-staging`, there must be no domain, and it must not be the live account. Then it makes the database, the bucket and the queues if they are missing.
+- `server/staging.ts` wraps the live Worker's code, which is not changed. The code sees only the bindings and keys on the list, so a sending key typed into the dashboard has no effect. A feed file in staging's own bucket is used first; without one, the live site's public copy is read. Writes go to staging's own bucket.
+- Every page carries the line "Test copy. Not for trip planning." Every answer, and `robots.txt`, tells search engines to stay away.
+
+Because staging's own bucket is read first, a forecast file saved there for a test hides the live one until it is deleted.
+
+## First deploy
+
+These steps need the test account and its keys.
+
+1. In the test account's dashboard, open **Workers & Pages** once. That gives the account its workers.dev name.
+2. Open **R2** once and switch it on. Choose no paid plan.
+3. Check that the account's token can edit Workers scripts, D1, R2 **and Queues**.
+4. Check that the six names are in the repository's secrets (names only): `gh secret list --repo Grahammmm/skippercast | grep BP_TEST_`. Expect `BP_TEST_CLOUDFLARE_ACCOUNT_ID`, `BP_TEST_CLOUDFLARE_API_TOKEN`, `BP_TEST_PHONE_HASH_KEY`, `BP_TEST_LINK_SIGNING_KEY`, `BP_TEST_SESSION_SIGNING_KEY` and `BP_TEST_TEST_CALLER_KEY`.
+5. Start the branch from this one: `git fetch origin && git push origin origin/claude/k-24-staging:refs/heads/staging`.
+6. Follow the run named **Deploy the staging copy**: `gh run list --repo Grahammmm/skippercast --workflow deploy-staging.yml --limit 1`. It ends green only when the address answers with that commit.
+7. Get the address from the test account's dashboard, under **Workers & Pages**, `skippercast-staging`. The job log hides it, because the log is public.
+
+Then prove the two things only a real account can show:
+
+- **A trip saved on staging never appears on the live site.** Make a passkey on staging, save a trip, and find it in the staging database (test account's dashboard, **D1**, `skippercast-staging`, table `trips`). On skippercast.com, `/api/trips` must not list it. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
+- **Staging reads the live forecast but can't publish to it.** Compare `run_id` in `/feeds/conditions/latest.json` on both addresses within the same minute. Then, in the staging bucket, upload a made-up `conditions/latest.json`: staging shows it and skippercast.com doesn't. Delete it afterward.
+
+### If the first deploy stops
+
+| The sentence | What to do |
+| --- | --- |
+| "Staging isn't set up yet" | A key is missing. Step 4. |
+| "has no workers.dev name yet" | Step 1. |
+| Cloudflare answered 403 when asked to list or make a queue | The token has no right to Queues. Step 3. |
+| Cloudflare answered 403 when asked to list buckets | R2 isn't switched on, or the token has no right to it. Steps 2 and 3. |
+| "this isn't the test account", "this is the live account" | The stored key opens the wrong account. Stop. Nothing was made. Its owner stores the right one. |
+| "Staging refused: ..." with a name | That name isn't on the list. If a feature really needs it, add it to the list in `server/staging.ts` or `scripts/staging/plan.mjs` in that feature's pull request. |
+
+## Deploying again
+
+Push to `staging`. Nothing else deploys it: not a pull request, not `main`, not a schedule. GitHub gives the keys to no fork, and only people who can push to this repository can push to `staging`. Merge only our own branches into it.
+
+**Which version is running:** open `/deploy.json` on the staging address. It answers `{"service":"SkipperCast test copy","staging":true,"commit":"..."}`.
+
+**Going back:** push the earlier content again (see "Taking a branch out"), or pick the earlier version in the test account's dashboard. The database isn't rolled back.
+
+## Several branches together
+
+The `staging` branch is made from this branch plus the feature branches under test. The feature branches are only read, and nothing goes from `staging` to `main`.
+
+```bash
+git fetch origin
+git worktree add --detach ../skippercast-staging origin/claude/k-24-staging
+cd ../skippercast-staging
+git merge --no-ff --signoff -m "Staging: add K-04" origin/claude/k-04-bar-report
+git merge --no-ff --signoff -m "Staging: add K-03" origin/claude/k-03-trip-clock
+# Fix conflicts here, never in the feature branches. Then run the tests those branches touch.
+git merge -s ours --signoff -m "Staging: replace the last mix" origin/staging   # leave out the first time
+git push origin HEAD:refs/heads/staging
+```
+
+The `-s ours` line keeps the new mix exactly as built and only records the old one as its past, so a plain push works. Never force the push.
+
+- **K-02, K-03 and K-04.** K-03 and K-04 each contain K-02 already, so K-02 isn't merged by itself. Tried on December 22, these files conflicted: `tests/test_alert_policy.mjs` (K-04 with `main`: keep both sides), then `server/trips.ts`, `release/rebuild-a/guest.json` and two files in `drizzle/meta/` (K-03 with K-04).
+- **`release/rebuild-a/guest.json`** pins the exact site build, so every mix needs its own. Run `pnpm build`. It stops, because the pins are old. Then put the new values in the file and build again: `jq -r .build dist/client/precache.json` for `build`, and `(cd dist/client && sha256sum sw.js _headers precache.json data/home-ports.json regions/index.json)` for `base`.
+- **Two database changes with the same number.** K-03 and K-04 both start at `0025`. Keep both `.sql` files. In `drizzle/meta/_journal.json` keep both entries, K-04's as `idx` 25 and K-03's as 26. For `drizzle/meta/0025_snapshot.json` take either side: it is only used to write new changes.
+- **When a change gets a new number later,** the staging database has already run it under the old name and would run it again and stop. Delete the staging database (below) and deploy; it is made again, empty, with the made-up people.
+
+**Taking a branch out:** build the mix again without it, with the same commands. If that branch changed the database, delete the staging database too.
+
+## Made-up people
+
+`scripts/staging/seed.sql` runs after each deploy. It puts back three made-up people and four trips with dates in the coming days, and touches nothing else. Nobody can sign in as them. To use the app, make a passkey on staging.
+
+## What it may never hold
+
+- A real member, trip, place, phone number or email address, or a copy of any live data or backup.
+- A production key, or any key that can send a text, an email, a push or a post, or take a real payment.
+- A domain or a route.
+- Anything that costs money. It fits the free plan: 100,000 requests a day, 10 milliseconds of computing per request, 10,000 queue operations a day.
+
+## Deleting it all
+
+In the test account's dashboard, by the person who owns it:
+
+1. **Workers & Pages**, `skippercast-staging`, **Settings**, **Delete**. The address and the timer go with it.
+2. **Queues**: delete `skippercast-trip-checks-staging` and `skippercast-trip-checks-dlq-staging`.
+3. **D1**: delete `skippercast-staging`.
+4. **R2**: empty `skippercast-feeds-staging`, then delete it.
+5. To stop it coming back, delete the branch: `git push origin --delete staging`. The owner can also remove the six `BP_TEST_` secrets.
+
+The live site doesn't change: it has no part in any of this.

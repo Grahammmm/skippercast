@@ -1,0 +1,17 @@
+-- Made-up people and trips for the staging copy (docs/staging.md). Nobody here is real, and nothing here was copied
+-- from the live site. Runs after every deploy: it puts these rows back as they were, with dates in the coming days,
+-- and touches no other row. Nobody can sign in as these people; to use the app, make a passkey on staging.
+DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner IN ('staging-person-1','staging-person-2','staging-person-3'));
+DELETE FROM alert_events WHERE owner IN ('staging-person-1','staging-person-2','staging-person-3');
+INSERT INTO users(id,created_at,display_name) VALUES
+  ('staging-person-1','2026-12-01T16:00:00.000Z','Pat Madeup'),
+  ('staging-person-2','2026-12-01T16:00:00.000Z','Casey Sample'),
+  ('staging-person-3','2026-12-01T16:00:00.000Z','Robin Testwell')
+ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name;
+-- Dates are Pacific days: UTC less eight hours.
+INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,targets,status) VALUES
+  ('staging-trip-1','staging-person-1','morro-bay','central','reef',date('now','-8 hours','+1 day'),7,13,15,20,6,1,'2026-12-01T16:00:00.000Z','Made-up skiff',1,1,6,'["reef"]','planned'),
+  ('staging-trip-2','staging-person-1','morro-bay','south','halibut',date('now','-8 hours','+3 days'),6,12,12,18,5,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["halibut"]','planned'),
+  ('staging-trip-3','staging-person-2','morro-bay','avila','reef',date('now','-8 hours','+2 days'),8,14,10,15,4,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','planned'),
+  ('staging-trip-4','staging-person-3','morro-bay','north','reef',date('now','-8 hours','+5 days'),7,15,20,25,8,0,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','draft')
+ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status=excluded.status,last_assessment=NULL,final_delivered_at=NULL;
