@@ -27,13 +27,13 @@ const get = (path, env) => worker.fetch(new Request(origin + path), {ASSETS: {fe
 const text = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 
 test('each guide is one new fish with a short answer, official sources and no size, limit or catch claim', () => {
-  assert.equal(Object.keys(guides).length, 7);
+  assert.equal(Object.keys(guides).length, 27);
   for (const [key, g] of Object.entries(guides)) {
     assert.ok(!Object.hasOwn(pages, key) && !ALL_SPECIES_KEYS.has(key), `${key} has no other page and is not a photo target`);
     assert.ok(g.rules_key === null || rows.some(r => r.species_key === g.rules_key), `${key}: rules rows for ${g.rules_key}`);
     assert.match(g.checked, /^2026-\d\d-\d\d$/, key);
     assert.ok(g.sources.length, key);
-    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu)\//, `${key}: ${url}`);
+    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu|oehha\.ca\.gov|cdfwmarine\.wordpress\.com)\//, `${key}: ${url}`);
     const sentences = g.description.en.split(/(?<=\.)\s+/);
     assert.ok(sentences.length >= 2 && sentences.length <= 4, `${key}: ${sentences.length} sentences`);
     assert.ok(g.description.en.split(/\s+/).length <= 60, `${key}: the answer fits the page standard's 60 words`);
@@ -41,7 +41,7 @@ test('each guide is one new fish with a short answer, official sources and no si
     assert.match(g.facts.scientific, /^[A-Z][a-z]+ [a-z]+$/, key);
     assert.doesNotMatch(Object.values(g.facts).join(' '), /limit|legal|minimum|keep/i, `${key}: facts are not rules`);
     assert.equal(g.cues.en.length, g.cues.es.length, key);
-    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...g.cues.es, g.guide.where, g.guide.when, g.guide.bait ?? ''].join(' ');
+    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...g.cues.es, g.guide.where, g.guide.when, g.guide.bait ?? '', g.guide.eat ?? ''].join(' ');
     assert.doesNotMatch(words, /\d\s*-?(?:in\b|inch|pulg)|\blimit|\blegal|\bfree\b|gratis|hot ?spot|guarantee|best spot|\d\s*%|\bbag\b/i, key);
   }
 });
@@ -75,7 +75,7 @@ test('guide pages answer first, show source and date, lead to the planner, and s
       assert.match(seen.slice(answer), /Source: .{5,200}checked Dec 22, 2026/, key);
       assert.match(page, /<a class="adv-button" href="\/\?view=places">Pick a port and plan a day<\/a>/, key);
       assert.equal(page.match(/<h1>/g).length, 1, key);
-      const spoken = /^(California|Pacific)/.test(g.names.en) ? g.names.en : g.names.en.toLowerCase();
+      const spoken = /^(California|China|Pacific|Pismo)/.test(g.names.en) ? g.names.en : g.names.en.toLowerCase();
       for (const question of [`Where can you catch ${spoken}?`, `When is the best time to catch ${spoken}?`]) assert.ok(page.includes(`${question}</h2>`), `${key}: ${question}`);
       for (const k of g.related) assert.ok(page.includes(`href="/species/${k}"`), `${key} -> ${k}`);
       for (const part of [...Object.values(g.guide), ...Object.values(g.facts)]) if (part) assert.ok(seen.includes(part), `${key}: ${part}`);
