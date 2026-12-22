@@ -67,8 +67,8 @@ for (const feed of [true, false]) {
       assert.equal(s.status, 'limited', `${area}: ${s.line}`);
       assert.match(s.line, /closed from a boat Jan 1 to Feb 28/);
       assert.equal((await season('sheephead', region, '2027-03-01', '2027-03-01T20:00:00Z')).status, 'open', area);
-      // The surfperch row, not the redtail size limit read as every surfperch's.
-      assert.match(await photo('surfperch', region, at), /: bag 20, open all year\./, area);
+      // The family's bag, with the redtail size limit kept: it read the size alone, with no bag.
+      assert.match(await photo('surfperch', region, at), /: 10\.5 in\. minimum, bag 20, open all year\./, area);
     }
     // The trap prohibition is a gear rule, not the season: these read "opens Nov 7; closing date not listed".
     assert.match(await photo('dungeness', 'morro-bay', at), /5\.75 in\. minimum, bag 10, open Nov 7 to Jun 30\./);

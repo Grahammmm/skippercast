@@ -260,7 +260,9 @@ async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSumma
   const row = pickRule(rules, [today]);
   if (!row) return null;
   const shared = sharedClosure(rules, row, [today]);
-  return {...summary(row, shared, boatSeasonGap(rules, row)), stale: row.stale || Boolean(shared?.stale) || (expired(row, today) && !(shared && closedOn(shared, today))) || lapsedWith(rules, row, shared, today)};
+  // A size limit on one kind of the fish (redtail surfperch, 10.5 in.) stays beside the family's bag: the photo may be that kind.
+  const kind = row.size_min_in === null ? rules.find(r => r.applies_as === 'species' && row.applies_as === 'species' && r.bag_limit === null && r.size_min_in !== null) : undefined;
+  return {...summary(row, shared, boatSeasonGap(rules, row)), size_min_in: row.size_min_in ?? kind?.size_min_in ?? null, stale: row.stale || Boolean(shared?.stale) || (expired(row, today) && !(shared && closedOn(shared, today))) || lapsedWith(rules, row, shared, today)};
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */
