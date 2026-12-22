@@ -10,7 +10,8 @@
 // the catalogs do not know becomes species_key 'other' with its label kept.
 //
 // Every row starts as status 'review' (02: nothing is quotable as current until
-// an admin marks it 'active'), reviewed_at = now, review_due = now + 90 days
+// an admin marks it 'active'), reviewed_at = the day a person checked its source
+// (the file's own date, never the import time: AGE-3341; without a valid one the import stops), review_due = now + 90 days
 // (or the season end, when that is sooner and still ahead). Ids are
 // deterministic, so running it twice changes nothing. Only this feed's
 // non-retired rows can be updated; changed content sends them back to 'review'.
@@ -26,6 +27,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {isDate} from '../../server/advisor/score/legal.ts';
 
 export const DATABASE = 'skippercast';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -120,7 +122,7 @@ export function rowsForFile({jurisdiction, data}) {
       region: '*', jurisdiction, file_species: id,
       season_open: s.open, season_close: s.close,
       area_notes: join_([s.closed ? `Closed: ${seasonText}` : `Season: ${seasonText}`, ...(s.notes ?? []), data.scope]),
-      source_name: clean(source.name), source_url: source.url,
+      source_name: clean(source.name), source_url: source.url, source_checked: source.reviewed_at ?? data.reviewed_at,
     };
     const details = (sp.details ?? []).map(clean);
     rows.push({...base, species_key: key, species_label: key === 'other' ? clean(sp.name || id) : clean(sp.name || NAMES.get(key) || id),
@@ -155,23 +157,32 @@ export function rowsForFile({jurisdiction, data}) {
 export const ruleId = row => createHash('sha256').update([row.jurisdiction, row.region, row.species_key, row.species_key === 'other' ? row.species_label : ''].join('|')).digest('hex').slice(0, 32);
 
 const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
-/** Every row with its id, status 'review', reviewed_at now and review_due (90 days, or the season end when sooner and not past). */
+/**
+ * When a person read a rule's source, as written there ("2026-12-06" or with a time). A date that is missing, unreadable or still
+ * to come stops the import: the import time in its place would tell an angler the rule was checked today. Still to come by the
+ * real clock, so a replay at an earlier `now` keeps the true date.
+ */
+function checkedAt(date, rule) {
+  const text = String(date ?? ''), at = isDate(text.slice(0, 10)) && /^.{10}(?:T.+)?$/.test(text) ? Date.parse(text) : NaN;
+  if (!(at <= Date.now())) throw new Error(`No valid review date (${text || 'missing'}): ${rule}`);
+  return new Date(at).toISOString();
+}
+/** Every row with its id, status 'review', reviewed_at from its source and review_due (90 days, or the season end when sooner and not past). */
 export function importRows(now = Date.now(), files = regulationFiles()) {
   const today = isoDay(now), due90 = isoDay(now + REVIEW_DAYS * DAY), stamp = new Date(now).toISOString();
   const out = files.flatMap(rowsForFile).map(row => {
     const end = /^\d{4}-\d{2}-\d{2}$/.test(row.season_close ?? '') && row.season_close >= today && row.season_close < due90 ? row.season_close : due90;
-    const {file_species, ...rest} = row;
-    return {id: ruleId(row), ...rest, reviewed_at: stamp, review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
+    const {file_species, source_checked, ...rest} = row;
+    return {id: ruleId(row), ...rest, reviewed_at: checkedAt(source_checked, `${row.jurisdiction}/${file_species}`), review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
   });
   return uniqueRows(out);
 }
 
-// Unlike the published feed's import clock, the dataset's review timestamp comes from its source.
 export function datasetRows(now = Date.now(), rows = json('catalog/advisor/ca-rules-2026.json')) {
   return uniqueRows(rows.map(({id, checked, ...row}) => {
     const stamp = new Date(now).toISOString();
     return {...row, id: createHash('sha256').update(`${DATASET_ORIGIN}|${row.jurisdiction}|${id}`).digest('hex').slice(0, 32),
-      reviewed_at: `${checked}T00:00:00.000Z`, review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
+      reviewed_at: checkedAt(checked, `${row.jurisdiction}/${id}`), review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
       status: 'review', updated_by: UPDATED_BY, updated_at: stamp};
   }));
 }
@@ -203,7 +214,9 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
   const set = [...CONTENT.map(c => `${c}=excluded.${c}`), 'reviewed_at=excluded.reviewed_at', 'review_due=excluded.review_due',
     "status='review'", 'updated_by=excluded.updated_by', 'updated_at=excluded.updated_at'];
   const compared = origin === DATASET_ORIGIN ? [...CONTENT, 'reviewed_at'] : CONTENT;
-  const changed = compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`).join(' OR ');
+  // A feed row stored with the import time gets its source's date, unless a person has approved or edited it since.
+  const early = "(advisor_rules.status='review' AND advisor_rules.updated_by=excluded.updated_by AND excluded.reviewed_at<advisor_rules.reviewed_at)";
+  const changed = [...compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`), ...(origin === IMPORT_ORIGIN ? [early] : [])].join(' OR ');
   // The species pages cache on advisor.pages.version (server/advisor/intake/reports.ts pagesVersionWrite): bump it right after any
   // statement that actually wrote a row (changes() > 0; a no-op rerun leaves it alone), so a cached page cannot keep an old rule as current.
   const stamp = literal(new Date(rows[0].updated_at).toISOString());

@@ -277,7 +277,8 @@ starting "Closed:". `review_due` is 90 days, or the season end when that is
 sooner and not yet past. Ids are `sha256(jurisdiction|region|species_key|label
 for other)[:32]`; each statement is an upsert that changes a row only when
 its imported content changed, and then puts it back into `review` (a
-`retired` row stays retired). `updated_by` is `import-rules`.
+`retired` row stays retired). `reviewed_at` is the day the source was checked,
+from the file; a row still in `review` with a later date gets the file's. `updated_by` is `import-rules`.
 `server/advisor/answers/rules.ts` has `lookupRules` (a sub-species also gets
 its parent group's rows, marked `applies_as: 'group'`; region rows before
 `*` rows) and `markJurisdictionForReview` (for TA-A4).
