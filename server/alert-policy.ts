@@ -9,8 +9,14 @@ export interface AlertTrip {point: string; date: string; species: string; start_
 export type Values = {wind: number | null; gust: number | null; sea: number | null; chop: number | null};
 export interface Assessment {status: string; legal: string; values: Values; chop_limit?: number; issues: string[]; checked_at: string; runs: Record<string, number | null>; legs?: {depart: boolean; return: boolean}; hazards?: string[]}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
-export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
-const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
+// Making a formatter costs far more than using it, and its memory is freed late: one trip check made 114 of them, about 3 MB. One per time zone is kept.
+const perZone=(locale:string,parts:Intl.DateTimeFormatOptions)=>{
+  const kept=new Map<string,Intl.DateTimeFormat>();
+  return (zone:string)=>{let f=kept.get(zone);if(!f)kept.set(zone,f=new Intl.DateTimeFormat(locale,{...parts,timeZone:zone}));return f;};
+};
+const dayIn=perZone('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'}),hourIn=perZone('en-US',{hour:'2-digit',hourCycle:'h23'});
+export function dateInZone(epoch:number,zone:string):string{return dayIn(zone).format(new Date(epoch));}
+export const localHour=(t:number,zone:string)=>Number(hourIn(zone).format(new Date(t*1000)));
 const hourWords=(h:number)=>h===0?'midnight':h===12?'noon':h<12?h+' am':(h-12)+' pm';
 /** Unix seconds of every real whole UTC hour on `date` (local) with local hour in [start,end]: 01:00 twice on fall-back day, no 02:00 on spring-forward day. */
 export function windowInstants(date:string,zone:string,start:number,end:number):number[]{
