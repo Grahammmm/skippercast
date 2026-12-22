@@ -1,0 +1,137 @@
+// AGE-7653: the front planner's Kayak plan names the surf, beach and coastal flood notices of the launch's land zones.
+// Bug caught: a full launch plan, with wind and launch surf, under a posted notice that the Shore plan already named.
+// NWS's saved answer goes through the Worker's own reader into the built page, next to the page as it was before.
+import test, {after, before} from 'node:test';
+import assert from 'node:assert/strict';
+import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {extname, join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {addChartNames} from '../scripts/guest-chart-names.mjs';
+import {addGuestEditions} from '../scripts/guest-editions.mjs';
+import original from '../release/rebuild-a/server/edition.mjs';
+import {regionalReads} from '../release/rebuild-a/server/worker/regions.mjs';
+
+const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory} = original;
+const saved = JSON.parse(await readFile(new URL('fixtures/nws-land-alerts/CAZ340.json', import.meta.url)));
+const at = text => Date.parse(text) / 1000, now = at('2026-12-22T10:05:00-08:00');
+const ends = {'High Surf Advisory': at('2026-12-23T03:00:00-08:00'), 'Coastal Flood Advisory': at('2026-12-26T12:00:00-08:00')};
+const unchecked = 'Surf, beach and coastal flood alerts were not checked. See weather.gov before launching.';
+const modes = ['Shore', 'Spearfishing', 'Boat', 'Charter'];
+let dist, root, sides, places, visit = 0;
+
+before(async () => {
+  dist = await mkdtemp(join(tmpdir(), 'kayak-surf-'));
+  root = join(dist, 'client', scope);
+  const entry = join(dist, 'server/edition.mjs');
+  await mkdir(join(dist, 'server'));
+  await cp(new URL('server/edition.mjs', kit), entry);
+  await cp(new URL('client' + scope, kit), root, {recursive: true, filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/style.css') || path.endsWith('/how-we-score.html')});
+  await addChartNames(dist);
+  await addGuestEditions(dist);
+  places = JSON.parse(await readFile(join(new URL('client' + scope, kit).pathname, 'data/places.json')));
+  // Every published module stays in the build. Take the planner that first says this, and the one just before it.
+  const {staticFiles} = (await import(pathToFileURL(entry))).default;
+  const all = async id => Promise.all(staticFiles.filter(f => f.startsWith(id + '.') && f.endsWith('.js')).map(async name => ({name, text: await readFile(join(root, name), 'utf8')})));
+  const paddles = await all('paddle'), coasts = await all('coast'), first = paddles.findIndex(p => p.text.includes(unchecked));
+  assert.ok(first > 0, 'the planner says when land alerts were not checked');
+  const using = p => coasts.filter(c => c.text.includes(p.name));
+  sides = {before: using(paddles[first - 1]).at(-1), after: using(paddles[first])[0], spanish: staticFiles.findLast(f => f.startsWith('spanish.'))};
+});
+after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+/** The Morro Bay pack the Worker makes from an NWS land answer, with light onshore wind so that a clear plan shows its numbers. */
+async function pack(land) {
+  const answer = features => new Response(JSON.stringify({...saved, features, updated: '2026-12-22T18:00:00Z'}),
+    {headers: {'Content-Type': 'application/geo+json', Date: new Date(now * 1000).toUTCString()}});
+  const read = regionalReads(directory, async ({url}) => !url.startsWith('https://api.weather.gov/alerts/') ? new Response(null, {status: 503}) :
+    url.includes('PZZ') ? answer([]) : land ? answer(land) : new Response(null, {status: 500}), () => now);
+  const hours = Array.from({length: 150}, (_, i) => [at('2026-12-22T10:00:00-08:00') + i * 3600, 4, 6, 180, 2, 10, 1, 9, 9000]);
+  return {...await read('morro-bay'), id: 'morro-bay', saved: now, points: {avila: {windAt: now, seaAt: now, hours}}};
+}
+/** Open the coast page the way a phone does and return the plan it draws. */
+async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 13, setup = '', spanish = false, online = true} = {}) {
+  const box = {isConnected: true, innerHTML: '', addEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => []};
+  const page = {location: {hash: `#coast:olde-port-beach:${mode}:${day}:${slot}` + (setup && ':reef-fish:' + setup)}, navigator: {onLine: online}, window: {scrollTo() {}},
+    document: {body: {}}, fetch: async () => { throw Error('offline'); }};
+  const held = Object.keys(page).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]), {name, text} = sides[side];
+  t.mock.method(Date, 'now', () => now * 1000);
+  const ui = await import(pathToFileURL(join(root, text.match(/\.\/(ui\.[0-9a-f]+\.js)/)[1])));
+  const {openCoast} = await import(pathToFileURL(join(root, name)) + '?visit=' + visit++);
+  try {
+    for (const [key, value] of Object.entries(page)) Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
+    if (spanish) ui.useSpanish(await import(pathToFileURL(join(root, sides.spanish))));
+    await openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async () => structuredClone(data), () => box.isConnected, () => {});
+  } finally {
+    box.isConnected = false; // the visitor leaves, so a late feed does not paint again
+    ui.useSpanish(undefined);
+    for (const [key, value] of held) if (value) Object.defineProperty(globalThis, key, value); else delete globalThis[key];
+  }
+  return box.innerHTML;
+}
+const top = html => html.match(/<section class="card inset"(?: data-paddle data-kayak-launch="olde-port-beach")?><div data-beach-alerts>(.*?)<\/div>/s)?.[1] ?? '';
+const score = html => /Fishing <b>\d/.test(html);
+
+test('each posted notice stands above the launch fields for every trip hour it covers, and is gone an hour after it ends', async t => {
+  const data = await pack(saved.features);
+  for (const day of ['2026-12-22', '2026-12-23', '2026-12-25', '2026-12-26']) for (const slot of [7, 10, 13]) {
+    const start = at(`${day}T${String(slot).padStart(2, '0')}:00:00-08:00`);
+    if (start < now) continue;
+    const html = await plan(t, 'after', data, {day, slot}), notice = top(html), where = `${day} ${slot}`;
+    for (const [name, end] of Object.entries(ends)) assert.equal(notice.includes(name), start < end, `${name}, ${where}`);
+    assert.equal(html.includes('data-beach-alerts'), start < ends['Coastal Flood Advisory'], where);
+    assert.doesNotMatch(html, /Freeze|alerts were not checked/);
+    assert.match(html, /id="max-paddle".*Launch surf/s);
+    assert.equal(score(html), start >= ends['Coastal Flood Advisory'], 'no fishing score beside a notice, ' + where);
+    if (start >= ends['Coastal Flood Advisory']) assert.equal(html, await plan(t, 'before', data, {day, slot}));
+  }
+  // A notice that begins during the last hour of the outing counts. One that begins after the return does not.
+  for (const [hour, named] of [[17, true], [18, false]]) {
+    const late = structuredClone(data);
+    late.shore[0].events = [{name: 'Beach Hazards Statement', from: at(`2026-12-22T${hour}:00:00-08:00`), until: ends['High Surf Advisory'], expires: now + 7200}];
+    assert.equal(top(await plan(t, 'after', late)).includes('Beach Hazards Statement'), named, 'from ' + hour);
+  }
+  // No launch is chosen yet: the notice still comes first.
+  assert.match(top(await plan(t, 'after', data, {setup: 'k1.choose.2.17.auto'})), /High Surf Advisory/);
+});
+
+test('with none posted the Kayak plan does not change, with or without a marine alert', async t => {
+  const data = await pack([]), sea = structuredClone(data);
+  sea.zones[0].events = [{name: 'Small Craft Advisory', from: now - 3600, until: now + 86400, expires: now + 86400}];
+  for (const quiet of [data, sea]) {
+    const html = await plan(t, 'after', quiet);
+    assert.equal(html, await plan(t, 'before', quiet));
+    assert.equal(score(html), quiet === data);
+  }
+});
+
+test('a failed or missing land check says so by name, and never reads as no warning', async t => {
+  const failed = await pack(null), {shore, ...missing} = await pack([]), old = await pack([]), part = await pack(saved.features);
+  assert.deepEqual([failed.shore[0].checked, shore.length], [null, 1]);
+  old.shore[0].checked = now - 7 * 3600;
+  part.shore.push({zone: 'CAZ346', name: 'Santa Barbara County Central Coast Beaches', checked: null, events: []});
+  for (const [why, data, extra] of [['failed', failed], ['missing', missing], ['seven hours old', old], ['no forecast', null], ['offline', {...missing, shore}, {online: false}], ['one zone of two', part]]) {
+    const html = await plan(t, 'after', data, extra), notice = top(html);
+    assert.ok(notice.includes(unchecked), why);
+    assert.equal(notice.includes('High Surf Advisory'), why === 'one zone of two', why);
+    assert.ok(!score(html), why);
+  }
+});
+
+test('the notice and the missing check are in Spanish on a Spanish page', async t => {
+  const posted = top(await plan(t, 'after', await pack(saved.features), {spanish: true}));
+  assert.match(posted, /Advertencia de inundación costera · Advertencia de oleaje alto/);
+  assert.match(posted, /La alerta coincide con la salida/);
+  assert.match(top(await plan(t, 'after', await pack(null), {spanish: true})), /No se han consultado las alertas de oleaje, playa e inundación costera\. Consulta weather\.gov antes de salir al agua\./);
+});
+
+test('Shore, Spearfishing, Boat and Charter plans are byte for byte the same', async t => {
+  for (const land of [saved.features, null, []]) {
+    const data = await pack(land);
+    for (const mode of modes) {
+      const html = await plan(t, 'after', data, {mode});
+      assert.equal(html, await plan(t, 'before', data, {mode}), mode);
+      assert.match(html, /data-forecast/, mode);
+    }
+  }
+});

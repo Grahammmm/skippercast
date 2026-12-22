@@ -1,0 +1,71 @@
+--- a/paddle.js
++++ b/paddle.js
+@@ -1,7 +1,7 @@
+ // Launch and deadline belong to the outing. A hand-entered breaker report
+ // is for this page only and never enters storage, requests or the trip link.
+ import {html,decimal,mi,icon,external,tr,hazard} from './ui.js';
+-import {assess,windowStart,hourLabel,clock,nowSec} from './day.js';
++import {assess,checkZones,windowStart,hourLabel,clock,nowSec} from './day.js';
+ import {coastSites,lookup,miles,reference,launches,headings,paddleCode,readSettings,paddleWindow,distinctSite} from './coast-names.js';
+ import {weights} from './catalog/fishing-v1.js';
+ import {readCurrent} from './current.js';
+@@ -121,6 +121,19 @@
+       visibility==null?tr('no complete estimate'):tr('model minimum {0} mi',mi(visibility))}${tr('. Check')} ${external('https://www.weather.gov/safety/fog-boating','fog')} ${tr('locally.')}</p>
+     <small>${reading.place.station} · ${near(reading.miles)} ${tr('from launch. Regional forecast from')} ${hourLabel(plan.slot)} ${tr('through')} ${hourLabel(plan.back)} PT.</small>`;
+ }
++// NWS posts surf, beach and coastal flood notices by land zone. Read them as
++// a Shore trip does, for the whole outing, and name them before the launch.
++function beachAlerts(trip,plan,pack,now,offline){
++  const {warnings,landChecked}=checkZones({zones:[]},pack?.id===trip.spot.region?pack:null,
++    windowStart(trip.day,trip.slot),now,plan.duration,'Shore');
++  return {names:[...new Set(warnings.map(w=>w.name))],checked:!offline && landChecked};
++}
++function beachNotice({names,checked}){
++  if(!names.length && checked)return '';
++  return html`<div data-beach-alerts>${names.length>0 && html`<p class="adverse"><strong>${names.map(hazard).join(' · ')}</strong><br>
++    ${tr('Alert overlaps the trip or return hour. Recheck with')} ${external('https://www.weather.gov/','NWS')}.</p>`}
++    ${!checked && html`<p class="adverse">${tr('Surf, beach and coastal flood alerts were not checked. See weather.gov before launching.')}</p>`}</div>`;
++}
+ function flowText(flow,now){
+   if(flow===undefined)return tr('Checking the surface forecast…');
+   if(!flow || flow.expires<=now)return tr('No recent surface estimate near launch.');
+@@ -199,6 +212,7 @@
+   function render(result,now,offline){
+     plan=paddlePlan(trip.spot,trip.slot,trip.setup);
+     const {site}=plan;
++    const beach=beachAlerts(trip,plan,pack,now,offline);
+     if(!site){
+       result.hideScore=true;
+       const blocked=trip.spot.caution || trip.spot.unconfirmed;
+@@ -207,7 +221,7 @@
+       // move only put the launch out of range, keep the pin and deadline.
+       const choose=c=>['#coast',blocked?c.id:trip.spot.id,'Kayak',trip.day,trip.slot,result.target].join(':')+
+         (blocked?'':':'+paddleCode(c.own?'own':c.id,plan.range,plan.back,c.heading));
+-      return html`<section class="card inset"><h2>${tr(moved?'Choose a launch':'Choose another launch')}</h2>
++      return html`<section class="card inset">${beachNotice(beach)}<h2>${tr(moved?'Choose a launch':'Choose another launch')}</h2>
+         <p>${moved?tr('You moved the pin. Check access, protected areas and the direction of open water at the new launch.'):
+           tr(!blocked && trip.setup?'Your previous launch is unavailable for this spot.':'No confirmed launch here.')+
+           ' '+tr('Check access and protected areas at the entry.')}</p>
+@@ -224,10 +238,10 @@
+     target=result.target;
+     list=waterOptions(plan,target);
+     if(observed && (observed.at>now || observed.at<=now-1800))observed=null;
+-    const caution=!reading.usable || !reading.r.checked || reading.r.warnings.length>0 ||
++    const caution=beach.names.length>0 || !beach.checked || !reading.usable || !reading.r.checked || reading.r.warnings.length>0 ||
+       !reading.wind.complete || reading.wind.outward || reading.visibility==null || reading.visibility<lowVisibilityKm;
+     if(caution)result.hideScore=true;
+-    return html`<section class="card inset" data-paddle data-kayak-launch="${site.id}">
++    return html`<section class="card inset" data-paddle data-kayak-launch="${site.id}">${beachNotice(beach)}
+       ${launch(plan)}
+       ${brief(reading,plan)}
+       <p><strong>${tr('Current')}</strong> · <span data-current-flow>${flowText(flow,now)}</span></p>
+--- a/spanish.js
++++ b/spanish.js
+@@ -992,6 +992,7 @@
+   "Offshore wind unknown": "Se desconoce si hay viento de tierra hacia el mar",
+   "Offshore wind · none indicated": "Viento de tierra hacia el mar · sin indicios",
+   "Alert overlaps the trip or return hour. Recheck with": "La alerta coincide con la salida o la hora de regreso. Vuelve a consultar al",
++  "Surf, beach and coastal flood alerts were not checked. See weather.gov before launching.": "No se han consultado las alertas de oleaje, playa e inundación costera. Consulta weather.gov antes de salir al agua.",
+   "Current marine alerts need verification.": "Hay que verificar las alertas marinas actuales.",
+   "{0} kt from {1} at {2} PT.": "{0} kt del {1} a las {2} PT.",
+   "Set the direction toward open water.": "Indica en qué dirección está el mar abierto.",
