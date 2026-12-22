@@ -26,7 +26,7 @@ const CLAIMS = read('./fixtures/advisor/audience-claims.json');
 const PORTS = read('../catalog/home-ports.json').ports;
 globalThis.REGIONS ??= {};
 for (const region of new Set(PORTS.map(p => p.region))) globalThis.REGIONS[region] ??= read(`../regions/${region}/region.json`);
-const {getApproach} = await import('../server/advisor/tools/get_approach.ts');
+const {getApproach, APPROACH_RESULT_MAX} = await import('../server/advisor/tools/get_approach.ts');
 const {cardFor, modeFrom, regionGroup} = await import('../server/advisor/answers/audience.ts');
 const {findPort} = await import('../server/advisor/answers/resolve.ts');
 const {portRegion} = await import('../server/advisor/links.ts');
@@ -46,7 +46,7 @@ const has = (list, word) => (list ?? []).some(s => String(s).toLowerCase().inclu
 /** The key points of one question's expect that a get_approach result lacks. */
 function judgeApproach(expect, r) {
   const p = [];
-  if (JSON.stringify(r).length > TOOL_RESULT_MAX) p.push('over one tool read');
+  if (JSON.stringify(r).length > (expect.mode === 'pier' ? APPROACH_RESULT_MAX : TOOL_RESULT_MAX)) p.push('over one tool read');   // pier mode adds CDFW's list (AGE-3342)
   if (r.region_group !== expect.region_group) p.push(`region group ${r.region_group}, expected ${expect.region_group}`);
   if (expect.need_mode) {
     if (r.need_mode !== true || r.ask !== ASK) p.push('does not ask the one way-of-fishing question');
