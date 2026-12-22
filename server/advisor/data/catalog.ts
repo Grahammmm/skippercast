@@ -19,22 +19,9 @@ import publicGrounds from '../../../catalog/advisor/public-grounds.json' with {t
 import datedRules from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import protectedSpecies from '../../../catalog/advisor/protected.json' with {type: 'json'};
 import speciesKb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
-import fishBrainRegions from '../../../catalog/advisor/fish-brain-regions.json' with {type: 'json'};
-import fishBrainSpots from '../../../catalog/advisor/fish-brain-spots.json' with {type: 'json'};
-import fishBrainDay from '../../../catalog/advisor/fish-brain-day.json' with {type: 'json'};
-import fishBrainWeek from '../../../catalog/advisor/fish-brain-week.json' with {type: 'json'};
-import fishBrainHabitat from '../../../catalog/advisor/fish-brain-habitat.json' with {type: 'json'};
-import fishBrainSurf from '../../../catalog/advisor/fish-brain-surf.json' with {type: 'json'};
-import fishBrainLaunches from '../../../catalog/advisor/fish-brain-launches.json' with {type: 'json'};
-import fishBrainBeachAlerts from '../../../catalog/advisor/fish-brain-beach-alerts.json' with {type: 'json'};
-import fishBrainTides from '../../../catalog/advisor/fish-brain-tides.json' with {type: 'json'};
-import fishBrainBarReport from '../../../catalog/advisor/fish-brain-bar-report.json' with {type: 'json'};
-import fishBrainMpaTake from '../../../catalog/advisor/fish-brain-mpa-take.json' with {type: 'json'};
-import fishBrainAccess from '../../../catalog/advisor/fish-brain-access.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
-  datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay, fishBrainWeek, fishBrainHabitat, fishBrainSurf,
-  fishBrainLaunches, fishBrainBeachAlerts, fishBrainTides, fishBrainBarReport, fishBrainMpaTake, fishBrainAccess,
+  datedRules, protectedSpecies, speciesKb,
 };

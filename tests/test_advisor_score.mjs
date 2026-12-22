@@ -929,190 +929,20 @@ test('[F05b] size guard: the day-over wording is conditional, so a charter ask b
   assert.ok(r.best_bets.length >= 1 && r.best_bets[0].factors.length > 0, `charter bets survived fitBets: ${JSON.stringify(r).length} chars`);
 });
 
-// ---- Fish Brain FB01 (specs 014, AGE-1996): the private card's one decision from get_best_bets, today only ----
-// Contract: a go needs an open sea from this harbor AND a reef fish confirmed open today; every veto (no-go, closed,
-// unreadable or unconfirmed rules, an old alert check, the day over) gives its reason and withholds the place.
-const fb = await import('../server/advisor/fish-brain.ts');
-const card = (db, f = {}, port = 'morro-bay', now = NOW) => fb.fishBrainToday({DB: db}, port, {feeds: feeds(f), now: () => now});
-
-dbTest('Fish Brain FB01: a calm, checked day with reviewed open rules is a go with a public ground; every veto withholds it', async () => {
-  const go = await card(rulesDb(REVIEWED));
-  assert.deepEqual([go.label, go.decision, go.date, go.port, go.mode, go.recipe], ['early, unproven', 'go', DATE, 'morro-bay', 'private boat', fb.FISH_BRAIN_RECIPE]);
-  assert.ok(go.where && GROUNDS.some(g => g.name === go.where.area) && go.where.factors.length > 0, JSON.stringify(go.where));
-  assert.deepEqual(go.rules.map(r => [r.species, r.today]), [['rockfish', 'open'], ['lingcod', 'open']]);
-  assert.equal(COORDINATE.test(JSON.stringify([go.where.area, go.where.hours, go.reasons, go.sea])), false, 'never a coordinate');
-  assert.deepEqual(fb.FISH_BRAIN_PORTS.map(p => p.id), ['morro-bay', 'port-san-luis']);
-  const avila = await card(rulesDb(REVIEWED), {}, 'port-san-luis');
-  assert.deepEqual([avila.decision, avila.port_name], ['go', 'Port San Luis · Avila Beach']);
-  assert.equal(await card(rulesDb(REVIEWED), {}, 'monterey'), null, 'only the harbors with reviewed grounds');
-
-  const vetoes = [
-    ['no rules table', await card(null), 'cannot-recommend', fb.RULES_UNREAD],
-    ['rows still in review', await card(rulesDb()), 'cannot-recommend', fb.RULES_UNCONFIRMED],
-    ['both reef fish closed', await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`)),
-      'do-not-target', fb.BOTH_CLOSED],
-    ['rough everywhere', await card(rulesDb(REVIEWED), {intel: feed({by: () => ROUGH})}), 'no-go', 'rough seas'],
-    ['small craft advisory', await card(rulesDb(REVIEWED), {day: daily([{event: 'Small Craft Advisory', onset: '2026-09-28T00:00:00-07:00', ends: '2026-09-28T23:00:00-07:00'}])}),
-      'no-go', 'Small Craft Advisory'],
-    ['old alert check', await card(rulesDb(REVIEWED), {day: {sources: {}}}), 'cannot-recommend', fb.ALERTS_UNCHECKED],
-    ['stale forecast', await card(rulesDb(REVIEWED), {intel: feed({ageH: 40})}), 'cannot-recommend', 'forecast not usable'],
-    ['day over', await card(rulesDb(REVIEWED), {}, 'morro-bay', Date.parse('2026-09-29T01:00:00.000Z')), 'no-call', "today's fishing hours (06:00-18:00) have passed"],
-  ];
-  for (const [why, c, decision, reason] of vetoes) {
-    assert.deepEqual([c.decision, c.reasons[0], c.where, c.label], [decision, reason, null, 'early, unproven'], why);
-    // The whole veto card names no ground (Terra RETURN 1 at 816a7cb2: a go sea call's why carried the grounds and hours).
-    const text = JSON.stringify(c);
-    assert.ok(fb.GROUND_NAMES.length >= 2 && fb.GROUND_NAMES.every(name => !text.includes(name)), `${why}: ${text}`);
-  }
-  // The rules vetoes happen on an open sea: the card says so without the place.
-  for (const [why, c] of vetoes.slice(0, 3)) assert.deepEqual(c.sea, {call: 'go', why: [fb.SEA_OPEN]}, why);
-  assert.ok(fb.GROUND_NAMES.some(name => JSON.stringify(go).includes(name)), 'the go names its ground');
-  // One fish closed keeps the go for the other, and says which fish is open.
-  const one = await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
-  assert.deepEqual([one.decision, one.reasons[0]], ['go', 'rockfish open today in the rules table']);
-});
-
-// ---- Fish Brain FB02 (specs 014, AGE-2058): the card and get_best_bets read the same dated inputs through the data door ----
-dbTest('Fish Brain FB02: the card reads each feed once for the door and get_best_bets, and carries the door\'s dated inputs', async () => {
-  const reads = [], served = feeds({});
-  const c = await fb.fishBrainToday({DB: rulesDb(REVIEWED)}, 'port-san-luis', {feeds: url => { reads.push(url); return served(url); }, now: () => NOW});
-  assert.equal(c.decision, 'go');
-  assert.deepEqual(reads.sort(), [REGION.daily_feed, REGION.intelligence_feed].sort(), 'one read per feed: the door and the tool share it');
-  const door = c.inputs;
-  assert.deepEqual([door.version, door.region_id, door.date, door.precision, door.feed_region], ['fb02-door-v1', 'morro-bay', DATE, 'pilot grounds', 'morro-bay']);
-  assert.deepEqual(door.inputs.map(i => i.id), ['forecast', 'marine_alerts', 'rules', 'grounds', 'relief_map']);
-  assert.equal(door.inputs[0].as_of, new Date(NOW - 4 * 3_600_000).toISOString(), 'the forecast run the card scored');
-  // The forecast at the points the card scores (Terra RETURN at c6dd2a70): the reef grounds' points and Avila's departure point.
-  assert.deepEqual(door.inputs[0].detail.points.map(p => [p.id, p.used_for]),
-    [['avila', ['reef ground', 'departure from Port San Luis · Avila Beach']], ['central', ['reef ground']]]);
-  assert.deepEqual(door.inputs[2].detail.species.map(s => [s.species, s.today]), [['rockfish', 'open'], ['lingcod', 'open']], 'the rules the card decided from');
-  assert.deepEqual(door.missing.map(m => m.id), ['rules_summary', 'sst', 'landings'], 'this test feed has no rules summary, SST or landings');
-  // A veto card keeps the door's inputs and still names no ground.
-  const veto = await card(rulesDb(REVIEWED), {intel: feed({ageH: 40})});
-  assert.deepEqual([veto.decision, veto.inputs.missing.find(m => m.id === 'forecast')?.why], ['cannot-recommend', 'the forecast run is too old or its run time cannot be read']);
-  assert.ok(fb.GROUND_NAMES.every(name => !JSON.stringify(veto).includes(name)));
-});
-
-// Terra RETURN at c6dd2a70: the door reports the inputs the card decides from, (1) the forecast at the points the card scores,
-// not the region's default point, and (2) the rules table behind its legal call, apart from the feed's display-only summary.
-/** The test feed with no forecast hours at some points (the GFS series the scorer and the door both read). */
-function without(points, f = feed()) {
-  const gone = new Set(points.map(p => POINTS.indexOf(p)));
-  f.forecast.models.gfs_global.data = f.forecast.models.gfs_global.data.map((d, i) => gone.has(i) ? {...d, hourly: {...d.hourly, time: []}} : d);
-  return f;
-}
-const forecastIn = c => c.inputs.inputs.find(i => i.id === 'forecast');
-const forecastGaps = c => c.inputs.missing.filter(m => m.id === 'forecast').map(m => m.why);
-
-dbTest('Fish Brain FB02: the door\'s forecast is the scored points\' forecast, whatever the region default point has', async () => {
-  // The region default (north, Point Estero) has no hours; the scored points have them: current, and the card goes.
-  const noDefault = await card(rulesDb(REVIEWED), {intel: without(['north'])});
-  assert.deepEqual([noDefault.decision, forecastIn(noDefault).state, forecastIn(noDefault).detail.points.map(p => [p.id, p.used_for])],
-    ['go', 'current', [['avila', ['reef ground']], ['central', ['reef ground', 'departure from Morro Bay']]]]);
-  assert.deepEqual(forecastGaps(noDefault), []);
-  // The scored points have no hours; the default point has them: no forecast input, each scored point missing, no go.
-  const noScored = await card(rulesDb(REVIEWED), {intel: without(['avila', 'central'])});
-  assert.equal(forecastIn(noScored), undefined);
-  assert.deepEqual(forecastGaps(noScored), ['the Morro Bay & Avila forecast rates no whole fishing block left today at Off Avila: 0 of 12 hours rated (reef ground)',
-    'the Morro Bay & Avila forecast rates no whole fishing block left today at Estero Bay: 0 of 12 hours rated (reef ground; departure from Morro Bay)']);
-  assert.ok(noScored.decision !== 'go' && noScored.where === null, noScored.decision);
-  // One scored point without hours: current at the other only, and the door says which is missing.
-  const one = await card(rulesDb(REVIEWED), {intel: without(['avila'])});
-  assert.deepEqual([forecastIn(one).state, forecastIn(one).detail.points.map(p => p.id), forecastGaps(one).length], ['current at 1 of 2 scored points', ['central'], 1]);
-  for (const c of [noDefault, noScored, one]) assert.ok(fb.GROUND_NAMES.every(name => !JSON.stringify(c.inputs).includes(name)), 'the door names no ground');
-});
-
-dbTest('Fish Brain FB02: the door shows the rules table the card decides from, apart from the feed\'s rules summary', async () => {
-  const summary = {regulations: {revision: 'test-rev', reviewed_at: '2026-09-01T00:00:00Z', valid_through: '2026-12-31', jurisdiction_id: 'california-central', review_required: []}};
-  const ruleIds = c => [c.inputs.inputs.filter(i => /^rules/.test(i.id)).map(i => i.id), c.inputs.missing.filter(m => /^rules/.test(m.id)).map(m => m.id)];
-  // Reviewed table, no feed summary: a go from the table, and the door says so; the summary is missing.
-  const go = await card(rulesDb(REVIEWED));
-  assert.deepEqual([go.decision, ...ruleIds(go)], ['go', ['rules'], ['rules_summary']]);
-  assert.equal(go.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish open, lingcod open');
-  // A current feed summary while the table cannot be read: no go, the door's rules are missing and the summary is display only.
-  const down = await card({prepare() { throw Error('D1 down'); }}, {day: {...daily(), ...summary}});
-  assert.deepEqual([down.decision, down.reasons[0], ...ruleIds(down)], ['cannot-recommend', fb.RULES_UNREAD, ['rules_summary'], ['rules']]);
-  assert.match(down.inputs.missing.find(m => m.id === 'rules').why, /rules table could not be read/);
-  const shown = down.inputs.inputs.find(i => i.id === 'rules_summary');
-  assert.deepEqual([shown.state, /display only/.test(shown.name)], ['current', true]);
-  // A current feed summary while the table's rows are due for review: no go, and the door says double-check, not current.
-  const due = await card(rulesDb(), {day: {...daily(), ...summary}});
-  assert.deepEqual([due.decision, due.reasons[0], ...ruleIds(due)], ['cannot-recommend', fb.RULES_UNCONFIRMED, ['rules', 'rules_summary'], []]);
-  assert.equal(due.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod double-check');
-});
-
-// Terra RETURN at 5357459a: (1) the door rates the scored points as the scorer does (blockCoverage), so today's timestamps
-// without wind or sea values are never a current forecast; (2) the door and get_best_bets decide from one rules read, so a
-// failed or changed second read can never set them apart.
-const BLANK = Object.fromEntries(Object.keys({...CALM, ...ROUGH}).map(k => [k, null]));
-dbTest('Fish Brain FB02: a scored point with today\'s timestamps but no wind or sea values is missing, as the scorer abstains there', async () => {
-  const intel = feed({by: p => p === 'avila' ? BLANK : {}});
-  // Avila departs from the unrated point: no go, and the door says that point cannot be rated.
-  const avila = await card(rulesDb(REVIEWED), {intel}, 'port-san-luis');
-  assert.ok(avila.decision !== 'go' && avila.where === null, avila.decision);
-  assert.deepEqual([forecastIn(avila).state, forecastIn(avila).detail.points.map(p => p.id)], ['current at 1 of 2 scored points', ['central']]);
-  assert.deepEqual(forecastGaps(avila),
-    ['the Morro Bay & Avila forecast rates no whole fishing block left today at Off Avila: 0 of 12 hours rated (reef ground; departure from Port San Luis · Avila Beach)']);
-  // Morro Bay departs from the rated point: the card goes at the ground the scorer could rate, and the door says the same.
-  const morro = await card(rulesDb(REVIEWED), {intel});
-  assert.equal(morro.decision, 'go');
-  assert.equal(GROUNDS.find(g => g.name === morro.where.area)?.point, 'central', 'the go is at the rated point');
-  assert.deepEqual(forecastIn(morro).detail.points.map(p => [p.id, p.blocks_rated, p.hours_rated, p.hours]), [['central', '4 of 4', 12, 12]]);
-});
-
-/** A rules table that counts its statements; `pick(n)` gives the database for the n-th statement, or null to fail it (D1 down). */
-function scripted(pick) {
-  let n = 0;
-  return {get count() { return n; }, prepare(q) { const db = pick(++n); if (!db) throw Error('D1 down'); return db.prepare(q); }};
-}
-dbTest('Fish Brain FB02: the door and get_best_bets decide from one rules read, whatever a second read would say', async () => {
-  const {reefLegal} = await import('../server/advisor/fish-brain-door.ts');
-  const reviewed = rulesDb(REVIEWED), closed = rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`);
-  const once = scripted(() => reviewed);
-  await reefLegal(once, 'morro-bay', [DATE], NOW);
-  const k = once.count;
-  assert.ok(k > 0);
-  const counted = scripted(() => reviewed);
-  assert.equal((await card(counted)).decision, 'go');
-  assert.equal(counted.count, k, 'one rules read per card, not one for the door and another for the tool');
-  const rulesOf = c => [c.decision, c.rules?.map(r => `${r.species} ${r.today}`).join(', ') ?? null, c.inputs.inputs.find(i => i.id === 'rules')?.state ?? null,
-    c.inputs.missing.some(m => m.id === 'rules')];
-  // A second read would fail, or would find both fish closed: neither reaches the card, so the go and the door agree.
-  for (const after of [null, closed]) {
-    assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? reviewed : after))), ['go', 'rockfish open, lingcod open', 'rockfish open, lingcod open', false], String(after));
-  }
-  // The one read fails: no go, and the door's rules are missing too (never open beside a veto).
-  assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? null : reviewed))), ['cannot-recommend', null, null, true]);
-  // The one read finds both fish closed: do-not-target, and the door says closed.
-  assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? closed : reviewed))), ['do-not-target', 'rockfish closed, lingcod closed', 'rockfish closed, lingcod closed', false]);
-});
-
-// Wave 2 re (AGE-2378): the card, the door and get_best_bets read every one of a reef fish's own rows, not the first by
+// get_best_bets reads every one of a reef fish's own rows, not the first by
 // label. The 2026 table's first central rockfish row is a gear rule with no season ("Descending device requirement"), which
 // read open through the boat closure. Here both fish's season rows leave today out and a year-round gear row sits beside
-// rockfish's, sorting first or last: no go, the door says the same, and get_best_bets offers no ground today.
-dbTest('Fish Brain wave 2 re: a year-round rockfish gear row beside an out-of-season row never makes the reef card a go', async () => {
+// rockfish's, sorting first or last: get_best_bets offers no ground today.
+dbTest('a year-round rockfish gear row beside an out-of-season row never makes a best bet', async () => {
   const shut = "UPDATE advisor_rules SET season_open='10-01', season_close='12-31' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');";
   const gear = label => `CREATE TEMP TABLE gear AS SELECT * FROM advisor_rules WHERE jurisdiction='california-central' AND species_key='rockfish' LIMIT 1;
     UPDATE gear SET id=id||'-gear', species_label='${label}', season_open=NULL, season_close=NULL, bag_limit=NULL; INSERT INTO advisor_rules SELECT * FROM gear;`;
   for (const label of ['A gear rule', 'Z gear rule']) {
     const db = rulesDb(`${REVIEWED} ${shut} ${gear(label)}`);
-    const c = await card(db);
-    assert.deepEqual([c.decision, c.reasons[0], c.where], ['cannot-recommend', fb.RULES_UNCONFIRMED, null], label);
-    assert.deepEqual(c.rules.map(r => `${r.species} ${r.today}`), ['rockfish double-check', 'lingcod closed'], label);
-    assert.equal(c.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod closed', label);
     const bets = await withDb(db);
     assert.deepEqual(bets.legal.map(l => [l.species, l.double_check?.includes(DATE) ?? false, l.closed?.includes(DATE) ?? false]),
       [['rockfish', true, false], ['lingcod', false, true]], label);
     assert.ok(bets.best_bets.length > 0, `${label}: October days are still offered`);
     assert.deepEqual(bets.best_bets.filter(b => b.date === DATE || b.date === NEXT), [], `${label}: no best bet on a day both seasons leave out`);
-    // The nearest allowed result: the same gear row beside open seasons is a go on both fish.
-    const open = await card(rulesDb(`${REVIEWED} ${gear(label)}`));
-    assert.deepEqual([open.decision, open.rules.map(r => `${r.species} ${r.today}`)], ['go', ['rockfish open', 'lingcod open']], label);
-    // An absent reading beside the disagreeing rows: lingcod has no row, so neither fish is confirmed open (never a go).
-    const gone = await card(rulesDb(`${REVIEWED} ${shut} ${gear(label)} DELETE FROM advisor_rules WHERE species_key='lingcod';`));
-    assert.deepEqual([gone.decision, gone.reasons[0], gone.where], ['cannot-recommend', fb.RULES_UNCONFIRMED, null], label);
-    assert.deepEqual(gone.rules.map(r => `${r.species} ${r.today}`), ['rockfish double-check', 'lingcod double-check'], label);
-    assert.equal(gone.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod double-check', label);
   }
 });
