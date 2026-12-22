@@ -1,9 +1,9 @@
 """Drop CoNED water that is only a coarse grid resampled to 1 m, where a finer survey covers it.
 
-Offshore, some southern CoNED tiles hold a linear resample of a grid tens of metres apart
-(AGE-7023: 30 m stripes on Channel Islands North, published as 1 m). CoNED sorts ahead of every
+Offshore, some southern CoNED tiles hold linear resamples of grids about 10 to 30 m apart
+(AGE-7023: stripes on Channel Islands North, published as 1 m). CoNED sorts ahead of every
 coarser source, so the survey that does resolve the bottom there never showed. ``select`` hands
-later stages a copy of such a tile without those cells. A cell no other source covers stays.
+later stages a copy of such a tile without those cells. A cell no finer source covers stays.
 """
 import numpy as np
 import rasterio
@@ -18,15 +18,17 @@ PRODUCT_PREFIX = 'usgs-coned-'
 BLOCK = 32                 # cells; a block is judged as a whole
 CHUNK = 64 * BLOCK
 LINEAR_M = 1e-4            # |second difference| of a linear resample: float32 rounding only
-MIN_LINEAR = 0.85          # 30 m spacing gives 0.87 or more in a block, 10 m at most 0.81
-FINER_BELOW_M = 30         # only a source finer than this replaces the fill
+# (a cover source this fine or finer, replaces blocks at least this linear). Measured bottom and
+# land score under 0.05. A resample from s metres scores about (1 - 1/s) squared: 5 m 0.64,
+# 10 m 0.81, 30 m 0.93. On the southern tiles almost no block lies between 0.7 and 0.8.
+TIERS = ((8, 0.75), (16, 0.87))
 
 
-def linear_blocks(z):
-    """``z`` (NaN = no data, sides whole multiples of BLOCK) -> True per block that is a coarse resample.
+def linearity(z):
+    """``z`` (NaN = no data, sides whole multiples of BLOCK) -> per block, the share of straight cells.
 
     A measured bottom bends at almost every cell. A linear resample is straight along both axes
-    except on the coarse grid's lines, so nearly every cell has a zero second difference both ways.
+    except on the coarse grid's lines. A block less than half judged scores 0.
     """
     height, width = z.shape
     blocks = z.reshape(height // BLOCK, BLOCK, width // BLOCK, BLOCK).swapaxes(1, 2)
@@ -35,49 +37,58 @@ def linear_blocks(z):
     judged = np.isfinite(along_x) & np.isfinite(along_y)
     linear = judged & (along_x <= LINEAR_M) & (along_y <= LINEAR_M)
     count = judged.sum(axis=(2, 3))
-    return (count >= (BLOCK - 2) ** 2 // 2) & (linear.sum(axis=(2, 3)) >= MIN_LINEAR * count)
+    return np.where(count >= (BLOCK - 2) ** 2 // 2, linear.sum(axis=(2, 3)) / np.maximum(count, 1), 0.0)
 
 
-def _covered(window, grid, covers):
-    """Cells of ``window`` on ``grid`` where any cover source has data."""
+def _covered(window, grid, views):
+    """Cells of ``window`` on ``grid`` where any of these cover sources has data."""
     out = np.zeros((window.height, window.width), dtype=bool)
     west, south, east, north = window_bounds(window, grid.transform)
-    for source, extent, view in covers:
+    for extent, view in views:
         if extent[0] < east and west < extent[2] and extent[1] < north and south < extent[3]:
             out |= view.read_masks(1, window=window) != 0
     return out
 
 
-def drop_fill(path, cover_paths, target):
-    """Write ``path`` to ``target`` without the resampled cells a cover source has; return how many.
+def drop_fill(path, covers, target):
+    """Write ``path`` to ``target`` without the resampled cells a finer cover has; return how many.
 
-    Nothing is written when there are none.
+    ``covers`` is ``[(path, resolution_m), ...]``. Nothing is written when no cell goes.
     """
     with rasterio.open(path) as grid:
         nodata = grid.nodata
         if nodata is None:
             return 0
-        sources = [rasterio.open(p) for p in cover_paths]
-        views = [WarpedVRT(s, crs=grid.crs, transform=grid.transform, width=grid.width, height=grid.height,
-                           resampling=Resampling.nearest) for s in sources]
-        covers = [(s, transform_bounds(s.crs, grid.crs, *s.bounds), v) for s, v in zip(sources, views)]
+        handles, tiers = [], [[] for _ in TIERS]
         dropped, total = {}, 0
         try:
-            for row in range(0, grid.height, CHUNK):
+            for cover, resolution in covers:
+                rank = next((i for i, (finest, _) in enumerate(TIERS) if resolution <= finest), None)
+                if rank is None:
+                    continue
+                source = rasterio.open(cover)
+                view = WarpedVRT(source, crs=grid.crs, transform=grid.transform, width=grid.width,
+                                 height=grid.height, resampling=Resampling.nearest)
+                handles += [view, source]
+                tiers[rank].append((transform_bounds(source.crs, grid.crs, *source.bounds), view))
+            for row in range(0, grid.height, CHUNK) if handles else ():
                 for col in range(0, grid.width, CHUNK):
                     window = Window(col, row, min(CHUNK, grid.width - col), min(CHUNK, grid.height - row))
                     z = grid.read(1, window=window, masked=True).astype('float64').filled(np.nan)
                     pad = [(0, -size % BLOCK) for size in z.shape]
-                    coarse = linear_blocks(np.pad(z, pad, constant_values=np.nan))
-                    if not coarse.any():
-                        continue
-                    cells = coarse.repeat(BLOCK, 0).repeat(BLOCK, 1)[:z.shape[0], :z.shape[1]] & np.isfinite(z)
-                    cells &= _covered(window, grid, covers)
+                    score = linearity(np.pad(z, pad, constant_values=np.nan))
+                    cells = np.zeros(z.shape, dtype=bool)
+                    for (_, least), views in zip(TIERS, tiers):
+                        flagged = score >= least
+                        if views and flagged.any():
+                            flagged = flagged.repeat(BLOCK, 0).repeat(BLOCK, 1)[:z.shape[0], :z.shape[1]]
+                            cells |= flagged & _covered(window, grid, views)
+                    cells &= np.isfinite(z)
                     if cells.any():
                         dropped[window] = np.packbits(cells)
                         total += int(cells.sum())
         finally:
-            for handle in (*views, *sources):
+            for handle in handles:
                 handle.close()
         if not total:
             return 0
@@ -106,14 +117,14 @@ def replace(sources, output, final):
 
     ``output`` is the stage's build folder and ``final`` the folder it becomes.
     """
-    finer = [row['path'] for row in sources
-             if not row['source_id'].startswith(PRODUCT_PREFIX) and row['resolution_m'] < FINER_BELOW_M]
+    others = [(row['path'], row['resolution_m']) for row in sources
+              if not row['source_id'].startswith(PRODUCT_PREFIX)]
     dropped = {}
     for row in sources:
-        if not (finer and row['source_id'].startswith(PRODUCT_PREFIX) and row['support_path'] is None):
+        if not (row['source_id'].startswith(PRODUCT_PREFIX) and row['support_path'] is None):
             continue
         name = f"coarse-fill/{row['id']}.tif"
-        count = drop_fill(row['path'], finer, output / name)
+        count = drop_fill(row['path'], others, output / name)
         if count:
             row.update(original_sha256=row['sha256'], path=str(final / name),
                        sha256=receipts.sha256_file(output / name))

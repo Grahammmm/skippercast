@@ -49,8 +49,10 @@ def coned(tmp_path):
     return write(tmp_path / 'coned.tif', values)
 
 
-def cover(tmp_path, width_m=SIDE):
-    return write(tmp_path / 'blue.tif', np.full((SIDE // 4, width_m // 4), -55.0), res=4.0)
+def cover(tmp_path, width_m=SIDE, res=4):
+    """A survey of ``res`` metres over the western ``width_m`` metres."""
+    values = np.full((SIDE // res, width_m // res), -55.0)
+    return (write(tmp_path / f'blue{res}.tif', values, res=res), float(res))
 
 
 def test_drops_the_covered_resample_and_keeps_the_measured_bottom(tmp_path):
@@ -78,12 +80,17 @@ def test_keeps_the_resample_where_nothing_else_has_data(tmp_path):
     assert not (tmp_path / 'none.tif').exists()
 
 
-@pytest.mark.parametrize('spacing', [2, 5, 10])
-def test_a_finer_resample_is_left_alone(tmp_path, spacing):
+@pytest.mark.parametrize(('spacing', 'survey_res', 'goes'), [
+    (2, 4, False), (5, 4, False),            # near enough to measured: kept
+    (10, 4, True), (10, 8, True), (10, 16, False),  # only a survey finer than the fill
+    (30, 16, True), (30, 32, False),
+])
+def test_only_a_coarser_resample_gives_way_and_only_to_a_finer_survey(tmp_path, spacing, survey_res, goes):
     source = write(tmp_path / 'coned.tif', resampled(spacing))
 
-    assert coarse_fill.drop_fill(source, [cover(tmp_path)], tmp_path / 'out.tif') == 0
-    assert not (tmp_path / 'out.tif').exists()
+    count = coarse_fill.drop_fill(source, [cover(tmp_path, res=survey_res)], tmp_path / 'out.tif')
+
+    assert (count == SIDE * SIDE) if goes else (count == 0 and not (tmp_path / 'out.tif').exists())
 
 
 def row(path, source_id, resolution, support=None):
@@ -92,7 +99,7 @@ def row(path, source_id, resolution, support=None):
 
 
 def test_only_the_coned_row_is_repointed_and_it_remembers_its_original(tmp_path):
-    fill, blue = coned(tmp_path), cover(tmp_path)
+    fill, blue = coned(tmp_path), cover(tmp_path)[0]
     selected = [row(fill, 'usgs-coned-ca-8658', 1.0), row(blue, 'noaa-bluetopo', 4.0)]
     original, other = selected[0]['sha256'], dict(selected[1])
 
@@ -105,8 +112,9 @@ def test_only_the_coned_row_is_repointed_and_it_remembers_its_original(tmp_path)
     assert first['sha256'] == receipts.sha256_file(built) and first['original_sha256'] == original
 
 
-def test_a_coarse_neighbour_does_not_replace_it(tmp_path):
-    selected = [row(coned(tmp_path), 'usgs-coned-ca-8658', 1.0), row(cover(tmp_path), 'noaa-bluetopo', 32.0)]
+def test_another_coned_tile_is_no_cover(tmp_path):
+    other = write(tmp_path / 'next.tif', measured())
+    selected = [row(coned(tmp_path), 'usgs-coned-ca-8658', 1.0), row(other, 'usgs-coned-ca-8657', 1.0)]
     before = [dict(entry) for entry in selected]
 
     assert coarse_fill.replace(selected, tmp_path / 'building', tmp_path / 'select') == {}
