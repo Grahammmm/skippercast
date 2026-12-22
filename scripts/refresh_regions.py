@@ -21,7 +21,7 @@ import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 from skippercast.platform.contracts import REPO, atomic_json, load_region, read_json
 from skippercast.runs import RunManifest
-from skippercast.pipeline.collect import collect as daily
+from skippercast.pipeline.collect import begin_run, collect as daily
 from skippercast.pipeline.live import collect as live
 from skippercast.pipeline.regulation_review import coverage
 from skippercast.pipeline.sst_fronts import publish_region
@@ -148,6 +148,7 @@ def refresh(kind, output, previous_root=None, *, only_region=None, include_draft
     if include_drafts and (not only_region or not output.resolve().is_relative_to((REPO / 'var').resolve())):
         raise ValueError('Draft rehearsal requires one region and an unpublished var/ output')
     now=datetime.now(timezone.utc)
+    if kind=="daily": begin_run(now)
     summaries=[]
     default=default_region()
     for path in sorted((REPO/"regions").glob("*/region.json")):
