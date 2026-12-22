@@ -136,7 +136,7 @@ dd small{font-weight:400}
 .gap{color:var(--muted);font-weight:400}
 .old{color:var(--amber)}
 .foot b a{display:inline-block;padding:4px 0;font-size:13px}
-@media (min-width:560px){.wide dl{display:grid;grid-template-columns:repeat(5,1fr);gap:0 12px}}
+@media (min-width:560px){.wide dl{display:grid;grid-template-columns:repeat(4,1fr);gap:0 12px}}
 @media (min-width:300px) and (max-width:559px){.wide dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}
 .expired{position:absolute;inset:0;display:grid;place-content:center;padding:16px;background:var(--panel);text-align:center;visibility:hidden;animation:expire 0s ${cover}s forwards}
 @keyframes expire{to{visibility:visible}}`;

@@ -124,6 +124,7 @@ test('no region’s widget gives a ride verdict: conditions and alerts only', as
   for (const {id} of ports) {
     const page = await (await get(`/widget/${id}`)).text();
     assert.deepEqual([...page.matchAll(/<dt>(.*?)<\/dt>/g)].map(m => m[1]), ['Wind', 'Swell', 'Next tides', 'Water'], id);
+    assert.match(page, /\.wide dl\{display:grid;grid-template-columns:repeat\(4,1fr\)/, 'one column for each row, none empty');
     assert.doesNotMatch(page.replace(/<style>[\s\S]*?<\/style>/, ''), /boat ride|easier|calmer|rough|bumpy|\bnice\b|good day/i, id);
     assert.match(page, /<p class="alert[^"]*">.*NWS marine forecast/s, id);
     assert.match(page, /Beach and coastal flood alerts are separate/, id);
