@@ -1,0 +1,1 @@
+- The map build now replaces coarse offshore fill wherever a 4 m survey covers it, so deep southern California water no longer mixes the two in a fine patchwork.

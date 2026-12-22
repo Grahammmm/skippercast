@@ -81,7 +81,8 @@ def test_keeps_the_resample_where_nothing_else_has_data(tmp_path):
 
 
 @pytest.mark.parametrize(('spacing', 'survey_res', 'goes'), [
-    (2, 4, False), (5, 4, False),            # near enough to measured: kept
+    (2, 4, False), (3, 4, False),            # finer than the survey: kept
+    (5, 4, True), (5, 8, False),             # 5 m fill gives way to a 4 m survey, not to an 8 m one
     (10, 4, True), (10, 8, True), (10, 16, False),  # only a survey finer than the fill
     (30, 16, True), (30, 32, False),
 ])
@@ -91,6 +92,14 @@ def test_only_a_coarser_resample_gives_way_and_only_to_a_finer_survey(tmp_path, 
     count = coarse_fill.drop_fill(source, [cover(tmp_path, res=survey_res)], tmp_path / 'out.tif')
 
     assert (count == SIDE * SIDE) if goes else (count == 0 and not (tmp_path / 'out.tif').exists())
+
+
+def test_a_finer_survey_still_stands_in_wherever_a_coarser_one_would(tmp_path):
+    """A 4 m survey drawn from 24 m points (share straight about 0.7) still resolves a 30 m fill."""
+    source = write(tmp_path / 'coned.tif', resampled(30))
+    blue = (write(tmp_path / 'blue.tif', resampled(6, SIDE // 4), res=4), 4.0)
+
+    assert coarse_fill.drop_fill(source, [blue], tmp_path / 'out.tif') == SIDE * SIDE
 
 
 def test_a_cover_stands_in_only_where_it_is_not_itself_interpolated(tmp_path):
