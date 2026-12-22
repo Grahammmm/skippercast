@@ -202,7 +202,7 @@ keys or `catalog/advisor/species-extra.json` keys (02).
   `public.jpg` exists is TA-M1's consumer path (10 lists that test under
   TA-V1; it moves to TA-M1; see "As built (TA-M1)" below). The Claude provider
   also refuses anything over its own 5 MiB limit.
-- **Claude request.** `temperature: 0`, a 60 s `AbortSignal.timeout`, one
+- **Claude request.** No `temperature` (Claude Sonnet 5 rejects it), a 60 s `AbortSignal.timeout`, one
   retry after 2 s on HTTP 429 or 529 (both attempts count as turns in the
   `llm` point). The tool schemas carry `enum`s (image kinds; for fish ID the
   region's species keys plus `null`; the `reason` codes) so the model is

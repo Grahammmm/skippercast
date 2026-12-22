@@ -164,6 +164,7 @@ dbTest('a consented boat photo: the caption (model line, credit with @handle, th
   // One model call: forced tool, <= 120 tokens, the facts; recorded as advisor:caption; cached by media id.
   assert.equal(api.calls.length, 1);
   assert.deepEqual([api.calls[0].max_tokens, api.calls[0].tool_choice], [120, {type: 'tool', name: 'record_caption_line'}]);
+  for (const key of ['temperature', 'top_p', 'top_k']) assert.ok(!(key in api.calls[0]), `${key} is not sent: the default model returns a 400 for it`);
   assert.match(api.calls[0].messages[0].content, /"species":\["Lingcod","Rockfish"\],"boat":"Sea Example","port":"Morro Bay","report":"Trip total: 45 vermilion, 12 lings for 22 anglers\."/);
   assert.deepEqual(ANALYTICS.points.map(x => x.blobs.slice(0, 3)), [['llm', 'advisor:caption', 'ok']]);
   assert.deepEqual(JSON.parse(sql.prepare("SELECT value FROM job_state WHERE key='advisor.caption.m1'").get().value), {line: LINE, language: 'en'});
