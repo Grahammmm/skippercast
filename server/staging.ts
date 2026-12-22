@@ -19,7 +19,6 @@ export const STAGING_SECRETS = Object.freeze(['PHONE_HASH_KEY', 'LINK_SIGNING_KE
 
 type Bucket = R2Bucket;
 type Fetcher_ = (url: string, init: RequestInit) => Promise<Response>;
-export type StagingEnv = Env & {STAGING_COMMIT?: string};
 
 // The public feed keys (server/feeds.ts SAFE), without the publisher's own .r2- files, which the live site never serves.
 const PUBLIC_FEED = /^(?:conditions|data|forecasts|tiles)\/(?!\.r2-|.*(?:\.\.|\/\.r2-))[A-Za-z0-9._/-]{1,300}$/;
@@ -66,7 +65,7 @@ export function stagingFeeds(own: Bucket, fetcher: Fetcher_ = (url, init) => fet
 }
 
 /** What the production code may see: the names above and nothing else. */
-export function stagingEnv(env: StagingEnv, origin = '', fetcher?: Fetcher_): Env {
+export function stagingEnv(env: Env, origin = '', fetcher?: Fetcher_): Env {
   const out: Record<string, unknown> = {};
   for (const name of [...STAGING_BINDINGS, ...STAGING_VARS, ...STAGING_SECRETS]) {
     const value = (env as Record<string, unknown>)[name];
@@ -115,7 +114,7 @@ export interface ProductionWorker {
 export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) {
   const live = fetcher ?? ((url: string, init: RequestInit) => fetch(url, init));
   return {
-    async fetch(request: Request, env: StagingEnv, ctx: ExecutionContext): Promise<Response> {
+    async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
       const url = new URL(request.url), read = request.method === 'GET' || request.method === 'HEAD';
       const own = (body: string, type: string) => marked(new Response(request.method === 'HEAD' ? null : body, {headers: {'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}}), request.method, url.origin);
       if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null}) + '\n', 'application/json');
@@ -128,10 +127,10 @@ export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) 
       const asked = read && frontDoor(url.pathname) ? new Request(LIVE_SITE + url.pathname + url.search, request) : request;
       return marked(await production.fetch(asked, stagingEnv(env, url.origin, fetcher), ctx), request.method, url.origin);
     },
-    async scheduled(controller: ScheduledController, env: StagingEnv, ctx: ExecutionContext): Promise<void> {
+    async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
       await production.scheduled(controller, stagingEnv(env, '', fetcher), ctx);
     },
-    async queue(batch: MessageBatch<never>, env: StagingEnv): Promise<void> {
+    async queue(batch: MessageBatch<never>, env: Env): Promise<void> {
       // The consumer tells its two queues apart by production's names (server/trip-queue.ts).
       await production.queue({queue: batch.queue.replace(/-staging$/, ''), messages: batch.messages, metadata: batch.metadata,
         ackAll: () => batch.ackAll(), retryAll: options => batch.retryAll(options)}, stagingEnv(env, '', fetcher));

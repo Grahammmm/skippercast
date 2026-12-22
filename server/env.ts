@@ -27,6 +27,7 @@ export interface Env {
   BOAT_AI_MODEL?: string;
   COST_CEILING_R2_READS_PER_DAY?: string; // R2 reads a UTC day before the Worker degrades (server/cost-ceiling.ts); "off" disables
   EXTRA_ORIGINS?: string;            // comma-separated extra allowed origins (staging, wrangler dev)
+  STAGING_COMMIT?: string;           // the staging copy only (server/staging.ts, docs/staging.md): the commit it runs
   // Text Advisor vars (repository variables copied by scripts/wrangler_config.mjs);
   // read only through advisorSettings() in server/advisor/settings.ts, which holds the defaults.
   TEXT_ADVISOR_ENABLED?: string;     // "true" turns the advisor on; anything else: every advisor route 404s
