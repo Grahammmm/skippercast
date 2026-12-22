@@ -137,7 +137,7 @@ test('Central and northern pages use the marine zone they sit in, their own coas
     PZZ645: ['montana-de-oro-state-park', 'morro-strand-state-beach', 'pismo-state-beach'],
     PZZ650: ['el-capitan-state-beach'],
     PZZ455: ['big-river-beach', 'greenwood-state-beach', 'van-damme-state-park', 'albion-river-campground-marina', 'shelter-cove-boat-launch', 'black-sands-beach-shelter-cove', 'mackerricher-state-park', 'manchester-state-park', 'mendocino-headlands-state-park', 'navarro-beach', 'russian-gulch-state-park'],
-    PZZ450: ['trinidad-harbor', 'crescent-city-harbor'],
+    PZZ450: ['trinidad-harbor', 'crescent-city-harbor', 'gold-bluffs-beach', 'sue-meg-state-park', 'trinidad-state-beach'],
   };
   const COAST = {PZZ450: /Northern coast ·.*NWS Eureka/, PZZ455: /Mendocino coast ·.*NWS Eureka/, PZZ535: /Central California ·.*NWS San Francisco Bay Area/, PZZ565: /Central California ·.*NWS San Francisco Bay Area/, PZZ645: /Central California ·.*NWS Los Angeles/, PZZ650: /Southern California ·.*NWS Los Angeles/};
   for (const [zone, ids] of Object.entries(ZONES)) for (const id of ids) {
