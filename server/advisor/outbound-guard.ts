@@ -5,12 +5,15 @@
 // number and its Apple Account at risk, § 9.9):
 //
 //   refused  a stopped or blocked contact (STOP means no outbound of any kind)
+//   cold     an invitation to a number that has never texted us, unless ADVISOR_COLD_INVITES is "true":
+//            nobody but the person can agree to be texted. A link code is asked for by the visitor.
+//            consumer.ts deliver() checks it again for every text, right before the send.
 //   recipient  at most 2 a day and 5 in any 7 days to one number (by phone_hash), whoever asks
 //   origin   per requester a day: 3 link codes per web visitor, 10 crew invitations per
 //            skipper, 20 skipper invites per admin
 //   ip       per client address a day (web only, hashed): 5
 //   global   ADVISOR_GLOBAL_DAILY_COLD (default 50) a day to numbers that have never
-//            texted us (no inbound message from that contact)
+//            texted us (hasTexted)
 //
 // Before this guard, each entry point accepts only contacts.ts textableNumber():
 // no Caribbean or Atlantic +1 country and no non-geographic service code.
@@ -41,7 +44,7 @@ export interface OutboundRequest {
   ipHash?: string | null;           // the web visitor's hashed address (web only)
   now: number;
 }
-export type OutboundRefusal = 'stopped' | 'recipient' | 'origin' | 'ip' | 'global' | 'race';
+export type OutboundRefusal = 'stopped' | 'cold' | 'recipient' | 'origin' | 'ip' | 'global' | 'race';
 export type OutboundVerdict = {ok: false; reason: OutboundRefusal} | {ok: true; cold: boolean; commit: () => Promise<boolean>};
 
 const day = (now: number): number => Math.floor(now / DAY);
@@ -55,11 +58,19 @@ async function counts(db: D1Database, ids: string[]): Promise<Map<string, number
   return new Map(rows.map(r => [r.id, r.count]));
 }
 
+/**
+ * Whether this person has ever texted us. A stored contact does not show it: a web visitor makes one by typing a number, and
+ * linking a browser moves its chat messages to it (AGE-6621). The rows outlive retention, which clears only their text.
+ */
+export const hasTexted = async (db: D1Database, contactId: string): Promise<boolean> =>
+  Boolean(await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel IN ('sms','imessage') LIMIT 1").bind(contactId).first());
+
 /** May we start a text to this number now? Reads only; `commit()` counts it. */
-export async function checkOutbound(db: D1Database, settings: Pick<AdvisorSettings, 'globalDailyCold'>, request: OutboundRequest): Promise<OutboundVerdict> {
+export async function checkOutbound(db: D1Database, settings: Pick<AdvisorSettings, 'globalDailyCold' | 'coldInvites'>, request: OutboundRequest): Promise<OutboundVerdict> {
   const contact = await db.prepare('SELECT id,status FROM advisor_contacts WHERE phone_hash=?').bind(request.recipientHash).first<{id: string; status: string}>();
   if (contact && contact.status !== 'active') return {ok: false, reason: 'stopped'};
-  const cold = !contact || !await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND direction='in' LIMIT 1").bind(contact.id).first();
+  const cold = !contact || !await hasTexted(db, contact.id);
+  if (cold && request.kind !== 'link_code' && !settings.coldInvites) return {ok: false, reason: 'cold'};
   const today = day(request.now);
   const week = Array.from({length: 7}, (_, i) => recipientKey(request.recipientHash, today - i));
   const origin = originKey(request.kind, request.origin, today), ip = request.ipHash ? ipKey(request.ipHash, today) : null, global = coldKey(today);
