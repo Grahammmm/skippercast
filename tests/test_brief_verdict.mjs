@@ -174,6 +174,17 @@ test('a marine alert makes the day Rough and leads the sentence', () => {
   assert.equal(v.score, null, 'under an alert no hour score is shown');
 });
 
+test('the most serious alert leads the day, and one that starts later hides nothing (AGE-5688)', () => {
+  const sca = {event: 'Small Craft Advisory', effective: '2026-10-13T10:00:00Z', expires: null}, gale = {event: 'Gale Warning', effective: '2026-10-13T10:00:00Z', expires: null};
+  const shoreDay = {profile: 'shore', shore: {hours: TIMES.map(t => ({at: new Date(t * 1000).toISOString(), verdict: 'Calmer', reasons: ['Small surf']}))}};
+  for (const [name, limit] of [['boat', alerts => boatVerdict(brief({alerts}), forecast(), NOW, TZ).limit], ['shore', alerts => profileVerdict(brief({...shoreDay, alerts}), NOW, TZ).limit]]) {
+    assert.match(limit([sca, gale]), /^Gale Warning in effect\. /, name);
+    assert.match(limit([sca, {...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. Small Craft Advisory in effect\. /, name);
+    assert.match(limit([{...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. (?!.*in effect)/, name);
+    assert.match(limit([{event: 'Gale Watch'}, sca]), /^Small Craft Advisory in effect\. /, name);
+  }
+});
+
 test('Unknown without a forecast, or with no wind and seas in the window', () => {
   const none = boatVerdict(brief(), null, NOW, TZ);
   assert.deepEqual([none.verdict, none.limit], ['unknown', 'No forecast for this day yet.']);

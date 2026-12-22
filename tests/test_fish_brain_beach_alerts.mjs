@@ -163,3 +163,8 @@ test('the served frozen day reads the advisory then in force for every zoned pla
   }
   assert.equal(served.answers.find(a => a.id === 'psl-skiff').result.data.beach_alerts, null, 'a boat answer reads no beach check');
 });
+
+test('the answer names the most serious alert over the free time, whatever the feed order (AGE-5688)', () => {
+  const both = run(shore('cayucos-beach'), check('cayucos-beach', [HSA, {...HSA, event: 'High Surf Warning', significance: 'W'}]));
+  assert.equal(both.decision, 'skip'); assert.match(both.reasons.join(' '), /an NWS High Surf Warning for this beach zone/);
+});

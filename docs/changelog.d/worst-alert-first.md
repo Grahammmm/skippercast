@@ -1,0 +1,1 @@
+- When several marine alerts apply, the day summary and answers now name the most serious one first, and say when a later one starts.

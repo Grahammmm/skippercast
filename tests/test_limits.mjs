@@ -128,6 +128,13 @@ test('spear: a stricter surge band blocks nearshore windows; Heavy is never reac
   assert.deepEqual(heavy.windows, [], 'Heavy surge stays out whatever the limit says');
 });
 
+test('the brief headline and summary lead with the most serious alert, whatever the feed order (AGE-5688)', () => {
+  const alert = (id, event) => ({id, event, headline: `${event} issued`, description: '', effective: null, expires: null, url: 'https://weather.gov'});
+  const day = buildDaily(report({alerts: [alert('a', 'Small Craft Advisory'), alert('b', 'Gale Watch'), alert('c', 'Gale Warning'), alert('d', 'Storm Warning')]}), slo, area, 'boat', date, now, loosest('boat'));
+  assert.deepEqual(day.alerts.map(a => a.event), ['Storm Warning', 'Gale Warning', 'Small Craft Advisory', 'Gale Watch']);
+  assert.equal(day.headline, 'Storm Warning'); assert.match(day.summary, /Storm Warning issued/);
+});
+
 test('hazard rules are never relaxed by the loosest limits', () => {
   const alert = {id: 'sca', event: 'Small Craft Advisory', headline: 'Small Craft Advisory in effect', description: '', effective: null, expires: null, url: 'https://weather.gov'};
   for (const mode of ['boat', 'shore', 'spear', 'kayak']) {

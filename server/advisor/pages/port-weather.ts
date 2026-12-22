@@ -1,5 +1,6 @@
 // One local 6 am to 6 pm outlook per port. Only use the port's bound forecast point,
 // marine zones and station identities. Unavailable inputs never become calm.
+import {alertOrder} from '../../../packages/coast/src/alert-order.ts';
 import {marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
 import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
@@ -29,8 +30,7 @@ const PORT_ALERTS = new Set([
 ]);
 // Lead with warnings across all zones, then advisories and watches (NWSI 10-315, p. 23).
 // Preserve the feed reader's ordering for ties.
-const alertOrder = (event: string) => /warning\s*$/i.test(event) ? 0 :
-  /advisory\s*$/i.test(event) ? 1 : /watch\s*$/i.test(event) ? 2 : 3;
+export {alertOrder};
 
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
 

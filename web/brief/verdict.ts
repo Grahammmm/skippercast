@@ -36,6 +36,8 @@ import {KAYAK} from '../../packages/coast/src/kayak.ts';
 import {SHORE} from '../../packages/coast/src/shore-conditions.ts';
 import {SPEAR} from '../../packages/coast/src/spear.ts';
 import {zonedHour} from '../../packages/coast/src/date-format.ts';
+import {hazardStartMs} from '../../packages/coast/src/alert-window.ts';
+import {bySeriousness} from '../../packages/coast/src/alert-order.ts';
 import type {Brief} from './types.ts';
 import {modelAgreement, type Agreement} from './agreement.ts';
 import {cap, englishClock, finite, verdictCopy, type VerdictCopy} from './verdict-copy.ts';
@@ -173,6 +175,17 @@ export function longPeriodHour(rows: readonly {ms: number; hour: FeedHour}[], tz
 const untilText = (label: string, bounds: readonly [number, number] | undefined, tz: string, c: VerdictCopy, lang: Language): string =>
   lang !== 'en' && bounds ? c.clock(bounds[1], tz) : label.split('–')[1]!;
 
+/**
+ * The most serious alert leads. When it starts only after `from` (the first hour the day is judged on), its start is
+ * said and the most serious one already in force is named too, so neither hides the other.
+ */
+function alertSentence(alerts: Brief['alerts'], from: number, tz: string, c: VerdictCopy, limit: string): string {
+  const ranked = [...alerts].sort(bySeriousness), lead = ranked[0]!, startsLater = (a: Brief['alerts'][number]) => hazardStartMs(a) > from;
+  if (!startsLater(lead)) return c.alert(lead.event, limit);
+  const current = ranked.find(a => !startsLater(a));
+  return `${c.alertFrom(lead.event, c.clock(hazardStartMs(lead), tz))} ${current ? c.alert(current.event, limit) : limit}`;
+}
+
 /** The boat verdict from the comfort score over the regional forecast, for `boat`'s factors (the reference boat by default). */
 export function boatVerdict(brief: Brief, forecast: ConditionsForecast | null, now: Date, tz: string, boat: BoatFactors = REFERENCE_BOAT, lang: Language = 'en', u?: Units): BriefVerdict {
   const c = verdictCopy(lang, u);
@@ -199,7 +212,7 @@ export function boatVerdict(brief: Brief, forecast: ConditionsForecast | null, n
     const [first, second] = list;
     limit = c.limit(c.phrase(first!.kind, worst.rating, worst.hour), at, second && second.cost >= SECOND_COST ? c.phrase(second.kind, worst.rating, worst.hour) : null);
   }
-  if (alert) limit = c.alert(alert.event, limit);
+  if (alert) limit = alertSentence(brief.alerts, Math.max(now.getTime(), hours[0]!), tz, c, limit);
   const reasons: string[] = [];
   if (rated.some(row => row.rating.limited)) reasons.push(c.partial());
   if (rated.length < rows.length) reasons.push(c.missing(rows.length - rated.length, rows.length));
@@ -284,7 +297,7 @@ export function profileVerdict(brief: Brief, now: Date, tz: string, lang: Langua
   // The reasons and their costs come from the grader's own English; only the display text is translated.
   const why = cap(limitReasons(p, worst.hour, worst.grade).map(c.profileReason).join(', ') || c.gradeWord(worst.grade));
   let limit = verdict === 'comfortable' ? c.profileLimit(why, 'through', untilText(label!, bounds, tz, c, lang)) : c.profileLimit(why, 'at', c.clock(worst.ms, tz));
-  if (alert) limit = c.alert(alert.event, limit);
+  if (alert) limit = alertSentence(brief.alerts, Math.max(now.getTime(), hours[0]!), tz, c, limit);
   const reasons: string[] = [];
   if (rated.length < rows.length) reasons.push(c.missing(rows.length - rated.length, rows.length, true));
   if (brief.missing.includes(ALERT_CHECK_MISSING)) reasons.push(c.alertMissing());
