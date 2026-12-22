@@ -116,10 +116,23 @@ dbTest('STOP stops, START restarts, and neither touches an admin block', async (
   const status = () => sql.prepare('SELECT status FROM advisor_contacts WHERE id=?').get(c.id).status;
   assert.equal(await applyStop(db, c.id, T1), true); assert.equal(status(), 'stopped');
   assert.equal(await applyStop(db, c.id, T1), false, 'idempotent');
-  assert.equal(await applyStart(db, c.id, T1), true); assert.equal(status(), 'active');
-  assert.equal(await applyStart(db, c.id, T1), false);
+  let n = 0;
+  const text = body => { const id = `m${++n}`; sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,?,'in','sms',?,'queued',?)").run(id, c.id, body, T1.toISOString()); return id; };
+  const start = text('START');
+  assert.equal(await applyStart(db, c.id, start, T1), true); assert.equal(status(), 'active');
+  assert.equal(await applyStart(db, c.id, start, T1), false);
+  // AGE-6621: a text that lands between reading the later ones and saving is read too, whatever it says.
+  for (const [name, bodies, outcome] of [['a STOP', ['stop texting me'], 'stopped'], ['a question', ['what is biting?'], 'active'], ['a question, then a STOP', ['what is biting?', 'STOP'], 'stopped']]) {
+    await applyStop(db, c.id, T1);
+    const landing = [...bodies], busy = {...db, prepare(query) { if (/^UPDATE advisor_contacts SET status='active'/.test(query) && landing.length) text(landing.shift()); return db.prepare(query); }};
+    assert.equal(await applyStart(busy, c.id, text('START'), T1), outcome === 'active', name); assert.equal(status(), outcome, name);
+    assert.equal(landing.length, 0, name);
+  }
+  const never = {...db, prepare(query) { if (/^UPDATE advisor_contacts SET status='active'/.test(query)) text('what is biting?'); return db.prepare(query); }};
+  await assert.rejects(applyStart(never, c.id, text('START'), T1), /texts kept arriving/, 'the queue brings the START back');
+  assert.equal(status(), 'stopped');
   sql.prepare("UPDATE advisor_contacts SET status='blocked' WHERE id=?").run(c.id);
-  assert.equal(await applyStop(db, c.id, T1), false); assert.equal(await applyStart(db, c.id, T1), false);
+  assert.equal(await applyStop(db, c.id, T1), false); assert.equal(await applyStart(db, c.id, text('START'), T1), false);
   assert.equal(status(), 'blocked');
   await assert.rejects(applyStop(db, "x' OR 1=1 --", T1), /contact id/);
 });

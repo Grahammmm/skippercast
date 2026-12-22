@@ -35,7 +35,7 @@ import {inBetaScope} from './gate.ts';
 import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
-import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
+import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
 import {t, both} from './strings.ts';
 import type {StringKey} from './strings.ts';
@@ -368,6 +368,7 @@ function advisoryOf(result: unknown): {line: string; events: string[]} | null {
 // ---- the turn ----------------------------------------------------------------------------
 
 const SPANISH_COMMANDS = new Set(['alto', 'parar', 'empezar', 'ayuda', 'olvídame', 'olvidame', 'borra mis datos', 'borrar', 'mis datos', 'mándame un enlace', 'mandame un enlace', 'enlace']);
+const spanishCommand = (text: string): boolean => SPANISH_COMMANDS.has(normalizeCommand(text)) || optOutLanguage(text) === 'es';
 
 /**
  * The engine. See the file header for the stages. TA-S6: an Instagram DM's
@@ -423,21 +424,24 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
 
   // Stage 0: the soft switch, blocked and stopped contacts.
   if (!settings.repliesEnabled) return done([], 'held');
-  if (contact.status === 'blocked') return done([], 'blocked');
   const command = parseCommand(text);
+  // A STOP from a blocked contact is not answered, but it must hold once an admin lifts the block (AGE-6621).
+  if (contact.status === 'blocked') return done(command === 'stop' && message.channel !== 'instagram_comment' ? [{type: 'set_status', status: 'stopped'}] : [], 'blocked');
   // BF-advisor-beta: outside the pilot's regions or languages gets no advisor reply. The region is the
   // home port's (null when that port is unknown) else ADVISOR_REGION_DEFAULT; the language is the one the reply would use.
   const scope = betaScope(env);
   let outsideScope = false;
   if (scope.regions || scope.langs) {
-    const reply = chooseLanguage(contact.language, (command && SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) ?? detectLanguage(text), null).reply;
+    const reply = chooseLanguage(contact.language, (command && spanishCommand(text) ? 'es' : null) ?? detectLanguage(text), null).reply;
     outsideScope = !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
   }
   // Opt-out and privacy controls are not pilot features. Keep their confirmations and
   // actions reachable, but never interpret public comments as contact commands.
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
-  if (contact.status === 'stopped') {
+  // The STOP that stopped them was saved when it arrived (inbound.ts) and still has its confirmation to come, below.
+  const confirms = command === 'stop' && message.intent === 'stop' && message.channel !== 'instagram_comment';
+  if (contact.status === 'stopped' && !confirms) {
     // Erasing needs no START (AGE-6621). Nothing may be sent to ask "are you sure?", so FORGET ME itself erases, and so does
     // the DELETE we asked for before the STOP. The consumer sends no confirmation to a stopped contact.
     if (message.channel !== 'instagram_comment' && (command === 'forget' || (command === 'delete' && await forgetAsked(db, contact.id, message.id, now, true))))
@@ -458,11 +462,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
 
   // Language (FC-6): the reply follows this message; the stored language follows two in a row.
-  const commandLanguage: Language | null = command ? (SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) : null;
+  const commandLanguage: Language | null = command && spanishCommand(text) ? 'es' : null;
   const detected = commandLanguage ?? detectLanguage(text);
   const language: Language = chooseLanguage(contact.language, detected, null).reply;
   const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
-  // Stage 1, STOP: decided without reading anything, and saved first, so nothing can hold it up or fail it (AGE-6621). No
+  // Stage 1, STOP: decided without reading anything, so nothing can hold up or fail its confirmation (AGE-6621). It was saved
+  // with the text; saving it again stops someone whose later START was handled first: when in doubt, no texts. No
   // other turn may text this person while our confirmation goes out (consumer.ts sendOnce). Twilio answers its own STOP words
   // on SMS and refuses our confirmation (21610), so it is skipped for those (03 § Twilio "As built"). It does not know ALTO
   // or PARAR unless the owner adds them, so we confirm them.
