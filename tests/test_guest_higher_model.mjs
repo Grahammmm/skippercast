@@ -43,25 +43,26 @@ const CALM = {ecmwf_ifs025: {wind_speed_10m: 3, wind_gusts_10m: 5}, ecmwf_wam: {
 // Santa Barbara, December 26, 7 to 10 am: 2.3 ft in the NOAA model and 6.6 ft in ECMWF.
 const ROUGH = {...CALM, ecmwf_wam: {wave_height: 6.6}};
 /** A regional feed: one value per field and model, every hour. `edit(models)` changes it; `age` sets a model's run age in hours. */
-function feed(second = CALM, edit = () => {}, age = {}) {
+function feed(second = CALM, edit = () => {}, age = {}, home = place) {
   const models = {};
   for (const [id, fields] of Object.entries({...NOAA, ...second})) {
     const issue = now - (age[id] ?? 6) * HOUR, first = Math.min(now, start) - 12 * HOUR, time = Array.from({length: 48}, (_, i) => first + i * HOUR);
     models[id] = {meta: {last_run_initialisation_time: issue, cycle_iso: new Date(issue * 1000).toISOString()},
-      data: [{latitude: place.xy[1], longitude: place.xy[0], hourly_units: {time: 'unixtime', ...Object.fromEntries(Object.keys(fields).map(f => [f, units[f]]))},
+      data: [{latitude: home.xy[1], longitude: home.xy[0], hourly_units: {time: 'unixtime', ...Object.fromEntries(Object.keys(fields).map(f => [f, units[f]]))},
         hourly: {time, ...Object.fromEntries(Object.entries(fields).map(([f, v]) => [f, time.map(() => v)]))}}]};
   }
   edit(models);
-  return {region_id: place.region, requested_points: [[place.point, place.xy[1], place.xy[0]]], models};
+  return {region_id: home.region, requested_points: [[home.point, home.xy[1], home.xy[0]]], models};
 }
 const at = (models, id, field, hour, value) => { const {hourly} = models[id].data[0]; hourly[field][hourly.time.indexOf(start + hour * HOUR)] = value; };
-const packOf = forecast => ({...project(area, [place, area], forecast, null, now), zones: area.zones.map(zone => ({zone, checked: now, events: []})),
+const around = home => directory.areas.find(a => a.region === home.region);
+const packOf = (forecast, home = place) => ({...project(around(home), [home, around(home)], forecast, null, now), zones: around(home).zones.map(zone => ({zone, checked: now, events: []})),
   shore: [{zone: 'CAZ349', name: 'Santa Barbara coast', checked: now, events: []}]});
-function visit(forecast, mode = 'Boat', alerts = [], extra = {}) {
-  const pack = {...packOf(forecast), ...extra};
+function visit(forecast, mode = 'Boat', alerts = [], extra = {}, home = place) {
+  const pack = {...packOf(forecast, home), ...extra};
   if (alerts.length) pack.zones[0].events = alerts;
   const target = mode === 'Shore' ? 'surfperch' : 'reef-fish';
-  const ctx = {places: directory, place, area, guide, day: date, slot, now, pack, view: 'trip', mode, target, ...mode === 'Boat' ? {} : {styleGuide}};
+  const ctx = {places: directory, place: home, area: around(home), guide, day: date, slot, now, pack, view: 'trip', mode, target, ...mode === 'Boat' ? {} : {styleGuide}};
   return {...ctx, r: day.outlook(ctx)};
 }
 const text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -128,6 +129,51 @@ test('a missing or unusable ECMWF gust is a gap, never a calm hour', () => {
   assert.equal(visit(feed({...CALM, ecmwf_wam: {wave_height: 6.6}}, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 1, null))).r.comfortScore, 2);
 });
 
+const GUST = 'wind_gusts_10m';
+test('a NOAA gust below its own wind is a gap too, never a calm hour', () => {
+  // NOAA has 4 kt of wind. The ECMWF hour is complete, so only the NOAA gust is in question.
+  const gust = (value, hour = 1, second = CALM) => feed(second, m => at(m, 'gfs_global', GUST, hour, value));
+  for (const value of [2, 0, 3.9]) {
+    const {r, ...ctx} = visit(gust(value));
+    assert.deepEqual([r.compared, r.comfort, r.comfortScore, r.title, r.reason], [false, null, null, 'Check before you go', 'Some hours or readings are missing.'], String(value));
+    // The readings stay on the page. The verdict is held on both pages, in the watch and for a charter.
+    assert.deepEqual([r.metrics.wind, r.metrics.wave], [4, 2.3]);
+    for (const html of [views.trip({...ctx, r}), views.port({...ctx, r, view: 'port'})]) { assert.doesNotMatch(text(html), /Calmer/); assert.match(text(html), /Check before you go/); }
+    assert.ok(!(r.estimate?.score > 5));
+    assert.equal(day.matches(r, {target: 'reef-fish', wind: 10, wave: 4, comfort: 1, fishing: 0}, 'Boat'), false);
+    assert.deepEqual([visit(gust(value), 'Charter').r.comfortScore, visit(gust(value), 'Charter').r.title], [null, 'Ask the landing']);
+  }
+  assert.deepEqual(day.timeline(visit(gust(2))).filter(h => h.t >= start && h.t < start + 3 * HOUR).map(h => h.comfort), [10, null, 10], 'one bad hour holds its own hour');
+  // A gust equal to its wind is a reading in either model, and so is a still hour. An hour outside the trip does not matter.
+  assert.equal(visit(gust(4)).r.comfortScore, 10);
+  assert.equal(visit(feed({...CALM, ecmwf_ifs025: {wind_speed_10m: 3, wind_gusts_10m: 3}})).r.comfortScore, 10);
+  assert.equal(visit(feed({...CALM, ecmwf_ifs025: {wind_speed_10m: 0, wind_gusts_10m: 0}}, m => { for (const f of ['wind_speed_10m', GUST]) m.gfs_global.data[0].hourly[f].fill(0); })).r.comfortScore, 10);
+  assert.equal(visit(gust(2, 5)).r.comfortScore, 10);
+  // Rough or bumpy in the other model still counts.
+  assert.equal(visit(gust(2, 1, ROUGH)).r.comfortScore, 2);
+  assert.equal(visit(gust(2, 1, {...CALM, ecmwf_ifs025: {wind_speed_10m: 8, wind_gusts_10m: 9}})).r.comfortScore, 5);
+});
+
+test('a model is compared up to and including the end of its run, on Trip and on a route', async () => {
+  // The rule of the port page and the map: the last hour is read, one second less is not. The window is start to start + 2 h.
+  const last = start + 2 * HOUR, ends = (id, end) => feed(CALM, m => { m[id].meta.data_end_time = end; });
+  for (const id of ['ecmwf_ifs025', 'ecmwf_wam', 'gfs_global', 'ncep_gfswave016']) {
+    const route = async end => (await routeWeather(ends(id, end))).field?.(place.xy, last), noaa = !id.startsWith('ecmwf');
+    for (const [name, end] of Object.entries({'at the end': last, later: last + HOUR, 'no end': undefined, 'null end': null, 'text end': String(start)})) {
+      assert.equal(visit(ends(id, end)).r.comfortScore, 10, id + ' ' + name);
+      assert.equal((await route(end)).alone, false, id + ' ' + name);
+    }
+    for (const end of [last - 1, last - HOUR]) {
+      assert.equal(visit(ends(id, end)).r.comfortScore, null, id);
+      // Past the NOAA run there is no reading to route on. Past the ECMWF run the NOAA reading is on its own.
+      if (noaa) assert.equal(await route(end), null, id);
+      else assert.equal((await route(end)).alone, true, id);
+    }
+  }
+  // Hours past the end do not raise the seas either.
+  assert.equal((await routeWeather(feed(ROUGH, m => { m.ecmwf_wam.meta.data_end_time = last - 1; }))).field(place.xy, last).sea, 2.3);
+});
+
 test('the shore rows name the hours whose wind or next gust was not compared', () => {
   // Peak gusts at the end of an hour cover that hour. test_guest_editions.mjs checks what Shore comfort does with the list.
   const gaps = edit => packOf(feed(CALM, edit)).points[place.point].second.coast.filter(t => t >= start && t < start + 4 * HOUR).map(t => (t - start) / HOUR);
@@ -135,8 +181,31 @@ test('the shore rows name the hours whose wind or next gust was not compared', (
   assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, null)), [0, 1]);
   assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, null)), [1]);
   assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, 2)), [1], 'a gust below its own wind');
+  assert.deepEqual(gaps(m => at(m, 'gfs_global', GUST, 2, 2)), [1], 'a NOAA gust below its own wind');
+  assert.deepEqual(gaps(m => at(m, 'gfs_global', GUST, 2, 4)), [], 'a gust equal to its wind');
+  assert.deepEqual(gaps(m => { m.ecmwf_ifs025.meta.data_end_time = start + 3 * HOUR; }), [3], 'the gust after the last hour of the run');
   assert.deepEqual(gaps(m => { m.ecmwf_ifs025 = {error: 'down'}; }), [0, 1, 2, 3]);
   assert.deepEqual(gaps(m => { m.ecmwf_wam = {error: 'down'}; }), [], 'offshore seas say nothing about the wind on the beach');
+});
+
+const iso = t => new Date(t * 1000).toISOString();
+test('shore and dive comfort are limited when either model has no usable gust', async t => {
+  const home = directory.ports.find(p => p.id === 'port-san-luis');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({schema_version: 1, source_id: 'cdip-mop', region_id: home.region, generated_at: iso(now),
+    sources: [{id: 'cdip-SL165', issuedAt: iso(now), kind: 'forecast', outcome: 'ok'}],
+    nearshore: [{id: 'SL165', name: 'Port San Luis', lat: 35.16219, lon: -120.74368, sourceId: 'cdip-SL165', issuedAt: iso(now), fetchedAt: iso(now),
+      hours: Array.from({length: 8}, (_, i) => ({at: iso(start - start % 10800 + (i - 2) * 10800), waveFt: 1, periodS: 9, directionDeg: 230, qualityFlag: 1, secondaryFlag: 0}))}]}));
+  await new Promise(done => styleGuide.load(home, 'Shore', now, done));
+  const trip = edit => ['Shore', 'Spearfishing'].map(mode => { const {r} = visit(feed(CALM, edit, {}, home), mode, [], {}, home); return [r.comfortScore, r.style.detail]; });
+  const full = [[10, 'Nearshore'], [7, 'Surface only']], limited = [[5, 'Limited data'], [5, 'Limited data']];
+  assert.deepEqual(trip(), full);
+  for (const id of ['gfs_global', 'ecmwf_ifs025']) {
+    // The gust at the end of an hour covers that hour, so the one at the start of the visit is not part of it.
+    assert.deepEqual([0, 1, 3, 4].map(hour => trip(m => at(m, id, GUST, hour, 2))), [full, limited, limited, full], id);
+    assert.deepEqual(trip(m => at(m, id, GUST, 1, m[id].data[0].hourly.wind_speed_10m[0])), full, id + ' gust equal to its wind');
+  }
+  assert.deepEqual(trip(m => { m.ecmwf_ifs025.meta.data_end_time = start + 3 * HOUR; }), full);
+  assert.deepEqual(trip(m => { m.ecmwf_ifs025.meta.data_end_time = start + 3 * HOUR - 1; }), limited);
 });
 
 test('an old ECMWF run can make a day rougher but cannot vouch for a calm one', () => {
@@ -206,27 +275,45 @@ test('the share picture leads with the most serious alert and the higher seas', 
   assert.match(cardOutlook(input, pack, now).note, /^Gale Warning · Small Craft Advisory/);
 });
 
-test('a boat route reads the higher model on every leg', async () => {
-  const {readWeather, weatherField} = await load('transit');
-  const region = place.region, [lon, lat] = place.xy, iso = t => new Date(t * 1000).toISOString(), saved = now;
-  // A small steady surface current around the point, as WCOFS publishes it.
-  const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], frames = [0, 1, 2].map(i => start - start % 10800 + i * 10800);
-  const bounds = [-119.9, 34.25, -119.7, 34.45], cells = Array.from({length: 25}, (_, n) => [34.27 + Math.floor(n / 5) * .04, -119.88 + (n % 5) * .04, .05, .05]);
+test('sharing a trip read from one model does not call it calm', async () => {
+  const {copy} = await load('share-image'), input = decodeCard(new URL(`https://skippercast.com/?place=santa-barbara&card=Boat.${date}.${slot}.reef-fish`), directory);
+  const shared = ctx => { const {condition, comfort, comfortLabel, message} = copy(ctx); return [condition, comfort, comfortLabel, message]; };
+  assert.deepEqual(shared(visit(feed(CALM))), ['Calmer at this point', 10, 'Comfort', 'Check warnings, harbor entrance and return route.']);
+  const held = ['Check before you go', 5, 'Est. comfort', 'Some hours or readings are missing.'];
+  // The edition the server keeps for an outage has these four fields only, like a pack from before the comparison.
+  const old = visit(feed(CALM)), {windAt, seaAt, hours, backup} = old.pack.points[place.point];
+  old.pack.points[place.point] = {windAt, seaAt, hours, backup}; old.r = day.outlook(old);
+  const cases = {'low NOAA gust': visit(feed(CALM, m => at(m, 'gfs_global', GUST, 1, 2))), 'low ECMWF gust': visit(feed(CALM, m => at(m, 'ecmwf_ifs025', GUST, 1, 2))),
+    'run over': visit(feed(CALM, m => { m.ecmwf_wam.meta.data_end_time = start; })), 'a kept edition': old};
+  for (const [name, ctx] of Object.entries(cases)) {
+    assert.deepEqual(shared(ctx), held, name);
+    // The link's card gives the readings and no verdict.
+    assert.equal(cardOutlook(input, ctx.pack, now).note, 'Wind to 4 kt · Seas to 2.3 ft · Check alerts', name);
+  }
+});
+
+/** The route's own weather, read as the app reads it: the forecast and a small steady surface current around `at`, as WCOFS publishes it. */
+async function routeWeather(forecast, [lon, lat] = place.xy, region = place.region) {
+  const {readWeather, weatherField} = await load('transit'), saved = now;
+  const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], frames = [0, 1, 2, 3, 4].map(i => start - start % 10800 + i * 10800);
+  const [west, south] = [lon, lat].map(n => Math.floor(n / .04 + 1e-6) * .04 - .08), bounds = [west - .02, south - .02, west + .22, south + .22];
+  const cells = Array.from({length: 25}, (_, n) => [south + Math.floor(n / 5) * .04 + .02, west + (n % 5) * .04 + .02, .05, .05]);
   const tile = JSON.stringify({schema_version: 1, region_id: region, layer_id: id, bounds, fields, resolution_degrees: [.04, .04], frames: frames.map(time => ({time, cells}))});
   const sha256 = createHash('sha256').update(tile).digest('hex'), path = `habitat-tiles/${id}--0-0-${sha256.slice(0, 16)}.json`;
   const dynamics = JSON.stringify({schema_version: 1, region_id: region, sources: {[id]: {status: 'ok', data_retrieved_at: iso(saved)}}, layers: {[id]: {id, status: 'ok', kind: 'forecast',
     surface_only: true, max_age_hours: 36, issued_at: iso(now - 3 * HOUR), resolution_degrees: [.04, .04], fields, frames: frames.map(time => ({time, valid_cells: 25})), tiles: [{path, sha256, bounds, bytes: tile.length}]}}});
-  const sample = async (second, edit) => {
-    const forecast = feed(second, m => {
-      for (const {data: [cell]} of Object.values(m)) cell.utc_offset_seconds = 0;
-      const {hourly, hourly_units: names} = m.ncep_gfswave016.data[0];
-      hourly.swell_wave_direction = hourly.time.map(() => 270); names.swell_wave_direction = '°';
-      edit?.(m);
-    });
-    const get = async url => new Response(url.startsWith('/api/forecast') ? JSON.stringify({...forecast, retrieved: saved * 1000}) : url.endsWith('habitat-dynamics.json') ? dynamics : tile);
-    const field = weatherField(await readWeather(region, [lon - .06, lat - .06, lon + .06, lat + .06], start, now, get));
-    return field?.([lon, lat], start);
-  };
+  // The feed says it is in UTC. An edit can say otherwise.
+  for (const {data = []} of Object.values(forecast.models)) for (const cell of data) cell.utc_offset_seconds ??= 0;
+  for (const {hourly, hourly_units: names} of forecast.models.ncep_gfswave016.data) {
+    hourly.swell_wave_direction = hourly.time.map(() => 270); names.swell_wave_direction = '°';
+  }
+  const get = async url => new Response(url.startsWith('/api/forecast') ? JSON.stringify({...forecast, retrieved: saved * 1000}) : url.endsWith('habitat-dynamics.json') ? dynamics : tile);
+  const data = await readWeather(region, [lon - .06, lat - .06, lon + .06, lat + .06], start, now, get);
+  return {field: weatherField(data), expires: data?.expires};
+}
+
+test('a boat route reads the higher model on every leg', async () => {
+  const sample = async (second, edit, age) => (await routeWeather(feed(second, edit, age))).field?.(place.xy, start);
   const pick = s => [s.wind, s.gust, s.sea, s.over, s.alone];
   assert.deepEqual(pick(await sample(CALM)), [4, 6, 2.3, false, false]);
   assert.deepEqual(pick(await sample(ROUGH)), [4, 6, 6.6, true, false]);
@@ -236,6 +323,75 @@ test('a boat route reads the higher model on every leg', async () => {
   // A leg on one model alone is marked, so the plan cannot call it checked. A gust below its own wind is no reading.
   for (const edit of [m => { m.ecmwf_wam = {error: 'down'}; }, m => { delete m.ecmwf_ifs025; }, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 0, null), m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 0, 2),
     m => { const old = now - 19 * HOUR; m.ecmwf_wam.meta = {last_run_initialisation_time: old, cycle_iso: iso(old)}; }]) assert.deepEqual(pick(await sample(CALM, edit)), [4, 6, 2.3, false, true]);
+  // The NOAA gust is held to the same rule, before the ECMWF gust can cover for it. A gust equal to its wind is a reading.
+  assert.deepEqual(pick(await sample(CALM, m => at(m, 'gfs_global', GUST, 0, 2))), [4, 5, 2.3, false, true]);
+  assert.deepEqual(pick(await sample(CALM, m => at(m, 'gfs_global', GUST, 0, 4))), [4, 5, 2.3, false, false]);
+  assert.deepEqual(pick(await sample(CALM, m => at(m, 'ecmwf_ifs025', GUST, 0, 3))), [4, 6, 2.3, false, false]);
+  assert.deepEqual(pick(await sample({...CALM, ecmwf_ifs025: {wind_speed_10m: 20, wind_gusts_10m: 12}})), [20, 6, 2.3, true, true], 'its gust cannot raise the NOAA gust, its wind still counts');
+  assert.equal((await sample(ROUGH, m => at(m, 'gfs_global', GUST, 0, 2))).over, true, 'rough on one model is still rough');
+  // The answer lasts no longer than the run that vouched for it.
+  assert.equal((await routeWeather(feed(CALM, undefined, {ecmwf_wam: 15}))).expires, now + 3 * HOUR);
+  assert.equal((await routeWeather(feed(CALM, undefined, {ecmwf_wam: 19}))).expires, now + 6 * HOUR, 'an old run vouched for nothing');
+});
+
+test('a route compares an hour exactly when Trip does, whatever is wrong with the feed', async () => {
+  // Trip reads the feed on the server and a route reads it in the browser. Neither may accept what the other refuses.
+  const ifs = m => m.ecmwf_ifs025, wam = m => m.ecmwf_wam, cell = m => m.data[0];
+  const faults = {
+    none: () => {}, 'no gust': m => at(m, 'ecmwf_ifs025', GUST, 0, null), 'no wind': m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 0, null), 'no seas': m => at(m, 'ecmwf_wam', 'wave_height', 0, null),
+    'gust below wind': m => at(m, 'ecmwf_ifs025', GUST, 0, 2), 'NOAA gust below wind': m => at(m, 'gfs_global', GUST, 0, 2), 'negative gust': m => at(m, 'ecmwf_ifs025', GUST, 0, -1),
+    'gust past its cap': m => at(m, 'ecmwf_ifs025', GUST, 0, 251), 'seas past their cap': m => at(m, 'ecmwf_wam', 'wave_height', 0, 126), 'gust unit': m => { cell(ifs(m)).hourly_units[GUST] = 'km/h'; },
+    'wave unit': m => { cell(wam(m)).hourly_units.wave_height = 'm'; }, 'no gust list': m => { delete cell(ifs(m)).hourly[GUST]; }, 'short gust list': m => { cell(ifs(m)).hourly[GUST].pop(); },
+    'short wave list': m => { cell(wam(m)).hourly.wave_height.pop(); }, 'model down': m => { m.ecmwf_wam = {error: 'down'}; }, 'model absent': m => { delete m.ecmwf_ifs025; },
+    'cell elsewhere': m => { cell(wam(m)).latitude += .4; }, 'cell without a place': m => { delete cell(ifs(m)).longitude; }, 'another time zone': m => { cell(ifs(m)).utc_offset_seconds = 3600; },
+    'time unit': m => { cell(wam(m)).hourly_units.time = 'iso8601'; }, 'times out of order': m => { cell(wam(m)).hourly.time.reverse(); }, 'another cycle': m => { ifs(m).meta.cycle_iso = iso(now); },
+    'run from the future': m => { ifs(m).meta = {last_run_initialisation_time: now + HOUR, cycle_iso: iso(now + HOUR)}; }, 'no run time': m => { wam(m).meta = {}; }, 'too many points': m => { wam(m).data.push(cell(wam(m))); },
+    'run over': m => { wam(m).meta.data_end_time = start - 1; }, 'run ends now': m => { wam(m).meta.data_end_time = start; }
+  };
+  const compared = {};
+  for (const [name, edit] of Object.entries(faults)) {
+    const forecast = feed(CALM, edit), {field} = await routeWeather(forecast);
+    compared[name] = day.assess(visit(forecast), start, 1).compared;
+    assert.equal(!field(place.xy, start).alone, compared[name], name);
+  }
+  assert.deepEqual(Object.keys(compared).filter(name => compared[name]), ['none', 'run ends now']);
+});
+
+test('a leg read from a cell without a comparison leaves the boat plan open, out or back', async () => {
+  const home = directory.ports.find(p => p.id === 'port-san-luis'), [{orderDay, launches, chartGrid, routeCard, tripHours}, {locationOf}, {limitsFor}] =
+    await Promise.all(['itinerary', 'plotter', 'map'].map(load));
+  const chartData = async suffix => JSON.parse(await readFile(new URL('client' + scope + 'maps/morro-bay' + suffix + '.json', kit), 'utf8'));
+  const [chart, habitat] = await Promise.all(['', '.habitat'].map(chartData)), leave = start + 3 * HOUR;
+  chart.limits = await limitsFor(chart.frame);
+  const grid = chartGrid(chart, habitat, leave), launch = launches(home.id)[0];
+  const marks = [{letter: 'A', x: 1692, y: 1229, xy: locationOf([1692, 1229], chart.frame)}];
+  // Two cells answer: the port's own, which the stops read, and one beside the run, which the legs read.
+  const plan = async (edit = () => {}) => {
+    const forecast = feed(CALM, undefined, {}, home);
+    for (const model of Object.values(forecast.models)) model.data.push({...structuredClone(model.data[0]), latitude: launch.outer[1], longitude: launch.outer[0]});
+    forecast.requested_points.push(['beside', launch.outer[1], launch.outer[0]]);
+    edit(Object.fromEntries(Object.entries(forecast.models).map(([id, {data}]) => [id, {data: [data[1]]}])));
+    const ctx = visit(forecast, 'Boat', [], {}, home);
+    ctx.slot = 10; ctx.r = day.outlook(ctx);
+    const weather = await routeWeather(forecast, launch.outer, home.region), setup = {grid, start: leave, back: leave + 5 * HOUR, speed: 12, ...weather};
+    const route = orderDay(setup, launch, marks, tripHours(ctx))[0];
+    assert.equal(ctx.r.comfort, 10, 'the stops read the other cell');
+    return {route, card: text(routeCard(setup, launch, route))};
+  };
+  const seen = r => [r.complete, r.over, r.comparison, r.missingWeather, r.legs.map(l => l.comfort !== null)];
+  const good = await plan();
+  assert.deepEqual(seen(good.route), [true, false, false, false, [true, true]]);
+  assert.match(good.card, /Back around/);
+  const [out, back] = good.route.legs.map(l => [Math.floor(l.begin / HOUR), Math.floor((l.end - 1) / HOUR)].map(h => h * HOUR));
+  assert.ok(out[1] < back[0], 'the two legs use different hours');
+  const during = (id, [first, last], value) => m => { for (let t = first; t <= last; t += HOUR) at(m, id, GUST, (t - start) / HOUR, value); };
+  for (const id of ['gfs_global', 'ecmwf_ifs025']) for (const [hours, legs] of [[out, [false, true]], [back, [true, false]]]) {
+    const {route, card} = await plan(during(id, hours, 2));
+    assert.deepEqual(seen(route), [false, null, true, false, legs], id);
+    assert.match(card, /Affected legs have no comfort score\./);
+    assert.doesNotMatch(card, /Leave at|Back around/);
+  }
+  assert.deepEqual(seen((await plan(during('gfs_global', back, 4))).route), [true, false, false, false, [true, true]], 'a gust equal to its wind');
 });
 
 test('a plan whose legs were read from one model has no comfort score and is not complete', async () => {

@@ -11,7 +11,7 @@
    const buoy=pack.buoys?.find(b=>fresh(b.time,now,6) && b.time<=pack.saved && Number.isFinite(b.fahrenheit));
    const color=point?.colors?.[place.id];
 -  return {
-+  // No current ECMWF wind or gust for an hour: nothing was compared, so it counts as missing data.
++  // No current wind or gust from one model for an hour: nothing was compared, so it counts as missing data.
 +  const second=point?.second,gaps=second?.coast ?? second?.missing;
 +  const compared=fresh(second?.windAt,now,18) && Array.isArray(gaps) && !times.some(t=>gaps.includes(t));
 +  return {compared,
@@ -115,7 +115,7 @@
    const usable = runs.every(t => fresh(t,now,36)) && fresh(matching?.saved,now,36);
    const metrics = whole && usable ? limits(rows) : null;
 +  // The rows hold the higher of the NOAA and ECMWF models. Without a current
-+  // ECMWF reading for each hour nothing was compared, so do not call it calm.
++  // reading from both for each hour nothing was compared, so do not call it calm.
 +  const second=point?.second;
 +  const compared=[second?.windAt,second?.seaAt].every(t=>fresh(t,now,18)) && Array.isArray(second?.missing) &&
 +    !rows.some(r=>second.missing.includes(r[0]));
@@ -181,73 +181,97 @@
      tripHours:hourLabel(slot)+'–'+hourLabel(plan.back)};
 --- a/transit.js
 +++ b/transit.js
-@@ -38,4 +38,24 @@
+@@ -16,9 +16,9 @@
+ // Use the returned model coordinates. Never interpolate across a missing
+ // wind or sea hour, substitute another cycle or treat a null as zero.
+-function series(model,points,fields,start,saved,now){
+-  const issue=model.meta.last_run_initialisation_time;
++function series(model,points,fields,start,saved,now,age=18){
++  const {last_run_initialisation_time:issue,data_end_time:end}=model.meta;
+   if(model.error || !Array.isArray(model.data) || model.data.length!==points.length ||
+      !Number.isSafeInteger(issue) || Date.parse(model.meta.cycle_iso)!==issue*1000 ||
+-     issue>saved || !fresh(issue,now,18))throw Error();
++     issue>saved || !fresh(issue,now,age))throw Error();
+   const cells=model.data.map((cell,i)=>{
+     const [id,y,x]=points[i],{longitude:lon,latitude:lat,hourly_units:units,hourly:h}=cell;
+@@ -29,5 +29,5 @@
+     for(const [j,t] of h.time.entries()){
+       if(!Number.isSafeInteger(t) || t%hour || j && h.time[j-1]>=t)throw Error();
+-      if(t<issue || t<start || t>start+12*hour)continue;
++      if(t<issue || t<start || t>start+12*hour || valid(end) && t>end)continue;
+       const values=fields.map(([k,,cap])=>valid(h[k][j]) && h[k][j]>=0 && h[k][j]<=cap?h[k][j]:null);
+       rows.push([t,...values]);
+@@ -38,4 +38,26 @@
  }
  
 +// Route legs read the higher of the NOAA and ECMWF models, like the point
-+// readings. A missing NOAA hour stays missing. An hour without a current
-+// ECMWF wind, gust or sea height is `alone`: it never vouches for a calm leg.
-+function raise(cells,model,[[field,unit,cap],gusts],points,now){
-+  for(const {rows} of cells)for(const row of rows)row.alone=true;
-+  if(!model || model.error || !Array.isArray(model.data) || model.data.length!==points.length)return;
-+  const recent=fresh(model.meta?.last_run_initialisation_time,now,18);
++// readings. A missing NOAA hour stays missing. An hour without a usable
++// reading from both is `alone`: it never vouches for a calm leg. An old ECMWF
++// run can still add wind or seas. Return when this one stops vouching.
++function raise(cells,model,fields,points,start,saved,now){
++  const data=model?.data?.length===points.length?model.data:[],until=model?.meta?.last_run_initialisation_time+18*hour;
++  // A gust below its own wind is not a usable reading.
++  const usable=row=>row.every(valid) && !(row[1]<row[0]);
 +  for(const [i,{rows}] of cells.entries()){
-+    const {hourly:h,hourly_units:units}=model.data[i]??{};
-+    if(units?.time!=='unixtime' || units[field]!==unit || !Array.isArray(h?.time) || !Array.isArray(h[field]))continue;
++    // One field of one cell at a time, under the checks a NOAA run passes. A gap leaves the rest.
++    const read=fields.map(field=>{
++      try{return new Map(series({...model,data:[data[i]]},[points[i]],[field],start,saved,now,Infinity).cells[0].rows);}
++      catch{return new Map();}
++    });
 +    for(const row of rows){
-+      const j=h.time.indexOf(row[0]),value=h[field][j],gust=gusts && units[gusts[0]]===gusts[1] && h[gusts[0]]?.[j];
-+      if(j<0 || !valid(value) || value<0 || value>cap)continue;
-+      if(row[1]!==null)row[1]=Math.max(row[1],value);
-+      const blown=valid(gust) && gust>=value && gust<=gusts[2];
-+      if(blown && row[2]!==null)row[2]=Math.max(row[2],gust);
-+      row.alone=!recent || !!gusts && !blown;
++      const first=row.slice(1,fields.length+1),other=read.map(hours=>hours.get(row[0])??null),both=usable(other);
++      row.alone=!(until>now) || !both || !usable(first);
++      for(const [k,value] of other.entries())if(value!==null && first[k]!==null && (!k || both))row[k+1]=Math.max(first[k],value);
 +    }
 +  }
++  return until>now?until:Infinity;
 +}
  function forecastCells(region,feed,start,now){
    try{
-@@ -46,4 +66,6 @@
+@@ -46,5 +68,7 @@
      const wind=series(feed.models.gfs_global,points,windFields,start,saved,now);
      const sea=series(feed.models.ncep_gfswave016,points,seaFields,start,saved,now);
-+    raise(wind.cells,feed.models.ecmwf_ifs025,windFields,points,now);
-+    raise(sea.cells,feed.models.ecmwf_wam,seaFields.slice(0,1),points,now);
-     const expires=Math.min(saved+6*hour,wind.issue+18*hour,sea.issue+18*hour);
+-    const expires=Math.min(saved+6*hour,wind.issue+18*hour,sea.issue+18*hour);
++    const expires=Math.min(saved+6*hour,wind.issue+18*hour,sea.issue+18*hour,
++      raise(wind.cells,feed.models.ecmwf_ifs025,windFields.slice(0,2),points,start,saved,now),
++      raise(sea.cells,feed.models.ecmwf_wam,seaFields.slice(0,1),points,start,saved,now));
      return expires>now?{region,wind,sea,expires}:null;
-@@ -113,5 +135,5 @@
+   }catch{return null;}
+@@ -113,5 +137,5 @@
  export function weatherField(data){
    if(!data)return null;
 -  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(([at,...row])=>[at,row]))}));
 +  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(row=>[row[0],Object.assign(row.slice(1),{alone:row.alone})]))}));
    const air=model(data.wind),water=model(data.sea);
    const frames=new Map(data.flow.rows.map(([at,rows])=>[at,currentFrame(rows)]));
-@@ -128,5 +150,5 @@
+@@ -128,5 +152,5 @@
      const limits=boatLimits([[t,wind,gust,windFrom,sea,period,swell,swellPeriod,visibility]]);
      return {wind,gust,windFrom,sea,period,waveFrom,swell,swellPeriod,swellFrom,
 -      east:knots(2),north:knots(3),over:limits.lowVisibility||limits.rough||limits.swell};
 +      east:knots(2),north:knots(3),alone:w.alone || s.alone,over:limits.lowVisibility||limits.rough||limits.swell};
    };
  }
-@@ -166,5 +188,5 @@
+@@ -166,5 +190,5 @@
    const opposed=.14*wind/10*(against(windFrom)+mixed*swell/4)+.16*chop*against(waveFrom);
    const penalty=.20*chop+into+across+air+opposed;
 -  return {speed,through,penalty,into,across,air,opposed,comfort:sample.over?2:Math.max(3,10-Math.round(4*penalty))};
 +  return {speed,through,penalty,into,across,air,opposed,alone:sample.alone,comfort:sample.over?2:Math.max(3,10-Math.round(4*penalty))};
  }
  
-@@ -218,5 +240,5 @@
+@@ -218,5 +242,5 @@
  function evaluate(candidate,start,knots,field){
    const {path,steps,nm,crossing,traffic}=candidate;
 -  let t=start,cost=0,comfort=10,above=0,slowest=knots,fastest=0;
 +  let t=start,cost=0,comfort=10,above=0,alone=false,slowest=knots,fastest=0;
    const exposure={into:0,across:0,air:0,opposed:0};
    for(const step of steps){
-@@ -236,4 +258,5 @@
+@@ -236,4 +260,5 @@
        cost+=span*(1+state.penalty)/60;
        if(state.comfort<=2)above+=span;
 +      if(state.alone)alone=true;
        exposure.into+=span*state.into;
        exposure.across+=span*state.across;
-@@ -245,5 +268,5 @@
+@@ -245,5 +270,5 @@
      }
    }
 -  return {path,nm,cost,comfort,notices:candidate.notices,seconds:t-start,exposure,above,over:above>0,slowest,fastest,crossing,traffic};

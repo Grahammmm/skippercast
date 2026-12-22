@@ -131,7 +131,8 @@ function models(feed, place, now) {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
     const [height,...swell]=sea?.values.get(t)?.slice(0,4) || [null,null,null,null];
     const air=otherWind?.values.get(t),water=otherSea?.values.get(t)?.[0]??null;
-    if(gustOf(air)===null || water===null)missing.push(t);
+    // A usable gust also proves its wind. Each model needs one, as on the port pages.
+    if([gustOf([speed,gust]),gustOf(air),water].includes(null))missing.push(t);
     return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),...swell,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
@@ -140,10 +141,11 @@ function models(feed, place, now) {
     const end=wind.values.get(t+3600);
     return end && speed!==null ? [[t,higher(speed,otherWind?.values.get(t)?.[0]),higher(end[1],gustOf(otherWind?.values.get(t+3600))),end[4]]]:[];
   });
-  // Which hours had no second wind, gust or sea height to compare, and how old its runs are.
+  // Which hours lack a usable wind, gust or sea height from either model, and how old the second runs are.
   // A reader must not call an hour calm on one model alone.
   const second={windAt:otherWind?.issue ?? null,seaAt:otherSea?.issue ?? null,missing,
-    coast:coast?.map(([t])=>t).filter(t=>(otherWind?.values.get(t)?.[0]??null)===null || gustOf(otherWind.values.get(t+3600))===null)};
+    coast:coast?.map(([t])=>t).filter(t=>[otherWind?.values.get(t)?.[0]??null,
+      ...[wind,otherWind].map(run=>gustOf(run?.values.get(t+3600))??null)].includes(null))};
   return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:backup(feed,place,now,wind,sea) };
 }
 
