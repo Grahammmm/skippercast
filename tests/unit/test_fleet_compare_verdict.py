@@ -15,8 +15,8 @@ from skippercast.fleet.ais.listener import Geofence
 from skippercast.fleet.ais.sources.base import AisPosition
 from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition
 from skippercast.fleet.ais.store import AisStore, OpenWatersStore
+from tests._support import ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
 START = 1_798_000_000_000 // HOUR_MS * HOUR_MS
 STOPPED = START - 10 * HOUR_MS        # the feed-stop test, before the window
 SEEN = STOPPED + 3 * HOUR_MS
