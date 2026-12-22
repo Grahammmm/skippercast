@@ -172,7 +172,7 @@ dbTest('skipper reports: one forced-tool call returns both languages; stored wit
   const req = api.requests[0];
   assert.deepEqual(req.tool_choice, {type: 'tool', name: 'record_daily_answer'});
   assert.deepEqual(req.tools, [DAILY_TOOL]);
-  assert.equal(req.temperature, 0);
+  for (const key of ['temperature', 'top_p', 'top_k']) assert.ok(!(key in req), `${key} is not sent: the default model returns a 400 for it`);
   const prompt = req.messages[0].content;
   assert.ok(!prompt.includes('Example Boat Two'), 'the unverified boat\'s name never reaches the model');
   assert.ok(prompt.includes('"boat":"a boat"') && prompt.includes('"boat":"Example Boat One"'));

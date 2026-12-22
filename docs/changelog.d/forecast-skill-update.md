@@ -1,0 +1,1 @@
+- The Morro Bay and Avila forecast scorecard at `/skill` now compares wind and wave forecasts with buoy readings through December 22 UTC. Each percentage shows how many forecasts were checked.
