@@ -135,8 +135,13 @@ test('two subscriptions, one 400 and one 503: pending while one can retry, held 
 }));
 
 // The manual job (checkTrips) and the queue consumer (checkOwnerTrips) can check one trip at the same time. Fixed order:
-// A claims the receipt and its push stays open; B finds the claim and stops just before its own write to the event;
-// A's push is accepted and A finishes; `between` runs; B goes on. Returns [A's result, B's result].
+// A claims the receipt and its push stays open; B, three minutes on, takes that claim for a crash and stops just before
+// its own write to the event; A's push is accepted and A finishes; `between` runs; B goes on. Returns [A's, B's result].
+/** Resolves once a caller holds an open claim. */
+async function claimed(env) {
+  const open = () => env.DB.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='sending'").first();
+  while (!(await open()).n) await new Promise(setImmediate);
+}
 async function overlap({t, env, now, accept, between = () => {}}) {
   t.mock.timers.enable({apis: ['Date'], now});   // checkTrips reads the clock itself
   const arrived = Promise.withResolvers(), resume = Promise.withResolvers();
@@ -147,9 +152,9 @@ async function overlap({t, env, now, accept, between = () => {}}) {
     statement.run = async function () { arrived.resolve(); await resume.promise; return run.call(this); };
     return statement;
   }};
-  const claimed = () => env.DB.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='sending'").first();
   const a = checkTrips(env);
-  while (!(await claimed()).n) await new Promise(setImmediate);
+  await claimed(env);
+  t.mock.timers.setTime(now + 180000);
   const b = checkOwnerTrips({...env, DB: paused}, 'alice', now, new Map());
   await arrived.promise;
   accept(201);
@@ -198,3 +203,34 @@ test('an alert the angler reads while its push is still open stays read once the
     assert.equal(event(), 'read');
   });
 });
+
+// The opposite order: B runs from start to finish while A's push is still open. B must leave the alert to A.
+const NOON = Date.parse('2026-11-12T17:00:00Z');   // 9 am PST on the trip date
+for (const [when, now] of [['the evening before', EVENING], ['on the trip date', NOON]]) {
+  for (const [reply, after] of [[503, 'pending'], [429, 'pending'], [201, 'delivered'], [400, 'held']]) {
+    test(`a check that finishes while another caller's push is open leaves the alert alone: ${when}, then ${reply}`, async t => {
+      const push = Promise.withResolvers();
+      await scenario({'sub-1': [push.promise, 201, 201]}, async ({sql, env, eventId, pushes, event, finalAt}) => {
+        t.mock.timers.enable({apis: ['Date'], now});
+        if (now === NOON) sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
+        const kinds = () => sql.prepare('SELECT kind FROM alert_events ORDER BY kind').all().map(e => e.kind);
+        const a = checkTrips(env);
+        while (!pushes.length) await new Promise(setImmediate);
+        const b = await checkOwnerTrips(env, 'alice', now, new Map());
+        assert.deepEqual([b.checked, b.delivered, b.held, b.in_app], [1, 0, 0, 0]);
+        assert.equal(event(), 'pending', 'B decides nothing');
+        assert.deepEqual(kinds(), ['final'], 'no missed-final alert from B');
+        assert.equal(pushes.length, 1);assert.equal(finalAt(), null);
+        push.resolve(reply);
+        await a;
+        assert.equal(event(), after);
+        // On the trip date the caller that made the attempt reports a failed final itself, once.
+        assert.deepEqual(kinds(), now === NOON && after !== 'delivered' ? ['final', 'missed-final'] : ['final']);
+        if (now === EVENING && after === 'pending') {
+          await checkOwnerTrips(env, 'alice', now, new Map());
+          assert.equal(event(), 'delivered', 'a transient failure is still tried again');
+        }
+      });
+    });
+  }
+}
