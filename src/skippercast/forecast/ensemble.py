@@ -389,6 +389,16 @@ def _reusable_manifest(path):
     return prior
 
 
+def _intact(prior_dir, prior):
+    """Whether every region file the manifest names is readable and from the manifest's own run."""
+    try:
+        documents = [json.loads((prior_dir / 'regions' / f'{region}.json').read_text()) for region in prior['regions']]
+    except (OSError, ValueError):
+        return False
+    return bool(documents) and all(isinstance(d, dict) and d.get('cycle') == prior['cycle'] and isinstance(d.get('points'), list)
+                                   and d['points'] for d in documents)
+
+
 def build(output, previous=None, force=False, now=None, regions=None, http=None, exists=None, log=log_err):
     """Build or reuse the ensemble. Returns a status dict; keeps the previous build on failure."""
     output.mkdir(parents=True, exist_ok=True)
@@ -400,13 +410,16 @@ def build(output, previous=None, force=False, now=None, regions=None, http=None,
         cycle = latest_cycle(now, exists=exists)
         if cycle is None:
             raise RuntimeError('no complete GEFS cycle published in the last 48 hours')
-        prior = None if force or not prior_manifest else _reusable_manifest(prior_manifest)
-        if (prior and prior['cycle'] == int(cycle.timestamp()) and sorted(prior['regions']) == sorted(by_region)
-                and _same_points(prior_dir, by_region)):
+        prior = _reusable_manifest(prior_manifest) if prior_manifest else None
+        found, clock = int(cycle.timestamp()), (now or datetime.now(timezone.utc)).timestamp()
+        # Never replace a newer published run, forced or not: the newest run can be missing or partial upstream for a while.
+        newer = bool(prior) and found < prior['cycle'] <= clock and _intact(prior_dir, prior)
+        if newer or (prior and not force and prior['cycle'] == found and sorted(prior['regions']) == sorted(by_region)
+                     and _same_points(prior_dir, by_region)):
             if target.resolve() != prior_dir.resolve():
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(prior_dir, target)
-            log(f'{MODEL_ID}: {stamp(cycle)} already built; reusing')
+            log(f"{MODEL_ID}: {prior['cycle_iso']} already built; reusing")
             return {'status': 'ok', 'state': 'current', 'cycle': prior['cycle_iso'], 'built_at': prior['built_at']}
         started = time.time()
         points = sorted({p for pts in by_region.values() for p in pts})
