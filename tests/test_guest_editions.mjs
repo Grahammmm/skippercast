@@ -2202,3 +2202,49 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
     for(const run of course.runs)for(let i=1;i<run.length;i++)assert.ok(grid.clear(run[i-1],run[i]));
   }
 });
+
+test('a Shore or Spearfishing trip shows the coastal land warning and never reads a missing check as clear',async()=>{
+  const styleGuide=await load('conditions');
+  const {outlook,windowStart}=await load('day');
+  const {trip,panel}=await load('views');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='monterey'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-24',slot=7,start=windowStart(day,slot),now=start-50*3600;
+  const flood={name:'Coastal Flood Warning',from:start-19*3600,until:start+56*3600,expires:now+3600};
+  const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,2,9,2,9,9000]),coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
+  const clear=area.zones.map(zone=>({zone,checked:now,events:[]}));
+  const land=(events,checked=now)=>[{zone:'CAZ530',name:'Southern Monterey Bay and Big Sur Coast',checked,events}];
+  const read=(mode,shore)=>{
+    const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],zones:clear,shore};
+    const ctx={places,place,area,guide,day,slot,now,pack,styleGuide,target:'reef-fish',mode,view:'trip'};
+    return {...ctx,r:outlook(ctx)};
+  };
+  const sheet=ctx=>String(panel('warnings',ctx));
+  for(const mode of ['Shore','Spearfishing']){
+    const warned=read(mode,land([flood]));
+    assert.deepEqual(warned.r.warnings.map(w=>[w.name,w.zone,w.stale]),[['Coastal Flood Warning','CAZ530',false]]);
+    assert.equal(warned.r.checked,true);
+    assert.equal(warned.r.comfortScore,mode==='Shore'?null:1);
+    assert.match(warned.r.reason,/Coastal Flood Warning/);
+    assert.match(String(trip(warned)),/Coastal Flood Warning/);
+    assert.match(sheet(warned),/CAZ530 · Southern Monterey Bay and Big Sur Coast/);
+    assert.doesNotMatch(sheet(warned),/No listed alert overlaps/);
+    const quiet=read(mode,land([]));
+    assert.equal(quiet.r.checked,true);
+    assert.match(sheet(quiet),/No listed alert overlaps.*Coastal land zones included/s);
+    // A failed request, an old check and a pack saved before this edition.
+    for(const shore of [land([],null),land([],now-7*3600),[],undefined]){
+      const unknown=read(mode,shore);
+      assert.equal(unknown.r.checked,false);
+      assert.doesNotMatch(sheet(unknown),/No listed alert overlaps/);
+      assert.match(sheet(unknown),/need a fresh check/);
+    }
+    const held=read(mode,land([flood],null));
+    assert.equal(held.r.warnings[0].stale,true);
+    assert.equal(held.r.checked,false);
+  }
+  const boat=read('Boat',land([flood]));
+  assert.equal(boat.r.warnings.length,0);
+  assert.equal(boat.r.checked,true);
+  assert.doesNotMatch(sheet(boat),/CAZ530|Coastal land/);
+});

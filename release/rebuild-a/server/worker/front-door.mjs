@@ -121,7 +121,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
         legacy.fetch(req,env,ctx):Promise.resolve(new Response(null,{status:503})));
       const pack=await read(recovery).catch(()=>null);
       if(!pack)return send(null,503);
-      return send(JSON.stringify({...pack,recovery:true,zones:pack.zones.map(z=>({...z,checked:null}))}),
+      return send(JSON.stringify({...pack,recovery:true,zones:pack.zones.map(z=>({...z,checked:null})),
+        shore:pack.shore?.map(z=>({...z,checked:null}))}),
         200,{'Content-Type':'application/json'});
     }
     const id=key.match(/^data\/([a-z-]+)\.json$/)?.[1];
@@ -286,11 +287,10 @@ async function snapshot(trip,scope,now,storage){
   }
   const [held,latest]=await Promise.all([get(base),get(base+'/weather')]);
   const weather=latest && (!held || latest.saved>held.saved)?latest:held;
-  if(trip.mode==='Shore')return {weather};
   const progress={},combine=combineZones(now);
   const result=await history(cache,origin+scope+'verified/all/',()=>now,combine,{readOnly:true,progress})
     .catch(()=>({gap:true,state:progress.state}));
-  const port=(held?.zones||[]).map(z=>z.checked<=held.saved?z:{...z,checked:null});
+  const port=[...held?.zones||[],...held?.shore||[]].map(z=>z.checked<=held.saved?z:{...z,checked:null});
   const shared=Object.values(result.state||{});
   const partial=failed || result.gap || shared.some(z=>!Number.isFinite(z.checked) || z.checked>now);
   // An incomplete read must not clear a known warning or advertise good weather.
@@ -351,7 +351,8 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   if(prior && now()-prior.saved<60){
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
-    return {...prior,zones};
+    const shore=prior.shore && await Promise.all(prior.shore.map(async z=>({...await resolveZone(z,undefined,now()),name:z.name})));
+    return {...prior,zones,shore};
   }
   // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
   // through the public host, no visitor credentials, no shared pending requests.
@@ -365,7 +366,7 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   let weather;
   try{weather=await (await cache?.match(modelKey))?.json();}catch{ /* Optional reference only. */ }
   const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
-  const base=recent?{...weather,zones:prior?.zones}:prior;
+  const base=recent?{...weather,zones:prior?.zones,shore:prior?.shore}:prior;
   const full=fullEdition(saved,id,now());
   const pack=await read(id,full?keepEdition(base,full):base);
   if(!pack || !cache)return pack;
@@ -440,7 +441,7 @@ function fullEdition(state,id,now){
 // and dates it again, and still prefers fuller current hours. A point's
 // edition may be up to an hour older than another's; the pack keeps the older.
 function keepEdition(base,{at,...full}){
-  if(!base || full.saved>base.saved)return {...full,zones:base?.zones};
+  if(!base || full.saved>base.saved)return {...full,zones:base?.zones,shore:base?.shore};
   const points=Object.fromEntries(Object.entries(base.points||{}).map(([n,p])=>{
     const f=full.points?.[n],saved=at[n];
     if(!f)return [n,p];

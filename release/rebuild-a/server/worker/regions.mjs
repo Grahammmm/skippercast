@@ -27,6 +27,45 @@ const stations = new Map([
   ['san-diego', ['9410170','9410166','46258','46086']],
 ]);
 
+// NWS public forecast zones for the open coast, bays and islands of each area.
+// api.weather.gov/points for the public beaches, piers and points in
+// coast-names.js, Dec 22, 2026. Inland zones are left out. San Nicolas and
+// San Clemente islands returned no public zone.
+const landNames={CAZ006:'San Francisco',CAZ043:'San Diego County Coastal Areas',CAZ087:'Catalina and Santa Barbara Islands',
+  CAZ101:'Coastal Del Norte',CAZ103:'Northern Coastal Humboldt',CAZ104:'Southwestern Humboldt',CAZ109:'Coastal Mendocino',
+  CAZ340:'San Luis Obispo County Beaches',CAZ346:'Santa Barbara County Central Coast Beaches',
+  CAZ349:'Santa Barbara County Southwestern Coast',CAZ350:'Santa Barbara County Southeastern Coast',
+  CAZ354:'Ventura County Beaches',CAZ362:'Malibu Coast',CAZ366:'Los Angeles County Beaches',
+  CAZ505:'Coastal North Bay Including Point Reyes National Seashore',CAZ508:'San Francisco Bay Shoreline',
+  CAZ509:'San Francisco Peninsula Coast',CAZ529:'Northern Monterey Bay',CAZ530:'Southern Monterey Bay and Big Sur Coast',
+  CAZ549:'San Miguel and Santa Rosa Islands',CAZ550:'Santa Cruz and Anacapa Islands',CAZ552:'Orange County Coastal'};
+export const landZones=new Map([
+  ['crescent-city', ['CAZ101']],
+  ['trinidad-klamath', ['CAZ103']],
+  ['humboldt-bay-cape-mendocino', ['CAZ103','CAZ104']],
+  ['shelter-cove-north-mendocino', ['CAZ104','CAZ109']],
+  ['fort-bragg-point-arena', ['CAZ109']],
+  ['point-arena-bodega', ['CAZ109','CAZ505']],
+  ['bodega-point-reyes', ['CAZ505']],
+  ['point-reyes-pigeon', ['CAZ505','CAZ006','CAZ508','CAZ509']],
+  ['santa-cruz-monterey-bay', ['CAZ509','CAZ529','CAZ530']],
+  ['monterey-point-sur', ['CAZ530']],
+  ['big-sur-coast', ['CAZ530']],
+  ['south-big-sur-san-simeon', ['CAZ530','CAZ340']],
+  ['morro-bay', ['CAZ340']],
+  ['cambria-san-simeon', ['CAZ340']],
+  ['point-arguello-conception', ['CAZ346','CAZ349']],
+  ['santa-barbara-channel', ['CAZ349','CAZ350','CAZ354']],
+  ['channel-islands-north', ['CAZ549','CAZ550']],
+  ['santa-monica-palos-verdes', ['CAZ354','CAZ362','CAZ366']],
+  ['san-pedro-orange-county', ['CAZ366','CAZ552','CAZ043']],
+  ['outer-islands-borderland', ['CAZ087']],
+  ['san-diego', ['CAZ043']],
+]);
+// Air temperature and air quality do not change the water at the entry.
+// Every other product stays, including names this file has never seen.
+const notCoastal=/^(?:Frost|(?:Hard )?Freeze|(?:Extreme )?Cold(?: Weather)?|(?:Extreme |Excessive )?Heat|Air Quality|Air Stagnation) (?:Advisory|Watch|Warning|Alert)$/;
+
 async function read(request,path,id) {
   try {
     const response=await request(new Request('https://skippercast.com'+path,{
@@ -44,9 +83,10 @@ function valid(body,now) {
     typeof body.sources==='object' && (stamp(body.generated_at)??Infinity)<=now;
 }
 
-// One fixed request for all 25 public marine zones. Never poll separately per visitor or port.
-function bulletins(areas,request,clock) {
-  const zones=[...new Set(areas.flatMap(a=>a.zones))].sort();
+// One fixed request for all 25 public marine zones and one for the coastal land
+// zones, so either can fail alone. Never poll separately per visitor or port.
+function bulletins(list,request,clock,skip=undefined) {
+  const zones=[...new Set(list)].sort();
   const url='https://api.weather.gov/alerts/active?zone='+zones.join(',');
   async function load() {
     try {
@@ -61,6 +101,7 @@ function bulletins(areas,request,clock) {
         const p=row?.properties,codes=p?.geocode?.UGC;
         if(p?.status!=='Actual' || !['Alert','Update'].includes(p.messageType) ||
             !Array.isArray(codes) || !codes.some(z=>byZone.has(z)))return;
+        if(typeof p.event==='string' && skip?.test(p.event))continue;
         for(const code of codes)byZone.get(code)?.push(p);
       }
       const result=new Map(zones.map(zone=>[zone,advisories({id:'alerts-'+zone,status:'ok',kind:'advisory',
@@ -157,14 +198,16 @@ export function preserveWarnings(zone,earlier,now,_active=undefined,_daily=undef
 export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(Date.now()/1000),resolveZone=preserveWarnings,
   held=async(_id)=>undefined) {
   const last=new Map(), pending=new Map();
-  const alerts=bulletins(areas,request,clock);
+  const alerts=bulletins(areas.flatMap(a=>a.zones),request,clock);
+  const ashore=bulletins(areas.flatMap(a=>landZones.get(a.region)||[]),request,clock,notCoastal);
   async function update(area,prior) {
     const id=area.region;
     const deadline=AbortSignal.timeout(8400);
-    const [forecast,raw,conditions,active]=await Promise.all([
+    const [forecast,raw,conditions,marine,land]=await Promise.all([
       read(request,'/api/forecast?region='+id,id),read(request,'/api/daily?region='+id+'&part=brief',id),
-      read(request,'/feeds/conditions/regions/'+id+'/latest.json',id),alerts()
+      read(request,'/feeds/conditions/regions/'+id+'/latest.json',id),alerts(),ashore()
     ]);
+    const active=marine||land?new Map([...marine||[],...land||[]]):undefined;
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
     const sources=observations(conditions,id,now);
     sources.chlorophyll=daily.chlorophyll;
@@ -181,10 +224,16 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
       const earlier=previous?.zones?.find(old=>old.zone===z.zone);
       return resolveZone(current?.checked?current:{...z,checked:null},earlier,now,active,z);
     }));
+    // A missing land check stays in the list as unchecked, never as no alert.
+    pack.shore=await Promise.all((landZones.get(id)||[]).map(async zone=>{
+      const current=active?.get(zone),empty={zone,checked:null,events:[]};
+      const earlier=previous?.shore?.find(old=>old.zone===zone);
+      return {...await resolveZone(current?.checked || current?.events.length?current:empty,earlier,now,active),name:landNames[zone]};
+    }));
     const fallback=text && (await text || await kept(area.zones[0],previous,held(id),clock()));
     const weather=fallback || Object.values(pack.points).some(p=>p.previous || p.lastBackup || p.backup ||
       p.hours.some(h=>h[1]!=null && h[4]!=null));
-    if (!weather && !pack.tides && !pack.buoys.length && !pack.zones.some(z=>z.checked || z.events.length)) return null;
+    if (!weather && !pack.tides && !pack.buoys.length && ![...pack.zones,...pack.shore].some(z=>z.checked || z.events.length)) return null;
     // Never re-date older weather. A newer brief may carry a new warning.
     const current=fallback?{...pack,coastal:fallback}:pack;
     last.set(id,current);
