@@ -224,8 +224,8 @@ from the text above:
   creation) is 7 days old or more; the question is appended after the photo's
   reply. `post my photos` / `publica mis fotos` grants it at any time.
   `stop posting my photos`, `no publiques`, … (and `revoke`, which first stops
-  all texts, because US rules count it as an opt-out, and works after an
-  earlier STOP too; AGE-6621) set
+  all texts, because US rules count it as an opt-out; the boat is looked up only
+  after that, and it works after an earlier STOP too; AGE-6621) set
   `consent_revoked_at` (the original consent stays on record) and emit
   `post_revoke`, which only logged until TA-S1; it now rejects the boat's draft
   and approved posts (09 § Drafts, As built (TA-S1)). Only the boat's owner can change consent; crew are told so.

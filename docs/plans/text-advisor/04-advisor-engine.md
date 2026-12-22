@@ -275,7 +275,9 @@ and the web chat route). Where the code differs from the text above:
   answered with the forget prompt (`intent = 'forget.ask'`). `optout`, `opt out`
   and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). On Twilio SMS the
   engine skips its own STOP confirmation for the words Twilio answers itself
-  (03 § Twilio "As built"). HELP is the runbook's wording, word for word.
+  (03 § Twilio "As built"). STOP is decided before the engine reads anything
+  from the database, so nothing can hold it up (02 § STOP). HELP is the
+  runbook's wording, word for word.
 - **Language.** `detectLanguage` returns `null` when it cannot tell (short or
   mixed text); `null` keeps the stored language. A message in a `¿`/`¡`/`ñ`
   with one Spanish word and no English one also counts as Spanish. A Spanish

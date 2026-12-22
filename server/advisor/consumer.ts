@@ -8,15 +8,21 @@
 // Every write is idempotent, so a re-delivered message repeats nothing it
 // already did: outbound rows have deterministic ids (ids.ts outboundId), are
 // written as 'sending' before the send and never sent again once 'sent'; a row
-// left 'sending' by a crash may have been delivered, so a retry marks it
-// 'unknown' instead of resending (BlueBubbles' updated-message webhook confirms
-// it as sent when the relay reports delivery; the cron-side reconciliation by
-// provider query in 01 is not built yet).
+// left 'sending' may have been delivered, so a retry leaves it alone, and the
+// cron marks it 'unknown' once its sender's time is up (BlueBubbles'
+// updated-message webhook confirms it as sent when the relay reports delivery;
+// the cron-side reconciliation by provider query in 01 is not built yet).
 // Review items use reviewId's deterministic id with the same UPSERT as
 // forgetContact. A handler that throws is retried with backoff; after
 // max_retries (scripts/wrangler_config.mjs ADVISOR_QUEUES) Cloudflare moves the
 // message to the dead-letter queue, whose consumer marks it failed and sends
 // the contact one apology an hour at most.
+//
+// AGE-6621: whoever writes a row 'sending' holds its claim (send_until) and may
+// hand the text to the provider for SEND_MS, no longer: channels/claim.ts checks
+// the time right before every provider call. Only that sender clears the claim.
+// So a STOP confirmation, which waits for the claims of others, is the last text
+// the person gets, even when a worker stalls.
 //
 // Outbound goes through deps.channelFor(env, contact) (channels/index.ts, wired
 // in server/index.ts). A text longer than the channel allows is split
@@ -109,7 +115,7 @@ import {ingestInboundMedia} from './media.ts';
 import {awaitingDerived, requestMediaJob} from './media.ts';
 import {fetchMediaByRef as adapterFetchMediaByRef} from './channels/index.ts';
 // TA-I1: the skipper flow's state key and the crew invite.
-import {flowKey, isVerified, crewDeclined, readCrewInvite, crewInviteKey, crewDeclineKey, revokeByText, CREW_INVITE_TTL_MS} from './intake/skippers.ts';
+import {flowKey, isVerified, crewDeclined, readCrewInvite, crewInviteKey, crewDeclineKey, ownedBoat, revokeConsent, revokePhotos, CREW_INVITE_TTL_MS} from './intake/skippers.ts';
 import type {CrewInvite} from './intake/skippers.ts';
 import {MAX_CREW} from './tools/add_crew.ts';
 // Hardening: the guard on texts we start to numbers that did not text us first.
@@ -142,9 +148,10 @@ export const STILL_WORKING_TEXT = t('en', 'still_working');
 export const APOLOGY_TEXT = t('en', 'apology');
 export const HOLD_MAX_MS = 6 * 3600000;        // 01: held outbound older than this becomes failed
 export const RELEASE_BATCH = 50;               // held rows sent per cron tick
-// AGE-6621: how long a STOP confirmation waits for texts already with the provider. One provider call ends within 15 s
-// (TIMEOUT_MS in channels/twilio.ts and bluebubbles.ts); the relay may make three for one text.
-export const STOP_WAIT_MS = 45000;
+// AGE-6621: how long a sender may take to hand one text to the provider. One provider call ends within 15 s (TIMEOUT_MS in
+// channels/twilio.ts and bluebubbles.ts); the relay may need three for one text.
+export const SEND_MS = 45000;
+export const SEND_SKEW_MS = 5000;              // another worker's clock may be this far off
 export const STOP_POLL_MS = 500;
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
@@ -175,7 +182,8 @@ export interface AdvisorConsumeResult {messages: number; done: number; held: num
 
 type QueueMessage = Message<AdvisorMessage>;
 const clock = (deps: ConsumerDeps): number => (deps.now ?? Date.now)();
-const iso = (deps: ConsumerDeps): string => new Date(clock(deps)).toISOString();
+const isoAt = (ms: number): string => new Date(ms).toISOString();
+const iso = (deps: ConsumerDeps): string => isoAt(clock(deps));
 
 async function inbound(db: D1Database, id: string): Promise<AdvisorMessageRow | null> {
   return db.prepare("SELECT * FROM advisor_messages WHERE id=? AND direction='in'").bind(id).first<AdvisorMessageRow>();
@@ -204,41 +212,48 @@ async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boo
   return adapter?.name === 'bluebubbles' && (await relayState(env))?.state === 'down';
 }
 
-/**
- * Wait until no other text to this contact is with the provider (AGE-6621), so the STOP confirmation is the last one they get.
- * Every send writes its row 'sending' before deliver() reads the status. So once 'stopped' is saved, another text either
- * reads it and is refused, or has its row found here. A row a crash left 'sending' costs the wait and nothing else.
- */
-async function othersSent(db: D1Database, deps: ConsumerDeps, contactId: string, ownId: string): Promise<void> {
-  for (let waited = 0; waited < STOP_WAIT_MS; waited += STOP_POLL_MS) {
-    if (!await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND direction='out' AND status='sending' AND id<>? LIMIT 1").bind(contactId, ownId).first()) return;
-    await sleep(deps, STOP_POLL_MS);
-  }
-  advisorLog('warn', 'advisor_stop_wait_expired', {count: 1});
+/** Claim an existing row for another try, until `until`. False when its status moved on or an earlier sender may still be sending it. */
+async function claimRow(db: D1Database, deps: ConsumerDeps, id: string, from: 'failed' | 'held', until: number): Promise<boolean> {
+  const r = await db.prepare("UPDATE advisor_messages SET status='sending',error=NULL,send_until=? WHERE id=? AND status=? AND (send_until IS NULL OR send_until<?)")
+    .bind(isoAt(until), id, from, isoAt(clock(deps) - SEND_SKEW_MS)).run();
+  return (r.meta.changes ?? 0) > 0;
 }
 
-/** Send through the adapter and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
-async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>): Promise<SendResult> {
+/**
+ * Wait until nobody else can still text this contact (AGE-6621), so the STOP confirmation is the last one they get. Every
+ * send claims its row before deliver() reads the status. So once 'stopped' is saved, another text either reads it and is
+ * refused, or its claim is found here and ends when its sender is done or out of time. The loop outlasts any claim made
+ * before the stop.
+ */
+async function othersSent(db: D1Database, deps: ConsumerDeps, contactId: string): Promise<void> {
+  for (let waited = 0; waited < SEND_MS + SEND_SKEW_MS; waited += STOP_POLL_MS) {
+    if (!await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND send_until>? LIMIT 1').bind(contactId, isoAt(clock(deps) - SEND_SKEW_MS)).first()) return;
+    await sleep(deps, STOP_POLL_MS);
+  }
+}
+
+/** Send a claimed row through the adapter and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
+async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>, until: number): Promise<SendResult> {
   const to = address(contact);
   if (contact.status === 'blocked') return {providerId: null, status: 'failed', error: 'blocked'};
   if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
-  // overlap (AGE-6621). The turn that applied the stop has 'stopped' in hand, so its one confirmation still goes out, last.
-  if (contact.status === 'stopped') await othersSent(env.DB!, deps, contact.id, message.id);
+  // overlap (AGE-6621). The turn that applied the stop has 'stopped' in hand, so its one confirmation still goes out.
   const current = (await env.DB!.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(contact.id).first<AdvisorContactRow>())?.status ?? 'no-contact';
   if (current !== contact.status) return {providerId: null, status: 'failed', error: current};
   const outbound: OutboundMessage = {...message, to, ...(hint(contact.channel) ? {channelHint: hint(contact.channel)} : {})};
-  return adapter.send(outbound, env).catch((error: unknown) => error instanceof ChannelNotImplemented
+  return adapter.send(outbound, env, () => until - clock(deps)).catch((error: unknown) => error instanceof ChannelNotImplemented
     ? {providerId: null, status: 'failed' as const, error: reason(error)}
     : {providerId: null, status: 'unknown' as const, error: reason(error)});
 }
 
-async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, result: SendResult): Promise<boolean> {
+/** The outcome on the row, and the claim released, unless a later sender has claimed the row since. */
+async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, result: SendResult, until: number): Promise<boolean> {
   const status = ['sent', 'failed', 'unknown'].includes(result.status) ? result.status : 'unknown';
-  await db.prepare('UPDATE advisor_messages SET status=?,provider_id=?,sent_at=?,error=? WHERE id=?')
-    .bind(status, result.providerId ?? null, status === 'sent' ? iso(deps) : null, result.error ? String(redact(result.error)).slice(0, 200) : null, id).run();
+  await db.prepare('UPDATE advisor_messages SET status=?,provider_id=?,sent_at=?,error=?,send_until=NULL WHERE id=? AND send_until=?')
+    .bind(status, result.providerId ?? null, status === 'sent' ? iso(deps) : null, result.error ? String(redact(result.error)).slice(0, 200) : null, id, isoAt(until)).run();
   if (status !== 'sent') advisorLog('warn', 'advisor_send_not_sent', {status, error: result.error ? String(result.error).slice(0, 200) : null});
   return status === 'sent';
 }
@@ -248,31 +263,33 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  * fixed word for the consumer's own texts). Returns true when this call sent it.
  *   none -> 'sending' -> send -> 'sent' | 'failed' | 'unknown'
  *   none -> 'held' while the relay is down (sent later by releaseHeld); never for a send the private preview refuses
- *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (a crash mid-send) -> 'unknown', skipped;
+ *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (another delivery is sending it, or died doing so) -> skipped;
  *   'failed' -> sent again.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  */
 async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, key: number | string,
   content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
-  const db = env.DB!, id = await outboundId(inId, key), at = iso(deps);
+  const db = env.DB!, id = await outboundId(inId, key);
+  // Only the turn that applied a STOP has 'stopped' in hand: its confirmation goes last.
+  if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
+  const at = iso(deps), until = clock(deps) + SEND_MS;
   const body = content.text == null ? null : content.text.slice(0, MAX_BODY);
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
   const existing = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
   if (existing) {
-    if (existing.status === 'sending') { await setStatus(db, id, 'unknown', ['sending'], 'interrupted'); return false; }
-    if (existing.status !== 'failed' || !await setStatus(db, id, 'sending', ['failed'])) return false;
+    if (existing.status !== 'failed' || !await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
     // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
     const held = !previewBlocks(env, adapter) && await relayHold(env, adapter);
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
-    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at) VALUES(?,?,'out',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at).run();
+    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until) VALUES(?,?,'out',?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
+      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at, held ? null : isoAt(until)).run();
     if (!r.meta.changes) return false;   // a concurrent delivery got there first
     if (held) { advisorLog('warn', 'advisor_send_held', {reason: 'relay-down'}); return false; }
   }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
-    ...(content.files?.length ? {files: content.files} : {})});
-  return recordResult(db, deps, id, result);
+    ...(content.files?.length ? {files: content.files} : {})}, until);
+  return recordResult(db, deps, id, result, until);
 }
 
 /**
@@ -382,6 +399,11 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
       case 'consent':
         await applyConsent(env, deps, contact, message, action.boatId, action.decision);
         break;
+      case 'photos_revoke': {
+        const boat = await ownedBoat(db, contact);
+        if (boat) await applyActions(env, deps, contact, message, revokeConsent(boat.id, clock(deps)));
+        break;
+      }
       case 'post_revoke':
         // 05 § Consent: every draft or approved post of the boat is rejected; posted ones stay.
         if (await ownsBoat(db, contact.id, action.boatId)) advisorLog('info', 'advisor_post_revoke', {rejected: await revokeBoatPosts(db, action.boatId, clock(deps))});
@@ -515,12 +537,13 @@ async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactR
   if (await relayHold(env, adapter)) return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
   if (!await verdict.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'race'}); return 0; }
   // The code's row, too, only while the phone contact exists: a "forget me" after the link write leaves no row naming it.
-  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at)
-    SELECT ?,?,'out',?,?,'sending',?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
-    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at, phone.id).run();
+  const until = clock(deps) + SEND_MS;
+  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at,send_until)
+    SELECT ?,?,'out',?,?,'sending',?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
+    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at, isoAt(until), phone.id).run();
   if (!inserted.meta.changes) return 0;
-  const result = await deliver(env, deps, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})});
-  if (await recordResult(db, deps, id, result)) return 1;
+  const result = await deliver(env, deps, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})}, until);
+  if (await recordResult(db, deps, id, result, until)) return 1;
   return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
 }
 
@@ -866,12 +889,14 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   if (typeof id !== 'string' || !ID.test(id)) { out.invalid++; message.ack(); return; }
   const row = await inbound(db, id);
   if (!row || !['queued', 'processing'].includes(row.status)) { out.invalid++; message.ack(); return; }
+  // AGE-6621: an opt-out is saved before anything else is read or downloaded for it, so nothing can hold it up.
+  const stop = row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop';
   if (!advisorSettings(env).repliesEnabled) {
     // The soft switch (04 stage 0): stored and acked, nothing sent, no model call. A held message is never handled
-    // later, so an opt-out is saved now (AGE-6621).
-    if (row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop') {
+    // later, so an opt-out is saved now.
+    if (stop) {
       const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
-      if (contact) await applyActions(env, deps, contact, row, [{type: 'set_status', status: 'stopped'}, ...await revokeByText(db, contact, row.body ?? '', clock(deps))]);
+      if (contact) await applyActions(env, deps, contact, row, [{type: 'set_status', status: 'stopped'}, ...revokePhotos(row.body ?? '')]);
     }
     await setStatus(db, id, 'held', ['queued', 'processing']);
     out.held++; message.ack(); turn(env, started, deps, message, 'held', 'held'); return;
@@ -882,9 +907,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   // Slice P2: queued work from any other channel is dropped unanswered during the private preview (no model call).
   if (previewBlocks(env, channelOf(env, deps, contact))) { await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
 
-  // TA-C4: download, strip and store the message's media before the handler sees it.
+  // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched.
   let mediaError: string | null = null;
-  if (row.media_json) {
+  if (row.media_json && !stop) {
     const media = await ingestInboundMedia(env, row, deps.fetchMediaByRef ?? adapterFetchMediaByRef,
       {attempt: message.attempts ?? 1, retries: deps.mediaRetries ?? MEDIA_RETRIES, now: clock(deps)});
     if (media.retry) {
@@ -1047,7 +1072,8 @@ export interface ReleaseResult {released: number; failed: number; aged: number; 
 
 /**
  * Held outbound messages (01 § idempotency): run by the cron on every tick.
- * Rows held for more than 6 hours become 'failed' first. Then, unless the
+ * Rows held for more than 6 hours become 'failed' first, and rows still
+ * 'sending' after their sender's time ran out 'unknown'. Then, unless the
  * relay is still down and outbound still goes through BlueBubbles, up to 50
  * held rows are sent, oldest first, through the contact's current adapter
  * (so after the owner sets ADVISOR_CHANNEL=twilio they go through Twilio; the
@@ -1061,23 +1087,26 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
   const aged = await db.prepare("UPDATE advisor_messages SET status='failed',error='held-expired' WHERE direction='out' AND status='held' AND created_at<?").bind(cutoff).run();
   out.aged = aged.meta.changes ?? 0;
   if (out.aged) advisorLog('warn', 'advisor_held_expired', {count: out.aged});
+  await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted' WHERE direction='out' AND status='sending' AND (send_until IS NULL OR send_until<?)")
+    .bind(isoAt(now - SEND_SKEW_MS)).run();
   if (webInviteOn(env)) { out.skipped = 'private-preview'; return out; }   // slice P2: held texts wait (and age out) during the preview
   if (advisorSettings(env).channel === 'bluebubbles' && (await relayState(env))?.state === 'down') { out.skipped = 'relay-down'; return out; }
   const rows = (await db.prepare("SELECT * FROM advisor_messages WHERE direction='out' AND status='held' ORDER BY created_at,id LIMIT ?").bind(RELEASE_BATCH).all<AdvisorMessageRow>()).results;
   const runDeps: ConsumerDeps = {...deps, now: () => now};
   let first = true;
   for (const row of rows) {
-    if (!await setStatus(db, row.id, 'sending', ['held'])) continue;     // another tick took it
+    const until = clock(deps) + SEND_MS;
+    if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it
     const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
     if (!contact || contact.status !== 'active') {
-      await setStatus(db, row.id, 'failed', ['sending'], contact ? contact.status : 'no-contact'); out.failed++; continue;
+      await recordResult(db, runDeps, row.id, {providerId: null, status: 'failed', error: contact ? contact.status : 'no-contact'}, until); out.failed++; continue;
     }
     if (!first) await sleep(deps, CHUNK_GAP_MS);
     first = false;
     let mediaKeys: string[] | undefined;
     try { const keys = row.media_json ? JSON.parse(row.media_json) : null; if (Array.isArray(keys)) mediaKeys = keys.filter((k): k is string => typeof k === 'string'); } catch { mediaKeys = undefined; }
-    const result = await deliver(env, deps, contact, channelOf(env, deps, contact), {id: row.id, ...(row.body != null ? {text: row.body} : {}), ...(mediaKeys?.length ? {mediaKeys} : {})});
-    if (await recordResult(db, runDeps, row.id, result)) out.released++; else out.failed++;
+    const result = await deliver(env, deps, contact, channelOf(env, deps, contact), {id: row.id, ...(row.body != null ? {text: row.body} : {}), ...(mediaKeys?.length ? {mediaKeys} : {})}, until);
+    if (await recordResult(db, runDeps, row.id, result, until)) out.released++; else out.failed++;
   }
   if (rows.length || out.aged) advisorLog('info', 'advisor_held_release', {...out});
   return out;

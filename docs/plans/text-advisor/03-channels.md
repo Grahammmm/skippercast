@@ -94,13 +94,18 @@ export interface SendResult { providerId: string | null; status: 'sent' | 'faile
 export interface ChannelAdapter {
   name: 'bluebubbles' | 'twilio' | 'web';
   normalize(request: Request, env: Env): Promise<InboundMessage[] | 'ignore' | 'unauthorized'>;
-  send(message: OutboundMessage, env: Env): Promise<SendResult>;
+  send(message: OutboundMessage, env: Env, left?: () => number): Promise<SendResult>;   // left: ms this send still has (claim.ts)
   typing?(to: string, on: boolean, env: Env): Promise<void>;
   markRead?(to: string, env: Env): Promise<void>;   // BlueBubbles marks a chat read, so: the stored address
   health(env: Env): Promise<{ok: boolean; detail: string}>;
   capabilities: {media: boolean; maxMediaBytes: number; typing: boolean; read: boolean; segments: number | null};
 }
 ```
+
+`left` (AGE-6621) is the time the sender still has (01 § Idempotency). An adapter
+makes every provider call through `withinClaim(fetcher, left)`, which refuses a
+call once no time is left (`failed`, `send-expired`; the rest of a text already
+partly sent is `unknown`) and ends one still open at that moment.
 
 `channelFor(env, contact)` returns the adapter for outbound: `web` when the
 contact is web-only, otherwise the one named by `ADVISOR_CHANNEL`. Inbound

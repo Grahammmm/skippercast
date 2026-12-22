@@ -12,7 +12,7 @@ import {web} from './web.ts';
 // TA-S6: Instagram DMs (09 § Inbox).
 import {instagram} from './instagram.ts';
 import type {Env} from '../../env.ts';
-import type {AdvisorContactRow, OutboundMessage, SendResult} from '../types.ts';
+import type {AdvisorContactRow, OutboundMessage, SendResult, TimeLeft} from '../types.ts';
 
 export type {OutboundMessage, SendResult} from '../types.ts';
 
@@ -47,7 +47,8 @@ export interface ChannelCapabilities {media: boolean; maxMediaBytes: number; typ
 export interface ChannelAdapter {
   name: AdapterName;
   normalize(request: Request, env: Env): Promise<InboundMessage[] | 'ignore' | 'unauthorized'>;
-  send(message: OutboundMessage, env: Env): Promise<SendResult>;
+  /** AGE-6621: `left` is the time this send still has; every provider call goes through withinClaim (claim.ts). */
+  send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult>;
   /** `to` is the stored address (OutboundMessage.to), never a clear number. */
   typing?(to: string, on: boolean, env: Env): Promise<void>;
   /** BlueBubbles marks a chat read, not a message, so this takes the stored address too. */

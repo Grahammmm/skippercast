@@ -277,6 +277,18 @@ dbTest('send: 21610 stops the contact; other 4xx fail; timeout and 5xx are unkno
   assert.equal(down.calls.length, 1);
 });
 
+// AGE-6621: a worker can stall inside send(), so the time limit is checked at the call itself.
+test('send: once the sender\'s time is up Twilio is not called, and a call still open then is ended', async () => {
+  const env = {...ON, ...TW}, message = {id: 'x', to: await phoneEnc(), text: 'hi'};
+  const never = fakeTwilio();
+  assert.deepEqual(await createTwilio({fetcher: never.fetch}).send(message, env, () => 0), {providerId: null, status: 'failed', error: 'send-expired'});
+  assert.equal(never.calls.length, 0);
+  const awake = setTimeout(() => {}, 5000);   // AbortSignal.timeout alone does not keep Node running
+  const open = fakeTwilio({'/Messages.json': (_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))});
+  assert.deepEqual(await createTwilio({fetcher: open.fetch}).send(message, env, () => 20), {providerId: null, status: 'unknown', error: 'timeout'});
+  clearTimeout(awake);
+});
+
 test('send: not configured, no phone key, bad address and empty all fail before any call', async () => {
   const t = fakeTwilio(), tw = createTwilio({fetcher: t.fetch}), to = await phoneEnc();
   assert.equal((await tw.send({id: 'x', to, text: 'hi'}, {...ON})).error, 'not-configured');

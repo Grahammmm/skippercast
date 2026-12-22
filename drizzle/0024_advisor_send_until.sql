@@ -1,0 +1,1 @@
+ALTER TABLE `advisor_messages` ADD `send_until` text;

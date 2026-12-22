@@ -185,14 +185,11 @@ export const revokeConsent = (boatId: string, now: number): Action[] => [{type: 
   {type: 'flow_set', state: {flow: 'consent', step: 'revoked', draft: {boat_id: boatId}, asked_at: new Date(now).toISOString()}}];
 
 /**
- * What a STOP changes besides the texts: REVOKE can mean the texts or the photo consent, so a boat's owner gets both. These
- * come after the stop is saved, never before it, and run again for a contact already stopped (engine.ts), so a retry
- * finishes photo work that failed.
+ * What a STOP changes besides the texts: REVOKE can mean the texts or the photo consent, so a boat's owner gets both. It goes
+ * after the stop, and only then does the consumer look for the boat: no photo work, not even that read, may hold up the
+ * stop. It runs again for a contact already stopped (engine.ts), so a retry finishes photo work that failed.
  */
-export async function revokeByText(db: D1Database, contact: AdvisorContactRow, text: string, now: number): Promise<Action[]> {
-  const boat = normalizeCommand(text) === 'revoke' ? await ownedBoat(db, contact) : null;
-  return boat ? revokeConsent(boat.id, now) : [];
-}
+export const revokePhotos = (text: string): Action[] => normalizeCommand(text) === 'revoke' ? [{type: 'photos_revoke'}] : [];
 
 /** True for a verified boat (05 § Verification): only these are named by the tools and listed by get_trips. */
 export const isVerified = (status: string | null | undefined): boolean => status === VERIFIED;

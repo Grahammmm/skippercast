@@ -123,6 +123,7 @@ Every inbound and outbound message on every channel.
 | `created_by` | text, nullable | null for the engine; `users.id` when an admin replied from the queue |
 | `created_at` | text | |
 | `sent_at` | text, nullable | |
+| `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. Nothing else does, whatever happens to `status` meanwhile |
 
 Indexes: `message_contact_time (contact_id, created_at)`, `message_status (status)`,
 unique `message_provider (channel, provider_id)`.
@@ -487,10 +488,13 @@ message, so the handler runs on both channels (Twilio's docs, 2026-12-21; see
 03 § Twilio adapter, "As built"). As built (AGE-6621): the status is saved
 before the one confirmation goes out, and every send reads the status again, so
 an answer being written when someone opts out is not sent (its row is `failed`,
-error `stopped`). A text already with the provider cannot be called back: our
-confirmation waits for it (rows still `sending`, at most 45 s), so nothing
-follows the confirmation. STOP is also saved while `ADVISOR_REPLIES_ENABLED`
-is off, and so is what a boat owner's REVOKE withdraws (05 § Consent).
+error `stopped`). A text already on its way to the provider cannot be called
+back: our confirmation waits until every other sender is done or out of time
+(`send_until`, at most 50 s), so nothing follows the confirmation. Only the
+message and the contact are read before the stop is saved: no history, no boat
+and no photo download, which could stall or fail (a photo sent with STOP is not
+fetched). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off, and so is
+what a boat owner's REVOKE withdraws (05 § Consent).
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2
 first (originals under `advisor/media/<contact_id>/`, each of its media's
