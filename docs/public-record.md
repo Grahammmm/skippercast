@@ -68,7 +68,7 @@ A row is not used when it could not be read, when its run is more than 36 hours 
 
 If a morning has more missing than that on the first afternoon, the file waits until the next day's 1 pm, because readings can arrive late. Then it is written as it is.
 
-**Units.** Knots are metres per second × 1.943844 × 1.093. The last factor raises the buoy's wind, measured about 4 m above the water, to the 10 m of the forecasts. Feet are metres × 3.28084. Round each to a thousandth before comparing.
+**Units.** Knots are metres per second × 1.9438444924 × 1.093. The last factor raises the buoy's wind, measured about 4 m above the water, to the 10 m of the forecasts. Feet are metres × 3.28084. Round each to a thousandth before comparing.
 
 ## How a call is scored
 

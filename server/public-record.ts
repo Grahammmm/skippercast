@@ -2,6 +2,7 @@
 // Pure: readings in, archive files out. scripts/public_record.mjs reads the sources and writes the files, public-record-page.ts
 // shows them. docs/public-record.md says every field and rule in words, so that anyone can recompute the page.
 import {tripCall, type HourReading, type TripResult} from './trip-call.ts';
+import {FT_PER_M, KN_PER_MS} from './units.js';
 
 /** Wind, gust and sea limits: knots, knots, feet. */
 export const BOATS = [{wind: 10, gust: 15, sea: 5}, {wind: 12, gust: 18, sea: 6}, {wind: 15, gust: 20, sea: 8}, {wind: 18, gust: 25, sea: 8}] as const;
@@ -16,11 +17,13 @@ export const MODELS = [
 export const ZONES = ['PZZ645', 'PZZ670'] as const;
 const KEYS = ['wind', 'gust', 'sea'] as const;
 export type Key = typeof KEYS[number];
+/** The Santa Maria buoy measures wind about 4 m above the water, forecasts are for 10 m. */
+const TO_10_M = 1.093;
 /** One buoy column each: usual minutes between readings, and the factor to knots at 10 m or to feet. */
 export const BUOYS = {
-  wind: {station: '46011', column: 'WSPD', unit: 'm/s', every: 10, factor: 1.943844 * 1.093},
-  gust: {station: '46011', column: 'GST', unit: 'm/s', every: 10, factor: 1.943844 * 1.093},
-  sea: {station: '46215', column: 'WVHT', unit: 'm', every: 30, factor: 3.28084},
+  wind: {station: '46011', column: 'WSPD', unit: 'm/s', every: 10, factor: KN_PER_MS * TO_10_M},
+  gust: {station: '46011', column: 'GST', unit: 'm/s', every: 10, factor: KN_PER_MS * TO_10_M},
+  sea: {station: '46215', column: 'WVHT', unit: 'm', every: 30, factor: FT_PER_M},
 } as const;
 /** A "within" is wrong only by more than this. */
 const ALLOWED = {wind: 2, gust: 2, sea: 1} as const;
