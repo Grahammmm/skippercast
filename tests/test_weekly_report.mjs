@@ -26,8 +26,8 @@ function dailyFile(date, {buoys = true} = {}) {
     ...buoys && Object.fromEntries(AREAS.flatMap(a => [a.buoy, a.wind]).filter(Boolean).map(id => [`buoy-${id}`, {data: {observations}}])),
     ...Object.fromEntries(ZONES.map(zone => [`alerts-${zone}`, {status: 'ok', checked_at: date + 'T20:00:00Z', data: {alerts: []}}])),
     'alerts-PZZ645': {status: 'ok', checked_at: date + 'T20:00:00Z', data: {alerts: [{event: 'Gale Warning', onset: '2026-01-14T10:00:00-08:00'}, {event: 'Storm Watch', onset: '2026-01-20T10:00:00-08:00'}]}},
-    'model-gfs_global': model({wind_speed_10m: 'kn', wind_gusts_10m: 'kn'}, (k, t) => t >= calm && t < calm + 4 * 3600 ? 3 : 20),
-    'model-ncep_gfswave016': model({wave_height: 'ft', wave_period: 's'}, (k, t) => k === 'wave_period' ? 12 : t >= calm && t < calm + 4 * 3600 ? 2 : 11),
+    'model-gfs_global': model({wind_speed_10m: 'kn', wind_gusts_10m: 'kn'}, (k, t) => t >= calm && t <= calm + 4 * 3600 ? 3 : 20),
+    'model-ncep_gfswave016': model({wave_height: 'ft', wave_period: 's'}, (k, t) => k === 'wave_period' ? 12 : t >= calm && t <= calm + 4 * 3600 ? 2 : 11),
   }};
 }
 const reader = (skip = () => false, options) => async path => {
@@ -52,7 +52,7 @@ test('a week comes out the same each time, from hourly means of its own days', a
   assert.match(highlights(report)[0], /^The highest hourly wave height of Jan 12 to Jan 18, 2026 was 16\.4 ft, .* 2 AM\.$/);
   assert.equal(central.ahead.days.length, 7);
   assert.deepEqual([central.ahead.lightest.date, central.ahead.lightest.from, central.ahead.lightest.to, central.ahead.lightest.sea_ft], ['2026-01-21', 10, 14, 2]);
-  assert.match(highlights(report).join(' '), /averaged 53\.8 °F, 3\.8 °F above its January median of 50 °F for 1983–2025\. That is warmer than any January hour in that record/);
+  assert.match(highlights(report).join(' '), /averaged 53\.8 °F, 3\.8 °F above its January median of 50 °F for 1983–2025, with some years missing\. That is warmer than any January hour in that record/);
   assert.match(meaning(report).join(' '), /Seas of 10 ft or more are in the forecast for the Northern, Mendocino, San Francisco, Central, and Southern areas/);
 });
 
@@ -97,7 +97,7 @@ test('hours that fall between daily files come from the NOAA station file, and a
   assert.match(weekPage(partial, origin).content, /alt="Highest waves recorded by area[^"]*Northern [\d.]+ ft \(163 of 168 hours\)/);
   // The top buoy can be whole while another is not.
   const other = structuredClone(partial); other.areas[1].wave_ft.max = 30; other.areas[1].wind_kt.max = 50;
-  for (const line of highlights(other).slice(0, 2)) assert.match(line, /in the readings we have .* Some other buoys have gaps\.$/);
+  for (const line of highlights(other).slice(0, 2)) assert.match(line, /in the readings we have .* One other buoy has gaps\.$/);
 });
 
 test('a station file is read by its header, and an unfamiliar one is refused', () => {
@@ -158,6 +158,24 @@ test('one check carried in several daily files counts for its own day only', asy
   // One zone alone repeating Monday's check is enough to lose the other days.
   const one = await weeklyReport('2026-03', async path => { const f = await all(path); if (f.sources) f.sources['alerts-PZZ645'].checked_at = monday; return f; });
   assert.equal(one.areas.find(a => a.id === 'central').alert_checks, 1);
+});
+
+test('the forecast gives the higher model, counts 6 p.m., and an hour too calm for wind waves keeps its place', async () => {
+  const all = reader(), hour = t => Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23'}).format(t * 1000));
+  const report = await weeklyReport('2026-03', async path => { const f = await all(path); if (!f.sources) return f;
+    const set = (id, units, value) => { const base = f.sources['model-gfs_global'].data; f.sources[`model-${id}`] = {data: {...base, points: base.points.map(() => ({hourly_units: {time: 'unixtime', ...units}, hourly: {time: base.points[0].hourly.time, ...Object.fromEntries(Object.keys(units).map(k => [k, base.points[0].hourly.time.map(t => value(k, hour(t), t < Date.parse('2026-01-20T08:00:00Z') / 1000))]))}}))}}; };
+    // 10 to 2 is calmest, and the wave model gives no wind waves then. 2 to 6 is windier. On the first day 6 p.m. is the peak.
+    const wind = (h, first) => h === 14 || (h >= 10 && h < 14) ? 5 : h > 14 && h < 18 ? 8 : h === 18 ? (first ? 22 : 8) : 20;
+    set('gfs_global', {wind_speed_10m: 'kn', wind_gusts_10m: 'kn'}, (k, h, first) => wind(h, first) + (k === 'wind_speed_10m' ? 0 : 2));
+    set('ecmwf_ifs025', {wind_speed_10m: 'kn', wind_gusts_10m: 'kn'}, (k, h, first) => wind(h, first) + (k === 'wind_speed_10m' ? 1 : 3));
+    set('ncep_gfswave016', {wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft', wind_wave_period: 's', swell_wave_height: 'ft', swell_wave_direction: '°'}, (k, h) => ({wave_height: 1, wave_period: 12, wind_wave_height: h >= 10 && h < 14 ? null : 0.3, wind_wave_period: h >= 10 && h < 14 ? null : 3, swell_wave_height: 1, swell_wave_direction: 270})[k]);
+    set('ecmwf_wam', {wave_height: 'ft'}, () => 2);
+    f.sources['model-ncep_gfswave016'].data = {...f.sources['model-ncep_gfswave016'].data, requested_points: AREAS.map(a => ({name: a.point}))};
+    return f; });
+  for (const {ahead} of report.areas) {
+    assert.deepEqual([ahead.lightest.from, ahead.lightest.to, ahead.lightest.wind_kt, ahead.lightest.sea_ft], [10, 14, 6, 2]);
+    assert.deepEqual([ahead.days[0].wind_kt, ahead.days[0].sea_ft], [23, 2], 'the 6 p.m. peak, from the higher model');
+  }
 });
 
 test('runs that overlap cannot lose a week or rewrite a published one', async t => {

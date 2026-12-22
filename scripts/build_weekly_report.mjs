@@ -6,7 +6,8 @@
 //   node scripts/build_weekly_report.mjs --week 2026-51 [--source <folder or https base>] [--replace]
 import {closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {readHour, rateHour} from '../server/advisor/answers/conditions.ts';
+import {readHour} from '../server/advisor/answers/conditions.ts';
+import {rateComfort} from '../web/score.ts';
 
 const OUT = new URL('../catalog/weekly-reports.json', import.meta.url);
 const BRANCH = 'https://raw.githubusercontent.com/Grahammmm/skippercast/data';
@@ -67,6 +68,9 @@ function week(rows, digits) {
 }
 const feet = m => m * 3.28084, knots = ms => ms * 1.94384, fahrenheit = c => c * 1.8 + 32;
 
+/** The higher of the two models, so a figure never reads calmer than one of them. */
+const higher = (...values) => values.some(Number.isFinite) ? Math.max(...values.filter(Number.isFinite)) : null;
+/** Hours 6 a.m. to 6 p.m., both ends included, and the lightest four-hour block in them. */
 function ahead(file, point, days) {
   const model = id => { const d = file?.sources?.[`model-${id}`]?.data; return d ? [[id, {data: d.points, meta: d.meta}]] : []; };
   const models = Object.fromEntries(['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].flatMap(model));
@@ -75,16 +79,19 @@ function ahead(file, point, days) {
   const list = [], windows = [];
   for (const date of days) {
     const noon = Date.parse(date + 'T20:00:00Z'), hours = [];
-    for (let at = noon - 16 * HOUR; at <= noon + 16 * HOUR; at += HOUR) if (localDay(at) === date && localHour(at) >= 6 && localHour(at) < 18) {
-      const h = readHour({forecast: {models}}, index, at / 1000), score = rateHour(h);
-      if (h.wind !== null && h.sea !== null && score !== null) hours.push({at, wind: h.wind, sea: h.sea, score});
+    for (let at = noon - 16 * HOUR; at <= noon + 16 * HOUR; at += HOUR) if (localDay(at) === date && localHour(at) >= 6 && localHour(at) <= 18) {
+      const h = readHour({forecast: {models}}, index, at / 1000);
+      // The model gives no wind waves in the calmest hours. The app's score caps an hour with a missing part, so a calm block would
+      // lose to a windier one. Compare the scores before that cap.
+      const score = rateComfort(h)?.uncapped ?? null;
+      if (h.wind !== null && h.sea !== null && score !== null) hours.push({at, wind: higher(h.wind, h.other_wind), sea: higher(h.sea, h.other_sea), score});
     }
-    if (hours.length < 12) continue;
+    if (hours.length < 13) continue;
     const top = key => round(Math.max(...hours.map(h => h[key])));
     list.push({date, wind_kt: top('wind'), sea_ft: round(Math.max(...hours.map(h => h.sea)), 1)});
     for (const from of [0, 4, 8]) {
-      const part = hours.slice(from, from + 4);
-      windows.push({date, from: localHour(part[0].at), to: localHour(part[3].at) + 1, score: Math.min(...part.map(h => h.score)),
+      const part = hours.slice(from, from + 5);
+      windows.push({date, from: localHour(part[0].at), to: localHour(part[4].at), score: Math.min(...part.map(h => h.score)),
         wind_kt: round(Math.max(...part.map(h => h.wind))), sea_ft: round(Math.max(...part.map(h => h.sea)), 1)});
     }
   }

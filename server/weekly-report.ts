@@ -31,8 +31,8 @@ const buoy = (id: string, name: string) => `<a href="${esc(ndbcStationURL(id)!)}
 const gaps = (r: Week, reading: Reading) => reading.hours < r.week_hours ? `${reading.hours} of ${r.week_hours} hours` : '';
 /** Only a full set of readings from every area can name the week's highest or strongest. */
 const peak = (r: Week, key: 'wave_ft' | 'wind_kt', a: Area, whole: string, part: string) => {
-  const own = gaps(r, a[key]!), full = r.areas.every(x => x[key] && !gaps(r, x[key]));
-  return [full ? whole : part, full ? '' : own ? ` That buoy has readings for ${own.replace(' hours', '')} hours.` : ' Some other buoys have gaps.'] as const;
+  const own = gaps(r, a[key]!), short = r.areas.filter(x => x !== a && (!x[key] || gaps(r, x[key]))).length, full = !own && !short;
+  return [full ? whole : part, full ? '' : own ? ` That buoy has readings for ${own.replace(' hours', '')} hours.` : short === 1 ? ' One other buoy has gaps.' : ` ${short} other buoys have gaps.`] as const;
 };
 const top = (r: Week, key: 'wave_ft' | 'wind_kt') => r.areas.filter(a => a[key]).sort((a, b) => b[key]!.max - a[key]!.max)[0];
 
@@ -45,7 +45,7 @@ export function highlights(r: Week): string[] {
     out.push(`${start} was ${wind.wind_kt!.max} kt, at NOAA buoy ${wind.wind_buoy ?? wind.buoy} (${wind.wind_buoy_name ?? wind.buoy_name}) on ${when(wind.wind_kt!.max_at)}.${note}`); }
   for (const a of r.areas) if (a.water_f && a.normal_f) {
     const gap = Math.round((a.water_f.mean - a.normal_f.median) * 10) / 10, month = date(`2026-${String(a.normal_f.month).padStart(2, '0')}-01`, {month: 'long'});
-    out.push(`Water at NOAA buoy ${a.buoy} (${a.buoy_name}) averaged ${a.water_f.mean} °F, ${gap === 0 ? 'the same as' : `${Math.abs(gap)} °F ${gap > 0 ? 'above' : 'below'}`} its ${month} median of ${a.normal_f.median} °F for ${a.normal_f.label}.${
+    out.push(`Water at NOAA buoy ${a.buoy} (${a.buoy_name}) averaged ${a.water_f.mean} °F, ${gap === 0 ? 'the same as' : `${Math.abs(gap)} °F ${gap > 0 ? 'above' : 'below'}`} its ${month} median of ${a.normal_f.median} °F for ${a.normal_f.label}, with some years missing.${
       a.water_f.mean > a.normal_f.high ? ` That is warmer than any ${month} hour in that record, which peaked at ${a.normal_f.high} °F.` : ''}`);
   }
   return out;
@@ -56,8 +56,8 @@ export function meaning(r: Week): string[] {
   if (rough.length) out.push(`Seas of 10 ft or more are in the forecast for the ${list(rough.map(a => a.name))} area${rough.length === 1 ? '' : 's'} on at least one day through ${short(r.ahead_to)}.`);
   else if (ahead.length) out.push(`No area has seas of 10 ft or more in the daytime forecast through ${short(r.ahead_to)}.`);
   const best = ahead.sort((a, b) => b.ahead!.lightest.comfort - a.ahead!.lightest.comfort)[0];
-  if (best) { const w = best.ahead!.lightest; out.push(`The lightest four hours in the forecast are in the ${best.name} area on ${weekday(w.date)}, ${clock(w.from)} to ${clock(w.to)}: wind up to ${w.wind_kt} kt and seas up to ${w.sea_ft} ft.`); }
-  if (r.areas.some(a => a.water_f && a.normal_f && a.water_f.mean > a.normal_f.high)) out.push('The water is well above its usual range for the month. That says nothing about which fish are there.');
+  if (best) { const w = best.ahead!.lightest; out.push(`By our comfort score, the lightest four hours in the forecast are in the ${best.name} area on ${weekday(w.date)}, ${clock(w.from)} to ${clock(w.to)}: wind up to ${w.wind_kt} kt and seas up to ${w.sea_ft} ft.`); }
+  for (const a of r.areas) if (a.water_f && a.normal_f && a.water_f.mean > a.normal_f.high) out.push(`The water at ${a.buoy_name} is well above its usual range for the month. That says nothing about which fish are there, or about the other areas.`);
   return out;
 }
 
@@ -113,16 +113,16 @@ export function weekPage(r: Week, origin: string): WeeklyPage {
 ${past}
 <h2>How warm is the water?</h2>
 <p><img src="${path}/water.svg" width="640" height="298" loading="lazy" style="max-width:100%;height:auto" alt="${esc(chartAlt(r, 'water'))}"></p>
-<p class="small">“Normal” is the buoy’s median for the month. We hold that history for the Central area only.</p>
+<p class="small">“Normal” is the buoy’s median for the month. We hold that history for the Central area only, and some years are missing from it.</p>
 <h2>What is the forecast through ${short(r.ahead_to)}?</h2>
-<p>Highest seas and wind between 6 a.m. and 6 p.m., from the model run saved with this report. It is not updated: open the planner for today’s forecast.</p>
+<p>Highest seas and wind from 6 a.m. to 6 p.m., the higher of the NOAA and ECMWF models, from the runs saved with this report. It is not updated: open the planner for today’s forecast.</p>
 ${next}
 ${light ? `<h3>Lightest four hours in each area</h3><ul>${light}</ul>` : ''}
 <h2>What does this mean for anglers?</h2>${meaning(r).map(s => `<p>${esc(s)}</p>`).join('')}
 <h2>Which marine alerts were out last week?</h2><ul>${alerts}</ul>
-<p class="small">From one check a day of the marine zones near each buoy, so a short alert can be missed. A date shows an alert issued last week for a later day. Beach alerts are not included. Season and closure changes are on the <a href="https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason" rel="noopener">CDFW in-season page</a>.</p>
+<p class="small">From one check a day of the marine zones on each area’s part of the coast, so a short alert can be missed. A date shows an alert issued last week for a later day. Beach alerts are not included. Season and closure changes are on the <a href="https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason" rel="noopener">CDFW in-season page</a>.</p>
 <h2>Sources and method</h2>
-<p>Readings are hourly means from <a href="https://www.ndbc.noaa.gov/" rel="noopener">NOAA National Data Buoy Center</a> buoys. One buoy stands for each area, so conditions elsewhere in it can differ. Forecasts are NOAA GFS and GFS-Wave; the lightest hours also use ECMWF and our <a href="/methodology">comfort score</a>. Alerts are from the <a href="https://www.weather.gov/marine/" rel="noopener">National Weather Service</a>. A buoy with readings in under 70% of the week’s hours is left out. Where any hours are missing, the page gives the count, and the real peak may be higher.</p>
+<p>Readings are hourly means from <a href="https://www.ndbc.noaa.gov/" rel="noopener">NOAA National Data Buoy Center</a> buoys. One buoy stands for each area, so conditions elsewhere in it can differ. Forecast figures are the higher of NOAA (GFS and GFS-Wave) and ECMWF. Wave heights are significant wave height, so single waves can be higher. The lightest hours are the best of three blocks a day (6 to 10, 10 to 2 and 2 to 6), picked with our <a href="/methodology">comfort score</a>. Alerts are from the <a href="https://www.weather.gov/marine/" rel="noopener">National Weather Service</a>. A buoy with readings in under 70% of the week’s hours is left out. Where any hours are missing, the page gives the count, and the real peak may be higher.</p>
 <p>To cite this page: SkipperCast, “${esc(heading)}”, ${esc(origin + path)}. <a href="${WEEKLY_FEED}">Weekly RSS feed</a> · <a href="/coverage">Coverage</a></p>`;
   return {path, title: `${heading} · SkipperCast`, heading, description, content, data: `<script type="application/ld+json">${JSON.stringify({'@context': 'https://schema.org', '@type': 'Article', headline: heading, description, url: origin + path,
     datePublished: r.generated_at, dateModified: r.generated_at, inLanguage: 'en', image: 'https://skippercast.com/skippercast-preview.jpg', author: {'@type': 'Organization', name: 'SkipperCast', url: 'https://skippercast.com/'}, publisher: {'@type': 'Organization', name: 'SkipperCast', url: 'https://skippercast.com/'}}).replaceAll('<', '\\u003c')}</script>`};
