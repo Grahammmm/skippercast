@@ -27,7 +27,7 @@ import {publishedReports} from '../data/records.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
-import {forecastClock} from './forecast-clock.ts';
+import {FORECAST_HELD, forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
 import {lookupRules} from './rules.ts';
 import {expired, limitRow} from './fishid.ts';
@@ -70,11 +70,13 @@ export interface DailyInputs {
   skipper_reports: DailySkipperReport[];
   /** Shared landing snapshot: available means the feed loaded; stale snapshots cannot support the day's answer. */
   landing: {available: boolean; stale?: true; reports: {id: string; date: string; boat: string; catches: {label: string; count: number}[]}[]; activity: DailyLanding[]};
-  conditions: {available: boolean; advisories: string[]; day: Pick<DayConditions, 'wind_kt' | 'wind_from' | 'seas_ft' | 'sea_period_s' | 'comfort' | 'comfort_held'> | null};
+  /** `alerts_unchecked`: nothing is listed, but the region's zones have no complete NWS check, so the empty list says nothing. */
+  conditions: {available: boolean; advisories: string[]; alerts_unchecked?: true; day: Pick<DayConditions, 'wind_kt' | 'wind_from' | 'seas_ft' | 'sea_period_s' | 'comfort' | 'comfort_held'> | null};
   rules: DailyRule[];
 }
 
 const mixedDailyFeeds = ({feeds}: DailyInputs): boolean => feeds.daily !== feeds.intelligence;
+const oldRun = ({day}: DailyInputs['conditions']): boolean => day?.comfort_held?.startsWith(FORECAST_HELD) === true;
 const staleLandingFeed = ({landing}: DailyInputs): boolean => landing.stale === true;
 
 /** A surviving feed is new evidence, not a reason to replay cached hazard prose. */
@@ -138,10 +140,10 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   if (region) {
     const [from, to] = windowEpochs(date, region.timezone, WINDOW);
     const zones = regionZones(region), found = daily ? advisoriesFrom(daily, zones, from, to) : [];
-    const advisories = found.map(a => a.event);
+    const advisories = found.map(a => a.event), checked = advisoryCheckTime(daily?.sources, zones) !== null;
     const clock = intel ? forecastClock(intel, now) : null;
-    const day = intel && clock ? withForecastClock(windowConditions(intel, region, FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '', date, WINDOW, null, found, advisoryCheckTime(daily?.sources, zones) !== null, clock.stale), clock) : null;
-    conditions = {available: Boolean(day?.available), advisories: [...new Set(advisories)],
+    const day = intel && clock ? withForecastClock(windowConditions(intel, region, FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '', date, WINDOW, null, found, checked, clock.stale), clock) : null;
+    conditions = {available: Boolean(day?.available), advisories: [...new Set(advisories)], ...(checked || advisories.length ? {} : {alerts_unchecked: true as const}),
       day: day?.available ? {wind_kt: day.wind_kt, wind_from: day.wind_from, seas_ft: day.seas_ft, sea_period_s: day.sea_period_s, comfort: day.comfort, ...(day.comfort_held ? {comfort_held: day.comfort_held} : {})} : null};
   }
 
@@ -192,6 +194,7 @@ export function conditionsText(c: DailyInputs['conditions'], language: Language)
   const key = COMFORT_KEYS[d.comfort as keyof typeof COMFORT_KEYS];
   if (key) parts.push(t(language, 'daily_comfort', {word: t(language, key)}));
   out.push(parts.length ? t(language, 'daily_conditions', {parts: parts.join(', ')}) : t(language, 'daily_conditions_none'));
+  if (oldRun(c)) out.push(t(language, 'daily_forecast_old'));
   return out.join(' ');
 }
 
@@ -218,7 +221,8 @@ export const landingUnavailableText = (language: Language): string =>
  * trips with the ladder label, attributed to the landing.
  */
 export function composeDaily(inputs: DailyInputs, language: Language): string {
-  const advisories = inputs.conditions.advisories.map(event => t(language, 'daily_advisory', {event: event.toUpperCase()}));
+  const advisories = inputs.conditions.alerts_unchecked ? [t(language, 'daily_alerts_unchecked')]
+    : inputs.conditions.advisories.map(event => t(language, 'daily_advisory', {event: event.toUpperCase()}));
   const conditions = conditionsText({...inputs.conditions, advisories: []}, language);
   const staleLanding = staleLandingFeed(inputs);
   const landing = staleLanding ? [] : inputs.landing.activity.filter(a => a.trips > 0);
@@ -339,7 +343,9 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   }
   const nothing = !inputs.skipper_reports.length && !inputs.landing.activity.some(a => a.trips > 0);
   const made = nothing ? null : await generate(env, settings, inputs, link, deps);
-  const en = capped(made?.en ?? composeDaily(inputs, 'en'), settings.publicBase), es = capped(made?.es ?? composeDaily(inputs, 'es'), settings.publicBase);
+  // The model's words stand, but it never decides whether to say that the alerts were not checked.
+  const said = (text: string | undefined, to: Language) => !text ? composeDaily(inputs, to) : inputs.conditions.alerts_unchecked ? `${t(to, 'daily_alerts_unchecked')} ${text}` : text;
+  const en = capped(said(made?.en, 'en'), settings.publicBase), es = capped(said(made?.es, 'es'), settings.publicBase);
   const at = new Date(now).toISOString();
   await db.prepare('INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET text_en=excluded.text_en,text_es=excluded.text_es,inputs_hash=excluded.inputs_hash,generated_at=excluded.generated_at')
     .bind(key, en, es, hash, at).run();

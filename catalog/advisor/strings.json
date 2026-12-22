@@ -558,6 +558,14 @@
       "en": "Today's forecast isn't in yet.",
       "es": "El pronóstico de hoy todavía no llega."
     },
+    "daily_alerts_unchecked": {
+      "en": "I couldn't check NWS marine alerts just now, so look at the NWS marine forecast.",
+      "es": "No pude revisar las alertas marinas del NWS, así que consulta el pronóstico marino del NWS."
+    },
+    "daily_forecast_old": {
+      "en": "That forecast is getting old, so I can't rate the ride.",
+      "es": "Ese pronóstico ya es viejo, así que no puedo calificar el viaje."
+    },
     "daily_seas": {
       "en": "seas {range} ft at {period} s",
       "es": "mar de {range} pies a {period} s"
