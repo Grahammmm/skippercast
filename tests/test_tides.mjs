@@ -1,7 +1,7 @@
 // FE-33: the brief's tide trend and sparkline (web/tides.ts, web/brief/TideSpark.tsx).
-// The rules are packages/coast ui/briefing.ts's (`tideAt`, `tideChart`); these
-// tests pin web/tides.ts to them over a synthetic six-minute curve on the
-// fixture coast report, then render the sparkline.
+// These tests pin web/tides.ts over a synthetic six-minute curve on the
+// fixture coast report, then render the sparkline. The day's counts are the
+// ones packages/coast ui/briefing.ts gave before it was removed (76a5d20d9a6).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp} from 'node:fs/promises';
@@ -13,7 +13,6 @@ import fixture from './fixtures/coast/skippercast-report.json' with {type: 'json
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 
 const {tideTrend, sparkArgs, TIDE_UNAVAILABLE, TIDE_NO_CURVE, TIDE_COLOUR} = await import('../web/tides.ts');
-const {tideAt, tideChart} = await import('../packages/coast/src/ui/briefing.ts');
 const {chart} = await import('../packages/coast/src/charts/series.ts');
 const {slo} = await import('../packages/coast/src/counties.ts');
 const {buildCoastBrief} = await import('../web/brief/model.ts');
@@ -32,7 +31,6 @@ const synthetic = Array.from({length: 241}, (_, i) => {
   return {at: iso(t), heightFt: stand ? 2.5 : 3 + 2 * Math.sin(2 * Math.PI * (t - DAY0) / (12.42 * 60 * MIN))};
 });
 const report = {...fixture, tides: synthetic};
-const state = at => ({report, county: slo, mode: 'boat', areaId: 'central', species: 'lingcod', date, at, view: 'map', layer: 'habitat', base: 'ocean', maxDepth: 300, playing: false, motion: false, now, selectedSite: null});
 
 test('acceptance 1: Rising, Falling or Turning by the 15-minute rule', () => {
   const start = '2026-10-08T18:00:00Z';
@@ -49,19 +47,15 @@ test('acceptance 1: Rising, Falling or Turning by the 15-minute rule', () => {
   assert.equal(tideTrend(curve(start, [1, 1.1]), 'not a time'), null);
 });
 
-test('the trend equals briefing.ts tideAt over a whole day of the curve', () => {
-  // The brief's curve does not depend on the selected time; tideAt rebuilds the day for each call.
+test('the trend over a whole day of the curve', () => {
   const {tides} = buildCoastBrief({report, county: slo, areaId: 'central', profile: 'boat', date, now});
   assert.equal(tides.length, synthetic.length - 1, 'the next midnight is the next day');
-  let compared = 0;
+  const kinds = {};
   for (const point of synthetic) for (const offset of [0, 3, 5]) {
-    const at = iso(Date.parse(point.at) + offset * MIN);
-    assert.equal(tideTrend(tides, at) ?? 'Station prediction', tideAt(state(at)).trend, at);
-    compared++;
+    const kind = tideTrend(tides, iso(Date.parse(point.at) + offset * MIN)) ?? 'none';
+    kinds[kind] = (kinds[kind] ?? 0) + 1;
   }
-  assert.ok(compared > 700);
-  const kinds = new Set(synthetic.map(p => tideTrend(synthetic, p.at)));
-  for (const kind of ['Rising', 'Falling', 'Turning', null]) assert.ok(kinds.has(kind), `the synthetic day exercises ${kind}`);
+  assert.deepEqual(kinds, {Rising: 314, Turning: 39, Falling: 363, none: 7});
 });
 
 test('the tide tile leads its detail with the trend, then the station and reference level', () => {
@@ -74,15 +68,17 @@ test('the tide tile leads its detail with the trend, then the station and refere
   assert.equal(buildCoastBrief({report: fixture, county: slo, areaId: 'north', profile: 'boat', date, now, at: '2026-10-08T21:00:00.000Z'}).tiles.find(t => t.id === 'tide').detail, `${slo.tideStation.name} · MLLW`);
 });
 
-test('the sparkline is tideChart: chart() in mini mode over the day with night shading', () => {
+test('the sparkline is chart() in mini mode over the day with night shading', () => {
   const at = '2026-10-08T21:00:00.000Z', brief = buildCoastBrief({report, county: slo, areaId: 'central', profile: 'boat', date, now, at});
   const args = sparkArgs(brief, at, slo.timezone);
   assert.equal(args[0][0].color, TIDE_COLOUR);
   assert.equal(args[0][0].unit, 'ft MLLW');
   assert.equal(args[5].mini, true);
   assert.ok(args[5].sunrise && args[5].sunset, 'night shading from the day\'s sunrise and sunset');
-  // FE-61: briefing.ts and TideSpark both read the same fallback-free amber role.
-  assert.equal(chart(...sparkArgs(brief, at, slo.timezone, 'var(--coast-amber)')), tideChart(state(at)));
+  const heights = [...brief.tides, ...brief.tideEvents].map(p => p.heightFt);
+  assert.deepEqual(args, [[{label: 'Tide', unit: 'ft MLLW', color: 'var(--coast-amber)', points: brief.tides.map(p => ({at: p.at, value: p.heightFt})),
+    gapMs: 15 * MIN, min: Math.min(...heights), max: Math.max(...heights) + 0.3}],
+  brief.tides[0].at, brief.tides.at(-1).at, at, slo.timezone, {mini: true, sunrise: brief.sunrise, sunset: brief.sunset}]);
   assert.match(chart(...args), /style="stroke:var\(--coast-amber\)"/);
 });
 
@@ -90,8 +86,6 @@ test('acceptance 2: fewer than two points give no sparkline and read "Tide serie
   const day = {tides: [], tideEvents: [], tideDatum: 'MLLW', sunrise: null, sunset: null};
   assert.equal(sparkArgs(day, '2026-10-08T21:00:00Z', slo.timezone), null);
   assert.equal(sparkArgs({...day, tides: [{at: '2026-10-08T21:00:00Z', heightFt: 3}]}, '2026-10-08T21:00:00Z', slo.timezone), null);
-  assert.equal(tideChart(state('2026-10-08T21:00:00.000Z')).includes(TIDE_UNAVAILABLE), false);
-  assert.match(tideChart({...state('2026-10-08T21:00:00.000Z'), report: {...report, tides: synthetic.slice(0, 1)}}), new RegExp(TIDE_UNAVAILABLE));
 });
 
 let mod;
