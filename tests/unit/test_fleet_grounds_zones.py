@@ -7,7 +7,8 @@ under two spellings is never two owners); every zone says its boats are only "li
 identified; two shown zones can never be differenced down to one or two boats; no block wholly inside protected areas is
 shown, and protected areas that cannot be read stop the build; blocks are ordered by the tested survey value only,
 among the blocks really shown; a reach table that cannot be read or lacks a trip type, and inputs that leave no usable
-trip, stop the build and leave the earlier map as it was; a CRFS -9999 is unavailable, never a zero catch; a changed
+trip, stop the build and leave the earlier map as it was; a block behind land counts for a trip only when the way
+round is within its reach, and distances made for another survey layer or another port stop the build; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
 """
@@ -62,6 +63,16 @@ def depth_rules(folder, *limits):
     return str(path)
 
 
+def water_doc(**changes):
+    return {"source": "crfs-test", "layer_last_edit": 7, "radius_nm": 60.0, "ports": {"harbor-a": {}, "harbor-b": {}}, **changes}
+
+
+def water_file(folder, **changes):
+    path = Path(folder) / "water.json"
+    path.write_text(json.dumps(water_doc(**changes)))
+    return str(path)
+
+
 def depth_line(lon):
     return {"attributes": {"area_name": "coast", "START_Fath": 50}, "geometry": {"paths": [[[lon, 36.0], [lon, 34.0]]]}}
 
@@ -73,7 +84,7 @@ def layers(blocks, areas=(FAR_AREA,), lines=None):
             raise AssertionError("the depth line was asked for although no trip was under a limit")
         fields, features = ((zones.AREA_FIELDS, areas) if url.startswith(AREAS_URL) else
                             (depth.LINE_FIELDS, lines) if url.startswith(LINE_URL) else (zones.CRFS_FIELDS, blocks))
-        doc = ({"fields": [{"name": n} for n in fields], "name": "layer"} if url.endswith("?f=json")
+        doc = ({"fields": [{"name": n} for n in fields], "name": "layer", "editingInfo": {"dataLastEditDate": 7}} if url.endswith("?f=json")
                else {"features": list(features)})
         return types.SimpleNamespace(body=json.dumps(doc).encode())
     return get
@@ -309,6 +320,37 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual((far["fleet"]["boats"], far["fleet"]["ports"], far["score"]["distance_nm"]),
                          (6, ["harbor-a", "harbor-b"], 0.6))
 
+    def test_a_block_behind_land_counts_only_for_trips_that_can_go_round(self):
+        # In a straight line the near block is 1 nm off, inside every reach.
+        bands, _ = zones.fleet_bands(self.trips)
+        for nm, boats, distance in ((7.9, 6, 7.9), (8.1, 3, 8.1), (25.1, None, None), (None, None, None)):
+            with self.subTest(water=nm):
+                water = zones.parse_water(water_doc(ports={"harbor-a": {"1-1": nm}}), ["harbor-a"], source="crfs-test", layer_edit=7,
+                                          reach_nm=25.0)
+                rows, counts = zones.build_zones(self.blocks, bands, {"harbor-a": PORT}, season="summer", group="rcgl", water=water)
+                by = {z["zone"]: z for z in rows}
+                self.assertEqual(by["1-2"]["score"]["distance_nm"], 20.3)      # not in the file: the straight line stands
+                self.assertEqual(("1-1" in by, counts["too-far-over-water"]), (boats is not None, int(boats is None)))
+                if boats:
+                    self.assertEqual((by["1-1"]["fleet"]["boats"], by["1-1"]["score"]["distance_nm"]), (boats, distance))
+
+    def test_water_distances_that_do_not_fit_the_build_are_refused(self):
+        def read(doc, port="harbor-a", edit=7, reach=60.0):
+            return zones.parse_water(doc, [port], source="crfs-test", layer_edit=edit, reach_nm=reach)
+        self.assertEqual(read(water_doc(ports={"harbor-a": {"1-1": 9}})), {"harbor-a": {"1-1": 9.0}})
+        for wrong, call in (("another version", lambda: read(water_doc(), edit=8)),
+                            ("another version", lambda: read(water_doc(layer_last_edit=None), edit=None)),
+                            ("another version", lambda: read(water_doc(source="other"))),
+                            ("measured to 60.0 nm", lambda: read(water_doc(), reach=60.1)),
+                            ("no water distances for port", lambda: read(water_doc(), port="harbor-c")),
+                            ("no water distances for port", lambda: read(water_doc(ports={"harbor-a": None}))),
+                            ("not above zero", lambda: read(water_doc(ports={"harbor-a": {"1-1": 0}}))),
+                            ("not above zero", lambda: read(water_doc(ports={"harbor-a": {"1-1": float("nan")}}))),
+                            ("unreadable", lambda: read(water_doc(ports={"harbor-a": [1]}))),
+                            ("unreadable", lambda: read({}))):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, wrong):
+                call()
+
     def test_blocks_are_ordered_by_survey_samples_times_catch_per_angler(self):
         # Most samples and best catch per angler each point to another block; neither decides alone, and ties share.
         blocks, _ = zones.parse_blocks([feature("1-1", 35.0, -120.02, samples=30, recent=1.0),
@@ -411,7 +453,7 @@ class ZonesCommandTest(unittest.TestCase):
             registry_file = Path(tmp) / "registry.json"
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-2", "owner-2"])))
             args = argparse.Namespace(region="XX", registry=str(registry_file), area="area-1", group="rcgl", crfs_source="crfs-test",
-                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
+                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, reach_table=None, depth_rules=depth_rules(tmp), water_distances=water_file(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
                                     layer_url=CRFS_URL, areas_url=AREAS_URL)
             # Three blocks: two wholly inside the reserve, one partly.
@@ -449,6 +491,24 @@ class ZonesCommandTest(unittest.TestCase):
                 summary = cli.run_zones(args, lined, region=region, region_port=lambda c: "harbor-a",
                                         layer_url=CRFS_URL, areas_url=AREAS_URL, line_url=LINE_URL)
                 self.assertEqual((summary["zones"]["shown"], summary["trips_under_depth_limit"]), (count, {"shoreward": 4}))
+            args.depth_rules = depth_rules(tmp)
+            # Over water the open block is further than the trips go. Then distances that do not fit: the map stays.
+            args.water_distances = water_file(tmp, ports={"harbor-a": {"1-3": 8.1}})
+            summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
+                                    layer_url=CRFS_URL, areas_url=AREAS_URL)
+            self.assertEqual((summary["zones"]["shown"], summary["zones"]["summer:too-far-over-water"]), (0, 1))
+            args.water_distances = water_file(tmp)
+            cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a", layer_url=CRFS_URL, areas_url=AREAS_URL)
+            built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
+            for changes, wrong in (({"layer_last_edit": 6}, "another version"), ({"ports": {"harbor-b": {}}}, "no water distances"),
+                                   ({"radius_nm": 7.9}, "trips reach 8.0")):
+                args.water_distances = water_file(tmp, **changes)
+                with self.assertRaisesRegex(ValueError, wrong):
+                    cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
+                                  layer_url=CRFS_URL, areas_url=AREAS_URL)
+            args.water_distances = water_file(tmp)
+            self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
+            args.depth_rules = depth_rules(tmp, SHORE_LIMIT)
             built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
             for lines, wrong in (([], "incomplete"), ([depth_line(-119.90)], "sea side")):
                 with self.assertRaisesRegex(ValueError, wrong):
@@ -537,7 +597,7 @@ class ZonesCommandTest(unittest.TestCase):
                 {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
                 for i, (name, port, owner) in enumerate(vessels)]}))
             args = argparse.Namespace(region="XX", registry=str(registry), area=mapped, group="rcgl", counts=None,
-                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
+                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), water_distances=water_file(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
             self.written = json.loads((Path(tmp) / "zones" / f"zones-{mapped}-rcgl.geojson").read_text())
