@@ -441,16 +441,22 @@ def stage_prefix(cfg):
     return ('ionice', '-c3') if night_active(cfg) else cfg.prefix
 
 
-SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports
+SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports itself
 
 
 def shots_runtime_problem(cfg):
     """Why this checkout cannot run the shots stage, or None.
 
-    A fresh producer worktree has no node_modules. Without this check a run spends hours in
-    tiles and contours and only then fails at shots.
+    A fresh producer worktree has no node_modules, and an older one can lack a package added since.
+    Without this check a run spends hours in tiles and contours and only then fails at shots.
+    qa_shots.mjs bundles web/map, so every runtime dependency of the checkout's package.json is needed.
     """
-    missing = [name for name in SHOTS_PACKAGES if not (cfg.node_modules / name / 'package.json').is_file()]
+    try:
+        declared = json.loads((cfg.node_modules.parent / 'package.json').read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        declared = {}
+    needed = (*SHOTS_PACKAGES, *sorted(declared.get('dependencies') or ()))
+    missing = [name for name in needed if not (cfg.node_modules / name / 'package.json').is_file()]
     if not missing:
         return None
     return (f'shots-runtime: {cfg.node_modules} has no {", ".join(missing)} (a fresh worktree does not inherit '
