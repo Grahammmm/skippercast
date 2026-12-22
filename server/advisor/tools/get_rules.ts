@@ -5,7 +5,7 @@
 // empty list is still a real answer (the engine's rules guard counts any call
 // that is not an error or `unavailable`): the model then says to check CDFW.
 import type {AdvisorTool} from './tool.ts';
-import {closedOn, closedWindow, evidenceLapsed, evidenceYear, expired, lookupGateRules, outOfEvidenceYear, yearEnded, type Rule} from '../answers/rules.ts';
+import {closedOn, closedWindow, evidenceLapsed, evidenceYear, expired, lookupGateRules, outOfEvidenceYear, seasonNow, yearEnded, type Rule} from '../answers/rules.ts';
 import {contactRegion, rulesSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
@@ -64,7 +64,7 @@ const statesWindow = (r: Rule): boolean => r.season_open !== null || r.season_cl
  * 2026-12-31" asked in December about a January trip) is kept with its dates, as stale.
  */
 export function rulesForDay(all: Rule[], day: string): {rules: DayRule[]; lapsed: Rule[]} {
-  const rules = all.map(r => r.stale || !yearEnded(r, day) ? r : {...r, stale: true});
+  const rules = all.map(r => seasonNow(r, day)).map(r => r.stale || !yearEnded(r, day) ? r : {...r, stale: true});
   const old = rules.filter(r => outOfEvidenceYear(r, day));
   if (!old.length) return {rules, lapsed: []};
   const lapsed = old.filter(statesWindow);

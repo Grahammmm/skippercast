@@ -20,7 +20,7 @@ import {portHighlights} from './port-highlights.ts';
 import {targetSpecies} from '../answers/confidence.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {rulesFor, type RuleRow} from '../data/records.ts';
-import {isStale, ruleKeys} from '../answers/rules.ts';
+import {isStale, ruleKeys, seasonNow} from '../answers/rules.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
 import {questionsBlock, questionsFor} from './questions.ts';
@@ -82,7 +82,7 @@ export function portSpeciesKeys(regionId: string): string[] {
 export async function portSeasons(db: D1Database, region: string, targets: string[], date: string, now: number): Promise<RuleState[]> {
   const sets = targets.map(ruleKeys);
   const keys = [...new Set(sets.flatMap(({species, group}) => [...species, ...group]))];
-  const rows = await rulesFor(db, {keys, region, jurisdiction: jurisdictionFor(region)});
+  const rows = (await rulesFor(db, {keys, region, jurisdiction: jurisdictionFor(region)})).map(row => seasonNow(row, date));
   return sets.map(({species, group}) => {
     const own = rows.filter(row => species.includes(row.species_key));
     return ruleState(own.length ? own : rows.filter(row => group.includes(row.species_key)), date, now);

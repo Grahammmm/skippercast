@@ -50,6 +50,22 @@ export function closedWindow(row: Pick<RuleRow, 'area_notes'>): {from: string; t
   return m && m[1]!.length === m[2]!.length ? {from: m[1]!, to: m[2]!, boat: /\bMode: boat\./.test(notes)} : null;
 }
 
+/** The seasons a feed row names past a gap ("Next season: 2027-03-01 to 2027-03-31.", scripts/advisor/import-rules.mjs season). */
+const nextSeasons = (row: Pick<RuleRow, 'area_notes'>): {from: string; to: string}[] =>
+  [...(row.area_notes ?? '').matchAll(/\bNext season: (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})\./g)].map(m => ({from: m[1]!, to: m[2]!})).filter(s => isDate(s.from) && isDate(s.to));
+/**
+ * The row with the season that holds on this day, or the next one to come. Sheephead's Mar 1 to Dec 31, 2026 row names its March
+ * 2027 season in words: from January 1 it carries that one, so it reads closed to February 28 and open on March 1 (duet-hermes #601).
+ */
+export function seasonNow<R extends Pick<RuleRow, 'season_open' | 'season_close' | 'area_notes'>>(row: R, day: string): R {
+  if (!isDate(row.season_close) || day <= row.season_close) return row;
+  const next = nextSeasons(row), s = next.find(n => day <= n.to) ?? next.at(-1);
+  return s ? {...row, season_open: s.from, season_close: s.to} : row;
+}
+/** True for a day in the gap before the season seasonNow gave this row. */
+export const beforeNextSeason = (row: Pick<RuleRow, 'season_open' | 'area_notes'>, day: string): boolean =>
+  isDate(row.season_open) && day < row.season_open && nextSeasons(row).some(s => s.from === row.season_open);
+
 /** True when `date` (YYYY-MM-DD) falls in the row's named closed window; a recurring window may wrap the year end. */
 export function closedOn(row: Pick<RuleRow, 'area_notes'>, date: string): boolean {
   const w = closedWindow(row);
@@ -195,7 +211,7 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   if (!keys.length) return [];
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
-  return rows.filter(row => coversRegion(row, args.region)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+  return rows.filter(row => coversRegion(row, args.region)).map(row => seasonNow(row, today)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
 /**
