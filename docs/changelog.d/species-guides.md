@@ -1,0 +1,1 @@
+- Seven more California fish have a guide page ready: barred surfperch, corbina, scorpionfish, leopard shark, Pacific mackerel, Pacific sanddab and striped bass. Each answers where and when to look, with its sources. Every species page leads to the planner, and common names such as calico bass reach the right page. The pages stay off until public pages are switched on.

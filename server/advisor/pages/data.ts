@@ -13,7 +13,7 @@ import type {FactRow} from '../../fleet/display.ts';
 import {safeTarget} from '../../fleet/go.ts';
 
 /** What a page read can be given in tests: the feed reader (data/feeds.ts) and the clock. */
-export interface PageDeps {feeds?: (url: string) => Promise<unknown>; clock?: () => number}
+export interface PageDeps {feeds?: (url: string) => Promise<unknown>; clock?: () => number; partners?: readonly unknown[]}
 
 /** Rule edits are UTC instants. The California importer encodes a source
  * calendar date at midnight UTC, so shifting that date west loses a day. */

@@ -420,7 +420,7 @@ export function reportGaps(report: Report, county: County, area: Area, now: Date
 }
 
 export type BriefInput = {
-  /** The place context (web/overview-context.ts overviewReportContext). */
+  /** The place context (web/map/currents.ts regionPlace). */
   context: CoastReportContext;
   /** The admitted coast report (web/coast-data.ts), or null when none is loaded. */
   coast: {report: Report; county: County} | null;

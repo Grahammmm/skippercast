@@ -8,7 +8,7 @@ successor (dispatch is not throttled like schedule).
 
 Each cycle is independent: a failed cycle is reported and the next one runs.
 The exit status reflects the final cycle.
-Intelligence (models, currents, verification; ~15 minutes) runs when its last
+Intelligence (models, currents, verification; about half an hour) runs when its last
 run is older than --intelligence-minutes. Observations run every cycle.
 """
 import argparse
@@ -77,7 +77,8 @@ def main():
             print(f'::error title=Live cycle failed::Cycle {cycles} did not publish cleanly; continuing.', flush=True)
         if args.once:
             break
-        slot = next_slot(datetime.now(timezone.utc))
+        # Counted from the start: a cycle that ran past its slot is followed by the next one at once.
+        slot = max(next_slot(now), datetime.now(timezone.utc))
         if slot >= deadline:
             break
         time.sleep(max(0, (slot - datetime.now(timezone.utc)).total_seconds()))
