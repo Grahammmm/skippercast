@@ -102,7 +102,7 @@ test('robots.txt allows crawling and names the sitemap; the sitemap lists only i
   for (const path of ['/coverage', '/skill']) assert.equal(locs.filter(loc => loc === `${ORIGIN}${path}`).length, 1, `${path} is listed once`);
   for (const alias of ['/coverage.html', '/skill.html']) assert.ok(!locs.includes(`${ORIGIN}${alias}`), `${alias} is not listed; the page is served at its extensionless path`);
   // Every entry is a page in dist (by its served path) or a server-rendered public page, and none is noindex.
-  const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html'};
+  const served = {'/': 'landing.html', '/sources': 'sources.html', '/status': 'status.html', '/privacy': 'privacy.html', '/coverage': 'coverage.html', '/skill': 'skill.html', '/widget': 'widget.html'};
   const serverPages = new Set(['/report', '/about', '/methodology']);
   for (const loc of locs) {
     assert.ok(loc.startsWith(`${ORIGIN}/`), loc);
@@ -132,7 +132,7 @@ test('discovery_keeps_private_and_alias_urls_out', () => {
 // byte for byte, the sitemap's exact URL list, and the robots and canonical tags of a fixed page list.
 // Any change to these files fails here until the snapshot changes in the same, reviewed PR.
 // To accept a deliberate change: SEARCH_SURFACE_UPDATE=1 node --test tests/test_site_discovery.mjs
-const SURFACE_PAGES = ['landing', 'sources', 'status', 'coverage', 'skill', 'licenses', 'species-research', 'commercial-ais', 'coast-readable', 'app', 'admin', 'chat', 'my-data', 'upload'];
+const SURFACE_PAGES = ['landing', 'sources', 'status', 'coverage', 'skill', 'widget', 'licenses', 'species-research', 'commercial-ais', 'coast-readable', 'app', 'admin', 'chat', 'my-data', 'upload'];
 const SERVER_PAGES = ['/report', '/about', '/methodology'];
 
 // A secondary host or a shared map URL must never leak into a canonical, link

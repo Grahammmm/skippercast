@@ -11,6 +11,7 @@ import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {datedRules} from '../answers/dated-rules.ts';
 import {MPA_NOTE, mpaNotice} from '../answers/mpa-notice.ts';
+import {areaAnswer} from '../answers/protected-areas.ts';
 import {localDate} from '../answers/time.ts';
 import {isDate} from '../score/legal.ts';
 
@@ -111,23 +112,33 @@ export const ASKED_MAX = 60;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
-  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule or a dated season) in force on the trip day. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
-  input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'},
+  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule or a dated season) in force on the trip day. With area, the official rule of a named marine protected area, reserve or special closure: what a visitor may take there and how. The only source of size limits, bag limits, seasons, closures, depth limits, gear rules and protected-area rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
+  input_schema: {type: 'object', additionalProperties: false, properties: {species_key: {type: 'string', description: 'The fish; may be left out only with area'},
+    area: {type: 'string', description: 'A marine protected area they named, with the kind or "MPA" when they said it ("Point Lobos SMR", "Point Lobos MPA")'}, region: {type: 'string', description: 'Region id; default: the contact region'},
     date: {type: 'string', description: 'The trip day YYYY-MM-DD when they named one; default today'}}},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'rules',
   resultMax: RULES_RESULT_MAX,
   async run(input, ctx) {
-    const asked = String(input.species_key ?? '');
+    const asked = String(input.species_key ?? ''), place = typeof input.area === 'string' ? input.area.trim() : '';
     const matched = rulesSpecies(asked)?.key ?? null;
     const species = matched ?? asked.trim().toLowerCase();
     // An unmatched description is echoed at most ASKED_MAX characters, never whole (it could push the result past the engine limit).
     const named = {species_key: matched ?? species.slice(0, ASKED_MAX)};
-    const wanted = typeof input.region === 'string' && regionConfig(input.region) ? input.region : contactRegion(ctx.contact, ctx.settings);
+    // Neither a fish nor an area: nothing was looked up, so it is no source for a rule (engine.ts usableRules).
+    if (!asked.trim() && !place) return {result: {unavailable: true, note: 'Nothing was looked up: name the fish, or the protected area.', link: '{{link:rules}}', rules: []}};
+    const near = typeof input.region === 'string' && regionConfig(input.region) ? input.region : contactRegion(ctx.contact, ctx.settings);
     const known = ALL_SPECIES_KEYS.has(canonicalSpecies(species));   // as links.ts linkPath('rules:<key>'): only a link that resolves
     // Rules that end on their own date (slice 6b) for the trip day, or today. They and the note come before the table rows,
     // and fitRules keeps the whole result inside the engine limit so neither is ever cut off.
-    const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
+    const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(near)?.timezone);
+    // A named protected area (AGE-3342): its own rule, whole, and the fish's rows for the region it lies in, not the home port's.
+    const area = place ? areaAnswer(place, day) : null, wanted = area?.region && regionConfig(area.region) ? area.region : near;
+    // No fish rows for a question about the area alone, nor where a visitor may take nothing (a bag limit there reads as leave to
+    // fish) or the region's rows are not the ones that apply.
+    if (area && (!asked.trim() || (area.matched && !area.region))) {
+      return {result: {...(asked.trim() ? named : {}), protected_area: area.block, note: area.note, rules: []}};
+    }
     const table = await lookupGateRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now});
     const found = rulesForDay(table.map(r => seasonOnly(r, species)), day);
     const rules = rowsByNeed(found.rules, day);
@@ -138,21 +149,21 @@ export const getRules: AdvisorTool = {
     // The region's named protected areas (slice 6c-1), only with settings.mpaNotice (no deployment sets it before slice
     // 6c-2's reply path); kept whole beside the dated rules, never cut for table rows. Off, the result is as before.
     const mpa = ctx.settings.mpaNotice === true ? mpaNotice(wanted) : null;
-    const fixed = {...(dated.length ? {day, dated_rules: dated} : {}), ...(mpa ? {mpa_notice: mpa} : {})};
+    const fixed = {...(dated.length ? {day, dated_rules: dated} : {}), ...(mpa ? {mpa_notice: mpa} : {}), ...(area ? {protected_area: area.block} : {})};
     const anyStale = found.lapsed.length > 0 || rules.some(r => r.stale);
     // The table holds only rows for the whole management area; without this, "north of Point Conception" was read as leaving out a port that is north of it.
-    const place = (regionConfig(wanted) as {name?: string} | null)?.name, covers = place ? ` The limit, season or closure a row states applies at ${place}. Another closure mentioned in its notes holds only where the notes say.` : '';
+    const where = (regionConfig(wanted) as {name?: string} | null)?.name, covers = where ? ` The limit, season or closure a row states applies at ${where}. Another closure mentioned in its notes holds only where the notes say.` : '';
     const link = known ? `{{link:rules:${species}}}` : '{{link:rules}}';
     // Last resort when even the zero-row result is too long: no rule shown, dated rules + notice + guidance + link kept whole.
     const noCall = (cut: number) => ({
       species_key: named.species_key, region: wanted, ...fixed,
-      note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.', ...yearNotes,
+      note: [area?.note ?? '', 'No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.', ...yearNotes,
         mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link, any_stale: anyStale, rules_not_shown: cut, rules: [],
     });
     return {result: fitRules((rows, cut) => ({
       ...named, region: wanted, ...fixed,
-      note: [rules.length ? `Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.${covers}` : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
+      note: [area?.note ?? '', rules.length ? `Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.${covers}` : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
         cut ? `${cut} more rule row${cut > 1 ? 's' : ''} not shown (too long to send): say there are more rules and give the link.` : '',
         ...yearNotes,
         mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
