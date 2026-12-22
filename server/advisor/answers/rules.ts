@@ -30,8 +30,15 @@ export function ruleKeys(speciesKey: string): {species: string[]; group: string[
   return {species: [key], group: []};
 }
 
-/** Stale: in review, or past its review_due date (YYYY-MM-DD, Pacific today). */
-export const isStale = (row: Pick<RuleRow, 'status' | 'review_due'>, today: string): boolean => row.status !== 'active' || !(row.review_due >= today);
+type Dated = Pick<RuleRow, 'season_open' | 'season_close' | 'bag_limit' | 'area_notes'>;
+
+/**
+ * Stale: in review, past its review_due date (YYYY-MM-DD, Pacific today), or about an earlier year (AGE-915: approved in
+ * December 2026 a "2026 only." row stays inside its 90-day review date until March, so from Jan 1, 2027 the species pages
+ * printed it as the current rule).
+ */
+export const isStale = (row: Pick<RuleRow, 'status' | 'review_due'> & Dated, today: string): boolean =>
+  row.status !== 'active' || !(row.review_due >= today) || yearEnded(row, today);
 
 /**
  * The closed window a row names only in words (area_notes "Closed window: MM-DD to MM-DD." or with full dates, written by
@@ -67,6 +74,14 @@ export function expired(r: Pick<RuleRow, 'season_open' | 'season_close' | 'bag_l
   if (isDate(r.season_open) && isDate(r.season_close)) return date > r.season_close;
   const w = r.season_open === null && r.season_close === null && r.bag_limit === null ? closedWindow(r) : null;
   return Boolean(w && isDate(w.to) && date > w.to);
+}
+/**
+ * Whether a row's evidence ended before this day (expired) and says nothing about it. The one expired row this leaves out
+ * is a dated season later in the year it closed: "closed since Nov 15" is still that year's rule on Dec 20, not on Jan 1.
+ */
+export function yearEnded(r: Dated, date: string): boolean {
+  if (!expired(r, date)) return false;
+  return outOfEvidenceYear(r, date) || !isDate(r.season_close) || date.slice(0, 4) > r.season_close.slice(0, 4);
 }
 /**
  * AGE-915 (#4676 RETURN): a row the table marks "<year> only." (the 2026 boat groundfish seasons, whose 2027 state text is
