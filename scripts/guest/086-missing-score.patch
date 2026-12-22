@@ -1,0 +1,67 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -244,7 +244,10 @@
+   const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} in of rain',inches(rain));
+   const reason=land?portWarning(state,mode):unread?tr('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
+     windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.'));
+-  return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
++  // Fishing counts a missing reading as the worst it could be, never as
++  // nothing. Waves count only where there is a wave point to read.
++  const gap=!ctx.pack?0:(Number.isFinite(wind)?0:5)+(wet?0:3)+(station(ctx.place) && !surf?10:0);
++  return {...data,cost,gap,windCost,rainCost,waves,partial,comfortScore,title,reason,
+     diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
+     land?'Coastal alert':comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
+ }
+@@ -253,7 +256,7 @@
+   if(!style || mode==='Charter')return h;
+   const partial=style.partial || !Number.isFinite(style.wind);
+   const cap=Math.min(h.alert?h.cap:10,partial || !h.checked?4:10);
+-  const cost=Math.min(6,style.cost*.6+(partial?1:0));
++  const cost=Math.min(6,(style.cost+(style.gap||0))*.6+(partial?1:0));
+   return {...h,cost,partial,cap,fog:false,visibility:false,missingSurf:!style.grid};
+ }
+ 
+--- a/outlook.js
++++ b/outlook.js
+@@ -1,5 +1,5 @@
+ import {calendar,districts,weights as w} from './catalog/fishing-v1.js';
+-import {profileFor,fishingHour as factors} from './catalog/fishing-score.js';
++import {profileFor,fishingHour as factors,weights as v} from './catalog/fishing-score.js';
+ import {reef} from './ui.js';
+ import {seasons} from './catalog/seasons.js';
+ 
+@@ -59,11 +59,24 @@
+ // The shared module calculates an hour. Coverage and trip policies live here.
+ export {tideCue,reportBonus} from './catalog/fishing-score.js';
+ 
++// A reading we lack counts as the worst it could be. Otherwise a day with
++// no wind or seas scores higher than the same day with rough ones. A place
++// with no surf forecast at all is unchanged: nothing there went missing.
++// So is a page with no download yet, which says it is only a season guide.
++function unread(input,state,t,known){
++  if(!input.loaded)return 0;
++  const rows=state.recent===true?state.rows?.filter(r=>r?.[0]===t):null,row=rows?.length===1?rows[0]:null;
++  const has=(...columns)=>columns.every(i=>available(row?.[i])),surf=v.modes[input.mode]?.surf;
++  return (has(1,2)?0:v.windPoints)+(surf?known.missingSurf && input.surf?v.seaPoints:0:
++    (has(4,6)?0:v.seaPoints)+(has(4,6) && row[5] && row[7]?0:v.longSwellPoints))+(has(8)?0:v.visibilityPoints[0]);
++}
++
+ // Keep the V1 inputs and hard caps. Scale the weather deduction to the
+ // opportunity so rough days still differ by season, tide and light.
+ /** @param {((h:ReturnType<typeof factors>)=>ReturnType<typeof factors>) | null} [adjust] */
+ export function fishingHour(input,state,t,adjust=null) {
+-  const raw=factors(input,state,t),h=adjust?adjust(raw):raw;
++  const raw=factors(input,state,t),styled=adjust?adjust(raw):raw;
++  const h=styled===raw?{...raw,cost:Math.min(v.penaltyMax,raw.cost+unread(input,state,t,raw))}:styled;
+   const potential=bound(h.base+h.tide+h.light+h.reports,10);
+   const deduction=Math.min(h.cost,Math.max(0,potential-1)*.8);
+   const score=round(Math.min(h.cap,Math.max(1,potential-deduction)));
+@@ -78,7 +91,7 @@
+     sun:daylight(day,place.center || place.xy),profile:profileFor(target==='reef-fish'?'rockfish':target==='bluefin'?'yellowtail':target),
+     turns:recent(data?.tides?.checked,now,36)?data.tides.turns:[],
+     report:guide?.reports?.[place.id]?.[target],
+-    surf:data?.surf?.[place.id]
++    surf:data?.surf?.[place.id],loaded:!!data
+   };
+ }
+ 

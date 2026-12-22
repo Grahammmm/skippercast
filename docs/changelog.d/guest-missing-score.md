@@ -1,0 +1,1 @@
+- The guest app no longer gives a higher fishing score when wind or waves are missing. A missing reading now counts as the worst it could be, and the score still says "Limited data".
