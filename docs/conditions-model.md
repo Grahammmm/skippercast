@@ -133,13 +133,30 @@ every limit; the limits differ because each surface reads a different input):
 | --- | --- | --- | --- |
 | Brief verdict (`web/brief/verdict.ts`) | Comfortable | model run older than 18 h (`FORECAST_AGE.holdHours`); older than 36 h (`dropHours`) or more than 1 h ahead is read as missing; alert check missing | held at Marginal with the run's age; no usable run reads Unknown |
 | Coast assessment (`packages/coast/src/assessment.ts`) | a status with a window | forecast issued over 18 h ago or over 1 h ahead; fetched over 2 h ago; `nws-alerts` over 2 h old | Unknown |
-| Trip alert policy (`server/alert-policy.ts`) | within limits | feed `completed_at` over 3 h old or ahead; any model run over 36 h old or over 1 h ahead, or its source not `ok` | unverified |
+| Trip alert policy (`server/alert-policy.ts`) | within limits | feed `completed_at` over 3 h old or ahead; a model run over 36 h old or over 1 h ahead, or its source not `ok`, is not read | the other model answers; an hour neither has makes the trip unverified |
 | Text advisor comfort word (`server/advisor/answers/forecast-clock.ts`) | comfortable | oldest model run over 18 h; over 36 h, over 1 h ahead or with no run time; `completed_at` is not read | a calmer word held at unknown with `comfort_held` (rough stays rough); past 36 h the forecast reads as unavailable |
 
-Saved-trip alerts (`server/alert-policy.ts`) still decide `within limits` or
-`above limits` only from a trip's window maxima (wind, gusts, seas and chop)
-against the limits saved on the trip, and unavailable inputs still make the
-status `unverified`. Separately, when the wave-model height and period for the
+Saved-trip alerts (`server/alert-policy.ts`) decide `within limits` or `above
+limits` from every hour of a trip's window against the limits saved on the trip.
+Each hour counts the higher of NOAA and ECMWF for wind, gusts and seas; where
+one has no reading, the other's stands. An hour that lacks one of the three in
+both models is unchecked: it is named, and the trip is `unverified`, or `above
+limits` when another hour is over. A posted advisory, or fog or a thunderstorm
+in the forecast, also keeps a trip from being `within limits`.
+
+Four things never change that answer; the message says each beside it:
+
+- **Fishing rules.** A closed or unconfirmed season has its own line, before the
+  conditions.
+- **Visibility** comes from GFS only (ECMWF's open data has none). Without it the
+  message says "Fog not checked".
+- **Chop** is judged only against a saved boat's chop limit, in the hours that
+  report it. The wave model names no chop where it finds only swell; the message
+  then says "not reported".
+- **Long swell.** From 15 s the message gives the longest period and says to watch
+  shallow reef.
+
+Separately, when the wave-model height and period for the
 same model and hour reach `LONG_PERIOD_SWELL` (`web/score.ts`: 2.5 ft at 15 s),
 the assessment adds a hazard note naming the earliest such local hour in the
 saved window (departure and return extensions included). The note is not a
