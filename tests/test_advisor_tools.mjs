@@ -91,6 +91,9 @@ test('P2: toolsForRole never offers offer_text_link during the private preview, 
   assert.deepEqual(names({bestBets: true, preview: true}).filter(n => n !== 'get_approach'), names({bestBets: true}).filter(n => n !== 'offer_text_link'));
   assert.ok(names({bestBets: true, preview: true}).includes('get_approach'));
   assert.ok(toolsForRole(contact({}), {bestBets: false, preview: true}).some(t => t.name === 'get_approach'), 'texting contacts in the preview get it too');
+  // AGE-6621: a skipper's linked browser in the private chat cannot have a typed number texted; by text the skipper can.
+  const crew = preview => toolsForRole(contact({role: 'skipper', web_session: 's'}), {bestBets: false, preview}).some(t => t.name === 'add_crew');
+  assert.deepEqual([crew(true), crew(false)], [false, true]);
 });
 
 test('stubs answer {unavailable: true, reason: "not built yet"} with no action (none are left; stubTool keeps the shape for later tools)', async () => {
