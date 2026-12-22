@@ -1630,7 +1630,7 @@ test('a Boat drift requires measured bottom along the line and a planning note w
   const line=(data,water=()=>true)=>segment(flow,item,data,water);
   const mesh=scene(),vector=line(mesh);
   assert.equal(vector.toward,'E');
-  assert.match(String(driftSummary('A',vector)),/180 m W of A[\s\S]*Not for navigation/);
+  assert.match(String(driftSummary('A',vector)),/590 ft W of A[\s\S]*Not for navigation/);
   assert.equal(line(mesh,x=>x>=item.x),null);
   assert.equal(line({...mesh,faces:[]}),null);
   assert.ok(samples.delete(key+2));
@@ -1936,6 +1936,24 @@ test('a current alert rates poorly without triggering a watch and expiry removes
   }
 });
 
+// AGE-5688 (D19): the feeds are metric, the page is not. Chlorophyll keeps its scientific unit.
+test('guests read miles, feet and inches in every module, the guide and each translation', async () => {
+  const {mi,inches} = await load('ui');
+  assert.deepEqual([0,1,3,8,9.4,NaN].map(mi),['0','0.6','1.9','5','5.8','—']);
+  assert.deepEqual([0,.05,.2,2.54,25.4,31,null].map(inches),['0','<0.01','0.01','0.1','1','1.22','—']);
+  // A number, a slot or a quote, then a metric unit: the form every shown distance and rain amount takes.
+  const metric = /[0-9}'"`] (?:km|mm)\b|\b(?:Rain|Lluvia) (?:in|en) mm\b/;
+  for (const id of edition.staticFiles.filter(f => f.endsWith('.js') && f === file(f.replace(/\.[0-9a-f]{16}\.js$/,'')))) {
+    const shown = (await read(join(root,id))).replace(/^\s*\/\/.*$/gm,'');
+    assert.doesNotMatch(shown,metric,id);
+  }
+  assert.doesNotMatch(await read(join(root,'how-we-score.html')),metric);
+  const map = await read(join(root,file('map')));
+  assert.match(map,/\(meters\/1609\.344\)\.toFixed\(1\)\+' mi' : 10\*Math\.round\(meters\*\.3280840\)\+' ft'/);
+  const {visibilityNotes} = await load('conditions');
+  assert.match(String(visibilityNotes({lead:{rain:12.7,hours:72}})),/0\.5 in across 72 of 72 hours/);
+});
+
 test('an interrupted check displays the distance and estimate without rating or watching the trip', async () => {
   const {outlook,windowStart,matches} = await load('day');
   const {trip} = await load('views');
@@ -1957,8 +1975,8 @@ test('an interrupted check displays the distance and estimate without rating or 
     assert.equal(r.estimate?.score,events.length?1:3);
     const html=String(trip({...ctx,r}));
     assert.match(html,/Estimated/);
-    assert.match(html,/GFS · 0 km.*GFS-Wave · 8 km/);
-    assert.doesNotMatch(html,/GFS · 6 km/);
+    assert.match(html,/GFS · 0 mi.*GFS-Wave · 5 mi/);
+    assert.doesNotMatch(html,/GFS · 3\.7 mi/);
   }
   assert.equal(outlook({...ctx,offline:true}).estimate,null);
   assert.equal(outlook({...ctx,now:start+10800}).estimate,null);
