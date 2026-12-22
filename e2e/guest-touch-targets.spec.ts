@@ -5,21 +5,23 @@
 // name, the loading line and the trip outline, never a blank page.
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import type {Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+import type {Browser, Page} from '@playwright/test';
 import {test, expect, THROTTLED_MOBILE} from './fixtures.ts';
 
 const dist = join(import.meta.dirname, '..', 'dist');
 const start = Date.parse('2026-12-18T15:00:00Z') / 1000;
 const MIN = 44;
 
-async function guest(page: Page) {
+async function guest(page: Page, change: (html: string) => string = html => html) {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   const {scope, staticFiles, html} = JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
   await page.clock.setFixedTime(new Date((start - 3600) * 1000));
   await page.route('**' + scope + '**', async route => {
     const key = new URL(route.request().url()).pathname.slice(scope.length);
-    if (!key || (!key.includes('.') && !key.includes('/'))) return route.fulfill({contentType: 'text/html', body: html});
+    if (!key || (!key.includes('.') && !key.includes('/'))) return route.fulfill({contentType: 'text/html', body: change(html)});
     const region = key.match(/^data\/([a-z-]+)\.json$/);
+    if (key === 'baseline.css') return route.fulfill({contentType: 'text/css', body: ':root{}'});
     if (region && !staticFiles.includes(key)) {
       // A synthetic saved forecast (values invented) so every screen renders offline.
       const point = {seaAt: start - 3600, windAt: start - 3600, hours: [0, 1, 2, 3, 4, 5].map(i => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
@@ -71,109 +73,131 @@ for (const lang of ['en', 'es']) {
   }
 }
 
-/** What is on the page at one instant, read once (no retries), so a blank capture cannot pass later. */
-interface PaintState {splash: boolean; title: string; line: string; outline: number; rootText: number}
-/** The first contentful paint. `served`: the shell was already in the parsed page, before any app script ran. */
-interface FirstPaint extends PaintState {served: boolean}
-type PaintWindow = Window & {paintState: () => PaintState; served?: boolean; paints: string[]; firstPaint?: FirstPaint};
+// F29 is judged on the frames the browser really drew, taken from its own trace, not on the DOM: a script can change
+// the page between a paint and any observer that hears about it.
+interface Frame {ms: number; jpeg: string}
+interface Opening {firstPaint: number; frames: Frame[]}
+/** Where the shell's parts are, as shares of the screen. */
+interface Box {x: number; y: number; w: number; h: number}
+type Boxes = Record<'title' | 'line' | 'card', Box>;
+type Variant = (html: string) => string;
+const CHECKPOINTS = [100, 500];
+const STYLESHEET = /<link rel="stylesheet" href="([^"]+)">/;
 
-/**
- * Record the state at the first contentful paint, from inside the page. The stylesheet blocks rendering, so
- * before that paint there is nothing on screen to judge, however long a busy runner takes to get there.
- */
-async function watchFirstPaint(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as PaintWindow;
-    w.paintState = () => {
-      const splash = document.querySelector('main.splash');
-      const root = document.getElementById('root');
-      return {
-        splash: !!splash,
-        title: splash?.querySelector('h1')?.textContent?.trim() ?? '',
-        line: splash?.querySelector('p')?.textContent?.trim() ?? '',
-        outline: splash ? parseFloat(getComputedStyle(splash, '::after').height) || 0 : 0,
-        rootText: (root?.innerText ?? '').trim().length,
-      };
-    };
-    // "interactive" comes after the HTML is parsed and before module scripts run.
-    document.addEventListener('readystatechange', () => { w.served ??= !!document.querySelector('main.splash h1'); });
-    // Read the observer's entries: the fixed test clock (page.clock) empties performance.getEntries().
-    w.paints = [];
-    new PerformanceObserver(list => {
-      w.paints.push(...list.getEntries().map(entry => entry.name));
-      if (!w.firstPaint && w.paints.includes('first-contentful-paint')) w.firstPaint = {...w.paintState(), served: !!w.served};
-    }).observe({type: 'paint', buffered: true});
-  });
+/** Open the guest app on a throttled phone, with its forecast held back, and return every frame drawn from the navigation on. */
+async function record(browser: Browser, {change = h => h, cssDelay = 0}: {change?: Variant; cssDelay?: number} = {}) {
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, colorScheme: 'dark', serviceWorkers: 'block'});
+  const page = await context.newPage();
+  try {
+    const scope = await guest(page, change);
+    // Never answered, so the loading shell stays up for the whole recording.
+    await page.route(new RegExp(`${scope}data/(?:san-diego|south)[a-z-]*\\.json`), () => {});
+    if (cssDelay) await page.route(`**${scope}style*.css`, async route => { await new Promise(resolve => setTimeout(resolve, cssDelay)); await route.fallback(); });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', {rate: THROTTLED_MOBILE.cpu});
+    await cdp.send('Network.emulateNetworkConditions', {offline: false, latency: THROTTLED_MOBILE.latency,
+      downloadThroughput: THROTTLED_MOBILE.downloadThroughput, uploadThroughput: THROTTLED_MOBILE.uploadThroughput});
+    await browser.startTracing(page, {categories: ['loading', 'blink.user_timing', 'devtools.timeline', 'disabled-by-default-devtools.screenshot']});
+    let events: {name: string; ts: number; args: {snapshot?: string; data?: {documentLoaderURL?: string}}}[];
+    try {
+      await page.goto(`http://localhost:${process.env.E2E_PORT || '8787'}${scope}?place=san-diego`, {waitUntil: 'commit'});
+      await page.waitForFunction(() => new Promise(resolve => new PerformanceObserver(() => resolve(true)).observe({type: 'paint', buffered: true})));
+      await page.waitForTimeout(CHECKPOINTS.at(-1)! + 200);
+    } finally { events = JSON.parse((await browser.stopTracing()).toString()).traceEvents; }
+    const start = events.find(e => e.name === 'navigationStart' && e.args.data?.documentLoaderURL?.includes(scope))!.ts;
+    const at = (e: {ts: number}) => (e.ts - start) / 1000;
+    const opening: Opening = {firstPaint: at(events.find(e => e.name === 'firstPaint' && e.ts >= start)!),
+      frames: events.filter(e => e.name === 'Screenshot' && e.ts >= start).map(e => ({ms: at(e), jpeg: e.args.snapshot!})).sort((a, b) => a.ms - b.ms)};
+    const boxes = await page.evaluate(() => {
+      const splash = document.querySelector('main.splash'), h1 = splash?.querySelector('h1'), p = splash?.querySelector('p');
+      if (!splash || !h1 || !p) return null;
+      const after = getComputedStyle(splash, '::after'), text = p.getBoundingClientRect(), gap = parseFloat(getComputedStyle(splash).rowGap) || 0;
+      const share = (x: number, y: number, w: number, h: number) => ({x: x / innerWidth, y: y / innerHeight, w: w / innerWidth, h: h / innerHeight});
+      const box = (r: DOMRect) => share(r.x, r.y, r.width, r.height), width = parseFloat(after.width), height = parseFloat(after.height);
+      return {title: box(h1.getBoundingClientRect()), line: box(text), card: share((innerWidth - width) / 2, text.bottom + gap, width, height)};
+    });
+    return {opening, boxes};
+  } finally { await context.close(); }
 }
-const paintState = (page: Page) => page.evaluate(() => (window as unknown as PaintWindow).paintState());
-const firstPaint = (page: Page) => page.evaluate(() => (window as unknown as PaintWindow).firstPaint ?? null);
-/** Not blank: the loading shell with its name, line and drawn outline, or an already rendered trip. */
-const painted = (s: PaintState) => s.splash ? s.title === 'SkipperCast' && /Opening|Abriendo/.test(s.line) && s.outline > 100 : s.rootText > 0;
-const shellFirst = (s: FirstPaint | null) => !!s && s.served && painted(s);
 
-test('F29 the first paint on a throttled phone shows the app shell, not a blank page', async ({page}, info) => {
+/** For each frame, the parts of the shell that are missing from its pixels ([] is a complete shell). */
+async function missing(browser: Browser, frames: Frame[], boxes: Boxes) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(async ({jpegs, boxes}) => Promise.all(jpegs.map(async jpeg => {
+      const bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0)), image = await createImageBitmap(new Blob([bytes], {type: 'image/jpeg'}));
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      canvas.drawImage(image, 0, 0);
+      const light = (x: number, y: number, w: number, h: number) => {
+        const d = canvas.getImageData(Math.round(x * image.width), Math.round(y * image.height), Math.max(1, Math.round(w * image.width)), Math.max(1, Math.round(h * image.height))).data;
+        return Array.from({length: d.length / 4}, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3);
+      };
+      // Share of a box that differs from the page background, read just left of the title.
+      const ground = light(0.02, boxes.title.y, 0.03, 0.01).reduce((a, b) => a + b) / light(0.02, boxes.title.y, 0.03, 0.01).length;
+      const ink = (box: {x: number; y: number; w: number; h: number}, by: number) => { const all = light(box.x, box.y, box.w, box.h); return all.filter(v => Math.abs(v - ground) > by).length / all.length; };
+      return [ink(boxes.title, 60) > 0.05 ? '' : 'name', ink(boxes.line, 30) > 0.02 ? '' : 'loading line', ink(boxes.card, 5) > 0.5 ? '' : 'trip outline'].filter(Boolean);
+    })), {jpegs: frames.map(frame => frame.jpeg), boxes});
+  } finally { await page.close(); }
+}
+
+/** The first frame the page itself drew: the one nearest its first paint, as the trace stamps a frame a few ms either side of it. */
+const firstFrame = ({frames, firstPaint}: Opening) => frames.reduce<Frame | undefined>((near, frame) => near && Math.abs(near.ms - firstPaint) <= Math.abs(frame.ms - firstPaint) ? near : frame, undefined);
+/** The frame on screen `ms` after the navigation. */
+const shownAt = (opening: Opening, ms: number) => opening.frames.filter(frame => frame.ms <= ms).at(-1);
+/** What is wrong with one opening; `ready` is the soonest this browser can draw the shell (baseline). */
+async function openingFaults(browser: Browser, opening: Opening, boxes: Boxes, ready: number) {
+  const first = firstFrame(opening);
+  const looks: [string, Frame | undefined][] = [['first frame', first], ...CHECKPOINTS.map((ms): [string, Frame | undefined] => [`${ms} ms`, shownAt(opening, ready + ms)])];
+  const drawn = looks.filter((look): look is [string, Frame] => !!look[1]), parts = await missing(browser, drawn.map(([, frame]) => frame), boxes);
+  return looks.map(([name, frame]) => { const lacks = frame ? parts[drawn.findIndex(([n]) => n === name)] : ['any frame']; return lacks.length ? `${name}: no ${lacks.join(', ')}` : ''; }).filter(Boolean);
+}
+/** The guest page with its styles inline, so only what is left in the HTML can hold up drawing. */
+const inlined: Variant = html => {
+  const css = readFileSync(join(dist, 'client', html.match(STYLESHEET)![1]), 'utf8').replace(/@import[^;]*;/g, '');
+  return html.replace(new RegExp(STYLESHEET, 'g'), (link, _href, at) => at === html.search(STYLESHEET) ? `<style>${css}</style>` : '');
+};
+/**
+ * The soonest this browser, as busy as it is now, can draw the shell: the same page and the same module scripts, waiting for
+ * one small stylesheet that is answered at once. Anything else that would hold up drawing is taken out.
+ */
+const soonest: Variant = html => inlined(html).replace(/<script(?![^>]*type="(?:module|application\/ld\+json)")[\s\S]*?<\/script>/g, '')
+  .replace('</head>', `<link rel="stylesheet" href="${html.match(STYLESHEET)![1].replace(/[^/]*$/, 'baseline.css')}"></head>`);
+async function baseline(browser: Browser) {
+  const {opening, boxes} = await record(browser, {change: soonest});
+  expect(boxes, 'the guest page has a loading shell').not.toBeNull();
+  return {ready: opening.firstPaint, boxes: boxes!};
+}
+
+test('F29 a throttled phone shows the app shell from the first frame, at 100 ms and at 500 ms', async ({browser}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
-  const scope = await guest(page);
-  await watchFirstPaint(page);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', {rate: THROTTLED_MOBILE.cpu});
-  await cdp.send('Network.emulateNetworkConditions', {offline: false, latency: THROTTLED_MOBILE.latency,
-    downloadThroughput: THROTTLED_MOBILE.downloadThroughput, uploadThroughput: THROTTLED_MOBILE.uploadThroughput});
-  // Hold the forecast so the loading state stays on screen for both captures.
-  let release = () => {};
-  const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**' + scope + 'data/san-diego*.json', async route => { await held; await route.fallback(); });
-  await page.route('**' + scope + 'data/south*.json', async route => { await held; await route.fallback(); });
-  await page.goto(scope + '?place=san-diego', {waitUntil: 'commit'});
-  // Wait for the paint, not for a time. The state was recorded once, at that paint, so waiting cannot improve it.
-  await expect.poll(() => firstPaint(page), {message: 'the page never painted any content'}).not.toBeNull();
-  const first = await firstPaint(page);
-  await info.attach('first-paint.json', {body: JSON.stringify(first), contentType: 'application/json'});
-  await info.attach('first-paint.png', {body: await page.screenshot(), contentType: 'image/png'});
-  expect(shellFirst(first), `first paint: ${JSON.stringify(first)}`).toBe(true);
-  // The page does not go blank after that while the forecast is still loading.
-  await page.waitForTimeout(400);
-  const later = await paintState(page);
-  await info.attach('still-loading.png', {body: await page.screenshot(), contentType: 'image/png'});
-  expect(painted(later), `400 ms after the first paint: ${JSON.stringify(later)}`).toBe(true);
-  release();
+  // A busy runner can only make a paint later. So the soonest of a few openings is compared with the soonest baseline: a page
+  // that makes the phone wait is late, or blank, in every one of them.
+  let ready = Infinity; const seen: string[] = [];
+  for (let opened = 0; opened < 5; opened++) {
+    const base = await baseline(browser);
+    ready = Math.min(ready, base.ready);
+    const {opening} = await record(browser), faults = await openingFaults(browser, opening, base.boxes, ready);
+    seen.push(`drawable at ${Math.round(ready)} ms, first paint at ${Math.round(opening.firstPaint)} ms${faults.length ? `; ${faults.join('; ')}` : ''}`);
+    const first = firstFrame(opening);
+    if (first) await info.attach(`first-frame-${opened + 1}.jpg`, {body: Buffer.from(first.jpeg, 'base64'), contentType: 'image/jpeg'});
+    if (!faults.length) { info.annotations.push({type: 'openings', description: seen.join(' | ')}); return; }
+  }
+  expect(seen, 'every opening was late or incomplete').toEqual([]);
 });
 
-// Negative controls for F29: the same first-paint record rejects pages that open blank or half drawn.
-test('F29 the first-paint check rejects a blank page', async ({page}, info) => {
+// Negative controls for F29: the real guest page, broken in one way each, judged by the same check.
+const BROKEN: [string, {change?: Variant; cssDelay?: number}, RegExp][] = [
+  ['waits 900 ms for its stylesheet', {cssDelay: 900}, /^100 ms: no /],
+  ['waits 2.5 s for its stylesheet', {cssDelay: 2500}, /^100 ms: no .*;500 ms: no /],
+  ['opens on its background, then draws a complete shell', {change: html => inlined(html).replace(/<main class="splash">[\s\S]*?<\/main>/, main =>
+    `<script>new PerformanceObserver(() => setTimeout(() => { document.getElementById('root').innerHTML = ${JSON.stringify(main).replaceAll('</', '<\\/')}; }, 50)).observe({type: 'paint', buffered: true})</script>`)}, /^first frame: no name, loading line, trip outline/],
+  ['never draws anything', {change: html => inlined(html).replace(/<main class="splash">[\s\S]*?<\/main>/, '')}, /^first frame: no name.*;100 ms: .*;500 ms: /],
+  ['has no trip outline', {change: html => inlined(html).replace('</head>', '<style>.splash::after{background:none!important;box-shadow:none!important}</style></head>')}, /^first frame: no trip outline;/],
+];
+for (const [name, broken, expected] of BROKEN) test(`F29 the check fails a page that ${name}`, async ({browser}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
-  const scope = await guest(page);
-  await watchFirstPaint(page);
-  const styled = '<style>body{background:#062f39}.splash::after{content:"";display:block;height:300px}</style>';
-  const splash = '<main class="splash"><h1>SkipperCast</h1><p>Opening your coast…</p></main>';
-  let body = '';
-  await page.route('**' + scope, route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width">' + body}));
-
-  // Never any content: the browser draws its background and nothing else.
-  body = styled + '<div id="root"></div>';
-  await page.goto(scope);
-  await expect.poll(() => page.evaluate(() => (window as unknown as PaintWindow).paints)).toEqual(['first-paint']);
-  expect(await paintState(page)).toEqual({splash: false, title: '', line: '', outline: 0, rootText: 0});
-  expect(shellFirst(await firstPaint(page))).toBe(false);
-
-  // Blank until a script draws the shell: complete when it appears, but the served page was empty.
-  body = styled + `<div id="root"></div><script type="module">document.getElementById('root').innerHTML = '${splash.replaceAll('</', '<\\/')}'</script>`;
-  await page.goto(scope);
-  await expect.poll(() => firstPaint(page)).toMatchObject({splash: true, outline: 300, served: false});
-  expect(painted(await paintState(page))).toBe(true);
-  expect(shellFirst(await firstPaint(page))).toBe(false);
-
-  // A splash without its outline (the skeleton missing) is not enough either.
-  body = `<div id="root">${splash}</div>`;
-  await page.goto(scope);
-  await expect.poll(() => firstPaint(page)).toMatchObject({splash: true, outline: 0, served: true});
-  expect(shellFirst(await firstPaint(page))).toBe(false);
-
-  // And the check does accept the same shell once its outline is drawn.
-  body = styled + `<div id="root">${splash}</div>`;
-  await page.goto(scope);
-  await expect.poll(() => firstPaint(page)).not.toBeNull();
-  expect(shellFirst(await firstPaint(page))).toBe(true);
+  const {ready, boxes} = await baseline(browser), {opening} = await record(browser, broken);
+  expect((await openingFaults(browser, opening, boxes, ready)).join(';')).toMatch(expected);
 });
 
 /** Computed ::after of the splash and of its first line: the skeleton and progress bar. */

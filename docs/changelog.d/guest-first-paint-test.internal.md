@@ -1,1 +1,1 @@
-- The guest first-paint browser test now judges the page at its first contentful paint instead of 100 ms after opening, so a busy CI runner no longer fails it.
+- The guest first-paint browser test now checks the frames the browser really drew, at the first paint and at 100 and 500 ms, against how fast the same runner can draw the same shell.
