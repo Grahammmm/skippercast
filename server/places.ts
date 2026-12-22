@@ -18,6 +18,8 @@ type SourceKey = keyof typeof places.sources;
 interface Page {id: string; name: string; kind: string; ref?: number;
   /** A page for several small piers: the state list numbers it covers. It has no single position. */
   members?: number[];
+  /** A page for several boat ramps, with no single position either. */
+  several?: boolean;
   /** Inside San Francisco Bay, where no forecast point of ours lies. The page says so and shows no ocean forecast. */
   bay?: boolean; point?: [number, number]; launch?: string; county?: string; port: string;
   /** A forecast point of its own, for a place no home port covers (Catalina). Its button then opens the list of places. */
@@ -43,6 +45,8 @@ const link = (url: string, text: string) => `<a href="${esc(url)}"${url.startsWi
 const row = (url: string, text: string) => link(url, text).replace('<a ', '<a style="display:inline-block;line-height:24px;margin:2px 0" ');
 const day = (iso: string) => new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(`${iso}T12:00:00Z`));
 const planner = (port: string) => `/?place=${port}&view=port`;
+/** One page for several places: no single position, so none is shown. */
+const grouped = (p: Page) => Boolean(p.members || p.several);
 /** No home port of ours stands for this place, so its links name none. */
 const portless = (p: Page) => Boolean(p.point_id || p.bay);
 const plan = (p: Page) => portless(p) ? '/?view=places' : planner(p.port);
@@ -104,12 +108,12 @@ export function placeContent(p: Page, weather: Weather | null, origin: string): 
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
   const near = PAGES.filter(o => o !== p).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
   const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
-  const facts: [string, string][] = [['Type', p.members ? 'Public piers' : pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
+  const facts: [string, string][] = [['Type', p.members ? 'Public piers' : p.several ? 'Boat ramps' : pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
     ...p.facts.map(([label, words]) => [label, words] as [string, string]),
     ...launch ? [['Address', launch.address], ...launch.trailer_parking ? [['Trailer spaces', String(launch.trailer_parking)]] : [], ...launch.boarding_floats ? [['Boarding floats', String(launch.boarding_floats)]] : [],
       ...launch.services.length ? [['Services', launch.services.map(s => s.replaceAll('-', ' ')).join(', ')]] : [], ...launch.phone ? [['Phone', launch.phone]] : []] as [string, string][] : [['County', county] as [string, string]],
     ['License', pier ? 'Not required on the pier; limits, sizes and seasons still apply' : 'Required from age 16'],
-    ...p.members ? [] : [['Approximate position', here.map(n => n.toFixed(3)).join(', ')]] as [string, string][]];
+    ...grouped(p) ? [] : [['Approximate position', here.map(n => n.toFixed(3)).join(', ')]] as [string, string][]];
   const mpas = (places.protected_areas as unknown as Record<string, [string, number][]>)[p.id]!;
   const [a, ...others] = p.qa, faq = [...pier ? [['Do you need a fishing license here?', `Not while you fish from the pier. California does not require a license on a public pier. Size limits, bag limits, report cards and seasons still apply, and you may use no more than two rods or lines. Return any crab or lobster you hook on a rod.`, 'cdfw-pier-rule'] as [string, string, SourceKey]] : [], ...others];
   const content = `<p class="small">${link('/places', 'Places to fish')} · ${coast === 'northern' ? 'Northern coast' : coast === 'mendocino' ? 'Mendocino coast' : BAY.has(county) ? 'San Francisco coast' : ['San Luis Obispo', 'Monterey', 'Santa Cruz'].includes(county) ? 'Central California' : 'Southern California'} · Updated <time datetime="${places.updated}">${day(places.updated)}</time></p>
@@ -122,7 +126,7 @@ ${forecast(p, weather)}
 <h2>${esc(a![0])}</h2><p>${esc(a![1])}</p>
 <h2>Which protected areas are near ${esc(p.name)}?</h2>
 <ul>${mpas.map(([name, d]) => `<li>${esc(name)}: ${d === 0 ? 'the place is inside it' : d < 0.1 ? 'at its edge' : `about ${far(d)} away`}</li>`).join('')}</ul>
-<p>Distances are straight lines ${p.members ? 'from the closest of these piers ' : ''}to the mapped boundary. Each area has its own rules: check the ${link('https://wildlife.ca.gov/Conservation/Marine/MPAs', 'CDFW protected area pages')} and ${link('https://wildlife.ca.gov/OceanSportfishMap', 'current ocean seasons and limits')} before you fish.</p>
+<p>Distances are straight lines ${grouped(p) ? `from the closest of these ${pier ? 'piers' : 'ramps'} ` : ''}to the mapped boundary. Each area has its own rules: check the ${link('https://wildlife.ca.gov/Conservation/Marine/MPAs', 'CDFW protected area pages')} and ${link('https://wildlife.ca.gov/OceanSportfishMap', 'current ocean seasons and limits')} before you fish.</p>
 <h2>Common questions</h2>${faq.map(([q, words]) => `<h3>${esc(q)}</h3><p>${esc(words)}</p>`).join('')}
 <h2>Other places nearby</h2><ul>${near.map(({o, d}) => `<li>${row(`/places/${o.id}`, o.name)}: ${far(d)}</li>`).join('')}</ul>
 <p>${portless(p) ? link('/ports', 'Forecasts for California ports') : link(`/ports/${p.port}`, `${portName(p.port)}: wind, tides and seasons`)}</p>
@@ -131,7 +135,7 @@ ${forecast(p, weather)}
 <ul>${fishGuides(p).map(({key, name}) => `<li>${row(`/species/${key}`, name)}</li>`).join('')}<li>${row('/species', 'All fish guides')}</li></ul>
 <h2>Sources and dates</h2><ul>${[...used].map(key => `<li>${source(key)}</li>`).join('')}</ul>
 <p class="small">An owner can close a pier or launch at any time. This page is not its live status.</p>`;
-  return {title: `${p.title} · SkipperCast`, heading: p.name, description: p.description, path, content, data: (p.members ? '' : json({'@context': 'https://schema.org', '@type': 'Place', name: p.name, url: origin + path,
+  return {title: `${p.title} · SkipperCast`, heading: p.name, description: p.description, path, content, data: (grouped(p) ? '' : json({'@context': 'https://schema.org', '@type': 'Place', name: p.name, url: origin + path,
     geo: {'@type': 'GeoCoordinates', latitude: Number(here[0].toFixed(3)), longitude: Number(here[1].toFixed(3))}, containedInPlace: {'@type': 'AdministrativeArea', name: `${county} County, California`}}))
     + json({'@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, words]) => ({'@type': 'Question', name: q, acceptedAnswer: {'@type': 'Answer', text: words}}))})};
 }

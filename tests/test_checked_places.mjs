@@ -1,4 +1,4 @@
-// AGE-3645 (Duet task Grahammmm/duet-hermes#592): the piers fact-checked in duet-hermes results/582 as place pages. Each keeps
+// AGE-3645 (Duet task Grahammmm/duet-hermes#592): the piers and boat ramps fact-checked in duet-hermes results/582 as place pages. Each keeps
 // to the page standard, stays behind the public pages switch, covers no pier twice and carries no line with an end date.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import {PLACE_PATHS, fishGuides, placeContent, placePage, placesIndex} from '../
 
 const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), json = path => JSON.parse(file(path));
 const first = json('catalog/public-places.json'), data = json('catalog/public-places-checked.json'), origin = 'https://skippercast.com';
+const piers = data.pages.filter(p => p.kind === 'pier'), ramps = data.pages.filter(p => p.kind === 'ramp');
 const sources = {...first.sources, ...data.sources}, all = [...first.pages, ...data.pages];
 const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
@@ -46,7 +47,7 @@ test('every link on a checked page goes to a page that exists', () => {
 test('one page per pier: no second page for a pier on main, and the index links each covered pier to its page', () => {
   const refs = all.flatMap(p => [...p.ref ? [p.ref] : [], ...p.members ?? []]), {content} = placesIndex(), listed = new Map(first.piers.map(p => [p[0], p]));
   assert.equal(new Set(refs).size, refs.length);
-  for (const p of data.pages) for (const ref of p.members ?? [p.ref]) {
+  for (const p of piers) for (const ref of p.members ?? [p.ref]) {
     assert.ok(listed.has(ref) && !listed.get(ref)[4], `${p.id}: ${ref} is on the state list and not closed there`);
     const name = listed.get(ref)[1].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
     assert.ok(content.includes(`href="/places/${p.id}">${name}</a>`), `${p.id}: ${name}`);
@@ -57,7 +58,7 @@ test('one page per pier: no second page for a pier on main, and the index links 
 test('the pages held back by the fact check are not here', () => {
   const held = ['Ferry Point Pier', 'Redwood City Pier', 'McNears Beach County Park Pier', 'Paradise Beach County Park Pier', 'Acqua Hotel Pier', 'Adorni Center Pier', 'Anchor Memorial Park Pier', 'Benicia Point Fishing Pier', 'Elephant Rock Pier',
     'John J Sheridan Pier', 'San Antonio Pier', 'Shollenberger Pier', 'Union Point Park Pier', 'Vallejo Launch Ramp Fishing Pier', "Veteran's Pier", 'Webster St. (Jack London) Pier'];
-  const ref = new Map(first.piers.map(p => [p[1], p[0]])), covered = new Set(data.pages.flatMap(p => p.members ?? [p.ref]));
+  const ref = new Map(first.piers.map(p => [p[1], p[0]])), covered = new Set(piers.flatMap(p => p.members ?? [p.ref]));
   for (const name of held) assert.ok(ref.has(name) && !covered.has(ref.get(name)), name);
 });
 
@@ -70,9 +71,9 @@ test('nothing here ends on a known date: no king tide closure, bar rule or crab 
 
 test('a page for several piers shows no single position, and the bay pages show no ocean forecast or marine zone', () => {
   for (const p of data.pages) {
-    const {content, data: schema} = show(p.id), words = text(content), group = Boolean(p.members);
+    const {content, data: schema} = show(p.id), words = text(content), group = Boolean(p.members || p.several);
     assert.equal(/Approximate position/.test(words), !group, p.id); assert.equal(/"@type":"Place"/.test(schema), !group, p.id);
-    assert.equal(/from the closest of these piers/.test(words), group, p.id);
+    assert.equal(/from the closest of these (piers|ramps)/.exec(words)?.[1], group ? `${p.kind}s` : undefined, p.id);
     assert.equal(/5–8 kt/.test(words), !p.bay, p.id); assert.equal(/Gale Warning/.test(words), !p.bay, p.id);
     if (p.bay) { assert.match(words, /Not on this page\. Our forecasts are for the open ocean/, p.id); assert.match(content, /href="\/\?view=places"/); assert.doesNotMatch(content, /place=pillar-point|\/ports\/pillar-point/, p.id); }
   }
@@ -86,13 +87,13 @@ test('Point Arena Pier uses the water and marine zone it stands on', async () =>
   assert.match(text(show('point-arena-pier').content), /Mendocino coast ·.*NWS San Francisco Bay Area|Mendocino coast ·.*NWS Eureka/);
 });
 
-test('each checked page lists its nearest protected areas at the published distances, from the closest pier it covers', () => {
+test('each checked page lists its nearest protected areas at the published distances, from the closest pier or ramp it covers', () => {
   const areas = new Map(), add = path => { for (const f of json(path).features) areas.set(f.properties.FULLNAME, f.geometry); };
   for (const dir of ['dist/data', ...readdirSync(new URL('../dist/regions', import.meta.url)).map(d => `dist/regions/${d}`)]) if (existsSync(new URL(`../${dir}/protected-areas.geojson`, import.meta.url))) add(`${dir}/protected-areas.geojson`);
   for (const name of ['bodega-marin', 'north-coast', 'san-francisco-bay']) add(`tests/fixtures/${name}-protected-areas.geojson`);
-  const points = json('tests/fixtures/checked-pier-positions.json');
+  const points = json('tests/fixtures/checked-pier-positions.json'), launches = json('tests/fixtures/checked-ramp-positions.json');
   for (const p of data.pages) {
-    const at = (p.members ?? [p.ref]).map(ref => points[ref]), listed = new Map(data.protected_areas[p.id]), farthest = Math.max(...listed.values());
+    const at = launches[p.id] ?? (p.members ?? [p.ref]).map(ref => points[ref]), listed = new Map(data.protected_areas[p.id]), farthest = Math.max(...listed.values());
     assert.deepEqual(p.point, at[0], p.id); assert.equal(listed.size, 3);
     for (const [name, geometry] of areas) {
       let best = Infinity;
@@ -110,4 +111,20 @@ test('each checked page lists its nearest protected areas at the published dista
       else assert.ok(best >= farthest - 0.06, `${p.id} leaves out ${name} at ${best}`);
     }
   }
+});
+
+test('the ramps: held drafts stay out, none repeats a launch on main, and each is listed with its port or county on /places', () => {
+  assert.equal(ramps.length, 15);
+  const words = JSON.stringify(ramps);
+  for (const held of ['Berkeley', 'Loch Lomond', 'Noyo', 'Richmond', 'Cabrillo Beach', 'Crescent City', 'Doran', 'Westside', 'Monterey', 'Morro Bay', 'Moss Landing', 'Oceanside', 'Pillar Point', 'Santa Barbara'])
+    assert.ok(!ramps.some(p => p.name.includes(held)), held);
+  const {content} = placesIndex();
+  for (const p of ramps) { assert.ok(content.includes(`href="/places/${p.id}"`), p.id); assert.match(text(show(p.id).content), /License Required from age 16/, p.id); }
+  assert.doesNotMatch(words, /https?:/);
+});
+
+test('a ramp page says what is closed: Davies in Long Beach and the Oyster Point fuel dock', () => {
+  assert.match(placePage('long-beach-boat-ramps').answer, /Davies was closed for rebuilding when checked December 22, 2026/);
+  assert.match(text(show('oyster-point-ramp').content), /Fuel None: a harbor notice closed the fuel dock on April 2, 2019/);
+  assert.match(text(show('santa-cruz-harbor-ramp').content), /shoals heavily from November through May/);
 });
