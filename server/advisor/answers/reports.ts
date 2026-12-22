@@ -90,9 +90,9 @@ function counts(json: string): DailySkipperReport['counts'] {
   } catch { return []; }
 }
 
-/** Is a season open on `date`? null when the row has no window (year-round unless bag 0). MM-DD or ISO bounds. */
+/** Is a season open on `date`? null when the row has no window (year-round). MM-DD or ISO bounds. */
 export function seasonOpen(rule: {season_open: string | null; season_close: string | null; bag_limit: number | null}, date: string): boolean | null {
-  if (rule.bag_limit === 0 && !rule.season_open) return false;
+  if (rule.bag_limit === 0) return false; // no take, whatever dates the row carries
   if (!rule.season_open || !rule.season_close) return null;
   const md = (s: string) => s.length === 10 ? s : `${date.slice(0, 4)}-${s}`;
   const open = md(rule.season_open), close = md(rule.season_close);

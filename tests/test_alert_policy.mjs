@@ -2,7 +2,7 @@
 // Pure synthetic fixtures only (no network, no real records).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assessTrip, alertDecision, alertMessage, windowInstants} from '../server/alert-policy.ts';
+import {assessTrip, alertDecision, alertMessage, dateInZone, windowInstants} from '../server/alert-policy.ts';
 import {LONG_PERIOD_SWELL} from '../web/score.ts';
 
 const WAVE = ['ncep_gfswave016', 'ecmwf_wam'], ALL = ['gfs_global', 'ecmwf_ifs025', ...WAVE];
@@ -30,6 +30,20 @@ const check = (t, intel = intelligence(t), {reg = region, r = rules, adv = [], n
 const only = (model, epochs, sample) => (m, e) => m === model && epochs.has(e) ? sample : null;
 const at = (t, h) => new Set(epochAt(t, h));
 const note = (h, height = '2.5', period = '15') => `Long-period swell (${height} ft at ${period} s) at ${h}; surge and entrance conditions need a separate check.`;
+
+test('one check of a trip makes no new time formatters once its time zone is known', () => {
+  const Real = Intl.DateTimeFormat;
+  let made = 0;
+  const count = zone => { made = 0; const reg = makeRegion(zone); check(trip, intelligence(trip, () => null, {reg}), {reg}); return made; };
+  Intl.DateTimeFormat = new Proxy(Real, {construct(target, args) { made++; return Reflect.construct(target, args); }});
+  try {
+    count('America/Los_Angeles');
+    assert.deepEqual([count('America/Los_Angeles'), count('Pacific/Honolulu'), count('Pacific/Honolulu'), count('America/Los_Angeles')], [0, 2, 0, 0], 'two for each new zone, a day and an hour');
+  } finally { Intl.DateTimeFormat = Real; }
+  // Kept by zone: the same moment stays another day and hour elsewhere.
+  assert.deepEqual([dateInZone(Date.parse('2026-11-02T08:30Z'), 'America/Los_Angeles'), dateInZone(Date.parse('2026-11-02T08:30Z'), 'Pacific/Honolulu')], ['2026-11-02', '2026-11-01']);
+  assert.equal(windowInstants(trip.date, 'Pacific/Honolulu', 7, 7)[0] - windowInstants(trip.date, 'America/Los_Angeles', 7, 7)[0], 2 * 3600);
+});
 
 test('long_period_threshold_and_pairing', () => {
   assert.deepEqual(LONG_PERIOD_SWELL, {height: 2.5, period: 15});
