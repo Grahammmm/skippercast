@@ -4,8 +4,7 @@
 const kinds=['posted','withdrawn','declined'];
 // Any four years contain one leap day.
 export const retain=1461*86400000;
-// An agreement opens AI on one browser for a year, then it is asked again.
-export const term=365*86400000;
+export const dayOf=t=>new Date(t).toISOString().slice(0,10);
 const last="MAX(created,COALESCE((SELECT MAX(at) FROM events e WHERE e.id=r.id AND kind='posted'),0))";
 
 export async function call(store,body){
@@ -22,18 +21,16 @@ export class ChatConsent {
     // The wording version denotes every confirmation on that form.
     this.sql('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, created INTEGER NOT NULL, version TEXT NOT NULL, credit TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS events (id TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (id,kind,at))');
-    this.sql('CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT NOT NULL, terms TEXT NOT NULL, optout INTEGER)');
+    this.sql('CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT NOT NULL, terms TEXT NOT NULL, optout TEXT)');
   }
   // Four years after the last post, or after the submission if never posted.
-  // For an agreement, four years after the last day it could be used.
+  // Agreements stay. How long to keep them is the owner's decision.
   clean(now){
     this.sql('DELETE FROM records AS r WHERE '+last+'<=?',now-retain);
     this.sql('DELETE FROM events WHERE id NOT IN (SELECT id FROM records)');
-    this.sql('DELETE FROM agreements WHERE at<=?',now-term-retain);
   }
   async schedule(){
-    const [{next}]=this.sql('SELECT MIN(due) AS next FROM (SELECT '+last+'+? AS due FROM records r ' +
-      'UNION ALL SELECT at+? FROM agreements)',retain,term+retain);
+    const [{next}]=this.sql('SELECT MIN('+last+')+? AS next FROM records r',retain);
     if(next!=null && (await this.storage.getAlarm()??Infinity)>next)await this.storage.setAlarm(next);
   }
   async alarm(){
@@ -50,14 +47,24 @@ export class ChatConsent {
     await this.schedule();
     return Response.json(result,{headers:{'Cache-Control':'no-store'}});
   }
-  dispatch({op,id,at,version,terms,events,ids},now){
+  dispatch({op,id,at,version,terms,sent,events,ids},now){
     if(op==='agree'){
       this.sql('INSERT INTO agreements VALUES (?,?,?,?,NULL)',id,at,version,terms);
       return {status:201};
     }
-    if(op==='optout')return {status:this.sql('UPDATE agreements SET optout=COALESCE(optout,?) WHERE id=? RETURNING id',now,id).length?204:404};
+    // The Terms count from the day the guest sent it, not the day we read
+    // it. A second entry corrects the first. A guest's calendar can be a
+    // day behind UTC.
+    if(op==='optout'){
+      const [agreement]=this.sql('SELECT at FROM agreements WHERE id=?',id);
+      if(!agreement)return {status:404};
+      if(!Number.isFinite(Date.parse(sent)) || dayOf(Date.parse(sent))!==sent || sent<dayOf(agreement.at-86400000) || sent>dayOf(now))
+        return {status:400};
+      this.sql('UPDATE agreements SET optout=? WHERE id=?',sent,id);
+      return {status:204};
+    }
     if(op==='view'){
-      const [agreement]=this.sql('SELECT *,at+? AS until FROM agreements WHERE id=?',term+retain,id);
+      const [agreement]=this.sql('SELECT * FROM agreements WHERE id=?',id);
       if(agreement)return {status:200,agreement};
       const [record]=this.sql('SELECT *,'+last+'+? AS until FROM records r WHERE id=?',retain,id);
       return record?{status:200,record,events:this.sql('SELECT kind,at FROM events WHERE id=? ORDER BY at,kind',id)}:{status:404};

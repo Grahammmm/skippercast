@@ -10,8 +10,8 @@ const natural=n=>Number.isSafeInteger(n) && n>=0;
 const iso=now=>new Date(now).toISOString();
 const key=now=>'budget:'+iso(now).slice(0,10);
 
-// December uses the credit G approved. Every later UTC month needs its own
-// amount from G in the Worker settings, for example "2027-01:100" for $100.
+// December uses the credit the owner approved. Every later UTC month needs
+// its own amount in the Worker settings, for example "2027-01:100" for $100.
 // A missing, mistyped, expired or larger amount funds nothing, so an old
 // approval can never renew itself.
 const ceiling=500;
