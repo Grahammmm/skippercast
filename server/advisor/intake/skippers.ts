@@ -29,7 +29,7 @@ import type {StringKey} from '../strings.ts';
 import {resolveLinks, portRegion, portName, PORT_IDS} from '../links.ts';
 import {findPort, fold} from '../answers/resolve.ts';
 import {e164} from '../contacts.ts';
-import {normalizeCommand} from '../intents.ts';
+import {parseCommand} from '../intents.ts';
 import {sha256} from '../ids.ts';
 import type {Action, AdvisorContactRow, AdvisorSettings, EngineResult, FlowState, Language, NewBoat} from '../types.ts';
 import type {Flow, FlowContext} from '../engine.ts';
@@ -189,7 +189,7 @@ export const revokeConsent = (boatId: string, now: number): Action[] => [{type: 
  * after the stop, and only then does the consumer look for the boat: no photo work, not even that read, may hold up the
  * stop. It runs again for a contact already stopped (engine.ts), so a retry finishes photo work that failed.
  */
-export const revokePhotos = (text: string): Action[] => normalizeCommand(text) === 'revoke' ? [{type: 'photos_revoke'}] : [];
+export const revokePhotos = (text: string): Action[] => parseCommand(text) === 'stop' && /\brevoke\b/i.test(text) ? [{type: 'photos_revoke'}] : [];
 
 /** True for a verified boat (05 § Verification): only these are named by the tools and listed by get_trips. */
 export const isVerified = (status: string | null | undefined): boolean => status === VERIFIED;

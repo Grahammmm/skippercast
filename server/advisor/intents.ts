@@ -75,7 +75,7 @@ export const normalizeCommand = (text: string): string => String(text ?? '').nor
  */
 const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
   en: [
-    /^(?:stop|unsubscribe|opt out)$/,                     // with a "please", which optOutLanguage drops
+    /^(?:stop|unsubscribe|opt out)$/,                     // "can you stop?": optOutLanguage drops the rest
     /^(?:stop|quit) (?:texting|messaging|contacting)(?: me| us)?(?: any ?more| again)?$/,
     /^(?:stop|quit) sending(?: me| us)?(?: these| any| any more| more| all| your| the)? (?:texts?|messages?|sms)(?: any ?more)?$/,
     /^stop (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
@@ -99,6 +99,9 @@ const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
 };
 const POLITE_START = /^(?:(?:please|pls|plz|just|por favor|(?:can|could|will|would) (?:you|u)) )+/, POLITE_END = /(?: (?:please|pls|plz|now|thanks|thank you|por favor|gracias))+$/;
 
+/** A plain STOP word with a "please", or said twice. */
+const STOP_WORD = /^(?:(?:please|pls|plz) )*(stop all|stopall|stop|unsubscribe|cancel|end|quit|revoke|opt ?out)(?: \1)*(?: (?:please|pls|plz|now|thanks|thank you))*$/;
+
 /** A question that asks us to stop ("can you stop texting me?"), not one about texts ("no more texts?"). */
 const ASKS_US = /^(?:please|pls|plz|(?:can|could|will|would) (?:you|u)) |\b(?:me|us)\b/;
 
@@ -107,6 +110,9 @@ export function optOutLanguage(text: string): 'en' | 'es' | null {
   const value = String(text ?? '');
   if (value.length > 100) return null;
   const all = value.normalize('NFD').replace(/[\p{M}'\u2019]+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // "Stop?" can only mean one thing here; "cancel?" may be about a trip.
+  const word = STOP_WORD.exec(all)?.[1];
+  if (word && (!value.includes('?') || /^(?:stop|unsub|opt)/.test(word))) return 'en';
   if (value.includes('?') && !ASKS_US.test(all)) return null;
   const words = all.replace(POLITE_START, '').replace(POLITE_END, '');
   return OPT_OUT.es.some(p => p.test(words)) ? 'es' : OPT_OUT.en.some(p => p.test(words)) ? 'en' : null;

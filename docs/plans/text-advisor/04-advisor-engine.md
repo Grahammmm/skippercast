@@ -275,7 +275,8 @@ and the web chat route). Where the code differs from the text above:
   answered with the forget prompt (`intent = 'forget.ask'`). `optout`, `opt out`
   and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). An
   opt-out in other words stops too, in either language, when it is the whole message ("stop texting me",
-  "please stop", "darme de baja", "no más mensajes"; `OPT_OUT`). `BAJA` alone does not: it is a place. On Twilio SMS the
+  "please stop", "darme de baja", "no más mensajes"; `OPT_OUT`), and so does a stop word with a "please", said twice,
+  or "Stop?" (`STOP_WORD`). `BAJA` alone does not: it is a place. On Twilio SMS the
   engine skips its own STOP confirmation for the words Twilio answers itself
   (03 § Twilio "As built"). STOP is decided before the engine reads anything
   from the database, so nothing can hold it up (02 § STOP). HELP is the

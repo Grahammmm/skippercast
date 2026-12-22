@@ -500,7 +500,10 @@ was sent later: `applyStart` reads the person's later texts and changes nothing
 when one of them is a STOP, handled or not. Any other text to them, such as the
 answer to an older question, is refused too while their last STOP or START is a
 STOP we have stored but not handled (error `stop-waiting`). The other way round, a STOP handled
-after a later START still stops: when in doubt, no texts. A STOP from a blocked
+after a later START still stops: when in doubt, no texts. A STOP whose text gets no
+turn (replies, the advisor or the channel switched off, or every try failed) is
+saved before its row is closed; if that fails too, the row stays `queued` and
+keeps holding everything back. A STOP from a blocked
 contact is not answered, and holds when the block is lifted.
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2

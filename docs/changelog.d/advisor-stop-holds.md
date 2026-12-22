@@ -1,1 +1,1 @@
-- Text Advisor (preview): a STOP now holds when an older START or YES is handled after it, and when it was sent while blocked.
+- Text Advisor (preview): a STOP now holds when an older START or YES is handled after it, when it was sent while blocked, and when its text could not be handled.

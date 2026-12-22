@@ -209,7 +209,8 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
   const optOut = {
     en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
       'do not contact me', 'No more texts.', 'I want to unsubscribe', 'unsubscribe me', 'please opt me out', 'remove me from your list', 'Take me off this list', 'leave me alone',
-      'Can you stop texting me?', 'could you please take me off your list?', 'Please stop texting me?', 'would you stop', "I don't want any more texts", 'I do not want to receive these messages anymore'],
+      'Can you stop texting me?', 'could you please take me off your list?', 'Please stop texting me?', 'would you stop', "I don't want any more texts", 'I do not want to receive these messages anymore',
+      'quit please', 'Cancel, please', 'please end', 'revoke please', 'stopall please', 'Stop all', 'STOP STOP', 'stop stop stop!!', 'STOP?', 'unsubscribe?', 'opt out?'],
     es: ['Darme de baja', 'quiero darme de baja', 'dame de baja por favor', 'Alto, por favor', 'Deja de escribirme', 'dejen de mandarme mensajes', 'No me escribas más', 'no me mandes mas mensajes',
       'ya no me envíen mensajes', 'No más mensajes', 'no quiero recibir más mensajes', 'Ya no quiero mensajes'],
   };
@@ -218,7 +219,7 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
     assert.equal(optOutLanguage(text), language, text);
   }
   for (const text of ['stop by the dock at noon', 'where do I stop for bait', 'no more wind please', 'no more rockfish', 'stop sending the rockfish report to my deckhand', "don't stop texting me",
-    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'unsubscribe?', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
+    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'cancel?', 'can you cancel?', 'season end?', 'the bite just quit', 'stop all the rockfish talk', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
     'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '']) assert.equal(parseCommand(text), null, text);
 });
 
@@ -241,6 +242,7 @@ dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word
   assert.match(texts(start)[0], /Msg & data rates may apply\. Reply HELP for help, STOP to opt out\./);
   // On Twilio SMS, Twilio confirms its own STOP words and refuses ours (21610): only the status changes.
   const tw = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}});
+  assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, 'revoke please'))).actions, [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: t('en', 'stop_done')}, {type: 'photos_revoke'}], 'not a Twilio word, so we confirm it');
   for (const w of ['stop', 'STOP ', 'Unsubscribe', 'optout', 'REVOKE']) assert.deepEqual((await run(tw.env, contactRow(tw.sql), inbound(tw.sql, w))).actions,
     [{type: 'set_status', status: 'stopped'}, ...(w === 'REVOKE' ? [{type: 'photos_revoke'}] : [])], w);
   // AGE-6621: it does not know the Spanish words, two words or a full stop, so silence here would be the only answer.

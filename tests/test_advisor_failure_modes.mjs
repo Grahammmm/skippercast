@@ -297,6 +297,34 @@ dbTest('a STOP that is stored but not handled yet already holds back every other
   assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
 });
 
+// AGE-6621: a text that gets no turn is never handled later, so the opt-out in it has to be saved on the way out.
+dbTest('an opt-out that never gets a turn is saved: every try failed, the advisor switched off, or the private preview switched on', async () => {
+  for (const body of ['STOP', 'please stop texting me']) {
+    const l = line();
+    await l.known();
+    const stop = await l.text(body);
+    l.broken = /^UPDATE advisor_contacts SET status='stopped'/;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.equal(await l.run(stop, attempt), 'retry', `${body}, attempt ${attempt}`);
+    await l.dead(stop);
+    assert.deepEqual([l.contact().status, l.row(stop).status], ['active', 'queued'], 'not saved yet, so it still counts as waiting');
+    assert.deepEqual(await l.say('HELP'), [], 'and holds everything back');
+    l.broken = null;
+    await l.dead(stop);
+    assert.deepEqual([l.contact().status, l.row(stop).status, l.handset], ['stopped', 'failed', []], `${body}: saved, with no apology`);
+    assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+    for (const off of [{TEXT_ADVISOR_ENABLED: 'false'}, {ADVISOR_WEB_INVITE: 'invite-code-0123456789'}]) {
+      const off1 = line(), name = `${body}, ${Object.keys(off)}`;
+      await off1.known();
+      const [question, late] = [await off1.text(QUESTION), await off1.text(body)];
+      Object.assign(off1.env, off);
+      assert.equal(await off1.run(question), 'ack');
+      assert.deepEqual([off1.row(question).status, off1.contact().status], ['dropped', 'active'], name);
+      assert.equal(await off1.run(late), 'ack');
+      assert.deepEqual([off1.row(late).status, off1.contact().status, off1.handset], ['dropped', 'stopped', []], name);
+    }
+  }
+});
+
 // 04 § Spend and caps: ADVISOR_DAILY_LLM_PER_CONTACT is counted just before the call; each capped reply goes out once a day.
 dbTest('five questions handled at the same moment cannot pass the daily model cap, and the limit is said once', async () => {
   const l = line({ADVISOR_DAILY_LLM_PER_CONTACT: '2'});
