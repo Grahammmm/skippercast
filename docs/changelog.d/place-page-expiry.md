@@ -1,0 +1,1 @@
+- Place pages drop a coast warning or an outdated line at the minute it ends, also in a copy the browser kept. A forecast table is no longer kept past its hour.

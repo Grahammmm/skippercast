@@ -228,7 +228,8 @@ test('thin_all_advisor_paths: daily inputs hold the same way, project the reason
   const missing = await inputs(feed(), daily({zones: ['PZZ645']})), failed = await inputs(feed(), null);
   for (const out of [missing, failed]) assert.deepEqual([out.conditions.available, out.conditions.day.comfort, out.conditions.day[HELD]], [true, 'bumpy', NO_ALERTS]);
   assert.deepEqual(Object.keys(missing.conditions.day).sort(), ['comfort', 'comfort_held', 'sea_period_s', 'seas_ft', 'wind_from', 'wind_kt'], 'no new day key');
-  assert.deepEqual(Object.keys(missing.conditions).sort(), ['advisories', 'available', 'day']);
+  assert.deepEqual(Object.keys(missing.conditions).sort(), ['advisories', 'alerts_unchecked', 'available', 'day']);
+  assert.deepEqual(Object.keys(ok.conditions).sort(), ['advisories', 'available', 'day'], 'a complete check adds nothing');
   // A known warning wins over the holds here too, and an old run is Unknown with its age.
   const warned = await inputs(feed(), daily({zones: ['PZZ645'], over: {PZZ645: {data: {alerts: [SCA]}}}}));
   assert.deepEqual([warned.conditions.day.comfort, HELD in warned.conditions.day, warned.conditions.advisories], ['rough', false, ['Small Craft Advisory']]);

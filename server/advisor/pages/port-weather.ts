@@ -74,13 +74,16 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
       sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
     for (const row of obs.data.observations) {
-      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !Number.isFinite(row.WTMP)) continue;
+      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !Number.isFinite(row.WTMP) || row.WTMP < -3 || row.WTMP >= 45) continue;
       const at = stationClock(row.time);
       if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
     }
   }
   return water;
 }
+
+/** A height no California tide reaches means the series is broken, so its times are not used either (the guest app's rule). */
+const plausibleTides = (rows: unknown): boolean => Array.isArray(rows) && rows.every(row => !(Math.abs(row?.height_ft) >= 30));
 
 async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, point: ForecastPoint | undefined, now: number, read: FeedReader) {
   const buoy = stations?.nearshore_buoy, tide = stations?.tide, primary = feed?.sources?.tides;
@@ -107,7 +110,7 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   const tides = !local ? primary : freshForPage(extra?.generated_at, now, limit) ? extra?.sources?.tides : null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
   const matched = tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
-      sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
+      sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && plausibleTides(tides.data.predictions)
       && freshForPage(retrieved, now, limit);
   if (tide && matched) {
     for (const row of tides.data.predictions) {
