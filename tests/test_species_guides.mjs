@@ -27,23 +27,35 @@ const get = (path, env) => worker.fetch(new Request(origin + path), {ASSETS: {fe
 const text = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 
 test('each guide is one new fish with a short answer, official sources and no size, limit or catch claim', () => {
-  assert.equal(Object.keys(guides).length, 12);
+  assert.equal(Object.keys(guides).length, 42);
   for (const [key, g] of Object.entries(guides)) {
     assert.ok(!Object.hasOwn(pages, key) && !ALL_SPECIES_KEYS.has(key), `${key} has no other page and is not a photo target`);
     assert.ok(g.rules_key === null || rows.some(r => r.species_key === g.rules_key), `${key}: rules rows for ${g.rules_key}`);
     assert.match(g.checked, /^2026-\d\d-\d\d$/, key);
     assert.ok(g.sources.length, key);
-    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|cdfwmarine\.wordpress\.com|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu)\//, `${key}: ${url}`);
+    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|cdfwmarine\.wordpress\.com|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu|oehha\.ca\.gov|www\.aquariumofpacific\.org)\//, `${key}: ${url}`);
     const sentences = g.description.en.split(/(?<=\.)\s+/);
     assert.ok(sentences.length >= 2 && sentences.length <= 4, `${key}: ${sentences.length} sentences`);
     assert.ok(g.description.en.split(/\s+/).length <= 60, `${key}: the answer fits the page standard's 60 words`);
     assert.ok(g.related.length >= 4 && g.related.every(k => k !== key && SPECIES_PAGE_KEYS.includes(k)), `${key}: four pages to read next`);
     assert.match(g.facts.scientific, /^[A-Z][a-z]+ [a-z]+$/, key);
     assert.doesNotMatch(Object.values(g.facts).join(' '), /limit|legal|minimum|keep/i, `${key}: facts are not rules`);
-    assert.equal(g.cues.en.length, g.cues.es.length, key);
-    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...g.cues.es, g.guide.where, g.guide.when, g.guide.bait ?? ''].join(' ');
+    if (g.description.es || g.cues.es || g.names.es) assert.ok(g.description.es && g.names.es && g.cues.en.length === g.cues.es.length, `${key}: Spanish is whole or absent`);
+    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...(g.cues.es ?? []), ...Object.values(g.guide).filter(Boolean)].join(' ');
     assert.doesNotMatch(words, /\d\s*-?(?:in\b|inch|pulg)|\blimit|\blegal|\bfree\b|gratis|hot ?spot|guarantee|best spot|\d\s*%|\bbag\b/i, key);
   }
+});
+
+// The state's posters, read 2026-12-22: San Francisco Bay (April 2023), San Diego Bay (July 2018), Santa Monica to Seal Beach.
+test('a fish the state says not to eat says so, and every crab, clam and scallop has a health line', () => {
+  assert.match(guides['shiner-perch'].guide.eat, /^In San Francisco Bay and San Diego Bay, the state tells everyone not to eat shiner perch\./);
+  assert.match(guides['white-croaker'].guide.eat, /tells everyone not to eat white croaker/);
+  for (const key of ['brown-smoothhound', 'leopard-shark', 'striped-bass', 'china-rockfish', 'yellowfin-croaker', 'pacific-mackerel']) assert.match(guides[key].guide.eat, /tells women aged 18 to 49 and children not to eat/, key);
+  for (const key of ['red-rock-crab', 'sheep-crab', 'pismo-clam', 'rock-scallop']) {
+    assert.match(guides[key].guide.eat, /before you eat any/, key);
+    assert.ok(guides[key].sources.includes('https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories'), key);
+  }
+  for (const [key, g] of Object.entries(guides)) if (/serving|the state tells|open coast/.test(g.guide.eat ?? '')) assert.ok(g.sources.some(url => url.startsWith('https://oehha.ca.gov/')), `${key}: advice names its source`);
 });
 
 test('every alias leads to a page that exists, and never hides one', () => {
@@ -75,7 +87,7 @@ test('guide pages answer first, show source and date, lead to the planner, and s
       assert.match(seen.slice(answer), /Source: .{5,200}checked Dec 22, 2026/, key);
       assert.match(page, /<a class="adv-button" href="\/\?view=places">Pick a port and plan a day<\/a>/, key);
       assert.equal(page.match(/<h1>/g).length, 1, key);
-      const spoken = /^(California|Pacific|Pismo)/.test(g.names.en) ? g.names.en : g.names.en.toLowerCase();
+      const spoken = /^(California|China|Pacific|Pismo)/.test(g.names.en) ? g.names.en : g.names.en.toLowerCase();
       for (const question of [`Where can you catch ${spoken}?`, `When is the best time to catch ${spoken}?`]) assert.ok(page.includes(`${question}</h2>`), `${key}: ${question}`);
       for (const k of g.related) assert.ok(page.includes(`href="/species/${k}"`), `${key} -> ${k}`);
       for (const part of [...Object.values(g.guide), ...Object.values(g.facts)]) if (part) assert.ok(seen.includes(part), `${key}: ${part}`);
@@ -85,6 +97,14 @@ test('guide pages answer first, show source and date, lead to the planner, and s
       assert.match(rules, /https:\/\/wildlife\.ca\.gov\//, key);
       assert.equal(rules.includes('No rule on file for this species yet.'), g.rules_key === null, key);
       assert.doesNotMatch(seen, /\bfree\b/i, key);
+      if (g.guide.how) assert.ok(page.includes(`How do people catch ${spoken}?</h2>`), key);
+      if (g.guide.apart) assert.ok(page.includes(`How do you tell ${spoken} from similar fish?</h2>`), key);
+      if (g.guide.eat) assert.ok(page.includes(`What is the state’s eating advice for ${spoken}?</h2>`), key);
+      if (!g.description.es) {
+        const es = await (await get(`/species/${key}?lang=es`, env)).text();
+        assert.ok(es.includes(`<p lang="en">${g.description.en.replaceAll("'", '&#39;')}</p>`), `${key}: English text is marked as English on the Spanish page`);
+        assert.doesNotMatch(es, />undefined<|undefined:/, key);
+      }
     }
     const moved = await get('/species/calico-bass?lang=es', env);
     assert.deepEqual([moved.status, moved.headers.get('location')], [301, '/species/kelp-bass?lang=es']);

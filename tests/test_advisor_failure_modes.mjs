@@ -15,9 +15,10 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {consumeAdvisor, consumeAdvisorDeadLetters, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} = await import('../server/advisor/consumer.ts');
+const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} = await import('../server/advisor/consumer.ts');
 const {engineHandler} = await import('../server/advisor/engine.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
+const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
@@ -49,7 +50,7 @@ const sign = (path, params, token = AUTH) => createHmac('sha1', token)
 function line(vars = {}) {
   const {sql, db} = advisorDatabase(), queue = [], handset = [], tries = [];
   let accepted = 0;
-  const l = {sql, db, queue, handset, tries, now: T0, broken: null, asked: 0, twilio: null, model: async () => answer('An improved clinch knot.')};
+  const l = {sql, db, queue, handset, tries, now: T0, broken: null, after: null, asked: 0, twilio: null, model: async () => answer('An improved clinch knot.')};
   const fetcher = async (_url, init) => {
     const form = new URLSearchParams(init.body);
     tries.push(form.get('Body'));
@@ -58,8 +59,14 @@ function line(vars = {}) {
     handset.push(form.get('Body'));
     return reply(201, {sid: sid(9000 + ++accepted), status: 'queued', error_code: null});
   };
-  // The database, failing any statement that `broken` matches.
-  const flaky = {prepare(q) { if (l.broken?.test(q)) throw Error('D1_ERROR: storage timeout'); return db.prepare(q); }, batch: q => db.batch(q)};
+  // The database, failing any statement that `broken` matches. `after(query)` runs when a statement, or a whole batch, is done.
+  let batching = false;
+  const flaky = {prepare(q) {
+    if (l.broken?.test(q)) throw Error('D1_ERROR: storage timeout');
+    const statement = db.prepare(q);
+    for (const method of ['first', 'all', 'run']) { const call = statement[method]; statement[method] = async () => { const r = await call.call(statement); if (!batching) await l.after?.(q); return r; }; }
+    return statement;
+  }, async batch(q) { batching = true; let r; try { r = await db.batch(q); } finally { batching = false; } await l.after?.('batch'); return r; }};
   const twilio = createTwilio({fetcher});
   const env = {ASSETS, TEXT_ADVISOR_ENABLED: 'true', ADVISOR_CHANNEL: 'twilio', DB: flaky, ADVISOR_PHONE_KEY: KEY, ADVISOR_WEBHOOK_TOKEN: TOKEN, ADVISOR_NUMBER: OURS,
     TWILIO_ACCOUNT_SID: SID, TWILIO_AUTH_TOKEN: AUTH, TWILIO_FROM: OURS, ANTHROPIC_API_KEY: 'test-key', ADVISOR_MEDIA: fakeBucket(), ADVISOR_QUEUE: {async send(b) { queue.push(b.message_id); }}, ...vars};
@@ -67,6 +74,7 @@ function line(vars = {}) {
     engine: {clock: () => l.now, sleep: async () => {}, fetcher: async (_url, init) => { l.asked++; return l.model(init); }}};
   let n = 0;
   l.env = env;
+  l.adapter = twilio;
   l.params = (body, id = sid(++n)) => ({MessageSid: id, SmsSid: id, AccountSid: SID, From: PHONE, To: OURS, Body: body, NumMedia: '0'});
   l.post = (params, {path = INBOUND, signature = sign(path, params)} = {}) => quiet(() => worker.fetch(new Request(`https://skippercast.com${path}`, {method: 'POST', body: new URLSearchParams(params),
     headers: {'cf-connecting-ip': '203.0.113.9', ...(signature === null ? {} : {'X-Twilio-Signature': signature})}}), env));
@@ -91,6 +99,8 @@ function line(vars = {}) {
   l.out = id => sql.prepare("SELECT status,error,body,provider_id FROM advisor_messages WHERE direction='out' AND in_reply_to=? ORDER BY rowid").all(id).map(r => ({...r}));
   return l;
 }
+/** How many opt-outs are noted as waiting (channels/claim.ts). */
+const notes = (l, id = l.contact().id) => l.sql.prepare('SELECT COUNT(*) n FROM job_state WHERE key LIKE ?').get(`advisor.stopwait.${id}.%`).n;
 const gate = () => { let open; const wait = new Promise(resolve => { open = resolve; }); return {wait, open}; };
 
 const LONG = 'A sentence about rigs. '.repeat(55);   // three SMS parts
@@ -271,6 +281,317 @@ dbTest('a question still waiting in the queue when STOP is handled is never answ
   await l.dead(failing);
   assert.equal(l.asked, 0, 'no model call');
   assert.equal(l.handset.length, texts);
+});
+
+// 02 § STOP: the queue does not keep order, so an older text can be handled while the STOP still waits.
+dbTest('a STOP counts from the moment it is stored: every older text is held back, and a START sent after it works', async () => {
+  for (const [older, stop] of [['START', 'STOP'], ['HELP', 'STOP'], [QUESTION, 'STOP'], ['START', 'please stop texting me']]) {
+    const l = line();
+    await l.known();
+    const first = await l.text(older), waiting = await l.text(stop);
+    assert.equal(l.contact().status, 'stopped', 'before any turn');
+    assert.equal(await l.run(first), 'ack', older);
+    assert.deepEqual([l.handset, l.asked], [[], 0], `${older}, then ${stop}`);
+    await l.run(waiting);
+    assert.equal(l.contact().status, 'stopped');
+    // Twilio confirms its own word; ours is the last text for the others, once.
+    assert.deepEqual(l.handset, stop === 'STOP' ? [] : [t('en', 'stop_done')]);
+    await l.say(stop);
+    assert.equal(l.handset.length, stop === 'STOP' ? 0 : 1, 'a second STOP is not answered');
+    assert.deepEqual(await l.say('START'), [t('en', 'welcome')], 'a later START works as before');
+  }
+  // A STOP whose queue entry was lost does not silence someone who came back.
+  const l = line();
+  await l.known();
+  await l.text('STOP');
+  assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+  assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
+});
+
+// #4735 RETURN 1: a STOP could be stored between a text's last look at the contact and the call to Twilio. That look now marks
+// the text as being handed over, and a STOP is not stored while a mark is live (channels/claim.ts). Here a signed STOP arrives
+// after each database step of the older work in turn, the mark included: after() runs when the step is done and before our
+// code has its result. Every call to Twilio then checks that no STOP is stored yet. Each step runs twice: with a sender that
+// goes on at once, and with one that stalls until the STOP is stored, however long that takes.
+dbTest('a STOP that arrives at any step of an older text, retry, held text or apology: no text is handed to Twilio once it is stored', async () => {
+  const failing = async () => reply(500, {type: 'error'});
+  const kinds = {
+    'START from someone who had stopped': {async before(l) { await l.say('STOP'); return l.text('START'); }, texts: 1},
+    HELP: {before: l => l.text('HELP'), texts: 1},
+    'an answer': {before: l => l.text(QUESTION), texts: 1},
+    'a long answer': {before: l => l.text(QUESTION), work: (l, id) => l.run(id, 1, {handler: async ({contact}) => ({intent: 'test', actions: contact.status === 'active' ? [{type: 'send_text', text: LONG}] : []})}), texts: 3},
+    'a refused text sent again': {async before(l) {
+      const id = await l.text('HELP');
+      l.twilio = async () => reply(429, {code: 20429, status: 429});
+      await l.run(id); l.twilio = null;
+      l.sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id=?").run(id);
+      return id;
+    }, work: (l, id) => l.run(id, 2), texts: 1},
+    'a held text': {async before(l) {
+      const id = await l.text('HELP');
+      l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) VALUES('held1',?,'out','sms','Held.','held',?,?)").run(l.contact().id, id, iso(l.now));
+      l.sql.prepare("UPDATE advisor_messages SET status='done' WHERE id=?").run(id);
+      return id;
+    }, work: l => quiet(() => releaseHeld(l.env, {channelFor: () => l.adapter, sleep: async () => {}, now: () => l.now})), texts: 1},
+    'an apology': {async before(l) { l.model = failing; return l.text(QUESTION); }, work: (l, id) => l.dead(id), texts: 1},
+  };
+  const STOP_TEXT = 'please stop texting me';
+  for (const [name, {before, work = (l, id) => l.run(id), texts}] of Object.entries(kinds)) for (const stalls of [false, true]) {
+    let waits = 0, steps = 0;
+    for (let k = 1; k <= steps + 1; k++) {
+      const l = line();
+      await l.known();
+      const id = await before(l), stored = () => l.sql.prepare('SELECT id FROM advisor_messages WHERE body=?').get(STOP_TEXT)?.id;
+      l.handset.length = 0;
+      let step = 0, stop = null;
+      const crossed = [];
+      l.twilio = async form => { if (stored()) crossed.push(form.get('Body')); return null; };
+      const hook = async query => {
+        if (stop || ++step !== k) return;
+        stop = {query, active: l.contact().status === 'active'};
+        const tried = gate();
+        l.after = async q => { if (q === 'batch') tried.open(); };
+        stop.posted = l.post(l.params(STOP_TEXT));
+        await tried.wait;
+        if (!stored()) {
+          waits++;
+          if (stalls) { l.sql.prepare("UPDATE advisor_messages SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds') WHERE send_until IS NOT NULL").run(); l.now += 3000; }
+        }
+        if (stalls || stored()) await stop.posted;
+        l.after = hook;
+      };
+      l.after = hook;
+      await work(l, id);
+      if (k === 1) steps = step;
+      if (!stop) break;
+      const label = `${name}, ${stalls ? 'stalled sender, ' : ''}STOP after step ${k} (${stop.query.slice(0, 60)})`;
+      assert.equal((await stop.posted).status, 200, label);
+      l.after = null;
+      if (l.row(id).status === 'queued') await l.run(id, 2);
+      assert.deepEqual(crossed, [], label);
+      assert.deepEqual([l.contact().status, notes(l)], ['stopped', 0], label);
+      l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.now + 1), stored());
+      l.twilio = null;
+      const gone = l.handset.length;
+      await l.run(stored());
+      assert.deepEqual(l.handset.slice(gone), stop.active ? [t('en', 'stop_done')] : [], `${label}: one confirmation, last, unless they had stopped already`);
+      assert.deepEqual(await l.say(QUESTION), [], label);
+      steps = Math.max(steps, step);
+    }
+    assert.equal(waits, texts, `${name}: the STOP waits only while a text is being handed over`);
+  }
+});
+
+dbTest('a text refused at its last look says why; when only their status could not be read in time, the retry sends it once', async () => {
+  const look = /^SELECT status FROM advisor_contacts/, mark = /^UPDATE advisor_messages SET sent_at/;
+  const cases = [];
+  for (const [at, step] of [['the first look', /^SELECT \* FROM advisor_contacts/], ['the last look', look]]) {
+    cases.push(['stopped', at, step, l => l.post(l.params('STOP'))], ['status-unread', at, step, async l => { l.broken = step === look ? mark : look; }]);
+  }
+  cases.push(['status-unread', 'a mark that took too long', mark, async l => { l.now += HANDOFF_MS; }]);
+  for (const [error, name, step, meanwhile] of cases) {
+    const l = line();
+    await l.known();
+    const id = await l.text('HELP');
+    l.after = async query => { if (step.test(query)) { l.after = null; await meanwhile(l); } };
+    assert.equal(await l.run(id), error === 'stopped' ? 'ack' : 'retry', name);
+    assert.deepEqual([l.handset, l.out(id).map(r => [r.status, r.error])], [[], [['failed', error]]], `${error}, ${name}`);
+    l.broken = null;
+    for (const attempt of [2, 3]) await l.run(id, attempt);
+    assert.deepEqual(l.handset, error === 'stopped' ? [] : [t('en', 'help')], `${error}, ${name}: redelivered twice`);
+  }
+  // A STOP waits for a claim. A sender whose claim is gone could not hold it up, so it hands nothing over.
+  const l = line();
+  await l.known();
+  const id = await l.text('HELP');
+  l.after = async query => { if (look.test(query)) { l.after = null; l.sql.prepare("UPDATE advisor_messages SET send_until=NULL WHERE direction='out'").run(); } };
+  await l.run(id);
+  assert.deepEqual(l.handset, []);
+});
+
+dbTest('a held text whose last look came too late waits for the next tick; a sender that died leaves no time of sending', async () => {
+  const mark = /^UPDATE advisor_messages SET sent_at/;
+  for (const [name, meanwhile] of [['slow', async l => { l.now += HANDOFF_MS; }], ['unreadable', null]]) {
+    const l = line();
+    await l.known();
+    l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('held1',?,'out','sms','Held.','held',?)").run(l.contact().id, iso(l.now));
+    const tick = () => quiet(() => releaseHeld(l.env, {channelFor: () => l.adapter, sleep: async () => {}, now: () => l.now}));
+    if (meanwhile) l.after = async query => { if (mark.test(query)) { l.after = null; await meanwhile(l); } }; else l.broken = mark;
+    await tick();
+    assert.deepEqual([l.handset, l.row('held1').status, l.row('held1').sent_at], [[], 'held', null], name);
+    l.broken = null;
+    for (let i = 0; i < 2; i++) await tick();
+    assert.deepEqual([l.handset, l.row('held1').status], [['Held.'], 'sent'], `${name}: sent once`);
+  }
+  const l = line();
+  await l.known();
+  l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('dead1',?,'out','sms','x','sending',?,?,?)").run(l.contact().id, iso(T0), iso(T0), iso(T0));
+  await quiet(() => releaseHeld(l.env, {channelFor: () => l.adapter, now: () => l.now}));
+  assert.deepEqual([l.row('dead1').status, l.row('dead1').sent_at, l.handset], ['unknown', null, []]);
+});
+
+// The wait can only delay a STOP, never lose it, and nothing new is handed over during it.
+dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async ctx => {
+  // Time passes only for the database, whose clock judges the wait: every mark and note gets older by the time slept.
+  const real = globalThis.setTimeout, stamp = "'%Y-%m-%dT%H:%M:%fZ'";
+  let slept = 0, current = null, meanwhile = null;
+  const pass = seconds => { for (const [table, column] of [['advisor_messages', 'sent_at'], ['job_state', 'value'], ['job_state', 'updated_at']])
+    current.sql.prepare(`UPDATE ${table} SET ${column}=strftime(${stamp},${column},'-${seconds} seconds') WHERE ${table === 'job_state' ? "key LIKE 'advisor.stopwait.%'" : 'send_until IS NOT NULL'}`).run(); };
+  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); pass(ms / 1000); await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
+  ctx.after(() => { globalThis.setTimeout = real; });
+  const marked = async (sentAt, {status = 'sending', until = iso(T0)} = {}) => {
+    const l = line();
+    await l.known();
+    l.sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('m1',?,'out','sms','On its way.',?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',${sentAt}))`)
+      .run(l.contact().id, status, iso(T0), until);
+    slept = 0; meanwhile = null; current = l;
+    return l;
+  };
+  const stops = l => l.sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE body='STOP'").get().n;
+  for (const [name, mark] of Object.entries({
+    'a worker that died three seconds ago': ["'now','-3 seconds'"], 'a send that has ended': ["'now'", {status: 'sent', until: null}], 'a claim not handed over yet': ['NULL'],
+  })) {
+    const l = await marked(...mark);
+    assert.equal((await l.post(l.params('STOP'))).status, 200, name);
+    assert.deepEqual([slept, l.contact().status, stops(l)], [0, 'stopped', 1], name);
+  }
+  // A mark as old as the sender's limit still counts. A delivery report may say 'sent' while the sender still has pictures to
+  // hand over: the claim counts, not the status.
+  for (const [age, status] of [[`-${HANDOFF_MS / 1000} seconds`, 'sending'], ['+1 hour', 'sending'], ['+1 hour', 'sent']]) {
+    const l = await marked(`'now','${age}'`, {status});
+    meanwhile = async () => { if (slept < 3) assert.deepEqual([l.contact().status, stops(l)], ['active', 0]); else l.sql.prepare("UPDATE advisor_messages SET send_until=NULL WHERE id='m1'").run(); };
+    assert.equal((await l.post(l.params('STOP'))).status, 200, status);
+    assert.deepEqual([slept, l.contact().status, stops(l)], [3, 'stopped', 1], status);
+  }
+  // A mark that never ends, then the same webhook twice at once, then an erase during the wait.
+  const stuck = await marked("'now','+1 hour'");
+  assert.equal((await stuck.post(stuck.params('STOP'))).status, 200);
+  assert.deepEqual([stuck.contact().status, stops(stuck)], ['stopped', 1]);
+  assert.ok(slept > 30 && slept <= 60, `stored after ${slept / 10} s, before Twilio gives up`);
+  assert.equal(notes(stuck), 0);
+  const twice = await marked("'now','+1 hour'"), params = twice.params('STOP');
+  meanwhile = async () => { if (slept === 4) twice.sql.prepare("UPDATE advisor_messages SET send_until=NULL WHERE id='m1'").run(); };
+  assert.deepEqual((await Promise.all([twice.post(params), twice.post(params)])).map(r => r.status), [200, 200]);
+  assert.deepEqual([twice.contact().status, stops(twice), twice.queue.length, notes(twice)], ['stopped', 1, 1, 0]);
+  assert.ok(slept < 10, `the second copy goes on waiting: ${slept}`);
+  const erased = await marked("'now','+1 hour'"), {id} = erased.contact();
+  meanwhile = async () => { if (slept === 1) for (const q of ['DELETE FROM advisor_messages', 'DELETE FROM job_state', 'DELETE FROM advisor_contacts']) erased.sql.exec(q); };
+  assert.equal((await erased.post(erased.params('STOP'))).status, 200);
+  assert.deepEqual([slept, erased.contact().status, stops(erased), erased.contact().id === id, notes(erased, id)], [1, 'stopped', 1, false, 0]);   // nothing is put back under the erased id
+  // An older text gets ready while the STOP waits: after the first try, halfway, and just before the wait ends. Its sender goes
+  // on at once, or hears back from the database only when the STOP is stored. Either way it is not handed over.
+  const mark = /^UPDATE advisor_messages SET sent_at/;
+  for (const k of [1, 20, 39]) for (const stalls of [false, true]) {
+    const l = await marked("'now','+1 hour'"), older = await l.text('HELP'), label = `try ${k}${stalls ? ', slow database' : ''}`;
+    let turn = null, posted = null;
+    const crossed = [];
+    l.twilio = async form => { if (stops(l)) crossed.push(form.get('Body')); return null; };
+    meanwhile = async () => {
+      if (slept !== k) return;
+      const asked = gate();
+      l.after = async q => { if (mark.test(q)) { l.after = null; asked.open(); if (stalls) await posted; } };
+      turn = l.run(older);
+      await (stalls ? asked.wait : turn);
+    };
+    posted = l.post(l.params('STOP'));
+    assert.equal((await posted).status, 200, label);
+    const outcome = await turn;
+    assert.deepEqual([crossed, l.handset, outcome, l.out(older)[0].error], [[], [], ...(stalls ? ['ack', 'stopped'] : ['retry', 'status-unread'])], label);
+    await l.run(older, 2);
+    assert.deepEqual([l.handset, l.contact().status, notes(l)], [[], 'stopped', 0], label);
+  }
+  // The webhook stalls after its first try, longer than its note counts, and a text is marked meanwhile. The wait starts again.
+  const late = await marked("'now','+1 hour'"), before = await late.text('HELP'), crossed = [], ready = gate(), go = gate();
+  let sending = null;
+  late.twilio = async form => { if (stops(late)) crossed.push(form.get('Body')); return null; };
+  meanwhile = async () => {
+    if (slept === 1) {
+      pass(15);
+      late.after = async q => { if (mark.test(q)) { late.after = null; ready.open(); await go.wait; } };
+      sending = late.run(before);
+      await ready.wait;
+    }
+    if (slept === 20) { go.open(); await sending; }
+  };
+  assert.equal((await late.post(late.params('STOP'))).status, 200);
+  go.open(); await sending;
+  assert.deepEqual([crossed, late.handset, late.contact().status, stops(late), notes(late)], [[], [t('en', 'help')], 'stopped', 1, 0]);
+  // A webhook that died while it waited holds the person's texts up for 15 s, and nobody else's.
+  for (const [age, who, outcome] of [[14, 'them', 'retry'], [15, 'them', 'ack'], [0, 'somebody else', 'ack']]) {
+    const l = line();
+    await l.known();
+    const id = await l.text('HELP'), key = stopWaitKey(who === 'them' ? l.contact().id : `${l.contact().id}0`, sid(77));
+    l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES(?,'',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(key, `-${age} seconds`);
+    assert.equal(await l.run(id), outcome, `${age} s, ${who}`);
+    assert.equal(l.handset.length, outcome === 'ack' ? 1 : 0);
+  }
+  // Nothing but an opt-out waits.
+  const talk = await marked("'now','+1 hour'");
+  await talk.post(talk.params('HELP'));
+  assert.deepEqual([slept, talk.contact().status, notes(talk)], [0, 'active', 0]);
+});
+
+// #4735 RETURN 2: the queue delivers a dead letter once. If saving the opt-out failed then, nothing ever saved it.
+dbTest('an opt-out needs no turn: its queue message lost, every try and the dead letter failing, or the advisor switched off meanwhile', async () => {
+  const down = /^(?:UPDATE|INSERT)/;
+  const lost = {
+    'never delivered': async () => {},
+    'every try and the dead letter fail': async (l, id) => {
+      l.broken = down;
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.equal(await l.run(id, attempt), 'retry');
+      await l.dead(id);
+    },
+    'the database is down when the advisor is switched off': async (l, id) => {
+      l.broken = down; l.env.TEXT_ADVISOR_ENABLED = 'false';
+      assert.equal(await l.run(id), 'ack');
+      l.env.TEXT_ADVISOR_ENABLED = 'true';
+    },
+    'the private preview is switched on': async (l, id) => {
+      l.env.ADVISOR_WEB_INVITE = 'invite-code-0123456789';
+      assert.equal(await l.run(id), 'ack');
+      delete l.env.ADVISOR_WEB_INVITE;
+    },
+  };
+  for (const [name, lose] of Object.entries(lost)) for (const body of ['STOP', 'please stop texting me', 'REVOKE']) {
+    const l = await askedForConsent(), label = `${body}: ${name}`;
+    l.sql.prepare("UPDATE advisor_boats SET consent_photos_at=?").run(iso(T0));
+    await lose(l, await l.text(body));
+    l.broken = null;   // the database is back, and the queue has nothing left to deliver
+    assert.equal(l.contact().status, 'stopped', label);
+    assert.equal(Boolean(l.boat().consent_revoked_at), body === 'REVOKE', `${label}: photo consent`);
+    for (const later of ['HELP', QUESTION]) assert.deepEqual(await l.say(later), [], `${label}, then ${later}`);
+    assert.deepEqual([l.handset, l.asked], [[], 0], `${label}: no text, no apology`);
+    assert.equal((await l.say('START')).length > 0, true, `${label}: their own later START works`);
+    assert.equal(l.contact().status, 'active', label);
+  }
+});
+
+// 01 § request flow, steps 2-3: the text and the opt-out in it are one write, so the provider's next try saves both. Twilio
+// tries again after a 503 only when the webhook address asks for it, so the address the owner pastes must.
+dbTest('an opt-out that cannot be saved is not stored or acknowledged either, and the same text sent again works', async () => {
+  const l = line();
+  await l.known();
+  const params = l.params('STOP'), stored = () => l.sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, before = stored();
+  l.broken = /SET status='stopped'/;
+  assert.equal((await l.post(params)).status, 503);
+  assert.deepEqual([l.contact().status, stored(), l.queue], ['active', before, []]);
+  l.broken = null;
+  assert.equal((await l.post(params)).status, 200);
+  assert.deepEqual([l.contact().status, stored()], ['stopped', before + 1]);
+  l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.now), l.queue.at(-1));   // the webhook stamps the real clock
+  // Its turn may still fail to the end after the person came back: no apology for a STOP.
+  const stop = l.queue.at(-1);
+  // Twilio sending it a third time, after the person came back, does not stop them again.
+  await l.say('START');
+  assert.equal((await l.post(params)).status, 200);
+  assert.equal(l.contact().status, 'active');
+  const texts = l.handset.length;
+  await l.dead(stop);
+  assert.deepEqual([l.row(stop).status, l.handset.length, l.contact().status], ['failed', texts, 'active']);
+  for (const doc of ['operations/runbooks/advisor-port-to-twilio.md', 'plans/text-advisor/03-channels.md']) {
+    const addresses = readFileSync(new URL(`../docs/${doc}`, import.meta.url), 'utf8').match(/https:\/\/skippercast\.com\/api\/advisor\/inbound\/twilio\/<\S+/g);
+    assert.ok(addresses?.length && addresses.every(a => a.includes('#rc=3&rp=all')), `${doc}: ${addresses}`);
+  }
 });
 
 // 04 § Spend and caps: ADVISOR_DAILY_LLM_PER_CONTACT is counted just before the call; each capped reply goes out once a day.

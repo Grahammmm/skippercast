@@ -95,7 +95,7 @@ dbTest('entries: ports of active regions and species always; boats only while th
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
   const english = PLACE_PATHS.length + WEEKLY_PATHS.length; // place pages and the weekly report are English only
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 3 + english);
+  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 5 + english);
   const both = all.length - english;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
@@ -223,7 +223,7 @@ dbTest('sitemap: x-default on every port and species entry and on no boat entry'
   assert.ok(blocks.some(b => b.includes('/boats/')) && blocks.some(b => b.includes('/ports/')) && blocks.some(b => b.includes('/species/')));
   for (const block of blocks) {
     const loc = /<loc>([^<]+)<\/loc>/.exec(block)[1];
-    if (/\/(?:ports|species)\//.test(loc)) {
+    if (/\/(?:ports|species)(?:\/|$)/.test(loc)) {
       assert.ok(block.includes(`<xhtml:link rel="alternate" hreflang="x-default" href="${loc}"/>`), loc);
       // The page a crawler then opens names the same three addresses the sitemap gave it.
       const head = Object.fromEntries(alternates(await (await get(loc.replace(ORIGIN, ''), {...PUB, ...ADV, FLEET_ENABLED: 'true', DB: db})).text()));
@@ -232,7 +232,7 @@ dbTest('sitemap: x-default on every port and species entry and on no boat entry'
     }
     else assert.ok(!block.includes('x-default'), loc);
   }
-  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length + 1);
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length + 3);
 }));
 
 test('brandTitle: the brand stays while the title fits a search result and is dropped past it, never cut', () => {
