@@ -29,8 +29,8 @@ import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
-import {lookupRules} from './rules.ts';
-import {expired, limitRow} from './fishid.ts';
+import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
+import {boatGap, expired, pickRule, seasonLapsed} from './fishid.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from './time.ts';
 import {sha256} from '../ids.ts';
 import {t} from '../strings.ts';
@@ -147,10 +147,14 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
 
   const rules: DailyRule[] = [];
   for (const key of region ? [...new Set(region.species.filter(s => s !== 'dungeness').flatMap(targetSpecies))] : []) {
-    // AGE-915: the species' own row for the day; a sub-rule row (the Southern white seabass spring limit) only inside its
-    // window, in either table order, else the row it limits (limitRow). A dated row that ended before the day is stale (expired).
-    const row = limitRow((await lookupRules(db, {region: regionId, speciesKey: key, now})).filter(r => r.applies_as === 'species'), [date]);
-    if (row) rules.push({species_key: key, open: seasonOpen(row, date), stale: row.stale || expired(row, date)});
+    // AGE-915: the row that holds on the day (pickRule), so a boat closure in January is never sent as a season that is open.
+    // Closed from a boat only is not "closed": shore may be open, so the day's answer says to double-check (stale).
+    const all = await lookupGateRules(db, {region: regionId, speciesKey: key, now});
+    const row = all.some(r => r.applies_as === 'species') ? pickRule(all, [date]) : null;
+    if (!row) continue;
+    const shut = closedOn(row, date) && !expired(row, date), open = shut ? false : seasonOpen(row, date);
+    const boat = shut ? closedWindow(row)!.boat : open === false && boatGap(all, row, date) !== null;
+    rules.push({species_key: key, open: boat ? null : open, stale: row.stale || boat || expired(row, date) || seasonLapsed(all, row, date)});
   }
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }

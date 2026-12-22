@@ -59,7 +59,13 @@ test('every committed row that names a closed window parses; pickRule quotes a c
     assert.equal(pickRule(rows, ['2027-01-15']), closure, 'the closure on its date, in either order');
     assert.equal(pickRule(rows, ['2027-04-15']), rows[0], 'off its dates, the first row as before');
   }
-  assert.equal(pickRule([open, group], ['2027-01-15']), open, 'a group closure never replaces the species\' own row');
+  // The closure of all rockfish holds for a fish with a row of its own (copper read "open all year" in January); one of
+  // some rockfish does not (canary is a shelf fish), and a fish nobody may keep stays "no take".
+  assert.equal(pickRule([open, group], ['2027-01-15']), group, 'the whole group\'s closure comes first');
+  assert.equal(pickRule([open, group], ['2027-04-15']), open, 'off its dates, the own row');
+  assert.equal(pickRule([open, {...group, species_label: 'Nearshore rockfish, cabezon, greenlings'}], ['2027-01-15']), open, 'a part of the group is not the fish');
+  const none = {...open, bag_limit: 0};
+  assert.equal(pickRule([none, group], ['2027-01-15']), none, 'no take stays no take');
 });
 
 test('closureOn: boat-only or beside a row that reads open is limited; a closure of every mode with none open is full', () => {

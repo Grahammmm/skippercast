@@ -20,10 +20,10 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {closedOn, closedWindow, evidenceLapsed, expired, lookupGateRules} from './rules.ts';
+import {closedOn, closedWindow, evidenceLapsed, expired, lookupGateRules, outOfEvidenceYear} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {inSeason, isDate, isSubRule} from '../score/legal.ts';
-import {localDate} from './time.ts';
+import {addDays, localDate} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {speciesSynonyms as synonyms} from '../data/catalog.ts';
@@ -50,6 +50,8 @@ export interface RuleSummary {
    * (the row's label, e.g. "Nearshore rockfish, cabezon, greenlings"), so a reply never widens a limited closure.
    */
   closed_from?: string | null; closed_to?: string | null; closed_boat?: boolean; closed_scope?: string;
+  /** The row has no dates, but another row closes or dates this fish's season: it never reads "open all year" (AGE-915). */
+  dated_elsewhere?: boolean;
 }
 export interface FishIdAnswer {
   band: FishBand;
@@ -134,6 +136,9 @@ export function monthDay(date: string | null, language: Language): string | null
  * A sub-rule row (isSubRule: the Southern white seabass spring 1-fish limit, 03-15 to 06-15) is a different limit inside
  * its window, not a season. It comes first, in either table order, only when one of the dates is inside that window; on
  * other dates the row it limits is quoted, and the sub-rule only when the level has no other row.
+ * A closure of the fish's whole group counts too (AGE-915: copper, canary and vermilion have a row of their own with a bag
+ * and no dates, so in January they read "open all year" beside "Rockfish, lingcod, ...: closed from a boat Jan 1 to Mar 31").
+ * A fish nobody may keep stays "no take".
  */
 export function pickRule(rules: readonly Rule[], dates: readonly string[] = []): Rule | null {
   const level = rules.find(r => r.applies_as === 'species') ? 'species' : rules.find(r => r.applies_as === 'group') ? 'group' : null;
@@ -141,8 +146,23 @@ export function pickRule(rules: readonly Rule[], dates: readonly string[] = []):
   const rows = rules.filter(r => r.applies_as === level);
   // A closure row whose evidence ended before a date (expired: "2026 only." in 2027) is no closure on that day (#4676).
   const closedNow = (r: Rule) => dates.some(d => closedOn(r, d)) && !dates.some(d => expired(r, d));
-  return rows.find(closedNow) ?? limitRow(rows, dates);
+  const own = rows.find(closedNow) ?? limitRow(rows, dates);
+  if (!own || own.bag_limit === 0 || closedNow(own)) return own;
+  return rules.find(r => coversGroup(r, own) && closedNow(r)) ?? own;
 }
+
+/**
+ * Whether a parent group's row speaks for every fish of the group, so for one with rows of its own: its label starts with
+ * the group's name ("Rockfish, lingcod, cabezon, greenlings"). "Nearshore rockfish, ..." does not: canary is a shelf fish.
+ */
+const coversGroup = (r: Rule, own: Rule): boolean => own.applies_as === 'species' && r.applies_as === 'group' &&
+  r.species_label.toLowerCase().startsWith(r.species_key);
+/** The rows that can close or date the season of the fish `own` is quoted for: its own level and its whole group's. */
+const seasonRows = (rules: readonly Rule[], own: Rule): Rule[] => rules.filter(r => r.applies_as === own.applies_as || coversGroup(r, own));
+
+/** evidenceLapsed over those rows: from Apr 2027 a canary answer is due for a double-check, as a rockfish one is. */
+export const seasonLapsed = (rules: readonly Rule[], own: Rule, date: string): boolean => evidenceLapsed(rules, own, date) ||
+  (own.bag_limit !== 0 && !closedOn(own, date) && rules.some(r => coversGroup(r, own) && outOfEvidenceYear(r, date)));
 
 /**
  * Of rows of one level, the one whose bag and season hold on these dates, before any named closed window (pickRule): a
@@ -153,7 +173,10 @@ export function pickRule(rules: readonly Rule[], dates: readonly string[] = []):
  */
 export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): Rule | null {
   const within = (r: Rule) => isSubRule(r) && dates.some(d => inSeason(r.season_open, r.season_close, d) === true);
-  const others = rows.filter(r => !isSubRule(r)), first = others[0];
+  // A row that states no limit and no season (descending device, filleting) comes after one with a bag.
+  const others = rows.filter(r => !isSubRule(r)), silent = others[0] && others[0].bag_limit === null && others[0].size_min_in === null &&
+    others[0].size_max_in === null && others[0].season_open === null && others[0].season_close === null && !closedWindow(others[0]);
+  const first = (silent ? others.find(r => r.bag_limit !== null) : null) ?? others[0];
   const later = first && dates.some(d => expired(first, d)) ? others.find(r => dates.every(d => statesSeason(r, d))) : undefined;
   return rows.find(within) ?? later ?? first ?? rows[0] ?? null;
 }
@@ -177,6 +200,20 @@ export function closureWords(c: {from: string; to: string; boat: boolean}, scope
   return t(language, c.boat ? 'rule_closed_boat' : 'rule_closed', {scope, from: monthDay(c.from, language)!, to: monthDay(c.to, language)!});
 }
 
+/** A season row that leaves out part of the year (the shore and dive rows run Jan 1 to Dec 31). */
+const partYear = (r: Rule): boolean => Boolean(r.season_open && r.season_close) && !(r.season_open!.endsWith('01-01') && r.season_close!.endsWith('12-31'));
+
+/**
+ * The months a boat-only season row leaves out, when another row of the fish is open on the day (AGE-915: the first sheephead
+ * row is the boat season, Mar 1 to Dec 31, beside shore and dive rows that run all year). Read as the fish's season it told
+ * a shore angler in January that sheephead is closed.
+ */
+export function boatGap(rules: readonly Rule[], row: Rule, date: string): {from: string; to: string; boat: true} | null {
+  if (!partYear(row) || closedWindow(row) || row.bag_limit === 0 || !/\bMode: boat\./.test(row.area_notes ?? '') || !/^\d{2}-\d{2}$/.test(row.season_open ?? '') || !/^\d{2}-\d{2}$/.test(row.season_close ?? '')) return null;
+  const from = addDays(`${date.slice(0, 4)}-${row.season_close}`, 1).slice(5), to = addDays(`${date.slice(0, 4)}-${row.season_open}`, -1).slice(5);
+  return rules.some(o => o !== row && o.applies_as === row.applies_as && o.season_open !== null && !o.stale && !closedOn(o, date) && inSeason(o.season_open, o.season_close, date)) ? {from, to, boat: true} : null;
+}
+
 /** The parts of a rule in words: size, bag, season, depth. Empty when the row states none. */
 export function ruleParts(r: RuleSummary, language: Language): string[] {
   const parts: string[] = [];
@@ -187,8 +224,8 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   else if (r.bag_limit !== null) parts.push(t(language, 'rule_bag', {n: r.bag_limit}));
   // A row that names a closed window states no open season: it never reads "open all year" (AGE-915).
   const closed = r.closed_from && r.closed_to ? closureWords({from: r.closed_from, to: r.closed_to, boat: r.closed_boat === true}, r.closed_scope ?? r.label, language) : null;
-  if (r.season_open && r.season_close) parts.push(t(language, 'rule_season', {open: monthDay(r.season_open, language)!, close: monthDay(r.season_close, language)!}));
-  else if (!closed && !r.season_open && !r.season_close && r.bag_limit !== 0) parts.push(t(language, 'rule_year_round'));
+  if (r.season_open && r.season_close) { if (r.bag_limit !== 0) parts.push(t(language, 'rule_season', {open: monthDay(r.season_open, language)!, close: monthDay(r.season_close, language)!})); }   // "no take" names no season
+  else if (!closed && !r.season_open && !r.season_close && r.bag_limit !== 0 && !r.dated_elsewhere) parts.push(t(language, 'rule_year_round'));
   else if (r.season_open) parts.push(t(language, 'rule_season_opens', {open: monthDay(r.season_open, language)!}));
   else if (r.season_close) parts.push(t(language, 'rule_season_closes', {close: monthDay(r.season_close, language)!}));
   if (closed) parts.push(closed);
@@ -196,14 +233,14 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   return parts;
 }
 const sameRule = (a: RuleSummary, b: RuleSummary): boolean => a.stale === b.stale &&
-  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft', 'closed_from', 'closed_to', 'closed_boat', 'closed_scope'] as const).every(k => a[k] === b[k]);
+  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft', 'closed_from', 'closed_to', 'closed_boat', 'closed_scope', 'dated_elsewhere'] as const).every(k => a[k] === b[k]);
 
 /**
  * The rules sentences (06 § fish ID step 3): "Rules ({source}, checked {date}):
  * {size}, {bag}, {season}." then, for a medium ID whose look-alike has a
  * different rule, "If it's a {second}: ...", then "Double-check before you keep
  * it: {{link:rules:<key>}}". A stale row is never quoted with numbers. No row:
- * the CDFW line with the rules link.
+ * the CDFW line with the rules link. A no-take row is quoted even when due for review: "no take" is never dropped (#4676).
  */
 export function rulesText(top: RuleSummary | null, topKey: string, second: {rule: RuleSummary; label: string} | null, language: Language): string {
   const link = `{{link:rules:${topKey}}}`;
@@ -211,7 +248,7 @@ export function rulesText(top: RuleSummary | null, topKey: string, second: {rule
   if (!top) out.push(t(language, 'fishid_rules_none', {link}));
   else {
     const head = {source: top.source_name, date: monthDay(top.checked, language)!};
-    if (top.stale) out.push(t(language, 'fishid_rules_stale', {...head, link}));
+    if (top.stale && top.bag_limit !== 0) out.push(t(language, 'fishid_rules_stale', {...head, link}));
     else {
       const parts = ruleParts(top, language);
       out.push(parts.length ? t(language, 'fishid_rules', {...head, parts: parts.join(', ')}) : t(language, 'fishid_rules_see', head));
@@ -223,7 +260,7 @@ export function rulesText(top: RuleSummary | null, topKey: string, second: {rule
       ? t(language, 'fishid_rules_second_stale', {a_second: withArticle(second.label, language)})
       : t(language, 'fishid_rules_second', {a_second: withArticle(second.label, language), parts: parts.join(', ')}));
   }
-  if (top && !top.stale) out.push(t(language, 'fishid_rules_link', {link}));
+  if (top && (!top.stale || top.bag_limit === 0)) out.push(t(language, 'fishid_rules_link', {link}));
   return out.join(' ');
 }
 
@@ -252,7 +289,16 @@ async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSumma
   const today = localDate(deps.now);
   const rules = await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now});
   const row = pickRule(rules, [today]);
-  return row ? {...summary(row), stale: row.stale || expired(row, today) || evidenceLapsed(rules, row, today)} : null;
+  if (!row) return null;
+  const gap = boatGap(rules, row, today);
+  const stale = row.stale || expired(row, today) || seasonLapsed(rules, row, today);
+  if (gap) return {...summary(row), stale, season_open: null, season_close: null, closed_from: gap.from, closed_to: gap.to, closed_boat: true, closed_scope: row.species_label};
+  // A row with no dates does not say "open all year" when another row closes or dates this fish's season; when that is a
+  // closure from the same source, the reply names it.
+  const dated = row.bag_limit === 0 || row.season_open || row.season_close || closedWindow(row) ? [] : seasonRows(rules, row).filter(r => (closedWindow(r) || partYear(r)) && !expired(r, today));
+  const closure = dated.find(r => closedWindow(r) && r.source_url === row.source_url), shut = closure && closedWindow(closure);
+  return {...summary(row), stale,
+    ...(shut ? {closed_from: shut.from, closed_to: shut.to, closed_boat: shut.boat, closed_scope: closure.species_label} : dated.length ? {dated_elsewhere: true} : {})};
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */

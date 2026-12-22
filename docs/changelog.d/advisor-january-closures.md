@@ -1,0 +1,1 @@
+- Text Advisor (preview): from January 1 a photo or trip answer names the winter boat closure for every rockfish, lingcod, cabezon and greenling, and no longer says "open all year" for them. Sheephead is no longer called closed for shore anglers, and giant sea bass still reads "no take".

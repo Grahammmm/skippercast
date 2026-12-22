@@ -34,7 +34,7 @@ import type {Confidence, LandingReport} from './confidence.ts';
 import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
-import {closureWords, evidenceLapsed, expired, pickRule, speciesLabel} from './fishid.ts';
+import {boatGap, closureWords, expired, pickRule, seasonLapsed, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 import {t} from '../strings.ts';
@@ -151,10 +151,13 @@ export interface Season {status: SeasonStatus; stale: boolean; source_name: stri
  * nor as open.
  */
 export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'full' | 'limited' | null {
-  if (!closedOn(row, date)) return null;
+  if (!closedOn(row, date)) return seasonOpen(row, date) === false && boatGap(rules, row, date) ? 'limited' : null;
   if (closedWindow(row)!.boat) return 'limited';
   return rules.some(o => o !== row && o.applies_as === row.applies_as && !closedOn(o, date) && seasonOpen(o, date) === true) ? 'limited' : 'full';
 }
+
+/** A row with no dates and no closure ("2026 only." leopard shark): on a later day it is due for a check, not closed (AGE-915). */
+const openAllYear = (r: Rule): boolean => r.season_open === null && r.season_close === null && !closedWindow(r) && r.bag_limit !== 0;
 
 /**
  * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Like the photo
@@ -165,7 +168,7 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
  * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
  * expired dated row never reads as a plain closure. Such a day reads closed, never open: an expired closure-only row (no
  * bounds, no bag) would otherwise read as year-round (AGE-915). A day on which a row of the quoted level lapsed
- * (evidenceLapsed: "2026 only." in 2027) is stale too, so it is never a plain "open" (#4676).
+ * (seasonLapsed: "2026 only." in 2027) is stale too, so it is never a plain "open" (#4676).
  */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
@@ -175,7 +178,7 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const days = dates.map(d => {
     const own = pickRule(rules, [d]) ?? row;
     const closure = closureOn(rules, own, d), gone = expired(own, d);
-    return {own, stale: own.stale || gone || evidenceLapsed(rules, own, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : seasonOpen(own, d)};
+    return {date: d, own, stale: own.stale || gone || seasonLapsed(rules, own, d), value: closure === 'full' || own.bag_limit === 0 ? false : closure === 'limited' ? 'limited' as const : gone && !openAllYear(own) ? false : seasonOpen(own, d)};
   });
   const values = days.map(d => d.value);
   const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
@@ -183,8 +186,8 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');
-  const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
-  const closure = limited ? closureWords(closedWindow(limited)!, limited.species_label, language) : '';
+  const limited = status === 'limited' ? days.find(d => d.value === 'limited') : undefined;
+  const closure = limited ? closureWords(closedWindow(limited.own) ?? boatGap(rules, limited.own, limited.date)!, limited.own.species_label, language) : '';
   return {status, stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 
