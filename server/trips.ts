@@ -112,36 +112,84 @@ export async function sendPush(env:Env,s:SubscriptionRow,data:{title:string;body
 export function retryable(status:string,httpStatus:number|null,attempt:number):boolean{
   return status==='failed'&&(httpStatus===429||httpStatus!==null&&httpStatus>=500&&httpStatus<=599)&&attempt<3;
 }
-async function deliver(env:Env,event:AlertEventRow,retryOnly=false):Promise<boolean>{
+/** The event as stored now, not as this caller read it: true once any caller delivered it, or the angler read it. */
+async function reached(env:Env,id:string):Promise<boolean>{
+  const event=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();
+  return event?.status==='delivered'||event?.status==='read';
+}
+// A push is given up after 12 s, so a 'sending' receipt this recent is another caller's open attempt; an older one was left by a crash.
+const IN_FLIGHT_MS=120000;
+/** SQL: no caller holds an open attempt for the event whose id is bound first; the second value is openSince(). */
+const NO_OPEN_ATTEMPT="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=? AND status='sending' AND attempt_at>?)";
+const openSince=()=>new Date(Date.now()-IN_FLIGHT_MS).toISOString();
+/*
+ * The day-before final and the missed-final report exclude each other. Every step that could break that is one conditional
+ * write, so of two overlapping callers one loses cleanly:
+ *   create the final   needs no report on the trip                       FINAL_OPEN
+ *   claim a push of it needs the same, and an event that is not held     CLAIMABLE
+ *   accepted           writes receipt, 'delivered' and the trip together recordDelivered
+ *   held or in-app     needs 'pending', and no push open or accepted     NO_OPEN_ATTEMPT, NOT_ACCEPTED
+ *   report it missed   needs the same, and the trip's final still open   FINAL_OPEN (also ends the final, as held)
+ *   read (the angler)  always wins and is never overwritten
+ */
+/** SQL: the trip whose id is bound still exists, had no final delivered, and has no missed-final report. */
+const FINAL_OPEN="EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.final_delivered_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=t.id AND m.kind='missed-final'))";
+/** SQL: the event whose id is bound may be pushed. A final reported as missed may not, even once the angler has read it. */
+const CLAIMABLE="EXISTS (SELECT 1 FROM alert_events e WHERE e.id=? AND e.status<>'held' AND NOT (e.kind='final' AND EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=e.trip_id AND m.kind='missed-final')))";
+/** SQL: no push of the event whose id is bound was accepted, whatever its row says yet. */
+const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=? AND status='accepted')";
+// A late success never turns a held event back: its trip has been reported as missed.
+const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status NOT IN ('read','held','delivered')";
+/** The event delivered and, for a final or its missed report, the trip's alerts ended: written together. */
+function recordDelivered(env:Env,event:AlertEventRow,now:number){
+  const written=[db(env).prepare(DELIVERED).bind(new Date().toISOString(),event.id)];
+  if(event.kind==='final'||event.kind==='missed-final')written.push(db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),event.trip_id));
+  return written;
+}
+type Delivery='delivered'|'in-flight'|'none';
+/** 'in-flight': another caller holds an open attempt. Its result decides the event, so nothing is written here. */
+async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false):Promise<Delivery>{
   const subscriptions=(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(event.owner).all<SubscriptionRow>()).results;
   if(subscriptions.length&&!pushConfigured(env)){
     // No VAPID pair: claim no receipts and leave event visibility unchanged.
     console.error(JSON.stringify({event:'push_unconfigured',alert:event.id}));
-    return false;
+    return 'none';
   }
-  let delivered=false,retry=false;
+  let delivered=false,retry=false,inFlight=false;
   for(const s of subscriptions){
     // Attempt 1 keeps the original receipt id; attempts 2 and 3 add ':n'.
     const ids=await Promise.all([1,2,3].map(n=>hash(event.id+':'+s.id+(n>1?':'+n:''))));
-    const rows=(await db(env).prepare('SELECT id,status,http_status FROM delivery_receipts WHERE id IN (?,?,?)').bind(...ids).all<{id:string;status:string;http_status:number|null}>()).results;
+    const rows=(await db(env).prepare('SELECT id,status,http_status,attempt_at FROM delivery_receipts WHERE id IN (?,?,?)').bind(...ids).all<{id:string;status:string;http_status:number|null;attempt_at:string}>()).results;
     if(rows.some(r=>r.status==='accepted')){delivered=true;continue;}
     const last=Math.max(0,...rows.map(r=>ids.indexOf(r.id)+1)),prior=rows.find(r=>r.id===ids[last-1]);
+    if(prior?.status==='sending'&&Date.now()-Date.parse(prior.attempt_at)<IN_FLIGHT_MS){inFlight=true;continue;}
     if(prior?!retryable(prior.status,prior.http_status,last):retryOnly)continue;
     const id=ids[last];
-    const claim=await db(env).prepare('INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) VALUES(?,?,?,?,?)').bind(id,event.id,s.id,'sending',new Date().toISOString()).run();
-    if(!claim.meta.changes)continue;
+    // Never for a held event: a final another caller has just reported as missed must not go out after that report.
+    const claim=await db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE).bind(id,event.id,s.id,'sending',new Date().toISOString(),event.id).run();
+    if(!claim.meta.changes){
+      // Another caller claimed it since the read above, unless there is no claim: then the event was held.
+      if(await db(env).prepare('SELECT 1 AS x FROM delivery_receipts WHERE id=?').bind(id).first())inFlight=true;
+      continue;
+    }
     // A visible event keeps its original assessment. A delayed push points to
     // the trip without repeating a forecast that may no longer be current.
     const body=retryOnly?'There is an update for your saved trip. Open SkipperCast to recheck current conditions.':event.message.slice(0,1600);
     let {status,httpStatus}=await sendPush(env,s,{title:'SkipperCast trip update',body,eventId:event.id,url:'/#forecast'});
     if(status==='expired'){try{await db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(s.id).run();}catch{status='uncertain';}}
-    await db(env).prepare('UPDATE delivery_receipts SET status=?,http_status=? WHERE id=?').bind(status,httpStatus,id).run();
+    const receipt=db(env).prepare("UPDATE delivery_receipts SET status=?,http_status=? WHERE id=? AND status='sending'").bind(status,httpStatus,id);
+    // One transaction: nobody can see an accepted push on an event that still looks undelivered.
+    if(status==='accepted'&&!retryOnly)await db(env).batch([receipt,...recordDelivered(env,event,now)]);
+    else await receipt.run();
     if(status==='accepted')delivered=true;else if(retryable(status,httpStatus,last+1))retry=true;
   }
-  if(retryOnly)return delivered; // Receipt updates must not touch read state or the first delivery time.
-  if(delivered)await db(env).prepare('UPDATE alert_events SET status=?,delivered_at=? WHERE id=?').bind('delivered',new Date().toISOString(),event.id).run();
-  else if(!retry)await db(env).prepare('UPDATE alert_events SET status=? WHERE id=?').bind(subscriptions.length?'held':'in-app',event.id).run();
-  return delivered;
+  const result:Delivery=delivered?'delivered':inFlight?'in-flight':'none';
+  if(retryOnly)return result; // Receipt updates must not touch read state or the first delivery time.
+  // Already done with the receipt above, unless an earlier attempt was accepted and its caller stopped there.
+  if(delivered)await db(env).batch(recordDelivered(env,event,now));
+  // Another caller (the manual job and the queue can overlap) may have delivered this event since it was read here.
+  else if(!retry&&!inFlight)await db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED).bind(subscriptions.length?'held':'in-app',event.id,event.id,openSince(),event.id).run();
+  return result;
 }
 // Retention: expired rate-limit rows, sessions and sign-in challenges, 90-day
 // trips/events/receipts, 365-day feedback.
@@ -178,13 +226,14 @@ const DUE=`enabled=1 AND (final_delivered_at IS NULL OR EXISTS (
 async function retryVisibleAlerts(env:Env,trip:TripRow,now:number):Promise<void>{
   const events=(await db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
     .bind(trip.owner,trip.id,retryCutoff(now)).all<AlertEventRow>()).results;
-  for(const event of events)await deliver(env,event,true);
+  for(const event of events)await deliver(env,event,now,true);
 }
 type SlotTrip=Pick<TripRow,'date'|'created_at'|'final_delivered_at'>;
 /** Saved before its date in the region zone, so a day-before final slot existed. An unparsable created_at counts as saved before. */
 export function hadFinalSlot(trip:SlotTrip,zone:string):boolean{const saved=Date.parse(trip.created_at);return !Number.isFinite(saved)||dateInZone(saved,zone)<trip.date;}
 /**
  * Missed day-before assessment: the slot existed and its final event does not exist (null) or push failed ('held').
+ * This is the first look; checkTrip decides again from what is stored when it writes the report.
  * `retryFailed` is true only when the caller re-sent a 'pending' final on or after the trip date and it was not
  * accepted; then 'pending' counts as missed too. Without it a 'pending' final is never missed.
  */
@@ -210,15 +259,19 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   if(trip.final_delivered_at)return {outcome:'skipped',created:false};
   const today=dateInZone(now,region.timezone),tomorrow=plusDays(today,1);
   const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:region.timezone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
+  const finalId=await hash(trip.id+':final');
   let missed=false;
   if(trip.date<=today&&!trip.final_delivered_at){
     // A trip saved on its own date never had a day-before slot; once that date has passed there is nothing left to assess.
     if(trip.date<today&&!hadFinalSlot(trip,region.timezone))return {outcome:'skipped',created:false};
-    const prior=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(await hash(trip.id+':final')).first<AlertEventRow>();
+    const prior=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(finalId).first<AlertEventRow>();
     // A final still 'pending' (push retrying, or no VAPID pair) gets one more send within its 3 tries;
     // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
     const pending=prior?.status==='pending';
-    if(pending&&await deliver(env,prior)){await db(env).prepare('UPDATE trips SET final_delivered_at=? WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();return {outcome:'delivered',created:false};}
+    const sent=pending?await deliver(env,prior,now):'none';
+    if(prior&&(sent==='delivered'||await reached(env,prior.id))){await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();return {outcome:'delivered',created:false};}
+    // Another caller is sending it now: not missed. The next check reads the result.
+    if(sent==='in-flight')return {outcome:'skipped',created:false};
     missed=missedFinal(trip,today,region.timezone,prior?.status??null,pending);
   }
   const pointConfig=region.forecast_points.find(p=>p.id===trip.point), zones=region.contexts?.[pointConfig?.context??'']?.marine_zones||region.marine_zones;
@@ -231,14 +284,30 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
-  const insert=await db(env).prepare('INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').bind(id,trip.id,trip.owner,kind,message,new Date(now).toISOString()).run();
+  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
+  // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
+  // is held (deliver() claims nothing for a held event) and the report is written. Otherwise neither happens, so the
+  // angler never gets both, whichever caller comes first.
+  const insert=missed?(await db(env).batch([
+    db(env).prepare("UPDATE alert_events SET status='held' WHERE id=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED).bind(finalId,finalId,openSince(),finalId),
+    db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status<>'held') AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,FINAL_OPEN].join(' AND ')).bind(...values,finalId,finalId,openSince(),finalId,trip.id)]))[1]!
+    :final?await db(env).prepare('INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE '+FINAL_OPEN).bind(...values,trip.id).run()
+    :await db(env).prepare('INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').bind(...values).run();
   const created=Boolean(insert.meta.changes);
-  const event=(await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(id).first<AlertEventRow>())!;
-  const accepted=['delivered','read'].includes(event.status)||event.status==='pending'&&await deliver(env,event);
-  if(accepted){await db(env).prepare('UPDATE trips SET last_assessment=?,final_delivered_at=? WHERE id=?').bind(JSON.stringify(assessment),final||missed?new Date(now).toISOString():null,trip.id).run();return {outcome:'delivered',created};}
+  const event=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(id).first<AlertEventRow>();
+  if(!event){
+    // Not missed after all: another caller delivered the final, or is sending it now and the next check reads the result.
+    if(!await reached(env,finalId))return {outcome:'skipped',created:false};
+    await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
+    return {outcome:'delivered',created:false};
+  }
+  const sent=event.status==='pending'?await deliver(env,event,now):'none',accepted=['delivered','read'].includes(event.status)||sent==='delivered';
+  if(accepted){await db(env).prepare('UPDATE trips SET last_assessment=?,final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(JSON.stringify(assessment),final||missed?new Date(now).toISOString():null,trip.id).run();return {outcome:'delivered',created};}
   const receipt=(await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>())!;
   if(receipt.status==='in-app'){await db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=?').bind(JSON.stringify(assessment),trip.id).run();return {outcome:'in_app',created};}
-  return {outcome:'held',created};
+  // Delivered by an overlapping caller, which also saves the assessment.
+  if(receipt.status==='delivered'||receipt.status==='read')return {outcome:'delivered',created};
+  return {outcome:sent==='in-flight'?'skipped':'held',created};
 }
 
 function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):Omit<CheckResult,'next_cursor'>{
