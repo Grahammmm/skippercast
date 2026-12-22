@@ -81,6 +81,26 @@ class StationFailoverTests(TestCase):
                 self.assertEqual(spectrum["data"]["observations"][0]["SwP"], 10)
                 self.assertEqual(feed["health"]["status"], "degraded")
 
+    def test_half_moon_bay_reads_san_francisco_while_46012_is_silent(self):
+        # The shipped region, not a made-up one: 46012 stopped on 2026-12-15 and four critical live sources went stale.
+        stations = settings("point-reyes-pigeon")["region"]
+        for block in [stations["stations"], *[c["stations"] for c in stations["contexts"].values()]]:
+            self.assertEqual(station_chain(block, "nearshore_buoy"), ["46012", "46026"])   # each local context too
+        previous = None
+        for silent_for, served in ((6 * 24, "46026"), (0, "46012")):   # the outage, then 46012 reporting again
+            MemoryClient.responses = {"46012": buoy(silent_for), "46026": buoy()}
+            with self.subTest(hours_silent=silent_for), patch.object(live, "source", side_effect=fixed_source), \
+                 patch("skippercast.pipeline.collect.stamp", return_value=NOW.isoformat()):
+                feed = previous = live.collect(NOW, previous, "point-reyes-pigeon")
+                for ident in ("buoy-46012", "buoy-46012-spectrum", "diablo", "diablo-spectrum"):
+                    row = feed["sources"][ident]
+                    self.assertEqual((row["status"], row["station"], row["data"]["station"]), ("ok", served, served), ident)
+                    self.assertEqual(row.get("fallback_for"), "46012" if served == "46026" else None)
+                    self.assertEqual("46026" in row["name"], served == "46026")   # never under Half Moon Bay's name
+                self.assertNotIn("fallback_for", feed["sources"]["offshore"])
+                self.assertEqual(feed["sources"]["offshore"]["data"]["station"], "46026")
+                self.assertNotIn("- over", "\n".join(source_verdict(feed, 12, "Point Reyes")[1]))
+
     def test_all_stale_preserves_previous_backup_and_times(self):
         old = {"station": "46299", "data": {"station": "46299", "sample_at": (NOW - timedelta(hours=7)).isoformat()},
                "last_success_at": "2026-09-28T05:01:00Z", "data_retrieved_at": "2026-09-28T05:01:00Z"}
