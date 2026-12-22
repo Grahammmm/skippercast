@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {reviewedBy, advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 import {withSessions} from './fixtures/test-sessions.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -122,10 +122,12 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
 // the Port San Luis skiff gets a boat answer from the rules table's rows (the importer's rows, reviewed).
 const SPOT_FIELDS = /fb04|cayucos|morro-strand|psl-|exposure|early, unproven/i;
 const importer = await import('../scripts/advisor/import-rules.mjs');
+// Published rows as they stood on the replayed day: a later source review must not read as "not yet reviewed" then.
+const feedRows = now => importer.importRows(now, reviewedBy(importer.regulationFiles(), now));
 test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
     const r = await get(db, '/api/admin/fish-brain/spot', {owner});
@@ -171,7 +173,7 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
 test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids refused; no coordinates', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
     const r = await get(db, '/api/admin/fish-brain/spot?place=coon-creek-beach-sandy-beach', {owner});
@@ -242,7 +244,7 @@ async function post(db, path, data, {owner, extra = LIVE} = {}) {
 test('Fish Brain FB05: the week answers the admin only, private and no-store, and reads its body strictly', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   const ask = {region: 'morro-bay', preset: 'psl-skiff'};
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
@@ -282,7 +284,7 @@ test('Fish Brain FB05: the week answers the admin only, private and no-store, an
 test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard vetoes stand; bad fields refused', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   const PATH = '/api/admin/fish-brain/spot';
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
@@ -357,7 +359,7 @@ test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard v
 test('Fish Brain wave 2 t: a beach or pier asked for striped bass reads its own rules rows and names its season', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   // A review date only the striped bass rows carry, so the answer shows which rows its rules gate read.
@@ -422,7 +424,7 @@ test('Fish Brain wave 2 h: a beach or pier answer carries its timing advice to t
 test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or breakwater only; its own rules rows; no timing', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   // A review date only the rockfish and lingcod rows carry, so the answer shows which rows its rules gate read.
@@ -464,7 +466,7 @@ test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or brea
 test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only; its own rules rows; a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   // A review date only the cabezon rows carry, so the answer shows that its rules gate read cabezon's rows, not rockfish's.
@@ -504,7 +506,7 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
 test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwater only; its own rules rows; a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   // A review date only the kelp greenling rows carry, so the answer shows that its rules gate read those rows, not rockfish's or cabezon's.
@@ -545,7 +547,7 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
 test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules key; no row is never a go, a closed row never either', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   // Match the dated replay in advisor/eval. The first jacksmelt rows arrived on December 11.
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
@@ -663,7 +665,7 @@ test('Fish Brain wave 2 cw: the coastal waters line reaches the admin only, thro
 test('Fish Brain wave 2 hb: California halibut from a sand beach or a pier only; its own rules key; a row in review or closed is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
@@ -737,7 +739,7 @@ test('Fish Brain wave 2 hb: California halibut from a sand beach or a pier only;
 test('Fish Brain wave 2 bn: Pacific bonito from a pier, jetty or breakwater only; its own rules key; a row in review or closed is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
@@ -803,7 +805,7 @@ test('Fish Brain wave 2 bn: Pacific bonito from a pier, jetty or breakwater only
 test('Fish Brain wave 2 ws: white seabass from a pier, jetty or breakwater only; its own rules key; a row in review or closed is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10' || r.species_key === 'white-seabass'), {origin: importer.DATASET_ORIGIN}));
   // The white seabass rows now cite the approved 2027 language read 2026-12-20 (#4677); this test is about routing on the
@@ -875,7 +877,7 @@ test('Fish Brain wave 2 ws: white seabass from a pier, jetty or breakwater only;
 test('Fish Brain wave 2 wc: white croaker from a pier, jetty or breakwater only; its own rules key; no row, a row in review or a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   // Match the dated replay in advisor/eval. The white croaker rows arrived on December 11, after the pinned replay.
   const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
   sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
@@ -951,7 +953,7 @@ test('Fish Brain wave 2 wc: white croaker from a pier, jetty or breakwater only;
 test('Fish Brain wave 2 lb: leopard shark and bat ray from a sand beach or a pier only; their own rules keys; no row or a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   // Every committed dataset row (not only the pinned replay's): the rows for either key (AGE-915 623b8edb) were checked after
   // the replayed day, so this replay seeds none; they are read in the 'committed rows' test below.
   const rows = importer.datasetRows(Date.parse('2026-12-12T12:00:00Z'));
@@ -1026,7 +1028,7 @@ test('Fish Brain wave 2 lb: leopard shark and bat ray from a sand beach or a pie
 test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a breakwater only; its own rules key; no row or a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   // Every committed dataset row (not only the pinned replay's): the key's rows (AGE-915 8c318a9d) were checked after the
   // replayed day, so this replay seeds none; they are read in the 'committed rows' test below.
   const rows = importer.datasetRows(Date.parse('2026-12-12T12:00:00Z'));
@@ -1157,7 +1159,7 @@ test('AGE-915 623b8edb + 8c318a9d: the committed leopard shark, bat ray and monk
 test('Fish Brain wave 2 cp: the compare answers the admin only, private and no-store, each place as alone', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
-  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(feedRows(Date.parse('2026-12-08T12:00:00Z'))));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
   const PATH = '/api/admin/fish-brain/compare';
   const ask = {places: ['cayucos-beach', 'harford-pier-port-san-luis', 'morro-strand'], target: 'surfperch', max_gust_kt: 18};
