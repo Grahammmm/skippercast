@@ -345,11 +345,12 @@ def build_one(model, output, previous, force, log):
     cycle = latest_cycle(model)
     if cycle is None:
         raise RuntimeError('no complete cycle published in the last 48 hours')
-    if previous is not None and not force:
-        source = previous / model.id
-        prior = _verified_previous(source, model.id)
-        # Never replace a newer published run: while one host is down, the other may not have the newest run yet.
-        if prior is not None and int(cycle.timestamp()) <= prior['cycle'] <= time.time():
+    source = previous / model.id if previous is not None else None
+    prior = _verified_previous(source, model.id) if source is not None else None
+    if prior is not None and prior['cycle'] <= time.time():
+        found = int(cycle.timestamp())
+        # Never replace a newer published run, forced or not: while one host is down, the other may lack the newest run.
+        if found < prior['cycle'] or (found == prior['cycle'] and not force):
             _copy_previous(source, target)
             log(f"{model.id}: {prior['cycle_iso']} already built; reusing")
             return prior, 'current'

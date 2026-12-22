@@ -62,9 +62,9 @@ class ForecastGenerationTest(unittest.TestCase):
             }[defect]
             self._set_field(path, field, value)
 
-    def _build(self, output):
+    def _build(self, output, force=False):
         run = Mock()
-        result = self.producer.build(output, self.previous, [MODEL], log=Mock(), run=run)
+        result = self.producer.build(output, self.previous, [MODEL], force, log=Mock(), run=run)
         self.assertEqual(json.loads((output / 'index.json').read_text()), result)
         run.source.assert_called_once()
         return result['models'][MODEL], run.source.call_args
@@ -129,12 +129,22 @@ class ForecastGenerationTest(unittest.TestCase):
         self._assert_previous_copied()
 
     def test_an_older_cycle_never_replaces_the_published_one(self):
-        # The first host is down and the second does not have the newest run yet.
+        # The first host is down and the second does not have the newest run yet. The manual workflow can force a rebuild.
         self.latest.return_value = CYCLE - timedelta(hours=12)
-        row, _ = self._build(self.output)
-        self.assertEqual((row['status'], row['state'], row['cycle']), ('ok', 'current', '2026-01-01T00:00:00Z'))
-        self.fetch.assert_not_called()
-        self._assert_previous_copied()
+        for force in (False, True):
+            with self.subTest(force=force):
+                row, _ = self._build(self.output, force)
+                self.assertEqual((row['status'], row['state'], row['cycle']), ('ok', 'current', '2026-01-01T00:00:00Z'))
+                self.fetch.assert_not_called()
+                self._assert_previous_copied()
+
+    def test_force_rebuilds_the_published_cycle_and_replaces_an_unreadable_one(self):
+        row, _ = self._build(self.output, force=True)
+        self.assertEqual((row['status'], row['state'], row['cycle']), ('ok', 'built', '2026-01-01T00:00:00Z'))
+        self.fetch.assert_called_once()
+        self._damage('malformed tile')  # nothing usable is published, so an older run is better than none
+        self.latest.return_value = CYCLE - timedelta(hours=12)
+        self.assertEqual(self._build(self.output, force=True)[0]['cycle'], '2025-12-31T12:00:00Z')
 
     def test_failed_attempt_keeps_complete_older_generation(self):
         self.latest.return_value = CYCLE.replace(hour=12)
