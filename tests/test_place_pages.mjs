@@ -58,12 +58,14 @@ test('an alert that starts tonight is named, never read as no alert', () => {
   assert.doesNotMatch(words, /No alert was listed|in effect or due/);
 });
 
-test('protected area distances match the published boundaries', () => {
-  const areas = new Map(json('dist/data/protected-areas.geojson').features.map(f => [f.properties.FULLNAME, f.geometry]));
+test('each page lists its nearest protected areas, at the published distances', () => {
+  const areas = new Map(['dist/data', 'dist/regions/southern-california'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   for (const {id} of data.pages) {
     const [lat, lon] = placePoint(placePage(id)), k = Math.cos(lat * Math.PI / 180);
-    for (const [name, miles] of data.protected_areas[id]) {
-      const geometry = areas.get(name); assert.ok(geometry, name);
+    const listed = new Map(data.protected_areas[id]), farthest = Math.max(...listed.values());
+    for (const name of listed.keys()) assert.ok(areas.has(name), name);
+    for (const [name, geometry] of areas) {
+      const miles = listed.get(name);
       let nearest = Infinity, inside = false;
       for (const poly of geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) for (const ring of poly) for (let i = 1; i < ring.length; i++) {
         const [a, b] = [ring[i - 1], ring[i]], ax = (a[0] - lon) * k, ay = a[1] - lat, dx = (b[0] - a[0]) * k, dy = b[1] - a[1], n = dx * dx + dy * dy;
@@ -71,6 +73,8 @@ test('protected area distances match the published boundaries', () => {
         const t = n ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / n)) : 0;
         nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy) * 69.1);
       }
+      // A nearer area that the page leaves out is as wrong as a bad distance.
+      if (miles === undefined) { assert.ok(!inside && nearest >= farthest - 0.06, `${id} leaves out ${name} at ${nearest}`); continue; }
       assert.equal(miles === 0, inside, `${id} · ${name}`);
       if (!inside) assert.ok(Math.abs(miles - nearest) <= 0.06, `${id} · ${name}: ${miles} vs ${nearest}`);
     }
