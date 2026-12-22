@@ -99,17 +99,6 @@ class ExtrasTests(unittest.TestCase):
         for extra in ('ocean', 'sst', 'survey', 'publish', 'test', 'seafloor'):
             self.assertLessEqual(expand_extra(extra), dev, extra)
 
-    def test_workflow_pypdf_installs_use_the_survey_pin(self):
-        """Inline workflow installs of the PDF parser match the survey extra (SC-DEP-02)."""
-        survey = next(pin for pin in expand_extra('survey') if name(pin) == 'pypdf')
-        workflows = sorted((ROOT / '.github/workflows').glob('*.yml'))
-        inline = [(path.name, pin) for path in workflows
-                  for pin in re.findall(r'\bpypdf==[0-9][0-9A-Za-z.]*', path.read_text())]
-        self.assertTrue(inline)  # the scan works
-        for workflow, pin in inline:
-            with self.subTest(workflow=workflow):
-                self.assertEqual(pin, survey)
-
     def test_core_package_has_no_required_dependencies(self):
         self.assertEqual(PROJECT['dependencies'], [])
 

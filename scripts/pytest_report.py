@@ -23,8 +23,6 @@ import xml.etree.ElementTree as ET
 # Exact skip reasons allowed in the full (survey-science) run. Adding one needs review:
 # say in the PR why CI cannot provide the input and which test covers the committed output.
 ALLOWED_SKIPS = frozenset({
-    'Monthly job downloads original NOAA archive before full source audit',
-    'Monthly source job downloads original archives before full audit',
     'Original archives not cached locally',
     'Original archives or fresh official snapshots unavailable locally',
     'Original bathymetry metadata not fetched in this environment',
@@ -33,15 +31,12 @@ ALLOWED_SKIPS = frozenset({
     # in the same file run everywhere. The hosted image has no ffmpeg, so in CI the three strip tests
     # skip; they run only on a machine that has it.
     'ffmpeg and ffprobe are not installed (the advisor media runner needs them; docs/operations/runners.md)',
-    'Pinned NOAA PDFs are cached in var/review (gitignored); run the audit with --fetch locally',
     'Pinned NOAA scheme not cached',
     'Pinned original NOAA research assets are not cached',
     'Pinned original archive not cached locally',
     'Private coordinate fixture absent in CI',
     'Private reference grid absent; committed ledger tested separately',
-    'Private review blocks (var/review, gitignored) are only on the maintainer machine',
     'Host archive test; set SC_ARCHIVE_TESTS=1 to run',
-    'run after fetching the pinned original ROV release',
 })
 
 LAYERS = (('research.tests.gis.', 'claims (gis)'), ('research.tests.', 'claims'),

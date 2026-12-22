@@ -337,3 +337,36 @@ def test_run_from_a_new_checkout_re_records_select_inputs(tmp_path, capsys):
 
     put(new / 'catalog/sources.json', {'sources': [], 'edited': True})
     assert plan_row()[:3] == ['select', 'rebuild', 'input:registry']
+
+
+def test_coned_resample_gives_way_to_the_finer_survey_in_every_manifest(tmp_path):
+    # AGE-7023: the 1 m CoNED water is a linear resample of points 30 m apart, so a 4 m survey must show.
+    region, cache, argv = fixture(tmp_path)
+    at = np.arange(64) / 30
+    fill = (-40 - 5 * at[None, :] - 3 * at[:, None]).astype('float32')
+    fill[:, 30:] += 4 * (at[30:] - 1)
+    raw = raster(tmp_path / 'coned.tif', fill)
+    blue = raster(tmp_path / 'blue.tif', np.full((16, 16), -55, dtype='float32'), 4)
+    normalized(cache, blue, np.full((16, 16), -55, dtype='float32'), cell=4)
+    put(region / 'census.json', dict(summary={'region': region.name},
+                                     files=[row_for(raw, 'usgs-coned-ca-8658'), row_for(blue, 'noaa-bluetopo')]))
+    put(tmp_path / 'registry.json', {'sources': [registry_row('usgs-coned-ca-8658'), registry_row('noaa-bluetopo')]})
+
+    assert main(argv) == 0
+
+    selected = region / 'select'
+    coned = next(s for s in read(selected / 'sources.json')['sources'] if s['source_id'] == 'usgs-coned-ca-8658')
+    copy = Path(coned['path'])
+    assert copy.parent == selected / 'coarse-fill' and coned['sha256'] == receipts.sha256_file(copy)
+    assert coned['original_sha256'] == receipts.sha256_file(raw)
+    assert read(selected / 'native.json') == [coned]
+    report = next(f for f in read(selected / 'selection.json')['files'] if f['source_id'] == 'usgs-coned-ca-8658')
+    assert report['coarse_fill_cells_dropped'] == 64 * 64
+    with rasterio.open(copy) as ds:
+        assert not ds.read_masks(1).any()
+    assert {s['id'] for s in load_sources(selected / 'sources.json')} >= {coned['id']}
+    check = receipts.Region(region.parent, region.name)
+    receipt = read(check.receipt_path('select'))
+    assert check.record(copy) in {o['path'] for o in receipt['outputs']}
+    assert main(argv) == 0
+    assert read(check.receipt_path('select'))['generation'] == receipt['generation']
