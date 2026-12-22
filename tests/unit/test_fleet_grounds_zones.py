@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from skippercast import http
 from skippercast.fleet.grounds import __main__ as cli
-from skippercast.fleet.grounds import zones
+from skippercast.fleet.grounds import depth, zones
 from skippercast.paths import repo_root
 
 PORT = (35.0, -120.0)
@@ -49,13 +49,28 @@ def area(name, *rings):
 
 
 FAR_AREA = area("Far Reserve", square(-130.0, 40.0, -129.0, 41.0))
-CRFS_URL, AREAS_URL = "https://example.test/crfs/0", "https://example.test/areas/0"
+CRFS_URL, AREAS_URL, LINE_URL = (f"https://example.test/{name}/0" for name in ("crfs", "areas", "line"))
+SHORE_LIMIT = {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward"}
 
 
-def layers(blocks, areas=(FAR_AREA,)):
-    """A ``get`` for both layers of a zone build."""
+def depth_rules(folder, *limits):
+    path = Path(folder) / "depth.json"
+    path.write_text(json.dumps({"species_group": "rcgl", "reviewed": {"from": "2026-01-01", "to": "2026-12-31"}, "limits": limits,
+                                "line": {"source": "line-test", "fathoms": 50, "south_of": 36.0, "ends": [36.0, 34.0], "names": ["coast"]}}))
+    return str(path)
+
+
+def depth_line(lon):
+    return {"attributes": {"area_name": "coast", "START_Fath": 50}, "geometry": {"paths": [[[lon, 36.0], [lon, 34.0]]]}}
+
+
+def layers(blocks, areas=(FAR_AREA,), lines=None):
+    """A ``get`` for the layers of a zone build; the depth line may be asked for only when a test gives one."""
     def get(url):
-        fields, features = (zones.AREA_FIELDS, areas) if url.startswith(AREAS_URL) else (zones.CRFS_FIELDS, blocks)
+        if url.startswith(LINE_URL) and lines is None:
+            raise AssertionError("the depth line was asked for although no trip was under a limit")
+        fields, features = ((zones.AREA_FIELDS, areas) if url.startswith(AREAS_URL) else
+                            (depth.LINE_FIELDS, lines) if url.startswith(LINE_URL) else (zones.CRFS_FIELDS, blocks))
         doc = ({"fields": [{"name": n} for n in fields], "name": "layer"} if url.endswith("?f=json")
                else {"features": list(features)})
         return types.SimpleNamespace(body=json.dumps(doc).encode())
@@ -336,7 +351,7 @@ class ZonesCommandTest(unittest.TestCase):
             registry_file = Path(tmp) / "registry.json"
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-2", "owner-2"])))
             args = argparse.Namespace(region="XX", registry=str(registry_file), area="area-1", group="rcgl", crfs_source="crfs-test",
-                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, reach_table=None, min_boats=3, min_owners=3, decay_nm=10.0)
+                                      protected_source="areas-test", counts=[str(counts_file)], out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
                                     layer_url=CRFS_URL, areas_url=AREAS_URL)
             # Three blocks: two wholly inside the reserve, one partly.
@@ -367,6 +382,20 @@ class ZonesCommandTest(unittest.TestCase):
                 method = json.loads((Path(tmp) / "zones" / "zones-area-1-rcgl.json").read_text())["method"]
                 self.assertEqual((summary["zones"]["shown"], method["trip_range_nm"], method["trip_range_source"]),
                                  (count, [["1/2", nm]], "private table"))
+            # A day under a shore-side limit: the block west of the line loses its trips, the one east of it does not.
+            args.depth_rules = depth_rules(tmp, SHORE_LIMIT)
+            for lon, count in ((-120.04, 0), (-120.20, 1)):
+                lined = layers([feature("1-3", 35.0, -120.08)], lines=[depth_line(lon)])
+                summary = cli.run_zones(args, lined, region=region, region_port=lambda c: "harbor-a",
+                                        layer_url=CRFS_URL, areas_url=AREAS_URL, line_url=LINE_URL)
+                self.assertEqual((summary["zones"]["shown"], summary["trips_under_depth_limit"]), (count, {"shoreward": 4}))
+            built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
+            for lines, wrong in (([], "incomplete"), ([depth_line(-119.90)], "sea side")):
+                with self.assertRaisesRegex(ValueError, wrong):
+                    cli.run_zones(args, layers([feature("1-3", 35.0, -120.08)], lines=lines), region=region,
+                                  region_port=lambda c: "harbor-a", layer_url=CRFS_URL, areas_url=AREAS_URL, line_url=LINE_URL)
+            self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
+            args.depth_rules = depth_rules(tmp)
             # A protected area that cannot be read, before or after a good one, or a cut-off answer: no new map, and
             # the earlier one stays as it was.
             built = {p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}
@@ -423,7 +452,7 @@ class ZonesCommandTest(unittest.TestCase):
                 {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
                 for i, (name, port, owner) in enumerate(vessels)]}))
             args = argparse.Namespace(region="XX", registry=str(registry), area=mapped, group="rcgl", counts=None,
-                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, min_boats=3, min_owners=3, decay_nm=10.0)
+                                      crfs_source="crfs-test", protected_source="areas-test", out=tmp, reach_table=None, depth_rules=depth_rules(tmp), min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
             return summary["zones"]["shown"], summary["trips_skipped"].get("unmatched", 0)
@@ -461,7 +490,7 @@ class ZonesCommandTest(unittest.TestCase):
     def test_privacy_floor_cannot_be_lowered(self):
         with self.assertRaises(SystemExit):
             cli.main(["zones", "--region", "XX", "--area", "a", "--crfs-source", "s", "--registry", "r.json",
-                      "--protected-source", "p", "--min-boats", "2"])
+                      "--protected-source", "p", "--depth-rules", "d.json", "--min-boats", "2"])
 
     def test_catalog_sources_give_the_layer_address(self):
         listed = json.loads((repo_root() / "catalog" / "sources.json").read_text())["sources"]

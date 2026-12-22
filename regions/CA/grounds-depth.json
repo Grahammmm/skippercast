@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "species_group": "rcgl",
+  "checked": "2026-12-21",
+  "source_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed). January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
+  "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
+  "line": {
+    "source": "cdfw-rockfish-depth-lines",
+    "fathoms": 50,
+    "south_of": 34.45,
+    "ends": [42.0, 32.56],
+    "names": [
+      "50-fm (91-m) Contour - Coastwide",
+      "50-fm (91-m) Contour - Channel Islands - Northern",
+      "50-fm (91-m) Contour - Channel Islands - San Clemente Island",
+      "50-fm (91-m) Contour - Channel Islands - Santa Catalina Island",
+      "50-fm (91-m) Cortes Bank",
+      "50-fm (91-m) Tanner Bank",
+      "50-fm (91-m) San Nicolas Island",
+      "50-fm (91-m) Santa Barbara Island"
+    ]
+  },
+  "limits": [
+    {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward"},
+    {"from": "2026-10-01", "to": "2026-12-31", "open_side": "seaward"}
+  ]
+}

@@ -1,0 +1,1 @@
+- The private Pro Grounds zone map now follows legal depth limits by date. A trip on a day when only one side of the 50-fathom line was open counts only for blocks on that side, and never adds to the boat or owner count of the other side. The limits come from a reviewed 2026 rules file; days it does not cover are left out. No public page changed.
