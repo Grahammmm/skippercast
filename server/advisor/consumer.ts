@@ -100,6 +100,7 @@ import {linkKey} from './tools/offer_text_link.ts';
 import {noAnswer, t} from './strings.ts';
 import {parseCommand} from './intents.ts';
 import {alarmFor} from './engine.ts';
+import {besidesEmergency} from './safety.ts';
 import {cleanDisplayName} from './display-name.ts';
 import {localClock} from './cron.ts';
 import {outboundId, randomId} from './ids.ts';
@@ -369,6 +370,17 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
     out.push([key, v]);
   }
   return out;
+}
+
+/**
+ * AGE-6621: the model is told to start with the 911 text, and so do the replies that replace an unsafe answer. Once that text is
+ * out for this message, an answer keeps only what it adds. If it was refused, or may not have arrived, the answer stays whole.
+ * An emptied text keeps its place, so a retry finds every other text under the same id.
+ */
+async function onceOnly(db: D1Database, inId: string, actions: Action[]): Promise<Action[]> {
+  const out = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(inId, 'danger')).first<{status: string}>();
+  if (out?.status !== 'sent' && out?.status !== 'held') return actions;
+  return actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action);
 }
 
 /** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
@@ -1006,8 +1018,8 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
   try {
-    sends = await applyActions(env, deps, contact, row, actions);
-    if (alarm) sends += await sendText(env, deps, contact, id, 'danger', alarm);   // again only if the provider refused it above
+    sends = alarm ? await sendText(env, deps, contact, id, 'danger', alarm) : 0;   // again only if the provider refused it above
+    sends += await applyActions(env, deps, contact, row, alarm ? await onceOnly(env.DB!, id, actions) : actions);
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.

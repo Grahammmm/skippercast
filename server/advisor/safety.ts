@@ -20,6 +20,10 @@ const PLANNING = /\b(?:forecast|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|sa
 // These words get the Spanish text even when the stored language is English.
 const SPANISH = /\b(?:socorro|auxilio|hundimos|hundiendo|ahogando|resaca|tormenta|rayos|al (?:agua|mar))\b/i;
 
+const FIXED = Object.values(emergency).map(text => new RegExp(`\\s*["“]?${text.replace(/[.]/g, '\\.').replace(/'/g, "['’]").replace(/ /g, '\\s+')}["”]?\\s*`, 'gi'));
+/** What a reply says besides the fixed 911 text, for a person who has that text already. */
+export const besidesEmergency = (reply: string): string => FIXED.reduce((rest, fixed) => rest.replace(fixed, ' '), reply).trim();
+
 /** The 911 text, in Spanish for a Spanish call for help whatever language is stored. */
 export const emergencyFor = (text: string, language: Language): string => emergency[language === 'es' || SPANISH.test(text) ? 'es' : 'en'];
 

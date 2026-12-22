@@ -777,6 +777,11 @@ dbTest('a texter in trouble gets the advice first: with no model key, past the d
   const replies = [];
   for (let i = 0; i < 12; i++) replies.push(...texts(await run(busy.env, contactRow(busy.sql), inbound(busy.sql, 'mayday'))));
   assert.deepEqual(replies, Array(10).fill(emergency.en));
+  // Counted at the message itself: a call for help is answered although a dozen more were stored before it was handled.
+  const late = setup({contact: {channel: 'sms'}, env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}});
+  seen(late.sql);
+  const waiting = Array.from({length: 12}, () => inbound(late.sql, 'mayday'));
+  assert.deepEqual([(await run(late.env, contactRow(late.sql), waiting[0])).intent, (await run(late.env, contactRow(late.sql), waiting[11])).intent], ['safety', 'capped']);
   // A registration waiting for a boat name does not take the message as the name, and still waits afterwards.
   const {flowKey} = await import('../server/advisor/intake/skippers.ts');
   const reg = setup({contact: {channel: 'sms'}});

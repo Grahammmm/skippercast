@@ -307,11 +307,31 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   assert.equal(await photo.run(photo.queue.at(-1), 1, {fetchMediaByRef: async () => { fetched++; assert.deepEqual(photo.handset, [help]); throw Error('HTTP 503'); }}), 'retry');
   assert.deepEqual([fetched, photo.handset], [1, [help]]);
 
-  // The provider refuses it: tried once more after the answer. If it may have been accepted, it is not.
-  for (const [status, wanted] of [[429, [KNOT, help]], [503, [KNOT]]]) {
+  // Texts that came in after it do not use up its place, whatever the order they are handled in.
+  const backlog = await known({ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}), waiting = [];
+  for (let i = 0; i < 12; i++) waiting.push(await backlog.text(i ? DANGER : 'Our boat is sinking'));
+  for (const id of [...waiting].reverse()) await backlog.run(id);
+  assert.deepEqual(waiting.map(id => backlog.out(id).filter(r => r.body === help).length), [...Array(10).fill(1), 0, 0]);
+
+  // The provider refuses it: tried once more, before the answer. If it may have been accepted, it is not.
+  for (const [status, wanted] of [[429, [help, KNOT]], [503, [KNOT]]]) {
     const refused = await known();
     refused.twilio = async () => refused.tries.length === 1 ? reply(status, {code: 20001, status}) : null;
     assert.deepEqual(await refused.say(DANGER), wanted, String(status));
+  }
+
+  // The model is told to say the same text. The person has it already, so only what the model adds follows; when it did not
+  // go out for certain, the answer keeps it.
+  const AID = 'Keep her warm and lying down.';
+  for (const [says, status, refusals, wanted] of [
+    [help, null, 0, [help]], [`${help} ${AID}`, null, 0, [help, AID]], [`"${help.replace(/'/g, '’')}"\n${AID}`, null, 0, [help, AID]], [`${emergency.es} ${AID}`, null, 0, [help, AID]],
+    [`Stay calm. ${help} ${AID}`, null, 0, [help, `Stay calm. ${AID}`]],
+    [`${help} ${AID}`, 429, 1, [help, AID]], [`${help} ${AID}`, 429, 2, [`${help} ${AID}`]], [`${help} ${AID}`, 503, 1, [`${help} ${AID}`]],
+  ]) {
+    const told = await known();
+    told.model = async () => answer(says);
+    told.twilio = async () => told.tries.length <= refusals ? reply(status, {code: 20001, status}) : null;
+    assert.deepEqual(await told.say(DANGER), wanted, `${says} ${status} ${refusals}`);
   }
 
   // The database fails after the send is claimed and before Twilio is asked: the retry still sends it.

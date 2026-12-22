@@ -144,11 +144,20 @@ function textAction(settings: AdvisorSettings, text: string): Action {
  */
 export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number): Promise<number> {
   const today = localClock(now, DEFAULT_TZ).date;
-  const since = new Date(now - 27 * 3600000).toISOString();
-  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, since).all<{created_at: string}>()).results;
-  const n = rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === today).length;
+  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, sinceDay(now)).all<{created_at: string}>()).results;
+  const n = onDay(rows, today);
   await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(n, today, contact.id).run();
   return n;
+}
+
+const sinceDay = (now: number): string => new Date(now - 27 * 3600000).toISOString();
+const onDay = (rows: readonly {created_at: string}[], day: string): number => rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === day).length;
+
+/** Whether a message still gets safety advice: by its own place among today's, so texts that came after it never use that up (AGE-6621). */
+async function safetyAllowed(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, message: Pick<AdvisorMessageRow, 'id'>, settings: AdvisorSettings, now: number): Promise<boolean> {
+  const rows = (await db.prepare(`SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=?
+    AND (created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) LIMIT 2000`).bind(contact.id, sinceDay(now), message.id).all<{created_at: string}>()).results;
+  return onDay(rows, localClock(now, DEFAULT_TZ).date) <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP;
 }
 
 /** One use of a day counter in request_limits (UTC day, the routes/boat.ts idiom). Returns the new count. */
@@ -440,7 +449,7 @@ export async function alarmFor({env, contact, message, now}: Pick<EngineInput, '
   const text = String(message.body ?? '').trim();
   if (contact.status !== 'active' || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
   const settings = advisorSettings(env), language = chooseLanguage(contact.language, detectLanguage(text), null).reply;
-  if (outsideBeta(env, contact, settings, language) || await messagesToday(env.DB!, contact, now) > settings.dailyMessagesPerContact + SAFETY_PAST_CAP) return null;
+  if (outsideBeta(env, contact, settings, language) || !await safetyAllowed(env.DB!, contact, message, settings, now)) return null;
   return emergencyFor(text, language);
 }
 
@@ -530,9 +539,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // and no model call. It comes before the caps, and before an intake flow can take a short distress message for a name or photo
   // credit. A new texter still gets the welcome, after it: the next message is no longer the first.
   const sent = await messagesToday(db, contact, now);
-  const guidance = !comment && sent <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP ? protectiveAction(text, language) : null;
+  const guidance = comment ? null : protectiveAction(text, language);
   // The 911 text has gone out already (alarmFor), under this key: nobody gets it twice.
-  if (guidance) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
+  if (guidance && await safetyAllowed(db, contact, message, settings, now)) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
 
   // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
   if (sent > settings.dailyMessagesPerContact) {
