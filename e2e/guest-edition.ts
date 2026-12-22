@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Page} from '@playwright/test';
+import {draftBoats} from '../scripts/guest-boats.mjs';
 
 const dist = join(import.meta.dirname, '..', 'dist');
 /** The fixed clock: Fri Dec 18, 2026, 6 am PT, one hour before the saved forecast's first hour. */
@@ -17,6 +18,20 @@ export interface GuestEdition {scope: string; staticFiles: string[]}
 export async function guestEdition(): Promise<GuestEdition & {html: string}> {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   return JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
+}
+
+/** The 33 boats whose profiles are withheld until each owner approves in writing (AGE-5688). */
+export const withheldBoats = async (): Promise<{id: string; name: string}[]> =>
+  JSON.parse(await readFile(join(import.meta.dirname, '..', 'scripts/guest-boats/list.json'), 'utf8'));
+
+/** Serve the withheld profiles from memory, over the edition. The build does not contain them. Call after serveGuest. */
+export async function serveDraftBoats(page: Page): Promise<void> {
+  const edition = await guestEdition(), files = await draftBoats(edition, []);
+  const types: Record<string, string> = {css: 'text/css', js: 'text/javascript', webp: 'image/webp'};
+  await page.route('**' + edition.scope + 'boats/**', route => {
+    const key = new URL(route.request().url()).pathname.slice(edition.scope.length), file = files.get(key);
+    return file ? route.fulfill({contentType: types[key.split('.')[1] ?? ''] ?? 'text/html', body: file.bytes}) : route.fallback();
+  });
 }
 
 /** Morro Bay's marine zones: near shore, and Point Piedras Blancas to Point Arguello offshore (data/places.json). */
