@@ -824,6 +824,46 @@ test('the picker and language install with Trip and visited coastal search and e
   assert.deepEqual({...reply[0]},{region:'morro-bay',saved:222,ready:false,attempt:3});
 });
 
+test('while an old release is open, the page of a newer one finds its scripts in any installed cache',async()=>{
+  const origin='https://sc.test',events={},asked=[];
+  const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
+  const renamed='map.0123456789abcdef.js',sheet='style.fedcba9876543210.css';
+  // The newer worker has installed its files and waits. This one is still in charge.
+  const waiting=new Map([renamed,sheet,'unknown.js'].map(name=>[scope+name,name+' of the next release']));
+  let online=false,broken=false;
+  const caches={open:async()=>({match:async()=>undefined,put:async()=>assert.fail('Keep the caches apart')}),
+    async match(path){
+      if(broken)throw Error('Storage unavailable');
+      return waiting.has(path)?new Response(waiting.get(path)):undefined;
+    }};
+  const fetch=async request=>{
+    asked.push(request);
+    if(!online)throw new TypeError('Offline');
+    return new Response('from the site');
+  };
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  const read=path=>{
+    let answer;
+    const request=new Request(origin+scope+path);
+    events.fetch({request,respondWith:p=>{answer=p;}});
+    return {request,answer};
+  };
+  for(const name of [renamed,sheet])
+    assert.equal(await (await read(name).answer).text(),name+' of the next release');
+  assert.deepEqual(asked,[]);
+  await assert.rejects(read('app.0123456789abcdef.js').answer,/Offline/);
+  // A release that is no longer on this device comes from the site, as the page asked for it.
+  online=true;asked.length=0;
+  const miss=read('app.0123456789abcdef.js');
+  assert.equal(await (await miss.answer).text(),'from the site');
+  assert.equal(asked[0],miss.request);
+  broken=true;
+  assert.equal(await (await read(renamed).answer).text(),'from the site');
+  // Without the hash a name does not say which release it belongs to.
+  for(const path of ['unknown.js','map.0123456789abcde.js','map.0123456789abcdef.js.map','map.0123456789abcdef.json'])
+    assert.equal(read(path).answer,undefined,path);
+});
+
 test('a pending map retry survives an older controlling worker without taking credit for its earlier save',async()=>{
   const app=await read(join(root,file('app')));
   const receiver=app.match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
