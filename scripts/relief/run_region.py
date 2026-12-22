@@ -447,19 +447,34 @@ SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots
 def shots_runtime_problem(cfg):
     """Why this checkout cannot run the shots stage, or None.
 
-    A fresh producer worktree has no node_modules, and an older one can lack a package added since.
-    Without this check a run spends hours in tiles and contours and only then fails at shots.
+    A fresh producer worktree has no node_modules, and an older one can lack a package added since or
+    still hold the version before an update. Without this check a run spends hours in tiles and contours
+    and only then fails at shots, or screenshots the map with other libraries than the site ships.
     qa_shots.mjs bundles web/map, so every runtime dependency of the checkout's package.json is needed.
+    An exact version pin must be the installed version; a range is only checked for presence.
     """
+    manifest = cfg.node_modules.parent / 'package.json'
     try:
-        declared = json.loads((cfg.node_modules.parent / 'package.json').read_text(encoding='utf-8'))
+        declared = json.loads(manifest.read_text(encoding='utf-8'))
     except FileNotFoundError:
         declared = {}
-    needed = (*SHOTS_PACKAGES, *sorted(declared.get('dependencies') or ()))
-    missing = [name for name in needed if not (cfg.node_modules / name / 'package.json').is_file()]
-    if not missing:
+    except (OSError, ValueError) as exc:
+        return f'shots-runtime: {manifest} cannot be read: {exc}'
+    pins = {**(declared.get('devDependencies') or {}), **(declared.get('dependencies') or {})}
+    missing, other = [], []
+    for name in dict.fromkeys((*SHOTS_PACKAGES, *sorted(declared.get('dependencies') or ()))):
+        try:
+            installed = json.loads((cfg.node_modules / name / 'package.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            missing.append(name)
+            continue
+        pin = pins.get(name, '')
+        if re.fullmatch(r'\d+\.\d+\.\d+([-+][\w.+-]+)?', pin) and installed.get('version') != pin:
+            other.append(f'{name} {installed.get("version")} where package.json pins {pin}')
+    wrong = ([f'no {", ".join(missing)}'] if missing else []) + other
+    if not wrong:
         return None
-    return (f'shots-runtime: {cfg.node_modules} has no {", ".join(missing)} (a fresh worktree does not inherit '
+    return (f'shots-runtime: {cfg.node_modules} has {"; ".join(wrong)} (a fresh worktree does not inherit '
             "the main clone's packages); link a matching-lock donor's with "
             f"'{PROVISION_COMMAND} --donor <checkout>', then rerun")
 

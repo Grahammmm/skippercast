@@ -1,1 +1,1 @@
-- A map build now refuses before it starts when the checkout's installed packages are older than its `package.json`, instead of failing at the screenshot step hours later.
+- A map build now refuses before it starts when the checkout's installed packages are missing one that its `package.json` needs, or hold another version than the one it pins, instead of failing at the screenshot step hours later.
