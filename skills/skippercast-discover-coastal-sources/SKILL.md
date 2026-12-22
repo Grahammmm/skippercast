@@ -5,16 +5,13 @@ description: Discover official coastal sources and assess bounded native sample 
 
 # Discover coastal sources within a fixed allowance
 
-## Shared implementation and private trials
+## Scope
 
 Declare the requested mode: source evidence, private data-only terrain,
-paired terrain/imagery, habitat interpretation, or public release. Use the
-[mode-specific gates and trial lessons](references/coastal-pipeline.md#operating-modes-and-bounded-trial-lessons).
+paired terrain/imagery, habitat interpretation, or public release.
 Habitat, imagery and publication are optional downstream assignments when the
 owner requests them; they do not block authorized private terrain evidence.
 Keep a nominal MLLW claim explicit when its realization remains unknown.
-
-Follow [the shared coastal pipeline contract](references/coastal-pipeline.md) for package commands and current evidence gates. The coordinator discovery stage currently examines an explicit frozen local candidate catalog; it does not claim external discovery or acquisition occurred. Existing bounded public-source discovery remains a separate host operation within its approved allowlist and original allowance. Fresh scalar-packet v1 handoffs cannot establish current mapping readiness.
 
 Use for a named coastal region whose source readiness is unresolved. Read the
 repository instructions, requested region and existing source manifests first.
@@ -66,9 +63,7 @@ license or vertical datum needs review; this does not accept that terrain.
 Missing imagery cannot block private terrain source discovery. Downstream
 mapping still qualifies native support and preserves quality holds. The paired-imagery website lane
 consumes its reviewed render v2.1 handoff and requires imagery rights,
-correspondence and website-display acceptance. An explicitly requested private
-data-only terrain preview uses its separately reviewed terrain-only contract;
-it does not require imagery or establish habitat or website acceptance. A discovery
+correspondence and website-display acceptance. A discovery
 PARTIAL manifest never selects render slices or passes as that handoff. Preserve
 valid metadata leads with unknown native CRS in `lead_source_ids`; these are
 distinct from `usable_source_ids` and `sample_observed_source_ids`. Missing

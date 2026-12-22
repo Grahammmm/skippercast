@@ -10,7 +10,7 @@ draft regions remain draft; adding a recipe publishes nothing. Not for navigatio
 
 Finish and sign off each stage before advancing. At most two segments run at once.
 Pause the whole loop on any regression. Each segment needs its own approved
-sign-off through [`skills/coast-sign-off`](../../skills/coast-sign-off/SKILL.md).
+sign-off through `skills/coast-sign-off` (Git tag `coast-campaign-final`).
 A failed run gets a card; otherwise no new cards are created. This document
 creates no timer, automatic job, downloads, prefetch or segment execution.
 
@@ -88,7 +88,7 @@ OC-BAG1 retains:
 
 > Any download, prefetch or live segment run (S-030/S-031 holds stand).
 
-The existing [coast-prefetch runbook](coast-prefetch.md) retains:
+The coast-prefetch runbook (Git tag `coast-campaign-final`) retains:
 
 > GEBCO reviewed-host subset, Borderland and Gridimage TIFF holds remain explicit.
 
