@@ -169,6 +169,13 @@
       "when": 1796511241477,
       "tag": "0023_advisor_fishing_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797898832061,
+      "tag": "0024_advisor_send_until",
+      "breakpoints": true
     }
   ]
 }

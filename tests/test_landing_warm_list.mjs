@@ -3,6 +3,7 @@
 // so a damaged or oversized precache.json cannot ask for `/` or flood the
 // landing with requests. Imports warm.ts by type stripping, as test_landing does.
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {WARM_MAX, warmApp, warmList} from '../web/landing/warm.ts';
 
@@ -29,17 +30,17 @@ test('a repeated path is kept once, at its first place', () => {
 });
 
 test('the list is capped at WARM_MAX and warmApp fetches no more than that', async () => {
-  assert.equal(WARM_MAX, 64);
+  assert.equal(WARM_MAX, 96);
   const many = Array.from({length: 200}, (_, i) => `/assets/chunk-${i}.abc${i}.js`);
-  assert.deepEqual(warmList({warm: many}), many.slice(0, 64));
+  assert.deepEqual(warmList({warm: many}), many.slice(0, WARM_MAX));
   // Repeats and refusals before the cap do not use up places.
   const mixed = ['/assets/..', ...Array(10).fill(many[0]), ...many];
-  assert.deepEqual(warmList({warm: mixed}), many.slice(0, 64));
+  assert.deepEqual(warmList({warm: mixed}), many.slice(0, WARM_MAX));
   const asked = [];
   const paths = await warmApp(fakeFetch({warm: many}, asked), {connection: {saveData: false}});
-  assert.equal(asked.length, 65, 'precache.json plus 64 files');
+  assert.equal(asked.length, WARM_MAX + 1, 'precache.json plus the capped files');
   assert.deepEqual(asked[0], ['/precache.json', 'no-cache']);
-  assert.deepEqual(paths, many.slice(0, 64));
+  assert.deepEqual(paths, many.slice(0, WARM_MAX));
   assert.ok(asked.slice(1).every(a => a[1] === 'low'));
 });
 
@@ -53,4 +54,17 @@ test('Save-Data still means no fetch at all', async () => {
   const asked = [];
   assert.deepEqual(await warmApp(fakeFetch({warm: REAL}, asked), {connection: {saveData: true}}), []);
   assert.deepEqual(asked, []);
+});
+
+// AGE-6673: each extra split chunk adds a file. Past the cap the list loses its last names, and those files wait for /map.
+test('every file the built app needs at first paint fits in the warm-up', async t => {
+  let precache;
+  try { precache = JSON.parse(await readFile(new URL('../dist/client/precache.json', import.meta.url), 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    t.skip('dist/client/precache.json is absent; run pnpm build to check the built list');
+    return;
+  }
+  assert.ok(precache.warm.length > 0);
+  assert.deepEqual(warmList(precache), precache.warm);
 });

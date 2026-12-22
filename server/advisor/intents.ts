@@ -47,12 +47,16 @@ export type Command = 'stop' | 'start' | 'help' | 'forget' | 'delete' | 'export'
  * Exact matches after trimming, lower-casing and dropping trailing punctuation,
  * in either language (04 § stage 1 table). `yes` is START only for a stopped
  * contact; the engine checks that. `borrar` confirms like `delete` (the Spanish
- * forget-me prompt asks for it).
+ * forget-me prompt asks for it). `revoke` is one of the seven opt-out words US
+ * rules name (47 CFR 64.1200(a)(10)); from a boat's owner it also withdraws the
+ * photo consent (engine.ts). Not STOP words: `cancelar` withdraws a pending
+ * report (intake/reports.ts), and `baja` is also where someone fishes.
  */
 export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
   stop: 'stop', stopall: 'stop', unsubscribe: 'stop', cancel: 'stop', end: 'stop', quit: 'stop', alto: 'stop', parar: 'stop',
+  optout: 'stop', 'opt out': 'stop', 'opt-out': 'stop', revoke: 'stop',
   start: 'start', unstop: 'start', yes: 'start', empezar: 'start',
-  help: 'help', ayuda: 'help', '?': 'help',
+  help: 'help', info: 'help', ayuda: 'help', '?': 'help',
   'forget me': 'forget', 'delete my data': 'forget', 'olvídame': 'forget', 'olvidame': 'forget', 'borra mis datos': 'forget',
   delete: 'delete', borrar: 'delete',
   'send me my data': 'export', export: 'export', 'mis datos': 'export',
@@ -68,6 +72,11 @@ export function parseCommand(text: string): Command | null {
   const key = normalizeCommand(text);
   return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : null;
 }
+
+/** The STOP words Twilio answers itself by default: these whole words, English only (03 § Twilio adapter). */
+const TWILIO_STOP: ReadonlySet<string> = new Set(['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT']);
+/** Whether Twilio has already confirmed this STOP. False for ALTO, PARAR, "opt out" or "Stop.": we confirm those. */
+export const twilioConfirmsStop = (text: string): boolean => TWILIO_STOP.has(String(text ?? '').trim().toUpperCase());
 
 // Function words only: frequent, short, and rarely shared between the two
 // languages (shared ones such as "a", "no", "me" and "de"... are left out of

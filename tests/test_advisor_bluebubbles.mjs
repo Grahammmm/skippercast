@@ -229,6 +229,19 @@ test('send: media is a multipart attachment after the text, read from R2', async
   assert.equal(missing.status, 'unknown'); assert.equal(missing.error, 'media-missing');
 });
 
+// AGE-6621: one text can take three calls to the relay, and each needs time left.
+test('send: once the sender\'s time is up the relay gets no further call, not even for the rest of the same text', async () => {
+  const env = {...ON, ...RELAY}, message = {id: 'o4', to: await phoneEnc(), text: 'Our card', files: [{name: 'card.vcf', mime: 'text/vcard', base64: 'AAAA'}]};
+  const never = relay({'message/text': OK_SEND, 'message/attachment': OK_SEND});
+  const {value: none} = await quiet(() => createBlueBubbles({fetcher: never.fetch}).send(message, env, () => 0));
+  assert.deepEqual(none, {providerId: null, status: 'failed', error: 'send-expired'});
+  assert.deepEqual(never.calls, []);
+  const r = relay({'message/text': OK_SEND, 'message/attachment': OK_SEND}), left = [1000, 0];
+  assert.deepEqual(await createBlueBubbles({fetcher: r.fetch}).send({...message, channelHint: 'imessage'}, env, () => left.shift() ?? 0),
+    {providerId: 'GUID-SENT-1', status: 'unknown', error: 'file-send-expired'});
+  assert.deepEqual(r.calls.map(c => c.path), ['message/text'], 'the text went out, its attachment did not');
+});
+
 test('send: a 200 whose body carries error is a failure; HTTP errors fail; a timeout is unknown; one retry on a network error only', async () => {
   const to = await phoneEnc(), env = {...ON, ...RELAY}, msg = {id: 'o', to, text: 'x', channelHint: 'sms'};
   const smsError = fixture('send-sms-error-response.json');

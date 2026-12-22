@@ -361,6 +361,24 @@ dbTest('two DELETEs at once erase once, and a STOP before either is kept', async
   }
 });
 
+dbTest('FORGET ME while an earlier text is still being answered: nothing more is sent, and nothing is kept under the erased id', async () => {
+  for (const name of ['a STOP waits for a text already on its way', 'an answer is still being written']) {
+    const l = line(), stop = /STOP/.test(name);
+    await l.say('HELP');
+    const {id, phone_hash} = l.contact();
+    if (!stop) l.sql.prepare("UPDATE advisor_contacts SET status='active'").run();
+    else l.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,send_until,created_at) VALUES('onway',?,'out','imessage','x','sending',?,?)").run(id, iso(l.clock() + 2 * MINUTE), iso(l.clock()));
+    const earlier = await arrive(l, stop ? 'STOP' : 'what is biting?'), from = l.sent.length;
+    let erased = false;
+    const erase = async () => { if (!erased) { erased = true; if (!stop) await l.say('STOP'); await l.say('FORGET ME'); } };
+    await l.deliver(earlier, stop ? {sleep: erase} : {handler: async () => { await erase(); return {actions: [{type: 'send_text', text: 'Lingcod are on the reefs.'}], intent: 'chat'}; }});
+    assert.ok(erased, `${name}: the erase ran in between`);
+    assert.deepEqual(l.sent.slice(from), stop ? [] : [t('en', 'stop_done')], name);
+    assert.deepEqual(traces(l.sql, [id]), [], name);
+    assert.equal(l.sql.prepare('SELECT status FROM advisor_contacts WHERE phone_hash=?').get(phone_hash).status, 'stopped', name);
+  }
+});
+
 dbTest('a text that arrives while the erase commits is stored under the contact that is left, never the erased id', async () => {
   for (const [status, kept] of [['stopped', 'stopped'], ['active', 'active']]) {
     const l = line();

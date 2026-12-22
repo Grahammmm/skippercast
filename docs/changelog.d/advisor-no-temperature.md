@@ -1,0 +1,1 @@
+- Text Advisor (preview): the advisor's AI requests no longer send a setting that the AI service rejects, which would have stopped it from answering.
