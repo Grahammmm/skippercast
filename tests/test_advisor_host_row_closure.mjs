@@ -1,6 +1,6 @@
 // AGE-915 (a67f1e79): in the Central area the boat closure for lingcod, cabezon and greenlings (Jan 1-Mar 31) lives only
 // on the rockfish rows, labelled "Rockfish, lingcod, cabezon, greenlings"; their own rows carry no season. The photo ID
-// reply and the planning season read those host rows (lookupGateRules, as the Fish Brain gates do), so on the committed
+// reply and the planning season read those host rows (lookupGateRules), so on the committed
 // table, seeded as the deploy seeds it and with the feed too, every row approved, the photo ID reply says closed from a
 // boat in January and the planning season reads limited with that closure named (planning knows no mode: closureOn), and
 // neither does so on open dates. Own rows still come first, and a rockfish reply is unchanged.

@@ -3,7 +3,6 @@
 // enough sourced facts for a page of its own (catalog/public-places.json); the rest stay rows on /places. Rendered in
 // the readable shell, like /report and /about. English only. No catch, safety or price claim.
 import places from '../catalog/public-places.json' with {type: 'json'};
-import pierData from '../catalog/advisor/fish-brain-piers.json' with {type: 'json'};
 import launchData from '../catalog/launch-points.json' with {type: 'json'};
 import portData from '../catalog/home-ports.json' with {type: 'json'};
 import accessData from '../catalog/advisor/port-access.json' with {type: 'json'};
@@ -70,8 +69,8 @@ const launchOf = (p: Page) => launchData.launch_points.find(l => l.id === p.laun
 /** [latitude, longitude] of the place in its own source record. */
 export function placePoint(p: Page): [number, number] {
   if (p.point) return p.point; // CDFW ds3090
-  const launch = launchOf(p), pier = pierData.piers.find(x => x.source_objectid === p.ref);
-  return launch ? [launch.latitude, launch.longitude] : [pier!.point[1]!, pier!.point[0]!];
+  const launch = launchOf(p)!;
+  return [launch.latitude, launch.longitude];
 }
 const countyOf = (p: Page) => p.county ?? PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
 /** The NWS office that issues beach and coastal flood alerts for the county. */
