@@ -774,10 +774,10 @@ test('the Shore card keeps access limits beside the forecast after the heading s
 });
 
 test('the picker and language install with Trip and visited coastal search and estimates work offline',async()=>{
-  const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
+  const origin='https://sc.test',events={},store=new Map(),added=new Map(),calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
   const caches={open:async()=>({
-    addAll:items=>added.push(...items),
+    addAll:items=>{for(const item of items)added.set(item.url,item.cache);},
     match:key=>store.get(key)?.clone(),put:(key,response)=>store.set(key,response.clone())
   })};
   let online=false,bad=false;
@@ -787,19 +787,19 @@ test('the picker and language install with Trip and visited coastal search and e
     if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
     return new Response(await read(join(root,url.slice(scope.length))),{headers:{'Content-Type':'text/javascript'}});
   };
-  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  // Node's own Request refuses an address without a host.
+  const Asked=class{constructor(url,init={}){this.url=url;this.cache=init.cache||'default';}};
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch,Request:Asked});
   let task;
   events.install({waitUntil:p=>{task=p;}});await task;
-  assert.ok(added.includes(scope+file('app')));
-  assert.ok(added.includes(scope+file('picker')));
-  assert.ok(added.includes(scope+file('spanish')));
-  assert.ok(added.includes(scope+file('source-links')));
-  assert.ok(added.includes(scope+'source-links.js'));
+  // Only a name with the hash of its bytes may come from the browser's own cache.
+  for(const id of ['app','picker','spanish','source-links'])assert.equal(added.get(scope+file(id)),'default',id);
+  for(const path of ['','data/places.json','data/guide.json','source-links.js'])assert.equal(added.get(scope+path),'no-cache',path);
   assert.ok(!edition.html.includes(file('spanish')));
   assert.ok(!edition.html.includes(scope+'friend.js'));
   assert.deepEqual(calls,[]);
-  for(const id of ['coast','coast-names','coast-map','coast-dive','paddle'])assert.ok(!added.includes(scope+file(id)));
-  assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
+  for(const id of ['coast','coast-names','coast-map','coast-dive','paddle'])assert.ok(!added.has(scope+file(id)));
+  assert.deepEqual([...added.keys()].filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
   const get=async id=>{
     let response;
     events.fetch({request:new Request(origin+scope+file(id)),respondWith:p=>{response=p;}});
