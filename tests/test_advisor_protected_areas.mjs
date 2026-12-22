@@ -149,6 +149,10 @@ test('get_rules area: the area\'s rule beside the fish rules of the place it lie
   const unclear = await call(db, {species_key: 'lingcod', area: 'Point Buchon'});
   assert.deepEqual(unclear.protected_area, {which: ['Point Buchon State Marine Reserve (San Luis Obispo County)', 'Point Buchon State Marine Conservation Area (San Luis Obispo County)']});
   assert.ok(unclear.rules.length && unclear.note.includes(ASK_NOTE) && unclear.region === 'morro-bay');
+  // Two reserves at opposite ends of the state, one name inside the other: neither one's rule or map.
+  const two = await call(db, {species_key: 'lingcod', area: 'Cabrillo SMR or Point Cabrillo SMR'});
+  assert.deepEqual(two.protected_area, {which: ['Point Cabrillo State Marine Reserve (Mendocino County)', 'Cabrillo State Marine Reserve (San Diego County)']});
+  assert.ok(two.rules.length && two.note.includes(ASK_NOTE) && two.region === 'morro-bay');
   const unknown = await call(db, {area: 'Atlantis SMR'});
   assert.deepEqual([unknown.protected_area, unknown.rules], [{not_found: true}, []]);
   assert.match(unknown.note, /never say the place is not protected/);
