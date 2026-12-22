@@ -1,0 +1,1 @@
+- The app no longer flashes an empty background before its loading screen when it opens on a phone.

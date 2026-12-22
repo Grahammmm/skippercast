@@ -6,7 +6,7 @@ SkipperCast builds its wind and wave forecasts directly from NOAA and ECMWF open
 
 | Model id | Source | Grid | Hours | Fields |
 | --- | --- | --- | --- | --- |
-| `gfs_global` | NOAA GFS ([AWS open data](https://registry.opendata.aws/noaa-gfs-bdp-pds/)) | native ~13 km for wind and temperature; 0.25° gust, visibility, precipitation, cloud regridded onto it | hourly to 72 h, 3-hourly to 192 h | wind, gust, visibility, precipitation, 2 m temperature, cloud |
+| `gfs_global` | NOAA GFS (open data on [AWS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) and [Google Cloud](https://console.cloud.google.com/marketplace/product/noaa-public/gfs)) | native ~13 km for wind and temperature; 0.25° gust, visibility, precipitation, cloud regridded onto it | hourly to 72 h, 3-hourly to 192 h | wind, gust, visibility, precipitation, 2 m temperature, cloud |
 | `ecmwf_ifs025` | ECMWF IFS [open data](https://www.ecmwf.int/en/forecasts/datasets/open-data) | 0.25° | 3-hourly to 144 h, 6-hourly to 192 h | wind, gust, precipitation, 2 m temperature, cloud (no visibility) |
 | `ncep_gfswave016` | NOAA GFS-Wave, US West Coast grid | 0.16° | hourly to 72 h, 3-hourly to 192 h | total sea, wind waves, primary and secondary swell (height, period, direction) |
 | `ecmwf_wam` | ECMWF WAM open data | 0.25° | as IFS | total sea (height, mean and peak period, direction); no swell partitions |
@@ -16,7 +16,7 @@ NOAA data are U.S. public domain. ECMWF open data are [CC BY 4.0](https://creati
 ## Pipeline
 
 1. `scripts/publish_forecasts.sh` runs inside every live-conditions cycle (every 30 minutes).
-2. `python -m skippercast.forecast.build` finds each model's newest complete cycle. If it is already published, it reuses the tiles in seconds. Otherwise it downloads only the needed fields for every forecast hour: one HTTP range request per field, using NOAA's `.idx` and ECMWF's `.index` files. ECMWF downloads fall back between ECMWF's AWS mirror and its own portal.
+2. `python -m skippercast.forecast.build` finds each model's newest complete cycle. If it is already published, it reuses the tiles in seconds. Otherwise it downloads only the needed fields for every forecast hour: one HTTP range request per field, using NOAA's `.idx` and ECMWF's `.index` files. Each provider has two hosts with the same files: NOAA's AWS and Google Cloud buckets, and ECMWF's AWS mirror and its own portal. A file the first host lacks is read from the second, and a host that fails is asked last for the rest of that build (the log says "asking the other host first"). A run older than the published one never replaces it.
 3. Fields are cut to the California box (32–43° N, 127–116° W) and written as 1-degree tiles with a one-cell margin. Only tiles that contain sea are kept. Values are stored as int16 with a per-field scale, and missing values as -32768.
 4. The tiles are force-pushed as a single commit to the `forecasts` branch (`scripts/publish_branch_snapshot.sh`, with a lease so the manual workflow and the live loop cannot overwrite each other), so the repository does not grow. A model that fails keeps its previous tiles and raises a warning.
 

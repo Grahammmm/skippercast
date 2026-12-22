@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, MODELS
+from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, GFS_GOOGLE, MODELS
 
 ECMWF = MODELS['ecmwf_ifs025']
 GFS = next(model for model in MODELS.values() if model.family == 'gfs')
@@ -28,7 +28,7 @@ def run(model, now, answers=None, **kw):
             raise answer
         return answer
 
-    with mock.patch.object(fetch, 'exists', exists):
+    with mock.patch.object(fetch, 'exists', exists), mock.patch.object(fetch, '_FAILED', set()):
         return fetch.latest_cycle(model, now, **kw), calls
 
 
@@ -73,7 +73,7 @@ class ForecastCycleZones(unittest.TestCase):
         self.assertEqual((cycle, calls), (datetime(2026, 9, 27, 0, tzinfo=UTC), [aws, portal]))
         self.assertEqual(run(ECMWF, clock, answers={aws: True})[1], [aws])
         with self.assertRaises(OSError):
-            run(GFS, clock, answers={url(GFS, 2026, 9, 27, 6): OSError('x')})
+            run(GFS, clock, answers={url(GFS, 2026, 9, 27, 6): OSError('x'), url(GFS, 2026, 9, 27, 6, GFS_GOOGLE): OSError('y')})
 
 
 if __name__ == '__main__':

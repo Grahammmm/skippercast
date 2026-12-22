@@ -7,7 +7,7 @@
 +.map-saved{margin:0 0 6px;font-size:13px;font-weight:600}
 --- a/spanish.js
 +++ b/spanish.js
-@@ -1716,5 +1716,10 @@
+@@ -1721,5 +1721,10 @@
    "current CDFW rules": "normas vigentes del CDFW",
    // AGE-5688 · A link to a place that is not listed.
    "We couldn’t find that place. Choose one below.": "No encontramos ese lugar. Elige uno de la lista.",
@@ -72,7 +72,7 @@
        <div id="map-detail" role="status"></div>
        <div class="map-actions">
          <button class="species-choice" id="legend" data-do="${guestOnly?'target':'layers'}" aria-haspopup="dialog">${guestOnly?(heat?fishName(r.card):tr('No species')):tr('Opening map…')}</button>
-@@ -541,7 +545,7 @@
+@@ -542,7 +546,7 @@
    const result=(rating,label)=>html`<div>
      <dt>${fishArt(rating.card.id)}<span><small>${tr(label)}</small><strong>${fishName(rating.card)}</strong></span></dt>
      <dd>${rating.fishing.score}/10</dd></div>`;
@@ -81,7 +81,7 @@
    return html`<div class="outlook-top"><h3>${tr('Fishing outlook')}</h3>${!compare && html`<b>${f.score}/10</b>`}</div>
      ${!compare && basis}
      <p class="caption">${nice(place)} · ${!compare && fishName(r.card)+' · '}${tr(mode)}<br>${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
-@@ -699,7 +703,7 @@
+@@ -700,7 +704,7 @@
        ${dates(ctx)}
        ${options(slots.map(h=>{
          const w = outlook({...ctx,slot:h});
@@ -161,7 +161,7 @@
  }
  function supportsTarget(guide,place,id) {
    return guide?.species.some(s=>s.id===id && s.region_groups.includes(place.group));
-@@ -656,7 +689,7 @@
+@@ -661,7 +694,7 @@
    let cached=false;
    // Start only requested map modules alongside the forecast.
    if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
@@ -170,7 +170,7 @@
      if(!forSpecies)throw error;
      return null;
    });
-@@ -716,7 +749,8 @@
+@@ -721,7 +754,8 @@
    if(forSpecies && forSpecies===c.target)rememberFish(c.target);
    storeRegion(place.region);
    // A saved copy while connected stays unrated until a live check matches it.
@@ -180,7 +180,7 @@
  }
  function findPlace(id) {return c.places && [...c.places.ports,...c.places.areas].find(p=>p.id===id);}
  function pickerTarget(url) {
-@@ -1230,6 +1264,7 @@
+@@ -1235,6 +1269,7 @@
    }
    await route();
    await planner;

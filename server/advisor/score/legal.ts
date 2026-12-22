@@ -139,6 +139,7 @@ export const NAMED_IN_LABEL: Readonly<Record<string, {host: string; name: RegExp
   lingcod: {host: 'rockfish', name: /\blingcod\b/i},
   cabezon: {host: 'rockfish', name: /\bcabezon\b/i},
   'kelp-greenling': {host: 'rockfish', name: /\bgreenlings?\b/i},
+  'rock-greenling': {host: 'rockfish', name: /\bgreenlings?\b/i},
 });
 
 /** Whether a row is one of the species' own rules: its own key, or a host row whose label names it (NAMED_IN_LABEL). A
