@@ -89,8 +89,50 @@ test('a beach page needs a license, names its county and never reads as a launch
   assert.match(text(placeContent(placePage('crystal-cove-state-park'), weather, origin).content), /Nothing may be taken from the tidepools\./);
 });
 
+test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
+  for (const id of ['hermosa-beach-pier', 'manhattan-beach-pier']) {
+    assert.match(placePage(id).answer, /closed.*latest report we found, dated December 1, 2026.*no reopening notice as of December 22/, id);
+    assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed in the latest report found/);
+  }
+  assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/);
+});
+
+test('Catalina uses its own forecast point, not the mainland port, and its button names no other port', async () => {
+  const region = json('regions/southern-california/region.json'), {portWeather} = await import('../server/advisor/pages/port-weather.ts');
+  const deps = {feeds: async () => null};
+  for (const id of ['cabrillo-mole', 'avalon-pier']) {
+    const page = placePage(id), w = await portWeather(region, page.port, '2026-12-22', NOW, deps, page.point_id);
+    assert.equal(w.pointName, 'Santa Catalina Island');
+    assert.ok(w.zones.includes('PZZ655'), 'the marine zone that names Catalina');
+    const {content} = placeContent(page, weather, origin);
+    assert.match(content, /href="\/\?view=places">Choose a place in the planner/);
+    assert.doesNotMatch(content, /place=long-beach|near Long Beach in the planner/);
+  }
+  assert.equal((await portWeather(region, 'long-beach', '2026-12-22', NOW, deps)).pointName, 'Palos Verdes / San Pedro', 'ports keep their own point');
+});
+
+test('Crown Cove links the beach status and says its forecast is for the ocean', () => {
+  const words = text(placeContent(placePage('crown-cove'), weather, origin).content);
+  assert.match(words, /Check today’s beach status/); assert.match(words, /forecast on this page is for the open ocean, not the bay/);
+});
+
+test('the San Francisco coast pages name their own coast, weather office and marine zone', async () => {
+  const {portWeather} = await import('../server/advisor/pages/port-weather.ts'), {portRegion} = await import('../server/advisor/links.ts');
+  for (const [id, zone] of [['pacifica-pier', 'PZZ545'], ['pillar-point-launch-ramp', 'PZZ545'], ['gray-whale-cove', 'PZZ545'], ['bean-hollow-state-beach', 'PZZ545'], ['doran-regional-park', 'PZZ540'], ['westside-regional-park', 'PZZ540'], ['spud-point-marina', 'PZZ540'], ['hearts-desire-beach', 'PZZ540']]) {
+    const page = placePage(id), {content} = placeContent(page, weather, origin);
+    assert.match(text(content), /San Francisco coast ·/, id); assert.match(content, /weather\.gov\/mtr\//, id);
+    const region = json(`regions/${portRegion(page.port)}/region.json`);
+    assert.equal((await portWeather(region, page.port, '2026-12-22', NOW, {feeds: async () => null})).forecastZone, zone, id);
+  }
+  assert.match(placePage('pacifica-pier').answer, /^You cannot fish from Pacifica Pier: it is closed\./);
+  for (const id of ['doran-regional-park', 'westside-regional-park']) assert.match(placePage(id).answer, /through December 29, 2026 the Coast Guard can close the water outside to all vessels/, id);
+  assert.match(text(placesIndex().content), /Pacifica Pier · San Mateo County · Closed after a partial collapse/);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
-  const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/santa-cruz-monterey-bay'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
+  const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
+  // The Bodega and Point Reyes package has no boundaries, so its areas come from CDFW's own layer (tests/fixtures).
+  for (const f of json('tests/fixtures/bodega-marin-protected-areas.geojson').features) areas.set(f.properties.FULLNAME, f.geometry);
   for (const {id} of data.pages) {
     const [lat, lon] = placePoint(placePage(id)), k = Math.cos(lat * Math.PI / 180);
     const listed = new Map(data.protected_areas[id]), farthest = Math.max(...listed.values());
