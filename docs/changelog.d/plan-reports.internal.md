@@ -1,1 +1,1 @@
-- 19 reports of November 21 whose work is done or that asked for none are out of `docs/plans`. Git keeps them.
+- 18 reports of November 21 whose work is done or that asked for none are out of `docs/plans`. Git keeps them.
