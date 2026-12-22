@@ -137,9 +137,9 @@ for (const feed of [false, true]) {
     let marked2026 = 0;
     for (const region of AREAS) {
       for (const key of ['lingcod', 'rockfish', 'cabezon']) {
-        // Central lingcod and cabezon have only the statewide row under their own key (their area season is the rockfish
-        // host row, which get_rules does not read for them): nothing 2026-only to leave out there.
-        const lapses = (await lookupRules(db, {region, speciesKey: key, now: noon('2026-12-21')})).some(r => /2026 only\.$/.test(r.area_notes ?? ''));
+        // Central lingcod and cabezon have only the statewide row under their own key; their area season is the rockfish
+        // host row that names them, which get_rules reads too (AGE-3341).
+        const lapses = (await lookupGateRules(db, {region, speciesKey: key, now: noon('2026-12-21')})).some(r => /2026 only\.$/.test(r.area_notes ?? ''));
         for (const day of ['2027-04-15', '2027-11-15']) {
           const {result} = await getRulesFor(db, region, key, day);
           const text = JSON.stringify(result);
@@ -154,11 +154,11 @@ for (const feed of [false, true]) {
         // The 2026 control: the same question on a 2026 day still gets the reviewed 2026 season, marked only_year 2026.
         const {result: now} = await getRulesFor(db, region, key, '2026-12-20');
         const own = now.rules.filter(r => r.only_year === 2026);
-        // get_rules sends a species' first 6 rows (MAX_RULES): every 2026-only row among them arrives marked.
-        const first = (await lookupRules(db, {region, speciesKey: key, now: noon('2026-12-21')})).slice(0, 6);
-        const sig = r => [r.species_label ?? r.label, r.season_open, r.season_close, r.source_url, r.bag_notes?.slice(0, 40)].join('|');
+        // Every 2026-only row arrives marked.
+        const all = await lookupGateRules(db, {region, speciesKey: key, now: noon('2026-12-21')});
+        const sig = r => [r.species_label ?? r.label, r.season_open ?? '', r.season_close ?? '', r.source_url].join('|');
         const sent = new Set(now.rules.map(sig));
-        const expected = first.filter(r => /2026 only\.$/.test(r.area_notes ?? '') && sent.has(sig(r)));
+        const expected = all.filter(r => /2026 only\.$/.test(r.area_notes ?? '') && sent.has(sig(r)));
         assert.equal(own.length, expected.length, `${key} ${region} 2026-12-20 (${now.rules_not_shown ?? 0} rows not shown)`);
         marked2026 += own.length;
         assert.ok(own.every(r => r.stale === false && (r.season_open || r.area_notes)), `${key} ${region} 2026-12-20`);
