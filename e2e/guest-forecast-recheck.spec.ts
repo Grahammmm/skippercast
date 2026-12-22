@@ -3,6 +3,7 @@
 //   1. nothing is asked in the first 29 minutes, then a newer forecast is fetched and shown without a tap;
 //   2. a failed check marks the page as a saved copy, and the next good answer clears that within minutes;
 //   3. a hidden page asks for nothing, and asks as soon as it is seen again;
+//   5. an answer with older weather still brings its warning, and opening another port in the region keeps it;
 //   4. an answer with the same forecast stamp still brings its new warning, and an earlier bulletin arriving late keeps it.
 import type {Page, Request} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
@@ -103,5 +104,28 @@ test.describe('guest forecast recheck', () => {
     await pass(page, 31, feed);
     expect(feed.asked).toBe(3);
     await expect(warning).toHaveCount(0);
+  });
+
+  test('a warning in an answer with older weather appears, and opening the next port keeps it', async ({page}) => {
+    const bulletin = (checked: number, warning?: string) => ['PZZ645', 'PZZ670'].map(zone => ({zone, checked,
+      events: warning ? [{name: warning, from: GUEST_START - 7200, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : []}));
+    const feed = await openTrip(page, bulletin(OPENED));
+    const warning = page.locator('#main').getByText('Gale Warning').first();
+    await expect(warning).toHaveCount(0);
+    feed.saved = OPENED - 1800;
+    feed.zones = bulletin(OPENED + 1500, 'Gale Warning');
+    await pass(page, 32, feed);
+    await expect(warning).toBeVisible();
+    // The newer weather stays. The check failed, so the page says it is a saved copy.
+    await expect(page.locator('.snapshot time')).toHaveText(/6:00\s?am PT/);
+    // Port San Luis reads the same region. Its answer was made before the warning.
+    feed.saved = OPENED;
+    feed.zones = bulletin(OPENED + 600);
+    const asked = feed.asked;
+    await page.getByRole('button', {name: 'Change place, Morro Bay'}).click();
+    await page.getByRole('button', {name: 'Port San Luis', exact: true}).click();
+    await expect(page).toHaveURL(/place=port-san-luis/);
+    await expect.poll(() => feed.asked).toBeGreaterThan(asked);
+    await expect(warning).toBeVisible();
   });
 });

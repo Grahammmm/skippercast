@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {transform} from 'esbuild';
 import {parseSync} from 'vite';
 
-const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch','070-crab-guide.patch','071-water.patch','072-guest-intro.patch','073-language-name.patch','074-source-lang.patch','075-guest-polish.patch','076-stale-score.patch'];
+const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch','070-crab-guide.patch','071-water.patch','072-guest-intro.patch','073-language-name.patch','074-source-lang.patch','075-guest-polish.patch','077-guest-links.patch','076-stale-score.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/seasons', 'outlook', 'day', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'chart-frame', 'plotter', 'transit', 'planned-stops', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'chart-frame', 'plotter', 'transit', 'planned-stops', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
@@ -183,6 +183,62 @@ function chartLoader(app, edition, templates) {
   return replace(adapted, 'const planner=Promise.all([', loader + '\nconst planner=Promise.all([');
 }
 
+// The saved copy follows the page's own rule for bulletins, from the same
+// source text. An answer with the same or older weather can bring a warning,
+// and one written last cannot remove it. The page says which bulletins it
+// shows, so the worker can send any it lacks and keep any only the page has.
+export function keepSavedWarnings(sw, day) {
+  const rule = day.match(/\nexport (function keepWarnings\([\s\S]*?\n\}\n)/)?.[1];
+  if (!rule) throw Error('Recheck the warning rule');
+  let text = replace(sw, 'async function acceptForecast(cache,path,response) {', rule + `
+const seconds=()=>Math.floor(Date.now()/1000);
+const bulletins=data=>JSON.stringify([data?.zones,data?.shore]);
+function rewrite(data,response){
+  const headers=new Headers(response.headers);
+  headers.delete('Content-Length');headers.delete('Content-Encoding');
+  return new Response(JSON.stringify(data),{headers});
+}
+async function keepPageWarnings(cache,path,page){
+  if(!Array.isArray(page.zones))return;
+  await locked(path,async()=>{
+    const last=await cache.match(scoped(path));
+    if(!await forecastTime(path,last))return;
+    const held=await last.clone().json(),kept={...held,...keepWarnings({id:held.id,saved:held.saved,zones:page.zones,shore:page.shore},held,seconds()),saved:held.saved};
+    if(bulletins(kept)!==bulletins(held))await cache.put(scoped(path),rewrite(kept,last));
+  });
+}
+function locked(path,run){
+  return worker.navigator.locks ? worker.navigator.locks.request('forecast:'+scoped(path),run) : queued(path,run);
+}
+async function acceptForecast(cache,path,response) {`);
+  text = replace(text, `    if(!incoming || incoming<saved)
+      return fallback(saved && last,new Response('No matching forecast',{status:503}));
+`, `    if(!incoming)return fallback(saved && last,new Response('No matching forecast',{status:503}));
+    if(saved){
+      const next=await response.clone().json(),held=await last.clone().json(),older=incoming<saved;
+      const kept=keepWarnings(next,held,seconds());
+      if(bulletins(kept)!==bulletins(older?held:next)){
+        const merged=rewrite(kept,older?last:response);
+        try { await cache.put(scoped(path),merged.clone()); } catch { /* This answer still carries the warning. */ }
+        return older?fallback(merged,undefined):merged;
+      }
+      if(older)return fallback(last,undefined);
+    }
+`);
+  text = replace(text, "return worker.navigator.locks ? worker.navigator.locks.request('forecast:'+scoped(path),replace) : queued(path,replace);", 'return locked(path,replace);');
+  text = replace(text, 'return await acceptForecast(cache,path,response)===response ? response : undefined;',
+    "const accepted=await acceptForecast(cache,path,response);\n      return accepted.ok && !accepted.headers.has('X-SC-Saved') ? accepted : undefined;");
+  text = replace(text, 'await advance(accepted,accepted===r);', 'await advance(accepted,accepted.ok);');
+  text = replace(text, 'displayed=event.data.saved;', 'displayed=event.data.saved,shown=Array.isArray(event.data.zones)?bulletins(event.data):null;');
+  text = replace(text, 'if(Number.isSafeInteger(displayed) && time>displayed){', `const body=time?await response.clone().json():null;
+      if(Number.isSafeInteger(displayed) && time && (time>displayed || shown && bulletins(body)!==shown)){`);
+  text = replace(text, 'update:await response.clone().json(),', 'update:body,');
+  text = replace(text, '        displayed=time;\n', '        displayed=Math.max(displayed,time);\n        shown=shown && bulletins(body);\n');
+  return replace(text, 'const cache=await caches.open(regions);\n      async function save', `const cache=await caches.open(regions);
+      if(Number.isSafeInteger(displayed))await keepPageWarnings(cache,bundle[0],event.data);
+      async function save`);
+}
+
 export async function addGuestEditions(dist) {
   const entry = join(dist,'server/edition.mjs');
   const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
@@ -281,6 +337,7 @@ export async function addGuestEditions(dist) {
   // reply resolves the pending save message in the selected language.
   edition.sw = replace(edition.sw, 'postMessage({region:id,saved:displayed,ready})',
     'postMessage({region:id,saved:displayed,ready,attempt:event.data.attempt})');
+  edition.sw = keepSavedWarnings(edition.sw, source['day.js']);
   // Keep the large directory and estimates out of the Trip install. Like a visited guide,
   // each module can reopen from the current scoped cache after use.
   const paths = optional.map(id => {

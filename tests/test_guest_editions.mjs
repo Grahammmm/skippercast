@@ -2270,14 +2270,142 @@ test('two answers with one forecast stamp keep every warning, whichever arrives 
   // The same second or a failed check proves nothing: keep both, and do not call the zone checked.
   for(const checked of [now-60,null]){
     const z=zone(pack(checked,[craft]),after);
-    assert.deepEqual([z.checked,z.events.map(e=>e.name)],[null,['Small Craft Advisory','Gale Warning']]);
+    assert.deepEqual([z.checked,z.seen,z.events.map(e=>e.name)],[null,now-60,['Small Craft Advisory','Gale Warning']]);
     assert.equal(checkZones({zones:['PZZ645']},{zones:[z]},now,now).checked,false);
   }
   assert.deepEqual(zone(pack(null,[]),pack(now-60,[event('Old',now-1)])).events,[],'a finished warning is not kept');
+  // After a tie or a failed check, a clear older than the last confirmed check still proves nothing. A later one does.
+  const early=pack(now-90,[]),later=pack(now-30,[]);
+  for(const checked of [now-60,null])for(const first of [[pack(checked,[]),after],[after,pack(checked,[])]]){
+    const unsure=keepWarnings(...first,now);
+    for(const old of [keepWarnings(early,unsure,now),keepWarnings(unsure,early,now),keepWarnings(pack(null,[]),keepWarnings(early,unsure,now),now)])
+      assert.deepEqual(old.zones[0].events.map(e=>e.name),['Gale Warning'],JSON.stringify([checked,old]));
+    for(const clear of [keepWarnings(later,unsure,now),keepWarnings(unsure,later,now)])assert.deepEqual(clear.zones[0].events,[]);
+  }
+  // A failed answer remembers the check before it, even with nothing to keep.
+  assert.deepEqual(zone(early,keepWarnings(pack(null,[]),pack(now-60,[]),now)).seen,now-60);
+  // Older weather with a later bulletin: keep the newer weather, take the bulletin.
+  const older=pack(now-60,[gale],{saved:now-9000}),mixed=keepWarnings(older,before,now);
+  assert.deepEqual([mixed.saved,mixed.zones],[before.saved,after.zones]);
+  // The coastal land list follows the same rule, and an answer without one cannot clear it.
+  const coast=(checked,events)=>[{zone:'CAZ340',name:'Beaches',checked,events}],flood=event('Coastal Flood Warning');
+  const wet=pack(now-60,[],{shore:coast(now-60,[flood])});
+  for(const shore of [coast(now-90,[]),coast(now-60,[]),coast(null,[]),[],undefined])
+    assert.deepEqual(keepWarnings(pack(now-30,[],{shore}),wet,now).shore.map(z=>[z.zone,z.events.map(e=>e.name)]),[['CAZ340',['Coastal Flood Warning']]]);
+  assert.deepEqual(keepWarnings(pack(now-30,[],{shore:coast(now-30,[])}),wet,now).shore[0].events,[]);
+  assert.deepEqual(keepWarnings(wet,before,now).shore,wet.shore);
+  assert.ok(!('shore' in keepWarnings(after,before,now)));
   // Newer weather with an earlier bulletin keeps the later bulletin. Everything else is the new answer.
   const newer=pack(now-600,[],{saved:now-300,buoys:[{id:'46011'}]}),merged=keepWarnings(newer,after,now);
   assert.deepEqual([merged.saved,merged.buoys,merged.zones],[newer.saved,newer.buoys,after.zones]);
   // Another region or an unreadable file changes nothing.
   for(const held of [null,undefined,pack(now,[gale],{id:'monterey'}),{id:'morro-bay'},pack(now,null)])assert.deepEqual(keepWarnings(before,held,now),before);
   assert.equal(keepWarnings(null,after,now),null);
+});
+
+// Every path that can replace the forecast a visitor has. In each, a later Gale Warning must survive an earlier or
+// same-second clear, whichever arrives last. The quiet recheck and opening a port again are in e2e/guest-forecast-recheck.spec.ts.
+const T0=1_797_600_000,GALE={name:'Gale Warning',from:T0-3600,until:T0+36000,expires:T0+36000};
+const answer=(checked,warned,saved=T0-7200)=>({id:'morro-bay',saved,points:{central:{hours:[]}},buoys:[],zones:[{zone:'PZZ645',checked,events:warned?[GALE]:[]}]});
+const names=pack=>pack.zones.flatMap(z=>z.events.map(e=>e.name));
+
+test('a later warning survives the service worker message, whatever its forecast stamp and order',async()=>{
+  const receiver=(await read(join(root,file('app')))).match(/let saveId=[\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
+  const {keepWarnings}=await load('day'),origin='https://sc.test';
+  const open=held=>{
+    const events={},worker={scriptURL:origin+scope+'sw.js'},c={pack:held,cached:false,regionReady:true},drawn=[];
+    runInNewContext(receiver,{c,navigator:{serviceWorker:{controller:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,location:{origin},URL,
+      activePanel:null,keepWarnings,nowSec:()=>T0,update:stamp=>drawn.push(stamp),tr:t=>t,message(){},window:{addEventListener(){}},
+      document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}});
+    return {c,drawn,send:(update,live=true)=>events.message({source:worker,data:{region:'morro-bay',saved:held.saved,update,live}})};
+  };
+  for(const shift of [0,-600,600]){
+    const page=open(answer(T0-600,false));
+    page.send(answer(T0-60,true,T0-7200+shift),false);
+    assert.deepEqual([names(page.c.pack),page.c.pack.saved,page.drawn],[['Gale Warning'],T0-7200+Math.max(0,shift),[true]],'shift '+shift);
+    // Only newer weather from a saved copy makes the page a saved copy.
+    assert.equal(page.c.cached,shift>0);
+    // The clear made before the warning, one from the same second and a failed check all arrive last.
+    for(const checked of [T0-600,T0-60,T0-600,null,T0-90])page.send(answer(checked,false,T0-7200+shift));
+    assert.deepEqual(names(page.c.pack),['Gale Warning']);
+    page.send(answer(T0-30,false,T0-7200+shift));
+    assert.deepEqual(names(page.c.pack),[]);
+  }
+  // The same bulletins again redraw nothing.
+  const page=open(answer(T0-60,true));
+  page.send(answer(T0-60,true));
+  assert.deepEqual(page.drawn,[]);
+});
+
+test('a later warning survives in the copy saved on the phone, on reload and in either order',async t=>{
+  t.mock.method(Date,'now',()=>T0*1000);
+  const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
+  const boot=(stored,locks)=>{
+    const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null};
+    const self={location:{origin},registration:{scope:origin+scope},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const caches={open:async()=>({match:async key=>store.get(key)?.clone(),put:async(key,r)=>{store.set(key,r.clone());}})};
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,setTimeout,clearTimeout,Date,fetch:async url=>{
+      if(url!==path || !net.next)throw Error('Offline');
+      return json(net.next);
+    }});
+    // One page load or recheck. `next` is what the network has; null is offline.
+    const get=async next=>{
+      net.next=next;
+      let response,waits=[];
+      events.fetch({request:{url:origin+path,method:'GET',mode:'cors',cache:'no-cache'},respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
+      const reply=await response;await Promise.all(waits);
+      return {held:reply.headers.has('X-SC-Saved'),names:names(await reply.json())};
+    };
+    const tell=async page=>{
+      const sent=[];let done;
+      events.message({data:{region:'morro-bay',saved:page.saved,zones:page.zones,shore:page.shore,attempt:1},source:{postMessage:m=>sent.push(m)},waitUntil:p=>{done=p;}});
+      await done;
+      return sent;
+    };
+    return {get,tell,net,saved:()=>store.get(path).clone().json()};
+  };
+  const clear=answer(T0-600,false),warned=answer(T0-60,true);
+  for(const locks of [true,false]){
+    // Same stamp: the warning arrives first, then the earlier clear.
+    let sw=boot(null,locks);
+    assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']});
+    assert.deepEqual(await sw.get(clear),{held:false,names:['Gale Warning']});
+    assert.deepEqual(await sw.get(null),{held:true,names:['Gale Warning']},'reload with no signal');
+    // Newer weather with the earlier bulletin, then a same-second clear and an older clear.
+    for(const next of [answer(T0-600,false,T0-3600),answer(T0-60,false,T0-3600),answer(T0-90,false,T0-3600)])assert.deepEqual((await sw.get(next)).names,['Gale Warning']);
+    assert.equal((await sw.saved()).saved,T0-3600);
+    assert.deepEqual((await sw.get(answer(T0-30,false,T0-3600))).names,[],'a later check clears it');
+    // Older weather with the later warning: never shown as current, but the saved copy and the reply carry it.
+    sw=boot(answer(T0-600,false,T0-3600),locks);
+    assert.deepEqual(await sw.get(warned),{held:true,names:['Gale Warning']});
+    const kept=await sw.saved();
+    assert.deepEqual([kept.saved,names(kept)],[T0-3600,['Gale Warning']]);
+  }
+  // The page asks to save. A stored warning with the page's own stamp, or with older weather, is sent to it.
+  for(const saved of [T0-7200,T0-9000]){
+    const sw=boot(answer(T0-60,true,saved)),sent=await sw.tell(clear);
+    const updates=sent.filter(m=>m.update);
+    assert.equal(updates.length,1);
+    assert.deepEqual(names(updates[0].update),['Gale Warning']);
+    assert.equal(updates[0].live,false);
+    assert.equal(sent.at(-1).saved,clear.saved);
+  }
+  // A warning only the page has goes into the saved copy, so a reload keeps it. Nothing is sent back.
+  const sw=boot(clear),sent=await sw.tell(warned);
+  assert.deepEqual(names(await sw.saved()),['Gale Warning']);
+  assert.equal(sent.filter(m=>m.update).length,0);
+  assert.deepEqual((await sw.get(null)).names,['Gale Warning']);
+  // An open tab from before this edition does not name its bulletins, and works as it did.
+  assert.equal((await boot(warned).tell({saved:clear.saved})).filter(m=>m.update).length,0);
+});
+
+test('a later warning survives the backup forecast, and an older clear after it',async()=>{
+  const body=(await read(join(root,file('app')))).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
+  const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
+  const c={places:{areas:[{region:place.region,zones:['PZZ645']}]},pack:answer(T0-60,true)};
+  const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true});
+  const back=keepWarnings(await recovery(place,new AbortController().signal),c.pack,T0);
+  assert.deepEqual([back.recovery,back.zones[0].checked,names(back)],[true,null,['Gale Warning']]);
+  assert.deepEqual(names(keepWarnings(answer(T0-90,false,T0),back,T0)),['Gale Warning']);
+  assert.deepEqual(names(keepWarnings(answer(T0-30,false,T0),back,T0)),[]);
 });

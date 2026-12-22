@@ -48,7 +48,8 @@ def summarize(output, outcome):
     for name in PRODUCTS:
         path = Path(output) / name
         if not path.is_file():
-            failures.append(name + ' was not produced')
+            # The intelligence layers follow the readings: before a job's first good run the last published ones stay.
+            (warnings if name == 'intelligence-health.json' else failures).append(name + ' was not produced')
             continue
         try:
             data = json.loads(path.read_text(encoding='utf-8'))

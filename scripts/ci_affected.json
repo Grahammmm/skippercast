@@ -1,5 +1,15 @@
 {
   "description": "First matching rule wins; unknown, empty or invalid paths select every area. Shared data can reach all consumers. Narrow only with reviewed dependency evidence.",
+  "new_app": [
+    "CHANGELOG.md",
+    "docs/changelog.d/*",
+    "release/rebuild-a/client/*",
+    "release/rebuild-a/guest.json",
+    "scripts/guest/*",
+    "scripts/guest-chart-names.mjs",
+    "scripts/guest-editions.mjs",
+    "tests/test_guest_*.mjs"
+  ],
   "rules": [
     {
       "patterns": [
@@ -74,6 +84,8 @@
     }
   ],
   "fixtures": [
+    {"name": "new app and its note", "paths": ["release/rebuild-a/client/map.js", "scripts/guest/map.patch", "docs/changelog.d/map.md"], "areas": ["core", "survey", "web"], "old_app": false},
+    {"name": "front door serves both apps", "paths": ["release/rebuild-a/client/map.js", "release/rebuild-a/server/worker/front-door.mjs"], "areas": ["core", "survey", "web"]},
     {"name": "seafloor rights contract has GIS consumers", "paths": ["tests/contract/test_seafloor_source_rights.py"], "areas": ["core", "survey"]},
     {"name": "coast contracts have Python consumers", "paths": ["packages/coast/src/types.ts"], "areas": ["core", "web"]},
     {"name": "package version has Python consumers", "paths": ["package.json"], "areas": ["core", "web"]},

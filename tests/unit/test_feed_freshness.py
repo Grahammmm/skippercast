@@ -319,7 +319,8 @@ class RunAllTests(unittest.TestCase):
         data = feed_of(published="2026-09-27T05:00:00Z")
         site = self.site({**self.feeds(live, data),
                           **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
-                             for model in FORECASTS["models"]}})
+                             for model in FORECASTS["models"]},
+                          f"{self.BASE}/feeds/{FORECASTS['intelligence']['path']}": {"completed_at": RECENT}})
         with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:

@@ -28,29 +28,33 @@
    const rain=complete && weather.every(h=>Number.isFinite(h?.rain))?weather.reduce((n,h)=>n+(h?.rain??NaN),0):null;
 --- a/day.js
 +++ b/day.js
-@@ -79,6 +79,21 @@
+@@ -79,6 +79,25 @@
  
  // A backup lacks a fresh check even when a bulletin has time left.
  // Keep the expired rows for the notice and all rating checks.
 +// `saved` dates the weather, not the bulletins: two answers with one stamp can
-+// carry different warnings, and either can arrive last. For each zone keep the
-+// later check. When neither is later, or the new one could not check, keep both
-+// sets of warnings and do not call the zone checked.
++// carry different warnings, and either can arrive last. Keep the newer weather,
++// and for each zone the later check. At the same second, or when the new answer
++// could not check, keep both sets of warnings and do not call the zone checked.
++// `seen` then holds the last confirmed check, so an older clear cannot pass it.
 +export function keepWarnings(next,held,now) {
 +  if(!next || next===held || next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
-+  const same=(a,b)=>['name','from','until','expires'].every(k=>a[k]===b[k]);
-+  return {...next,zones:next.zones.map(zone=>{
-+    const known=held.zones.find(z=>z.zone===zone.zone);
-+    if(!Array.isArray(known?.events) || !Array.isArray(zone.events) || zone.checked && zone.checked>(known.checked??0))return zone;
-+    if(zone.checked && known.checked>zone.checked)return known;
-+    const lost=known.events.filter(e=>e.until>now && !zone.events.some(a=>same(a,e)));
-+    return lost.length?{...zone,checked:null,events:[...zone.events,...lost]}:zone;
-+  })};
++  const at=z=>z.checked||z.seen||0,same=(a,b)=>['name','from','until','expires'].every(k=>a[k]===b[k]);
++  const merge=(list,known)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone)).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
++    const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old?at(old):0;
++    if(!Array.isArray(old?.events) || !Array.isArray(zone.events) || a>b)return zone;
++    if(a && a<b)return old;
++    const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>same(o,e)));
++    return !lost.length && zone.checked?zone:{...zone,checked:null,...b?{seen:b}:{},events:[...zone.events,...lost]};
++  });
++  // The coastal land list is not in every answer.
++  const land=Array.isArray(held.shore)?{shore:merge(Array.isArray(next.shore)?next.shore:[],held.shore)}:Array.isArray(next.shore)?{shore:next.shore}:{};
++  return {...next.saved<held.saved?held:next,zones:merge(next.zones,held.zones),...land};
 +}
  export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
  
  /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
-@@ -285,11 +300,29 @@
+@@ -285,11 +304,29 @@
    const local=fishing(guide?.monthly?.[place.id]?.[target],{port:place.id,target,mode,day,tripClass:'three-hour'});
    return prepareFishing(context,local);
  }
@@ -83,16 +87,32 @@
  // Walk actual UTC hours between local midnights. DST days have 23 or 25 observations.
 --- a/app.js
 +++ b/app.js
-@@ -122,7 +122,7 @@
+@@ -107,6 +107,7 @@
+   document.querySelectorAll('.snapshot').forEach(node=>node.setAttribute('data-saved',String(ready)));
+   if (activePanel==='sources') show('sources');
+ }
++const bulletins=pack=>JSON.stringify([pack?.zones,pack?.shore]);
+ const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
+ if (sw) {
+   // The guest worker may take control later.
+@@ -121,8 +122,14 @@
+     if(next){
        const worker=sw.controller;
        if(!worker || source!==worker || worker.scriptURL!==new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href ||
-         next.id!==c.pack.id || !Number.isSafeInteger(next.saved) || next.saved<=c.pack.saved)return;
+-        next.id!==c.pack.id || !Number.isSafeInteger(next.saved) || next.saved<=c.pack.saved)return;
 -      c.pack=next;
-+      c.pack=keepWarnings(next,c.pack,nowSec());
++        next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
++      // The same or older weather can still bring a later warning.
++      const held=c.pack;
++      c.pack=keepWarnings(next,held,nowSec());
++      if(next.saved<=held.saved){
++        if(bulletins(c.pack)!==bulletins(held))update(true);
++        return;
++      }
        // A cached warning cannot restore Comfort.
        c.cached=c.cached || data.live!==true || !navigator.onLine;
        c.regionReady=null;
-@@ -147,7 +147,7 @@
+@@ -147,7 +154,7 @@
      <button class="link" lang="en" data-do="english">Continue in English</button></main>`);
  }).catch(fail);
  const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock},
@@ -101,7 +121,14 @@
    =await planner;
  c.now=nowSec();
  const linked=features({state:c,feedback:message,go:openSaved,visible:()=>c.view==='chat' || c.view==='alerts' || dock?.visible(),changed(op){
-@@ -687,7 +687,7 @@
+@@ -684,11 +691,13 @@
+   c.coast=place.group;
+   c.area=c.places.areas.find(p=>p.region===place.region) ?? null;
+   if (!c.area) throw Error('Unknown region');
+-  c.pack=pack?.id===place.region ? pack : null;
++  // Opening the port again cannot drop a warning already on this page.
++  c.pack=pack?.id===place.region ? keepWarnings(pack,c.pack,nowSec()) : null;
++  if(pack?.recovery && !c.pack?.recovery)c.cached=true;
    c.regionReady=null;
    c.target=targetFor(place,forSpecies || c.target);
    if(forSpecies && forSpecies===c.target)selectTarget(c.target);
@@ -110,7 +137,16 @@
    // Compare ports for the same departure. A new visit still starts with
    // the next window, and a date that rolled out of the week is rechecked.
    if (c.day) reopenDay(c.day,c.slot);
-@@ -1138,35 +1138,47 @@
+@@ -836,7 +845,7 @@
+   if(view==='chat' && wide.matches)void launchFriend();
+ }
+ function storeRegion(region) {
+-  const data={region,saved:c.pack?.saved,attempt:++saveId};
++  const data={region,saved:c.pack?.saved,zones:c.pack?.zones,shore:c.pack?.shore,attempt:++saveId};
+   if (!sw || c.pack?.recovery) return;
+   if(guestOnly){
+     const active=sw.controller;
+@@ -1140,35 +1149,56 @@
    node.scrollIntoView({block:'nearest'});
  }
  // Restore ratings only on a matching live reply.
@@ -134,19 +170,29 @@
    }
    if(pending)return;
    const active=()=>check.request===connection && place===c.place;
-   let pack=await freshForecast(place.region,c.pack,saved=>load(regionURL(place.region),saved,undefined,true),active);
+-  let pack=await freshForecast(place.region,c.pack,saved=>load(regionURL(place.region),saved,undefined,true),active);
 -  if(!pack && active() && (!check.save||check.refresh))pack=await recovery(place);
++  const asked=c.pack;
++  let last;
++  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
++  // A saved answer proves nothing is current, but it can hold a later warning.
++  if(!pack && active() && c.pack && Number.isSafeInteger(last?.saved)){
++    const seen=bulletins(c.pack);
++    c.pack=keepWarnings(last,c.pack,nowSec());
++    if(bulletins(c.pack)!==seen)update(true);
++  }
 +  if(!pack && active() && (check.refresh || !check.save && !check.quiet))pack=await recovery(place);
    if (!active()) return;
    checking=undefined;
 -  if(pack && pack.saved<(c.pack?.saved??0))return;
-+  const held=c.pack,zones=JSON.stringify(held?.zones);
-+  // Another answer can bring newer weather while this one was on its way. Its
-+  // bulletins can still be the later ones.
++  const held=c.pack,before=bulletins(held);
++  // An answer with older weather can still carry the later bulletins. It is a
++  // failed check, unless newer weather arrived while it was on its way.
 +  if(pack && pack.saved<(held?.saved??0)){
-+    c.pack=keepWarnings(held,pack,nowSec());
-+    if(JSON.stringify(c.pack.zones)!==zones)update(true);
-+    return;
++    c.pack=keepWarnings(pack,held,nowSec());
++    if(bulletins(c.pack)!==before)update(true);
++    if(held.saved!==asked?.saved)return;
++    pack=null;
 +  }
    if (!pack) {
      if(!c.cached){c.cached=true;update();}
@@ -161,11 +207,11 @@
    offlineSave(null);
    storeRegion(place.region);
 -  update();
-+  update(JSON.stringify(pack.zones)!==zones);
++  update(bulletins(pack)!==before);
    const result=pack.recovery?'Backup forecast only.':c.r?.forecastGap?'Forecast update failed. Check again later.':!c.r?.recent?'Still out of date.':'';
    if(check.save)saveNotice={attempt:saveId,text:check.refresh?tr(result||'Forecast checked.')+' ':''};
    if(check.refresh||recheckText)showForecastResult(result,!!check.refresh);
-@@ -1174,8 +1186,8 @@
+@@ -1176,8 +1206,8 @@
  }
  window.addEventListener('online',()=>void reconnect());
  window.addEventListener('offline',()=>{connection++;c.cached=true;update();});
