@@ -327,7 +327,7 @@ from the text above:
   than three days does not. Publishing also deletes the port's rows (TA-I2),
   so the next question regenerates in any case.
 - **One call, both languages.** `record_daily_answer` is forced
-  (`tool_choice`), `temperature: 0`, its input `{en, es}`; the prompt asks for
+  (`tool_choice`), its input `{en, es}`; the prompt asks for
   ≤ 420 characters each so the resolved link fits inside 480 (the cap is
   applied after link resolution, `capReply`). The prompt is given the facts
   as JSON plus the conditions sentence and date words already written in both
