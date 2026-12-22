@@ -108,7 +108,7 @@ Every inbound and outbound message on every channel.
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | text PK | inbound: random; outbound: `sha256(in_message_id + ':' + action_index)[:32]` (idempotent) |
+| `id` | text PK | inbound: random; outbound: `sha256(in_message_id + ':' + action_index)[:32]` (idempotent; saved state and reviews take no index, so a retry that leaves them out changes no id). The first welcome and its contact card use the contact's id and the words `welcome` and `card`: once per person (AGE-6621) |
 | `contact_id` | text | |
 | `direction` | text | `in` or `out` |
 | `channel` | text | `imessage`, `sms`, `web`, `instagram_dm`, `instagram_comment` |

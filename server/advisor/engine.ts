@@ -50,7 +50,7 @@ import {uploadLinkText} from './tools/send_upload_link.ts';
 import {contactCardAction} from './tools/send_contact_card.ts';
 import {linkKey, takeDaily, LINK_GUESSES_PER_DAY} from './tools/offer_text_link.ts';
 import type {PendingLink} from './tools/offer_text_link.ts';
-import {sha256} from './ids.ts';
+import {sha256, outboundId} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
 import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
@@ -129,6 +129,9 @@ function mediaIds(json: string | null): string[] {
   try { const v = JSON.parse(json); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
 }
 
+/** Intents answered without the welcome, or not at all: someone new whose first text was one of these is still owed it. */
+const NO_WELCOME = "'stop','stopped','blocked','out_of_scope','forget.ask','export','empty','unconfigured','capped'";
+
 /** A text action with every {{link:...}} placeholder resolved (at most one link). */
 function textAction(settings: AdvisorSettings, text: string): Action {
   return {type: 'send_text', text: resolveLinks(text, settings.publicBase).text};
@@ -137,31 +140,20 @@ function textAction(settings: AdvisorSettings, text: string): Action {
 // ---- Stage 0 helpers ---------------------------------------------------------------
 
 /**
- * Inbound messages from this contact today (America/Los_Angeles), this one
- * included, read from advisor_messages so a retried message counts once.
- * advisor_contacts.messages_today/messages_day are set to the same value
- * (02 § advisor_contacts) for the admin view.
+ * A message's place among the contact's inbound messages of the day it was sent (America/Los_Angeles), read from
+ * advisor_messages so a retried message counts once. Neither the texts behind it in a burst nor the time it is handled
+ * change it (AGE-6621). advisor_contacts.messages_today/messages_day hold all of today's (02 § advisor_contacts) for the
+ * admin view.
  */
-export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number): Promise<number> {
-  const today = localClock(now, DEFAULT_TZ).date;
-  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, sinceDay(now)).all<{created_at: string}>()).results;
-  const n = onDay(rows, today);
-  await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(n, today, contact.id).run();
-  return n;
-}
-
-const sinceDay = (now: number): string => new Date(now - 27 * 3600000).toISOString();
-const onDay = (rows: readonly {created_at: string}[], day: string): number => rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === day).length;
-
-/**
- * Whether a message still gets safety advice: by its own place among the messages of the day it was sent (AGE-6621). So neither
- * the texts that came after it nor the time it is handled change the answer.
- */
-async function safetyAllowed(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, message: Pick<AdvisorMessageRow, 'id' | 'created_at'>, settings: AdvisorSettings): Promise<boolean> {
-  const sent = Date.parse(message.created_at);
-  const rows = (await db.prepare(`SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=?
-    AND (created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) LIMIT 2000`).bind(contact.id, sinceDay(sent), message.id).all<{created_at: string}>()).results;
-  return onDay(rows, localClock(sent, DEFAULT_TZ).date) <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP;
+export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number, message: Pick<AdvisorMessageRow, 'id' | 'created_at'>): Promise<number> {
+  const dayOf = (at: string | number): string => localClock(typeof at === 'string' ? Date.parse(at) : at, DEFAULT_TZ).date;
+  const today = dayOf(now), sent = dayOf(message.created_at);
+  const since = new Date(Math.min(now, Date.parse(message.created_at)) - 27 * 3600000).toISOString();
+  const rows = (await db.prepare(`SELECT created_at,(created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) AS counts FROM advisor_messages
+    WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000`).bind(message.id, contact.id, since).all<{created_at: string; counts: number}>()).results
+    .map(r => ({counts: r.counts, day: dayOf(r.created_at)}));
+  await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(rows.filter(r => r.day === today).length, today, contact.id).run();
+  return rows.filter(r => r.counts && r.day === sent).length;
 }
 
 /** One use of a day counter in request_limits (UTC day, the routes/boat.ts idiom). Returns the new count. */
@@ -459,11 +451,11 @@ function outsideBeta(env: Env, contact: AdvisorContactRow, settings: AdvisorSett
  * starts the turn, so no download, cap, pending question or failing model holds it up. The turn then goes on as usual: a wrong
  * guess costs one text, not the answer.
  */
-export async function alarmFor({env, contact, message}: Pick<EngineInput, 'env' | 'contact' | 'message'>): Promise<string | null> {
+export async function alarmFor({env, contact, message, now}: Pick<EngineInput, 'env' | 'contact' | 'message' | 'now'>): Promise<string | null> {
   const text = String(message.body ?? '').trim();
   if (contact.status !== 'active' || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
   const settings = advisorSettings(env), language = chooseLanguage(contact.language, detectLanguage(text), null).reply;
-  if (outsideBeta(env, contact, settings, language) || !await safetyAllowed(env.DB!, contact, message, settings)) return null;
+  if (outsideBeta(env, contact, settings, language) || await messagesToday(env.DB!, contact, now, message) > settings.dailyMessagesPerContact + SAFETY_PAST_CAP) return null;
   return emergencyFor(text, language);
 }
 
@@ -533,17 +525,27 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const isNew = !(await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? AND COALESCE(in_reply_to,'')<>? LIMIT 1").bind(contact.id, message.id, message.id).first());
   const {store} = chooseLanguage(contact.language, detected, previousIn ? detectLanguage(previousIn.body ?? '') : null);
   const languageUpdate: Action[] = store ? [{type: 'contact_update', fields: {language: store}}] : [];
-  // The first reply to a brand-new phone contact says who we are, rates and HELP/STOP (the 10DLC promise), once.
+  // The first reply to anyone who texts us says who we are, the rates and HELP/STOP (the 10DLC promise), once. Texts can be
+  // stored, handled and retried in any order, so "is this the first?" has no safe answer. The welcome's row has one id per
+  // person instead: whichever turn stores it first sends it (AGE-6621). A turn may leave it out only once it has been sent,
+  // by another message's turn: this one's own retry, a failed one and one on its way are for the consumer to sort out.
+  // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram or the web: neither is a text message.
+  const texting = message.channel !== 'web' && !isWebOnly(contact) && !isInstagramOnly(contact);
+  const given = texting ? await db.prepare('SELECT status,in_reply_to FROM advisor_messages WHERE id=?').bind(await outboundId(contact.id, 'welcome')).first<{status: string; in_reply_to: string | null}>() : null;
+  const perContact = texting && (given ? given.status === 'failed' || given.status === 'sending' || given.in_reply_to === message.id
+    // No such row: new, unless we answered them before the welcome had one, or texted them first (an invitation says who we are).
+    : !await db.prepare(`SELECT 1 AS x FROM advisor_messages m WHERE contact_id=? AND id<>? AND CASE direction WHEN 'in' THEN status='done' AND COALESCE(intent,'') NOT IN (${NO_WELCOME})
+        ELSE NOT EXISTS (SELECT 1 FROM advisor_messages i WHERE i.id=m.in_reply_to AND i.contact_id=m.contact_id) END LIMIT 1`).bind(contact.id, message.id).first());
+  const welcome = (): Action => ({...say('welcome'), key: 'welcome', perContact} as Action);
   const welcomeFirst = (): Action[] => {
-    // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram: it is not a text message.
-    if (!isNew || isWebOnly(contact) || isInstagramOnly(contact)) return [];
+    if (!perContact) return [];
     const card = contactCardAction({contact, language, settings});
-    return [say('welcome'), ...(card ? [card] : [])];
+    return [welcome(), ...(card ? [{...card, key: 'card', perContact} as Action] : [])];
   };
 
   // Stage 1: the other commands. Like STOP, they work even past the daily cap.
   if (command && command !== 'upload_link' && !comment) {
-    const result = await commandTurn(command, {env, contact, settings, language, say, welcomeFirst, db, message, now, languageUpdate});
+    const result = await commandTurn(command, {env, contact, settings, language, say, welcome, welcomeFirst, db, message, now, languageUpdate});
     if (result) return result;
   }
   // DELETE without a pending FORGET ME is not a command; do not fall through to chat outside the pilot.
@@ -551,11 +553,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
 
   // Someone in trouble (AGE-6621), on every channel but a public comment: the clear cases (safety.ts) end here with fixed advice
   // and no model call. It comes before the caps, and before an intake flow can take a short distress message for a name or photo
-  // credit. A new texter still gets the welcome, after it: the next message is no longer the first.
-  const sent = await messagesToday(db, contact, now);
-  const guidance = comment ? null : protectiveAction(text, language);
+  // credit. A new texter still gets the welcome, after it.
+  const sent = await messagesToday(db, contact, now, message);
+  const guidance = !comment && sent <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP ? protectiveAction(text, language) : null;
   // The 911 text has gone out already (alarmFor), under this key: nobody gets it twice.
-  if (guidance && await safetyAllowed(db, contact, message, settings)) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
+  if (guidance) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
 
   // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
   if (sent > settings.dailyMessagesPerContact) {
@@ -628,7 +630,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
   if (await countToday(db, 'global:advisor-llm', now) > settings.globalDailyLlm) {
     advisorLog('warn', 'advisor_global_cap', {limit: settings.globalDailyLlm});
-    return done(comment ? [] : [sayNone('global_cap')], 'global_cap');
+    return done(comment ? [] : [...welcomeFirst(), sayNone('global_cap')], 'global_cap');
   }
 
   // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview. The preview is the web chat's:
@@ -737,7 +739,7 @@ function intentOf(turn: ModelTurn | null, tools: readonly AdvisorTool[]): string
 
 interface CommandContext {
   env: Env; contact: AdvisorContactRow; settings: AdvisorSettings; language: Language; db: D1Database; message: AdvisorMessageRow; now: number;
-  say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
+  say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcome: () => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
 }
 
 /** Whether the last message before this one was a FORGET ME we answered within a day; `pastStop` looks past STOP and what was ignored after it. */
@@ -753,9 +755,9 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
   const {contact, language, say} = c;
   switch (command) {
     case 'start':
-      if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};
+      if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, c.welcome()], intent: 'start'};
       if (normalizeCommand(c.message.body ?? '') === 'yes') return null;
-      return {actions: [...c.languageUpdate, say('welcome')], intent: 'start'};
+      return {actions: [...c.languageUpdate, c.welcome()], intent: 'start'};
     case 'help':
       return {actions: [...c.welcomeFirst(), ...c.languageUpdate, say('help')], intent: 'help'};
     case 'forget':

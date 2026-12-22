@@ -130,6 +130,20 @@ dbTest('stage 0: the daily message cap answers once a day and keeps the counter 
   assert.equal((await run(env, contactRow(sql), inbound(sql, 'stop'))).intent, 'stop', 'STOP works past the cap');
 });
 
+// AGE-6621: several texts at once are stored before the first is handled, and the queue does not keep their order.
+dbTest('stage 0: in a burst across the daily cap, the messages under it are answered and the limit is said once, in any order', async () => {
+  for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]]) {
+    const {sql, env} = setup({env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '2'}}), burst = order.map(() => inbound(sql, 'any lingcod around the rock?')), said = [];
+    seen(sql);
+    for (const i of [...order, order[0]]) {   // the first comes back for a retry
+      const r = await run(env, contactRow(sql), burst[i]);
+      said[i] = [r.intent, texts(r).filter(text => text !== t('en', 'welcome')).length];
+      assert.equal(contactRow(sql).messages_today, 4, 'the admin count is all of today, whichever is handled last');
+    }
+    assert.deepEqual(said, [['unconfigured', 1], ['unconfigured', 1], ['capped', 1], ['capped', 0]], order.join());
+  }
+});
+
 dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "swamped"; neither calls the model', async () => {
   const api = fakeApi([]);
   const one = setup({env: {ANTHROPIC_API_KEY: 'k', ADVISOR_DAILY_LLM_PER_CONTACT: '0'}});
@@ -144,6 +158,10 @@ dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "
   assert.equal(swamped.intent, 'global_cap');
   assert.deepEqual(texts(swamped), ["I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   assert.equal(api.requests.length, 0);
+  // AGE-6621: someone new hears who we are, the rates and how to stop even then.
+  const fresh = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k', ADVISOR_GLOBAL_DAILY_LLM: '0'}});
+  const first = texts((await quiet(() => run(fresh.env, contactRow(fresh.sql), inbound(fresh.sql, 'any lingcod around the rock?'), {fetcher: api.fetcher}))).value);
+  assert.deepEqual([first[0], first.at(-1)], [t('en', 'welcome'), "I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   const counter = all.sql.prepare("SELECT count FROM request_limits WHERE id LIKE 'global:advisor-llm:%'").get();
   assert.equal(counter.count, 1, 'the request_limits UPSERT counted the attempt');
 });
@@ -463,11 +481,12 @@ dbTest('stage 2: the upload link, media-only messages, and the welcome for a new
   assert.equal(card.name, 'SkipperCast.vcf'); assert.equal(card.fallbackUrl, 'https://skippercast.com/contact.vcf');
   assert.match(Buffer.from(card.inlineBytes, 'base64').toString(), /^BEGIN:VCARD\r\n/);
   assert.match(link.text, /^Send full-size photos or videos here, good for 24 hours: https:\/\/skippercast\.com\/u#[\w-]+$/);
+  sql.prepare("UPDATE advisor_messages SET status='done',intent='upload_link'").run();   // the consumer, after sending it
   const media = await run(env, contactRow(sql), inbound(sql, null, {media: ['m1']}));
   assert.deepEqual(media, {actions: [{type: 'send_text', text: t('en', 'media_ack')}], intent: 'media'}, 'only the acknowledgement; the welcome went once');
   const sms = setup({contact: {channel: 'sms'}});
   const smsFirst = await run(sms.env, contactRow(sms.sql), inbound(sms.sql, null, {media: ['m1']}));
-  assert.deepEqual(smsFirst.actions[1], {type: 'send_text', text: 'Save my number: https://skippercast.com/contact.vcf'}, 'SMS gets the card link');
+  assert.deepEqual(smsFirst.actions[1], {type: 'send_text', text: 'Save my number: https://skippercast.com/contact.vcf', key: 'card', perContact: true}, 'SMS gets the card link');
 });
 
 dbTest('stage 2 extension point: a registered flow runs before the model', async t2 => {
@@ -1061,6 +1080,104 @@ dbTest('consumer: STOP then START through the engine; nothing is sent while stop
   await go('START');
   assert.equal(contactRow(sql).status, 'active');
   assert.match(ch.sent.at(-1).text, /^SkipperCast here\./);
+});
+
+// AGE-6621: the Twilio campaign promises that our first reply says who we are, the rates, and how to stop. Texts are stored,
+// handled and retried in any order, so the welcome is one row per person: once, before the first answer, and no answer lost or doubled.
+dbTest('consumer: a new person gets the welcome once, before any answer, and every answer once, however their texts are handled', async () => {
+  const welcome = t('en', 'welcome'), help = t('en', 'help'), off = {ADVISOR_REPLIES_ENABLED: 'false'}, done = /^UPDATE advisor_messages SET status='done'/, answer = values => values.includes(help);
+  for (const [channel, provider] of [['sms', 'twilio'], ['imessage', 'bluebubbles']]) for (const [name, go, answers, order = 'the welcome is first', welcomes = 1] of [
+    ['one text', async f => { await f.run(f.text()); }, 1],
+    ['two at once', async f => { const a = f.text(), b = f.text(); await f.run(a); await f.run(b); }, 2],
+    ['two at once, the second handled first', async f => { const a = f.text(), b = f.text(); await f.run(b); await f.run(a); }, 2],
+    ['two handled at the same moment', async f => { const a = f.text(), b = f.text(); await Promise.all([f.run(a), f.run(b)]); }, 2],
+    ['two handled at the same moment, and the one without the welcome comes back for a retry', async f => { const a = f.text(), b = f.text(); assert.deepEqual(await Promise.all([f.run(a), f.run(b, {}, q => done.test(q))]), ['ack', 'retry']); assert.equal(await f.run(b), 'ack'); }, 2],
+    ['an earlier text stored after a later one was answered', async f => { const b = f.text(); await f.run(b); const a = f.text(); f.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(T0 - 5000), a); await f.run(a); }, 2],
+    ['the answer could not be saved, then the retry', async f => { const a = f.text(); assert.equal(await f.run(a, {}, (_q, v) => answer(v)), 'retry'); assert.equal(await f.run(a), 'ack'); }, 1],
+    ['the turn could not be closed, then the retry', async f => { const a = f.text(); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); assert.equal(await f.run(a), 'ack'); }, 1],
+    ['a retry after the text before it was held', async f => { const a = f.text(), b = f.text(); assert.equal(await f.run(b, {}, q => done.test(q)), 'retry'); await f.run(a, off); assert.equal(await f.run(b), 'ack'); }, 1],
+    ['a first text while replies were off', async f => { await f.run(f.text(), off); await f.run(f.text()); }, 1],
+    ['a first text with nothing in it, which gets no reply', async f => { await f.run(f.text('')); await f.run(f.text()); }, 1],
+    ['a first text before the AI key was set', async f => { await f.run(f.text('any lingcod around the rock?')); await f.run(f.text()); }, 1, null],
+    ['a text over the daily limit handled before the first one', async f => { const a = f.text(), b = f.text('any lingcod around the rock?'); await f.run(b, {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}); await f.run(a); }, 1, null],
+    ['START handled before the text it followed', async f => { const a = f.text(), b = f.text('START'); await f.run(b); await f.run(a); }, 1],
+    ['a START that comes back for a retry', async f => { const a = f.text('START'); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); await f.run(a); await f.run(f.text()); }, 1],
+    ['STOP, then a START that comes back for a retry', async f => { await f.run(f.text('STOP')); const a = f.text('START'); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); await f.run(a); await f.run(f.text()); }, 1, null],
+    ['FORGET ME first, then a question', async f => { await f.run(f.text('forget me')); await f.run(f.text()); }, 1, null],
+    ['the provider refused the first welcome, and the next text sends it', async f => { f.refuse = 1; await f.run(f.text()); await f.run(f.text()); }, 2, null],
+    ['a skipper invited them: that text said who we are', async f => {
+      f.sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) SELECT 'skipper','other',phone_enc,channel,last_seen_at,created_at,updated_at FROM advisor_contacts").run();
+      f.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('add','skipper','in','sms','add my deckhand','done',?)").run(iso(T0 - 60000));
+      f.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) SELECT 'invite',id,'out','sms','Join the crew?','sent','add',? FROM advisor_contacts WHERE id<>'skipper'").run(iso(T0 - 60000));
+      await f.run(f.text());
+    }, 1, null, 0],
+  ]) {
+    const {sql, env} = setup({contact: {channel}, env: {ADVISOR_CHANNEL: provider, ADVISOR_NUMBER: '+18055550100'}}), sent = [];
+    const f = {sql, refuse: 0, text: (body = 'HELP') => inbound(sql, body, {status: 'queued'}).id, async run(id, vars = {}, fails = () => false) {
+      let failed = false;
+      const db = {...env.DB, prepare(query) {
+        const statement = env.DB.prepare(query), bind = statement.bind;
+        statement.bind = (...values) => { if (!failed && fails(query, values)) { failed = true; throw Error('D1 failed'); } return bind.apply(statement, values); };
+        return statement;
+      }}, batch = batchOf(id);
+      const phone = {name: provider, async send(m) { if (f.refuse-- > 0) return {providerId: null, status: 'failed', error: 'http-429'}; sent.push(m.files || m.text.includes('/contact.vcf') ? 'the card' : m.text); return {providerId: `p${sent.length}`, status: 'sent'}; }};
+      await consumeAdvisor(batch, {...env, ...vars, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, sleep: () => new Promise(resolve => setImmediate(resolve))});
+      return batch.messages[0].outcome;
+    }};
+    await quiet(() => go(f));
+    assert.equal(sent.filter(text => text === welcome).length, welcomes, `${name}: one welcome`);
+    assert.equal(sent.filter(text => text === 'the card').length, name.includes('START') ? 0 : welcomes, `${name}: one contact card, none with START`);
+    assert.equal(sent.filter(text => text === help).length, answers, `${name}: every answer once`);
+    if (order) assert.equal(sent[0], welcome, `${name}: ${order}`);
+  }
+});
+
+dbTest('consumer: a text that changes the stored language is answered once, also when its turn comes back for a retry', async () => {
+  const {sql, env} = setup({contact: {channel: 'sms', language: 'es'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k'}}), phone = recorder('twilio'), engine = {fetcher: fakeApi(Array.from({length: 6}, okTurn)).fetcher, feeds: fixtureFeeds(), clock: () => T0};
+  inbound(sql, 'and what are the best days for this week?', {ago: 60, status: 'done'});   // so the next one is the second in English
+  const id = inbound(sql, 'what is the wind like for the weekend?', {status: 'queued'}).id;
+  let failures = 1;
+  const db = {...env.DB, prepare(query) { if (/^UPDATE advisor_messages SET status='done'/.test(query) && contactRow(sql).language === 'en' && failures-- > 0) throw Error('D1 failed'); return env.DB.prepare(query); }};
+  for (const _try of [1, 2]) await quiet(() => consumeAdvisor(batchOf(id), {...env, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, engine}));
+  assert.deepEqual([contactRow(sql).language, failures < 1, sql.prepare('SELECT status FROM advisor_messages WHERE id=?').get(id).status], ['en', true, 'done']);
+  assert.equal(phone.sent.length, 1);
+});
+
+// AGE-6621: the same for what else a turn saves before it fails, and for an AI that does better the second time.
+dbTest('consumer: a retry sends no second answer when the first try ended a photo offer or an old registration, or had been cut off', async () => {
+  const offer = {step: 'offered', media_id: 'm1', asked_at: iso(T0 - 60000), id_offered: true}, old = {flow: 'register', step: 'name', draft: {}, asked_at: iso(T0 - 30 * 24 * 3600000)};
+  const cut = {status: 200, body: {content: [{type: 'text', text: 'Do not cross it unless you'}], stop_reason: 'max_tokens', usage: {}}};
+  for (const [name, key, value, replies] of [['a photo offer', 'advisor.share.', offer, [okTurn(), okTurn()]], ['an old registration', 'advisor.flow.', old, [okTurn(), okTurn()]], ['a cut-off answer', null, null, [cut, okTurn()]]]) {
+    const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k'}}), phone = recorder('twilio'), engine = {fetcher: fakeApi(replies).fetcher, feeds: fixtureFeeds(), clock: () => T0};
+    seen(sql);
+    const contact = contactRow(sql).id, saved = () => sql.prepare('SELECT COUNT(*) AS n FROM job_state WHERE key=?').get(key + contact).n;
+    if (key) { sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key + contact, JSON.stringify(value), iso(T0)); assert.equal(saved(), 1); }
+    const id = inbound(sql, 'what is the wind like for the weekend?', {status: 'queued'}).id;
+    let failures = 1;
+    const db = {...env.DB, prepare(query) { if (/^UPDATE advisor_messages SET status='done'/.test(query) && failures-- > 0) throw Error('D1 failed'); return env.DB.prepare(query); }};
+    for (const _try of [1, 2]) await quiet(() => consumeAdvisor(batchOf(id), {...env, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, engine}));
+    if (key) assert.equal(saved(), 0, `${name}: ended by the first try`);
+    assert.deepEqual([failures < 1, sql.prepare('SELECT status FROM advisor_messages WHERE id=?').get(id).status, phone.sent.length], [true, 'done', 1], name);
+  }
+  // A review's receipt is a text too: one after it must not take its number and be left out.
+  const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}}), phone = recorder('twilio'), id = inbound(sql, 'can a person look at this?', {status: 'queued'}).id;
+  const handler = async () => ({actions: [{type: 'review_open', kind: 'conversation', refId: id, reason: 'needs_human', acknowledge: 'en'}, {type: 'send_text', text: 'What is your boat called?'}], intent: 'chat'});
+  await quiet(() => consumeAdvisor(batchOf(id), env, {channel: phone, handler, now: () => T0}));
+  assert.deepEqual(phone.sent.map(m => m.text), [t('en', 'escalated'), 'What is your boat called?']);
+});
+
+dbTest('consumer: an answer waits for a welcome another turn is still sending, and START after that is answered with it again', async () => {
+  const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}}), sent = [], welcome = t('en', 'welcome'), help = t('en', 'help');
+  let release, polls = 0, second;
+  const held = new Promise(resolve => { release = resolve; });
+  const phone = {name: 'twilio', async send(m) { if (m.text === welcome && !sent.length && !release.used) { release.used = true; second = go(b, async () => { if (++polls === 2) release(); }); await held; } sent.push(m.text); return {providerId: `p${sent.length}`, status: 'sent'}; }};
+  const go = (id, wait = async () => {}) => consumeAdvisor(batchOf(id), env, {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => { await wait(); await new Promise(resolve => setImmediate(resolve)); }});
+  const a = inbound(sql, 'HELP', {status: 'queued'}).id, b = inbound(sql, 'HELP', {status: 'queued'}).id;
+  await quiet(async () => { await go(a); await second; });
+  assert.ok(polls >= 2, 'the second turn waited');
+  assert.deepEqual([sent[0], sent.filter(text => text === welcome).length, sent.filter(text => text === help).length], [welcome, 1, 2]);
+  await quiet(() => go(inbound(sql, 'START', {status: 'queued'}).id));
+  assert.equal(sent.at(-1), welcome);
 });
 
 // AGE-6621: the queue does not keep order, and a turn that fails comes back 20 s later. YES also counts as START once stopped.
