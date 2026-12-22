@@ -106,6 +106,7 @@ import {advisorLog, redact} from './log.ts';
 import {recordAdvisorTurn} from './analytics.ts';
 import {relayState} from './relay.ts';
 import {splitForChannel, ChannelNotImplemented, CHUNK_GAP_MS} from './channels/index.ts';
+import {HANDOFF_MS, MARK_HANDOFF} from './channels/claim.ts';
 import type {AdapterName} from './channels/index.ts';
 // TA-S6: an Instagram comment's private or public reply.
 import {commentChannel} from './channels/instagram.ts';
@@ -252,19 +253,26 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
-  // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks again right before
-  // every provider call. The one text that can still cross it is the one whose last look came first: a look in our database
-  // and a call to the provider cannot be one step. The STOP does not wait for that call instead: the same text would go out,
-  // and a webhook that dies while it waits loses the STOP. Its confirmation waits (othersSent), so it is still the last text.
-  // A status that cannot be read sends nothing yet. The turn that confirms the stop has 'stopped' in hand, so its one text
-  // still goes out.
+  // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks `left` again right
+  // before every provider call: it marks the text as being handed over, only while the status still is the one in hand, and
+  // no STOP is stored while that mark is live. A status that cannot be read, or a mark that took too long, sends nothing yet.
+  // The turn that confirms the stop has 'stopped' in hand, so its one text still goes out.
   let current: string = contact.status;
-  const left = async (): Promise<number> => {
+  const look = async (): Promise<number> => {
     try { current = (await env.DB!.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(contact.id).first<{status: string}>())?.status ?? 'no-contact'; }
     catch { current = 'status-unread'; }
     return current === contact.status ? until - clock(deps) : 0;
   };
-  if (await left() <= 0) return {providerId: null, status: 'failed', error: current === contact.status ? 'send-expired' : current};
+  const left = async (): Promise<number> => {
+    const asked = clock(deps);
+    try {
+      const mark = await env.DB!.prepare(MARK_HANDOFF).bind(message.id, isoAt(until), contact.id, contact.status).run();
+      if (!mark.meta.changes) { await look(); return 0; }   // `current` says why
+    } catch { current = 'status-unread'; return 0; }
+    if (clock(deps) - asked >= HANDOFF_MS) { current = 'status-unread'; return 0; }
+    return until - clock(deps);
+  };
+  if (await look() <= 0) return {providerId: null, status: 'failed', error: current === contact.status ? 'send-expired' : current};
   const outbound: OutboundMessage = {...message, to, ...(hint(contact.channel) ? {channelHint: hint(contact.channel)} : {})};
   const result: SendResult = await adapter.send(outbound, env, left).catch((error: unknown) => error instanceof ChannelNotImplemented
     ? {providerId: null, status: 'failed' as const, error: reason(error)}

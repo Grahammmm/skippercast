@@ -2,7 +2,22 @@
 // person still wants texts. A worker can stall anywhere, so both are checked again right before every provider call, with
 // nothing else in between. Once the time has passed, that worker can no longer text anyone, and a STOP confirmation can
 // safely go out.
+//
+// That last look and the call to the provider cannot be one step, so a STOP could be stored between them. The look is
+// therefore a write (MARK_HANDOFF): it marks the text as being handed over, and only while the person's status is still the
+// one the sender read. A STOP is not stored while such a mark is live (HANDOFF_LIVE, inbound.ts). So a STOP is stored either
+// before the look, which then refuses the text, or after the call has begun. The sender starts the call within HANDOFF_MS of
+// asking for the mark or not at all, and a mark lives a second longer than that, so a worker that dies holds a STOP up for
+// three seconds at most. The database dates the mark and judges its age; no two clocks are compared.
 import type {TimeLeft} from '../types.ts';
+
+export const HANDOFF_MS = 2000;
+/** Binds: the message id, its claim (send_until), the contact id, the status the sender read. No change: do not send. */
+export const MARK_HANDOFF = `UPDATE advisor_messages SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND send_until=?
+  AND EXISTS (SELECT 1 FROM advisor_contacts WHERE id=? AND status=?)`;
+/** Binds: the contact id. The sender clears send_until when it is done, whatever a delivery report does to the status meanwhile. */
+export const HANDOFF_LIVE = `EXISTS (SELECT 1 FROM advisor_messages WHERE contact_id=? AND send_until IS NOT NULL
+  AND sent_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds'))`;
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 

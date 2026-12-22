@@ -122,7 +122,7 @@ Every inbound and outbound message on every channel.
 | `tokens_in`, `tokens_out` | integer, nullable | summed model usage for this turn (also goes to analytics) |
 | `created_by` | text, nullable | null for the engine; `users.id` when an admin replied from the queue |
 | `created_at` | text | |
-| `sent_at` | text, nullable | |
+| `sent_at` | text, nullable | outbound: when it was sent; while `send_until` is set, when it was last marked as being handed to the provider (AGE-6621). A row whose sender died keeps that time |
 | `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. Nothing else does, whatever happens to `status` meanwhile |
 
 Indexes: `message_contact_time (contact_id, created_at)`, `message_status (status)`,
@@ -497,10 +497,19 @@ stores the text also sets `stopped`, and withdraws the photo consent for a boat
 owner's REVOKE (05 § Consent). If that batch fails, the text is not stored or
 acknowledged, and the provider sends it again. So a STOP holds even when its queue
 message is late, lost or fails every try, and while the advisor, its replies or its
-channel are switched off. Every send reads the status again right before each
-provider call (`channels/claim.ts`), with nothing in between, so only a text already
-on its way can cross a STOP. The text that stopped someone keeps `intent = 'stop'`
-while it waits: its turn owes the one confirmation, and fetches no photo sent with it.
+channel are switched off.
+
+A STOP and a text on its way out cannot cross (`channels/claim.ts`). Right before
+each provider call the sender marks its row (`sent_at`) in one write that works only
+while the person's status is unchanged, and starts the call within 2 s or not at all.
+The batch that stores an opt-out does nothing while such a mark is under 3 s old and
+its sender is not done; the webhook tries again every 100 ms. So an opt-out is stored
+either before the mark, which then fails, or after the call has begun. The wait is
+normally as long as one provider call, 3 s when a sender died, and never over about
+6 s: then the opt-out is stored regardless.
+
+The text that stopped someone keeps `intent = 'stop'` while it waits: its turn owes
+the one confirmation, and fetches no photo sent with it.
 
 The queue does not keep order, so a START (or a YES that counts as one) can be
 handled after a STOP that was sent later: `applyStart` reads the person's later

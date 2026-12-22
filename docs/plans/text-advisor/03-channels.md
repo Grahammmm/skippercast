@@ -103,7 +103,9 @@ export interface ChannelAdapter {
 ```
 
 `left` (AGE-6621) is the time the sender still has (01 § Idempotency). An adapter
-makes every provider call through `withinClaim(fetcher, left)`, which refuses a
+makes every provider call through `withinClaim(fetcher, left)`, which asks `left`
+with nothing between the answer and the call (it also marks the text as being
+handed over, 02 § Retention and deletion), refuses a
 call once no time is left (`failed`, `send-expired`; the rest of a text already
 partly sent is `unknown`) and ends one still open at that moment.
 

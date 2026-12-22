@@ -25,6 +25,7 @@ const {systemPrompt} = await import('../server/advisor/prompts/system.ts');
 const {detectLanguage, chooseLanguage, parseCommand, optOutLanguage, COMMANDS} = await import('../server/advisor/intents.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {consumeAdvisor, runInline, notifyAdmin, ADVISOR_QUEUE_NAME, SEND_MS, SEND_SKEW_MS, STOP_POLL_MS} = await import('../server/advisor/consumer.ts');
+const {MARK_HANDOFF} = await import('../server/advisor/channels/claim.ts');
 const {storeInbound} = await import('../server/advisor/inbound.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {deriveKeys, phoneHash, encryptPhone, reviewId} = await import('../server/advisor/contacts.ts');
@@ -861,9 +862,9 @@ dbTest('consumer: once someone opts out, only the one confirmation goes out, whi
   }
 });
 
-// AGE-6621: the narrowest overlap, through the real Twilio adapter. The answer's worker has read 'active' for the last time
-// (claim.ts) and stalls before it calls Twilio. A text on its way cannot be called back, so it goes before the confirmation or not at all.
-dbTest('consumer: ALTO while an answer is stalled between its last status read and Twilio: nothing follows the confirmation', async () => {
+// AGE-6621: the narrowest overlap, through the real Twilio adapter. The answer is marked as being handed over (claim.ts), then
+// Twilio or its worker stalls. A text on its way cannot be called back, so it goes before the confirmation or not at all.
+dbTest('consumer: ALTO while Twilio is slow to take an answer, or its sender stalls before the call: nothing follows the confirmation', async () => {
   const {createTwilio} = await import('../server/advisor/channels/twilio.ts'), {normalizePayload} = await import('../server/advisor/channels/bluebubbles.ts');
   const bye = t('es', 'stop_done'), fish = 'Lingcod are on the reefs.', phone_enc = await encryptPhone(await deriveKeys(KEY), '+1555' + '5550142');
   const gate = () => { let open; const opened = new Promise(resolve => { open = resolve; }); return {open, opened}; };
@@ -880,18 +881,17 @@ dbTest('consumer: ALTO while an answer is stalled between its last status read a
       TWILIO_ACCOUNT_SID: 'AC' + '0'.repeat(32), TWILIO_AUTH_TOKEN: 'fixture', TWILIO_FROM: '+1555' + '5550100'}});
     seen(sql);
     const received = [], read = gate(), resume = gate();
+    // A sender that outlasts the wait stalls right after its mark, before the call; the others are in the call.
     const twilio = createTwilio({fetcher: async (_url, init) => {
+      if (!outlasts) await stall();
       received.push(new URLSearchParams(init.body).get('Body'));
       return Response.json({sid: 'SM' + String(received.length).padStart(32, '0'), status: 'queued'}, {status: 201});
     }});
-    let now = T0, written = false, looks = 0, polls = 0;
+    let now = T0, written = false, stuck = false, polls = 0;
+    const stall = async () => { if (written && !stuck) { stuck = true; read.open(); await resume.opened; } };
     const stalled = {...env, DB: {...env.DB, prepare(query) {
-      const statement = env.DB.prepare(query), first = statement.first;
-      if (query === 'SELECT status FROM advisor_contacts WHERE id=?') statement.first = async () => {
-        const row = await first();
-        if (written && ++looks === 2) { read.open(); await resume.opened; }
-        return row;
-      };
+      const statement = env.DB.prepare(query), run = statement.run;
+      if (outlasts && query === MARK_HANDOFF) statement.run = async () => { const r = await run(); await stall(); return r; };
       return statement;
     }}};
     const go = (id, e, deps) => consumeAdvisor(batchOf(id), e, {channel: twilio, handler: engineHandler, now: () => now, sleep: async () => {}, ...deps});
@@ -901,6 +901,8 @@ dbTest('consumer: ALTO while an answer is stalled between its last status read a
       const answer = go(question, stalled, {handler: async () => { written = true; return answers(); }});
       await read.opened;
       await meanwhile({env, outId, again: () => go(question, env, {handler: answers})});
+      // Three seconds later the ALTO no longer waits for the mark (channels/claim.ts).
+      sql.prepare("UPDATE advisor_messages SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds') WHERE id=?").run(outId);
       await go(await arrives(sql, env, 'ALTO'), env, {sleep: async ms => {
         now += ms;
         if (!polls++) {
@@ -913,7 +915,7 @@ dbTest('consumer: ALTO while an answer is stalled between its last status read a
     });
     assert.deepEqual(received, outlasts ? [bye] : [fish, bye], name);
     const {status, error} = sql.prepare('SELECT status,error FROM advisor_messages WHERE id=?').get(outId);
-    assert.deepEqual([status, error], outlasts ? ['failed', 'send-expired'] : ['sent', null], name);
+    assert.deepEqual([status, error], outlasts ? ['failed', 'status-unread'] : ['sent', null], name);
   }
 });
 

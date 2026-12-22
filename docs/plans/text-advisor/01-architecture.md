@@ -268,7 +268,8 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
 - Whoever writes an outbound row `sending` holds its claim (`send_until`) and
   may hand the text to the provider for 45 s (`SEND_MS`), no longer: the time,
   and that the person has not opted out, are checked right before every provider
-  call (`channels/claim.ts`). Only that
+  call (`channels/claim.ts`). That check marks the row as being handed over, and
+  no STOP is stored while a mark is live (02 § Retention and deletion). Only that
   sender clears the claim. If it dies, the cron marks the row `unknown` once the
   time is up (AGE-6621).
 - A send that fails after the provider accepted it (timeout) is marked

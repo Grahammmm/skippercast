@@ -5,6 +5,7 @@
 import {deriveKeys, findOrCreateContact, stopWrites} from './contacts.ts';
 import {runInline, MAX_BODY} from './consumer.ts';
 import {channelFor} from './channels/index.ts';
+import {HANDOFF_LIVE} from './channels/claim.ts';
 import {engineHandler} from './engine.ts';
 import type {InboundMessage} from './channels/index.ts';
 import {advisorLog} from './log.ts';
@@ -14,6 +15,10 @@ import {parseCommand, parseSourceMarker} from './intents.ts';
 import {revokePhotos} from './intake/skippers.ts';
 import type {Env} from '../env.ts';
 import type {AdvisorContactRow} from './types.ts';
+
+// AGE-6621: how often, and how long at most, an opt-out waits for a text that is being handed to the provider. Twilio gives
+// the webhook 15 s, its retries included (docs/operations/runbooks/advisor-port-to-twilio.md, step 5).
+const STOP_POLL_MS = 100, STOP_WAIT_MS = 6000;
 
 const MEDIA_KIND = (mime: string | null): 'image' | 'video' | 'audio' => mime?.startsWith('video/') ? 'video' : mime?.startsWith('audio/') ? 'audio' : 'image';
 
@@ -41,7 +46,8 @@ const MEDIA_KIND = (mime: string | null): 'image' | 'video' | 'audio' => mime?.s
  * AGE-6621: an opt-out takes effect here, in the batch that stores it, not when its turn comes: the queue may be slow, out of
  * order or lose the message, and every text we send looks at the contact first (consumer.ts deliver). So does the photo
  * consent a boat owner's REVOKE withdraws. The row that stopped the texts keeps intent 'stop' while it waits: its turn owes
- * the one confirmation (engine.ts).
+ * the one confirmation (engine.ts). An opt-out is not stored while a text to that person is being handed to the provider
+ * (channels/claim.ts), so every text either sees it or left before it.
  */
 export async function storeInbound(env: Env, message: InboundMessage, now: Date = new Date()): Promise<string | null> {
   const db = env.DB!;
@@ -85,10 +91,10 @@ async function storeFor(db: D1Database, contact: AdvisorContactRow, message: Inb
     ...(source && !contact.source ? [db.prepare(`UPDATE advisor_contacts SET source=?,source_post_id=? WHERE id=? AND source IS NULL
       AND NOT EXISTS (SELECT 1 FROM advisor_messages WHERE contact_id=? AND direction='in')`).bind(source, marker.postId ?? null, contact.id, contact.id)] : []),
   ];
-  const statements = [...first,
-    db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,intent,created_at)
-      SELECT ?,id,'in',?,?,?,?,'queued',CASE WHEN ? AND status='active' THEN 'stop' END,? FROM advisor_contacts WHERE id=? ON CONFLICT DO NOTHING`)
-      .bind(id, message.channel, message.providerId, body, mediaIds.length ? JSON.stringify(mediaIds) : null, stop ? 1 : 0, at, contact.id),
+  const insert = (waits: boolean) => db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,intent,created_at)
+      SELECT ?,id,'in',?,?,?,?,'queued',CASE WHEN ? AND status='active' THEN 'stop' END,? FROM advisor_contacts WHERE id=?${waits ? ` AND NOT ${HANDOFF_LIVE}` : ''} ON CONFLICT DO NOTHING`)
+    .bind(id, message.channel, message.providerId, body, mediaIds.length ? JSON.stringify(mediaIds) : null, stop ? 1 : 0, at, contact.id, ...(waits ? [contact.id] : []));
+  const rest = [
     // Only if this call's message row exists, i.e. it was not a concurrent duplicate.
     ...media.map(m => db.prepare(`INSERT INTO advisor_media(id,contact_id,message_id,boat_id,kind,mime,bytes,width,height,r2_key,sha256,publish_state,provider_ref,created_at)
       SELECT ?,?,?,?,?,?,?,?,?,'','','private',?,? WHERE EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`)
@@ -100,8 +106,15 @@ async function storeFor(db: D1Database, contact: AdvisorContactRow, message: Inb
     ...(stop && revokePhotos(body ?? '').length ? [db.prepare(`UPDATE advisor_boats SET consent_revoked_at=?,updated_at=? WHERE owner_contact_id=?
       AND id=(SELECT boat_id FROM advisor_contacts WHERE id=?) AND EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`).bind(at, at, contact.id, contact.id, id)] : []),
   ];
-  const inserted = (await db.batch(statements))[first.length];
-  return inserted?.meta.changes ? id : null;
+  // An opt-out that finds a text being handed over changes nothing and tries again. The wait ends: a mark lives three seconds
+  // at most, and after STOP_WAIT_MS the opt-out is stored regardless, because losing one is worse than one text crossing it.
+  for (const giveUp = Date.now() + STOP_WAIT_MS; ;) {
+    const waits = stop && Date.now() < giveUp;
+    if ((await db.batch([...first, insert(waits), ...rest]))[first.length]?.meta.changes) return id;
+    if (!waits || await db.prepare(`SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM advisor_messages WHERE channel=? AND provider_id=?)
+      OR NOT EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?)`).bind(message.channel, message.providerId, contact.id).first()) return null;
+    await new Promise(resolve => setTimeout(resolve, STOP_POLL_MS));
+  }
 }
 
 /**
