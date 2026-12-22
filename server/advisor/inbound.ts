@@ -55,7 +55,8 @@ export async function storeInbound(env: Env, message: InboundMessage, now: Date 
   const keys = web || instagram ? null : await deriveKeys(env.ADVISOR_PHONE_KEY!);
   const who = web ? {webSession: message.from, channel: 'web'} : instagram ? {igSid: message.from, channel: message.channel} : {e164: message.from, channel: message.channel};
   // AGE-6621: a "forget me" can commit between finding the contact and storing the message. Then nothing is stored under
-  // the erased id; the contact is found (or created) again. A throw makes the provider deliver the message again.
+  // the erased id; the contact is found (or created) again. A throw answers 503, and Twilio then sends the message again
+  // because its webhook address asks for that (docs/operations/runbooks/advisor-port-to-twilio.md, step 5).
   for (let attempt = 0; attempt < 3; attempt++) {
     const contact = await findOrCreateContact(db, keys, who, now);
     const id = await storeFor(db, contact, message, now);

@@ -306,8 +306,9 @@ dbTest('a STOP counts from the moment it is stored: every older text is held bac
 });
 
 // #4735 RETURN 1: a STOP could be stored between the check and the send. Here it is stored after each database step of the
-// older work in turn, through the signed webhook. A text already handed to Twilio cannot be called back, so the one place
-// it may still go out is after its own last look at the contact, with nothing read or written in between.
+// older work in turn, through the signed webhook: after() runs when the step is done and before our code has its result. So
+// the last step is the moment between a text's last look at the contact and the call to Twilio. A look and a call cannot be
+// one step, so that one text goes out, and only there; the STOP's confirmation still comes after it.
 dbTest('a STOP stored at any step of an older text, retry, held text or apology: nothing is sent once a later look could have seen it', async () => {
   const failing = async () => reply(500, {type: 'error'});
   const kinds = {
@@ -355,6 +356,7 @@ dbTest('a STOP stored at any step of an older text, retry, held text or apology:
       if (!stop) break;
       const label = `${name}, STOP stored after step ${k} (${stop.query.slice(0, 60)})`;
       assert.ok(sentAfter.length <= 1 && sentAfter.every(([, seen]) => seen === 0), `${label}: ${JSON.stringify(sentAfter)}`);
+      if (sentAfter.length) assert.match(stop.query, /^SELECT status FROM advisor_contacts/, `${label}: crossed anywhere but at its last look`);
       inFlight += sentAfter.length;
       assert.equal(l.contact().status, 'stopped', label);
       const gone = l.handset.length;
@@ -363,7 +365,7 @@ dbTest('a STOP stored at any step of an older text, retry, held text or apology:
       assert.deepEqual(await l.say(QUESTION), [], label);
       steps = Math.max(steps, step);
     }
-    assert.equal(inFlight, texts, `${name}: only a text already on its way`);
+    assert.equal(inFlight, texts, `${name}: each text can cross at one step, its last look`);
   }
 });
 
@@ -419,7 +421,8 @@ dbTest('an opt-out needs no turn: its queue message lost, every try and the dead
   }
 });
 
-// 01 § request flow, steps 2-3: the text and the opt-out in it are one write, so the provider's next try saves both.
+// 01 § request flow, steps 2-3: the text and the opt-out in it are one write, so the provider's next try saves both. Twilio
+// tries again after a 503 only when the webhook address asks for it, so the address the owner pastes must.
 dbTest('an opt-out that cannot be saved is not stored or acknowledged either, and the same text sent again works', async () => {
   const l = line();
   await l.known();
@@ -440,6 +443,10 @@ dbTest('an opt-out that cannot be saved is not stored or acknowledged either, an
   const texts = l.handset.length;
   await l.dead(stop);
   assert.deepEqual([l.row(stop).status, l.handset.length, l.contact().status], ['failed', texts, 'active']);
+  for (const doc of ['operations/runbooks/advisor-port-to-twilio.md', 'plans/text-advisor/03-channels.md']) {
+    const addresses = readFileSync(new URL(`../docs/${doc}`, import.meta.url), 'utf8').match(/https:\/\/skippercast\.com\/api\/advisor\/inbound\/twilio\/<\S+/g);
+    assert.ok(addresses?.length && addresses.every(a => a.includes('#rc=3&rp=all')), `${doc}: ${addresses}`);
+  }
 });
 
 // 04 § Spend and caps: ADVISOR_DAILY_LLM_PER_CONTACT is counted just before the call; each capped reply goes out once a day.

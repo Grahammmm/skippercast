@@ -253,8 +253,11 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
   // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks again right before
-  // every provider call, so only a text already on its way can cross it. A status that cannot be read sends nothing yet. The
-  // turn that confirms the stop has 'stopped' in hand, so its one text still goes out.
+  // every provider call. The one text that can still cross it is the one whose last look came first: a look in our database
+  // and a call to the provider cannot be one step. The STOP does not wait for that call instead: the same text would go out,
+  // and a webhook that dies while it waits loses the STOP. Its confirmation waits (othersSent), so it is still the last text.
+  // A status that cannot be read sends nothing yet. The turn that confirms the stop has 'stopped' in hand, so its one text
+  // still goes out.
   let current: string = contact.status;
   const left = async (): Promise<number> => {
     try { current = (await env.DB!.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(contact.id).first<{status: string}>())?.status ?? 'no-contact'; }

@@ -192,8 +192,8 @@ omitted in the text for brevity.
     (`/api/advisor/inbound/twilio/<token>`, `/api/advisor/inbound/twilio-status/<token>`)
     and share the BlueBubbles route's rate limit, on top of the signature. The
     Twilio console's "A message comes in" URL is therefore
-    `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>`
-    (HTTP POST). A signature whose `AccountSid` parameter is not
+    `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>#rc=3&rp=all`
+    (HTTP POST; the ending makes Twilio try again after a `503`, port runbook step 5). A signature whose `AccountSid` parameter is not
     `TWILIO_ACCOUNT_SID` is also rejected.
   - **STOP/HELP forwarding** (AGE-6621, from Twilio's docs read 2026-12-21:
     help article 223134027 and the Advanced Opt-Out tutorial; not yet seen on a
