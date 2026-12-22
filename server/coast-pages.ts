@@ -92,8 +92,10 @@ function nearshoreSample(site:NearshoreSite,at:Date,now:Date):NearshoreHour|unde
  if(!first||!last||selected<fieldClock(first.at)||selected>fieldClock(last.at)||(hasEnd&&!(selected<=declared)))return undefined;
  return frames.filter(item=>Math.abs(fieldClock(item.at)-selected)<=1.5*HOUR).sort((a,b)=>Math.abs(fieldClock(a.at)-selected)-Math.abs(fieldClock(b.at)-selected))[0];
 }
-/** Names the hazard's own times when the source gave them, else the message's 'Effective ...; expires ...' as before. */
+/** Names the hazard's own times when the source gave them, else the message's 'Effective ...; expires ...'. A snapshot without the
+ * `ends` field (the Fish bridge's) never asked NWS for it: there only the bulletin expires, often days before the hazard ends. */
 function alertClockLine(alert:Report['alerts'][number]):string{
+ if(!Object.hasOwn(alert,'ends'))return `Bulletin issued ${stamp(alert.effective)}. This bulletin expires ${stamp(alert.expires)}; the hazard can last longer.`;
  const startLabel=alert.onset&&!alert.unreadableHazardTime?.includes('onset')?'Hazard starts':'Effective',endLabel=alert.ends&&!alert.unreadableHazardTime?.includes('ends')?'hazard ends':'expires';
  return `${startLabel} ${stamp(hazardStart(alert))}; ${endLabel} ${stamp(hazardEnd(alert))}.`;
 }

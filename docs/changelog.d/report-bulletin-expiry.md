@@ -1,0 +1,1 @@
+- The coastal report no longer says an alert expires when only its bulletin does; the hazard can last days longer.
