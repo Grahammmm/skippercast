@@ -1,5 +1,5 @@
-// The same version is shown and checked by the Worker. This wording is
-// private and stays disabled pending the owner's privacy and licence review.
+// The same version is shown and checked by the Worker. Photo submissions stay
+// switched off until the owner approves this wording.
 export const wording={
   version:'catch-2026-12-21-v2',
   own:'I took this photo, it belongs to me and no people are shown.',
@@ -10,8 +10,8 @@ export const wording={
   eligible:'First time sending this photo. No people are shown. I checked size, bag, season and location. This was a legal catch outside protected waters.'
 };
 
-// Shown before the first AI message or photo. The label is the draft in the
-// legal launch checklist (v7, appendix A1) and waits for the owner's approval.
+// Shown before the first AI message or photo. AI stays switched off until the
+// owner approves this label and the Terms it names.
 // Change a version whenever the label or a key term changes.
 export const agreement={
   version:'agree-2026-12-21-v1',
