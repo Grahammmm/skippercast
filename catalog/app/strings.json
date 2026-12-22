@@ -841,6 +841,7 @@
     "landing.aria.site": {"en": "Site", "es": "Sitio"},
     "landing.cost.question": {"en":"Is SkipperCast free?","es":"¿Es gratis SkipperCast?"},
     "landing.cost.answer": {"en":"The map and forecasts are free without an account. You can also read the San Luis Obispo County report without loading the map.","es":"El mapa y los pronósticos son gratuitos y no requieren una cuenta. También puedes leer el informe del condado de San Luis Obispo sin cargar el mapa."},
+    "landing.link.places": {"en":"Places to fish","es":"Lugares para pescar"},
     "landing.link.coverage": {"en":"Coverage","es":"Cobertura"},
     "landing.link.cost": {"en":"Cost and accounts","es":"Precio y cuentas"},
     "landing.link.about": {"en": "About", "es": "Acerca de"},
