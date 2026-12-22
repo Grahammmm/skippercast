@@ -6,7 +6,9 @@
 // shows its parent group's, as get_rules does), recent catches of the species
 // as links to verified reporting ports, and the method summary get_strategy
 // gives. Fish flagged for release keep their ID cues and the catalog
-// reminder. Only the rules table can supply limits or seasons.
+// reminder. Only the rules table can supply limits or seasons, apart from the
+// common questions (questions.ts), which carry their own source and review date
+// and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
@@ -23,6 +25,7 @@ import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate, brandTitle, leadDescription, TITLE_MAX} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
+import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
@@ -140,6 +143,12 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
 
+/** True while the card holds a rule's numbers back: under review, past its review date or with an unreadable date. An unreadable season does the same. */
+const heldBack = (row: RuleRow, reviewed: string | null, today: string): boolean => !reviewed || !realDate(row.review_due) || isStale(row, today);
+/** The daily limit each rule on the card shows, null where the card does not show one. */
+const shownLimits = (rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number): (number | null)[] => rules.map(rule =>
+  !seasonText(rule.row, copy, language) || heldBack(rule.row, ruleReviewDate(rule.row, today, now), today) ? null : rule.row.bag_limit);
+
 function rulesCard(rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
   const groups = new Map<string, PageRule[]>();
   // The private import includes multiple provisional rows per source and area.
@@ -173,7 +182,7 @@ ${groups.size ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.region
 ${list.map(({row, group}) => {
     const reviewed = ruleReviewDate(row, today, now);
     const season = seasonText(row, copy, language);
-    const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
+    const stale = !season || heldBack(row, reviewed, today);
     const facts: [string, Html | string][] = [];
     // Keep the source and any no-take warning while a rule needs confirmation.
     if (stale) {
@@ -253,6 +262,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   ] : [];
   const shown = methods.filter((m): m is [string, string] => Boolean(m[1]));
   const sources = [...new Set([...page.sources, ...(look?.source ? [look.source] : [])])].filter(u => /^https:\/\//.test(u));
+  const faq = questionsBlock(release ? [] : questionsFor('species', key, today).filter(q => agreesWithRules(q, shownLimits(applicable, copy, language, today, now))), language);
 
   const body = html`<header class="adv-title">
 <h1>${name}</h1>
@@ -292,6 +302,7 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
 ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, language))}</p>` : ''}
@@ -303,5 +314,5 @@ ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, lang
   return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(!release && !guide && title.length > TITLE_MAX ? copy.speciesTitle(name, false) : title),
     description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : leadDescription(page.description[language], pointer) ?? `${copy.speciesRecognize(name)} ${pointer}`,
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
-    crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
+    questions: faq.questions, crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }
