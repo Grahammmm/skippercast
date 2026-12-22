@@ -2,6 +2,7 @@
 // No flag in a request, cookie, account, database or live control plane can switch the entry.
 import {regionalReads,preserveWarnings} from './regions.mjs';
 import {guestDocument,shareHTML,renderPicture} from './share-card.mjs';
+import {decodeCard} from './card-info.mjs';
 import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
@@ -15,6 +16,14 @@ function navigation(request){
   // Chromium changes a navigation to same-origin when a service worker sets
   // cache: no-store. It keeps the HTML Accept header. A precache requests */*.
   return mode==='navigate' || (!mode || mode==='same-origin') && /\btext\/html\b/i.test(request.headers.get('Accept')||'');
+}
+
+// Some link preview readers request */* or omit Accept entirely. Only a
+// complete public trip can take this path. Browser cache fills carry a mode.
+function tripPreview(request,url,directory){
+  return url.pathname==='/' && url.searchParams.has('card') &&
+    !request.headers.has('Sec-Fetch-Mode') && (request.headers.get('Accept')??'*/*')==='*/*' &&
+    !!decodeCard(url,directory);
 }
 
 function reply(request,edition,body,status,headers={}){
@@ -67,7 +76,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
     // and every existing map and document handler. Never pick a replacement port.
     if(!path.startsWith(namespace)){
       if(get && url.origin===origin){
-        if(primary && navigation(request)){
+        if(primary && (navigation(request) || tripPreview(request,url,directory))){
           if(path==='/'){
             const query=planSearch(url,directory);
             if(query!==undefined)return redirect(scope+query);
