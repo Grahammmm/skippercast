@@ -68,7 +68,7 @@ jobs:
         run: python3 scripts/ci_select.py
   # Required check (branch protection requires the `survey-science` context).
   # Unless the run is cancelled, it reports and requires the selector, both
-  # `check` legs and every part of `survey-tests` to pass.
+  # `check` legs and `survey-tests` to pass.
   # Missing/failed/cancelled prerequisites remain non-success in an active run.
   survey-science:
     # A skipped draft must not publish the required context. GitHub may leave a
@@ -129,15 +129,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
-    # Every event uses the same parallel parts: the three slowest coast modules
-    # together (about half of the suite's test seconds), everything else in `rest`. The gate
-    # reads the aggregate result, which is success only when every leg passes.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [coast, rest]
     env:
-      REPORT: pytest-survey-${{ matrix.part }}
+      REPORT: pytest-survey
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Full-tier tests validate the same frozen inventory as the core job.
@@ -159,10 +152,8 @@ jobs:
         run: python -m pip install -e ".[advisor]" -r requirements-survey.txt -r requirements-ocean.txt -r requirements-publish.txt -r requirements-test.txt
       - name: Rebuild and validate species search footprints
         # Geometry tests already belong to the selected GIS suite below.
-        if: matrix.part == 'rest'
         run: python scripts/build_search_plans.py
       - name: Committed search plans match their sources
-        if: matrix.part == 'rest'
         run: |
           if ! git diff --quiet; then
             echo "::error::Rebuilt search plans differ from the commit. Run 'python scripts/build_search_plans.py' and commit the result; do not edit dist/ by hand."
@@ -177,25 +168,15 @@ jobs:
           sha=$(python3 -c "import json; print(json.load(open('docs/engineering/subsystem-retirement.manifest.json'))['source_commit'])")
           git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
           git cat-file -e "$sha^{commit}" || { echo "::error::frozen source commit $sha is not available"; exit 1; }
-      - name: Full Python suite, part ${{ matrix.part }} (every layer, GIS required)
+      - name: Full Python suite (every layer, GIS required)
         env:
           SKIPPERCAST_REQUIRE_GIS: "1"
-          PART: ${{ matrix.part }}
         # JUnit goes outside the checkout, so no report file can end up in a repository scan.
-        # `rest` ignores exactly the files the other parts run, so a new test file lands in it.
-        # One list for both parts: a file cannot be dropped from `coast` and stay ignored in `rest`.
-        run: |
-          coast_files="tests/gis/test_coast_close_safety.py tests/gis/test_coast_segment_close.py tests/gis/test_coast_sign_off_graph.py"
-          case "$PART" in
-            coast) args="$coast_files" ;;
-            rest) args=""; for file in $coast_files; do args="$args --ignore=$file"; done ;;
-            *) echo "::error::Unknown full-suite part '$PART'"; exit 1 ;;
-          esac
-          python -m pytest -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/$REPORT.xml" $args
+        run: python -m pytest -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/$REPORT.xml"
       - name: Test summary; fail on any skip outside the private-cache allowlist
         if: always()
         env:
-          TITLE: Python, full suite part ${{ matrix.part }} (survey-science)
+          TITLE: Python, full suite (survey-science)
         run: |
           junit="$RUNNER_TEMP/$REPORT.xml"
           if [ ! -f "$junit" ]; then echo "::error::pytest wrote no JUnit report"; exit 1; fi
