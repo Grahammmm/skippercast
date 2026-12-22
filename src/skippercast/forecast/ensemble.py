@@ -4,7 +4,8 @@
         [--previous var/forecasts-published] [--force]
 
 GEFS publishes 31 members (control `gec00` and perturbations `gep01`-`gep30`)
-every six hours on NOAA's Open Data Dissemination bucket on AWS. Each member
+every six hours on NOAA's Open Data Dissemination bucket on AWS. A file that
+is missing or fails there is read from Google's copy of it. Each member
 and forecast step is one GRIB2 file with a text `.idx`, so this reads only the
 10 m wind components and the surface gust with HTTP range requests, the same
 way the tile builder reads GFS (`fetch.py`). It samples the nearest sea cell
@@ -32,9 +33,8 @@ import sys
 import time
 
 from . import fetch
-from .models import GFS_AWS
+from .models import GEFS_AWS, GEFS_GOOGLE, GFS_AWS
 
-GEFS_AWS = 'https://noaa-gefs-pds.s3.amazonaws.com'
 MODEL_ID = 'ncep_gefs025'
 NAME = 'NOAA GEFS 0.25° wind ensemble'
 PROVIDER = 'NOAA NCEP'
@@ -85,7 +85,7 @@ def mask_url(cycle):
 
 def latest_cycle(now=None, lookback_hours=48, exists=None):
     """Newest cycle whose control and last perturbation both publish the final step."""
-    exists = exists or fetch.exists
+    exists = exists or fetch.exists_either
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)  # GEFS cycles are UTC hours
     start = now.replace(minute=0, second=0, microsecond=0)
     for back in range(0, lookback_hours + 1):
@@ -160,7 +160,7 @@ def decode_one(blob):
 
 def read_mask(cycle, http=None):
     """GFS 0.25° land fraction for the cycle -> (lats, lons, sea bool grid, url, sha256)."""
-    http = http or fetch.http
+    http = http or fetch.http_either
     url = mask_url(cycle)
     text = http(url + '.idx')
     if text is None:
@@ -209,7 +209,7 @@ def fetch_member_step(cycle, member, step, cells, shape, *, reference_lats, refe
     them before `cells` (indices into the mask) are used to index it."""
     import numpy as np
     from .build import RANGES   # function-local: the reading half of this module stays numpy-free at import
-    http = http or fetch.http
+    http = http or fetch.http_either
     url = gefs_url(cycle, member, step)
     text = http(url + '.idx')
     if text is None:
@@ -298,7 +298,7 @@ def collect(cycle, points, http=None, workers=32, log=log_err):
                         'grid': None if cell is None else [cell[2], cell[3]],
                         'distance_km': None if cell is None else cell[4],
                         'wind_speed_10m': wind, 'wind_gusts_10m': gust})
-    upstream = {'provider': 'NOAA Open Data Dissemination (AWS)', 'bucket': GEFS_AWS, 'cycle_prefix': cycle_prefix(cycle),
+    upstream = {'provider': 'NOAA Open Data Dissemination (AWS)', 'bucket': GEFS_AWS, 'second_copy': GEFS_GOOGLE, 'cycle_prefix': cycle_prefix(cycle),
                 'product': 'pgrb2sp25', 'fields': {k: ':'.join(v) for k, v in FIELDS.items()},
                 'land_mask': {'url': murl, 'field': ':'.join(MASK), 'sha256': msha},
                 'messages': len(receipts), 'bytes': sum(r['bytes'] for r in receipts),

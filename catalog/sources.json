@@ -2164,7 +2164,7 @@
         "terms_url": "https://registry.opendata.aws/noaa-gefs/",
         "commercial_use": "allowed",
         "attribution_required": true,
-        "commercial_note": "NOAA GEFS members are U.S. public domain, fetched directly from NOAA's AWS Open Data bucket (built by src/skippercast/forecast/ensemble.py)."
+        "commercial_note": "NOAA GEFS members are U.S. public domain, fetched directly from NOAA's AWS Open Data bucket, or from Google's public copy when that one fails (built by src/skippercast/forecast/ensemble.py)."
       },
       "authenticity": {
         "basis": "Official provider documentation and a successful regional response with units, time axes, masks and request hashes reviewed.",
@@ -2177,7 +2177,8 @@
       ],
       "allowed_hosts": [
         "noaa-gefs-pds.s3.amazonaws.com",
-        "noaa-gfs-bdp-pds.s3.amazonaws.com"
+        "noaa-gfs-bdp-pds.s3.amazonaws.com",
+        "storage.googleapis.com"
       ]
     },
     {

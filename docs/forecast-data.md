@@ -24,7 +24,7 @@ Layout on the `forecasts` branch: `index.json` (per-model status), `<model>/mani
 
 ## GEFS wind ensemble
 
-The regional "Forecast range & uncertainty" card uses the 31 members of NOAA's Global Ensemble Forecast System (control `gec00` and perturbations `gep01`–`gep30`), read directly from [NOAA's GEFS bucket on AWS](https://registry.opendata.aws/noaa-gefs/) (U.S. public domain).
+The regional "Forecast range & uncertainty" card uses the 31 members of NOAA's Global Ensemble Forecast System (control `gec00` and perturbations `gep01`–`gep30`), read directly from [NOAA's GEFS bucket on AWS](https://registry.opendata.aws/noaa-gefs/) (U.S. public domain). A file that is missing or fails there is read from [Google's copy](https://console.cloud.google.com/storage/browser/gfs-ensemble-forecast-system), as for the tiles.
 
 - `python -m skippercast.forecast.ensemble` runs in `scripts/publish_forecasts.sh` after the tiles. It waits until both the control and the last member publish the final step, then reads `gefs.YYYYMMDD/HH/atmos/pgrb2sp25/<member>.tHHz.pgrb2s.0p25.fFFF` for steps 0–192 h every 3 h. Only `UGRD`/`VGRD` at 10 m (one range request for the adjacent pair) and surface `GUST` are downloaded, located through each file's `.idx`, with the same retry and backoff as the tiles.
 - It keeps no grid. Each regional forecast point (every region whose `intelligence.wind_ensemble_model` is `gfs025`) is sampled at the nearest sea cell within 30 km, using the land mask (`LAND`) of the same-cycle GFS 0.25° analysis, which is on the same grid. Points with no sea cell in range stay empty; nothing is filled.

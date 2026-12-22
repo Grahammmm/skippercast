@@ -1,0 +1,1 @@
+- The wind forecast range still updates when one of the two places that host NOAA's files is down.
