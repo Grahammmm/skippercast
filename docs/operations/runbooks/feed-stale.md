@@ -36,6 +36,14 @@ export RAW=https://raw.githubusercontent.com/Grahammmm/skippercast
    ```
    Use GET as shown: the Worker's `/feeds/` route answers GET only, so `curl -I` does not reach it.
 
+## A forecast model stalled
+
+An issue titled "Published feed is stale: forecast:<model>" means the site still serves that model, but its newest run is past the limit in `catalog/forecast-health.json`. The app then uses the other model for wind or waves and says so. One model alone does not fail the run; both models of a kind do.
+
+- Find the reason in the latest live run: `gh run view <run-id> --log | grep "Forecast model"`. A `kept previous` warning names the provider error.
+- NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
+- If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
+
 ## Diagnose (in order)
 
 1. **Is a live run going at all?**

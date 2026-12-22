@@ -4,6 +4,8 @@ Usage: python scripts/changelog_section.py v0.3.0 [--changelog CHANGELOG.md]
 
 With --tagged, resolve the exact Git tag in the current repository and read
 both package.json and CHANGELOG.md from that commit, never from the checkout.
+A tag that still holds docs/changelog.d notes is refused: a change merged while
+the release was being cut, and its note is not in the CHANGELOG section.
 
 The version may carry a leading "v". The section runs from its "## <version>"
 heading (for example "## 0.3.0 — 2026-09-20") to the next "## " heading and
@@ -91,6 +93,10 @@ def tagged_changelog(tag):
         raise ValueError(f'Cannot read the package.json version at tag {tag}') from exc
     if not isinstance(version, str) or f'v{version}' != tag:
         raise ValueError(f'{tag} points at a commit with a different package.json version')
+    left = git_read(f'Cannot list docs/changelog.d at tag {tag}', 'ls-tree', '-r', '--full-tree', '--name-only', '-z',
+                    commit, '--', 'docs/changelog.d/').decode('utf-8', 'replace').split('\0')[:-1]
+    if left:
+        raise LookupError(f'{tag} has changelog notes that were not collected: {", ".join(left)}')
     return blob('CHANGELOG.md')
 
 

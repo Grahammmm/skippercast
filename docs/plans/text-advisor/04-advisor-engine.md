@@ -37,10 +37,10 @@ Exact-match commands after trimming and lower-casing, in any language listed:
 
 | Input | Action |
 | --- | --- |
-| `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "Done. You won't hear from me unless you text START." (es: "Listo…") |
+| `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe." (es: "SkipperCast: te diste de baja…") |
 | `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome |
-| `help`, `ayuda`, `?` | the help text (what you can ask, STOP, "forget me", link) |
-| `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE to erase everything I have about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure |
+| `help`, `ayuda`, `?` | the help text (what you can ask, message frequency and rates, STOP, "forget me", link) |
+| `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure |
 | `send me my data`, `export`, `mis datos` | export action |
 
 Language: `detectLanguage(text)` is a stopword-ratio heuristic over `en`/`es`
@@ -280,7 +280,7 @@ and the web chat route). Where the code differs from the text above:
   with one Spanish word and no English one also counts as Spanish. A Spanish
   command (`alto`, `ayuda`, …) is answered in Spanish.
 - **Welcome.** The first reply to a brand-new phone contact (no earlier
-  message) starts with the welcome ("… Msg & data rates may apply. Reply HELP
+  message) starts with the welcome ("… Msg frequency varies. Msg & data rates may apply. Reply HELP
   for help, STOP to opt out.") and the contact card (a file on iMessage, the
   `/contact.vcf` link on SMS), once. Web visitors get neither.
 - **Stage 2.** Built here: the text admin fallback (08), the web phone-link

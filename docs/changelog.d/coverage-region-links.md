@@ -1,0 +1,1 @@
+- Region links on the Coverage page now open that area in the current app instead of the older map. Southern California, which has no single area, opens the place list. Both keep the language you chose on Coverage.

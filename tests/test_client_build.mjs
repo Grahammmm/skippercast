@@ -393,8 +393,12 @@ test('the real site builds and passes the client check (static data directories 
   assert.ok((await readFile(join(out, `admin.${buildId}.html`), 'utf8')).includes(admin.file));
   const coverage = await readFile(join(out, `coverage.${buildId}.html`), 'utf8');
   const index = JSON.parse(await readFile(join(DIST, 'regions/index.json'), 'utf8'));
-  const paths = [...coverage.matchAll(/href="\/map\?region=([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(paths.sort(), index.regions.map(r => r.id).sort());
+  // F15 (duet #239): the static list links every region to the guest app, never the legacy /map.
+  const {coverageModel, link} = await import('../dist/coverage-map.js');
+  const paths = [...coverage.matchAll(/<li><a href="([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'));
+  assert.deepEqual(paths, coverageModel(index).rows.map(r => link(r, 'en')));
+  assert.equal(paths.length, index.regions.length);
+  assert.doesNotMatch(coverage, /href="\/map\?region=/);
   assert.match(coverage, /Preview \(not fully reviewed/);
   assert.doesNotMatch(coverage, /data-depth-region|COVERAGE_LIST|Loading the region/);
   const status = await readFile(join(out, `status.${buildId}.html`), 'utf8');

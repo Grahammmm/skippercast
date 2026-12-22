@@ -136,7 +136,7 @@ if (process.env.SP1408_SUITE !== 'baseline') {
     const second = {species_key: 'yelloweye', label: 'Yelloweye rockfish', confidence: 0.3, cues: []};
     for (const [language, warning, rule] of [
       ['en', "If it's a yelloweye rockfish, it must be released: use a descending device.", "If it's a yelloweye rockfish: no take."],
-      ['es', 'Si es ojo amarillo, hay que liberarlo: usa un descendedor.', 'Si es un ojo amarillo: no se puede quedar.'],
+      ['es', 'Si es ojo amarillo, hay que liberarlo: usa un dispositivo de descenso (descending device).', 'Si es un ojo amarillo: no se puede quedar.'],
     ]) {
       const a = await answer(language, idFor([fixture.top, second]));
       assert.deepEqual(a.protected, ['yelloweye']);

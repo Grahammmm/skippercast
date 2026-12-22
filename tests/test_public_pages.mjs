@@ -282,7 +282,7 @@ test('a fog forecast rules out Go, the boat run and a good-day reminder for that
       cache.clear();
       sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning'}];
       const gale = await read();
-      assert.match(lead(gale), lang === 'en' ? /^Skip<.*gale warning offshore/ : /^Mejor no<.*aviso de vientos muy fuertes mar adentro/i);
+      assert.match(lead(gale), lang === 'en' ? /^Skip<.*gale warning offshore/ : /^Mejor no<.*aviso de galerna mar adentro/i);
       assert.doesNotMatch(gale, /data-port-run/);
       cache.clear();
       sources['alerts-PZZ670'].data.alerts = [];
@@ -310,7 +310,7 @@ test('a marine fog advisory overrides clear models and a storm watch excludes th
       const before = await read();
       assert.match(before, /adv-port-verdict">(Skip|Mejor no)</);
       assert.match(before, /PZZ645 · Dense Fog Advisory/);
-      assert.match(before, lang === 'en' ? /a dense fog advisory along the coast/ : /una advertencia de niebla densa en la costa/);
+      assert.match(before, lang === 'en' ? /a dense fog advisory along the coast/ : /una advertencia de neblina densa en la costa/);
       assert.doesNotMatch(before, /data-port-run|data-run-idea/);
       assert.match(before, /data-watch-result[^>]*>[^<]*2026-09-30/);
       assert.ok(before.includes(`data-until="${at + 30000}"`));
@@ -343,7 +343,7 @@ test('an expired bulletin without an event end never clears a trip or a reminder
       assert.doesNotMatch(expired, /adv-port-verdict">(Go|Adelante)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
       const lead = expired.split('id="today-title"')[1].split('</section>')[0];
       const prior = lang === 'en' ? 'An earlier bulletin reported a gale warning along the coast' :
-        'Un boletín anterior indicó un aviso de vientos muy fuertes en la costa';
+        'Un boletín anterior indicó un aviso de galerna en la costa';
       assert.ok(lead.includes(prior));
       assert.doesNotMatch(expired, /Today’s forecast includes|El pronóstico de hoy incluye|Marine advisory in effect|Hay un aviso marino vigente/);
       assert.match(expired, /PZZ645 · Gale Warning · (Bulletin expired|El boletín venció)/);
@@ -358,7 +358,7 @@ test('an expired bulletin without an event end never clears a trip or a reminder
       const mixed = (await read()).split('id="today-title"')[1].split('</section>')[0];
       assert.ok(mixed.includes(prior));
       assert.ok(mixed.includes(lang === 'en' ? 'Today’s forecast includes a storm watch offshore' :
-        'El pronóstico de hoy incluye una alerta por posibles vientos de tormenta mar adentro'));
+        'El pronóstico de hoy incluye una vigilancia de tormenta mar adentro'));
       cache.clear();
       offshore.alerts = [];
       zone.data.alerts = [];

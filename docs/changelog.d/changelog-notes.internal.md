@@ -1,0 +1,1 @@
+- Changelog lines are now separate files in `docs/changelog.d/`, collected when a release is cut. Open pull requests no longer conflict on `CHANGELOG.md`.
