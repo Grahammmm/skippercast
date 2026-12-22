@@ -208,6 +208,9 @@ export async function portWeather(region: Region, port: string, date: string, no
   const warnings = alerts.mentions(through)
     .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || Number(a.expiredAt !== null) - Number(b.expiredAt !== null))
     .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i);
+  // Known alerts that start after the chart's last hour. The page leads with today; a reader that says
+  // "none listed" must count these too.
+  const later = alerts.mentions(Infinity).filter(a => a.start > through);
   const feels = alerts.during(now, through).length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
@@ -252,7 +255,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
-  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,

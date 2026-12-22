@@ -79,6 +79,37 @@ test('an active alert leads and withholds today’s window', async () => {
   assert.doesNotMatch(row(page, 'Easier boat ride'), /Today/);
 });
 
+test('“none listed” is never said while a later or lapsed alert is known', async () => {
+  const at = hours => new Date(now + hours * HOUR).toISOString();
+  const page = async alert => { use(w => { w.sources['alerts-PZZ645'].data.alerts = alert ? [alert] : []; }); return (await get('/widget/morro-bay')).text(); };
+  // It is 6 am: today, tonight and tomorrow before dawn.
+  for (const [from, said] of [[11, /<strong>Gale Warning<\/strong> in effect or expected/], [14, /<strong>Gale Warning<\/strong> from 8:00 PM/], [21, /<strong>Gale Warning<\/strong> from Tue 3:00 AM/]]) {
+    const text = await page({event: 'Gale Warning', onset: at(from), ends: at(from + 8), expires: at(30)});
+    assert.match(text, said);
+    assert.doesNotMatch(text, /No marine alerts listed/, `starts in ${from} h`);
+  }
+  const lapsed = await page({event: 'Gale Warning', onset: at(-6), ends: at(6), expires: at(-0.5)});
+  assert.match(lapsed, /<strong>Gale Warning<\/strong> was in the last bulletin, now expired\. Check for an update/);
+  assert.doesNotMatch(lapsed, /No marine alerts listed/);
+  const clear = await page(null);
+  assert.match(clear, /No marine alerts listed at 6:00 AM/);
+  for (const text of [lapsed, clear]) assert.match(text, /Beach and coastal flood alerts are separate/);
+});
+
+test('swell needs its period, and fog or a rough bar withholds today’s easier ride', async () => {
+  use(w => { w.wave.hourly.swell_wave_period = w.wave.hourly.time.map(() => null); });
+  assert.match(row(await (await get('/widget/morro-bay')).text(), 'Swell'), /^<span class="gap">No current forecast/);
+  use(w => { w.air.hourly.visibility = w.air.hourly.time.map((_, i) => i < 10 ? 500 : 16000); });
+  assert.doesNotMatch(row(await (await get('/widget/morro-bay')).text(), 'Easier boat ride'), /Today/, 'fog this morning');
+  const {calmerWindow} = await import('../server/widget.ts');
+  const nice = {ride: 'nice', from: now + 2 * HOUR, to: now + 4 * HOUR - 1}, day = {now, feels: 'nice', remaining: [nice], coming: []};
+  assert.deepEqual(calmerWindow(day, 'morro-bay', '2026-09-28'), {from: nice.from, to: nice.to + 1});
+  for (const flag of ['barAt', 'visibilityAt']) {
+    assert.equal(calmerWindow({...day, [flag]: nice.from}, 'morro-bay', '2026-09-28'), 'none', flag);
+    assert.equal(calmerWindow({...day, remaining: [], coming: [{date: '2026-09-29', ride: 'nice', [flag]: 1}]}, 'morro-bay', '2026-09-28'), 'none', `${flag} tomorrow`);
+  }
+});
+
 test('every place answers while all feeds are down, with gaps only', async () => {
   Object.assign(widgetDeps, {clock: () => now, feeds: async () => { throw Error('down'); }});
   for (const {id} of ports) {

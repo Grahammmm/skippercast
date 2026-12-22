@@ -91,18 +91,27 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
       : new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(new Date(`${window.date}T12:00:00Z`))},
   ];
 
-  const events = [...new Set(weather.warnings.filter(w => w.expiredAt === null).map(w => w.event))];
   const nws = html`<a href="${marineForecastURL(weather.forecastZone)}" target="_blank" rel="noopener">NWS marine forecast</a>`;
-  const alert = events.length ? html`<p class="alert on"><strong>${events.slice(0, 2).join(', ')}${events.length > 2 ? ` and ${events.length - 2} more` : ''}</strong> in effect or expected. ${nws}</p>`
-    : weather.checkedAt ? html`<p class="alert">No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ${nws}</p>`
-    : html`<p class="alert on">Marine alerts could not be checked. ${nws}</p>`;
+  const names = (list: readonly {event: string}[]) => [...new Set(list.map(a => a.event))];
+  const brief = (events: string[]) => `${events.slice(0, 2).join(', ')}${events.length > 2 ? ` and ${events.length - 2} more` : ''}`;
+  const active = names(weather.warnings.filter(w => w.expiredAt === null)), lapsed = names(weather.warnings.filter(w => w.expiredAt !== null));
+  // A gale that starts tonight is not "none listed": name the first one with its start.
+  const upcoming = [...weather.later].sort((a, b) => a.start - b.start)[0];
+  const lines = [
+    active.length ? html`<strong>${brief(active)}</strong> in effect or expected. ` : '',
+    upcoming && !active.includes(upcoming.event) ? html`<strong>${upcoming.event}</strong> from ${day(upcoming.start, clock)}. ` : '',
+    lapsed.length ? html`<strong>${brief(lapsed)}</strong> was in the last bulletin, now expired. Check for an update. ` : '',
+    active.length || upcoming || lapsed.length ? '' : weather.checkedAt ? html`No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ` : 'Marine alerts could not be checked. ',
+  ];
+  const quiet = weather.checkedAt !== null && !active.length && !upcoming && !lapsed.length;
+  const alert = html`<p class="${quiet ? 'alert' : 'alert on'}">${lines}${nws}</p><p class="alert">Beach and coastal flood alerts are separate.</p>`;
   const stamp = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
   return {name: portName(port)!, at: stamp.format(now), rows, alert,
     expiresAt: Math.min(now + WIDGET_MAX_AGE * 1000, at + HOUR, weather.validUntil, next[0] ? next[0][0] * 1000 : Infinity)};
 }
 
 /** The port page's own rule for a clear window: a fully rated daylight block with no rough, bar or visibility flag that day. */
-function calmerWindow(weather: Awaited<ReturnType<typeof portWeather>>, port: string, date: string): {from: number; to: number} | {date: string} | 'none' | null {
+export function calmerWindow(weather: Pick<Awaited<ReturnType<typeof portWeather>>, 'now' | 'feels' | 'remaining' | 'coming' | 'barAt' | 'visibilityAt'>, port: string, date: string): {from: number; to: number} | {date: string} | 'none' | null {
   const {now, feels, remaining, coming} = weather, [lat, lng] = portPlace(port)!;
   const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), lat, lng);
   const start = Math.max(now, sunrise?.getTime() ?? NaN), end = sunset?.getTime() ?? NaN;

@@ -6,8 +6,8 @@ const ORIGIN = 'https://skippercast.com';
  * a site that strips inline styles still gets the tallest height from the attribute.
  */
 export const BOXES = Object.freeze({
-  compact: Object.freeze({height: 520, style: 'width:100%;max-width:340px;height:520px;border:0'}),
-  wide: Object.freeze({height: 510, style: 'width:100%;max-width:860px;height:clamp(300px,calc(1030px - 100vw),510px);border:0'}),
+  compact: Object.freeze({height: 570, style: 'width:100%;max-width:340px;height:570px;border:0'}),
+  wide: Object.freeze({height: 560, style: 'width:100%;max-width:860px;height:clamp(330px,calc(1060px - 100vw),560px);border:0'}),
 });
 const attribute = value => String(value).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 

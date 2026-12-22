@@ -4,7 +4,7 @@ A site owner picks a place at [/widget](https://skippercast.com/widget), preview
 
 | Line | Source | When it cannot be read |
 | --- | --- | --- |
-| Marine alerts | NWS alerts for the port's zones | "Marine alerts could not be checked" |
+| Marine alerts | NWS alerts for the port's zones, including any that start later, with the start time. An alert whose bulletin has expired is still named, marked as needing a check. Beach and coastal flood alerts are not included, and the widget says so | "Marine alerts could not be checked" |
 | Wind, swell (height, period, direction) with combined seas | The current hour of the GFS and GFS-Wave runs at the port's forecast point, with the run time | "No current forecast" |
 | Next tides | NOAA predictions for the port's tide station | "No current prediction" |
 | Water | The port's nearshore buoy, with the reading's time | "No recent reading" |
@@ -15,7 +15,7 @@ It always says "Forecast data, not a safety assessment."
 ## Embed code
 
 ```html
-<iframe src="https://skippercast.com/widget/morro-bay?size=compact&amp;theme=auto" title="Morro Bay conditions by SkipperCast" height="520" style="width:100%;max-width:340px;height:520px;border:0" loading="lazy"></iframe><p><a href="…">Morro Bay on SkipperCast</a></p>
+<iframe src="https://skippercast.com/widget/morro-bay?size=compact&amp;theme=auto" title="Morro Bay conditions by SkipperCast" height="570" style="width:100%;max-width:340px;height:570px;border:0" loading="lazy"></iframe><p><a href="…">Morro Bay on SkipperCast</a></p>
 ```
 
 - `size`: `compact` (a sidebar, from 300 px) or `wide` (a page column; two columns when narrow).
