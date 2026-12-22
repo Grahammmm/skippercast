@@ -27,7 +27,7 @@ Two links credit SkipperCast. "Conditions by SkipperCast" is inside the frame, s
 ## How it stays honest and small
 
 - **Same rules as the port page.** `server/widget.ts` reads `portWeather()`, so a value that is too old there is a gap here. A held forecast run is marked "Old forecast run".
-- **Freshness.** A copy is cached for at most five minutes, and never past the next forecast hour, tide turn or source limit. An open widget reloads every five minutes. If it cannot reload, a notice covers it after 15 minutes, using CSS alone.
+- **Freshness.** Our edge reuses a copy for at most five minutes, and browsers never store one. Every copy counts down to its own deadline: the next forecast hour, tide turn, alert change or source limit. At that moment a notice covers it, using CSS alone, and a second later it reloads. With no deadline near, it reloads every five minutes, and the notice covers a copy that could not reload after 15. The countdown starts when the page is sent, so a slow connection adds its own delay, and a sleeping computer may pause it.
 - **No tracking.** The frame has no script, cookie, font, image or third-party request. Its policy is `default-src 'none'` plus its own style sheet by hash. The server counts requests by route and never records the host page or the visitor.
 - **Framing.** Every other SkipperCast page still refuses to be framed. Only the handler in `server/routes/widget.ts` sets `embed`, which `server/middleware/security-headers.ts` turns into the widget's policy.
 - **Size.** One document, under 30 KB (`tests/test_widget.mjs`).

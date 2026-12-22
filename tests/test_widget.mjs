@@ -14,7 +14,7 @@ globalThis.BUILD_ID = '0123456789';
 globalThis.SHELLS = {};
 const {default: worker} = await import('../server/index.ts');
 const {widgetDeps} = await import('../server/routes/widget.ts');
-const {WIDGET_CSS, WIDGET_EXPIRES, WIDGET_MAX_AGE, DISCLAIMER} = await import('../server/widget.ts');
+const {WIDGET_CSS, WIDGET_EXPIRES, WIDGET_MAX_AGE, WIDGET_RETRY, DISCLAIMER, timed} = await import('../server/widget.ts');
 const {SECURITY_HEADERS} = await import('../server/security-headers.ts');
 
 const ORIGIN = 'https://skippercast.com', HOUR = 3600000;
@@ -26,6 +26,14 @@ function use(change = () => {}, at = now) {
   w.sources.tides.data.predictions = [{time: new Date(now + HOUR).toISOString(), type: 'H', height_ft: 5.1}, {time: new Date(now + 7 * HOUR).toISOString(), type: 'L', height_ft: 0.4}];
   change(w);
   Object.assign(widgetDeps, {feeds: w.deps.feeds, clock: () => at});
+}
+/** What one copy does to itself after it is opened: the seconds until it reloads and until its cover appears. */
+const timers = page => ({refresh: Number(page.match(/<meta http-equiv="refresh" content="(\d+)">/)[1]), cover: Number(page.match(/animation:expire 0s (\d+)s forwards/)[1])});
+/** An in-memory edge cache for `run`; entries never expire on their own, so a test sees the copy the Worker was handed. */
+async function withEdge(run) {
+  const data = new Map();
+  globalThis.caches = {default: {async match(k) { return data.get(k.url)?.clone(); }, async put(k, v) { data.set(k.url, v.clone()); }}};
+  try { await run(data); } finally { delete globalThis.caches; }
 }
 const row = (page, label) => page.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd></div>`))?.[1] ?? '';
 
@@ -153,36 +161,79 @@ test('only the widget may be framed, under a policy that allows no script or oth
   assert.equal((await get('/widget/nowhere')).status, 404);
 });
 
-test('one read fills every look in the edge cache, and no copy outlives its cutoff', async () => {
-  const data = new Map();
-  globalThis.caches = {default: {async match(k) { return data.get(k.url)?.clone(); }, async put(k, v) { data.set(k.url, v.clone()); }}};
-  try {
+test('one read fills every look in the edge cache, and no browser keeps a copy', async () => {
+  await withEdge(async data => {
     use();
     let reads = 0; const feeds = widgetDeps.feeds; widgetDeps.feeds = url => { reads++; return feeds(url); };
     const first = await get('/widget/morro-bay', {}, {Cookie: 'sc_session=x'});
-    assert.equal(first.headers.get('Cache-Control'), `public, max-age=${WIDGET_MAX_AGE}`);
+    // Reopened from a browser's own store, a copy would start its countdown again.
+    assert.equal(first.headers.get('Cache-Control'), 'no-store');
     const once = reads;
     assert.ok(once <= 3, `${once} feed reads`);
     for (const size of ['compact', 'wide']) for (const theme of ['auto', 'light', 'dark']) {
       const hit = await get(`/widget/morro-bay?size=${size}&theme=${theme}&utm=x`);
       assert.equal(hit.headers.get('X-SC-Cache'), 'hit');
+      assert.equal(hit.headers.get('Cache-Control'), 'no-store');
+      assert.equal(hit.headers.get('X-Widget-Deadline'), null, 'an internal header');
       assert.match(await hit.text(), new RegExp(`class="${theme} ${size}"`));
     }
     assert.equal(reads, once);
-    widgetDeps.clock = () => now + 200_000;
-    assert.equal((await get('/widget/morro-bay')).headers.get('Cache-Control'), `public, max-age=${WIDGET_MAX_AGE - 200}`);
+    assert.deepEqual([...new Set([...data.values()].map(r => r.headers.get('Cache-Control')))], [`public, max-age=${WIDGET_MAX_AGE}`], 'the edge copies');
     data.clear();
     use(() => {}, now + HOUR - 60_000);
-    assert.equal((await get('/widget/morro-bay')).headers.get('Cache-Control'), 'public, max-age=60', 'stops at the forecast hour');
-  } finally { delete globalThis.caches; }
+    await get('/widget/morro-bay');
+    assert.equal([...data.values()][0].headers.get('Cache-Control'), 'public, max-age=60', 'an edge copy stops at the forecast hour');
+  });
 });
 
-test('an open copy reloads, and covers itself when it cannot', async () => {
+test('an open copy covers itself at its own data deadline, then reloads', async () => {
+  const alert = (from, to, expires) => ({event: 'Gale Warning', onset: new Date(now + from * 1000).toISOString(), ends: new Date(now + to * 1000).toISOString(), expires: new Date(now + expires * 1000).toISOString()});
+  const cases = [
+    ['the forecast hour', 3540, () => {}, 60],
+    ['a high tide', 0, w => { w.sources.tides.data.predictions[0].time = new Date(now + 90_000).toISOString(); }, 90],
+    ['an alert that starts', 0, w => { w.sources['alerts-PZZ645'].data.alerts = [alert(45, 7200, 7200)]; }, 45],
+    ['an alert that ends', 0, w => { w.sources['alerts-PZZ645'].data.alerts = [alert(-60, 120, 7200)]; }, 120],
+    ['a bulletin that expires', 0, w => { w.sources['alerts-PZZ645'].data.alerts = [alert(-60, 7200, 30)]; }, 30],
+  ];
+  for (const [name, opened, change, left] of cases) await withEdge(async () => {
+    use(change, now + opened * 1000);
+    const first = await (await get('/widget/morro-bay')).text();
+    assert.deepEqual(timers(first), {cover: left, refresh: left + 1}, name);
+    // The same edge copy, opened later by someone else, counts down to the same moment in every look.
+    const later = left - 10;
+    widgetDeps.clock = () => now + (opened + later) * 1000;
+    for (const query of ['', '?size=wide&theme=dark']) {
+      const hit = await get('/widget/morro-bay' + query), page = await hit.text();
+      assert.equal(hit.headers.get('X-SC-Cache'), 'hit');
+      assert.deepEqual(timers(page), {cover: 10, refresh: 11}, `${name}, from the edge ${query}`);
+      assert.ok(hit.headers.get('Content-Security-Policy').includes(createHash('sha256').update(page.match(/<style>([\s\S]*?)<\/style>/)[1]).digest('base64')), 'the policy names the sheet this copy carries');
+    }
+  });
+});
+
+test('across the hour an open copy shows either current data or the notice', async () => {
+  use(() => {}, now + 3570_000);   // 6:59:30
+  const before = await (await get('/widget/morro-bay')).text(), {cover, refresh} = timers(before);
+  assert.match(row(before, 'Wind'), /Forecast for 6 AM/);
+  assert.match(row(before, 'Next tides'), /High 7:00 AM/);
+  assert.ok(cover <= 30 && refresh > cover, 'covered by 7:00, and reloaded after it');
+  widgetDeps.clock = () => now + (3570 + refresh) * 1000;
+  const after = await (await get('/widget/morro-bay')).text();
+  assert.match(row(after, 'Wind'), /Forecast for 7 AM/);
+  assert.doesNotMatch(row(after, 'Next tides'), /High 7:00 AM/);
+});
+
+test('with no deadline near, an open copy reloads every five minutes and is covered after fifteen', async () => {
   use();
-  const page = await (await get('/widget/morro-bay')).text();
-  assert.ok(page.includes(`<meta http-equiv="refresh" content="${WIDGET_MAX_AGE}">`));
-  assert.ok(WIDGET_CSS.includes(`animation:expire 0s ${WIDGET_EXPIRES}s forwards`) && WIDGET_EXPIRES > WIDGET_MAX_AGE);
+  const response = await get('/widget/morro-bay'), page = await response.text();
+  assert.deepEqual(timers(page), {refresh: WIDGET_MAX_AGE, cover: WIDGET_EXPIRES});
+  assert.ok(WIDGET_EXPIRES > WIDGET_MAX_AGE);
   assert.match(page, /class="expired">This copy is out of date/);
+  // A deadline that has passed, or cannot be read, covers the copy at once and never reloads in a tight loop.
+  for (const left of [0, -5000, NaN]) assert.deepEqual(timers(timed(page, left).body), {cover: 0, refresh: WIDGET_RETRY}, String(left));
+  assert.deepEqual(timers(timed(page, 400).body), {cover: 0, refresh: 1});
+  // A page without conditions has nothing to go out of date.
+  assert.deepEqual(timers(await (await get('/widget/nowhere')).text()), {refresh: WIDGET_MAX_AGE, cover: WIDGET_EXPIRES});
 });
 
 test('the credit goes to the port page while it is public, else to the map', async () => {

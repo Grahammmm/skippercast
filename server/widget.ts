@@ -19,10 +19,12 @@ export const WIDGET_THEMES = ['auto', 'light', 'dark'] as const;
 export type WidgetSize = typeof WIDGET_SIZES[number];
 export type WidgetTheme = typeof WIDGET_THEMES[number];
 export interface WidgetLook {size: WidgetSize; theme: WidgetTheme}
-/** Seconds a copy may be cached, and the interval at which an open widget loads a new one. */
+/** Seconds an edge copy may be reused, and the longest an open widget waits before it loads a new one. */
 export const WIDGET_MAX_AGE = 300;
-/** An open copy that could not refresh covers itself with a notice after this many seconds. */
+/** The longest an open copy that could not refresh stays readable, in seconds. A data deadline covers it sooner (`timed`). */
 export const WIDGET_EXPIRES = 900;
+/** A copy whose deadline has already passed is covered at once and tries again after this many seconds. */
+export const WIDGET_RETRY = 30;
 export const DISCLAIMER = 'Forecast data, not a safety assessment.';
 const ORIGIN = 'https://skippercast.com', HOUR = 3600000;
 
@@ -40,7 +42,9 @@ export function widgetTarget(port: string, publicPages: boolean): string {
 }
 
 interface Row {label: string; value: string | null; missing: string; note: string; old?: boolean}
-export interface WidgetData {name: string; at: string; rows: Row[]; alert: Html; expiresAt: number}
+export interface WidgetData {name: string; at: string; rows: Row[]; alert: Html;
+  /** When a shared copy stops being handed out. */ expiresAt: number;
+  /** When something shown stops being true: the forecast hour, a tide turn or a source or alert limit. */ deadline: number}
 
 export async function widgetData(port: string, deps: PageDeps = {}): Promise<WidgetData> {
   const now = (deps.clock ?? Date.now)(), region = regionConfig(portRegion(port))!, timeZone = region.timezone;
@@ -109,8 +113,8 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const quiet = weather.checkedAt !== null && none;
   const alert = html`<p class="${quiet ? 'alert' : 'alert on'}">${lines}${nws}</p><p class="alert">Beach and coastal flood alerts are separate.</p>`;
   const stamp = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
-  return {name: portName(port)!, at: stamp.format(now), rows, alert,
-    expiresAt: Math.min(now + WIDGET_MAX_AGE * 1000, at + HOUR, weather.validUntil, next[0] ? next[0][0] * 1000 : Infinity)};
+  const deadline = Math.min(at + HOUR, weather.validUntil, next[0] ? next[0][0] * 1000 : Infinity);
+  return {name: portName(port)!, at: stamp.format(now), rows, alert, deadline, expiresAt: Math.min(now + WIDGET_MAX_AGE * 1000, deadline)};
 }
 
 /** The port page's own rule for a clear window: a fully rated daylight block with no rough, bar or visibility flag that day. */
@@ -130,7 +134,8 @@ export function calmerWindow(weather: Pick<Awaited<ReturnType<typeof portWeather
 // The site's own colours (web/tokens.css; tests/test_widget.mjs compares them) in one inline sheet the policy allows by hash.
 const LIGHT = '--bg:#f4f8f9;--panel:#ffffff;--line:#cfdbe2;--text:#0b2530;--muted:#4a6373;--mint:#087354;--blue:#0b5ea8;--amber:#8a5a00;color-scheme:light';
 const DARK = '--bg:#07131d;--panel:#0e1d2b;--line:#223849;--text:#e6eff4;--muted:#8ba5b7;--mint:#69e0bc;--blue:#73bfff;--amber:#eabd76;color-scheme:dark';
-export const WIDGET_CSS = `:root{${DARK}}
+/** The sheet of a copy that covers itself after `cover` seconds. */
+export const widgetCss = (cover: number): string => `:root{${DARK}}
 @media (prefers-color-scheme:light){.auto{${LIGHT}}}
 .light{${LIGHT}}
 *{box-sizing:border-box}
@@ -153,17 +158,31 @@ dd small{font-weight:400}
 .foot b a{display:inline-block;padding:4px 0;font-size:13px}
 @media (min-width:560px){.wide dl{display:grid;grid-template-columns:repeat(5,1fr);gap:0 12px}}
 @media (min-width:300px) and (max-width:559px){.wide dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}
-.expired{position:absolute;inset:0;display:grid;place-content:center;padding:16px;background:var(--panel);text-align:center;visibility:hidden;animation:expire 0s ${WIDGET_EXPIRES}s forwards}
+.expired{position:absolute;inset:0;display:grid;place-content:center;padding:16px;background:var(--panel);text-align:center;visibility:hidden;animation:expire 0s ${cover}s forwards}
 @keyframes expire{to{visibility:visible}}`;
+export const WIDGET_CSS = widgetCss(WIDGET_EXPIRES);
+const refreshTag = (seconds: number): string => `<meta http-equiv="refresh" content="${seconds}">`;
 
-function page(look: WidgetLook, title: string, body: Html, refresh: number): string {
+/**
+ * A page as it is handed to one visitor `left` ms before its deadline, with the sheet it now carries. The cover appears at
+ * the deadline and the reload follows a second later, when the server has the next hour. A document cannot tell how old it
+ * is, so this runs for every answer, edge copies included, and the answer is never stored by a browser.
+ */
+export function timed(page: string, left: number): {body: string; css: string} {
+  if (!Number.isFinite(left)) left = 0;   // an unreadable deadline has passed
+  const cover = Math.min(WIDGET_EXPIRES, Math.max(0, Math.floor(left / 1000))), css = widgetCss(cover);
+  const refresh = left > 0 ? Math.min(WIDGET_MAX_AGE, cover + 1) : WIDGET_RETRY;
+  return {css, body: page.replace(WIDGET_CSS, () => css).replace(refreshTag(WIDGET_MAX_AGE), refreshTag(refresh))};
+}
+
+function page(look: WidgetLook, title: string, body: Html): string {
   return html`<!doctype html>
 <html lang="en" class="${look.theme} ${look.size}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="refresh" content="${refresh}">
+${raw(refreshTag(WIDGET_MAX_AGE))}
 <title>${title}</title>
 <style>${raw(WIDGET_CSS)}</style>
 </head>
@@ -181,9 +200,9 @@ export function widgetPage(data: WidgetData, look: WidgetLook, href: string): st
 ${data.alert}
 <dl>${data.rows.map(r => html`<div><dt>${r.label}</dt><dd>${r.value ?? html`<span class="gap">${r.missing}</span>`}${r.old ? html`<small class="old">Old forecast run</small>` : ''}${r.note ? html`<small>${r.note}</small>` : ''}</dd></div>`)}</dl>
 <p class="foot">${DISCLAIMER}<br>${credit(href)}</p>
-<p class="expired">This copy is out of date. Reload the page for current conditions.${credit(href)}</p>`, WIDGET_MAX_AGE);
+<p class="expired">This copy is out of date. Reload the page for current conditions.${credit(href)}</p>`);
 }
 
 /** An unknown place, a busy moment or a failed read: a plain card, never a blank frame or old numbers. */
 export const widgetNotice = (look: WidgetLook, title: string, text: string): string =>
-  page(look, title, html`<h1>${title}</h1>\n<p class="alert">${text}</p>\n<p class="foot">${credit(`${ORIGIN}/`)}</p>`, WIDGET_MAX_AGE);
+  page(look, title, html`<h1>${title}</h1>\n<p class="alert">${text}</p>\n<p class="foot">${credit(`${ORIGIN}/`)}</p>`);
