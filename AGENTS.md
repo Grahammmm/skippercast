@@ -39,8 +39,9 @@ Commit the regenerated files in the same PR as the source change.
 
 `research/` holds dated audit, screening and discovery tooling (see
 [research/README.md](research/README.md)). Product code (`src/`, `server/`,
-`dist/`, `scripts/`) never imports or runs it; `tests/contract/test_research_boundary.py`
-fails if it does. New audit scripts go in `research/scripts/`, not `scripts/`.
+`dist/`, `scripts/`) never imports it and runs one script from it, `coast_mosaic.py` in the
+region build; `tests/contract/test_research_boundary.py` fails on anything else. No workflow
+runs research. New audit scripts go in `research/scripts/`, not `scripts/`.
 
 ## Feature research for Hermes
 

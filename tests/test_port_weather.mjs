@@ -13,6 +13,16 @@ const NOW = Date.parse('2026-09-28T19:00:00Z');
 const iso = ms => new Date(ms).toISOString();
 const current = deps => portWeather(REGIONS['morro-bay'], 'morro-bay', '2026-09-28', NOW, deps);
 
+test('an alert that starts after the last block is handed on as later, not dropped', async () => {
+  const {sources, deps} = planningWeather(NOW), hour = 3600000; // noon Pacific; the outlook ends at 6 pm
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW + 8 * hour), ends: iso(NOW + 20 * hour), expires: iso(NOW + 12 * hour)}];
+  const tonight = await current(deps);
+  assert.deepEqual([tonight.warnings.length, tonight.later.map(a => [a.event, a.start])], [0, [['Gale Warning', NOW + 8 * hour]]]);
+  sources['alerts-PZZ645'].data.alerts[0].onset = iso(NOW + 2 * hour);
+  const today = await current(deps);
+  assert.deepEqual([today.warnings.map(a => a.event), today.later], [['Gale Warning'], []]);
+});
+
 test('hourly guides separate tide, light, fading local evidence and exposure by mode', async () => {
   const {air, sources, deps} = planningWeather(NOW), hour = 3600000;
   const ctx = {id: 'morro-bay', date: '2026-09-28', sunrise: new Date(NOW - 6 * hour), sunset: new Date(NOW + 5 * hour)};

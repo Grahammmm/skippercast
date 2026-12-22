@@ -21,6 +21,8 @@ import {om} from './routes/om.ts';
 import {publicApi} from './routes/public.ts';
 import {coastData} from './routes/coast.ts';
 import {coastPages} from './routes/coast-pages.ts';
+import {widget} from './routes/widget.ts';
+import {placePages} from './routes/places.ts';
 import {weeklyReport} from './routes/weekly-report.ts';
 import {telemetry} from './routes/telemetry.ts';
 import {jobs} from './routes/jobs.ts';
@@ -54,6 +56,9 @@ app.route('/', publicApi);
 app.route('/', coastData);
 app.route('/', weeklyReport); // before coastPages: it adds its link to /report
 app.route('/', coastPages);
+// AGE-3645: /widget/<port>, the one document other sites may frame (docs/widget.md).
+app.route('/', widget);
+app.route('/', placePages);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).

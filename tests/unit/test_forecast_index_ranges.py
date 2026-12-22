@@ -76,7 +76,7 @@ class IndexRangeTests(unittest.TestCase):
                     with self.assertRaises(ValueError) as ctx:
                         fetch.plan_step(model, cycle, 24, selectors)
                 self.assertEqual(str(ctx.exception), MESSAGE)
-                self.assertEqual(calls, [fetch.index_url(model, cycle, 24, fetch.ECMWF_AWS)])
+                self.assertEqual(calls, [fetch.index_url(model, cycle, 24, fetch.ECMWF_GOOGLE)])
         calls = []
 
         def healthy(url, **kwargs):
@@ -85,7 +85,7 @@ class IndexRangeTests(unittest.TestCase):
 
         with mock.patch.object(fetch, 'http', healthy), mock.patch.object(fetch, '_FAILED', set()):
             plan = fetch.plan_step(model, cycle, 24, selectors)
-        self.assertEqual(plan, [('wind_u', fetch.ecmwf_url(model, cycle, 24, fetch.ECMWF_AWS), (0, 9))])
+        self.assertEqual(plan, [('wind_u', fetch.ecmwf_url(model, cycle, 24, fetch.ECMWF_GOOGLE), (0, 9))])
         self.assertEqual(len(calls), 1)
 
     def test_missing_keys_and_json_errors_keep_existing_exceptions(self):

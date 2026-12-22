@@ -46,7 +46,14 @@ def ensemble(client,region):
     after=forecast_ensemble.read('manifest.json',client)
     meta,later=manifest.get('meta') or {},after.get('meta') or {}
     if any(meta.get(k)!=later.get(k) for k in ('last_run_initialisation_time','last_run_modification_time')):raise ValueError('Ensemble updated during collection; retry next run')
-    cycle=meta.get('last_run_initialisation_time')
+    return ensemble_evidence(manifest,data,points)
+
+
+def ensemble_evidence(manifest,data,points):
+    """One region file of the build, checked and sampled at `points`. ValueError when the app cannot use it.
+
+    `forecast.ensemble` asks this too, before it keeps a published run instead of building an older one."""
+    meta=manifest.get('meta') or {};cycle=meta.get('last_run_initialisation_time')
     if not isinstance(cycle,(int,float)) or data.get('cycle')!=cycle or manifest.get('model')!=forecast_ensemble.MODEL_ID:raise ValueError('Ensemble initialization absent or inconsistent')
     times=data.get('times',[]);members=data.get('members')
     if members!=forecast_ensemble.MEMBERS or data.get('units')!={'wind_speed_10m':'m/s','wind_gusts_10m':'m/s'}:raise ValueError('Ensemble members or units changed')
