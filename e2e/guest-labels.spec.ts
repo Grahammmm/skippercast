@@ -32,7 +32,8 @@ test.describe('guest labels', () => {
 
   test('the map names its pins and both colors', async ({page}) => {
     await page.goto(scope + '?place=morro-bay&view=map#seeDay:map:Boat:2026-12-19:7:reef-fish');
-    await expect(page.locator('.spot-pin').first()).toHaveAttribute('aria-label', /^Spot [ABC], .+ mi .+, Fishing [\d.]+ out of 10$/);
+    // By name, not position: other pins, such as the launch, can come before Spot A.
+    await expect(page.getByRole('button', {name: /^Spot A, .+ mi .+, Fishing [\d.]+ out of 10$/})).toBeVisible();
     await expect(page.locator('#legend')).toContainText('Orange · surveyed rock');
     await expect(page.locator('#legend')).toContainText('Violet · estimated rock');
     await page.goto(scope + '?place=morro-bay&view=map#seeDay:map:Shore:2026-12-19:7:surfperch');
