@@ -51,6 +51,13 @@ test('no forecast or alert check never reads as calm water', () => {
   assert.match(words, /Beach and coastal flood alerts are issued separately/);
 });
 
+test('an alert that starts tonight is named, never read as no alert', () => {
+  const page = placePage('morro-bay-launch-ramp'), tonight = Date.parse('2026-12-23T04:00:00Z'); // 8 pm Pacific
+  const words = text(placeContent(page, {...weather, later: [{event: 'Gale Warning', zone: 'PZZ645', start: tonight}, {event: 'Gale Warning', zone: 'PZZ670', start: tonight}]}, origin).content);
+  assert.match(words, /Starting later: Gale Warning, from Tue, Dec 22, 8:00 PM\./);
+  assert.doesNotMatch(words, /No alert was listed|in effect or due/);
+});
+
 test('protected area distances match the published boundaries', () => {
   const areas = new Map(json('dist/data/protected-areas.geojson').features.map(f => [f.properties.FULLNAME, f.geometry]));
   for (const {id} of data.pages) {

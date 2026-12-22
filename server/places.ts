@@ -48,7 +48,11 @@ function forecast(p: Page, w: Weather | null): string {
   const time = new Intl.DateTimeFormat('en-US', {hour: 'numeric', timeZone: 'America/Los_Angeles'});
   const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft);
   const alerts = [...new Set((w?.warnings ?? []).map(a => a.event))];
-  const alert = alerts.length ? `<p><strong>Alerts in effect or due: ${esc(alerts.join(', '))}.</strong> Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
+  // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
+  const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
+  const later = [...new Set((w?.later ?? []).map(a => `${a.event}, from ${at.format(a.start)}`))];
+  const named = [alerts.length ? `Alerts in effect or due: ${alerts.join(', ')}.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
+  const alert = named ? `<p><strong>${esc(named)}</strong> Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
   if (!w || !rows.length) return `${head}${alert}<p>No current forecast could be read here. ${link(planner(p.port), 'Open the planner')} for the next days.</p>${beach}`;
