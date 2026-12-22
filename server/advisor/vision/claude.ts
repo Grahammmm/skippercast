@@ -130,7 +130,7 @@ export function orientedPrompt(prompt: string, orientation: number | undefined):
 }
 
 export function buildRequest(model: string, tool: {name: string}, prompt: string, mime: string, data: string) {
-  return {model, max_tokens: MAX_TOKENS, temperature: 0, tools: [tool], tool_choice: {type: 'tool', name: tool.name},
+  return {model, max_tokens: MAX_TOKENS, tools: [tool], tool_choice: {type: 'tool', name: tool.name},
     messages: [{role: 'user', content: [{type: 'image', source: {type: 'base64', media_type: mime, data}}, {type: 'text', text: prompt}]}]};
 }
 

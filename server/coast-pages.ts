@@ -172,7 +172,9 @@ export async function serveCoastPage(request:Request,options:CoastPageOptions):P
  const query=new URL(workspace,url.origin).search;
  // A direct visit to the empty template stays out of search.
  const shell=template.replace('<meta name="robots" content="noindex">','')
-   .replace(/href="(\/report|\/methodology|\/about)"/g,(_match,path:string)=>`href="${esc(path+query)}"`);
+   .replace(/href="(\/report|\/methodology|\/about)"/g,(_match,path:string)=>`href="${esc(path+query)}"`)
+   // The report shows wind, seas and tides, so its footer opens with caveat C1 (docs/legal/disclaimers.md).
+   .replace('<footer>','<footer><p>Planning aid · not a navigation chart.</p>');
  // Describe the public page, never a shared trip selection or the host that served it.
  const pageTitle=path==='/about'?title:title+' · SkipperCast';
  const description=pageDescription(path),canonical='https://skippercast.com'+path;
