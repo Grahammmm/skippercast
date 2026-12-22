@@ -8,7 +8,6 @@ A site owner picks a place at [/widget](https://skippercast.com/widget), preview
 | Wind, swell (height, period, direction) with combined seas | The current hour of the GFS and GFS-Wave runs at the port's forecast point, with the run time | "No current forecast" |
 | Next tides | NOAA predictions for the port's tide station | "No current prediction" |
 | Water | The port's nearshore buoy, with the reading's time | "No recent reading" |
-| Easier boat ride | The next clear daylight block or day in the port page's midsize-boat outlook | "Can't tell yet" |
 
 It always says "Forecast data, not a safety assessment."
 

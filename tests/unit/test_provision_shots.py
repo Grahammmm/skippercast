@@ -9,6 +9,8 @@ import os
 import shlex
 import subprocess
 
+import pytest
+
 from scripts.relief import provision_shots as P
 from scripts.relief import run_region as rr
 
@@ -51,6 +53,60 @@ def test_partial_target_or_unusable_donor_refuses(tmp_path, capsys):
     empty_donor, fresh = checkout(tmp_path / 'empty', packages=('esbuild',)), checkout(tmp_path / 'fresh', packages=())
     assert P.main(['--donor', str(empty_donor), '--root', str(fresh)]) == 3
     assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
+
+
+def test_an_installed_tree_missing_a_declared_package_is_refused(tmp_path, capsys):
+    """A producer whose node_modules predated a web/map dependency passed the check and failed at shots."""
+    declares = '{"dependencies": {"@scope/later": "1.0.0"}}\n'
+    stale, fresh = checkout(tmp_path / 'stale'), checkout(tmp_path / 'fresh', packages=())
+    for root in (stale, fresh):
+        (root / 'package.json').write_text(declares)
+    assert '@scope/later' in str(rr.shots_runtime_problem(rr.Config(node_modules=stale / 'node_modules')))
+    assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 3
+    assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
+    (stale / 'node_modules/@scope/later').mkdir(parents=True)
+    (stale / 'node_modules/@scope/later/package.json').write_text('{"version": "1.0.0"}\n')
+    assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 0
+
+
+def test_an_installed_package_at_another_version_than_the_pin_is_refused(tmp_path, capsys):
+    """A tree from before an update has every package, so presence alone passed it (#4855 RETURN)."""
+    declares = '{"dependencies": {"later": "6.22.0", "ranged": "^2.0.0"}, "devDependencies": {"esbuild": "0.28.2"}}\n'
+    stale = checkout(tmp_path / 'stale', packages=('@playwright/test', 'esbuild', 'later', 'ranged'))
+    fresh = checkout(tmp_path / 'fresh', packages=())
+    for root in (stale, fresh):
+        (root / 'package.json').write_text(declares)
+    for name, version in (('later', '5.0.0'), ('ranged', '2.4.0'), ('esbuild', '0.28.2')):
+        (stale / 'node_modules' / name / 'package.json').write_text(f'{{"version": "{version}"}}\n')
+    config = rr.Config(node_modules=stale / 'node_modules')
+    problem = str(rr.shots_runtime_problem(config))
+    assert 'later 5.0.0 where package.json pins 6.22.0' in problem
+    assert 'ranged' not in problem and 'esbuild' not in problem
+    assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 3
+    assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
+    (stale / 'node_modules/later/package.json').write_text('{"version": "6.22.0"}\n')
+    assert rr.shots_runtime_problem(config) is None
+    (stale / 'package.json').write_text('{"dependencies": ')
+    assert 'package.json cannot be read' in str(rr.shots_runtime_problem(config))
+
+
+@pytest.mark.parametrize('damaged', [
+    '[]', 'null', '{"dependencies": []}', '{"dependencies": null}', '{"devDependencies": "x"}',
+    '{"dependencies": {"later": null}}', '{"devDependencies": {"esbuild": 1}}'])
+def test_a_checkout_manifest_of_the_wrong_shape_is_refused(tmp_path, damaged):
+    """#4865 RETURN: parseable JSON of another shape raised instead of refusing."""
+    root = checkout(tmp_path / 'root')
+    (root / 'package.json').write_text(damaged)
+    assert 'package.json cannot be read' in str(rr.shots_runtime_problem(rr.Config(node_modules=root / 'node_modules')))
+
+
+@pytest.mark.parametrize('damaged', ['[]', 'null', '"6.22.0"'])
+def test_an_installed_manifest_of_the_wrong_shape_is_refused(tmp_path, damaged):
+    root = checkout(tmp_path / 'root', packages=('@playwright/test', 'esbuild', 'later'))
+    (root / 'package.json').write_text('{"dependencies": {"later": "^6.0.0"}}\n')
+    (root / 'node_modules/later/package.json').write_text(damaged)
+    problem = str(rr.shots_runtime_problem(rr.Config(node_modules=root / 'node_modules')))
+    assert 'damaged package.json for later' in problem
 
 
 def test_the_printed_recovery_command_runs_as_displayed(tmp_path):
