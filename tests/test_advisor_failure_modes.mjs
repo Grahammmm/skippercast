@@ -566,6 +566,22 @@ dbTest('an opt-out needs no turn: its queue message lost, every try and the dead
   }
 });
 
+// The webhook reads the text as it stores it: a request to keep some of the texts must not have stopped the person by then.
+dbTest('a text that ends some of the texts and keeps others is stored without a STOP, and the model reads it', async () => {
+  for (const body of ['Stop texting me, but keep weather alerts', 'stop texting me, but send weather alerts', 'Weather alerts are fine. Stop texting me']) {
+    const l = line();
+    await l.known();
+    l.model = async () => answer('Do you want all texts to end, or only some?');
+    const id = await l.text(body);
+    assert.deepEqual([l.contact().status, l.row(id).intent], ['active', null], body);
+    await l.run(id);
+    assert.deepEqual([l.contact().status, l.asked, l.handset], ['active', 1, ['Do you want all texts to end, or only some?']], body);
+    // The same request without the wish is stopped by the webhook, before any turn.
+    await l.text('Stop texting me');
+    assert.equal(l.contact().status, 'stopped');
+  }
+});
+
 // An opt-out only the model can read is saved when it answers, with a mark on the text. From then on it is a STOP like any other.
 dbTest('an opt-out only the model can read: a try that fails after it does not ask again, and a START sent before it cannot undo it', async () => {
   const OWN = 'I think we are finished here, lose the digits';
