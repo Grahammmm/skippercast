@@ -1,0 +1,190 @@
+--- a/app.js
++++ b/app.js
+@@ -1,6 +1,7 @@
+ import {html,nice,fishName,element,screens,guestOnly,reef,tr,spanish} from './ui.js';
+ import {modes, fishingStyle, nearest, supportedPlaces, tripCatalog, loadLanguage, switchLanguage, pageLanguage} from './places.js';
+ 
++document.documentElement.setAttribute('data-started','');
+ const root = element('root'), dialog = /** @type {HTMLDialogElement} */ (element('sheet'));
+ document.addEventListener('error',event=>{
+   if(event.target instanceof HTMLImageElement && event.target.matches('.scene,.coast,.fish-art'))
+@@ -31,6 +32,28 @@
+   }
+   return data;
+ };
++// Near the edge of coverage a file can need several goes. Keep the opening
++// screen up, say the link is slow, and allow each try more time.
++const slowText='Slow connection. Still trying…';
++function slow(){
++  const line=root.querySelector('.splash p');
++  if(line && !root.querySelector('.splash button'))line.textContent=tr(slowText);
++  else if(root.hasAttribute('aria-busy'))element('status').textContent=tr(slowText);
++}
++async function patient(path,stop){
++  const late=setTimeout(slow,8000);
++  try{
++    for(let n=1;;n++){
++      const limit=AbortSignal.timeout(n*15000);
++      try{return await load(path,undefined,(stop && AbortSignal.any?.([stop,limit])) ?? limit);}
++      catch(error){
++        if(n===3 || stop?.aborted || !navigator.onLine)throw error;
++        slow();
++        await new Promise(resolve=>setTimeout(resolve,n*1000));
++      }
++    }
++  }finally{clearTimeout(late);}
++}
+ /** @returns {import('../types/model.js').Profile} */
+ function readProfile(){
+   const raw=localStorage.getItem(profileKey);
+@@ -143,10 +166,19 @@
+ 
+ // Start the planner alongside the directory and any linked forecast.
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
++// A module that failed to download stays failed in this page. Reopen it
++// (scripts/guest/slow-start.js). The files that did arrive are kept.
++let reopening=false;
++planner.catch(()=>{
++  // That file may still be on its way. Leave word, so it reopens on arrival.
++  document.documentElement.setAttribute('data-reopen','');
++  reopening=globalThis.guestReopen?.() ?? false;
++  if(reopening)slow();
++});
+ // A directory link can change the fragment while those imports are in
+ // flight. Before the directory arrives, start() reads the latest URL.
+ window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
+-Promise.all([load(placesURL).catch(()=>null),loadLanguage()]).then(([places,ready])=>{
++Promise.all([patient(placesURL).catch(()=>null),loadLanguage()]).then(([places,ready])=>{
+   if(ready)return places?start(places):fail();
+   root.innerHTML=String(html`<main id="main" class="splash"><h1>SkipperCast</h1>
+     <p>No se pudo cargar la versión en español.</p>
+@@ -592,8 +624,9 @@
+   if (c.view==='places') element('status').textContent='';
+ }
+ function fail() {
++  if(reopening)return;
+   endChoice();
+-  root.innerHTML=String(html`<main class="splash"><h1>${tr('Coast unavailable')}</h1><p>${tr('Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button></main>`);
++  root.innerHTML=String(html`<main class="splash"><h1>${tr('Coast unavailable')}</h1><p>${tr(navigator.onLine?'The connection is too slow or keeps dropping. Try again in a moment.':'Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button></main>`);
+ }
+ function supportsTarget(guide,place,id) {
+   return guide?.species.some(s=>s.id===id && s.region_groups.includes(place.group));
+@@ -661,7 +694,7 @@
+   let cached=false;
+   // Start only requested map modules alongside the forecast.
+   if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
+-  const guideRead=c.guide || load(guideURL,undefined,signal).catch(error=>{
++  const guideRead=c.guide || patient(guideURL,choice.signal).catch(error=>{
+     if(!forSpecies)throw error;
+     return null;
+   });
+@@ -721,7 +754,8 @@
+   if(forSpecies && forSpecies===c.target)rememberFish(c.target);
+   storeRegion(place.region);
+   // A saved copy while connected stays unrated until a live check matches it.
+-  if(cached && navigator.onLine)void reconnect();
++  // A first visit whose forecast timed out gets another try here too.
++  if((cached || !pack) && navigator.onLine)void reconnect();
+ }
+ function findPlace(id) {return c.places && [...c.places.ports,...c.places.areas].find(p=>p.id===id);}
+ function pickerTarget(url) {
+@@ -1235,6 +1269,7 @@
+   }
+   await route();
+   await planner;
++  try{sessionStorage.removeItem('rebuild-a-slow-start');}catch{ /* Storage unavailable. */ }
+   if(home && kayak && c.place)show('kayak');
+   const jump=location.hash.slice(1);
+   if(jump==='boats')document.getElementById('boats')?.scrollIntoView({block:'start'});
+--- a/spanish.js
++++ b/spanish.js
+@@ -1721,5 +1721,10 @@
+   "current CDFW rules": "normas vigentes del CDFW",
+   // AGE-5688 · A link to a place that is not listed.
+   "We couldn’t find that place. Choose one below.": "No encontramos ese lugar. Elige uno de la lista.",
++  // AGE-5105 · Weak signal.
++  "Slow connection. Still trying…": "Conexión lenta. Seguimos intentando…",
++  "The connection is too slow or keeps dropping. Try again in a moment.": "La conexión es muy lenta o se corta. Vuelve a intentarlo en un momento.",
++  "No forecast here yet. This score uses season, tides and light only, not today’s wind or seas.": "Aún no hay pronóstico aquí. Esta puntuación solo usa la temporada, las mareas y la luz, no el viento ni el oleaje de hoy.",
++  "No forecast · season guide": "Sin pronóstico · guía de temporada",
+   // End of guest copy.
+ };
+--- a/style.css
++++ b/style.css
+@@ -939,3 +939,4 @@
+ @keyframes splash-wait{to{opacity:.55}}
+ @keyframes splash-bar{to{background-position:-150% 0}}
+ @media (prefers-reduced-motion:reduce){.splash::after,.splash p::after{animation:none}}
++.map-saved{margin:0 0 6px;font-size:13px;font-weight:600}
+--- a/views.js
++++ b/views.js
+@@ -31,6 +31,9 @@
+     html`<button data-do="view:${s}" aria-current="${ctx.view===s?'page':'false'}">${icon(name,23)}
+       ${s==='alerts'?html`<span class="full-tab">${label}</span><span class="short-tab">Alerts</span>`:tr(label)}</button>`)}</nav>`;
+ }
++// With no forecast at all, the number comes from season, tide and light alone.
++const scoreBasis=(ctx,r,otherwise='')=>!ctx.pack?'No forecast · season guide':ctx.offline?'Offline guide':
++  r.fishing.partial || !r.checked?'Limited data':otherwise;
+ function dates(ctx) {
+   // Compare the same departure across dates.
+   const start=dateKey(ctx.now), window=windowLabel(ctx.slot);
+@@ -43,12 +46,12 @@
+   const best=high>=4 && top.length===1 && top[0].checked && top[0].recent &&
+     !top[0].warnings.length && !top[0].fishing.partial && (ctx.mode!=='Boat'||top[0].comfort) ? top[0] : null;
+   const note=r=>(r.fishing.partial?' · '+tr('Limited data'):'')+(r.checked?'':' · '+tr('Check alerts'));
+-  return html`<div class="week-label">${ctx.offline?tr('Offline guide')+' · ':''}${tr('Fishing')} /10 · ${window} PT
+-    ${!ctx.offline && week.some(note) && '~ '+tr('Limited data')}${best && html`<b>${tr('Highest · {0}',weekday(best.start))}</b>`}</div>
++  return html`<div class="week-label">${ctx.offline || !ctx.pack?tr(scoreBasis(ctx,ctx.r))+' · ':''}${tr('Fishing')} /10 · ${window} PT
++    ${ctx.pack && !ctx.offline && week.some(note) && '~ '+tr('Limited data')}${best && html`<b>${tr('Highest · {0}',weekday(best.start))}</b>`}</div>
+   <div class="days" role="group" aria-label="${tr('Departure date')}">${week.map((r,i)=>{
+     const day=r.day,t=dayStamp(day),score=r.fishing.score;
+     const phase=windowPhase(r,ctx.now);
+-    const name=tr(phase?phase==='Window ended'?'Past':'Began':i===0?'Today':weekday(t)),limit=ctx.offline?' · '+tr('Offline'):note(r);
++    const name=tr(phase?phase==='Window ended'?'Past':'Began':i===0?'Today':weekday(t)),limit=!ctx.pack?' · '+tr('No forecast · season guide'):ctx.offline?' · '+tr('Offline'):note(r);
+     return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}"
+       aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
+       <strong aria-hidden="true">${score}</strong></button>`;
+@@ -129,7 +132,7 @@
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+         html`<div class="data-warning">${r.reason}</div>`}`}
+     <div class="scores">
+-      ${score('scores','Fishing outlook',fish,ctx.offline?'Offline guide':r.fishing.partial || !r.checked?'Limited data':fish<4?'Poor':fish<7?'Fair':'Promising')}
++      ${score('scores','Fishing outlook',fish,scoreBasis(ctx,r,fish<4?'Poor':fish<7?'Fair':'Promising'))}
+       ${score('comfort',r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?r.warnings.length?'Estimated · Alert on file':'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+     </div></section>`;
+ }
+@@ -363,7 +366,7 @@
+   // score and headline look like the local or passenger forecast.
+   if(guestOnly && ctx.mode!=='Boat' && !ctx.r.style)
+     return html`<p class="caption">${tr(ctx.mode)} · ${tr('Check local conditions')}</p>`;
+-  return html`<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${fishName(ctx.r.card)} ${icon('info',16)}</button>
++  return html`<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${!ctx.pack && tr('No forecast · season guide')+' · '}${fishName(ctx.r.card)} ${icon('info',16)}</button>
+     ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}`;
+ }
+ export function port(ctx) {
+@@ -442,6 +445,7 @@
+       <div id="spots" role="group" aria-label="${tr('Ranked fishing spots')}"></div>
+     </div>
+     <section id="key-panel" class="map-sheet">
++      ${ctx.offline && html`<p class="map-saved">${ctx.pack?tr('Saved forecast')+' · '+stamp(ctx.pack.saved):tr('No saved forecast')}</p>`}
+       <div id="map-detail" role="status"></div>
+       <div class="map-actions">
+         <button class="species-choice" id="legend" data-do="${guestOnly?'target':'layers'}" aria-haspopup="dialog">${guestOnly?(heat?fishName(r.card):tr('No species')):tr('Opening map…')}</button>
+@@ -542,7 +546,7 @@
+   const result=(rating,label)=>html`<div>
+     <dt>${fishArt(rating.card.id)}<span><small>${tr(label)}</small><strong>${fishName(rating.card)}</strong></span></dt>
+     <dd>${rating.fishing.score}/10</dd></div>`;
+-  const basis=html`<p>${tr('Based on season, tides, light and conditions. A guide, not a guarantee.')}</p>`;
++  const basis=html`<p>${tr(pack?'Based on season, tides, light and conditions. A guide, not a guarantee.':'No forecast here yet. This score uses season, tides and light only, not today’s wind or seas.')}</p>`;
+   return html`<div class="outlook-top"><h3>${tr('Fishing outlook')}</h3>${!compare && html`<b>${f.score}/10</b>`}</div>
+     ${!compare && basis}
+     <p class="caption">${nice(place)} · ${!compare && fishName(r.card)+' · '}${tr(mode)}<br>${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
+@@ -700,7 +704,7 @@
+       ${dates(ctx)}
+       ${options(slots.map(h=>{
+         const w = outlook({...ctx,slot:h});
+-        return [h,windowLabel(h),windowSummary(w,ctx.now)+(ctx.offline?' · '+tr('Offline guide'):w.fishing.partial || !w.checked?' · '+tr('Limited data'):'')+' · '+tr('Fishing')+' '+w.fishing.score+'/10'+(w.estimate?' · '+tr('Estimated comfort')+' '+w.estimate.score+'/10':w.comfortScore===null?'':' · '+tr('Comfort')+' '+w.comfortScore+'/10')];
++        return [h,windowLabel(h),windowSummary(w,ctx.now)+(scoreBasis(ctx,w)?' · '+tr(scoreBasis(ctx,w)):'')+' · '+tr('Fishing')+' '+w.fishing.score+'/10'+(w.estimate?' · '+tr('Estimated comfort')+' '+w.estimate.score+'/10':w.comfortScore===null?'':' · '+tr('Comfort')+' '+w.comfortScore+'/10')];
+       }),'slot',ctx.slot)}
+       <p>${tr('Three-hour windows at {0}, Pacific time. Include time for your return.',place.station)}</p>`);
+     }
