@@ -195,8 +195,11 @@ export async function portWeather(region: Region, port: string, date: string, no
       // A two-hour label must not hide a missing reading behind the other hour.
       const wind = hours.every(({h}) => h.wind !== null && h.wind >= 0);
       const swell = hours.every(({h}) => h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0);
+      // One swell train can be small under a big wind sea. Combined seas are the higher wave model, as the ride rating reads them.
+      const seas = hours.every(({h}) => h.sea !== null && h.sea >= 0);
       return {hour, from, to, ride, thunder, barAt, visibilityAt, hours, day: day?.available && hours.length === 2 ? {
         wind_kt: wind ? day.wind_kt : null, swell_ft: swell ? day.swell_ft : null, swell_period_s: swell ? day.swell_period_s : null,
+        seas_ft: seas ? day.seas_ft : null,
       } : null};
     });
   };

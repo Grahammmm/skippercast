@@ -59,7 +59,7 @@ function forecast(p: Page, w: Weather | null): string {
   const beach = `<p class="small">These are marine zone alerts. Beach and coastal flood alerts are issued separately: check ${link(...officeOf(p))} before fishing from shore or a pier. Planning aid, not a navigation chart.</p>`;
   const dated = new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles'});
   const time = new Intl.DateTimeFormat('en-US', {hour: 'numeric', timeZone: 'America/Los_Angeles'});
-  const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft);
+  const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft || b.day?.seas_ft);
   const alerts = [...new Set((w?.warnings ?? []).map(a => a.event))];
   // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
   const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
@@ -69,9 +69,9 @@ function forecast(p: Page, w: Weather | null): string {
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
   if (!w || !rows.length) return `${head}${alert}<p>No current forecast could be read here. ${link(plan(p), 'Open the planner')} for the next days.</p>${beach}`;
-  return `${head}${alert}<p>NOAA model forecast for ${dated.format(rows[0]!.from)} at ${esc(w.pointName ?? portName(p.port))}, on open water. It can differ from the water at the ${p.kind === 'pier' || p.kind === 'beach' ? p.kind : 'launch'}.</p>
-<div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Wind and swell forecast"><table><thead><tr><th scope="col">Time (Pacific)</th><th scope="col">Wind</th><th scope="col">Swell</th></tr></thead><tbody>${rows.map(b =>
-    `<tr><td>${time.format(b.from)} – ${time.format(b.to + 1)}</td><td>${span(b.day!.wind_kt, 'kt')}</td><td>${span(b.day!.swell_ft, 'ft')}${b.day!.swell_period_s ? ` at ${b.day!.swell_period_s} s` : ''}</td></tr>`).join('')}</tbody></table></div>
+  return `${head}${alert}<p>NOAA model forecast for ${dated.format(rows[0]!.from)} at ${esc(w.pointName ?? portName(p.port))}, on open water. It can differ from the water at the ${p.kind === 'pier' || p.kind === 'beach' ? p.kind : 'launch'}. Combined seas are swell and wind waves together, from the higher of the NOAA and ECMWF wave models. They can be rough while the main swell is small.</p>
+<div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Wind, combined seas and swell forecast"><table><thead><tr><th scope="col">Time (Pacific)</th><th scope="col">Wind</th><th scope="col">Combined seas</th><th scope="col">Main swell</th></tr></thead><tbody>${rows.map(b =>
+    `<tr><td>${time.format(b.from)} – ${time.format(b.to + 1)}</td><td>${span(b.day!.wind_kt, 'kt')}</td><td>${span(b.day!.seas_ft, 'ft')}</td><td>${span(b.day!.swell_ft, 'ft')}${b.day!.swell_period_s ? ` at ${b.day!.swell_period_s} s` : ''}</td></tr>`).join('')}</tbody></table></div>
 <p class="small">Page read <time datetime="${new Date(w.now).toISOString()}">${new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles'}).format(w.now)} Pacific</time>${w.modelAge === null ? '' : `; model run about ${Math.round(w.modelAge)} hours old`}.</p>${beach}`;
 }
 
