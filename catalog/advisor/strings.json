@@ -454,6 +454,10 @@
       "en": "{scope}: closed from a boat {from} to {to}",
       "es": "{scope}: cerrada desde embarcación del {from} al {to}"
     },
+    "rule_cited": {
+      "en": "{part} ({source}, checked {date})",
+      "es": "{part} ({source}, revisadas {date})"
+    },
     "rule_season_opens": {
       "en": "opens {open}; closing date not listed",
       "es": "abre el {open}; fecha de cierre no indicada"
