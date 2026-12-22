@@ -2,6 +2,7 @@
 // advisor), list only pages that answer 200, and each indexable port and species page carries one
 // WebPage JSON-LD node whose strings are the ones the page shows. Offline: node:sqlite D1, committed
 // feed fixtures.
+import {PLACE_PATHS} from '../server/places.ts';
 import {WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,8 +94,9 @@ dbTest('entries: ports of active regions and species always; boats only while th
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 3 + WEEKLY_PATHS.length);
-  const both = all.length - WEEKLY_PATHS.length; // the weekly report is English only
+  const english = PLACE_PATHS.length + WEEKLY_PATHS.length; // place pages and the weekly report are English only
+  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 3 + english);
+  const both = all.length - english;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
     assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);

@@ -4,6 +4,7 @@
 // wording and URL list of the static pages; this file finds what breaks between pages. Offline: the network is refused.
 // Known limit: links that a page's own script adds later are not seen, nor is a fragment on the map (its script reads it).
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
+import {PLACE_PATHS} from '../server/places.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,12 +24,13 @@ const PAGES = readdirSync(DIST).filter(name => name.endsWith('.html'));
 const PRIVATE = ['admin.html', 'app.html', 'chat.html', 'coast-readable.html', 'my-data.html', 'upload.html'];
 // Pages that show conditions or a forecast must name a source, and they and the landing must say they are not a chart
 // (docs/legal/disclaimers.md, C1). /skill is a record of past forecasts and /status of update times: neither shows conditions.
-const CONDITIONS = path => path === '/report' || path.startsWith('/report/weekly') || path.startsWith('/ports/');
+const CONDITIONS = path => path === '/report' || path.startsWith('/report/weekly') || path.startsWith('/ports/') || path.startsWith('/places/');
 const CHART_NOTE = path => path === '/' || CONDITIONS(path);
 const NOT_A_CHART = /not a navigation chart|not for navigation/i;
 const SOURCE = /\b(?:NOAA|NWS|NDBC|CDIP|ECMWF)\b/;
 // schema.org types the pages use, with the fields each needs to say anything.
 const FIELDS = {WebPage: ['name', 'url', 'inLanguage'], WebSite: ['name', 'url'], Organization: ['name', 'url', 'logo'], BreadcrumbList: ['itemListElement'],
+  Place: ['name', 'url', 'geo'], FAQPage: ['mainEntity'],
   Article: ['headline', 'url', 'datePublished', 'author', 'image'], WebApplication: ['name', 'url', 'applicationCategory', 'operatingSystem']};
 
 // The Worker, its build-time values and its feeds, set before it is imported.
@@ -243,6 +245,24 @@ for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test
     // llms.txt sends answer engines to the same pages.
     assert.deepEqual(await faultsOf(web, '/', all((await web.get('/llms.txt')).text, /\]\(([^)\s]+)\)/g)), []);
   } finally { globalThis.fetch = network; web.sql.close(); }
+});
+
+// AGE-3645: a deploy alone must not publish a place page. Only PUBLIC_PAGES_ENABLED does; the texting switch does not.
+test('place pages answer 404 and are listed nowhere until the public pages are on', {skip: sqliteUnavailable || false}, async () => {
+  const entries = ['/', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/species/lingcod', '/ports/morro-bay'];
+  for (const [setup, on] of [['default', false], ['texting', false], ['public pages', true]]) {
+    const web = site(setup);
+    try {
+      for (const path of PLACE_PATHS) assert.equal((await web.get(path)).status, on ? 200 : 404, `${setup}: ${path}`);
+      assert.equal((await web.get('/places/nowhere')).status, 404);
+      for (const path of entries) if (!on) assert.doesNotMatch((await web.get(path)).text, /\/places\b/, `${setup}: ${path}`);
+      if (!on) continue;
+      const listed = (await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/places'));
+      assert.deepEqual(listed, PLACE_PATHS.map(path => ORIGIN + path));
+      assert.doesNotMatch((await web.get('/sitemap-advisor.xml')).text, /\/places[^"<]*\?lang=es/, 'English only');
+      assert.match((await web.get('/')).text, /<a href="\/places"/); assert.match((await web.get('/llms.txt')).text, /\/places\)/);
+    } finally { web.sql.close(); }
+  }
 });
 
 // AGE-3645: a deploy alone must not publish the weekly report. Only PUBLIC_PAGES_ENABLED does; the texting switch does not.
