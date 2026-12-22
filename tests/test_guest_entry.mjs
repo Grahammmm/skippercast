@@ -7,7 +7,8 @@ import {advisories} from '../release/rebuild-a/server/tools/feeds.mjs';
 
 const {scope, directory} = edition;
 const origin = 'https://skippercast.com';
-const englishShell = edition.html.replace('</head>',
+// The port list leaves the planner's files to app.js.
+const englishShell = edition.html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,'').replace('</head>',
   '<link rel="canonical" href="'+origin+scope+'">\n'+
   '<link rel="alternate" hreflang="en" href="'+origin+scope+'?lang=en">\n'+
   '<link rel="alternate" hreflang="es" href="'+origin+scope+'?lang=es">\n</head>');

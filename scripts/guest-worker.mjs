@@ -1,0 +1,76 @@
+// The site keeps its own copy of the guest's service worker, so a change to the
+// app's source never reaches it by itself. These are the reviewed edits that
+// make it quick on a weak signal. Each one must match exactly once.
+export function quickWorker(sw, replace) {
+  const at = (old, next) => { sw = replace(sw, old, next); };
+  const before = (old, added) => at(old, added + old);
+
+  // A save gives up when nothing at all has arrived for ten seconds, or after
+  // two minutes, not while files still come in. The page may have begun the
+  // survey while this worker was installing. It reports each piece, then hands
+  // over the bytes, or null if its read failed.
+  before('    // An initial page can predate worker control. Deliver any newer bulletin\n', `    const quiet=new AbortController(),stop=()=>quiet.abort();
+    const limit=setTimeout(stop,120000);
+    let timer;
+    const heard=()=>{clearTimeout(timer);timer=setTimeout(stop,10000);};
+    const port=event.ports?.[0];
+    const begun=port && new Promise(done=>{
+      port.onmessage=({data})=>{heard();if(data!==true)done(data);};
+      port.addEventListener('close',()=>done(null));
+      quiet.signal.addEventListener('abort',()=>done(null));
+    });
+`);
+  at('    try {\n      const cache=await caches.open(regions);\n', '    try {\n      heard();\n      const cache=await caches.open(regions);\n');
+  // The page's bytes still have to match the survey's published digest.
+  at("        const r=await checked(path,await fetch(scoped(path),{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)}));\n",
+    `        const given=path===bundle[4] && await begun;
+        const r=given && await checked(path,new Response(given,{headers:{'Content-Type':'application/json'}})) ||
+          await checked(path,await whole(await fetch(scoped(path),{redirect:'error',credentials:'omit',signal:quiet.signal}),heard));
+`);
+  before('    event.source?.postMessage({region:id,saved:displayed,ready', '    clearTimeout(limit);clearTimeout(timer);\n');
+  before('function expectedType(path,response) {', `// Read a download to its end and report each piece as it arrives.
+async function whole(response,heard){
+  const reader=response.body?.getReader(),parts=[];
+  for(let piece;reader && !(piece=await reader.read()).done;){
+    heard();
+    parts.push(piece.value);
+  }
+  return new Response(new Blob(parts),response);
+}
+`);
+
+  // The opening page and its forecast used to take turns on a slow line. When
+  // the address or the only saved coast says which forecast comes next, ask for
+  // it now. The page shares this read if it arrives within three seconds.
+  at('function download(cache,path){', 'function download(cache,path,keep=0){');
+  at('  own.finally(()=>{ if(downloads.get(path)===own)downloads.delete(path); });\n  return own;\n}\n', `  const done=()=>{ if(downloads.get(path)===own)downloads.delete(path); };
+  own.then(response=>{ if(keep && response)setTimeout(done,keep); else done(); });
+  return own;
+}
+async function early(query){
+  try {
+    const cache=await caches.open(regions);
+    const saved=(await cache.keys()).map(r=>local(new URL(r.url).pathname)).filter(path=>path.startsWith('/data/'));
+    let path=!query.toString() && saved.length===1 ? saved[0] : undefined;
+    const place=query.get('place');
+    const list=place && await (await caches.open(name)).match(scoped('/data/places.json'));
+    if(list){
+      const {ports,areas}=await list.json();
+      path='/data/'+[...ports,...areas].find(p=>p.id===place)?.region+'.json';
+    }
+    if(path && saved.includes(path))await download(cache,path,3000);
+  } catch { /* The page asks for its own forecast. */ }
+}
+`);
+
+  // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
+  before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
+
+  // Trip saves the small coast picture. Reuse it for a shared picture that
+  // wants the full one, without storing it under that address.
+  at("      return fallback(saved,new Response('No saved copy',{status:503}));\n", `      const small=/^\\/art\\/coasts\\/[a-z-]+\\.webp$/.test(path) &&
+        await cache.match(scoped(path.replace('/coasts/','/coasts/small/')));
+      return small || fallback(saved,new Response('No saved copy',{status:503}));
+`);
+  return sw;
+}
