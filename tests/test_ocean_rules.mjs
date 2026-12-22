@@ -159,3 +159,26 @@ test('a change to an overriding order suppresses adjacent limits, including afte
   changed.sources.book.sha256 = '0'.repeat(64);
   assert.equal(query({}, changed).status, 'check source');
 });
+
+// Values read on 2026-12-22 in CDFW's December 14 in-season notice.
+test('the Dungeness health closure ends at Cape Mendocino from December 14, and the older line stays for earlier days', () => {
+  const health = (area, date) => rules.filter(r => /^crab-health/.test(r.id) && r.areas.includes(area) &&
+    r.effective_from <= date && r.effective_through >= date).map(r => r.area);
+  for (const area of ['northern', 'mendocino']) for (const date of ['2026-11-05', '2026-12-13'])
+    assert.match(health(area, date).join(), /^Reading Rock .* to Ten Mile SMR southern boundary \(39°33\.3′ N\)$/, area + date);
+  for (const date of ['2026-12-14', '2026-12-31']) {
+    assert.match(health('northern', date).join(), /^Reading Rock .* to Cape Mendocino \(40°10′ N\)$/, date);
+    assert.deepEqual(health('mendocino', date), [], date);
+  }
+  assert.match(row('crab-recheck').value, /Reading Rock to Cape Mendocino health closure/);
+});
+
+test('the 2027 bonito size is 24 inches fork length, all year and in every area', () => {
+  const size = rules.filter(r => r.kind === 'size' && r.species.includes('bonito') && r.effective_through >= '2027-01-01');
+  assert.equal(size.length, 1);
+  const [r] = size;
+  assert.deepEqual([r.minimum_in, r.measurement, r.undersize, r.alternative_lb], [24, 'fork length', 5, undefined]);
+  assert.match(r.value, /^Minimum 24 inches fork length, except up to five shorter fish\./);
+  assert.deepEqual([r.effective_from, r.effective_through], ['2027-01-01', '2027-12-31']);
+  assert.deepEqual([...r.areas].sort(), Object.keys(db.areas).sort());
+});
