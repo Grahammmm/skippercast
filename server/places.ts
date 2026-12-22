@@ -13,7 +13,7 @@ import {publicPageTags} from '../packages/coast/src/public-page.ts';
 import type {portWeather} from './advisor/pages/port-weather.ts';
 
 type SourceKey = keyof typeof places.sources;
-interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; port: string; title: string; description: string;
+interface Page {id: string; name: string; kind: string; ref?: number; point?: [number, number]; launch?: string; county?: string; port: string; title: string; description: string;
   /** A standing water-quality problem at the place, with the page that gives today's status. Never today's status itself. */
   water?: {words: string; url: string; link: string; sources: SourceKey[]};
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
@@ -37,7 +37,7 @@ export function placePoint(p: Page): [number, number] {
   const launch = launchOf(p), pier = pierData.piers.find(x => x.source_objectid === p.ref);
   return launch ? [launch.latitude, launch.longitude] : [pier!.point[1]!, pier!.point[0]!];
 }
-const countyOf = (p: Page) => PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
+const countyOf = (p: Page) => p.county ?? PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
 /** The NWS office that issues beach and coastal flood alerts for the county. */
 const officeOf = (p: Page): [string, string] => countyOf(p) === 'Monterey' ? ['https://www.weather.gov/mtr/', 'NWS San Francisco Bay Area'] : ['Orange', 'San Diego'].includes(countyOf(p)) ? ['https://www.weather.gov/sgx/', 'NWS San Diego'] : ['https://www.weather.gov/lox/', 'NWS Los Angeles'];
 const miles = (a: [number, number], b: [number, number]) =>
@@ -62,7 +62,7 @@ function forecast(p: Page, w: Weather | null): string {
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
   if (!w || !rows.length) return `${head}${alert}<p>No current forecast could be read here. ${link(planner(p.port), 'Open the planner')} for the next days.</p>${beach}`;
-  return `${head}${alert}<p>NOAA model forecast for ${dated.format(rows[0]!.from)} at ${esc(w.pointName ?? portName(p.port))}, on open water. It can differ from the water at the ${p.kind === 'pier' ? 'pier' : 'launch'}.</p>
+  return `${head}${alert}<p>NOAA model forecast for ${dated.format(rows[0]!.from)} at ${esc(w.pointName ?? portName(p.port))}, on open water. It can differ from the water at the ${p.kind === 'pier' || p.kind === 'beach' ? p.kind : 'launch'}.</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Wind and swell forecast"><table><thead><tr><th scope="col">Time (Pacific)</th><th scope="col">Wind</th><th scope="col">Swell</th></tr></thead><tbody>${rows.map(b =>
     `<tr><td>${time.format(b.from)} – ${time.format(b.to + 1)}</td><td>${span(b.day!.wind_kt, 'kt')}</td><td>${span(b.day!.swell_ft, 'ft')}${b.day!.swell_period_s ? ` at ${b.day!.swell_period_s} s` : ''}</td></tr>`).join('')}</tbody></table></div>
 <p class="small">Page read <time datetime="${new Date(w.now).toISOString()}">${new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles'}).format(w.now)} Pacific</time>${w.modelAge === null ? '' : `; model run about ${Math.round(w.modelAge)} hours old`}.</p>${beach}`;
@@ -75,8 +75,8 @@ export interface PlaceContent {title: string; heading: string; description: stri
 export function placeContent(p: Page, weather: Weather | null, origin: string): PlaceContent {
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const near = PAGES.filter(o => o !== p).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
-  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], 'cdfw-mpas', pier ? 'cdfw-pier-rule' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
-  const facts: [string, string][] = [['Type', pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : 'Beach launch'],
+  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
+  const facts: [string, string][] = [['Type', pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
     ...p.facts.map(([label, words]) => [label, words] as [string, string]),
     ...launch ? [['Address', launch.address], ...launch.trailer_parking ? [['Trailer spaces', String(launch.trailer_parking)]] : [], ...launch.boarding_floats ? [['Boarding floats', String(launch.boarding_floats)]] : [],
       ...launch.services.length ? [['Services', launch.services.map(s => s.replaceAll('-', ' ')).join(', ')]] : [], ...launch.phone ? [['Phone', launch.phone]] : []] as [string, string][] : [['County', county] as [string, string]],
@@ -114,10 +114,12 @@ export function placesIndex(): PlaceContent {
   const sections = coasts.regions.map(c => {
     const ports = portData.ports.filter(p => area(p.region, '') === c.id), piers = PIERS.filter(p => area(p[3], p[2]) === c.id);
     const launches = PAGES.filter(p => p.launch && ports.some(o => o.id === p.port));
+    const beaches = PAGES.filter(p => p.kind === 'beach' && ports.some(o => o.id === p.port));
     return `<h2 id="${c.id}">${esc(c.name)} coast</h2>
 <h3>Ports, launches and beaches</h3><ul>${ports.map(p => { const {launch, beach} = ACCESS[p.id]!;
       return `<li>${link(planner(p.id), p.name)}${launch?.url ? ` · launch: ${link(launch.url, launch.name)}` : ''}${beach ? ` · beach: ${link(beach.url, beach.name)}` : ''}</li>`; }).join('')}</ul>
 ${launches.length ? `<h3>Launch guides</h3><ul>${launches.map(p => `<li>${link(`/places/${p.id}`, p.name)}</li>`).join('')}</ul>` : ''}
+${beaches.length ? `<h3>Beach fishing guides</h3><ul>${beaches.map(p => `<li>${link(`/places/${p.id}`, p.name)}</li>`).join('')}</ul>` : ''}
 ${piers.length ? `<h3>Public piers</h3><ul>${piers.map(pierRow).join('')}</ul>` : ''}`;
   });
   const heading = 'Places to fish on the California coast';

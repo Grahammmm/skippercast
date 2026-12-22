@@ -76,6 +76,19 @@ test('a partly closed pier says so in its answer, and Monterey names its own coa
   assert.match(placeContent(placePage('oceanside-pier'), weather, origin).content, /weather\.gov\/sgx\//);
 });
 
+test('a beach page needs a license, names its county and never reads as a launch', () => {
+  for (const {id, county} of data.pages.filter(p => p.kind === 'beach')) {
+    const words = text(placeContent(placePage(id), weather, origin).content);
+    assert.match(words, /Required from age 16/, id); assert.ok(words.includes(`${county}`), id);
+    assert.match(words, /It can differ from the water at the beach\./, id);
+    assert.doesNotMatch(words, /Not required on the pier|Beach launch|State launch/, id);
+  }
+  // The pier page states no age: an answer that gives it cites the license page.
+  for (const {id, qa} of data.pages) for (const [, answer, key] of qa) if (/license[^.]*\b16\b|\b16\b[^.]*license/.test(answer)) assert.ok(['cdfw-license', 'cdfw-grunion'].includes(key), `${id}: ${answer}`);
+  // The protected area at Crystal Cove allows some take: say what, and that its tidepools are closed to it.
+  assert.match(text(placeContent(placePage('crystal-cove-state-park'), weather, origin).content), /Nothing may be taken from the tidepools\./);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
   const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/santa-cruz-monterey-bay'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   for (const {id} of data.pages) {
