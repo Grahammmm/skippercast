@@ -1,0 +1,1 @@
+- Fifteen more fish have a guide page ready: queenfish, five surfperches, shiner perch, starry flounder, skipjack tuna, jacksmelt, surf smelt, sablefish, brown smoothhound, bat ray and shovelnose guitarfish. Each says where and when to look, how people catch it and how to tell it from similar fish, with its sources. The pages stay off until public pages are switched on.
