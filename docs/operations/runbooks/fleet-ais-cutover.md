@@ -8,7 +8,7 @@ AIS data stays internal only. Print counts, never an MMSI, a position or a vesse
 
 ## Not ready yet
 
-The side-by-side run (steps 1 to 4) needs gap 1 closed. The switch (step 5) needs all four closed.
+The side-by-side run (steps 1 to 5) needs gap 1 closed. The switch (step 6) needs all four closed.
 
 | # | Gap | Where |
 | --- | --- | --- |
@@ -65,26 +65,71 @@ The hourly health check looks at the newest message from **either** feed. While 
 | `ProtocolError` or `ConnectionClosed 1008` | The server refused the token, the box or the number of streams, or we read too slowly |
 | `no message for 120 s` | The stream is open but nothing is heard |
 
-## 4. Decide: go or no-go
+## 4. Test the alert: stop the feeds for two hours
 
-Run it over the last full 24 hours or more, before 4 pm Pacific on December 30:
+After the switch this alert is all that reports a dead feed, so prove it first. Do this **before** the 24 hours that decide step 5: the stop is a hole in the data, and nothing heard during it can be recovered. Allow four hours.
+
+1. Check that no `fleet-ais-stale` issue is open, and that both feeds have been connected for at least an hour (step 3).
+2. Stop the listener, which stops both feeds, and write down the time:
+
+   ```bash
+   systemctl --user stop skippercast-fleet-ais@CA; echo "ALERT_STOPPED=$(date +%s)000"
+   ```
+
+3. Wait for the hourly *Fleet AIS health* workflow to open a `fleet-ais-stale` issue. It must report `last_message` as stale. That takes over two hours without a message, plus up to an hour for the next run, and GitHub can start a run late.
+4. Write down when the issue opened, then start the listener and repeat step 3:
+
+   ```bash
+   gh issue list --repo Grahammmm/skippercast --label fleet-ais-stale --state open --json createdAt --jq '.[0].createdAt | fromdate | "ALERT_SEEN=\(.)000"'
+   systemctl --user start skippercast-fleet-ais@CA
+   ```
+
+5. Check that the workflow closes the issue on a later run.
+
+If no issue has opened four hours after the stop, start the listener again. The test failed: fix the alert and repeat it. Do not switch.
+
+## 5. Decide: go or no-go
+
+Run it as the runner user (`sudo -iu runner`) over the last full 24 hours or more, before 4 pm Pacific on December 30. Put in the two times from step 4:
 
 ```bash
-END=$(( $(date +%s) / 3600 * 3600000 )); START=$(( END - 24 * 3600000 ))
-python -m skippercast.fleet.ais compare-sources --region CA --start-ms $START --end-ms $END --go-no-go
+APP="$HOME/.local/share/skippercast/app/current"; VAR="$HOME/.local/share/skippercast/fleet"
+ALERT_STOPPED=   # from step 4
+ALERT_SEEN=      # from step 4
+END=$(( ($(date +%s) - 600) / 3600 * 3600000 )); START=$(( END - 24 * 3600000 ))
+PYTHONPATH="$APP/src" "$APP/.venv/bin/python" -m skippercast.fleet.ais compare-sources --region CA --var "$VAR" \
+  --start-ms "$START" --end-ms "$END" --go-no-go --alert-stopped-ms "$ALERT_STOPPED" --alert-seen-ms "$ALERT_SEEN"
 ```
+
+Keep `--var`. A login shell does not have the listener's environment, and without it the command looks inside the checkout. If the listener was installed with another `SKIPPERCAST_FLEET_VAR`, use that path. `no AIS store at ...` means the path is wrong.
+
+The window ends on the last full hour that closed at least 10 minutes ago. Open Waters runs about 1.5 minutes behind and the listener writes in batches, so the newest minutes may not be stored yet. The command only reads; the listener can keep running.
 
 It counts the vessels aisstream heard that Open Waters also heard on its own. Positions Open Waters relays from aisstream do not count, because they stop when aisstream does.
 
-- **`GO`:** at least 80% of the vessels overall, and at least 50% at every port where aisstream heard three or more.
-- **`NO-GO`:** the reasons name each port that falls short. Look at Morro Bay and Port San Luis first.
-- **`INSUFFICIENT`:** too short, too few vessels, or aisstream itself was missing. Run it longer.
+**`GO`** needs all of these:
 
-**Graham:** confirm or change the 80% and 50%. They are proposals, set with `--min-share` and `--min-port-share`. Post the counts on issue #4112. On a `NO-GO`, leave the listener to pause as planned. MarineCadastre can fill the history later, and a local receiver ([setup](fleet-ais-receiver.md)) closes a gap at one harbour.
+| Check | Mark | Set by |
+| --- | --- | --- |
+| Watched fleet boats aisstream heard that Open Waters also heard | at least 90%, over at least 24 hours | AGE-5531 |
+| The same for all vessels, harbour traffic included | at least 90% | AGE-5531 |
+| The feed-stop test: the alert opened 2 to 4 hours after the stop, and the stores show the stop | shown | AGE-5531 (two hours); the 4 is a proposal |
+| The same shares at every port where aisstream heard three or more | at least 50% | proposal (`--min-port-share`) |
+| Each feed heard, by whole hour | in 90% of the hours and in the last one, never missing for more than 2 hours in a row | proposal |
+| Sample | at least 20 vessels, 10 of them fleet boats; the window ended less than 2 hours ago | proposal |
 
-## 5. Switch
+One vessel does not make a feed "heard". Open Waters needs half of the vessels aisstream heard in that hour. aisstream needs three vessels, and a quarter of what Open Waters heard.
 
-Only with a `GO` and gaps 1 to 4 closed.
+- **`NO-GO`:** the reasons name what falls short. Look at the fleet boats, Morro Bay and Port San Luis first.
+- **`INSUFFICIENT`:** the window cannot decide, or the feed-stop test is not shown. The reasons say which. Fix that or run longer. It is never permission to switch.
+
+A quiet region such as Oregon may hear fewer than three vessels an hour overnight, which gives `INSUFFICIENT`. Do not work around it; **Graham** decides what to do there.
+
+**Graham:** confirm or change the marks that are proposals. Post the counts on issue #4112. On a `NO-GO`, leave the listener to pause as planned. MarineCadastre can fill the history later, and a local receiver ([setup](fleet-ais-receiver.md)) closes a gap at one harbour.
+
+## 6. Switch
+
+Only with a `GO` from step 5 and gaps 1 to 4 closed.
 
 1. **Graham:** approve a PR that makes Open Waters the only live feed: `"source": "open-waters"` and `"sources": ["open-waters"]`, with the `open_waters` block kept.
 2. Dispatch the private listener workflow and repeat step 3. With one feed there is no `sources` block, so read `source`, `connected` and `last_message_at`.
