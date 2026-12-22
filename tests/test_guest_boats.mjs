@@ -1,25 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {cp,mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions} from '../scripts/guest-editions.mjs';
+import {addGuestEditions,applyGuestDiff} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
-import {addGuestBoats} from '../scripts/guest-boats.mjs';
+import {addGuestBoats,draftBoats} from '../scripts/guest-boats.mjs';
 
 const kit=new URL('../release/rebuild-a/',import.meta.url);
+const drafts=new URL('../scripts/guest-boats/',import.meta.url);
 const scope=original.scope;
 const read=path=>readFile(path,'utf8');
 const origin='https://skippercast.com';
+const hash=text=>createHash('sha256').update(text).digest('hex').slice(0,16);
+// The 33 profiles AGE-5688 withholds until each owner approves in writing. Failures show the id, never the record.
+const boats=JSON.parse(await read(new URL('list.json',drafts)));
+const literal=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const marks=boats.map(b=>[b.id,new RegExp('(?<![\\w-])(?:'+[b.id,b.name].map(literal).join('|')+')(?![\\w-])|'+
+  [b.boatSource,b.booking].map(url=>literal(url)+'(?=["\'<\\s])').join('|'))]);
+// Two places in Mission Bay share their name with a boat.
+const named=text=>marks.filter(([,mark])=>mark.test(text.replace(/Fiesta (?:Bay|Island)/g,''))).map(([id])=>id);
 
-test('only reviewed charter pages use the scoped guest router and survive shared links from older releases',async t=>{
+test('the guest edition publishes local charter help and no named boat until its owner approves',async t=>{
   const dist=await mkdtemp(join(tmpdir(),'guest-boats-'));
   t.after(()=>rm(dist,{recursive:true,force:true}));
   const root=join(dist,'client',scope);
+  const current=async()=>JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
+  const data=async id=>JSON.parse(await read(new URL('client'+scope+'data/'+id+'.json',kit)));
   await mkdir(join(dist,'server'));
   await cp(new URL('server/edition.mjs',kit),join(dist,'server/edition.mjs'));
   await cp(new URL('client'+scope,kit),root,{recursive:true,filter:p=>!p.split('/').at(-1).includes('.')||p.endsWith('.html')||p.endsWith('/app.webmanifest')||p.endsWith('.js')||p.endsWith('/style.css')||p.endsWith('/data/guide.json')});
@@ -27,8 +38,7 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   await addGuestEditions(dist);
   await addGuestBrand(dist);
   await t.test('the guest Charter picker keeps better distant grounds when a Boat needs a short run',async()=>{
-    const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
-    const data=async id=>JSON.parse(await read(new URL('client'+scope+'data/'+id+'.json',kit)));
+    const edition=await current();
     const load=id=>import(join(root,edition.staticFiles.findLast(p=>p.startsWith(id+'.')&&p.endsWith('.js'))));
     globalThis.document={documentElement:{hasAttribute:key=>key==='data-guest-only'}};
     const [{makeSpots,runMinutes,placePins},{options},{outlook,windowStart}]=await Promise.all(
@@ -66,155 +76,160 @@ test('only reviewed charter pages use the scoped guest router and survive shared
       }
     }
   });
-  await t.test('a Port visit restores the selected sailing only on that vessel',async()=>{
-    const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
-    const {highlights}=await import(join(root,edition.staticFiles.findLast(p=>/^highlights\.[a-f0-9]+\.js$/.test(p))));
-    const data=async id=>JSON.parse(await read(new URL('client'+scope+'data/'+id+'.json',kit)));
-    const [places,guide]=await Promise.all(['places','guide'].map(data));
-    const visit=port=>String(highlights({guide,place:places.ports.find(p=>p.id===port),
-      mode:'Charter',day:'2026-12-21',slot:10,target:'halibut'}));
+  await t.test('Port names no boat in this edition or any kept for an open tab, even after an old boat link',async()=>{
+    const {staticFiles}=await current(),[places,guide]=await Promise.all(['places','guide'].map(data));
+    const modules=staticFiles.filter(p=>/^highlights\.[a-f0-9]{16}\.js$/.test(p));
+    assert.ok(modules.length>20);
     const old=Object.getOwnPropertyDescriptor(globalThis,'history');
     try{
-      globalThis.history={state:{sailing:{port:'port-san-luis',id:'patriot',choices:'&day=1&adults=3'}}};
-      const avila=visit('port-san-luis');
-      assert.ok(avila.includes('boats/patriot#from=port-san-luis:Charter:2026-12-21:10:halibut&amp;day=1&amp;adults=3"'));
-      assert.ok(avila.includes('halibut&amp;resume=patriot&amp;day=1&amp;adults=3"'));
-      const newport=visit('newport-beach');
-      assert.match(newport,/boats\/patriot-newport#from=newport-beach:Charter/);
-      assert.doesNotMatch(newport,/&amp;(?:day|resume|adults)=/);
-      const direct=group=>'boats/endeavor#from=morro-bay:Charter:2026-12-21:10:halibut'+group+'"';
-      for(const [id,trip,group] of [
-        ['avenger','&day=2&ride=90','&adults=3&rods=1&kits=2'],
-        ['bent-rod','&limit=4','&rod=1&tackle=1'],
-        ['avenger','&ride=45','']
-      ]){
-        globalThis.history.state={sailing:{port:'morro-bay',id,choices:trip+group}};
-        const morro=visit('morro-bay');
-        assert.ok(morro.includes(direct(group.replaceAll('&','&amp;'))),id+' group on Endeavor');
-        assert.ok(morro.includes(('&resume='+id+trip+group+'"').replaceAll('&','&amp;')));
+      for(const file of modules){
+        assert.deepEqual(named(await read(join(root,file))),[],file);
+        const {highlights}=await import(join(root,file));
+        for(const place of places.ports){
+          // The choices an earlier boat page handed back to this port.
+          globalThis.history={state:{sailing:{port:place.id,id:'example-boat',choices:'&day=1&adults=3'}}};
+          const port=String(highlights({guide,place,mode:'Charter',day:'2026-12-21',slot:10,target:'halibut'}));
+          assert.deepEqual(named(port),[],file);
+          assert.doesNotMatch(port,/-mini\.webp|See a fishing day|boats\/undefined/,file);
+          if(file!==modules.at(-1))continue;
+          assert.ok(port.includes('href="'+scope+'boats/near-'+place.id+'#from='+place.id+':Charter:2026-12-21:10:halibut"'),place.id);
+          assert.match(port,/Find local charters/);
+        }
+        // The port totals name no boat and stay.
+        const morro=String(highlights({guide,place:places.ports.find(p=>p.id==='morro-bay'),mode:'Charter',day:'2026-12-21',slot:10,target:'halibut'}));
+        assert.ok(morro.includes('<strong>'+guide.history['morro-bay'].boats+'</strong>'),file);
       }
-      globalThis.history.state=null;
-      assert.doesNotMatch(visit('port-san-luis'),/&amp;(?:day|resume|adults)=/);
     }finally{
       if(old)Object.defineProperty(globalThis,'history',old);
       else delete globalThis.history;
     }
   });
   await addGuestBoats(dist);
-  const edition=JSON.parse((await read(join(dist,'server/edition.mjs'))).match(/^export default (.*);\n?$/)[1]);
+  const edition=await current(),{ports}=edition.directory;
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
-  assert.equal(keys.length,130);
-  const calculators=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.js$/.test(k));
-  assert.equal(calculators.length,9);
-  assert.ok(calculators.includes('boats/day-345ce6fda7ae989d.js'));
-  assert.ok(calculators.includes('boats/day-f2b16d5b2b91958d.js'));
-  assert.ok(calculators.includes('boats/day-d8f19c48aa8d888b.js'));
-  assert.ok(calculators.includes('boats/day-61e98c835b7bfaef.js'));
-  const script=await read(new URL('../scripts/guest-boats/day.js',import.meta.url));
-  const current='day-'+createHash('sha256').update(script).digest('hex').slice(0,16)+'.js';
-  assert.ok(calculators.includes('boats/day-7fd35ca06e4a8318.js'));
-  assert.ok(calculators.includes('boats/day-c0e1dfc66245583c.js'));
-  const sheets=keys.filter(k=>/^boats\/day-[a-f0-9]{16}\.css$/.test(k));
-  assert.equal(sheets.length,3);
-  assert.ok(sheets.includes('boats/day-6b0abad2473bd4f1.css'));
-  assert.ok(sheets.includes('boats/day-efeb171771e1aeaf.css'));
-  assert.ok(calculators.includes('boats/day-f875782734a3d9db.js'));
-  assert.ok(calculators.includes('boats/day-6521150abbcbbcc3.js'));
-  for(const key of [...calculators,...sheets]){
-    const hash=createHash('sha256').update(await read(join(root,key))).digest('hex').slice(0,16);
-    assert.equal(key,'boats/day-'+hash+'.'+key.split('.').at(-1));
-  }
-  assert.equal(new Set(keys).size,keys.length);
-  const pages=keys.filter(k=>!k.includes('.'));
-  assert.equal(pages.length,52);
-  assert.doesNotMatch(edition.sw,/\/boats\//);
-  const all=await read(join(root,'boats/all.html'));
-  for(const page of [all,await read(join(root,'boats/near-port-san-luis.html'))])
-    assert.ok(page.includes('data-examples="[[19,420,360,9342],[18,420,480,11418]]"'));
-  let landings=0;
-  const byPort=new Map([...all.matchAll(/data-port="([^"]+)"\s+data-targets="([^"]+)"/g)]
-    .map(([,port,list])=>[port,list.split(' ')]));
-  const targets=port=>byPort.get(port);
-  assert.ok(targets('morro-bay').includes('reef-fish'));
-  assert.ok(targets('morro-bay').includes('halibut'));
-  assert.ok(!targets('morro-bay').includes('lobster'));
-  assert.ok(targets('dana-point').includes('lobster'));
-  for(const {id} of edition.directory.ports)assert.ok(pages.includes('boats/near-'+id));
-  for(const key of pages){
-    const html=await read(join(root,key+'.html'));
-    assert.doesNotMatch(html,/day-(?:7fd35ca06e4a8318|f875782734a3d9db|6521150abbcbbcc3)\.js/);
-    assert.doesNotMatch(html,/day-(?:345ce6fda7ae989d|d8f19c48aa8d888b|61e98c835b7bfaef)\.js/);
-    assert.ok(html.includes(current),key);
-    assert.doesNotMatch(html,/day-(?:f2b16d5b2b91958d|6b0abad2473bd4f1)\./);
-    assert.doesNotMatch(html,/day-(?:c0e1dfc66245583c|efeb171771e1aeaf)\./);
-    assert.match(html,/cast-eye-touch\.png/);
-    assert.match(html,/cast-eye-reverse\.svg/);
-    assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);
-    const picture=html.match(/property="og:image" content="([^"]+)"/)[1];
-    const local=picture.startsWith(origin+scope+'art/coasts/ivory-');
-    if(local){
-      landings++;
-      assert.equal(picture,origin+scope+'art/coasts/ivory-'+key.slice('boats/near-'.length)+'.webp');
-      assert.match(html,/Local operators/);
-      // AGE-6431 F10: an operator list without boats says why and what to do next.
-      assert.match(html,/We don’t list individual [^<]+ boats yet\. Book through one of these local operators instead\./);
-      assert.match(html,/href="https:\/\//);
-      assert.doesNotMatch(html,/data-cents|price=|fare example/);
-    }else assert.ok(picture.startsWith(origin+scope+'boats/'));
-    assert.ok(html.includes('name="twitter:image" content="'+picture+'"'));
-    assert.ok(edition.staticFiles.includes(picture.slice((origin+scope).length)));
-    for(const [,path] of html.matchAll(/(?:href|src)="([^"]+)"/g))
-      assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye') || path.startsWith('#'),path);
-    if(key==='boats/all'||key.startsWith('boats/near-')){
-      if(!local){
-        assert.match(html,/data-pending/);
-        assert.doesNotMatch(html,/\$[0-9,.]+ per adult/);
+  const pages=['boats/all',...ports.map(p=>'boats/near-'+p.id)];
+  await t.test('only general charter pages are published, with no boat record anywhere in the edition',async()=>{
+    assert.equal(boats.length,33);
+    assert.equal(ports.length,18);
+    assert.deepEqual(keys.filter(k=>!k.includes('.')).sort(),[...pages].sort());
+    const assets=keys.filter(k=>k.includes('.'));
+    // Two older sheets still style a page that arrived just before a release. The fare calculators are gone.
+    assert.deepEqual(assets.map(k=>k.replace(/[a-f0-9]{16}/,'#')).sort(),['boats/charters-#.js','boats/day-#.css','boats/day-#.css','boats/day-#.css']);
+    for(const key of assets)assert.ok(key.includes('-'+hash(await read(join(root,key)))+'.'),key);
+    assert.deepEqual((await readdir(join(root,'boats'))).sort(),keys.map(k=>k.slice(6)+(k.includes('.')?'':'.html')).sort());
+    assert.equal(new Set(edition.staticFiles).size,edition.staticFiles.length);
+    assert.doesNotMatch(edition.sw,/\/boats\//);
+    assert.deepEqual(named(await read(join(dist,'server/edition.mjs'))),[]);
+    for(const entry of await readdir(dist,{recursive:true,withFileTypes:true})){
+      if(!entry.isFile() || /\.(?:webp|png|woff2)$/.test(entry.name))continue;
+      assert.deepEqual(named(await read(join(entry.parentPath,entry.name))),[],entry.name);
+    }
+  });
+  await t.test('every port keeps useful charter help with working links and a neutral picture',async()=>{
+    const all=await read(join(root,'boats/all.html'));
+    const script=keys.find(k=>k.startsWith('boats/charters-')),sheet='boats/day-'+hash(await read(new URL('day.css',drafts)))+'.css';
+    const targets=port=>all.match(new RegExp('data-port="'+port+'"\\s+data-targets="([^"]+)"'))[1].split(' ');
+    assert.ok(targets('morro-bay').includes('reef-fish') && !targets('morro-bay').includes('lobster'));
+    assert.ok(targets('dana-point').includes('lobster'));
+    for(const key of pages){
+      const html=await read(join(root,key+'.html')),port=ports.find(p=>key==='boats/near-'+p.id);
+      assert.ok(html.includes('src="'+scope+script+'"') && html.includes('href="'+scope+sheet+'"'),key);
+      assert.match(html,/cast-eye-touch\.png/);
+      assert.match(html,/cast-eye-reverse\.svg/);
+      assert.doesNotMatch(html,/mailto:|tel:|<form|fish kept|catch counts|art\/mark\.svg/i);
+      assert.doesNotMatch(html,/data-cents|data-examples|fare example|per adult|\$\d/,key);
+      const picture=html.match(/property="og:image" content="([^"]+)"/)[1];
+      assert.equal(picture,origin+scope+'art/coasts/ivory-'+(port||ports[0]).id+'.webp');
+      assert.ok(html.includes('name="twitter:image" content="'+picture+'"'));
+      for(const [,path] of html.matchAll(/(?:href|src)="([^"]+)"/g)){
+        assert.ok(path.startsWith('https://') || path.startsWith(scope) || path.startsWith('/favicon') || path.startsWith('/cast-eye'),path);
+        // Every link inside the edition opens a page it publishes.
+        if(path.startsWith(scope) && !path.startsWith(scope+'?') && path!==scope)assert.ok(edition.staticFiles.includes(path.slice(scope.length)),path);
       }
-      continue;
+      if(!port){
+        for(const {id} of ports)assert.ok(html.includes('href="'+scope+'boats/near-'+id+'"'),id);
+        continue;
+      }
+      // AGE-6431 F10: an operator list without boats says why and what to do next.
+      assert.match(html,/We don’t list individual [^<]+ boats\. Start with a local contact below\./);
+      assert.match(html,/class="card" href="https:\/\//);
+      assert.ok(html.includes('href="'+scope+'?place='+port.id+'&amp;view=port#boats"') || html.includes('href="'+scope+'?place='+port.id+'&view=port#boats"'),key);
     }
-    // A copied example can be for a different sailing and group.
-    assert.match(html,/class="quote"[^>]*data-ready hidden/);
-    assert.match(html,/data-pending[\s\S]*reload with JavaScript enabled/);
-    assert.doesNotMatch(html,/Estimate for 2 adults|hours on the water/);
-    assert.match(html,/id="start">Depart<\/b>/);
-    assert.match(html,/id="end">Return<\/b>/);
-    assert.ok(all.includes('href="'+scope+key+'"'));
-    assert.match(html,/art\/coasts\/ivory-[a-z-]+\.webp/);
-    assert.match(html,/Check trips with the operator/);
-    assert.match(html,/Confirm your group size with the operator/);
-    if(key==='boats/endeavor'){
-      assert.match(html,/id="party"[^>]*max="40"/);
-      assert.match(html,/How much time is left to fish\?/);
-      assert.match(html,/data-duration="600" data-cents="14532"/);
+  });
+  await t.test('all 33 boat addresses are gone, while charter pages and saved trips still open',async()=>{
+    const page404='<title>Page not found</title>';
+    const legacy={fetch:async request=>{
+      assert.equal(new URL(request.url).pathname,'/rebuild-a/page-not-found','Only the site’s own not-found page');
+      return new Response(page404,{status:404,headers:{'Content-Type':'text/html; charset=utf-8'}});
+    }};
+    const worker=frontDoor(legacy,edition,'candidate');
+    // Serve whatever the build wrote, so a stray file would be found.
+    const env={ASSETS:{fetch:async request=>{
+      const key=new URL(request.url).pathname.slice(scope.length);
+      const file=key.includes('.')?key:key+'.html';
+      return readFile(join(root,file)).then(body=>new Response(body,{headers:{'Content-Type':file.endsWith('.html')?'text/html':'application/octet-stream'}}),()=>new Response(null,{status:404}));
+    }}};
+    const visit=(path,method='GET')=>worker.fetch(new Request(origin+path,{method,headers:{Accept:'text/html'}}),env,{});
+    const before='/rebuild-a/0123456789abcdef0123/';
+    for(const {id} of boats)for(const from of [scope,before])
+      for(const path of ['boats/'+id,'boats/'+id+'.html','boats/'+id+'/','boats/'+id+'?quote=1','boats/'+id+'-boat.webp','boats/'+id+'-mini.webp'])
+        for(const method of ['GET','HEAD']){
+          const reply=await visit(from+path,method);
+          assert.equal(reply.status,404,path);
+          assert.equal(reply.headers.get('Location'),null,path);
+          assert.deepEqual(named(await reply.text()),[],path);
+        }
+    assert.equal(await (await visit(scope+'boats/'+boats[0].id)).text(),page404);
+    for(const key of ['boats/all','boats/near-morro-bay','boats/near-port-san-luis','species/lingcod','ports/morro-bay','how-we-score']){
+      const saved=await visit(before+key);
+      assert.equal(saved.status,302,key);
+      assert.equal(saved.headers.get('Location'),scope+key);
+      const page=await visit(scope+key);
+      assert.equal(page.status,200,key);
+      assert.equal(page.headers.get('Cache-Control'),'no-store, no-transform');
     }
-    if(key==='boats/sunny-day'){
-      assert.match(html,/id="party"[^>]*max="4"/);
-      assert.match(html,/id="length"><\/span>/);
-      assert.match(html,/data-duration="480"/);
-      assert.match(html,/id="ride"/);
+    assert.equal((await visit(before+'boats/all?quote=1')).status,404);
+    // A shared trip, chart and Charter card keep their place, view and choices.
+    for(const query of ['?place=morro-bay','?place=morro-bay&view=port','?place=dana-point&view=map&layer=species','?place=monterey&lang=es',
+      '?place=morro-bay&card=Charter.2026-12-21.10.halibut']){
+      const trip=await visit(scope+query);
+      assert.equal(trip.status,200,query);
+      assert.deepEqual(named(await trip.text()),[],query);
+      assert.equal((await visit('/'+query)).headers.get('Location'),scope+query);
     }
-    if(key==='boats/bent-rod'){
-      assert.match(html,/id="party"[^>]*max="6"/);
-      assert.match(html,/id="unit"/);
-      assert.doesNotMatch(html,/id="ride"/);
+  });
+  await t.test('the withheld profiles and calculators still work as private drafts',async()=>{
+    const draft=await draftBoats(edition,[]);
+    const profile=id=>String(draft.get('boats/'+id).bytes);
+    const script='day-'+hash(await read(new URL('day.js',drafts)))+'.js';
+    for(const {id} of boats){
+      const html=profile(id);
+      assert.ok(!edition.staticFiles.includes('boats/'+id));
+      assert.ok(html.includes(script) && draft.has('boats/'+script),id);
+      assert.ok(draft.has('boats/'+id+'-boat.webp') && draft.has('boats/'+id+'-mini.webp'),id);
+      // A copied example can be for a different sailing and group.
+      assert.match(html,/class="quote"[^>]*data-ready hidden/);
+      assert.match(html,/data-pending[\s\S]*reload with JavaScript enabled/);
+      assert.doesNotMatch(html,/Estimate for 2 adults|hours on the water|mailto:|tel:|<form/);
+      assert.match(html,/id="start">Depart<\/b>/);
+      assert.match(html,/id="end">Return<\/b>/);
+      assert.match(html,/Check trips with the operator/);
+      assert.match(html,/Confirm your group size with the operator/);
+      assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
     }
-    assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
-  }
-  assert.equal(landings,11);
-  const worker=frontDoor({fetch:()=>assert.fail('legacy')},edition,'candidate');
-  const env={ASSETS:{fetch:r=>read(join(root,new URL(r.url).pathname.slice(scope.length)+'.html')).then(html=>new Response(html,{headers:{'Content-Type':'text/html'}}))}};
-  const visit=path=>worker.fetch(new Request(origin+path,{headers:{Accept:'text/html'}}),env,{});
-  const old='/rebuild-a/0123456789abcdef0123/boats/';
-  const saved=await visit(old+'endeavor');
-  assert.equal(saved.status,302);
-  assert.equal(saved.headers.get('Location'),scope+'boats/endeavor');
-  assert.equal((await visit(old+'endeavor?quote=1')).status,404);
-  assert.equal((await visit(old+'unlisted')).status,404);
-  const page=await visit(saved.headers.get('Location'));
-  assert.equal(page.status,200);
-  assert.equal(page.headers.get('Cache-Control'),'no-store, no-transform');
-  const savedPage=await page.text();
-  assert.match(savedPage,/data-day="21" data-start="480" data-duration="360" data-cents="9342"/);
-  assert.match(savedPage,/class="quote"[^>]*data-ready hidden/);
-  assert.doesNotMatch(savedPage,/\$93\.42 per adult/);
+    assert.match(profile('endeavor'),/id="party"[^>]*max="40"/);
+    assert.match(profile('endeavor'),/data-duration="600" data-cents="14532"/);
+    assert.match(profile('sunny-day'),/id="party"[^>]*max="4"/);
+    assert.match(profile('sunny-day'),/id="ride"/);
+    assert.match(profile('bent-rod'),/id="unit"/);
+    assert.doesNotMatch(profile('bent-rod'),/id="ride"/);
+    assert.ok(String(draft.get('boats/near-port-san-luis').bytes).includes('data-examples="[[19,420,360,9342],[18,420,480,11418]]"'));
+    // Each earlier calculator can still be rebuilt from its reviewed diff.
+    const source={'day.js':await read(new URL('day.js',drafts))};
+    for(const id of ['345ce6fda7ae989d','f2b16d5b2b91958d','d8f19c48aa8d888b','61e98c835b7bfaef','7fd35ca06e4a8318','c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db']){
+      applyGuestDiff(source,await read(new URL('day-'+id+'.patch',drafts)));
+      assert.equal(hash(source['day.js']),id);
+      assert.ok(!keys.includes('boats/day-'+id+'.js'),id);
+    }
+  });
 });
