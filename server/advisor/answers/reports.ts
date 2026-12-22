@@ -29,8 +29,8 @@ import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
-import {lookupRules} from './rules.ts';
-import {expired, limitRow} from './fishid.ts';
+import {boatSeasonGap, closedWindow, lookupGateRules} from './rules.ts';
+import {seasonDay} from './season-day.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from './time.ts';
 import {sha256} from '../ids.ts';
 import {t} from '../strings.ts';
@@ -62,7 +62,8 @@ export function portForQuestion(text: string | null | undefined, contact: Pick<A
 export interface DailySkipperReport {id: string; version: number; date: string; boat: string; verified: boolean; trip_type: string | null; anglers: number | null;
   counts: {label: string; species_key: string; kept: number | null; released: number | null}[]}
 export interface DailyLanding {target: string; species: string[]; confidence: Confidence; trips: number; boats: number; days: number}
-export interface DailyRule {species_key: string; open: boolean | null; stale: boolean}
+/** `limited`: closed that day from a boat only, or for part of the fish or one kind of gear. Then `open` is null and `stale` true. */
+export interface DailyRule {species_key: string; open: boolean | null; stale: boolean; limited?: 'boat' | 'part'}
 export interface DailyInputs {
   port: string; port_name: string; region: string; date: string;
   /** Whether each regional feed loaded: a failed read must not replace a good stored answer with a poorer one (dailyAnswer). */
@@ -90,14 +91,7 @@ function counts(json: string): DailySkipperReport['counts'] {
   } catch { return []; }
 }
 
-/** Is a season open on `date`? null when the row has no window (year-round). MM-DD or ISO bounds. */
-export function seasonOpen(rule: {season_open: string | null; season_close: string | null; bag_limit: number | null}, date: string): boolean | null {
-  if (rule.bag_limit === 0) return false; // no take, whatever dates the row carries
-  if (!rule.season_open || !rule.season_close) return null;
-  const md = (s: string) => s.length === 10 ? s : `${date.slice(0, 4)}-${s}`;
-  const open = md(rule.season_open), close = md(rule.season_close);
-  return open <= close ? date >= open && date <= close : date >= open || date <= close;
-}
+export {seasonOpen} from './season-day.ts';
 
 export interface DailyDeps {feeds?: (url: string) => Promise<unknown>; fetcher?: (url: string, init: RequestInit) => Promise<Response>; clock?: () => number}
 
@@ -147,10 +141,11 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
 
   const rules: DailyRule[] = [];
   for (const key of region ? [...new Set(region.species.filter(s => s !== 'dungeness').flatMap(targetSpecies))] : []) {
-    // AGE-915: the species' own row for the day; a sub-rule row (the Southern white seabass spring limit) only inside its
-    // window, in either table order, else the row it limits (limitRow). A dated row that ended before the day is stale (expired).
-    const row = limitRow((await lookupRules(db, {region: regionId, speciesKey: key, now})).filter(r => r.applies_as === 'species'), [date]);
-    if (row) rules.push({species_key: key, open: seasonOpen(row, date), stale: row.stale || expired(row, date)});
+    // AGE-915: read as the trip plan reads it (seasonDay), so a closure on a rockfish row reaches the day's answer. A closure
+    // for boats only, or for one kind of gear, is neither open nor closed: `limited`, and always to double-check.
+    const all = await lookupGateRules(db, {region: regionId, speciesKey: key, now});
+    const day = all.some(r => r.applies_as === 'species') ? seasonDay(all, date) : null;
+    if (day) rules.push({species_key: key, open: day.value === 'limited' ? null : day.value, stale: day.stale || day.value === 'limited', ...(day.value === 'limited' ? {limited: closedWindow(day.own)?.boat || boatSeasonGap(all, day.own) ? 'boat' as const : 'part' as const} : {})});
   }
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }
