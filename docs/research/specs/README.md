@@ -6,6 +6,8 @@ For convenience, each spec is also concatenated into one file, `NN-slug.md`, gen
 
 Every spec opens with **Intended goal → Purpose → User journey → Use cases**, then the build detail. The specs are self-contained: a coding agent with the repo and this folder needs nothing else.
 
+Parts of specs 01 to 06 and 08 were built but never connected, and were removed on 2026-12-21; read them with `git show 76a5d20d9a6:<path>`.
+
 ## Index and build order
 
 | # | Spec | Goal (one line) | Priority | Effort (estimate) | Depends on | Owner gate | Files |
