@@ -57,9 +57,9 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
   }));
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
 }
-/** Every alert zone of one trip. A zone is read once per check run. */
+/** Every alert zone of one trip. A zone is read once per check run; after an error, again for the next trip. */
 export async function tripZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number,cache:FeedCache):Promise<ZoneReading>{
-  const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read());return cache.get(key)!;};
+  const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read().catch(error=>{cache.delete(key);throw error;}));return cache.get(key)!;};
   const zone=(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
   const readings=await Promise.all([once('marine:'+zone,()=>marine(env,zone,now)),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};

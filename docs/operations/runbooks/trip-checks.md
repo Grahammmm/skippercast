@@ -7,13 +7,15 @@
 ## Which path is running
 
 - **`ENABLE_QUEUES` unset or not `true`** (the default): the GitHub `notify` job runs `scripts/trip_check_loop.py`, which calls `POST /api/jobs/check` once per new publication. Its step summary shows the totals.
-- **`ENABLE_QUEUES=true`**: the Worker cron (`server/trip-queue.ts`) queues one message per owner to `skippercast-trip-checks` every 15 minutes, whether or not a new forecast came; the consumer checks them. See [Cloudflare: trip-check queue](../../cloudflare.md#trip-check-queue).
+- **`ENABLE_QUEUES=true`**: the Worker cron (`server/trip-queue.ts`) reads the Coast Guard's bar report and queues the owners with due trips to `skippercast-trip-checks` every 15 minutes, a few to a message, whether or not a new forecast came; the consumer checks them. See [Cloudflare: trip-check queue](../../cloudflare.md#trip-check-queue).
 
 ## Detect (queue path)
 
 1. **Workers & Pages → skippercast → Logs** (Workers Logs), filtered on:
    - `trip_check_schedule`: one line per cron run that did something. `"action":"enqueued"` with `owners` and `batches`; `"unchanged"` means that quarter hour was already queued; `"enqueue-failed"` means a send failed and the next cron run queues every owner again. Alerts that say "could not check" point to the forecast or NWS, not to the queue (see [feed stale](feed-stale.md)); when each NWS zone was last read is in `job_state` under `nws_alerts.<zone>`.
-   - `trip_check_batch`: one line per consumer batch with `owners`, `checked`, `changes`, `delivered`, `held`, `in_app`, `retried`.
+   - `trip_check_batch`: one line per consumer run with `owners`, `checked`, `changes`, `delivered`, `held`, `in_app`, `retried` (owners sent again alone).
+   - `Bar report file unavailable`: the Coast Guard's file could not be read. Trips are still checked. After 24 hours without it, or without its Morro Bay entry, a trip from Morro Bay can't be called within its limits.
+   - `Too many API requests by single Worker invocation` as a reason: a run passed the plan's D1 queries (see [Cloudflare](../../cloudflare.md#trip-check-queue)); the owners left are checked again alone.
    - `trip_check_dead_letter`: messages that failed 4 times.
 2. **Workers & Pages → Queues → skippercast-trip-checks**: backlog, delivery rate and retries. A growing backlog means the consumer is failing or too slow.
 3. With `ENABLE_ANALYTICS=true`: the latest **Operations report** run summary (tables *Trip-check queue batches* and *Cron runs*), or query `queue_batch` and `cron` points in the `skippercast_events` dataset ([Observability](../../cloudflare.md#observability)).

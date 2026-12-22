@@ -1,0 +1,181 @@
+// K-03b: the Coast Guard's bar report is read on the clock, before the trips, and a new restriction is sent as a new NWS warning is. And several
+// people share one queue message: one whose check fails is tried again alone. Clock, reports, phones and people are made up (helpers/trip-clock.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {bars, clock, notice, D1_QUERIES, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
+const {checkTrips} = await import('../server/trips.ts');
+const {OWNERS_PER_MESSAGE, TRIES} = await import('../server/trip-queue.ts');
+const {useBucket} = await import('../server/feeds.ts');
+
+const at = text => Date.parse(text), MARINE = 'PZZ645', since = (list, from) => list.filter(e => e.at > from);
+const both = words => `Recreational:${words} / Uninspected Passenger Vessels:${words}`, ALL = both('ALL'), NONE = ['No Restrictions', 'No Restrictions'];
+const RESTRICTED = 'Coast Guard entrance restriction', HELD = /We can't call this trip within your limits/;
+
+// Wednesday, February 10, 2027. At 6:30 pm Alice's day-before message is a day off, Bob has his, and Carol is out until 11 pm. Each of them once
+// from Morro Bay and once, with "-psl", from Port San Luis.
+const PEOPLE = ['alice', 'bob', 'carol'];
+async function evening(t, feet = 26) {
+  const s = clock(t, at('2027-02-10T17:30:00-08:00'));
+  for (const [suffix, launch_point] of [['', 'morro-bay-public-launch'], ['-psl', 'port-san-luis-launch']]) {
+    const more = {launch_point, boat_length_ft: feet};
+    s.trip('alice' + suffix, '2027-02-12', 7, 13, more); s.trip('bob' + suffix, '2027-02-11', 7, 13, more); s.trip('carol' + suffix, '2027-02-10', 17, 23, {...more, created_at: '2027-02-09T18:00:00.000Z'});
+  }
+  await s.run(at('2027-02-10T18:30:00-08:00'));
+  assert.deepEqual(PEOPLE.map(o => s.said(o).at(-1).kind), ['initial', 'final', 'missed-final']);
+  for (const o of PEOPLE) assert.equal(s.stored(o).status, 'within limits', o);
+  return s;
+}
+/** The next check, a quarter hour on: how many messages each of the three from Morro Bay got. */
+async function next(s, file) { if (file !== undefined) s.bar = file; const from = s.now; await s.tick(from + TICK); return PEOPLE.map(o => since(s.said(o), from).length); }
+
+test('a new restriction reaches a trip from Morro Bay at the next check: before the day-before message, after it, and on the water', async t => {
+  const portSanLuis = [];
+  for (const posted of [true, false]) await t.test(posted ? 'posted' : 'the same evening without it', async t => {
+    const s = await evening(t), told = s.now;
+    const steps = [
+      ['Restricted', ALL, [1, 1, 1], 'new'],
+      ['Restricted', ALL, [0, 0, 0], 'the same, with a later time'],
+      ['Restricted', ALL, [0, 0, 0], 'the same, with other remarks', 'BREAKS 8 FT.'],
+      ['USCG Station Temporarily Unmanned', both('UNK'), [0, 0, 0], 'unmanned'],
+      ['Unknown', both('UNK'), [0, 0, 0], 'unknown'],
+      ['Restricted', both('30FT'), [0, 0, 0], 'a length that still covers 26 ft'],
+      [...NONE, [1, 0, 0], 'lifted: Alice gets each changed result until her day-before message; the others only bad news'],
+      ['Closed', '', [1, 0, 0], 'again: the last message Bob and Carol got still carries one'],
+    ];
+    for (const [status, words, expected, name, remarks] of steps) {
+      const got = await next(s, posted ? bars(s.now + MINUTE, status, words, remarks) : undefined);
+      assert.deepEqual(got, posted ? expected : [0, 0, 0], name);
+      if (posted && name === 'new') for (const o of PEOPLE) {
+        const {message, status, at: when} = s.said(o).at(-1), stored = s.stored(o);
+        assert.equal(status, 'delivered'); assert.ok(when - told <= 15 * MINUTE);
+        assert.match(message.split('\n')[1], /^ENTRANCE: Coast Guard 6:31pm RESTRICTS all recreational boats at Morro Bay\.$/, 'first, in its own words');
+        assert.match(message, HELD); assert.doesNotMatch(message, /within limits|Within your/); assert.deepEqual([stored.issues, stored.status, stored.call.blocks], [[RESTRICTED], 'unverified', ['coast-guard']]);
+      }
+    }
+    if (posted) assert.match(s.said('alice').at(-1).message, /reports Morro Bay CLOSED/);
+    portSanLuis.push(PEOPLE.map(o => [s.said(o + '-psl'), s.stored(o + '-psl')]));
+    assert.equal(s.dead.length, 0);
+  });
+  assert.deepEqual(portSanLuis[0], portSanLuis[1], 'from Port San Luis every message and every stored result is the same');
+  assert.deepEqual(portSanLuis[0].map(([said, stored]) => [said.length, 'entrance' in stored]), [[1, false], [2, false], [1, false]], 'and nothing after its ordinary messages');
+});
+
+test('a restriction that does not name the boat is no news; one that does is, also while there is no forecast', async t => {
+  await t.test('by length', async t => {
+    const s = await evening(t, 32);
+    assert.deepEqual(await next(s, bars(s.now, 'Restricted', both('30FT'))), [0, 0, 0], '30 ft or less, and the boat is 32');
+    assert.deepEqual(await next(s, bars(s.now, 'Restricted', both('36 FEET IN LENGTH OR LESS'))), [1, 1, 1]);
+    assert.match(s.said('bob').at(-1).message, /RESTRICTS boats 36 ft or less at Morro Bay \(yours 32\)\./);
+  });
+  await t.test('no forecast', async t => {
+    const s = await evening(t, 32); s.readable = false;
+    assert.deepEqual(await next(s), [1, 1, 1], 'could not check'); assert.deepEqual(await next(s, bars(s.now, 'Restricted', ALL)), [1, 1, 1], 'the forecast is gone, the restriction is still sent');
+  });
+});
+
+test('the file fails for 23 hours and for 24, and comes back', async t => {
+  // The day-before message is at 6 pm on Thursday. Each time the file was last read, or is there again, and what that message may say.
+  const thursday = at('2027-02-11T18:00:00-08:00');
+  for (const [name, lastRead, back, blocks, kind] of [
+    ['23 hours', thursday - 23 * HOUR, Infinity, [], 'none-yet-today'],
+    ['24 hours', thursday - 24 * HOUR, Infinity, ['coast-guard'], 'not-checked'],
+    ['back after 30 hours', thursday - 30 * HOUR, thursday, [], 'no-restrictions'],
+  ]) await t.test(name, async t => {
+    const s = clock(t, thursday - 31 * HOUR);
+    s.trip('alice', '2027-02-12', 7, 13);
+    await s.run(thursday, now => { s.bar = now > lastRead && now < back ? null : undefined; });
+    assert.deepEqual(s.said('alice').map(e => e.kind), ['initial', 'final'], 'a missing file is not news by itself');
+    assert.deepEqual([s.stored('alice').call.blocks, s.stored('alice').entrance.kind], [blocks, kind]);
+    assert.equal(s.stored('alice').call.result, blocks.length ? null : 'within');
+  });
+  await t.test('a restriction from before stays, also when what is stored is lost', async t => {
+    const s = await evening(t); await next(s, bars(s.now, 'Restricted', ALL)); s.bar = null;
+    const from = s.now; await s.run(from + 25 * HOUR, now => { if (now === from + 2 * HOUR) s.sql.exec('DELETE FROM bar_reports'); });
+    assert.deepEqual(since(s.said('alice'), from).map(e => e.kind), ['final'], 'never "within" again without a report that lifts it');
+    assert.ok(s.stored('alice').issues.includes(RESTRICTED)); assert.match(s.said('alice').at(-1).message, HELD);
+  });
+});
+
+test('one read a quarter hour, before the trips; a read that throws stops nothing', async t => {
+  const start = at('2027-02-10T09:00:00-08:00');
+  await t.test('once', async t => {
+    const s = clock(t, start); await s.tick(); await s.tick(); assert.equal(s.barReads, 1, 'also with no trip, and once when the cron fires twice');
+    for (let i = 0; i < 26; i++) s.trip('p' + String(i).padStart(2, '0'), '2027-02-12', 7, 13);
+    useBucket(s.env); s.bar = bars(start, 'Restricted', ALL);
+    const page = await checkTrips(s.env); assert.equal(s.barReads, 2, 'the check started by hand reads it on its first page');
+    assert.match(s.said('p00')[0].message, /ENTRANCE/, 'before the trips');
+    await checkTrips(s.env, page.next_cursor); assert.equal(s.barReads, 2);
+  });
+  for (const [name, broken] of [['the request fails', s => { s.bar = new Error('timed out'); }], ['the table is gone', s => { s.sql.exec('DROP TABLE bar_reports'); }]]) await t.test(name, async t => {
+    const s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); s.trip('alice-psl', '2027-02-12', 7, 13, {launch_point: 'port-san-luis-launch'}); broken(s);
+    await s.tick(); s.wind = () => 20; await s.tick(start + TICK);
+    for (const o of ['alice', 'alice-psl']) assert.deepEqual(s.said(o).map(e => [e.kind, e.status]), [['initial', 'delivered'], ['retraction', 'delivered']], o);
+    useBucket(s.env); assert.equal((await checkTrips(s.env)).checked, 2, 'nor the check started by hand');
+  });
+});
+
+/** `count` people with a trip and a phone each; the check of `failing` throws `times` times, with that person's name in the error. */
+function crowd(t, count, failing, times) {
+  const s = clock(t, at('2027-02-10T09:00:00-08:00')), names = Array.from({length: count}, (_, i) => 'person-' + String(i).padStart(2, '0')), checks = Object.fromEntries(names.map(n => [n, 0])), DB = s.env.DB;
+  for (const n of names) s.trip(n, '2027-02-12', 7, 13);
+  const prepare = query => { const q = DB.prepare(query), bind = q.bind; if (query.startsWith('SELECT * FROM trips WHERE owner=?')) q.bind = function (...a) { checks[a[0]]++; if (a[0] === failing && times-- > 0) throw Error('no answer for ' + failing); return bind.apply(q, a); }; return q; };
+  return {s, names, checks, env: {...s.env, DB: {prepare, batch: list => DB.batch(list)}}};
+}
+test('45 people, and the check of one throws: the others are checked once, that one again alone, and nobody gets two messages', async t => {
+  for (const [name, times, tries] of [['once', 1, 2], ['every time', Infinity, TRIES]]) await t.test(name, async t => {
+    const failing = 'person-17', {s, names, checks, env} = crowd(t, 45, failing, times);
+    await s.tick();   // the first check of everyone, with nothing failing
+    for (const n of names) assert.equal(s.said(n).length, 1);
+    s.pushes.length = s.deliveries.length = s.runs.length = 0;
+    s.wind = () => 20; s.set(s.now + TICK);      // news for all 45
+    const slot = new Date(s.now).toISOString();
+    for (let i = 0; i < 45; i += OWNERS_PER_MESSAGE) s.queued.push({owners: names.slice(i, i + OWNERS_PER_MESSAGE), slot});
+    useBucket(env); await s.deliver(env);
+    for (const n of names) assert.equal(checks[n], n === failing ? tries : 1, n);
+    for (const n of names) assert.equal(s.pushes.filter(p => p.owner === n).length, n === failing && times > 1 ? 0 : 1, n);
+    const again = s.deliveries.slice(Math.ceil(45 / OWNERS_PER_MESSAGE));
+    assert.ok(again.length && again.every(m => m.owners.length === 1 && m.owners[0] === failing), JSON.stringify(again));
+    assert.deepEqual(s.delays.filter(Boolean).slice(0, tries - 1), [30, 60, 90].slice(0, tries - 1), 'the waits a message of one has');
+    assert.deepEqual(s.dead.map(m => m.owners), times > 1 ? [[failing]] : [], 'after the last try, to the dead-letter queue');
+    assert.ok(s.logs.some(l => l.includes('Trip check failed'))); for (const l of s.logs) assert.doesNotMatch(l, /person-\d/, 'no log line names anyone');
+  });
+});
+
+test('an alert zone that can\'t be stored once costs one person a second check, not everyone in the message', async t => {
+  const {s, names, checks, env} = crowd(t, OWNERS_PER_MESSAGE, '', 0), {prepare} = env.DB; let fail = true;
+  env.DB.prepare = query => { if (fail && query.startsWith('INSERT INTO job_state')) { fail = false; throw Error('busy'); } return prepare(query); };
+  useBucket(env); s.queued.push({owners: names, slot: 'x'}); await s.deliver(env);
+  assert.deepEqual(Object.values(checks), names.map((_, i) => i ? 1 : 2)); for (const n of names) assert.equal(s.pushes.filter(p => p.owner === n).length, 1, n);
+});
+
+test('a full message stays within the free plan\'s 50 D1 queries whatever the news is, and people with more trips are still each told once', async t => {
+  const start = at('2027-02-10T09:00:00-08:00'), names = Array.from({length: OWNERS_PER_MESSAGE}, (_, i) => 'person-' + i), figures = {};
+  const most = s => { const n = Math.max(...s.runs.filter(r => r.what === 'consumer').map(r => r.queries)); s.runs.length = 0; return n; };
+  // Every one from the beach at another point, so each zone of the region is read: the most one run can need for four trips.
+  const points = ['central', 'north', 'south', 'avila'];
+  await t.test('one trip each', async t => {
+    const s = clock(t, start - TICK);
+    names.forEach((n, i) => s.trip(n, '2027-02-12', 7, 13, {travel_mode: 'kayak', point: points[i % 4]}));
+    await s.tick(); figures['first check'] = most(s);
+    await s.tick(start); figures['nothing new'] = most(s);
+    s.wind = () => 20; await s.tick(start + TICK); figures['a worse forecast for all'] = most(s);
+    s.alerts[MARINE] = [notice('Gale Warning', MARINE, start, start + 90 * HOUR)]; await s.tick(start + 2 * TICK); figures['a new warning for all'] = most(s);
+    await s.tick(at('2027-02-11T18:00:00-08:00')); figures['day-before message'] = most(s);
+    for (const n of names) assert.equal(s.pushes.filter(p => p.owner === n).length, 4, n);
+  });
+  await t.test('nothing went out the evening before', async t => {
+    const late = clock(t, at('2027-02-12T06:00:00-08:00'));
+    names.forEach((n, i) => late.trip(n, '2027-02-12', 7, 13, {travel_mode: 'kayak', point: points[i % 4], created_at: '2027-02-09T18:00:00.000Z'}));
+    await late.tick(); figures['missed day-before message'] = most(late);
+  });
+  assert.ok(Object.values(figures).every(n => n <= D1_QUERIES), JSON.stringify(figures));
+  assert.deepEqual(figures, {'first check': 39, 'nothing new': 15, 'a worse forecast for all': 39, 'a new warning for all': 39, 'day-before message': 39, 'missed day-before message': 43}, 'the figures docs/cloudflare.md gives');
+
+  // More than one run can do. D1 refuses halfway; who is left is sent again alone.
+  await t.test('three trips each', async t => {
+    const big = clock(t, start); for (const n of names) { big.trip(n, '2027-02-12', 7, 13); for (const i of [1, 2]) big.sql.prepare("INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) SELECT id||?,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at FROM trips WHERE id=?").run('-' + i, 'trip-' + n); }
+    await big.tick();
+    assert.ok(big.logs.some(l => l.includes('Too many API requests'))); assert.equal(big.dead.length, 0);
+    for (const n of names) assert.equal(big.pushes.filter(p => p.owner === n).length, 3, n + ': each trip once');
+  });
+});

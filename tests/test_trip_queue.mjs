@@ -14,7 +14,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker, checkTrips} = await import('../server/index.ts');
-const {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, SLOT_MS, SEND_BATCH, OWNER_PAGE, STATE_KEY, TRIP_QUEUE, TRIP_DLQ} = await import('../server/trip-queue.ts');
+const {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, SLOT_MS, SEND_BATCH, OWNER_PAGE, OWNERS_PER_MESSAGE, TRIES, STATE_KEY, TRIP_QUEUE, TRIP_DLQ} = await import('../server/trip-queue.ts');
 
 const CONSUMER = TRIP_QUEUES.consumers.find(c => c.queue === TRIP_QUEUE);
 
@@ -107,8 +107,8 @@ test('the deploy config and the Worker agree on queue names and consumer limits'
   assert.equal(TRIP_QUEUES.producers[0].queue, TRIP_QUEUE);
   assert.equal(TRIP_QUEUES.producers[0].binding, 'TRIP_QUEUE');
   assert.equal(CONSUMER.dead_letter_queue, TRIP_DLQ);
-  assert.equal(CONSUMER.max_batch_size, 25);
-  assert.equal(CONSUMER.max_retries, 3);
+  assert.equal(CONSUMER.max_batch_size, 1, 'one message a run: its D1 queries are counted in test_trip_clock_bar.mjs');
+  assert.equal(CONSUMER.max_retries, 3); assert.equal(TRIES, CONSUMER.max_retries + 1);
   assert.ok(CONSUMER.max_concurrency >= 1 && CONSUMER.max_concurrency <= 10);
   assert.ok(TRIP_QUEUES.consumers.some(c => c.queue === TRIP_DLQ), 'the dead-letter queue has a consumer');
 });
@@ -148,7 +148,7 @@ test('re-delivering the same messages creates no second event and changes nothin
   sql.close();
 });
 
-test('a message whose check keeps failing is retried with backoff, then dead-lettered; the others are acknowledged', async () => {
+test('messages from before a deploy, with one owner each: one whose check keeps failing is retried with backoff, then dead-lettered; the others are acknowledged', async () => {
   const {sql, adapter} = database({failOwner: 'owner-00001'}), env = {DB: adapter};
   addTrips(sql, 3);
   await withFeedsDown(async () => {
@@ -166,9 +166,9 @@ test('a message whose check keeps failing is retried with backoff, then dead-let
     assert.doesNotMatch(logged, /owner-0000/, 'the log names no owner');
   });
   // A malformed body is dropped, not retried forever.
-  const bad = batchOf(TRIP_QUEUE, [{}, {owner: 42}, {owner: ''}, null]);
+  const bad = batchOf(TRIP_QUEUE, [{}, {owner: 42}, {owner: ''}, null, {owners: []}, {owners: 'abc'}, {owners: [null, '']}]);
   const {value} = await quietly(() => consumeTripChecks(bad, {DB: adapter}));
-  assert.equal(value.invalid, 4);
+  assert.equal(value.invalid, 8);
   assert.ok(bad.messages.every(m => m.outcome === 'ack'));
   assert.equal(consumeDeadLetters(batchOf(TRIP_DLQ, [{owner: 'x', slot: 's'}])).dead, 1);
   sql.close();
@@ -180,46 +180,48 @@ test('the cron enqueues each owner once per quarter hour, in bounded batches, wh
   const now = Math.floor(Date.now() / SLOT_MS) * SLOT_MS;
   const first = await scheduleTripChecks(env, now + 3000);
   assert.deepEqual(first, {action: 'enqueued', slot: new Date(now).toISOString(), owners: 10, batches: 1});
-  assert.equal(queue.messages().length, 10);
-  assert.deepEqual(queue.messages()[0], {body: {owner: 'owner-00000', slot: first.slot}, contentType: 'json'});
+  const each = Math.ceil(10 / OWNERS_PER_MESSAGE);
+  assert.equal(queue.messages().length, each); assert.equal(new Set(queue.messages().flatMap(m => m.body.owners)).size, 10);
+  assert.deepEqual(queue.messages()[0], {body: {owners: Array.from({length: OWNERS_PER_MESSAGE}, (_, i) => 'owner-0000' + i), slot: first.slot}, contentType: 'json'});
   assert.equal(sql.prepare('SELECT value FROM job_state WHERE key=?').get(STATE_KEY).value, first.slot);
   assert.equal((await scheduleTripChecks(env, now + 9000)).action, 'unchanged', 'a cron that fires twice');
   assert.equal((await scheduleTripChecks(env, now - 1)).action, 'unchanged', 'a late cron of an earlier quarter hour');
-  assert.equal(queue.messages().length, 10, 'the same quarter hour is queued once');
+  assert.equal(queue.messages().length, each, 'the same quarter hour is queued once');
   assert.equal((await scheduleTripChecks(env, now + SLOT_MS)).action, 'enqueued');
-  assert.equal(queue.messages().length, 20, 'the next quarter hour queues the owners again');
+  assert.equal(queue.messages().length, 2 * each, 'the next quarter hour queues the owners again');
   sql.close();
 });
 
 test('a send that fails halfway is made good by the next cron run', async () => {
   const {sql, adapter} = database();
-  addTrips(sql, 150);
+  addTrips(sql, 450);
   const now = Date.now(), {value} = await quietly(() => scheduleTripChecks({DB: adapter, TRIP_QUEUE: producer({failAt: 1})}, now));
   assert.equal(value.action, 'enqueue-failed');
   const working = producer();
   assert.equal((await scheduleTripChecks({DB: adapter, TRIP_QUEUE: working}, now + SLOT_MS)).action, 'enqueued');
-  assert.equal(working.messages().length, 150, 'every owner, also those already queued once');
+  assert.equal(working.messages().flatMap(m => m.body.owners).length, 450, 'every owner, also those already queued once');
   sql.close();
 });
 
-test('5,000 synthetic trips are enqueued in bounded batches, one message per owner', async () => {
+test('5,000 synthetic trips are enqueued in bounded batches, a few owners to a message', async () => {
   const {sql, adapter, queries} = database(), queue = producer(), env = {DB: adapter, TRIP_QUEUE: queue};
   addTrips(sql, 5000, 2);   // 2,500 owners
   const scheduled = await scheduleTripChecks(env);
   assert.equal(scheduled.action, 'enqueued');
   assert.equal(scheduled.owners, 2500);
-  assert.equal(scheduled.batches, Math.ceil(2500 / SEND_BATCH));
+  assert.equal(queue.messages().length, Math.ceil(2500 / OWNERS_PER_MESSAGE)); assert.ok(queue.messages().every(m => m.body.owners.length <= OWNERS_PER_MESSAGE));
+  assert.equal(scheduled.batches, 2500 / OWNER_PAGE * Math.ceil(OWNER_PAGE / OWNERS_PER_MESSAGE / SEND_BATCH));
   assert.ok(queue.calls.every(c => c.length <= SEND_BATCH));
-  const owners = queue.messages().map(m => m.body.owner);
+  const owners = queue.messages().flatMap(m => m.body.owners);
   assert.equal(new Set(owners).size, 2500, 'each owner exactly once');
   const pages = queries.filter(q => q.includes('DISTINCT owner')).length;
   assert.equal(pages, Math.floor(2500 / OWNER_PAGE) + 1, 'owners are read from D1 in pages of OWNER_PAGE');
-  // The consumer side at the configured batch size: a sample of 4 batches (100
-  // owners, 200 trips) end to end; the full drain is the same code 100 times.
+  // The consumer side at the configured batch size: a sample of 100 owners (200
+  // trips) end to end; the full drain is the same code 25 times.
   await withFeedsDown(async () => {
-    const {value: {dead, stats}} = await quietly(() => drain(env, queue.messages().slice(0, 4 * CONSUMER.max_batch_size).map(m => m.body)));
+    const {value: {dead, stats}} = await quietly(() => drain(env, queue.messages().slice(0, 100 / OWNERS_PER_MESSAGE).map(m => m.body)));
     assert.equal(dead.length, 0);
-    assert.equal(stats.batches, 4);
+    assert.equal(stats.batches, 100 / OWNERS_PER_MESSAGE);
   });
   assert.equal(count(sql, 'alert_events'), 200, 'every trip of every delivered owner was checked');
   sql.close();
@@ -257,7 +259,7 @@ test('the cron handler queues checks when the binding is present, also when no f
   const pending = [];
   try {
     const {lines} = await quietly(async () => { await worker.scheduled({}, env, {waitUntil: p => pending.push(p)}); await Promise.all(pending); });
-    assert.equal(queue.messages().length, 4);
+    assert.deepEqual(queue.messages().flatMap(m => m.body.owners).length, 4);
     assert.ok(lines.some(l => l.includes('"event":"trip_check_schedule"') && l.includes('"action":"enqueued"')));
   } finally { globalThis.fetch = original; }
   sql.close();

@@ -3,9 +3,10 @@
 // TRIP_QUEUE the cron does nothing here and trip checks keep running from the
 // GitHub `notify` job through POST /api/jobs/check, as before.
 //
-//   cron (every 15 min) -> one message per owner with due trips, sent 100 at a
-//   time -> consumer (batches of 25) checks each owner's trips -> a message that
-//   keeps failing goes to the dead-letter queue.
+//   cron (every 15 min) -> reads the Coast Guard's bar report, then one message
+//   for every few owners with due trips -> consumer (one message a run) checks
+//   each owner's trips -> an owner whose check fails is sent again alone -> a
+//   message that keeps failing goes to the dead-letter queue.
 //
 // The clock starts the checks, never a new forecast: when the forecast stops,
 // "could not check" and a new NWS warning must still go out. A run that fails or
@@ -14,6 +15,7 @@
 // Every step is safe to repeat: alert events and push deliveries are claimed with
 // stable ids (server/trips.ts), so a re-delivered message, the manual job and the
 // queue can overlap without a second notification.
+import {refreshBarReport} from './bar-report-read.ts';
 import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache} from './trips.ts';
 import {db} from './http.ts';
@@ -21,22 +23,28 @@ import type {Env} from './env.ts';
 
 export const TRIP_QUEUE = 'skippercast-trip-checks';
 export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
-export interface TripCheckMessage {owner: string; /** Start of the quarter hour that queued it. */ slot: string}
+/** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
+export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number}
 
+/**
+ * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
+ * phone costs up to 10 when there is news, the run itself up to 4. An owner with more may still pass 50: D1 then refuses, and who is left is sent again alone.
+ */
+export const OWNERS_PER_MESSAGE = 4;
+export const TRIES = 4;             // checks of one owner in a quarter hour: the first, and max_retries more
 export const SEND_BATCH = 100;      // Queues accepts at most 100 messages per sendBatch
 export const OWNER_PAGE = 500;      // owners read from D1 per query
 export const SLOT_MS = 15 * 60000;
 export const STATE_KEY = 'trip_checks.slot';
 
-/** Send one message per owner with due trips, in bounded pages and batches. */
+/** Send the owners with due trips, OWNERS_PER_MESSAGE to a message, in bounded pages and batches. */
 export async function enqueueDueOwners(env: Env, queue: Queue<TripCheckMessage>, slot: string, now = Date.now()): Promise<{owners: number; batches: number}> {
   let after = '', owners = 0, batches = 0;
   for (;;) {
     const page = await ownersWithDueTrips(env, after, OWNER_PAGE, now);
-    for (let i = 0; i < page.length; i += SEND_BATCH) {
-      await queue.sendBatch(page.slice(i, i + SEND_BATCH).map(owner => ({body: {owner, slot}, contentType: 'json' as const})));
-      batches++;
-    }
+    const messages: MessageSendRequest<TripCheckMessage>[] = [];
+    for (let i = 0; i < page.length; i += OWNERS_PER_MESSAGE) messages.push({body: {owners: page.slice(i, i + OWNERS_PER_MESSAGE), slot}, contentType: 'json'});
+    for (let i = 0; i < messages.length; i += SEND_BATCH) { await queue.sendBatch(messages.slice(i, i + SEND_BATCH)); batches++; }
     owners += page.length;
     if (page.length < OWNER_PAGE) return {owners, batches};
     after = page.at(-1)!;
@@ -53,6 +61,8 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
   const claim = await db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value')
     .bind(STATE_KEY, slot, new Date(now).toISOString()).run();
   if (!claim.meta.changes) return {action: 'unchanged', slot};
+  // Read also when no trip is due: a restriction stays in force until a later report lifts it. It never throws; a failed read leaves what is stored.
+  await refreshBarReport(env, now);
   try {
     return {action: 'enqueued', slot, ...await enqueueDueOwners(env, env.TRIP_QUEUE, slot, now)};
   } catch (error) {
@@ -63,28 +73,46 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
 
+const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
+const waitSeconds = (attempt: number) => Math.min(300, 30 * attempt);
 /**
  * Consumer: check every due trip of each owner in the batch. A message is
- * acknowledged when its owner was checked (a held delivery is recorded in its
- * receipt and never resent blindly), retried when the check threw, and dropped
- * when its body is malformed. After max_retries Cloudflare moves it to the DLQ.
+ * acknowledged when its owners were checked (a held delivery is recorded in its
+ * receipt and never resent blindly). An owner whose check threw is sent again
+ * alone, so the others are not checked twice; a message with one owner is
+ * retried. After TRIES checks Cloudflare moves it to the DLQ. A malformed owner
+ * is dropped.
  */
 export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, env: Env, now = Date.now()): Promise<ConsumeResult> {
   const feeds: FeedCache = new Map();
   const out: ConsumeResult = {owners: 0, retried: 0, invalid: 0, checked: 0, changes: 0, delivered: 0, held: 0, in_app: 0};
   for (const message of batch.messages) {
-    const owner = message.body?.owner;
-    if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; message.ack(); continue; }
-    try {
-      const result = await checkOwnerTrips(env, owner, now, feeds);
-      for (const key of ['checked', 'changes', 'delivered', 'held', 'in_app'] as const) out[key] += result[key];
-      out.owners++;
-      message.ack();
-    } catch (error) {
-      out.retried++;
-      console.error('Trip check failed; message will be retried', {attempt: message.attempts, reason: String((error as Error).message).slice(0, 200)});
-      message.retry({delaySeconds: Math.min(300, 30 * message.attempts)});
+    const {owners, owner: single, slot, tried = 0} = message.body ?? {}, attempt = message.attempts + tried, failed: string[] = [];
+    // All its checks are used: one more retry only hands it to the dead-letter queue.
+    if (attempt > TRIES) { message.retry(); continue; }
+    const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];
+    for (const owner of list) {
+      if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; continue; }
+      try {
+        const result = await checkOwnerTrips(env, owner, now, feeds);
+        for (const key of ['checked', 'changes', 'delivered', 'held', 'in_app'] as const) out[key] += result[key];
+        out.owners++;
+      } catch (error) {
+        failed.push(owner);
+        out.retried++;
+        console.error('Trip check failed; the owner is checked again', {attempt, reason: reasonOf(error, owner)});
+      }
     }
+    if (failed.length && list.length === 1) { message.retry({delaySeconds: waitSeconds(attempt)}); continue; }
+    if (failed.length) {
+      try {
+        await env.TRIP_QUEUE!.sendBatch(failed.map(owner => ({body: {owners: [owner], slot: slot!, tried: attempt}, contentType: 'json' as const, delaySeconds: waitSeconds(attempt)})));
+      } catch (error) {
+        // Retrying the whole message would check the others twice. The next cron run queues these owners again.
+        console.error('Failed trip checks could not be queued again; the next cron run does it', {owners: failed.length, reason: reasonOf(error)});
+      }
+    }
+    message.ack();
   }
   console.log(JSON.stringify({event: 'trip_check_batch', queue: batch.queue, messages: batch.messages.length, ...out}));
   return out;

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d77d7a47-b647-44c9-b28d-c5cea5a9b119",
+  "id": "7d4f8275-07c5-4bc9-8936-ae5c542861a8",
   "prevId": "0a4ed4c1-55a1-408d-9582-e5ea0b698869",
   "tables": {
     "advisor_boats": {
@@ -1836,6 +1836,52 @@
           "isUnique": false
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "bar_reports": {
+      "name": "bar_reports",
+      "columns": {
+        "bar": {
+          "name": "bar",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "report": {
+          "name": "report",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "restriction": {
+          "name": "restriction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "missing": {
+          "name": "missing",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -5040,6 +5086,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "boat_length_ft": {
+          "name": "boat_length_ft",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "launch_point": {
           "name": "launch_point",
           "type": "text",
@@ -5071,13 +5124,6 @@
         },
         "updated_at": {
           "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "travel_mode": {
-          "name": "travel_mode",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

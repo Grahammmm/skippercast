@@ -30,7 +30,7 @@ export interface TripRow {
   id: string; owner: string; region: string; point: string; species: string; date: string;
   start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number;
   enabled: number; created_at: string; last_assessment: string | null; final_delivered_at: string | null;
-  boat_name: string | null; boat_sea: number | null; boat_wind: number | null; boat_chop_period: number | null;
+  boat_name: string | null; boat_sea: number | null; boat_wind: number | null; boat_chop_period: number | null; boat_length_ft: number | null;
   launch_point: string | null; targets: string | null; plan: string | null; status: string; updated_at: string | null;
   /** How they go (server/trip-zones.ts TRAVEL_MODES); null: saved without an answer. */ travel_mode: string | null;
 }

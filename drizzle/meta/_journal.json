@@ -180,8 +180,15 @@
     {
       "idx": 25,
       "version": "6",
-      "when": 1797977775580,
-      "tag": "0025_trip_travel_mode",
+      "when": 1797977018586,
+      "tag": "0025_bar_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797980324697,
+      "tag": "0026_trip_travel_mode",
       "breakpoints": true
     }
   ]

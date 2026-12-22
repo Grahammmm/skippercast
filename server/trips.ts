@@ -8,6 +8,8 @@ import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
 import type {FeedCache,TravelMode,ZoneReading} from './trip-zones.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
+import {refreshBarReport,storedBarState} from './bar-report-read.ts';
+import type {BarState} from './bar-report.ts';
 import {regions,deployment,regionById} from './config.ts';
 import {db,hash} from './http.ts';
 import {ClientError} from './errors.ts';
@@ -262,6 +264,11 @@ function publicFeed(feeds:FeedCache,url:string):Promise<ExternalJSON>{
   if(!feeds.has(url))feeds.set(url,readFeed(url).catch(()=>null));
   return feeds.get(url)!;
 }
+/** What is stored of the Coast Guard's reports, read once per check run. */
+function barState(env:Env,feeds:FeedCache):Promise<BarState|null>{
+  if(!feeds.has('bar'))feeds.set('bar',storedBarState(env));
+  return feeds.get('bar')!;
+}
 /** Launch and end, epoch ms: to the minute where the plan has one, else the first and last hour saved. Null: the date has no such hour. */
 export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|null{
   const hours=tripHours(trip),times=windowInstants(trip.date,zone,hours.start,hours.end);
@@ -271,10 +278,15 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
 }
 /** An assessment with the names of the NWS notices on the trip. No text reads the names yet. */
 type Checked=Assessment&{warnings?:string[]};
-const ADVISED='Applicable marine advisory';
-/** A warning that is known is said also when a zone could not be read or the forecast is missing. */
-function assess(trip:TripRow,region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,now:number):Checked{
-  const checked:Checked=assessTrip(trip,region,intel,daily?.regulations,zones.unread?null:zones.alerts,now,daily);
+const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
+/** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
+function assess(trip:TripRow,region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number):Checked{
+  const checked:Checked=assessTrip(trip,region,intel,daily?.regulations,zones.unread?null:zones.alerts,now,daily,bar),{entrance}=checked;
+  // A restriction for this boat counts as an NWS warning does. Reports that can't be read lift nothing: a trip they hold keeps the one it was told of.
+  if(entrance?.blocks&&(entrance.kind==='restricted'||previous?.issues?.includes(RESTRICTED))){
+    checked.issues.push(RESTRICTED);
+    if(checked.status==='within limits')checked.status='unverified';
+  }
   const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end);
   const known=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
   if(!known.length)return checked;
@@ -290,14 +302,14 @@ function hoursAhead(trip:TripRow,zone:string,now:number):TripRow{
 const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.status==='unverified';
 /**
  * What is worth a message. Until the day-before assessment every change is, as before. After it (`said`), and once the trip is out, only bad news:
- * a warning it did not have, a check that fails or works again and, before launch, a result that got worse. `previous` is what was last sent.
+ * a warning or entrance restriction it did not have, a check that fails or works again and, before launch, a result that got worse. `previous` is what was last sent.
  */
 function news(previous:Checked|null,current:Checked,{final,missed,said,out}:{final:boolean;missed:boolean;said:boolean;out:boolean}):string|null{
   const kind=alertDecision(previous,current,{final,missed});
   if(final||missed||!previous)return kind;
   // An assessment stored before the names were kept says only that there was a warning.
   const had=previous.warnings??(previous.issues.includes(ADVISED)?current.warnings:[]);
-  if(current.warnings?.some(name=>!had?.includes(name)))return kind??'update';
+  if(current.warnings?.some(name=>!had?.includes(name))||current.issues.includes(RESTRICTED)&&!previous.issues.includes(RESTRICTED))return kind??'update';
   if(!said&&!out||unchecked(previous)!==unchecked(current))return kind;
   return !out&&previous.call&&current.call&&gotWorse(previous.call,current.call)?kind:null;
 }
@@ -344,8 +356,9 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held')").bind(finalId,await hash(trip.id+':missed-final')).first());
   missed=missed&&!said;
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
-  const [intel,daily,zones]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds)]);
-  const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,now);let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
+  const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
+  let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
+  const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
@@ -388,9 +401,10 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
   return {checked:trips.length,changes:results.filter(r=>r.created).length,delivered:count('delivered'),held:count('held'),in_app:count('in_app')};
 }
 
-/** One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check). */
+/** One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check). The first page reads the bar report. */
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
-  const now=Date.now(),trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
+  const now=Date.now();if(!cursor)await refreshBarReport(env,now);
+  const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
   const feeds:FeedCache=new Map(),results=[];
   for(const trip of trips)results.push(await checkTrip(env,trip,now,feeds));
   await prune(env,now);

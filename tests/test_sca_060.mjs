@@ -101,7 +101,7 @@ test('enqueue failure waits for pruning and is made good only by the next quarte
   await run(env, nextSlot);
   await run(env, nextSlot);
   await drain();
-  assert.deepEqual(attempts, [now, nextSlot].map(at => [{owner: 'synthetic-owner', slot: new Date(at).toISOString()}]));
+  assert.deepEqual(attempts, [now, nextSlot].map(at => [{owners: ['synthetic-owner'], slot: new Date(at).toISOString()}]));
   assert.deepEqual(outcomes(points), [
     ['cron', cron, 'none', 'enqueue-failed', 'ok', 'disabled'],
     ['cron', cron, 'none', 'enqueued', 'ok', 'disabled'],
