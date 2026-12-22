@@ -252,8 +252,10 @@ export async function portWeather(region: Region, port: string, date: string, no
     const value = checked && row?.complete && block.day && block.ride !== 'unknown' &&
       rating && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap,
         rating.score - Number(row.rain > 0) - Number(row.temp < 50 || row.temp > 80)))) : null;
-    const sample = [at / 1000, rating?.wind ?? h?.wind ?? null, rating?.gust ?? h?.gust ?? null,
-      h?.wind_from ?? null, rating?.sea ?? h?.sea ?? null, h?.sea_period ?? null,
+    // With no seas, or no wind, there is no ride rating. The higher of the two models still counts for the other one.
+    const most = (...values: (number | null | undefined)[]) => values.reduce<number | null>((a, v) => typeof v === 'number' && (a === null || v > a) ? v : a, null);
+    const sample = [at / 1000, rating?.wind ?? most(h?.wind, h?.other_wind), rating?.gust ?? most(h?.gust, h?.other_gust),
+      h?.wind_from ?? null, rating?.sea ?? most(h?.sea, h?.other_sea), h?.sea_period ?? null,
       h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
     return {at, comfort: value, limited, sample, unread: row?.unread ?? {wind: true, height: true, period: true, sky: true}, fog: row?.fog ?? false,
       rough: block.ride === 'rough', thunder: row?.thunder ?? false};

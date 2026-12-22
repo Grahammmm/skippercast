@@ -63,3 +63,15 @@ test('a rough day stays at 0 with no forecast, says so, and a whole calm day is 
   const calm = await boat(DAYS.calm);
   assert.deepEqual([calm.value, calm.partial], [6, false]);
 });
+
+test('with both wave models missing, the stronger wind of the second model still counts', async () => {
+  const strong = d => { for (const i of ALL) { const {hourly} = d.intel.forecast.models.ecmwf_ifs025.data[d.point]; hourly.wind_speed_10m[i] = 26; hourly.wind_gusts_10m[i] = 34; } };
+  const noWaves = d => { for (const m of ['ncep_gfswave016', 'ecmwf_wam']) d.intel.forecast.models[m].data[d.point].hourly.wave_height.fill(null); };
+  const at = d => { d.point = d.intel.forecast.requested_points.findIndex(([id]) => id === 'central'); };
+  const whole = await scores(d => { at(d); strong(d); }, 'port-san-luis'), lost = await scores(d => { at(d); strong(d); noWaves(d); }, 'port-san-luis');
+  assert.ok(whole.find(m => m.mode === 'shore').value <= 3, 'the day is windy in the second model');
+  for (const [i, {mode, value, hours}] of lost.entries()) {
+    assert.ok(value <= whole[i].value, `${mode}: ${whole[i].value} became ${value}`);
+    hours.forEach((n, h) => assert.ok(n <= whole[i].hours[h], `${mode}, hour ${h}: ${whole[i].hours[h]} became ${n}`));
+  }
+});
