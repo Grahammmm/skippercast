@@ -29,3 +29,5 @@ const breakers = (event: string): number => Number(/\b(?:surf|rip current)\b/i.t
 /** The order for a trip from the beach (kayak, shore, spear): beach notices, then the rest, each most serious first; between equals the surf before the flood. */
 export const byBeach = (a: {readonly event: string}, b: {readonly event: string}): number =>
   Number(beachAlert(b.event)) - Number(beachAlert(a.event)) || bySeriousness(a, b) || breakers(b.event) - breakers(a.event);
+/** A notice about the air only: it says nothing about the water. The front planner leaves the same names out (release/rebuild-a/server/worker/regions.mjs); tests/test_land_alerts.mjs holds the two together. */
+export const airAlert = (event: string): boolean => /^(?:Frost|(?:Hard )?Freeze|(?:Extreme )?Cold(?: Weather)?|(?:Extreme |Excessive )?Heat|Air Quality|Air Stagnation) (?:Advisory|Watch|Warning|Alert)$/.test(event);

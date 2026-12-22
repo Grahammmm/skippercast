@@ -9,13 +9,28 @@ export interface LandZone {zone: string; name: string; checked: number | null; e
 
 const none = (): Promise<Response> => Promise.resolve(new Response(null, {status: 503}));
 
-/** The region's land zones as NWS has them now, or null when the check failed outright. Never an empty all-clear. */
-export async function landAlerts(region: string, request: (r: Request) => Promise<Response> = r => fetch(r), clock?: () => number): Promise<LandZone[] | null> {
-  const zones = landZones.get(region);
-  if (!zones?.length) return null;
+/** Southern California is one region here and six areas in the front planner's table: it reads all six. */
+const AREAS = new Map([['southern-california', ['santa-barbara-channel', 'channel-islands-north', 'santa-monica-palos-verdes', 'san-pedro-orange-county', 'outer-islands-borderland', 'san-diego']]]);
+const areasOf = (region: string): string[] => AREAS.get(region) ?? [region];
+/** A region's land zones, each once; none for a region the table does not know. */
+export const zonesFor = (region: string): string[] => [...new Set(areasOf(region).flatMap(area => landZones.get(area) ?? []))];
+
+async function readArea(area: string, request: (r: Request) => Promise<Response>, clock?: () => number): Promise<LandZone[]> {
+  const zones = landZones.get(area) ?? [];
   // The shared reader also asks for the forecast and the marine zones. Only the land request leaves here.
   const url = 'https://api.weather.gov/alerts/active?zone=' + [...zones].sort().join(',');
-  const read = regionalReads({areas: [{region, zones: [], point: '', xy: [0, 0]}], ports: []}, ((r: Request) => r.url === url ? request(r) : none()) as typeof fetch, clock);
-  const pack = await read(region) as {shore?: LandZone[]} | null;
-  return pack?.shore?.length ? pack.shore : null;
+  const read = regionalReads({areas: [{region: area, zones: [], point: '', xy: [0, 0]}], ports: []}, ((r: Request) => r.url === url ? request(r) : none()) as typeof fetch, clock);
+  const pack = zones.length ? await read(area) as {shore?: LandZone[]} | null : null;
+  return pack?.shore?.length ? pack.shore : zones.map(zone => ({zone, name: zone, checked: null, events: []}));
+}
+
+/** The region's land zones as NWS has them now, or null when the check failed outright. Never an empty all-clear. */
+export async function landAlerts(region: string, request: (r: Request) => Promise<Response> = r => fetch(r), clock?: () => number): Promise<LandZone[] | null> {
+  const rows = new Map<string, LandZone>();
+  for (const row of (await Promise.all(areasOf(region).map(area => readArea(area, request, clock)))).flat()) {
+    // Two areas can share a zone: the check that finished, or the one that knows a notice, stands for both.
+    const have = rows.get(row.zone);
+    if (!have || have.checked === null && (row.checked !== null || row.events.length)) rows.set(row.zone, row);
+  }
+  return [...rows.values()].some(row => row.checked !== null || row.events.length) ? [...rows.values()] : null;
 }

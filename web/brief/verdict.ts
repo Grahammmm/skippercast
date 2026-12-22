@@ -37,8 +37,7 @@ import {SHORE} from '../../packages/coast/src/shore-conditions.ts';
 import {SPEAR} from '../../packages/coast/src/spear.ts';
 import {zonedHour} from '../../packages/coast/src/date-format.ts';
 import {hazardStartMs} from '../../packages/coast/src/alert-window.ts';
-import {beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';
-import {notCoastal} from '../../release/rebuild-a/server/worker/regions.mjs';
+import {airAlert, beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';
 import type {Brief} from './types.ts';
 import {modelAgreement, type Agreement} from './agreement.ts';
 import {cap, englishClock, finite, verdictCopy, type VerdictCopy} from './verdict-copy.ts';
@@ -331,7 +330,7 @@ export function profileVerdict(brief: Brief, now: Date, tz: string, lang: Langua
   const rated = rows.filter(row => row.grade !== 'unknown');
   // A freeze or cold notice says nothing about the water, so it is not named beside a beach notice.
   const notices = beachNotices(brief, now.getTime(), tz, c), beach = brief.alerts.some(a => beachAlert(a.event)), first = notices ? {notices} : {};
-  const others = brief.alerts.filter(a => !beachAlert(a.event) && !(beach && notCoastal.test(a.event)));
+  const others = brief.alerts.filter(a => !beachAlert(a.event) && !(beach && airAlert(a.event)));
   if (!rated.length) return {...first, verdict: 'unknown', limit: c.unknown(rows.length ? 'noProfileWindow' : covered ? 'noDaylight' : 'noForecast'), held: null, window: label, windowBounds: bounds, score: null, basis: p, agreement: null};
   const worst = rated.reduce((a, b) => RANK[b.grade] > RANK[a.grade] ? b : a);
   const alert = brief.alerts[0];

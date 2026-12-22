@@ -5,7 +5,8 @@ import './helpers/spanish-ready.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {landAlerts} from '../server/land-alerts.ts';
+import {landAlerts, zonesFor} from '../server/land-alerts.ts';
+import {airAlert} from '../packages/coast/src/alert-order.ts';
 import {buildDaily} from '../packages/coast/src/daily.ts';
 import {slo} from '../packages/coast/src/counties.ts';
 import {buildCoastBrief, buildRegionalBrief, regionalReport} from '../web/brief/model.ts';
@@ -73,6 +74,32 @@ test('a land check that failed is null or unchecked, never an empty all-clear', 
   const broken = JSON.parse(SLO); broken.features.find(f => f.properties.event === CFA).properties.onset = 'soon';
   const [zone] = await ask(async () => answer(JSON.stringify(broken), at));
   assert.deepEqual([zone.checked, zone.events.map(e => e.name)], [null, [HSA]]);
+});
+
+test('every live region has land zones, and Southern California reads those of its six areas', async () => {
+  const live = JSON.parse(readFileSync(new URL('../dist/regions/index.json', import.meta.url), 'utf8')).regions;
+  assert.deepEqual(live.filter(({id}) => !zonesFor(id).length), []);
+  const at = secondsOf(SLO), asked = [], down = new Set();
+  // Each area's first zone has the saved notices; an area in `down` does not answer.
+  const ask = async r => { const zone = r.url.split('=')[1].split(',')[0]; asked.push(r.url); return down.has(zone) ? new Response('', {status: 500}) : answer(SLO.replaceAll('CAZ340', zone), at); };
+  const read = () => landAlerts('southern-california', ask, () => at), all = await read();
+  assert.equal(asked.length, 6);
+  assert.deepEqual(all.map(z => z.zone).sort(), ['CAZ043', 'CAZ087', 'CAZ349', 'CAZ350', 'CAZ354', 'CAZ362', 'CAZ366', 'CAZ549', 'CAZ550', 'CAZ552']);
+  assert.ok(all.every(z => z.checked === at));
+  // One area down: its own zones are not checked, and what the others know stays.
+  down.add('CAZ087');
+  const partial = await read();
+  assert.deepEqual(partial.filter(z => z.checked === null).map(z => z.zone), ['CAZ087']);
+  assert.ok(partial.some(z => z.events.some(e => e.name === HSA)));
+  for (const zone of ['CAZ349', 'CAZ549', 'CAZ354', 'CAZ043', 'CAZ366']) down.add(zone);
+  assert.equal(await read(), null);
+});
+
+test('the air-only names are the ones the front planner leaves out', () => {
+  const rule = /const notCoastal=(\/.*\/);/.exec(readFileSync(new URL('../release/rebuild-a/server/worker/regions.mjs', import.meta.url), 'utf8'))[1];
+  assert.ok(readFileSync(new URL('../packages/coast/src/alert-order.ts', import.meta.url), 'utf8').includes(`${rule}.test(event)`));
+  for (const event of ['Freeze Warning', 'Cold Weather Advisory', 'Air Quality Alert']) assert.ok(airAlert(event), event);
+  for (const event of [HSA, CFA, BHS, SCA, 'Wind Advisory', 'Dense Fog Advisory']) assert.ok(!airAlert(event), event);
 });
 
 test('Morro Bay: each screen names the High Surf Advisory first for every hour it covers, and not an hour after', () => {
