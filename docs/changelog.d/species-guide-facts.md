@@ -1,1 +1,1 @@
-- Species guide pages: open coast eating advice for queenfish and white croaker covers all adults, six rockfish pages carry the Santa Monica to Seal Beach servings, and surfperch pages name the April 1 to July 31 bay closure beside the best months.
+- Species guide pages: open coast eating advice for queenfish and white croaker covers all adults, six rockfish pages carry the Santa Monica to Seal Beach servings, and barred surfperch, corbina and scorpionfish pages now have eating advice, and surfperch pages name the April 1 to July 31 bay closure beside the best months.

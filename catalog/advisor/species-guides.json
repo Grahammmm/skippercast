@@ -26,13 +26,17 @@
       "guide": {
         "where": "The surf zone of open sandy beaches and pocket beaches. They also use bays and estuaries, in smaller numbers.",
         "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
-        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods."
+        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and six for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two servings of surfperch for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
         "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
-        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -73,12 +77,15 @@
       "guide": {
         "where": "Shallow, wave-washed sand in Southern California, and sometimes shallow bays. The guide suggests casting near sand crab beds and learning to spot corbina feeding in the white water.",
         "when": "July to September. The guide suggests an incoming high tide, early in the morning or in the hour before dusk.",
-        "bait": null
+        "bait": null,
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving a week for everyone. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
-        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -117,11 +124,13 @@
       "guide": {
         "where": "Hard bottom such as rocky reefs, pipes and wrecks. They range north to Santa Cruz but are common only south of Point Conception.",
         "when": "They feed mainly at night. Spawning runs from April to September and peaks in June and July.",
-        "bait": "They eat crustaceans, squid, octopus and small fish."
+        "bait": "They eat crustaceans, squid, octopus and small fish.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving a week for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
-        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
+        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {

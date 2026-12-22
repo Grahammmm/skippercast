@@ -74,6 +74,12 @@ test('a rockfish the open coast poster does not name gives the Santa Monica to S
   }
 });
 
+test('barred surfperch, corbina and scorpionfish carry the servings on the posters that name them', () => {
+  assert.match(guides['barred-surfperch'].guide.eat, /San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults.*two for women aged 18 to 49 and children, and six for other adults.*two servings of surfperch for everyone/);
+  assert.match(guides['california-corbina'].guide.eat, /open coast[^.]*one serving a week for everyone\. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two\./);
+  assert.match(guides['california-scorpionfish'].guide.eat, /Seal Beach Pier, the state suggests no more than one serving a week for everyone/);
+});
+
 test('advice for women aged 18 to 49 on the open coast cites the poster that gives that age', () => {
   for (const [key, g] of Object.entries(guides)) if (/open coast[^.]*18 to 49/i.test(g.guide.eat ?? '')) assert.ok(g.sources.includes(COAST_POSTER), key);
 });
