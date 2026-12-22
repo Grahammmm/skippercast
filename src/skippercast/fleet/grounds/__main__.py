@@ -189,9 +189,11 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     from ..config import load_region
 
     region = region or load_region(args.region)
-    ports = {p.id: p.point for p in region.ports if p.region == args.area}
+    # A port that belongs to no area is mapped by its own id: bands are per port, so it needs no neighbours.
+    ports = ({p.id: p.point for p in region.ports if p.region == args.area}
+             or {p.id: p.point for p in region.ports if p.id == args.area})
     if not ports:
-        return {"status": "failed", "reason": "no region port has that area"}
+        return {"status": "failed", "reason": "no region port has that area or id"}
     region_port = region_port or region_port_lookup(args.region)
     base = Path(args.out) if args.out else fleet_var() / args.region / "grounds"
     files = sorted(Path(p) for p in args.counts) if args.counts else sorted((base / "counts").glob("counts-*.jsonl"))
@@ -273,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--interval", type=float, default=10.0, help="seconds between requests to the publisher")
     z = sub.add_parser("zones", help="private zone map for one area and species group (no-track ports)")
     z.add_argument("--region", required=True, help="fleet region id (regions/<id>/fleet.json)")
-    z.add_argument("--area", required=True, help="the region config's port 'region' (the ports to map from)")
+    z.add_argument("--area", required=True, help="the region config's port 'region' (the ports to map from), or one port id")
     z.add_argument("--group", default="rcgl", choices=sorted(zones.GROUPS), help="species group")
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
     z.add_argument("--protected-source", required=True, help="catalog source id of the marine protected area layer")

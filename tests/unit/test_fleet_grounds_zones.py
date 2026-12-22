@@ -302,11 +302,11 @@ class ZonesCommandTest(unittest.TestCase):
                                     layer_url=CRFS_URL, areas_url=AREAS_URL)
             self.assertEqual((summary["zones"]["shown"], summary["trips_dropped_small_bands"]["summer"]), (0, 4))
 
-    def shown(self, windows, vessels, operators=()):
+    def shown(self, windows, vessels, operators=(), mapped="area-1", regions=("area-1", "area-1")):
         """Zones shown, and the unmatched trips, for stored count windows and one registry with two ports."""
         towns = {"Town A": "harbor-a", "Town B": "harbor-b"}
-        region = types.SimpleNamespace(ports=tuple(types.SimpleNamespace(id=p, point=PORT, region="area-1")
-                                                   for p in towns.values()), seasons={"summer": (6, 7, 8)})
+        region = types.SimpleNamespace(ports=tuple(types.SimpleNamespace(id=p, point=PORT, region=r)
+                                                   for p, r in zip(towns.values(), regions, strict=True)), seasons={"summer": (6, 7, 8)})
         get = layers([feature("1-1", 35.0, -120.02)])
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "counts"
@@ -322,7 +322,7 @@ class ZonesCommandTest(unittest.TestCase):
             registry.write_text(json.dumps({"operators": list(operators), "vessels": [
                 {"id": f"v{i}", "name": name, "port_id": port, "length_ft": 50, "operator_id": owner}
                 for i, (name, port, owner) in enumerate(vessels)]}))
-            args = argparse.Namespace(region="XX", registry=str(registry), area="area-1", group="rcgl", counts=None,
+            args = argparse.Namespace(region="XX", registry=str(registry), area=mapped, group="rcgl", counts=None,
                                       crfs_source="crfs-test", protected_source="areas-test", out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
             summary = cli.run_zones(args, get, region=region, region_port=towns.get, layer_url=CRFS_URL,
                                     areas_url=AREAS_URL)
@@ -340,6 +340,13 @@ class ZonesCommandTest(unittest.TestCase):
         # Two pages, one per port, are two boats: harbor A then has three.
         second = [other, ("2026-07-03", "Sea Star", "sea-star-b", "Town B")]
         self.assertEqual(self.shown([first, second], vessels), (1, 0))
+
+    def test_a_port_in_no_area_is_mapped_by_its_own_id(self):
+        rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A") for c in "abc"]
+        vessels = [(f"Boat {c}", "harbor-a", f"o{i}") for i, c in enumerate("abc")]
+        self.assertEqual(self.shown([rows], vessels, mapped="harbor-a", regions=(None, "area-1")), (1, 0))
+        # An area name wins over a port of the same name, so the area's other ports are never lost.
+        self.assertEqual(self.shown([rows], vessels, mapped="harbor-b", regions=("harbor-b", "harbor-b")), (1, 0))
 
     def test_one_owner_under_two_spellings_never_counts_as_two_owners(self):
         rows = [("2026-07-01", f"Boat {c}", f"boat-{c}", "Town A") for c in "abc"]
