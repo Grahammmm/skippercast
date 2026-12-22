@@ -25,7 +25,7 @@ function reviewed() {
 function wrangler(...args) {
   try {
     return execFileSync(WRANGLER, [...args, '--config', fileURLToPath(new URL('store.json', root))],
-      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000});
+      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, killSignal: 'SIGKILL'});
   } catch (error) {
     // Name the command and Cloudflare's code. Never forward Wrangler's own output.
     const code = /\[code: (\d+)\]/.exec(`${error.stderr ?? ''}${error.stdout ?? ''}`)?.[1];
@@ -33,19 +33,26 @@ function wrangler(...args) {
   }
 }
 
+function list(what) {
+  const text = wrangler(what, 'list', '--json');
+  // JSON.parse would quote the text in its own message.
+  try { return JSON.parse(text); } catch { throw Error(`wrangler ${what} list did not answer with JSON`); }
+}
+
 // The digest in the live version's message, '' when it has none, or null before the first release.
 function live() {
   let deployments;
   try {
-    deployments = JSON.parse(wrangler('deployments', 'list', '--json'));
+    deployments = list('deployments');
   } catch (error) {
     // Only "this Worker does not exist" means a first release. Anything else stops.
     if (error.code === '10007') return null;
     throw error;
   }
   const id = liveVersion(deployments);
-  const version = JSON.parse(wrangler('versions', 'list', '--json')).find(v => v.id === id);
-  return /^chat-store ([0-9a-f]{64}) /.exec(version?.annotations?.['workers/message'] ?? '')?.[1] ?? '';
+  const version = id && list('versions').find(v => v.id === id);
+  if (!version) throw Error('Cannot tell which Chat storage version is live');
+  return /^chat-store ([0-9a-f]{64}) /.exec(version.annotations?.['workers/message'] ?? '')?.[1] ?? '';
 }
 
 try {
