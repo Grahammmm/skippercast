@@ -6,6 +6,10 @@ This tool does not generate that page, change catalog status, fetch data, make
 navigation claims, or authorize publication. Machine-valid output is REVIEW
 REQUIRED; all human, legal, source and publication holds remain in force.
 
+Status (December 2026): the script and its tests were removed from `main` with the
+coast campaign. Run them from a worktree of commit `c95eada7b2b`. This page stays
+because `catalog/coast-seafloor-inventory.json` cites it as evidence.
+
 ## Interface
 
 Run the candidate script with three required absolute paths:

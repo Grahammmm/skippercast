@@ -1892,7 +1892,7 @@
 "coverage.intro":"Explora los límites de pesca de cada región publicada. Las zonas entre los recuadros quedan fuera de la cobertura.",
 "coverage.loading":"Cargando la lista de regiones…",
 "coverage.preview":"Vista previa",
-"coverage.previewDetail":"Vista previa (revisión incompleta; consulta el aviso)",
+"coverage.previewDetail":"Vista previa (revisión incompleta)",
 "coverage.skip":"Ir a cobertura",
 "coverage.skipped":"Regiones que no se pudieron dibujar: {n}.",
 "coverage.title":"Cobertura · SkipperCast",
