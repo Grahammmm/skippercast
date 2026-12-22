@@ -7,6 +7,11 @@ Writes, under ``<FLEET_VAR>/<region>/grounds/counts/`` (or ``--out``), mode 0600
 - ``boat-pages.json``: boat-page lengths by boat page, reused for ``BOAT_PAGE_MAX_AGE_DAYS`` so a boat
   page is read about twice a year (every match needs a length check, see ``match``).
 
+Matches are ``likely``, never confirmed (``match``). A name printed by another boat page at the same port or
+landing in any other window in the output directory counts as reused, and a boat page that matches another
+vessel in any other window is refused. ``zones`` does not use the stored
+matches: it matches every stored boat-day again against the one ``--registry`` it is given, so windows
+collected under an older registry or an older rule can never make one boat or owner count twice.
 Every page fetched (count pages and boat pages) is checked against the publisher's robots.txt first.
 Standard output is the counts-only summary: no boat names, vessel ids or per-boat dates. Exit status is
 1 when every day failed or robots.txt refuses the page, else 0 (failed days are listed in the summary).
@@ -15,7 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import date
 import json
 import os
@@ -100,6 +105,29 @@ def region_port_lookup(region_id: str) -> Callable[[str | None], str | None]:
     return lambda city: match_port(region, city)
 
 
+def read_rows(files: list[Path]) -> list[dict[str, Any]]:
+    return [json.loads(line) for path in files for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def boat_day(doc: dict[str, Any]) -> counts.BoatDay:
+    """A stored row as a boat-day without its catches (all ``match`` needs)."""
+    return counts.BoatDay(**{f.name: doc.get(f.name) for f in fields(counts.BoatDay) if f.name != "catches"})
+
+
+def match_doc(found: match.Match) -> dict[str, Any]:
+    return {**asdict(found), "matched": found.matched, "confidence": found.confidence}
+
+
+def rematch(rows: list[dict[str, Any]], registry: list[match.Vessel], lengths: dict[str, float],
+            region_port: Callable[[str | None], str | None]) -> list[dict[str, Any]]:
+    """``rows`` with every stored match replaced by a match against this one ``registry``."""
+    boat_days = [boat_day(row) for row in rows]
+    reused = match.reused_names(boat_days, region_port)
+    pairs = match.refuse_shared([(day, match.match(day, registry, lengths.get(day.boat_slug or ""), region_port,
+                                                   reused)) for day in boat_days])
+    return [{**row, "match": match_doc(found)} for row, (_, found) in zip(rows, pairs, strict=True)]
+
+
 def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
                region_port: Callable[[str | None], str | None] | None = None,
                today: date | None = None) -> dict[str, Any]:
@@ -110,19 +138,21 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
     registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
     region_port = region_port or region_port_lookup(args.region)
     results = counts.collect(dates, get, can_fetch)
-    # Reused names are judged over every printed boat; the registry is one state's fleet.
-    reused = match.reused_names(row for result in results for row in result.rows)
+    stem = f"{dates[0]}_{dates[-1]}"
+    out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
+    # Reused names and shared pages are judged over every printed boat of every collected window.
+    others = [boat_day(d) for d in read_rows([p for p in sorted(out.glob("counts-*.jsonl"))
+                                              if p.name != f"counts-{stem}.jsonl"])]
+    reused = match.reused_names([row for result in results for row in result.rows] + others, region_port)
     rows = [row for result in results for row in result.rows if row.state in (None, args.region)]
     out_of_region = sum(len(result.rows) for result in results) - len(rows)
-    out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
     pairs = [(row, match.match(row, registry, region_port=region_port, reused=reused)) for row in rows]
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
     pairs = match.refuse_shared([(row, match.match(row, registry, lengths.get(row.boat_slug or ""), region_port,
-                                                   reused)) for row in rows])
-    stem = f"{dates[0]}_{dates[-1]}"
+                                                   reused)) for row in [*rows, *others]])[:len(rows)]
     write_private(out / f"counts-{stem}.jsonl", "".join(
-        json.dumps({**row.to_json(), "match": {**asdict(found), "matched": found.matched}}, sort_keys=True) + "\n"
+        json.dumps({**row.to_json(), "match": match_doc(found)}, sort_keys=True) + "\n"
         for row, found in pairs))
     days = [{"date": r.date, "status": r.status, "rows": len(r.rows), "from_cache": r.from_cache, "error": r.error}
             for r in results]
@@ -130,7 +160,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
                "window": {"start": dates[0], "end": dates[-1], "days": len(dates)},
                "days": {s: sum(d["status"] == s for d in days) for s in ("ok", "not-published", "failed")},
                "registry_vessels": len(registry), "boat_pages": pages, "reused_names": len(reused),
-               "out_of_region_boat_days": out_of_region,
+               "out_of_region_boat_days": out_of_region, "match_confidence": match.CONFIDENCE,
                "match": match.summarize(pairs)}
     write_private(out / f"summary-{stem}.json", json.dumps({**summary, "day_detail": days}, indent=2,
                                                           sort_keys=True) + "\n")
@@ -162,7 +192,11 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     region_port = region_port or region_port_lookup(args.region)
     base = Path(args.out) if args.out else fleet_var() / args.region / "grounds"
     files = sorted(Path(p) for p in args.counts) if args.counts else sorted((base / "counts").glob("counts-*.jsonl"))
-    rows = [json.loads(line) for path in files for line in path.read_text(encoding="utf-8").splitlines() if line]
+    registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
+    store = base / "counts" / "boat-pages.json"
+    pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
+    rows = rematch(read_rows(files), registry, lengths, region_port)
     group = zones.GROUPS[args.group]
     trips, skipped = zones.load_trips(rows, port_of=lambda city: match.port_id(city, region_port),
                                       area_ports=ports, seasons=region.seasons, group=group)
@@ -201,7 +235,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                "owners_min": min((z["fleet"]["owners"] for z in shown), default=0)}
     method = {"min_boats": args.min_boats, "min_owners": args.min_owners, "decay_nm": args.decay_nm,
               "trip_range_nm": [list(r) for r in zones.TRIP_RANGE_NM], "track_data": "none",
-              "crfs_source": args.crfs_source, "crfs_layer": layer.get("name")}
+              "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name")}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
                                                          indent=1, sort_keys=True) + "\n")
     rings = {b.block: b.ring for b in blocks}
@@ -210,6 +244,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
          "properties": {"zone": z["zone"], "season": z["season"], "trips": z["fleet"]["trips"],
                         "boats": z["fleet"]["boats"], "owners": z["fleet"]["owners"],
                         "effort_ratio": z["score"]["effort_ratio"], "catch_ratio": z["score"]["catch_ratio"],
+                        "boat_identity": z["fleet"]["boat_identity"],
                         "strength": z["strength"]}} for z in shown]}) + "\n")
     write_private(out / f"crfs-{args.crfs_source}.json", json.dumps({"layer": layer, "bbox": bbox,
                                                                      "features": features}) + "\n")
@@ -231,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--area", required=True, help="the region config's port 'region' (the ports to map from)")
     z.add_argument("--group", default="rcgl", choices=sorted(zones.GROUPS), help="species group")
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
+    z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")
     z.add_argument("--min-boats", type=int, default=3)

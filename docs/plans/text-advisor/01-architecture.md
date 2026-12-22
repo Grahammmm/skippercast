@@ -72,7 +72,7 @@ server and a Cloudflare Tunnel.
 6. **Send** through the channel adapter the contact is on. Every outbound
    message is an `advisor_messages` row (direction `out`) written *before* the
    send with status `sending`, then `sent` or `failed` with the provider id.
-   A retry never resends a message already `sent`.
+   A retry never resends a message already `sent` or still `sending`.
 7. **Record** one `llm` analytics point per model call (feature
    `advisor:<intent>`), one `advisor_turn` point per processed message (counts
    and timings only), and nothing identifying.
@@ -265,6 +265,11 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
 - Every row the consumer writes has a deterministic id derived from
   `(message_id, action_index)` so a retried message cannot double-send,
   double-post or double-draft.
+- Whoever writes an outbound row `sending` holds its claim (`send_until`) and
+  may hand the text to the provider for 45 s (`SEND_MS`), no longer: the time is
+  checked right before every provider call (`channels/claim.ts`). Only that
+  sender clears the claim. If it dies, the cron marks the row `unknown` once the
+  time is up (AGE-6621).
 - A send that fails after the provider accepted it (timeout) is marked
   `unknown`; the next cron run reconciles by querying the provider
   (BlueBubbles `GET /api/v1/message/:guid`, Twilio message status) before any retry.

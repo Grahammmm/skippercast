@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const R = await import('../scripts/advisor/rekey-phones.mjs');
-const {deriveKeys, phoneHash, encryptPhone, decryptPhone} = await import('../server/advisor/contacts.ts');
+const {deriveKeys, phoneHash, encryptPhone, decryptPhone, forgetContact, findOrCreateContact} = await import('../server/advisor/contacts.ts');
+const {checkOutbound} = await import('../server/advisor/outbound-guard.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const OLD = Buffer.alloc(32, 7).toString('base64'), NEW = Buffer.alloc(32, 9).toString('base64');
@@ -77,6 +78,19 @@ dbTest('rekey --apply: every number re-hashed and re-encrypted under the new key
   const again = harness(sql);
   assert.equal(await R.main(['--apply'], again.deps), 0);
   assert.match(again.lines.join('\n'), /contacts to re-key: 0; already under the new key: 3/);
+});
+
+// AGE-6621: STOP then FORGET ME leaves an opt-out record; a new key must still recognise the number.
+dbTest('rekey --apply carries over a number that opted out and was then erased', async () => {
+  const {sql, db} = await seed();
+  sql.prepare("UPDATE advisor_contacts SET status='stopped' WHERE id='c1'").run();
+  await forgetContact(db, undefined, 'c1');
+  const h = harness(sql);
+  assert.equal(await R.main(['--apply'], h.deps), 0, h.lines.join('\n'));
+  assert.match(h.lines.join('\n'), /Re-keyed 3 contact\(s\)/);
+  const keys = await deriveKeys(NEW), recipientHash = await phoneHash(keys, NUMBERS[0]);
+  assert.deepEqual(await checkOutbound(db, {globalDailyCold: 50}, {kind: 'crew_invite', recipientHash, origin: 'x', now: 0}), {ok: false, reason: 'stopped'});
+  assert.equal((await findOrCreateContact(db, keys, {e164: NUMBERS[0]})).status, 'stopped', 'their next text is still silent');
 });
 
 dbTest('rekey refuses to write when a row decrypts with neither key, and a failed transaction changes nothing', async () => {

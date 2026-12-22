@@ -269,7 +269,7 @@ dbTest('consent: YES records the time and message id; any other reply declines o
 dbTest('consent: only the owner; a crew member asking to revoke is told so and nothing changes', async () => {
   const {sql, env} = setup({contact: {role: 'crew', boat_id: 'b1'}});
   addBoat(sql, {id: 'b1', slug: 'sea-example', name: 'Sea Example', owner: 'owner', consent: iso(T0 - DAY)});
-  const r = await run(env, contactRow(sql), inbound(sql, 'revoke'));
+  const r = await run(env, contactRow(sql), inbound(sql, 'stop posting my photos'));
   assert.deepEqual([r.intent, texts(r)], ['consent.not_owner', ["Only the boat's owner can change that."]]);
 });
 
