@@ -376,11 +376,6 @@ jobs:
           # The synthetic merge commit and its first parent: the deterministic-test lint and the
           # PR dependency audit selector diff HEAD^1..HEAD.
           fetch-depth: 2
-      # The frozen subsystem-retirement.manifest.json source is older than this
-      # shallow checkout. Fetch that exact snapshot before the offline tests;
-      # keep its hashes/ownership assertions and the small checkout unchanged.
-      - name: Fetch frozen inventory source for offline validation
-        run: git fetch --no-tags --depth=1 origin 351e321dd8c7b3ef82b149d2bb9476fbe337e180
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -498,6 +493,10 @@ jobs:
             if [ "$path" != tests/test_contrast_ci_adoption.mjs ]; then files+=("$path"); fi
           done
           node --test "${files[@]}"
+      # Some scripts are only started by Node tests. Those tests run on this Python too.
+      - name: Node tests that start Python
+        if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
+        run: node --test $(grep -lE "python3?['\"]" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
         if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'

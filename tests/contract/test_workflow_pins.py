@@ -72,7 +72,8 @@ class WorkflowPinTests(unittest.TestCase):
                 for step in check['steps']}
         self.assertLessEqual({leg for legs in tied.values() for leg in legs},
                              set(check['strategy']['matrix']['python']))
-        for suite in ('Python tests without GIS packages', 'Forecast handling and GPX checks'):
+        for suite in ('Python tests without GIS packages', 'Forecast handling and GPX checks',
+                      'Node tests that start Python'):
             self.assertEqual(len(tied[suite]), 1, suite)
 
     def test_actions_are_pinned_to_commit_shas(self):
