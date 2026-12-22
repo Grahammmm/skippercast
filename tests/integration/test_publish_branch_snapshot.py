@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from tests._support import ROOT
@@ -208,6 +209,68 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(self.git('status', '--porcelain', '--untracked-files=no', cwd=self.checkout), '')
         self.assertEqual(self.git('ls-remote', 'origin', cwd=self.checkout), '')
         self.assertEqual(self.run_script('--load', 'data', 'var/published').returncode, 1)
+
+    def forecast_cycle(self, run, now):
+        """The real publish_forecasts.sh, as one cycle of the live job runs it. Only the two model builders are fakes:
+        like the real ones they write a new index.json every time, and new tiles only for a new model run."""
+        python = self.base / 'bin' / 'python'
+        if not python.exists():
+            python.parent.mkdir()
+            python.write_text(f'''#!/bin/sh
+case "$2" in
+  skippercast.forecast.build)
+    mkdir -p var/forecasts/gfs_global
+    printf '%s' "$RUN" > var/forecasts/gfs_global/manifest.json
+    printf '{{"generated_at": "%s", "models": {{}}}}' "$NOW" | tee var/forecasts/index.json
+    touch -d "$NOW" var/forecasts/index.json var/forecasts/gfs_global/manifest.json ;;
+  skippercast.forecast.ensemble) echo '{{}}' ;;
+  *) exec '{sys.executable}' "$@" ;;
+esac
+''')
+            python.chmod(0o755)
+            for name in ('scripts/publish_forecasts.sh', 'scripts/publish_branch_snapshot.sh', 'scripts/publish_branch_r2.sh',
+                         'docs/forecast-data.md'):
+                (self.checkout / name).parent.mkdir(exist_ok=True)
+                shutil.copy(ROOT / name, self.checkout / name)
+        env = {key: value for key, value in self.env.items() if not key.startswith('CLOUDFLARE_') and key != 'FORCE'}
+        return subprocess.run(['bash', 'scripts/publish_forecasts.sh'], cwd=self.checkout, capture_output=True, text=True, timeout=60,
+                              env={**env, 'RUN': run, 'NOW': now, 'PATH': f'{python.parent}{os.pathsep}{env["PATH"]}'})
+
+    def test_every_cycle_of_a_live_job_can_publish_a_new_forecast_run(self):
+        # 2026-12-21: once a cycle had found nothing new, every later cycle of the job was refused as "dirty", so a new
+        # run waited for the next job, up to six hours.
+        for now, run, new in (('22:37', '12Z', True), ('23:07', '12Z', False), ('23:37', '12Z', False),
+                              ('00:07', '18Z', True), ('00:37', '18Z', False)):
+            with self.subTest(now=now):
+                out = self.forecast_cycle(run, now)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn('Published new forecast tiles' if new else 'Forecast tiles unchanged', out.stdout)
+                self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], run)
+                self.assertEqual(self.remote_commits('forecasts'), 1)
+        self.assertIn('00:07', self.remote_files('forecasts')['index.json'])  # a cycle with nothing new pushes nothing
+
+    def test_a_forecast_push_that_fails_is_made_good_by_the_next_cycle(self):
+        hook = self.origin / 'hooks' / 'pre-receive'
+        hook.parent.mkdir(exist_ok=True)
+        for now, retry, run in (('22:37', '23:07', '12Z'), ('00:07', '00:37', '18Z')):  # the first ever publish, and a later one
+            hook.write_text('#!/bin/sh\nexit 1\n')
+            hook.chmod(0o755)
+            self.assertNotEqual(self.forecast_cycle(run, now).returncode, 0)
+            hook.unlink()
+            out = self.forecast_cycle(run, retry)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], run)
+
+    def test_forecast_cleanup_never_touches_the_checkout_around_a_plain_folder(self):
+        (self.checkout / 'tracked.txt').write_text('main')
+        self.git('add', 'tracked.txt', cwd=self.checkout)
+        self.git('commit', '-q', '-m', 'main', cwd=self.checkout)
+        (self.checkout / 'tracked.txt').write_text('work in progress')
+        (self.checkout / 'var' / 'forecasts-published').mkdir(parents=True)
+        out = self.forecast_cycle('12Z', '22:37')
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn('not a published-feed repository', out.stderr)
+        self.assertEqual((self.checkout / 'tracked.txt').read_text(), 'work in progress')
 
 
 class WiringTests(unittest.TestCase):

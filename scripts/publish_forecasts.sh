@@ -8,6 +8,12 @@ out=var/forecasts
 pub=var/forecasts-published
 mkdir -p var
 
+# This folder only carries "$out" to the branch. What an earlier cycle of this job left in it (a new index.json without
+# a new run, or tiles whose push failed) was never published, and --load refuses a changed folder in every later cycle.
+if [ -e "$pub/.git" ]; then
+  git -C "$pub" reset -q --hard
+  git -C "$pub" clean -q -fdx
+fi
 # Reloaded only when another job (the manual Forecast tiles workflow) published.
 bash scripts/publish_branch_snapshot.sh --load forecasts "$pub"
 
@@ -49,7 +55,6 @@ if git -C "$pub" diff --cached --name-only | grep -qv -e '^index.json$' -e '^REA
   bash scripts/publish_branch_snapshot.sh forecasts "$pub" "SkipperCast forecast tiles $(date -u +%Y-%m-%dT%H:%MZ)"
   echo "Published new forecast tiles."
 else
-  git -C "$pub" reset -q
   echo "Forecast tiles unchanged."
 fi
 # Sync R2 every run, not only when tiles changed, so a new or emptied bucket fills
