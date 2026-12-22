@@ -686,17 +686,21 @@ def live_positions_paused(root: Path, now_ms: int) -> bool:
     return automatic_pause
 
 
-def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str = "aisstream",
+def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str | None = None,
         window: tuple[int, int] | None = None, mmsis: Iterable[int] | None = None,
         hook_table: Mapping[str, Callable] | None = None, allow_prune: bool = False,
         expected_targets: Mapping[int, VesselRef] | None = None,
         clock: Callable[[], float] | None = None) -> dict:
     """One processor run (module docstring); ``window`` re-runs only that departure window.
 
+    ``source`` is the region's ``ais.source`` when not given (aisstream if that source has no store here).
+
     ``clock`` (seconds) is read again just before each retention step (live store, then backfill
     store) to decide the region's live-feed pause, whatever ``source`` the run processes, so a
     run that starts before the aisstream cutoff and reaches retention after it keeps history; a
     fixed ``now_ms`` without a ``clock`` holds that time throughout."""
+    if source is None:
+        source = region.ais.source if region.ais.source in STORES else "aisstream"
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r} yet")
     if clock is None:
@@ -777,8 +781,7 @@ def main(argv=None) -> int:
             zone = ZoneInfo(region.timezone)
             window = tuple(round(datetime.combine(d, dtime(0), zone).timestamp() * 1000)
                            for d in (args.start, args.end + timedelta(days=1)))
-        source = args.source or (region.ais.source if region.ais.source in STORES else "aisstream")
-        counts = run(region, Worker(worker_base()), source=source, window=window, mmsis=args.mmsi,
+        counts = run(region, Worker(worker_base()), source=args.source, window=window, mmsis=args.mmsi,
                      allow_prune=args.allow_prune)
     except (FleetConfigError, WorkerError, ValueError) as error:
         print(f"fleet ais process: {error}", file=sys.stderr)

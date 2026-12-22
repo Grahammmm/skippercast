@@ -179,13 +179,19 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(match.SOURCE_URLS['open-waters'], 'https://openwaters.io/ais/')
 
     def test_the_scheduled_run_follows_the_regions_primary_source(self):
+        self.fill('aishub')
+        self.incumbent.write(positions=track())
         for primary, argv, expected in (('aisstream', [], 'aisstream'), ('open-waters', [], 'open-waters'),
                                         ('local-nmea', [], 'aisstream'), ('open-waters', ['--source', 'aisstream'], 'aisstream')):
-            region = replace(REGION, ais=replace(REGION.ais, source=primary, sources=(primary,)))
-            with self.subTest(primary=primary, argv=argv), mock.patch.object(process, 'load_region', return_value=region), \
-                    mock.patch.object(process, 'run', return_value={}) as run, mock.patch('builtins.print'):
+            region, worker = replace(REGION, ais=replace(REGION.ais, source=primary, sources=(primary,))), FakeWorker()
+            with self.subTest(primary=primary, argv=argv), \
+                    mock.patch.object(process, 'load_region', return_value=region), \
+                    mock.patch.object(process, 'Worker', return_value=worker), mock.patch.object(process, 'hooks', return_value={}), \
+                    mock.patch.object(process, 'ais_root', return_value=self.root), mock.patch('builtins.print'), \
+                    mock.patch.object(process.time, 'time', return_value=self.now / 1000):
+                (self.root / 'state.sqlite').unlink(missing_ok=True)
                 self.assertEqual(process.main(['--region', 'CA', *argv]), 0)
-                self.assertEqual(run.call_args.kwargs['source'], expected)
+                self.assertEqual({t['source'] for b in worker.posts('activity', 'trips') for t in b['trips']}, {expected})
 
 
 if __name__ == '__main__':
