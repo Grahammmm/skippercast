@@ -35,6 +35,9 @@
     busy = true;
     await new Promise(done => setTimeout(done, wait));
     if (retry) try { await import(app); busy = false; return; } catch { /* Still missing. */ }
+    // A dropped file is the starter's work (slow-start.js): it fetches each one, then reopens. Do not reload under it.
+    // It sends 'sc-missing' for a file this version of the site does not have, and that comes back here.
+    if (retry && window.guestReopen?.()) { busy = false; return; }
     if (navigator.onLine === false || !reloadOnce()) { explain(); busy = false; }
   }
   // A module script reports a missing file anywhere in its graph as an error on its own element.

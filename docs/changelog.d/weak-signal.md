@@ -1,0 +1,1 @@
+- On a weak signal, the app opens your saved copy after three seconds instead of a blank screen, and keeps trying on a slow or dropping first visit. A port with no forecast now labels its fishing score as a season guide, and the offline map shows when its forecast was saved.

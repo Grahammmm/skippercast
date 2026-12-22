@@ -145,15 +145,41 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
   return row!;
 }
 
-/** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked. True if it changed. */
-export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const r = await db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(now.toISOString(), requireId(contactId)).run();
-  return (r.meta.changes ?? 0) > 0;
+/**
+ * What a STOP writes, for one batch: an admin may lift a block at this moment, and the STOP must be in the status or in what
+ * unblocking restores (admin/skippers.ts setBlocked). `messageId`: only if that text was stored (inbound.ts).
+ */
+export function stopWrites(db: D1Database, contactId: string, at: string, messageId: string | null = null): D1PreparedStatement[] {
+  const id = requireId(contactId), stored = '(? IS NULL OR EXISTS (SELECT 1 FROM advisor_messages WHERE id=?))';
+  return [
+    db.prepare(`UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active' AND ${stored}`).bind(at, id, messageId, messageId),
+    db.prepare(`UPDATE job_state SET value='stopped',updated_at=? WHERE key=? AND ${stored}`).bind(at, `advisor.block.${id}`, messageId, messageId),
+  ];
 }
-/** START reactivates a stopped contact. It never lifts an admin block. True if it changed. */
-export async function applyStart(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const r = await db.prepare("UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped'").bind(now.toISOString(), requireId(contactId)).run();
-  return (r.meta.changes ?? 0) > 0;
+/** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it changed. */
+export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
+  const [stopped] = await db.batch(stopWrites(db, contactId, now.toISOString()));
+  return (stopped!.meta.changes ?? 0) > 0;
+}
+/**
+ * START reactivates a stopped contact, unless they sent a STOP after it. The queue does not keep order, so the START `messageId`
+ * (or a YES that counts as one) can be handled after a STOP sent later (AGE-6621). Their later texts are read, not the saved
+ * intent: a STOP from someone who had stopped already has none. The update counts those texts again, so one that
+ * arrives in between is read too. It never lifts an admin block. True if it changed.
+ */
+export async function applyStart(db: D1Database, contactId: string, messageId: string, now: Date = new Date()): Promise<boolean> {
+  const id = requireId(contactId);
+  const later = `FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment'
+    AND (created_at,rowid)>(SELECT created_at,rowid FROM advisor_messages WHERE id=?)`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const texts = (await db.prepare(`SELECT body ${later}`).bind(id, messageId).all<{body: string | null}>()).results;
+    if (texts.some(m => parseCommand(m.body ?? '') === 'stop')) return false;
+    const r = await db.prepare(`UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped' AND (SELECT COUNT(*) ${later})=?`)
+      .bind(now.toISOString(), id, id, messageId, texts.length).run();
+    if (r.meta.changes) return true;
+    if (!await db.prepare("SELECT 1 AS x FROM advisor_contacts WHERE id=? AND status='stopped'").bind(id).first()) return false;
+  }
+  throw Error('texts kept arriving while START was saved');   // the queue delivers the START again
 }
 
 /** The deterministic advisor_reviews id: sha256(kind:ref_id:reason)[:32] (02 § advisor_reviews). */
@@ -242,9 +268,11 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   statements.push(db.prepare('DELETE FROM advisor_trip_outcomes WHERE contact_id=?').bind(id));
   // The other job_state keys named by the contact's id, which the 30-day age rule would otherwise keep: a pending
   // skipper flow and what it has typed so far (intake/skippers.ts flowKey), its own pending web phone link
-  // (tools/offer_text_link.ts linkKey) and an admin block's saved status (admin/skippers.ts BLOCK_PREFIX). Then any
+  // (tools/offer_text_link.ts linkKey) and an admin block's saved status (admin/skippers.ts BLOCK_PREFIX). An opt-out
+  // that waits to be stored (channels/claim.ts stopWaitKey) finds the contact gone and starts again. Then any
   // web visitor's pending link to this contact's number: that row holds the number's hash and this contact's id.
   statements.push(db.prepare('DELETE FROM job_state WHERE key IN (?,?,?)').bind(`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.block.${id}`),
+    db.prepare('DELETE FROM job_state WHERE key>? AND key<?').bind(`advisor.stopwait.${id}.`, `advisor.stopwait.${id}/`),
     db.prepare(`DELETE FROM job_state WHERE key LIKE 'advisor.link.%'
       AND (CASE WHEN json_valid(value) THEN json_extract(value, '$.phone_contact_id') END)=?`).bind(id));
   // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP

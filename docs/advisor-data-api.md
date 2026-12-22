@@ -42,6 +42,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `portAliases` | `catalog/advisor/port-aliases.json` | port name aliases |
 | `speciesSynonyms` | `catalog/advisor/species-synonyms.json` | species name synonyms |
 | `mpaNotice` | `catalog/advisor/mpa-notice.json` | MPA notice per region |
+| `protectedAreas` | `catalog/advisor/protected-areas.json` | every marine protected area and special closure (14 CCR 632(b)): what a visitor may take there |
 | `publicGrounds` | `catalog/advisor/public-grounds.json` | allowlisted public grounds |
 | `datedRules` | `catalog/advisor/dated-rules.json` | dated rule changes |
 | `protectedSpecies` | `catalog/advisor/protected.json` | must-release species |
@@ -132,7 +133,7 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `get_conditions` | data | `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
 | `get_best_bets` | data | `dailyFeed`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
 | `get_approach` | data | `audiencePlaybook`, `speciesDrivers`, `speciesExtra`, `dailyFeed`, `regionConfig`, `homePorts` |
-| `get_rules` | data | `datedRules`, `mpaNotice`, `regionConfig`, `rulesFor`, species catalogs |
+| `get_rules` | data | `datedRules`, `mpaNotice`, `protectedAreas`, `regionConfig`, `rulesFor`, species catalogs |
 | `get_species` | data | `speciesCatalog`, `speciesExtra`, `lookalikes`, `protectedSpecies`, `speciesKb` |
 | `get_strategy` | data | `primaryStrategies`, `searchMethods`, `targets`, `publicGrounds`, `regionConfig`, `searchPlans` |
 | `get_trips` | data | `homePorts`, `verifiedBoats`, `boatTripTypes`, `verifiedBoatCount` |

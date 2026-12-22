@@ -1,6 +1,6 @@
 --- a/app.js
 +++ b/app.js
-@@ -56,7 +56,7 @@
+@@ -79,7 +79,7 @@
  let watches={};
  let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
  const wide=matchMedia('(min-width:760px)');
@@ -9,17 +9,28 @@
  let switchedHabitat=false;
  // The last unsuccessful manual check belongs to the open place, even
  // when Notifications redraws the screen at the next minute.
-@@ -143,6 +143,9 @@
+@@ -166,14 +166,16 @@
  
  // Start the planner alongside the directory and any linked forecast.
  const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
+-// A module that failed to download stays failed in this page. Reopen it
+-// (scripts/guest/slow-start.js). The files that did arrive are kept.
 +// The page's own guard (scripts/guest/open-guard.js) retries, then reloads once.
 +const missing=()=>dispatchEvent(new Event('sc-missing'));
-+planner.catch(missing);
++// A module that failed to download stays failed in this page. Reopen it. The files that did arrive are kept.
+ let reopening=false;
+ planner.catch(()=>{
+-  // That file may still be on its way. Leave word, so it reopens on arrival.
++  // The starter (scripts/guest/slow-start.js) may still be on its way. Leave word, so it reopens on arrival.
+   document.documentElement.setAttribute('data-reopen','');
+   reopening=globalThis.guestReopen?.() ?? false;
+-  if(reopening)slow();
++  // With no starter, or none of its three turns left, the page's own guard (scripts/guest/open-guard.js) takes over.
++  if(reopening)slow();else missing();
+ });
  // A directory link can change the fragment while those imports are in
  // flight. Before the directory arrives, start() reads the latest URL.
- window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
-@@ -464,7 +467,7 @@
+@@ -496,7 +498,7 @@
      import('./picker.js').then(mod=>{
        picker=mod;
        if(page===generation)render(reset);
@@ -28,7 +39,7 @@
      return;
    }
    // A picker may finish loading after midnight. Keep the visitor’s
-@@ -560,10 +563,13 @@
+@@ -592,10 +594,13 @@
            return;
          }
          if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
@@ -43,7 +54,7 @@
        element('legend').textContent=tr('Map unavailable. Reconnect to open the overview.');
        if(incoming && !incoming.failed)warn('courseOffline');
      });
-@@ -1070,7 +1076,7 @@
+@@ -1104,7 +1109,7 @@
        return;
      case 'pin': {
        const pick=c.pick;
@@ -85,7 +96,7 @@
  
 --- a/views.js
 +++ b/views.js
-@@ -100,7 +100,7 @@
+@@ -103,7 +103,7 @@
  }
  export function metrics(r) {
    return html`<div class="measures">

@@ -50,7 +50,8 @@ export type Command = 'stop' | 'start' | 'help' | 'forget' | 'delete' | 'export'
  * forget-me prompt asks for it). `revoke` is one of the seven opt-out words US
  * rules name (47 CFR 64.1200(a)(10)); from a boat's owner it also withdraws the
  * photo consent (engine.ts). Not STOP words: `cancelar` withdraws a pending
- * report (intake/reports.ts), and `baja` is also where someone fishes.
+ * report (intake/reports.ts), and `baja` is also where someone fishes. An
+ * opt-out in other words is STOP too (OPT_OUT below).
  */
 export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
   stop: 'stop', stopall: 'stop', unsubscribe: 'stop', cancel: 'stop', end: 'stop', quit: 'stop', alto: 'stop', parar: 'stop',
@@ -67,10 +68,76 @@ export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
 /** The text as commands compare it: trimmed, lower-cased, inner spaces collapsed, trailing . ! removed. */
 export const normalizeCommand = (text: string): string => String(text ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!¡]+$/u, '').replace(/^¡/u, '').trim();
 
+/**
+ * Opt-outs in other words, by language. US rules count any reply a reasonable person would take for one (47 CFR
+ * 64.1200(a)(10)), and our Spanish texts themselves say "darte de baja". The whole message, or every sentence of it, has to be
+ * the request, so "stop by the dock", "Stop, the bite is on" and "no más viento" stay fishing talk, and "stop posting my
+ * photos" stays about the photos.
+ */
+const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
+  en: [
+    /^(?:stop|unsubscribe|opt out)$/,                     // "can you stop?": optOutLanguage drops the rest
+    /^(?:stop|quit) (?:texting|messaging|contacting)(?: me| us| (?:my|this) (?:phone|number))?(?: any ?more| again)?$/,
+    /^(?:stop|quit) sending(?: me| us)?(?: these| any| any more| more| all| your| the)? (?:texts?|messages?|sms)(?: any ?more)?$/,
+    /^stop (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
+    /^(?:dont|do not) (?:text|message|contact) (?:me|us|(?:my|this) (?:phone|number))(?: any ?more| again| ever again)?$/,
+    /^no more (?:texts?|messages?|sms)$/,
+    /^(?:i want to |i would like to |id like to )(?:stop|unsubscribe|opt out)$/,
+    /^(?:unsubscribe me|opt me out|remove me|remove my number|leave me alone)$/,
+    /^(?:unsubscribe(?: me)?|opt(?: me)? out) (?:from|of) (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
+    /^(?:remove me from|take me off) (?:this|the|your) list$/,
+    /^i (?:dont|do not) want (?:to (?:get|receive) )?(?:any |these |your |more )*(?:texts?|messages?|sms)(?: any ?more)?$/,
+  ],
+  es: [
+    /^(?:alto|parar)$/,
+    /^(?:quiero |quisiera )?(?:darme|dame|deme|denme|dar|darse) de baja$/,
+    /^(?:deja|deje|dejen|para|pare|paren) de (?:escribirme|textearme)$/,
+    /^(?:deja|deje|dejen|para|pare|paren) de (?:mandarme|enviarme|mandar|enviar) (?:mas )?(?:mensajes|textos|sms)$/,
+    /^(?:ya )?no me (?:escribas|escriba|escriban)(?: mas| nunca mas)?$/,
+    /^(?:ya )?no me (?:mandes|mande|manden|envies|envie|envien) (?:mas|nada mas|(?:mas )?(?:mensajes|textos|sms)(?: mas)?)$/,
+    /^(?:ya )?no (?:quiero )?(?:recibir )?mas (?:mensajes|textos|sms)$/,
+    /^(?:ya )?no quiero (?:recibir )?(?:mensajes|textos|sms)$/,
+  ],
+};
+const POLITE_START = /^(?:(?:please|pls|plz|just|i said|por favor|(?:can|could|will|would) (?:you|u)) )+/, POLITE_END = /(?: (?:please|pls|plz|now|thanks|thank you|por favor|gracias))+$/;
+
+/** A plain STOP word with a "please", or said twice. */
+const STOP_WORD = /^(?:(?:please|pls|plz) )*(stop all|stopall|stop|unsubscribe|cancel|end|quit|revoke|opt ?out)(?:(?: (?:please|pls|plz))? \1)*(?: (?:please|pls|plz|now|thanks|thank you))*$/;
+
+/** A question that asks us to stop ("can you stop texting me?"), not one about texts ("no more texts?"). */
+const ASKS_US = /^(?:please|pls|plz|(?:can|could|will|would) (?:you|u)) |\b(?:me|us)\b/;
+
+/** What may stand beside an opt-out as a sentence of its own. */
+const COURTESY = /^(?:please|pls|plz|now|thanks|thank you|por favor|gracias)?$/;
+/** Lower case, no accents or apostrophes, words only. */
+const wordsOf = (text: string): string => text.normalize('NFD').replace(/[\p{M}'\u2019]+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** The language of an opt-out in other words, or null when the message is not one. */
+export function optOutLanguage(text: string): 'en' | 'es' | null {
+  const value = String(text ?? '');
+  if (value.length > 100) return null;
+  const whole = phraseLanguage(value, value);
+  if (whole) return whole;
+  // "STOP. Do not text me again."
+  const parts = value.split(/[.,;!\n]+/).filter(part => !COURTESY.test(wordsOf(part))).map(part => phraseLanguage(part, value));
+  return parts.every(Boolean) ? parts[0] ?? null : null;
+}
+
+/** The same for one sentence of the message `value`. */
+function phraseLanguage(sentence: string, value: string): 'en' | 'es' | null {
+  const all = wordsOf(sentence);
+  // "Stop?" can only mean one thing here; "cancel?" may be about a trip.
+  const word = STOP_WORD.exec(all)?.[1];
+  if (word && (!value.includes('?') || /^(?:stop|unsub|opt)/.test(word))) return 'en';
+  if (value.includes('?') && !ASKS_US.test(all)) return null;
+  const words = all.replace(POLITE_START, '').replace(POLITE_END, '');
+  return OPT_OUT.es.some(p => p.test(words)) ? 'es' : OPT_OUT.en.some(p => p.test(words)) ? 'en' : null;
+}
+
 /** The command this message is, or null. */
 export function parseCommand(text: string): Command | null {
   const key = normalizeCommand(text);
-  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : null;
+  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : optOutLanguage(text) ? 'stop' : null;
 }
 
 /** The STOP words Twilio answers itself by default: these whole words, English only (03 § Twilio adapter). */

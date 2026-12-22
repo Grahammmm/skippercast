@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from datetime import date
 import json
 import os
@@ -31,7 +31,7 @@ from urllib.robotparser import RobotFileParser
 
 from ... import http
 from ..runs import fleet_var
-from . import counts, match, zones
+from . import counts, depth, match, zones
 
 BOAT_PAGE = f"https://{counts.HOST}/charter_boats/{{}}.php"
 BOAT_PAGE_MAX_AGE_DAYS = 180
@@ -182,7 +182,8 @@ def _catalog_access_url(source_id: str) -> str:
 
 def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], region=None,
               region_port: Callable[[str | None], str | None] | None = None,
-              layer_url: str | None = None, areas_url: str | None = None) -> dict[str, Any]:
+              layer_url: str | None = None, areas_url: str | None = None,
+              line_url: str | None = None) -> dict[str, Any]:
     """Private zone map for one area and species group (spec 007 check 2); returns the counts-only summary."""
     import math
 
@@ -205,6 +206,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     stored = read_rows(files)
     ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
               if args.reach_table else zones.TRIP_RANGE_NM)
+    rules = depth.parse_rules(json.loads(Path(args.depth_rules).read_text(encoding="utf-8")), args.group)
     # A table that lacks a trip type would drop those trips and shrink the map.
     lacking = sorted({str(row["trip_type"]) for row in stored if zones.trip_range(row.get("trip_type")) is not None
                       and zones.trip_range(row["trip_type"], ranges) is None})
@@ -213,7 +215,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     rows = rematch(stored, registry, lengths, region_port)
     group = zones.GROUPS[args.group]
     trips, skipped = zones.load_trips(rows, port_of=lambda city: match.port_id(city, region_port),
-                                      area_ports=ports, seasons=region.seasons, group=group, ranges=ranges)
+                                      area_ports=ports, seasons=region.seasons, group=group, ranges=ranges, rules=rules)
     # Missing inputs, or inputs of other boats, drop every trip. An empty map would then replace the earlier one.
     if not trips:
         raise ValueError(f"no usable trip for this area, so no map: {len(stored)} stored boat-days, {len(lengths)} boat-page "
@@ -227,6 +229,12 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)
     areas = zones.parse_areas(area_features)
     blocks, wholly_protected = zones.screen_blocks(blocks, areas)
+    limited = Counter(t.side for t in trips if t.side)
+    if limited and blocks:
+        pieces, _ = zones.fetch_line(get, line_url or _catalog_access_url(rules.source))
+        line = depth.parse_line(pieces, rules, min(y for b in blocks for _, y in b.ring))
+        line.check_ports(ports)
+        blocks = [replace(b, sides=zones.side_shares(b, areas, line)) for b in blocks]
     shown, counts, dropped = [], Counter(), Counter()
     for season in region.seasons:
         season_trips = [t for t in trips if t.season == season]
@@ -242,7 +250,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     stem = f"{args.area}-{args.group}"
     summary = {"status": "ok", "area": args.area, "species_group": args.group, "count_files": len(files),
                "trips_used": len(trips), "trips_skipped": dict(sorted(skipped.items())),
-               "trips_dropped_small_bands": dict(dropped),
+               "trips_dropped_small_bands": dict(dropped), "trips_under_depth_limit": dict(sorted(limited.items())),
                "crfs": {"features": len(features), "blocks": len(blocks) + wholly_protected,
                         "skipped": dict(block_skips), "data_last_edit": layer.get("data_last_edit")},
                "protected": {"areas": len(areas), "blocks_wholly_inside": wholly_protected,
@@ -259,7 +267,11 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
               "trip_range_source": "private table" if args.reach_table else "assumed", "track_data": "none",
               "order": "survey_rank only: survey samples x catch per angler, tested at ports with tracked boats",
               "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
-              "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed"}
+              "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed",
+              "depth_rule": {"source": rules.source, "fathoms": rules.fathoms, "south_of": rules.south_of,
+                             "reviewed": [str(rules.first), str(rules.last)],
+                             "limits": [[str(x.first), str(x.last), x.open_side, "all" if x.species is None else sorted(x.species)]
+                                        for x in rules.limits]}}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
                                                          indent=1, sort_keys=True) + "\n")
     rings = {b.block: b.ring for b in blocks}
@@ -270,6 +282,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                         "survey_rank": z["score"]["survey_rank"],
                         "effort_ratio": z["score"]["effort_ratio"], "catch_ratio": z["score"]["catch_ratio"],
                         "boat_identity": z["fleet"]["boat_identity"], "protected_share": z["protected"]["share"],
+                        "open_when_fished": z["open_when_fished"],
                         "evidence_partial": z["fleet"]["evidence_partial"],
                         "strength": z["strength"]}} for z in shown]}) + "\n")
     write_private(out / f"crfs-{args.crfs_source}.json", json.dumps({"layer": layer, "bbox": bbox,
@@ -293,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--group", default="rcgl", choices=sorted(zones.GROUPS), help="species group")
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
     z.add_argument("--protected-source", required=True, help="catalog source id of the marine protected area layer")
+    z.add_argument("--depth-rules", required=True, help="reviewed depth limits by date (regions/<id>/grounds-depth.json)")
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")

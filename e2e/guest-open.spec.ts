@@ -61,6 +61,17 @@ test.describe('guest app with a missing file', () => {
     onlyMissing(pageErrors);
   });
 
+  test('a file dropped by the network is fetched again before the page reopens', async ({page, pageErrors}) => {
+    const seen = await missing(page, scope, 'none.js', () => false), file = await active('outlook');
+    let asked = 0;
+    await page.route(`**${scope}${file}`, route => ++asked < 5 ? route.abort('connectionreset') : route.fallback());
+    await page.goto(scope + PLACE);
+    await expect(trip(page)).toBeVisible({timeout: 30_000});
+    expect(asked).toBeGreaterThan(4);
+    expect(seen.loads, 'the guard does not reload while the files are being fetched').toBe(2);
+    onlyMissing(pageErrors);
+  });
+
   test('without session storage the page never reloads by itself', async ({page, pageErrors}) => {
     await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('blocked', 'SecurityError'); }}));
     const seen = await missing(page, scope, await active('outlook'), () => true);
