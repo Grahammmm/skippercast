@@ -32,7 +32,7 @@ export const savedSpots=sqliteTable('saved_spots',{
   lat:real('lat').notNull(),lon:real('lon').notNull(),note:text('note'),createdAt:text('created_at').notNull(),
 },t=>[index('saved_spots_owner').on(t.owner,t.createdAt)]);
 // The Coast Guard's bar report, one row per bar (server/bar-report-read.ts): the newest report and the one whose
-// restriction is in force, both JSON, whether the last file lacked our entry, and when the file was last read.
+// restriction is in force, both JSON, whether the last file lacked our entry, and when our entry was last read.
 export const barReports=sqliteTable('bar_reports',{
   bar:text('bar').primaryKey(),report:text('report'),restriction:text('restriction'),
   missing:integer('missing').notNull().default(0),readAt:text('read_at').notNull(),

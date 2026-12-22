@@ -256,9 +256,9 @@ launch saved unless its water is Avila. A trip from Port San Luis has none.
   that has passed. "No restrictions" is repeated only on the day of the report;
   after that there is no report yet today. Anything else reads "not checked", which
   by itself blocks nothing.
-- **No file.** A failed fetch changes nothing for 24 hours. From then on, and before
-  the first read, a trip can't be called within its limits. A restriction already in
-  force stays.
+- **No file, or no entry.** A failed fetch, or a file without a Morro Bay entry that can
+  be read, changes nothing for 24 hours. From then on, and before the first read, a trip
+  can't be called within its limits. A restriction already in force stays.
 - **Our own estimate** (`barHours`) is read for every hour of the trip at the
   forecast point of the Morro Bay ramp, not at the water the trip fishes. A hazardous
   hour blocks. An estimate that can't be judged is said and blocks nothing. The bar

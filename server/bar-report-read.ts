@@ -29,15 +29,16 @@ async function fetchBars(now:number):Promise<BarRead|null>{
 }
 /**
  * One read on the clock: call it once each time trips are checked, before them. Fetches the file, applies the rules and stores the result; never throws.
- * A failed fetch writes nothing, so `readAt` stays at the last file that came. Of two overlapping calls, only the first to write counts.
+ * A failed fetch writes nothing, and a file without our entry keeps `readAt`, so that stays at the last entry that came. Of two overlapping calls, only the first to write counts.
  */
 export async function refreshBarReport(env:Env,now=Date.now()):Promise<BarState|null>{
   try{
     const read=await fetchBars(now),state=await load(env);
     if(!read)return state;
-    const next=nextBarState(state,read,now)!,json=(v:unknown)=>v===null?null:JSON.stringify(v);
+    const next=nextBarState(state,read,now),json=(v:unknown)=>v===null?null:JSON.stringify(v);
+    if(!next)return null;
     const written=await db(env).prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,?,?,?) ON CONFLICT(bar) DO UPDATE SET report=excluded.report,restriction=excluded.restriction,missing=excluded.missing,read_at=excluded.read_at WHERE bar_reports.read_at IS ?')
-      .bind(BAR,json(next.report),json(next.restriction),next.missing?1:0,new Date(now).toISOString(),state?new Date(state.readAt).toISOString():null).run();
+      .bind(BAR,json(next.report),json(next.restriction),next.missing?1:0,new Date(next.readAt).toISOString(),state?new Date(state.readAt).toISOString():null).run();
     return written.meta.changes?next:await load(env);
   }catch(error){failed('Bar report could not be stored',error);return null;}
 }

@@ -73,7 +73,7 @@ test('unmanned and unknown reports lift nothing, "No Restrictions" does; with no
   }
   const lost = nextBarState(after([REAL, NOW]), {report: null}, NOW + HOUR);
   assert.deepEqual(called(lost, {boat_length_ft: 26}), HELD, 'nor does a file without our entry');
-  for (const quiet of [after([xml(...UNMANNED), NOW]), after([xml('Unknown', ''), NOW]), nextBarState(state, readBars(xml(...UNMANNED, '12/21/2026 14:00:00'), NOW), NOW), after([REAL.replace(OURS, ''), NOW])]) {
+  for (const quiet of [after([xml(...UNMANNED), NOW]), after([xml('Unknown', ''), NOW]), nextBarState(state, readBars(xml(...UNMANNED, '12/21/2026 14:00:00'), NOW), NOW), after([xml(...UNMANNED), NOW - HOUR], [REAL.replace(OURS, ''), NOW])]) {
     assert.deepEqual(line(quiet, 26), ['not-checked', false, NOT_CHECKED]);
     assert.deepEqual(called(quiet, {boat_length_ft: 26}), WITHIN);
   }
@@ -121,6 +121,22 @@ test('23 hours without the file blocks nothing new, 24 hours does, and a restric
   assert.deepEqual([called(held, {boat_length_ft: 32}, at(23)), called(held, {boat_length_ft: 32}, at(24))], [WITHIN, HELD], 'a boat it does not name waits for the file too');
   assert.deepEqual(line(null), ['not-checked', true, NOT_CHECKED]);
   assert.deepEqual([called(null), called(nextBarState(null, null, NOW))], [HELD, HELD], 'nothing was ever read');
+});
+
+test('24 hours of files without our entry hold the trip as 24 hours without the file do, and an entry that comes back lets go', () => {
+  // The entry gone or renamed, or its time or status unreadable: the file itself comes every hour.
+  const without = {gone: REAL.replace(OURS, ''), renamed: xml(...NONE).replace('<name>Morro Bay</name>', '<name>Estero Bay</name>'), 'no time': xml(...NONE, 'soon'), 'no status': xml('', NONE[1])};
+  const hourly = (first, text, hours) => after([first, NOW], ...Array.from({length: hours}, (_, i) => [text, NOW + (i + 1) * HOUR])), at = hours => ({now: NOW + hours * HOUR});
+  for (const [name, text] of Object.entries(without)) {
+    const day = hourly(xml(...NONE), text, 24);
+    assert.deepEqual([day.readAt, day.missing], [NOW, true], name);
+    assert.deepEqual([called(day, {}, at(23)), called(day, {}, at(24))], [WITHIN, HELD], name);
+    assert.deepEqual([line(day, 26, NOW + 23 * HOUR), line(day, 26, NOW + 24 * HOUR)], [['not-checked', false, NOT_CHECKED], ['not-checked', true, NOT_CHECKED]], name);
+    assert.deepEqual(line(hourly(xml('Restricted', both('30')), text, 24), 26, NOW + 24 * HOUR).slice(0, 2), ['restricted', true], name + ': a restriction stays');
+    assert.equal(after([text, NOW]), null, name + ': never read is held from the start');
+  }
+  const back = nextBarState(hourly(xml(...NONE), without.gone, 30), readBars(xml(...NONE, '12/22/2026 23:30:00'), NOW + 31 * HOUR), NOW + 31 * HOUR);
+  assert.deepEqual([back.missing, back.readAt, called(back, {}, at(31))], [false, NOW + 31 * HOUR, WITHIN]);
 });
 
 test('only our entry is read: a broken neighbour costs nothing, and what is not the file is a failed read', () => {
@@ -173,13 +189,13 @@ async function fetching(t, reply, body) {
 test('each read on the clock is stored, and a failed one leaves everything as it was', database, async t => {
   const {db: DB, sql} = advisorDatabase(), env = {DB}, rows = () => sql.prepare('SELECT * FROM bar_reports').all().map(r => ({...r}));
   assert.equal(await storedBarState(env), null);
-  assert.equal(await fetching(t, 503, () => refreshBarReport(env, NOW - HOUR)), null); assert.deepEqual(rows(), []);
+  for (const nothing of [503, REAL.replace(OURS, '')]) assert.equal(await fetching(t, nothing, () => refreshBarReport(env, NOW - HOUR)), null); assert.deepEqual(rows(), []);
   const first = await fetching(t, REAL, () => refreshBarReport(env, NOW));
   assert.deepEqual(first, after([REAL, NOW])); assert.deepEqual(await storedBarState(env), first);
   for (const bad of [503, 302, '<html>busy</html>', new Error('timed out')]) assert.deepEqual(await fetching(t, bad, () => refreshBarReport(env, NOW + HOUR)), first);
   const unmanned = xml(...UNMANNED, '12/21/2026 17:00:00'), second = await fetching(t, unmanned, () => refreshBarReport(env, NOW + HOUR));
   assert.deepEqual([second.report.status, second.restriction, second.readAt], [UNMANNED[0], first.restriction, NOW + HOUR]); assert.deepEqual(await storedBarState(env), second);
-  const third = await fetching(t, REAL.replace(OURS, ''), () => refreshBarReport(env, NOW + 2 * HOUR)); assert.equal(third.missing, true); assert.deepEqual(await storedBarState(env), third);
+  const third = await fetching(t, REAL.replace(OURS, ''), () => refreshBarReport(env, NOW + 2 * HOUR)); assert.deepEqual([third.missing, third.readAt, third.report], [true, NOW + HOUR, second.report]); assert.deepEqual(await storedBarState(env), third);
   await fetching(t, xml(...NONE, '12/21/2026 18:30:00'), () => refreshBarReport(env, NOW + 3 * HOUR));
   assert.equal(rows().length, 1); assert.deepEqual([rows()[0].restriction, rows()[0].read_at], [null, new Date(NOW + 3 * HOUR).toISOString()]);
 });

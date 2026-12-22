@@ -6,7 +6,7 @@ export interface BarReport {at:number; status:string; restrictions:string|null}
 /** One read of the file. A null report: the file came, but our entry is missing or can't be read. */
 export interface BarRead {report:BarReport|null}
 export interface BarState {/** The newest report read. */ report:BarReport|null; /** The report whose restriction is in force. */ restriction:BarReport|null;
-  /** The last file had no entry of ours that could be read. */ missing:boolean; /** When the file was last read, epoch ms. */ readAt:number}
+  /** The last file had no entry of ours that could be read. */ missing:boolean; /** When our entry was last read, epoch ms. */ readAt:number}
 
 const ZONE='America/Los_Angeles',HOUR=3600000,FILE_OUT_HOURS=24;
 
@@ -55,11 +55,14 @@ export function says(r:BarReport):Says{
   return blank&&/^no restrictions?\.?$/.test(status)?'lifts':'nothing';
 }
 
-/** The state after one read. Null read: the file could not be fetched, and everything stays. An older report than the one held changes nothing. */
+/**
+ * The state after one read. Null read: the file could not be fetched, and everything stays. A file without an entry of ours that can be read
+ * moves no clock either: a renamed or dropped entry must not leave the entrance unchecked for good. An older report than the one held changes nothing.
+ */
 export function nextBarState(state:BarState|null,read:BarRead|null,now:number):BarState|null{
   if(!read)return state;
   const held={report:state?.report??null,restriction:state?.restriction??null},{report}=read;
-  if(!report)return {...held,missing:true,readAt:now};
+  if(!report)return state&&{...state,missing:true};
   if(held.report&&report.at<held.report.at)return {...held,missing:false,readAt:now};
   const said=says(report);
   return {report,restriction:said==='lifts'?null:said==='nothing'?held.restriction:report,missing:false,readAt:now};
