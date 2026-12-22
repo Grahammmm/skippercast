@@ -12,7 +12,7 @@ import re
 
 from ..http import ContractError, HTTPStatusError, default_session
 from ..log import get_logger
-from .models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE
+from .models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE
 
 RETRIES = 7
 # Any error status except "not there" (403/404 from S3 and ECMWF) is retried.
@@ -21,7 +21,8 @@ MAX_BYTES = 512 * 1024 * 1024  # one GRIB message or index; far above any real f
 INVALID_RANGE = 'Invalid forecast byte-range response'
 # Both hosts of a family carry the provider's own files, byte for byte, so an index read from one gives the byte
 # ranges of the other. NOAA's second copy is Google's, not NOMADS: a build makes about 2,500 small requests.
-HOSTS = {'gfs': (GFS_AWS, GFS_GOOGLE), 'ecmwf': (ECMWF_AWS, ECMWF_PORTAL)}
+# ECMWF's AWS copy is left out: at times it answers even single requests with 503, and builds from it took up to 22 minutes.
+HOSTS = {'gfs': (GFS_AWS, GFS_GOOGLE), 'ecmwf': (ECMWF_GOOGLE, ECMWF_PORTAL)}
 _FAILED = set()  # hosts that failed in this process; asked last from then on, so a hang is paid for once
 
 
@@ -161,7 +162,7 @@ def gfs_url(model, cycle, step, source='path', base=GFS_AWS):
     return f'{base}/{path}'
 
 
-def ecmwf_url(model, cycle, step, base=ECMWF_AWS):
+def ecmwf_url(model, cycle, step, base=ECMWF_GOOGLE):
     stream = model.extra['stream']
     stamp = cycle.strftime('%Y%m%d%H0000')
     return f"{base}/{cycle:%Y%m%d}/{cycle:%H}z/ifs/0p25/{stream}/{stamp}-{step}h-{stream}-fc.grib2"

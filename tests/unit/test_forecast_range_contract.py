@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
+from skippercast.forecast.models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
 from skippercast.http import ContractError, Headers, HTTPStatusError
 
 INVALID = 'Invalid forecast byte-range response'
@@ -120,7 +120,7 @@ def patch_session(monkeypatch, answers):
     return session
 
 
-FILES = {'ecmwf': (ECMWF_AWS, ECMWF_PORTAL, '/20260927/00z/ifs/0p25/oper/x.grib2'),
+FILES = {'ecmwf': (ECMWF_GOOGLE, ECMWF_PORTAL, '/20260927/00z/ifs/0p25/oper/x.grib2'),
          'noaa': (GFS_AWS, GFS_GOOGLE, '/gfs.20260927/00/atmos/gfs.t00z.pgrb2.0p25.f000')}
 
 
