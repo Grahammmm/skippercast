@@ -1,0 +1,24 @@
+--- a/day.js
++++ b/day.js
+@@ -79,6 +79,2 @@
+ }
+-// The examples are fixed December 2026 dates. Once the day is over in
+-// California, say so. Links carry an example's position, so keep the order.
+-const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',dateStyle:'short'}).format();
+-const past=day=>'2026-12-'+String(day).padStart(2,'0')<today;
+ function groupFare(el,group){
+@@ -94,4 +90,3 @@
+     const fare=sample===examples[0]?price.replace(/\.00$/,''):price;
+-    const trip=sample[2]/60+' hours · '+fare+' per adult';
+-    label.textContent=past(sample[0])?trip+' · Past fare, Dec '+sample[0]+', 2026':'Dec '+sample[0]+', 2026 · '+trip;
++    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+fare+' per adult';
+   }
+@@ -204,3 +199,2 @@
+   const offers=all('[data-day]');
+-  for(const offer of offers)if(past(offer.dataset.day))offer.querySelector('small').textContent+=' · past';
+   const program=byId('program'),extra=byId('extras');
+@@ -256,3 +250,3 @@
+       byId('length').textContent=duration/60+' hours';
+-      byId('sample').textContent='Dec '+offer.day+', 2026'+(past(offer.day)?' (past)':'');
++      byId('sample').textContent='Dec '+offer.day+', 2026';
+       byId('each').textContent=money.format(Number(offer.cents)/100)+' per adult';

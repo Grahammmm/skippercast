@@ -23,6 +23,7 @@ const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
 const {portPage, portSpeciesKeys, portSeasons} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
+const {default: {species: SPECIES_GUIDES}} = await import('../catalog/advisor/species-guides.json', {with: {type: 'json'}});
 const {fishingSeason} = await import('../server/advisor/pages/fishing-season.ts');
 const {bumpPagesVersion, speciesKeyFor} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
@@ -1040,7 +1041,9 @@ dbTest('no page says a percentage or "hotspot": every species page, the ports an
     assert.doesNotMatch(text, /%/, `${path}${q} has a percentage`);
     assert.doesNotMatch(text, /hot ?spot/i, `${path}${q} says hotspot`);
     if (path.startsWith('/species/')) {
-      assert.match(text, q ? /Perspectiva de pesca · [0-7]\/10/ : /Fishing outlook · [0-7]\/10/);
+      // A guide fish has no boat survey months of its own, so its page carries no score (tests/test_species_guides.mjs).
+      const score = q ? /Perspectiva de pesca · [0-7]\/10/ : /Fishing outlook · [0-7]\/10/;
+      if (Object.hasOwn(SPECIES_GUIDES, path.split('/').at(-1))) assert.doesNotMatch(text, score, path + q); else assert.match(text, score, path + q);
       if (path.endsWith('/dungeness')) assert.match(text, q ? /Usamos varias especies/ : /use a mix of fish/);
       if (path.endsWith('/lingcod')) assert.match(text, /RecFIN CTE001/);
     }

@@ -81,13 +81,15 @@ test('pending final, retry 429 again: missed-final raised once; a second check t
   const day=await check(MORNING);
   assert.equal(day.changes,1);assert.deepEqual(kinds(),['final','missed-final']);
   assert.deepEqual(await receipt(2),{status:'failed',http_status:429});assert.equal(finalAt(),null);
-  // Second check: the final's third and last try (429 again, now held) and the missed-final's retry; no new event.
+  // Reported as missed, so the final is held: sending it after that report would give the angler both.
+  assert.equal(finalStatus(),'held');
+  // Second check: only the missed-final's retry; no new event and no third try of the final.
   const again=await check(NOON);
   assert.equal(again.changes,0,'missed-final not duplicated');assert.deepEqual(kinds(),['final','missed-final']);
-  assert.deepEqual(await receipt(3),{status:'failed',http_status:429});assert.equal(finalStatus(),'held');
-  assert.equal(pushes(),4);
+  assert.equal(await receipt(3),null);assert.equal(finalStatus(),'held');
+  assert.equal(pushes(),3);
   const third=await check(NEXT_DAY);
-  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(4),null,'never a fourth try');
+  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(3),null,'never sent after the report');assert.equal(pushes(),4);
 },{replies:[429,429,429,429,429]}));
 
 test('pending final with all 3 attempts used: no new push for the final, missed-final raised',()=>scenario(async({check,kinds,finalReceipts,finalStatus,pushes})=>{
@@ -102,11 +104,11 @@ test('pending final whose last receipt is not retryable (400) is not re-sent; mi
   assert.deepEqual(kinds(),['final','missed-final']);assert.deepEqual(finalReceipts(),['failed:400']);assert.equal(pushes(),1);
 },{failedStatus:400,replies:[503]}));
 
-test('no VAPID pair (pending forever): missed-final shows in-app; no push claimed',()=>scenario(async({sql,check,kinds,pushes,finalStatus})=>{
+test('no VAPID pair: missed-final shows in-app; no push claimed',()=>scenario(async({sql,check,kinds,pushes,finalStatus})=>{
   const day=await check(MORNING);
   assert.equal(day.changes,1);assert.deepEqual(kinds(),['final','missed-final']);
   assert.equal(pushes(),0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM delivery_receipts').get().n,0,'no receipt claimed');
-  assert.equal(finalStatus(),'pending');
+  assert.equal(finalStatus(),'held','reported as missed, so not sent later when keys are set');
   const again=await check(NOON);assert.equal(again.changes,0);assert.deepEqual(kinds(),['final','missed-final']);
 },{keys:false,failed:0}));
 

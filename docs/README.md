@@ -9,6 +9,7 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | Document | Purpose |
 | --- | --- |
 | [web-app.md](web-app.md) | The app's two pages (landing at `/`, map app at `/map`), its five views (Coast, Conditions, History, Fleet, Reports), what works, evidence limits and source layout |
+| [partners.md](partners.md) | Partner fishing reports on port pages: permission, what shows, and how to add or remove one |
 | [quickstart.md](quickstart.md) | First steps: use the atlas on a chartplotter, or run the Python tools |
 | [roadmap.md](roadmap.md) | Shipped functionality versus future work |
 | [coastal-directory.md](coastal-directory.md) | The five CDFW coastal regions, the region selector and seasonal species |

@@ -1,14 +1,17 @@
 // AGE-3645: the weekly California ocean report. Reads the daily region files the site already publishes (data branch:
 // regions/<id>/history/<date>.json, regions/morro-bay/history.json) and adds one week to catalog/weekly-reports.json.
-// Same inputs, same output: nothing is read from the clock. Past weeks are never rewritten without --replace.
+// Each daily file holds one day of readings and the files are made at different times, so hours fall between them. NOAA's
+// own 45-day station files fill those. Same inputs, same output: nothing is read from the clock. Past weeks are never
+// rewritten without --replace.
 //   node scripts/build_weekly_report.mjs --week 2026-51 [--source <folder or https base>] [--replace]
-import {readFileSync, writeFileSync} from 'node:fs';
+import {closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {readHour, rateHour} from '../server/advisor/answers/conditions.ts';
 
 const OUT = new URL('../catalog/weekly-reports.json', import.meta.url);
 const SITEMAP = new URL('../dist/sitemap.xml', import.meta.url);
 const BRANCH = 'https://raw.githubusercontent.com/Grahammmm/skippercast/data';
+const NDBC = 'https://www.ndbc.noaa.gov/data/realtime2';
 const DAY = 86400000, HOUR = 3600000, ZONE = 'America/Los_Angeles';
 /** One buoy and one forecast point stand for each CDFW area. `wind` names a second buoy when the first has no wind sensor. */
 export const AREAS = [
@@ -32,13 +35,25 @@ export function monday(week) {
   if (!y || Number(w) < 1 || new Date(start + 3 * DAY).getUTCFullYear() !== Number(y)) throw Error('No such ISO week: ' + week);
   return new Date(start).toISOString().slice(0, 10);
 }
+/** Midnight Pacific. A week with a clock change is an hour short or long. */
+const midnight = date => [7, 8].map(h => Date.parse(`${date}T0${h}:00:00Z`)).find(at => localDay(at) === date && localHour(at) === 0);
 const round = (n, d = 0) => n === null ? null : Math.round(n * 10 ** d) / 10 ** d;
 const mean = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
 
+/** A station's 45-day text file as the rows the daily files hold: metres, metres a second and Celsius, MM for no reading. */
+export function stationRows(text) {
+  const lines = (text ?? '').split('\n').map(l => l.trim().split(/\s+/)), head = lines[0] ?? [];
+  if (!text) return [];
+  const at = Object.fromEntries(['WVHT', 'WSPD', 'WTMP'].map(k => [k, head.indexOf(k)]));
+  if (head.slice(0, 5).join(' ') !== '#YY MM DD hh mm' || Object.values(at).some(i => i < 0)) throw Error('Unfamiliar NDBC station file');
+  return lines.filter(l => /^\d{4}$/.test(l[0]) && l.length === head.length).map(l => ({time: `${l[0]}-${l[1]}-${l[2]}T${l[3]}:${l[4]}:00Z`,
+    ...Object.fromEntries(Object.entries(at).map(([k, i]) => [k, l[i] === 'MM' ? null : Number(l[i])]))}));
+}
+
 /** Hourly means of one reading over the week, so a buoy that reports every ten minutes does not outweigh one that reports hourly. */
-function hourly(files, buoy, key, scale, days) {
+function hourly(files, stations, buoy, key, scale, days) {
   const seen = new Map();
-  for (const file of files) for (const row of file?.sources?.[`buoy-${buoy}`]?.data?.observations ?? []) {
+  for (const rows of [...files.map(f => f?.sources?.[`buoy-${buoy}`]?.data?.observations ?? []), stations.get(buoy) ?? []]) for (const row of rows) {
     const at = Date.parse(row.time);
     if (Number.isFinite(row[key]) && Number.isFinite(at) && days.has(localDay(at))) seen.set(at, scale(row[key]));
   }
@@ -79,53 +94,91 @@ function ahead(file, point, days) {
   return {point, run: file.sources['model-ncep_gfswave016'].data.sample_at, days: list, lightest: {...window, comfort: round(score, 1)}};
 }
 
-/** One week from its daily files. `read(path)` returns parsed JSON, or null when the file is not there. */
-export async function weeklyReport(id, read) {
+/** Every alert that a check made during the week listed, or that ran in the week, and how many of the seven daily checks read
+ *  every zone. `begins` is set when an alert was issued for a day after the week. No alert means nothing without the checks. */
+function alertsIn(files, zones, from, to) {
+  const events = new Map(), inside = at => at >= from && at < to;
+  let checks = 0;
+  for (const [i, file] of files.entries()) {
+    let read = 0;
+    for (const zone of zones) {
+      const source = file?.sources?.[`alerts-${zone}`], checked = inside(Date.parse(source?.checked_at)), rows = source?.data?.alerts;
+      if (source?.status === 'ok' && checked && Array.isArray(rows)) read++;
+      for (const a of Array.isArray(rows) ? rows : []) {
+        const start = Date.parse(a?.onset ?? a?.effective ?? ''), end = Date.parse(a?.ends ?? a?.expires ?? ''), issued = Date.parse(a?.sent ?? a?.effective ?? '');
+        if (typeof a?.event !== 'string' || end <= from || !(checked || inside(issued) || start < to)) continue;
+        const held = events.get(a.event) ?? {zones: new Set(), start: Infinity};
+        events.set(a.event, {zones: held.zones.add(zone), start: Math.min(held.start, Number.isFinite(start) ? start : from)});
+      }
+    }
+    if (i < 7 && read === zones.length) checks++;
+  }
+  return {alerts: [...events].sort(([a], [b]) => a < b ? -1 : 1).map(([event, e]) => ({event, zones: [...e.zones].sort(), ...e.start >= to && {begins: localDay(e.start)}})), alert_checks: checks};
+}
+const zonesOf = region => Object.values(JSON.parse(readFileSync(new URL(`../regions/${region}/region.json`, import.meta.url), 'utf8')).marine_zones);
+
+/** One week from its daily files. `read(path)` returns parsed JSON, or null when the file is not there. `station(buoy)` returns
+ *  NOAA's 45-day text file for the buoy, or null. */
+export async function weeklyReport(id, read, station = async () => null) {
   const start = monday(id), days = Array.from({length: 7}, (_, i) => shift(start, i)), next = days.map(d => shift(d, 7));
   const during = new Set(days), history = await read('regions/morro-bay/history.json');
-  const areas = [];
+  const from = midnight(days[0]), to = midnight(next[0]), areas = [], stations = new Map();
+  for (const buoy of new Set(AREAS.flatMap(a => [a.buoy, a.wind ?? a.buoy]))) stations.set(buoy, stationRows(await station(buoy)));
   let made = '';
   for (const area of AREAS) {
     const files = await Promise.all([...days, next[0]].map(d => read(`regions/${area.region}/history/${d}.json`)));
     const last = files.at(-1);
     if (last?.generated_at > made) made = last.generated_at;
-    const water = week(hourly(files, area.buoy, 'WTMP', fahrenheit, during), 1);
+    const water = week(hourly(files, stations, area.buoy, 'WTMP', fahrenheit, during), 1);
     const normal = history?.stations?.find(s => s.stationId === area.buoy)?.baseline;
     const month = normal?.months?.find(m => m.metric === 'waterTempF' && m.month === Number(days[3].slice(5, 7)));
-    const events = new Map();
-    for (const file of files) for (const [key, source] of Object.entries(file?.sources ?? {})) if (/^alerts-PZZ\d{3}$/.test(key)) for (const a of source?.data?.alerts ?? []) {
-      const from = Date.parse(a.onset ?? a.effective ?? '');
-      if (typeof a.event === 'string' && during.has(localDay(from || 0))) events.set(a.event, new Set([...events.get(a.event) ?? [], key.slice(7)]));
-    }
     areas.push({id: area.id, name: area.name, region: area.region, buoy: area.buoy, buoy_name: area.buoyName,
       ...area.wind && {wind_buoy: area.wind, wind_buoy_name: area.windName},
       water_f: water, normal_f: water && month ? {median: round(month.median, 1), high: round(month.max, 1), month: month.month, label: normal.label.replace('Recorded seasonal history · ', '')} : null,
-      wave_ft: week(hourly(files, area.buoy, 'WVHT', feet, during), 1), wind_kt: week(hourly(files, area.wind ?? area.buoy, 'WSPD', knots, during), 0),
-      alerts: [...events].sort().map(([event, zones]) => ({event, zones: [...zones].sort()})), files: files.slice(0, 7).filter(Boolean).length,
+      wave_ft: week(hourly(files, stations, area.buoy, 'WVHT', feet, during), 1), wind_kt: week(hourly(files, stations, area.wind ?? area.buoy, 'WSPD', knots, during), 0),
+      ...alertsIn(files, zonesOf(area.region), from, to), files: files.slice(0, 7).filter(Boolean).length,
       ahead: ahead(last, area.point, next)});
   }
   if (!areas.some(a => a.water_f || a.wave_ft || a.wind_kt)) throw Error('No usable readings for ' + id);
-  return {week: id, from: days[0], to: days[6], ahead_to: next[6], generated_at: made || new Date(Date.parse(next[0])).toISOString(), areas};
+  return {week: id, from: days[0], to: days[6], week_hours: (to - from) / HOUR, ahead_to: next[6], generated_at: made || new Date(Date.parse(next[0])).toISOString(), areas};
 }
 
-const reader = base => async path => {
-  if (!/^https:/.test(base)) { try { return JSON.parse(readFileSync(`${base}/${path}`, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
+const pause = new Int32Array(new SharedArrayBuffer(4));
+/** Read the archive, check the week and write both files while holding one lock, so two runs cannot both pass the check or drop
+ *  each other's week. Each file is replaced whole. */
+export function saveReport(report, {out = OUT, sitemap = SITEMAP, replace = false, wait = 10000} = {}) {
+  const lock = new URL(out.href + '.lock'), swap = (file, text) => { const next = new URL(file.href + '.new'); writeFileSync(next, text); renameSync(next, file); };
+  for (let waited = 0; ; waited += 25) {
+    try { closeSync(openSync(lock, 'wx')); break; } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (waited >= wait) throw Error(`Another run holds ${lock.pathname}. If none is running, delete that file.`);
+      Atomics.wait(pause, 0, 0, 25);
+    }
+  }
+  try {
+    const held = JSON.parse(readFileSync(out, 'utf8'));
+    if (held.reports.some(r => r.week === report.week) && !replace) throw Error(report.week + ' is published. Past weeks stay as they were; use --replace to correct one.');
+    const reports = [report, ...held.reports.filter(r => r.week !== report.week)].sort((a, b) => b.week.localeCompare(a.week));
+    const xml = readFileSync(sitemap, 'utf8').replace(/  <url><loc>[^<]*\/report\/weekly\/[^<]*<\/loc>.*\n/g, '');
+    swap(sitemap, xml.replace(/(  <url><loc>([^<]*\/report\/weekly)<\/loc><\/url>\n)/, (all, line, url) => line + reports.map(r => `  <url><loc>${url}/${r.week}</loc><lastmod>${r.generated_at.slice(0, 10)}</lastmod></url>\n`).join('')));
+    swap(out, '{\n"schema_version": 1,\n"reports": [\n' + reports.map(r => JSON.stringify(r)).join(',\n') + '\n]\n}\n');
+  } finally { rmSync(lock); }
+}
+
+const reader = (base, parse = JSON.parse) => async path => {
+  if (!/^https:/.test(base)) { try { return parse(readFileSync(`${base}/${path}`, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
   const response = await fetch(`${base}/${path}`, {signal: AbortSignal.timeout(60000)});
   if (response.status === 404) return null;
   if (!response.ok) throw Error(`${path}: HTTP ${response.status}`);
-  return response.json();
+  return parse(await response.text());
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const arg = name => { const i = process.argv.indexOf('--' + name); return i < 0 ? undefined : process.argv[i + 1]; };
   const id = arg('week');
   if (!id) throw Error('Name the week: --week 2026-51');
-  const held = JSON.parse(readFileSync(OUT, 'utf8'));
-  if (held.reports.some(r => r.week === id) && !process.argv.includes('--replace')) throw Error(id + ' is published. Past weeks stay as they were; use --replace to correct one.');
-  const report = await weeklyReport(id, reader(arg('source') ?? BRANCH));
-  const reports = [report, ...held.reports.filter(r => r.week !== id)].sort((a, b) => b.week.localeCompare(a.week));
-  writeFileSync(OUT, '{\n"schema_version": 1,\n"reports": [\n' + reports.map(r => JSON.stringify(r)).join(',\n') + '\n]\n}\n');
-  const xml = readFileSync(SITEMAP, 'utf8').replace(/  <url><loc>[^<]*\/report\/weekly\/[^<]*<\/loc>.*\n/g, '');
-  writeFileSync(SITEMAP, xml.replace(/(  <url><loc>([^<]*\/report\/weekly)<\/loc><\/url>\n)/, (all, line, url) => line + reports.map(r => `  <url><loc>${url}/${r.week}</loc><lastmod>${r.generated_at.slice(0, 10)}</lastmod></url>\n`).join('')));
+  const source = arg('source'), text = reader(source ? source + '/ndbc' : NDBC, t => t);
+  const report = await weeklyReport(id, reader(source ?? BRANCH), buoy => text(buoy + '.txt'));
+  saveReport(report, {replace: process.argv.includes('--replace')});
   console.log(`Wrote ${id}: ${report.from} to ${report.to}, ${report.areas.length} areas.`);
 }

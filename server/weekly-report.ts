@@ -10,9 +10,9 @@ interface Reading {mean: number; max: number; max_at: string; hours: number}
 interface Day {date: string; wind_kt: number; sea_ft: number}
 export interface Area {id: string; name: string; region: string; buoy: string; buoy_name: string; wind_buoy?: string; wind_buoy_name?: string;
   water_f: Reading | null; normal_f: {median: number; high: number; month: number; label: string} | null; wave_ft: Reading | null; wind_kt: Reading | null;
-  alerts: {event: string; zones: string[]}[]; files: number;
+  alerts: {event: string; zones: string[]; begins?: string}[]; alert_checks: number; files: number;
   ahead: {point: string; run: string; days: Day[]; lightest: {date: string; from: number; to: number; wind_kt: number; sea_ft: number; comfort: number}} | null}
-export interface Week {week: string; from: string; to: string; ahead_to: string; generated_at: string; areas: Area[]}
+export interface Week {week: string; from: string; to: string; week_hours: number; ahead_to: string; generated_at: string; areas: Area[]}
 export const REPORTS = (file as unknown as {reports: Week[]}).reports;
 export const WEEKLY = '/report/weekly', WEEKLY_FEED = '/report/weekly/feed.xml';
 export const WEEKLY_PATHS: readonly string[] = [WEEKLY, ...REPORTS.map(r => `${WEEKLY}/${r.week}`)];
@@ -27,13 +27,22 @@ const clock = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'a.m.' : 'p
 const span = (r: Week) => `${short(r.from)} to ${short(r.to)}, ${r.to.slice(0, 4)}`;
 const list = (names: string[]) => new Intl.ListFormat('en-US').format(names);
 const buoy = (id: string, name: string) => `<a href="${esc(ndbcStationURL(id)!)}" rel="noopener">${esc(name)} ${id}</a>`;
+/** "157 of 168 hours" when a buoy missed some, else nothing. */
+const gaps = (r: Week, reading: Reading) => reading.hours < r.week_hours ? `${reading.hours} of ${r.week_hours} hours` : '';
+/** Only a full set of readings from every area can name the week's highest or strongest. */
+const peak = (r: Week, key: 'wave_ft' | 'wind_kt', a: Area, whole: string, part: string) => {
+  const own = gaps(r, a[key]!), full = r.areas.every(x => x[key] && !gaps(r, x[key]));
+  return [full ? whole : part, full ? '' : own ? ` That buoy has readings for ${own.replace(' hours', '')} hours.` : ' Some other buoys have gaps.'] as const;
+};
 const top = (r: Week, key: 'wave_ft' | 'wind_kt') => r.areas.filter(a => a[key]).sort((a, b) => b[key]!.max - a[key]!.max)[0];
 
 /** The week in dated sentences that can be quoted alone. */
 export function highlights(r: Week): string[] {
   const out: string[] = [], wave = top(r, 'wave_ft'), wind = top(r, 'wind_kt');
-  if (wave) out.push(`The highest hourly wave height of ${span(r)} was ${wave.wave_ft!.max} ft, at NOAA buoy ${wave.buoy} (${wave.buoy_name}) on ${when(wave.wave_ft!.max_at)}.`);
-  if (wind) out.push(`The strongest hourly wind was ${wind.wind_kt!.max} kt, at NOAA buoy ${wind.wind_buoy ?? wind.buoy} (${wind.wind_buoy_name ?? wind.buoy_name}) on ${when(wind.wind_kt!.max_at)}.`);
+  if (wave) { const [start, note] = peak(r, 'wave_ft', wave, `The highest hourly wave height of ${span(r)}`, `The highest hourly wave height in the readings we have for ${span(r)}`);
+    out.push(`${start} was ${wave.wave_ft!.max} ft, at NOAA buoy ${wave.buoy} (${wave.buoy_name}) on ${when(wave.wave_ft!.max_at)}.${note}`); }
+  if (wind) { const [start, note] = peak(r, 'wind_kt', wind, 'The strongest hourly wind', 'The strongest hourly wind in the readings we have');
+    out.push(`${start} was ${wind.wind_kt!.max} kt, at NOAA buoy ${wind.wind_buoy ?? wind.buoy} (${wind.wind_buoy_name ?? wind.buoy_name}) on ${when(wind.wind_kt!.max_at)}.${note}`); }
   for (const a of r.areas) if (a.water_f && a.normal_f) {
     const gap = Math.round((a.water_f.mean - a.normal_f.median) * 10) / 10, month = date(`2026-${String(a.normal_f.month).padStart(2, '0')}-01`, {month: 'long'});
     out.push(`Water at NOAA buoy ${a.buoy} (${a.buoy_name}) averaged ${a.water_f.mean} °F, ${gap === 0 ? 'the same as' : `${Math.abs(gap)} °F ${gap > 0 ? 'above' : 'below'}`} its ${month} median of ${a.normal_f.median} °F for ${a.normal_f.label}.${
@@ -55,39 +64,46 @@ export function meaning(r: Week): string[] {
 const SVG = {width: 640, row: 44, left: 128, right: 72, ink: '#e6eff4', muted: '#8ba5b7', line: '#223849', mark: '#73bfff', ground: '#07131d'};
 /** One horizontal chart, one row per area: bars from zero for waves, dots for water temperature. A missing area says so. */
 export function chart(r: Week, kind: 'waves' | 'water'): string {
-  const key = kind === 'waves' ? 'wave_ft' : 'water_f', rows = r.areas.map(a => ({name: a.name, value: a[key] ? (kind === 'waves' ? a[key]!.max : a[key]!.mean) : null, normal: kind === 'water' ? a.normal_f?.median ?? null : null}));
+  const key = kind === 'waves' ? 'wave_ft' : 'water_f', rows = r.areas.map(a => ({name: a.name, value: a[key] ? (kind === 'waves' ? a[key]!.max : a[key]!.mean) : null, normal: kind === 'water' ? a.normal_f?.median ?? null : null, hours: a[key] ? gaps(r, a[key]!) : ''}));
   const values = rows.flatMap(x => [x.value, x.normal]).filter(v => v !== null) as number[], step = 5;
   const low = kind === 'waves' ? 0 : Math.floor(Math.min(...values) / step) * step, high = Math.max(low + step, Math.ceil(Math.max(...values) / step) * step);
   const x = (v: number) => Math.round(SVG.left + (v - low) / (high - low) * (SVG.width - SVG.left - SVG.right)), base = 44 + rows.length * SVG.row, unit = kind === 'waves' ? 'ft' : '°F';
   const ticks = Array.from({length: (high - low) / step + 1}, (_, i) => low + i * step);
   const text = (tx: number, y: number, words: string, fill = SVG.ink, anchor = 'start', size = 14) => `<text x="${tx}" y="${y}" fill="${fill}" font-size="${size}" text-anchor="${anchor}">${esc(words)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG.width} ${base + 34}" font-family="system-ui,sans-serif"><rect width="100%" height="100%" fill="${SVG.ground}"/>${
-    text(8, 24, `${kind === 'waves' ? 'Highest waves (hourly mean), ft' : 'Average water temperature, °F'} · ${span(r)}`, SVG.ink, 'start', 15)}${
+    text(8, 24, `${kind === 'waves' ? 'Highest waves recorded (hourly mean), ft' : 'Average water temperature, °F'} · ${span(r)}`, SVG.ink, 'start', 15)}${
     ticks.map(t => `<path d="M${x(t)} 40V${base}" stroke="${SVG.line}"/>${text(x(t), base + 18, String(t), SVG.muted, 'middle', 12)}`).join('')}${
     rows.map((row, i) => { const y = 44 + i * SVG.row + SVG.row / 2;
       const normal = row.normal === null ? '' : `<path d="M${x(row.normal)} ${y - 11}v22" stroke="${SVG.ink}" stroke-width="2"/>${text(x(row.normal) + 6, y - 5, 'normal', SVG.muted, 'start', 12)}`;
       if (row.value === null) return text(SVG.left - 10, y + 5, row.name, SVG.ink, 'end') + text(SVG.left + 6, y + 5, 'Too few readings', SVG.muted);
       const end = x(row.value), mark = kind === 'waves' ? `<path d="M${SVG.left} ${y - 10}H${end - 4}q4 0 4 4v12q0 4-4 4H${SVG.left}z" fill="${SVG.mark}"/>` : `<circle cx="${end}" cy="${y}" r="6" fill="${SVG.mark}"/>`;
-      return text(SVG.left - 10, y + 5, row.name, SVG.ink, 'end') + normal + mark + text(end + 12, y + 5, `${row.value} ${unit}`); }).join('')}</svg>`;
+      return text(SVG.left - 10, row.hours ? y - 1 : y + 5, row.name, SVG.ink, 'end') + (row.hours && text(SVG.left - 10, y + 14, row.hours, SVG.muted, 'end', 11)) + normal + mark + text(end + 12, y + 5, `${row.value} ${unit}`); }).join('')}</svg>`;
 }
-const chartAlt = (r: Week, kind: 'waves' | 'water') => `${kind === 'waves' ? 'Highest waves' : 'Average water temperature'} by area, ${span(r)}: ` +
-  r.areas.map(a => { const v = kind === 'waves' ? a.wave_ft?.max : a.water_f?.mean; return `${a.name} ${v === undefined ? 'too few readings' : `${v} ${kind === 'waves' ? 'ft' : '°F'}`}`; }).join(', ') + '.';
+const chartAlt = (r: Week, kind: 'waves' | 'water') => `${kind === 'waves' ? 'Highest waves recorded' : 'Average water temperature'} by area, ${span(r)}: ` +
+  r.areas.map(a => { const x = kind === 'waves' ? a.wave_ft : a.water_f, note = x && gaps(r, x); return `${a.name} ${!x ? 'too few readings' : `${kind === 'waves' ? `${x.max} ft` : `${x.mean} °F`}${note && ` (${note})`}`}`; }).join(', ') + '.';
 
 const table = (label: string, head: string[], rows: string[][]) => `<div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(label)}"><table><thead><tr>${head.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${
   rows.map(cells => `<tr>${cells.map((c, i) => i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+/** A missing check is never "none": the line says how many of the seven daily checks were read. */
+export function alertLine(a: Area): string {
+  const some = `${a.alert_checks} of 7 daily checks`, names = a.alerts.map(x => x.begins ? `${x.event} (from ${short(x.begins)})` : x.event);
+  if (names.length) return list(names) + (a.alert_checks < 7 ? `. Only ${some} were complete, so others may be missing` : '');
+  return a.alert_checks === 7 ? 'none in seven daily checks' : a.alert_checks ? `none listed, but only ${some} were complete` : 'not checked. Our daily alert checks failed or are missing';
+}
 export interface WeeklyPage {path: string; title: string; heading: string; description: string; content: string; data: string}
 const NOTE = '<p class="small"><strong>Forecast data, not a safety assessment.</strong> Not for navigation. Check current National Weather Service alerts and conditions before any trip.</p>';
 
 export function weekPage(r: Week, origin: string): WeeklyPage {
   const path = `${WEEKLY}/${r.week}`, heading = `California ocean report: ${span(r)}`, lead = highlights(r), none = '<span class="small">Too few readings</span>';
   const description = `California ocean conditions for ${span(r)}: waves, wind and water temperature from NOAA buoys, plus the forecast through ${short(r.ahead_to)}.`;
-  const past = table('Last week by area', ['Area', 'Highest waves', 'Strongest wind', 'Average water'], r.areas.map(a => [`${esc(a.name)}<br><span class="small">${buoy(a.buoy, a.buoy_name)}${a.wind_buoy ? `; wind ${buoy(a.wind_buoy, a.wind_buoy_name!)}` : ''}</span>`,
-    a.wave_ft ? `${a.wave_ft.max} ft<br><span class="small">${when(a.wave_ft.max_at)}</span>` : none, a.wind_kt ? `${a.wind_kt.max} kt<br><span class="small">${when(a.wind_kt.max_at)}</span>` : none, a.water_f ? `${a.water_f.mean} °F` : none]));
+  const under = (...notes: string[]) => notes.filter(Boolean).map(n => `<br><span class="small">${n}</span>`).join('');
+  const past = table('Last week by area', ['Area', 'Highest waves recorded', 'Strongest wind recorded', 'Average water'], r.areas.map(a => [`${esc(a.name)}<br><span class="small">${buoy(a.buoy, a.buoy_name)}${a.wind_buoy ? `; wind ${buoy(a.wind_buoy, a.wind_buoy_name!)}` : ''}</span>`,
+    a.wave_ft ? `${a.wave_ft.max} ft${under(when(a.wave_ft.max_at), gaps(r, a.wave_ft))}` : none, a.wind_kt ? `${a.wind_kt.max} kt${under(when(a.wind_kt.max_at), gaps(r, a.wind_kt))}` : none, a.water_f ? `${a.water_f.mean} °F${under(gaps(r, a.water_f))}` : none]));
   const ahead = r.areas.filter(a => a.ahead), days = ahead[0]?.ahead!.days.map(d => d.date) ?? [];
   const next = ahead.length ? table('Forecast by day', ['Area', ...days.map(d => date(d, {weekday: 'short', day: 'numeric'}))], ahead.map(a => [`${esc(a.name)}<br><span class="small">${esc(a.ahead!.point)}</span>`,
     ...days.map(d => { const x = a.ahead!.days.find(y => y.date === d); return x ? `${x.sea_ft}&nbsp;ft<br>${x.wind_kt}&nbsp;kt` : none; })])) : '<p>No complete forecast was saved with this report.</p>';
   const light = ahead.map(a => { const w = a.ahead!.lightest; return `<li><strong>${esc(a.name)}:</strong> ${weekday(w.date)}, ${clock(w.from)} to ${clock(w.to)}, with wind up to ${w.wind_kt} kt and seas up to ${w.sea_ft} ft.</li>`; }).join('');
-  const alerts = r.areas.map(a => `<li><strong>${esc(a.name)}:</strong> ${a.alerts.length ? esc(list(a.alerts.map(x => x.event))) : 'none in our daily checks'}</li>`).join('');
+  const alerts = r.areas.map(a => `<li><strong>${esc(a.name)}:</strong> ${esc(alertLine(a))}</li>`).join('');
   const content = `<p class="small"><a href="${WEEKLY}">Weekly ocean report</a> · Made <time datetime="${esc(r.generated_at)}">${when(r.generated_at)}</time> Pacific</p>
 <h1>${esc(heading)}</h1>
 <ul>${lead.map(s => `<li><strong>${esc(s)}</strong></li>`).join('')}</ul>${NOTE}
@@ -103,10 +119,10 @@ ${past}
 ${next}
 ${light ? `<h3>Lightest four hours in each area</h3><ul>${light}</ul>` : ''}
 <h2>What does this mean for anglers?</h2>${meaning(r).map(s => `<p>${esc(s)}</p>`).join('')}
-<h2>Which marine alerts were issued last week?</h2><ul>${alerts}</ul>
-<p class="small">From one check a day of the marine zones near each buoy, so a short alert can be missed. Beach alerts are not included. Season and closure changes are on the <a href="https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason" rel="noopener">CDFW in-season page</a>.</p>
+<h2>Which marine alerts were out last week?</h2><ul>${alerts}</ul>
+<p class="small">From one check a day of the marine zones near each buoy, so a short alert can be missed. A date shows an alert issued last week for a later day. Beach alerts are not included. Season and closure changes are on the <a href="https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason" rel="noopener">CDFW in-season page</a>.</p>
 <h2>Sources and method</h2>
-<p>Readings are hourly means from <a href="https://www.ndbc.noaa.gov/" rel="noopener">NOAA National Data Buoy Center</a> buoys. One buoy stands for each area, so conditions elsewhere in it can differ. Forecasts are NOAA GFS and GFS-Wave; the lightest hours also use ECMWF and our <a href="/methodology">comfort score</a>. Alerts are from the <a href="https://www.weather.gov/marine/" rel="noopener">National Weather Service</a>. A week with readings in under 70% of its hours is left out.</p>
+<p>Readings are hourly means from <a href="https://www.ndbc.noaa.gov/" rel="noopener">NOAA National Data Buoy Center</a> buoys. One buoy stands for each area, so conditions elsewhere in it can differ. Forecasts are NOAA GFS and GFS-Wave; the lightest hours also use ECMWF and our <a href="/methodology">comfort score</a>. Alerts are from the <a href="https://www.weather.gov/marine/" rel="noopener">National Weather Service</a>. A buoy with readings in under 70% of the week’s hours is left out. Where any hours are missing, the page gives the count, and the real peak may be higher.</p>
 <p>To cite this page: SkipperCast, “${esc(heading)}”, ${esc(origin + path)}. <a href="${WEEKLY_FEED}">Weekly RSS feed</a> · <a href="/coverage">Coverage</a></p>`;
   return {path, title: `${heading} · SkipperCast`, heading, description, content, data: `<script type="application/ld+json">${JSON.stringify({'@context': 'https://schema.org', '@type': 'Article', headline: heading, description, url: origin + path,
     datePublished: r.generated_at, dateModified: r.generated_at, inLanguage: 'en', image: 'https://skippercast.com/skippercast-preview.jpg', author: {'@type': 'Organization', name: 'SkipperCast', url: 'https://skippercast.com/'}, publisher: {'@type': 'Organization', name: 'SkipperCast', url: 'https://skippercast.com/'}}).replaceAll('<', '\\u003c')}</script>`};
