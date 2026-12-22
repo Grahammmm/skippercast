@@ -1,0 +1,1 @@
+- Seafloor habitat maps return: eCFR added a table display attribute to 33 CFR 334.1130, so the screen no longer matched its reviewed copy; the rule text is unchanged and the reviewed hash now matches the served page.
