@@ -3,7 +3,7 @@
   "revision": "2026-10-20-northern-trinidad-klamath-1",
   "reviewed_at": "2026-10-20T23:14:46Z",
   "valid_from": "2026-01-01",
-  "valid_through": "2026-12-31",
+  "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
   "area": "California Northern Groundfish Management Area · Oregon border to 40°10′ N",
   "scope": "Reviewed 2026 official recreational boat rules within the Crescent City–Del Norte, Humboldt Bay–Cape Mendocino and Trinidad–Klamath browse footprints. Ocean day trips only, not inland river fishing. In-season closures, exact MPA geometry, method, harbor and route clearance remain separate checks.",
@@ -58,7 +58,7 @@
   ],
   "review_record": "jurisdictions/reviews/2026-10-20-california-northern-trinidad-klamath.json",
   "approved_rules_content_sha256": "b59f3e181b0b9c8a50d6e4713bda893a129567ad67e2f8bb3aac789228297c1e",
-  "rules_review_status": "reviewed",
+  "rules_review_status": "content-needs-review",
   "checks": {
     "rules-gear": {
       "status": "unchanged",
@@ -264,7 +264,7 @@
       "name": "CDFW finfish gear and general rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "approved_content_sha256": "389bd69628ba305b287b23869df4e5ec092c1328c2a756943bcc3422195a4819",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read section 28.65 and the July 3 effective emergency language. Groundfish aboard restricts to one line/two hooks; salmon has separate rod/barbless rules. Landing net opening at least 18 inches is required for boat finfish, and undersized fish cannot be gaffed. New wire/large-hook shore restrictions are south of Pigeon Point, not this Northern footprint. Added the omitted landing-net reminder; no Northern hook permission was expanded."
     },
@@ -272,7 +272,7 @@
       "name": "CDFW invertebrate gear rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "approved_content_sha256": "8c5a758c06f7fadf0a4da908edce580fdc4e25895250ae9bb8479c7d0818f9c2",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read sections 29.80 and 29.85 with the January 1, 2026 approved crab gear language. Preserve private-boat ten-trap/validation, nine-day tending, seven-day pre-opener prohibition, six-loop snare and two-hour hoop inspection rules. Northern hoop buoy is at most 6 by 14 inches; optional orange H marker and surface-line markings differ from trap buoys. Season, toxin closures and trap declarations remain separate gates."
     },
@@ -280,7 +280,7 @@
       "name": "CDFW whale-safe crab restrictions",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "approved_content_sha256": "b49d091f8caf7109aefb5863fc433adce018eee38f69366a5f2e91e2101f3592",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read the 2026-27 status and dated prior-season assessments: recreational and commercial seasons currently closed. June 2026 commercial Zones 1-2 depth/gear reductions and recreational Zones 3-5 trap prohibitions do not clear Northern recreational traps for November. No new-season recreational clearance is established. Approve the closed/scheduled representation only; preserve requires_opening_review and trap requires_clearance, rather than infer clearance from zone latitude or an old declaration."
     },
@@ -288,7 +288,7 @@
       "name": "CDFW fishery health closures",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "approved_content_sha256": "57139dac749afac9d1a95938296b8a288fe2325d6322b961661c33bc66d7ef47",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current health status: Del Norte razor clams closed October 9, Humboldt razor clams remain closed; Monterey anchovy consumption restrictions are outside these footprints. No current recreational Dungeness toxin closure is listed, but this is not a season opening, trap clearance or November health forecast. Commercial rock-crab closures are not private-boat Dungeness rules. Keep trip-time health checks and scheduled crab opener."
     },
@@ -296,7 +296,7 @@
       "name": "CDFW official regulation index",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "approved_content_sha256": "485290944a3e0afe0c8b3e0201dfc04c10591a86f9558ae5516ae5ed8cd694ee",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read CDFW ocean index as the authoritative source directory and followed Northern rules, booklet, in-season and Commission links. An index is not evidence of an open season or exact-position access. Species conclusions use the detailed legal records; no catch, habitat or navigation claim is derived from this page."
     },
@@ -304,7 +304,7 @@
       "name": "CDFW groundfish",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "approved_content_sha256": "9338d6590c457dbbe5365ef0a03a47c6f0bf52d76b021e502a4365f8266fa8b8",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read Northern groundfish summary and linked table alongside approved regular language effective May 19. Northern boat season is April 1-December 31 at all depths, not the Mendocino split-depth schedule. Retain descending-device, one-line/two-hook, RCG ten, one copper/two canary/four vermilion-sunset and prohibited-species restrictions; lingcod two at 22 inches remains separate."
     },
@@ -312,7 +312,7 @@
       "name": "CDFW in-season changes",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "approved_content_sha256": "0bffb38234288f1eb5fe08d19671b07f4a89990f47e3fe1eabe8e6dbd2875e6d",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read dated changes through October 9. July 28 notice closes KMZ recreational salmon; August San Francisco modifications do not reopen Northern waters. October Del Norte razor-clam closure does not change the seven displayed species. Commercial Northern crab depth restrictions and Central recreational trap restrictions are not a new Northern recreational opener. No listed Pacific-halibut quota closure overrides the retained conditional season as of retrieval."
     },
@@ -320,7 +320,7 @@
       "name": "CDFW salmon",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "approved_content_sha256": "e6da76635014c566573b1775be4f667e59606dccf81058761d0c0e93fbac686b",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current salmon guidance with section 27.80 and in-season flyer. KMZ (Oregon border to 40 degrees 10 minutes N) remains closed for the rest of 2026; no fall opener transfers north. Salmon vessel possession is prohibited in closed KMZ. Section 27.75 Klamath mouth closure is year-round for salmon and expands in August; these limits do not certify other-species access or inland fishing. Keep empty salmon windows."
     },
@@ -328,7 +328,7 @@
       "name": "CDFW crab",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "approved_content_sha256": "fcf5ffc550c2f62481d17590ac60e03fe685de82e145b4c4a9427d1633c6bcb3",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read recreational regulations and 2026 FAQ, distinguishing commercial notices and CPFV passenger validation exceptions from this private-boat profile. Northern hoop changes are effective January 1, 2026, not pending. A trap restriction does not itself prohibit hoop/snare take, but neither method may bypass season/health closures. Ten Dungeness at 5.75 inches applies only when open; November 7 remains scheduled, not cleared."
     },
@@ -344,7 +344,7 @@
       "name": "California FGC rulemaking: effective and pending changes",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "approved_content_sha256": "5b60ab09fdff240bfb1ecc636cef6a42bf150704ca80d57c8ff686fbf58d35f5",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read 2026 index and continuing 2025 entries plus linked approved text. Effective: Pacific halibut March 12; salmon May 16 with later in-season closure; regular groundfish May 19; white-shark emergency July 3-December 31; crab gear January 1. October 14 adoption of white-shark extension still has pending OAL/effective fields; sport-fishing and tuna-harpoon proposals likewise are not operative permission. Do not use expired groundfish emergency extension as current authority. Inland Klamath section 7.40 is outside this ocean-only scope."
     },
@@ -376,7 +376,7 @@
       "name": "CDFW Northern Region rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Northern",
       "approved_content_sha256": "345157ac6c8cd22215be1206ba7018e23a7876ceec649ba104e1c4ad70a8e5c7",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read October 9 Northern summary covering all three footprints north of 40 degrees 10 minutes N. California halibut two/22 inches year-round; Pacific halibut one/no minimum through November 15 or quota; KMZ salmon closed; Dungeness season closed with November 7 scheduled only. Northern table controls groundfish. New razor-clam/sturgeon text does not add species to this registry. Correct California-halibut processing by booklet, not an inferred Southern exception."
     },
@@ -384,7 +384,7 @@
       "name": "CDFW Pyramid Point SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Pyramid-Point",
       "approved_content_sha256": "7b817f30e129b3cf0c2f96be4f658b46be73e5d7318588813c127f05569ca3b5",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current Pyramid Point page and booklet section 632(b)(1). Recreational true-smelt dip/Hawaiian-net exception and named tribal exemption do not allow ordinary reef/halibut fishing. Preserve Crescent City dependency and conservative exclusion of the whole mapped MPA; Trinidad promotion removes no neighboring protection."
     },
@@ -392,7 +392,7 @@
       "name": "CDFW Point St. George Reef Offshore SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-St-George-Reef",
       "approved_content_sha256": "debc8b5f897b3620c1f334f61f4d1fb0ddcdf4e348b2b337275d9ae28690b5dd",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current Point St. George Reef Offshore page and booklet section 632(b)(2). Recreational salmon trolling and Dungeness by trap are narrow exceptions, subject to seasons/trap restrictions; commercial and tribal provisions are not general permission. Retain whole-MPA exclusion and existing Crescent City sources."
     },
@@ -400,7 +400,7 @@
       "name": "CDFW Reading Rock MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Reading-Rock",
       "approved_content_sha256": "39948ebeab623d5f99e23a4b45385db94c856c3d1e9228627a4690b58a28c0bd",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read Reading Rock page, both linked facts/regulation PDFs and current booklet sections 632(b)(6)-(7). SMR prohibits marine-resource take; SMCA permits recreational salmon trolling, true smelt (page says surf smelt) by dip/Hawaiian throw net and Dungeness by trap/hoop/hand, plus named tribal exemptions. No general rockfish/lingcod/halibut exception. Updated notice distinguishes methods while retaining conservative exclusion of BOTH whole MPAs. Direct Westlaw fetch was unavailable and is not claimed inspected."
     },
@@ -408,14 +408,14 @@
       "name": "CDFW Pacific halibut season and quota",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Pacific-Halibut",
       "approved_content_sha256": "2751d758e08235663183793d99f6204c28671ac1e5391599c2b2acfcb75e7034",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current Pacific-halibut page, Northern status and March 12 effective section 28.20. North of Point Arena: April 1-November 15 OR earlier quota closure, one fish/no minimum, one line/two hooks when angling. No current closure notice was present; catch tracking is not a prediction or clearance. Preserve quota warning and source dependencies so later notices withhold open; south-of-Point-Arena December dates do not transfer north."
     },
     "mpa-samoa": {
       "name": "CDFW Samoa SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Samoa",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "approved_content_sha256": "73277cb5083b18bb98e19904c264041f8c0fc9049ad8708cf0f0e394b8596010",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read current Samoa SMCA page and booklet section 632(b)(8): recreational salmon trolling, true-smelt nets and Dungeness trap/hoop/hand exceptions, with separate Wiyot exemption. They do not open reef/halibut fishing or supersede seasons. Preserve Humboldt notice dependency and whole-MPA target exclusion; this existing footprint is not silently dropped."
@@ -423,7 +423,7 @@
     "mpa-south-humboldt": {
       "name": "CDFW South Humboldt Bay SMRMA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/South-Humboldt-Bay",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "approved_content_sha256": "2db17fb534d9477ff1c1d2560884f0350693cce1513e1a80310b9d269b2c7201",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read South Humboldt Bay SMRMA page and booklet section 632(b)(9). Marine resource take prohibition, waterfowl under separate hunting regulations and named Wiyot exemption are not ordinary fishing permission. Preserve existing Humboldt protected-area notice and complete mapped exclusion."
@@ -431,7 +431,7 @@
     "mpa-south-cape": {
       "name": "CDFW South Cape Mendocino SMR and special closures",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/South-Cape-Mendocino-Sugarloaf-Island-Steamboat-Rock",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "approved_content_sha256": "89e5d0c527a5d546ca6982301e72a37a076e5577f595f8491132d84eee9d13b5",
       "reviewed_at": "2026-10-20T23:14:46Z",
       "review_note": "Read South Cape Mendocino/Sugarloaf/Steamboat page and booklet section 632 entries. Reserve prohibits marine-resource take; Sugarloaf has year-round 300-foot vessel restriction and Steamboat March-August 300-foot restriction, with specified official/emergency exceptions. Preserve Humboldt footprint, local notice dependencies and conservative protected-geometry exclusion; no operational access is certified."
@@ -440,7 +440,7 @@
   "species": {
     "lingcod": {
       "name": "Lingcod",
-      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Northern Management Area.",
+      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Northern Management Area. Closed Jan 1–Mar 31, including early 2027.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -452,7 +452,8 @@
       "details": [
         "Use one line with no more than two hooks when targeting lingcod, or when lingcod are aboard. Your double-drop rig fits that limit.",
         "Carry a descending device ready for immediate use.",
-        "Fillets aboard: at least 14 in, with all skin attached."
+        "Fillets aboard: at least 14 in, with all skin attached.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-northern",
@@ -475,7 +476,7 @@
     },
     "rockfish": {
       "name": "Rockfish / rock cod",
-      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Northern Management Area.",
+      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Northern Management Area. Closed Jan 1–Mar 31, including early 2027.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -488,7 +489,8 @@
         "Within the 10: at most 1 copper, 2 canary, and 4 vermilion/sunset rockfish combined.",
         "No retention of yelloweye, quillback, cowcod or bronzespotted rockfish.",
         "Use one line with no more than two hooks when targeting rockfish, or when rockfish are aboard. Carry a descending device ready for use.",
-        "Retained rockfish fillets must have all skin attached."
+        "Retained rockfish fillets must have all skin attached.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener. The 2026 Northern limit of 4 vermilion/sunset is not in the 2027 federal rule."
       ],
       "source_ids": [
         "rules-northern",
@@ -515,7 +517,7 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "2 per person daily and in possession north of Point Sur.",
@@ -549,6 +551,7 @@
       "bag": "No retention while the Northern/Klamath recreational season is closed.",
       "size": "Not applicable during the 2026 closed season.",
       "details": [
+        "CDFW salmon page: the 2026 recreational ocean salmon fishery has concluded, and 2027 regulations will be determined at the March and April 2027 Pacific Fishery Management Council meetings. The opening dates printed in the 2026 booklet are not confirmed.",
         "CDFW says the Klamath Management Zone remains closed for the rest of 2026; do not use a Central/Southern fall opener here.",
         "Future seasons depend on federal and state action and require a new review.",
         "The Klamath River mouth has a year-round ocean salmon closure under §27.75(b), expanding into the Klamath Control Zone in August. These are salmon-specific closures, not a blanket authorization or prohibition for other species. Consult exact boundaries; inland river fishing is outside this review.",
@@ -579,7 +582,7 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "25 per person daily and in possession, in addition to the general 20-finfish limit.",
@@ -613,18 +616,37 @@
     },
     "dungeness": {
       "name": "Dungeness crab",
-      "season": "Closed after Jul 31, 2026. Nov 7, 2026 is a scheduled reopening, subject to health and gear declarations.",
+      "season": "North of 41°17.6′ N (southern boundary of the Reading Rock MPAs): open Nov 7, 2026 through Jul 30, 2027. From 41°17.6′ N south to Cape Mendocino (40°10′ N), including Trinidad and Humboldt Bay: closed until CDFW lifts the domoic acid delay. Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted in open waters.",
       "windows": [
         {
           "start": "2026-11-07",
-          "end": "2026-12-31",
-          "requires_opening_review": true
+          "end": "2027-01-01",
+          "restriction": "Only north of 41°17.6′ N; closed from there to Cape Mendocino because of domoic acid. Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted.",
+          "geography": {
+            "kind": "latitude-band",
+            "south": 41.29333333333333,
+            "north": 42.0,
+            "source_id": "rules-inseason",
+            "note": "Dungeness crab is open only north of the southern boundary of the Reading Rock MPAs (41°17.6′ N). From there south to Cape Mendocino (40°10′ N) take and possession are prohibited because of domoic acid."
+          }
+        },
+        {
+          "start": "2027-01-02",
+          "end": "2027-07-30",
+          "restriction": "Open through Jul 30, 2027. Only north of 41°17.6′ N; closed from there to Cape Mendocino because of domoic acid. The trap prohibition lifts at 8:01 a.m. on Jan 2, 2027 (CDFW, Dec 18, 2026) and stays lifted until CDFW changes it; the next risk assessment is expected in mid-January, so check CDFW before setting a trap. Hoop nets and crab snares are permitted.",
+          "geography": {
+            "kind": "latitude-band",
+            "south": 41.29333333333333,
+            "north": 42.0,
+            "source_id": "rules-inseason",
+            "note": "Dungeness crab is open only north of the southern boundary of the Reading Rock MPAs (41°17.6′ N). From there south to Cape Mendocino (40°10′ N) take and possession are prohibited because of domoic acid."
+          }
         }
       ],
       "bag": "When open: 10 per person daily; 10 in possession on a private boat.",
       "size": "5¾ in shell width, measured across the body just in front of the side spines, excluding those spines. Carry a crab gauge.",
       "details": [
-        "Season opening and trap permission are separate. Northern November trap clearance has not been confirmed; check CDFW whale-safe and health notices.",
+        "Season opening and trap permission are separate. CDFW Director declaration, Dec 18, 2026: the recreational crab-trap prohibition in Fishing Zones 1–5 lifts at 8:01 a.m. on Jan 2, 2027; until then it stays in place. A Fleet Advisory asks crabbers to avoid areas where whales are present. Check CDFW whale-safe and health notices.",
         "A crab-trap validation is required to use traps. Maximum 10 deployed traps per person; required escape rings, destruct device, GO ID and buoy markings apply.",
         "Hoop nets and snares have separate gear rules. A trap restriction does not itself close those methods, but the season and health closures still apply.",
         "Check the current 2026 hoop-net marking rules and all gear details in §29.80 before setting gear.",
@@ -661,7 +683,7 @@
     },
     "pacific-halibut": {
       "name": "Pacific halibut",
-      "season": "Apr 1–Nov 15, 2026 north of Point Arena, or until the quota is reached earlier.",
+      "season": "Closed: the 2026 season north of Point Arena ended Nov 15, 2026. CDFW lists the next opening as Apr 1, 2027.",
       "windows": [
         {
           "start": "2026-04-01",

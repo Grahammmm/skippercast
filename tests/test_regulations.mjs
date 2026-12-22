@@ -110,7 +110,7 @@ test("summary leads with status, bag, size, depth, verified date and one link", 
   const d = data();
   const s = summary(d, "halibut");
   assert.equal(s.label, "Open");
-  assert.deepEqual(s.bag, ["5 per person daily"]);
+  assert.deepEqual(s.bag, ["5 per person daily south of Point Sur (exceptions below)"]);
   assert.deepEqual(s.size, ["22 in min total length"]);
   assert.equal(s.verified, "Sep 21");
   assert.match(s.link, /^https:\/\/wildlife\.ca\.gov\//);

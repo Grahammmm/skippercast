@@ -3,7 +3,7 @@
   "revision": "2026-09-24-mendocino-shelter-cove-mpas-2",
   "reviewed_at": "2026-09-25T06:22:54Z",
   "valid_from": "2026-01-01",
-  "valid_through": "2026-12-31",
+  "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
   "area": "California Mendocino Groundfish Management Area · 40°10′ N to 38°57.5′ N",
   "scope": "Reviewed 2026 recreational boat species rules for the Fort Bragg–Point Arena and Shelter Cove–Fort Bragg outer-coast planning extents. Exact current MPA boundaries, in-season notices, route and launch clearance remain separate.",
@@ -49,7 +49,7 @@
   ],
   "review_record": "jurisdictions/reviews/2026-09-24-california-mendocino-shelter-cove-all-mpas.json",
   "approved_rules_content_sha256": "1de008e97bcb6521db9e226d1ea21e9dfac44799bc7b860a98433ff93f56ffdc",
-  "rules_review_status": "reviewed",
+  "rules_review_status": "content-needs-review",
   "checks": {
     "rules-gear": {
       "status": "unchanged",
@@ -264,7 +264,7 @@
       "name": "CDFW finfish gear and general rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "approved_content_sha256": "499f7caea6ab785f3becbf81a21e8281f4088b01a719c76ef9ff3b249540239f",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed 2026 CDFW general finfish gear text: lingcod and rockfish aboard impose one-line/two-hook limits; salmon gear is separately restricted."
     },
@@ -272,7 +272,7 @@
       "name": "CDFW invertebrate gear rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "approved_content_sha256": "619c3420bfda1aeadf13cbd7f3151803ad9bea49384a9c73a417351196227582",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed current CDFW section 29.80 gear text for recreational crab traps, hoop nets, snares, marking and tending; gear permission is separate from season status."
     },
@@ -280,7 +280,7 @@
       "name": "CDFW whale-safe crab restrictions",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "approved_content_sha256": "72852d5fff39e9882b444366a434e959a049f08760cb1fd2b5d835c7cbde15a5",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW 2026–27 whale-safe status: recreational Dungeness season is presently closed, and November trap authorization needs the later zone declaration."
     },
@@ -288,7 +288,7 @@
       "name": "CDFW fishery health closures",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "approved_content_sha256": "598336053084e316362daf6531380cb888d2c7b4f4f93f7cdaf3ecc202969eba",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW fishery-health notices and Mendocino-related advisories; no health page was treated as an automatic future crab or finfish clearance."
     },
@@ -296,7 +296,7 @@
       "name": "CDFW official regulation index",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "approved_content_sha256": "aa99f150e6f39a5c01cbb65d1dadd17317974429ea166d89b0199abf25a391a4",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed the 2026 CDFW ocean index and links to species, in-season and health rules; the index alone grants no location-specific permission."
     },
@@ -304,7 +304,7 @@
       "name": "CDFW groundfish",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "approved_content_sha256": "7b4c9bd0f71f9fa812735171ae0d9ada52514cd1dd564a1368eb6dc9824b4b0b",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed June 2026 CDFW groundfish summary: Mendocino boat season Apr–Dec all depths, RCG ten with two vermilion/sunset here, lingcod two at 22 inches and descending device."
     },
@@ -312,7 +312,7 @@
       "name": "CDFW in-season changes",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "approved_content_sha256": "75cf221228831bf99550e55a2943e84f356a7d3886411b6cf1cc1fb675a14c99",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed dated CDFW in-season actions through September 11, including the Fort Bragg August salmon closure and Fishing Zone 3 recreational trap restriction; future openings need new review."
     },
@@ -320,7 +320,7 @@
       "name": "CDFW salmon",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "approved_content_sha256": "f0530f309bced157f4a9687a62f87d241543af164a320debf9b8373d69bfccb1",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW 2026 salmon page: the September fall season starts south of 38°02′ N, not in the Fort Bragg Management Area; north-of-Point-Conception barbless gear rules remain relevant."
     },
@@ -328,7 +328,7 @@
       "name": "CDFW crab",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "approved_content_sha256": "c5426397ad8ff91ca1d161c435bf3ba707939a39d2e58a443fc3f1d1e1affdf6",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW permanent redirect to the canonical crab page and its September 24 recreational regulations and FAQ. The normalized content hash matches the previously reviewed source; current season, gear, whale and health checks remain separate."
     },
@@ -344,7 +344,7 @@
       "name": "California FGC rulemaking: effective and pending changes",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "approved_content_sha256": "8a780ba99038595a2c4a5866bf170e4304c9529db2f5ebad3770cc69f479b055",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed 2026 Fish and Game Commission rulemaking index: groundfish conformance is proposed without an operative effective date in this packet and was not treated as current law."
     },
@@ -376,7 +376,7 @@
       "name": "CDFW Pacific halibut season and quota",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Pacific-Halibut",
       "approved_content_sha256": "3ecf742e9969b582bec4e1ef56439e7ca66333e2c4ac43880bbc641704786f65",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed current CDFW Pacific halibut page: north of Point Arena open Apr 1–Nov 15 or quota closure, one fish with no minimum size and one-line/two-hook angling rule."
     },
@@ -384,7 +384,7 @@
       "name": "CDFW Mendocino management area rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
       "approved_content_sha256": "759ec68919c5ac0e45c078301d583579c048212a95733c367cd6b07544cdcdbb",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW Mendocino regional page updated August 10: Fort Bragg salmon closed rest of 2026, Dungeness closed with scheduled Nov 7 opener, California and Pacific halibut distinct, and local bounds."
     },
@@ -392,7 +392,7 @@
       "name": "CDFW Russian Gulch SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Russian-Gulch",
       "approved_content_sha256": "3cccb4a2417f1095e8dacd3133da6ab36483453dbda4a43a6581aea1007b0d89",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW Russian Gulch SMCA page: recreational take is allowed under current rules, though SkipperCast conservatively excludes the MPA from target geometry and exports."
     },
@@ -400,7 +400,7 @@
       "name": "CDFW Point Arena and Sea Lion Cove MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Arena-Sea-Lion-Cove",
       "approved_content_sha256": "15a1c47e833e1e122f6453df856dd53417755a253482753450ad8536d59f811b",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Reviewed CDFW Point Arena and Sea Lion Cove MPA page: SMR no take, Point Arena SMCA salmon trolling only, Sea Lion Cove SMCA finfish exception; app still excludes all mapped MPA targets."
     },
@@ -408,7 +408,7 @@
       "name": "CDFW Big Flat SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Big-Flat",
       "approved_content_sha256": "70080eb74ece3c258bc7c84012db627e9c1638ac9a7d301e10647b7af43fff41",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Inspected CDFW Big Flat SMCA text and coordinates: ordinary recreational take is prohibited except salmon trolling and Dungeness by trap, hoop net or hand; tribal exemptions are separately listed. The app conservatively excludes all mapped MPA areas from targets and exports."
     },
@@ -416,7 +416,7 @@
       "name": "CDFW Ten Mile SMR and SMCAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Ten-Mile",
       "approved_content_sha256": "fe373cf74cff51a969cf88d248181036c31b9b28a836ec182d4dd907998be84d",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Inspected CDFW Ten Mile SMR, Ten Mile Beach SMCA and Ten Mile Estuary SMCA text and coordinates: SMR no take, Beach recreational Dungeness by trap/hoop net/hand, Estuary waterfowl only; listed tribal exemptions are separate. The app excludes all three mapped areas from targets and exports."
     },
@@ -424,7 +424,7 @@
       "name": "CDFW Double Cone Rock SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Double-Cone-Rock",
       "approved_content_sha256": "63e69ebfdc9b2255f1c91a818facc3ecb8d2ab2b8883050d49a0b017687371df",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Inspected CDFW Double Cone Rock SMCA regulations and published coordinates. Ordinary recreational take is limited to salmon by trolling and Dungeness by trap, hoop net or hand, with separate tribal exemptions. App target/export geometry excludes the whole mapped SMCA."
     },
@@ -432,7 +432,7 @@
       "name": "CDFW Vizcaino Rock seasonal special closure",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Vizcaino-Rock",
       "approved_content_sha256": "1b18d522a03d3aceefb350778d3f12de773da981856e4e56787fc4df185b633d",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Inspected CDFW Vizcaino Rock special-closure text and coordinates. Entry is barred March 1 through August 31 within the specified 300 ft shoreline buffer, except listed official duties or CDFW permission. The app conservatively excludes this mapped closure year-round from targets and exports."
     },
@@ -440,7 +440,7 @@
       "name": "CDFW MacKerricher SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/MacKerricher",
       "approved_content_sha256": "7b08367463c616d6a90ea25e01aa7753bbad1743667b7a7523a6026ecf56190b",
-      "normalization": "text-and-links-v3",
+      "normalization": "text-and-links-v4",
       "reviewed_at": "2026-09-25T06:22:54Z",
       "review_note": "Inspected CDFW MacKerricher SMCA regulations and published coordinates. Commercial and recreational take follows current general rules, with a commercial kelp prohibition. App target/export geometry excludes this mapped SMCA despite the recreational exception."
     }
@@ -448,7 +448,7 @@
   "species": {
     "lingcod": {
       "name": "Lingcod",
-      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Mendocino Management Area.",
+      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Mendocino Management Area. Closed Jan 1–Mar 31, including early 2027.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -460,7 +460,8 @@
       "details": [
         "Use one line with no more than two hooks when targeting lingcod, or when lingcod are aboard. Your double-drop rig fits that limit.",
         "Carry a descending device ready for immediate use.",
-        "Fillets aboard: at least 14 in, with all skin attached."
+        "Fillets aboard: at least 14 in, with all skin attached.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-mendocino",
@@ -482,7 +483,7 @@
     },
     "rockfish": {
       "name": "Rockfish / rock cod",
-      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Mendocino Management Area.",
+      "season": "Apr 1–Dec 31, 2026 · boat fishing at all depths in the Mendocino Management Area. Closed Jan 1–Mar 31, including early 2027.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -495,7 +496,8 @@
         "Within the 10: at most 1 copper, 2 canary, and 2 vermilion/sunset rockfish combined.",
         "No retention of yelloweye, quillback, cowcod or bronzespotted rockfish.",
         "Use one line with no more than two hooks when targeting rockfish, or when rockfish are aboard. Carry a descending device ready for use.",
-        "Retained rockfish fillets must have all skin attached."
+        "Retained rockfish fillets must have all skin attached.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-mendocino",
@@ -521,7 +523,7 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "2 per person daily and in possession north of Point Sur.",
@@ -557,6 +559,7 @@
       "bag": "No retention while the Fort Bragg recreational ocean salmon season is closed.",
       "size": "Not applicable during the 2026 closed season.",
       "details": [
+        "CDFW salmon page: the 2026 recreational ocean salmon fishery has concluded, and 2027 regulations will be determined at the March and April 2027 Pacific Fishery Management Council meetings. The opening dates printed in the 2026 booklet are not confirmed.",
         "CDFW says the Fort Bragg Management Area is closed for the remainder of 2026; the September fall opener begins south of 38°02′ N and does not apply here.",
         "Future openings depend on new federal and state action and require a fresh review. Do not troll for salmon in closed waters."
       ],
@@ -586,7 +589,7 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "25 per person daily and in possession, in addition to the general 20-finfish limit.",
@@ -621,18 +624,23 @@
     },
     "dungeness": {
       "name": "Dungeness crab",
-      "season": "Closed after Jul 31, 2026. Nov 7, 2026 is a scheduled reopening, subject to health and gear declarations.",
+      "season": "Open through Jul 30, 2027. South of the southern boundary of Ten Mile SMR (39°33.3′ N) it opened Nov 7, 2026; from there to Cape Mendocino (40°10′ N) it opened Dec 14, 2026 after a domoic acid delay. Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted.",
       "windows": [
         {
-          "start": "2026-11-07",
-          "end": "2026-12-31",
-          "requires_opening_review": true
+          "start": "2026-12-14",
+          "end": "2027-01-01",
+          "restriction": "Crab traps may not be set or fished until 8:01 a.m. on Jan 2, 2027; hoop nets and crab snares are permitted."
+        },
+        {
+          "start": "2027-01-02",
+          "end": "2027-07-30",
+          "restriction": "Open through Jul 30, 2027. The trap prohibition lifts at 8:01 a.m. on Jan 2, 2027 (CDFW, Dec 18, 2026) and stays lifted until CDFW changes it; the next risk assessment is expected in mid-January, so check CDFW before setting a trap. Hoop nets and crab snares are permitted."
         }
       ],
       "bag": "When open: 10 per person daily; 10 in possession on a private boat.",
       "size": "5¾ in shell width, measured across the body just in front of the side spines, excluding those spines. Carry a crab gauge.",
       "details": [
-        "Season opening and trap permission are separate. Mendocino November trap clearance has not been confirmed; check the current CDFW whale-safe and health notices for the precise fishing zone.",
+        "Season opening and trap permission are separate. CDFW Director declaration, Dec 18, 2026: the recreational crab-trap prohibition in Fishing Zones 1–5 lifts at 8:01 a.m. on Jan 2, 2027; until then it stays in place. A Fleet Advisory asks crabbers to avoid areas where whales are present. Check CDFW whale-safe and health notices.",
         "A crab-trap validation is required to use traps. Maximum 10 deployed traps per person; required escape rings, destruct device, GO ID and buoy markings apply.",
         "Hoop nets and snares have separate gear rules. A trap restriction does not itself close those methods, but the season and health closures still apply.",
         "Check the current 2026 hoop-net marking rules and all gear details in §29.80 before setting gear.",
@@ -670,7 +678,7 @@
     },
     "pacific-halibut": {
       "name": "Pacific halibut",
-      "season": "Apr 1–Nov 15, 2026 north of Point Arena, or until the quota is reached earlier; this Mendocino card ends at Point Arena.",
+      "season": "Closed: the 2026 season north of Point Arena ended Nov 15, 2026. CDFW lists the next opening as Apr 1, 2027.",
       "windows": [
         {
           "start": "2026-04-01",
