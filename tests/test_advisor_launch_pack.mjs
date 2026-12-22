@@ -260,7 +260,7 @@ dbTest('a STOP that lands while DELETE is being handled survives the erase', asy
 const arrive = async (l, body) => { l.wait(MINUTE); assert.equal((await l.post(l.webhook(body))).status, 200); return l.pending.pop(); };
 
 dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost', async () => {
-  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['STOP\u00a0', 'queued', 'stopped'], ['\u2003¡Alto!\ufeff', 'processing', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
+  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['STOP\u00a0', 'queued', 'stopped'], ['\u2003¡Alto!\ufeff', 'processing', 'stopped'], ['Please stop texting me', 'queued', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
     const l = line(), name = `${body} ${status}`;
     await l.say('HELP');
     await l.say('forget me');
