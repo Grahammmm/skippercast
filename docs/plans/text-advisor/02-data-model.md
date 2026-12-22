@@ -221,7 +221,7 @@ The admin queue (OP-1). One row per thing needing a human.
 | `id` | text PK | deterministic `sha256(kind + ':' + ref_id + ':' + reason)[:32]` so repeats update rather than duplicate |
 | `kind` | text | `media` (person in photo, angler submission), `report` (flagged or unverified-boat first report), `post` (every social draft until auto-approval exists), `skipper` (new registration), `conversation` (refusal, abuse, low confidence), `rule` (change-watch flagged a page) |
 | `ref_id` | text | the row in the kind's table |
-| `reason` | text | short code: `has_person`, `angler_photo`, `new_skipper`, `unverified_boat`, `owner_forgotten`, `refused`, `low_confidence`, `rules_without_tool`, `tool_loop`, `rule_source_changed`, `social_draft` |
+| `reason` | text | short code: `has_person`, `angler_photo`, `new_skipper`, `unverified_boat`, `owner_forgotten`, `refused`, `low_confidence`, `rules_without_tool`, `tool_loop`, `model_timeout`, `cut_off`, `rule_source_changed`, `social_draft` |
 | `status` | text | `open`, `approved`, `edited`, `rejected` |
 | `note` | text, nullable | admin note |
 | `opened_at`, `decided_at` | text | |
