@@ -272,9 +272,12 @@ and the web chat route). Where the code differs from the text above:
   for) and the upload-link words (`send me a link`, `link`, `mándame un
   enlace`, `enlace`). `yes` is START only for a stopped contact. DELETE runs
   forget only when the contact's previous inbound message (within 24 h) was
-  answered with the forget prompt (`intent = 'forget.ask'`). On Twilio SMS the
-  engine skips its own STOP confirmation (Twilio sends one and refuses ours
-  with 21610). HELP is the runbook's wording, word for word.
+  answered with the forget prompt (`intent = 'forget.ask'`). `optout`, `opt out`
+  and `opt-out` also stop, as does `revoke` (05 § Consent), and `info` is HELP (AGE-6621). On Twilio SMS the
+  engine skips its own STOP confirmation for the words Twilio answers itself
+  (03 § Twilio "As built"). STOP is decided before the engine reads anything
+  from the database, so nothing can hold it up (02 § STOP). HELP is the
+  runbook's wording, word for word.
 - **Language.** `detectLanguage` returns `null` when it cannot tell (short or
   mixed text); `null` keeps the stored language. A message in a `¿`/`¡`/`ñ`
   with one Spanish word and no English one also counts as Spanish. A Spanish

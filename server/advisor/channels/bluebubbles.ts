@@ -16,7 +16,8 @@ import {decryptPhone, deriveKeys, e164} from '../contacts.ts';
 import {advisorLog} from '../log.ts';
 import {body as readBody} from '../../http.ts';
 import type {Env} from '../../env.ts';
-import type {OutboundMessage, SendResult} from '../types.ts';
+import {SendExpired, withinClaim} from './claim.ts';
+import type {OutboundMessage, SendResult, TimeLeft} from '../types.ts';
 import type {ChannelAdapter, InboundMedia, InboundMessage} from './index.ts';
 
 export const TIMEOUT_MS = 15000;
@@ -31,6 +32,7 @@ export interface BlueBubblesOptions {fetcher?: Fetcher}
 /** BlueBubbles' response envelope. */
 export interface Envelope {status?: number; message?: string; data?: unknown; error?: unknown}
 interface CallResult {ok: boolean; status: number; envelope: Envelope | null; error?: string}
+interface CallInit {method?: string; json?: unknown; form?: FormData; query?: Record<string, string>; timeoutMs?: number; left?: TimeLeft}
 
 const GUID = /^[\w.:;+@-]{1,200}$/;
 const HEX_ID = /^[0-9a-f]{32}/;
@@ -73,16 +75,16 @@ function downloadAttachment(guid: string, env: Env, fetcher: Fetcher): Promise<R
   return fetcher(apiUrl(config.base, config.password, `attachment/${encodeURIComponent(guid)}/download`), {headers: config.headers, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)});
 }
 
-const errorCode = (error: unknown): string => (error as Error)?.name === 'TimeoutError' || (error as Error)?.name === 'AbortError' ? 'timeout' : 'network';
+const errorCode = (error: unknown): string => error instanceof SendExpired ? error.message : (error as Error)?.name === 'TimeoutError' || (error as Error)?.name === 'AbortError' ? 'timeout' : 'network';
 
 /** Build the BlueBubbles adapter. `fetcher` is injectable for tests (default: the global fetch). */
 export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdapter & {
-  call(env: Env, path: string, init?: {method?: string; json?: unknown; form?: FormData; query?: Record<string, string>; timeoutMs?: number}): Promise<CallResult>;
+  call(env: Env, path: string, init?: CallInit): Promise<CallResult>;
 } {
   const doFetch: Fetcher = (url, init) => (options.fetcher ?? fetch)(url, init);
 
   /** One API call: timeout, one retry on a network error, envelope parsed. Never throws. */
-  async function call(env: Env, path: string, init: {method?: string; json?: unknown; form?: FormData; query?: Record<string, string>; timeoutMs?: number} = {}): Promise<CallResult> {
+  async function call(env: Env, path: string, init: CallInit = {}): Promise<CallResult> {
     const config = relayConfig(env);
     if (!config) return {ok: false, status: 0, envelope: null, error: 'not-configured'};
     const headers: Record<string, string> = {...config.headers};
@@ -92,7 +94,7 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
     const url = apiUrl(config.base, config.password, path, init.query);
     let response: Response | null = null, failure = '';
     for (let attempt = 0; attempt < 2 && !response; attempt++) {
-      try { response = await doFetch(url, {method: init.method ?? 'GET', headers, body: payload, signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)}); }
+      try { response = await withinClaim(doFetch, init.left)(url, {method: init.method ?? 'GET', headers, body: payload, signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)}); }
       catch (error) { failure = errorCode(error); if (failure === 'timeout') break; }
     }
     if (!response) return {ok: false, status: 0, envelope: null, error: failure};
@@ -110,10 +112,10 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
   }
 
   /** The chat GUID: from the contact's last channel, else from iMessage availability (SMS when unknown). */
-  async function chatGuid(env: Env, phone: string, hint: OutboundMessage['channelHint']): Promise<string> {
+  async function chatGuid(env: Env, phone: string, hint: OutboundMessage['channelHint'], left?: TimeLeft): Promise<string> {
     if (hint === 'imessage') return `iMessage;-;${phone}`;
     if (hint === 'sms') return `SMS;-;${phone}`;
-    const check = await call(env, 'handle/availability/imessage', {query: {address: phone}});
+    const check = await call(env, 'handle/availability/imessage', {query: {address: phone}, left});
     const available = check.ok && (check.envelope?.data as {available?: unknown} | undefined)?.available === true;
     if (!check.ok) advisorLog('warn', 'advisor_bluebubbles_availability_failed', {error: check.error});
     return available ? `iMessage;-;${phone}` : `SMS;-;${phone}`;
@@ -124,18 +126,18 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
     return typeof guid === 'string' && guid ? guid : null;
   };
 
-  async function send(message: OutboundMessage, env: Env): Promise<SendResult> {
+  async function send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult> {
     if (!relayConfig(env)) return {providerId: null, status: 'failed', error: 'not-configured'};
     const phone = await number(env, message.to);
     if (!phone) return {providerId: null, status: 'failed', error: env.ADVISOR_PHONE_KEY ? 'bad-address' : 'no-phone-key'};
     const settings = advisorSettings(env), method = settings.privateApi ? 'private-api' : 'apple-script';
-    const chat = await chatGuid(env, phone, message.channelHint);
+    const chat = await chatGuid(env, phone, message.channelHint, left);
     let providerId: string | null = null, sentSomething = false;
     const text = typeof message.text === 'string' ? message.text : '';
     if (text.trim()) {
       const payload: Record<string, unknown> = {chatGuid: chat, tempGuid: message.id, message: text, method};
       if (settings.privateApi && message.replyToProviderId && GUID.test(message.replyToProviderId)) { payload.selectedMessageGuid = message.replyToProviderId; payload.partIndex = 0; }
-      const r = await call(env, 'message/text', {method: 'POST', json: payload});
+      const r = await call(env, 'message/text', {method: 'POST', json: payload, left});
       if (!r.ok) return {providerId: null, status: r.error === 'timeout' ? 'unknown' : 'failed', error: r.error};
       providerId = guidOf(r); sentSomething = true;
     }
@@ -153,7 +155,7 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
       form.set('chatGuid', chat);
       form.set('name', name);
       form.set('tempGuid', `${message.id}-m${i}`);
-      const r = await call(env, 'message/attachment', {method: 'POST', form});
+      const r = await call(env, 'message/attachment', {method: 'POST', form, left});
       if (!r.ok) return failed(r.error ?? 'error');
       providerId ??= guidOf(r); sentSomething = true;
     }
@@ -168,7 +170,7 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
       form.set('chatGuid', chat);
       form.set('name', name);
       form.set('tempGuid', `${message.id}-f${i}`);
-      const r = await call(env, 'message/attachment', {method: 'POST', form});
+      const r = await call(env, 'message/attachment', {method: 'POST', form, left});
       if (!r.ok) return sentSomething ? {providerId, status: 'unknown', error: `file-${r.error ?? 'error'}`} : {providerId: null, status: r.error === 'timeout' ? 'unknown' : 'failed', error: r.error};
       providerId ??= guidOf(r); sentSomething = true;
     }
