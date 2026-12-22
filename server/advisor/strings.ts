@@ -22,6 +22,13 @@ export function t(language: string | null | undefined, key: StringKey, vars: Rec
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => Object.hasOwn(vars, name) ? String(vars[name]) : whole);
 }
 
+/**
+ * A reply that is not an answer (a limit, a failure). The text it replies to may have asked to opt out in words only the model
+ * could read, so it says how to (AGE-6621). Not on the web, where no texts are sent, nor in public.
+ */
+export const noAnswer = (language: string | null | undefined, key: StringKey, channel: string, vars: Record<string, string | number> = {}): string =>
+  t(language, key, vars) + (channel === 'web' || channel === 'instagram_comment' ? '' : ` ${t(language, 'stop_line')}`);
+
 /** Both languages' text of `key` (no variables filled): for recognising a fixed reply. */
 export const both = (key: StringKey): string[] => LANGUAGES.map(l => STRINGS[key][l]);
 

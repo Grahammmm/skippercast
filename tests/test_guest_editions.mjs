@@ -328,6 +328,13 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
 });
 
+test('a lettered pin says which spot it is, where it is and its score', async () => {
+  const {pinButtons} = await load('spots');
+  const pin = cell => String(pinButtons([{name: 'Rock · 5.9 mi northwest', cell}]));
+  assert.match(pin({letter: 'A', score: 6}), /aria-label="Spot A, Rock · 5\.9 mi northwest, Fishing 6 out of 10"><b>A<\/b>/);
+  assert.match(pin({letter: 'S'}), /aria-label="Spot S, Rock · 5\.9 mi northwest"><b>S<\/b>/);
+});
+
 test('Shore access keeps public parking separate from habitat and withholds the closed Ventura pier', async () => {
   assert.ok(file('shore') && file('shore-lines'));
   const {access, segments, shoreView} = await load('shore');
@@ -697,6 +704,24 @@ test('the destination map reopens coastal pins in all 21 regions without routing
   assert.equal(lookup('p55').caution,'','do not transfer the beachfront closure to the harbor pier');
   assert.equal(await resolvePin('pin-unknown-81000-212345',places,()=>assert.fail('unexpected fetch')),undefined);
   await assert.rejects(chart(m.id,path=>path.endsWith('.habitat.json')?null:json(path)));
+});
+
+test('a typo finds the nearest names and an uncovered town leads to covered places',async()=>{
+  const {closeNames,nearestCovered,searchCoast,coastSites}=await load('coast-names');
+  const places=await data('places');
+  const all=[...places.ports,...places.areas];
+  const names=(query,...rest)=>closeNames(query,all,...rest).map(({p,place})=>(p || place).name);
+  for(const [typo,name] of [['montery','Monterey'],['san deigo','San Diego'],['san fransisco','San Francisco'],['pismo beech','Pismo Beach']]){
+    assert.equal(searchCoast(typo).length,0,typo);
+    assert.equal(names(typo)[0],name);
+  }
+  for(const query of ['','sf','xyzzyqq','constructor'])assert.deepEqual(names(query),[],query);
+  assert.ok(closeNames('montery',all,false).every(o=>o.place),'a species plan offers ports and regions only');
+  for(const spot of coastSites.filter(p=>!p.region)){
+    const near=nearestCovered(places,spot);
+    assert.equal(near.length,3,spot.name);
+    assert.ok(near.every(({p,port})=>port?places.ports.includes(p):p.region && p.access && !p.caution),spot.name);
+  }
 });
 
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{

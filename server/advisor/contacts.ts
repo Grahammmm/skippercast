@@ -156,26 +156,32 @@ export function stopWrites(db: D1Database, contactId: string, at: string, messag
     db.prepare(`UPDATE job_state SET value='stopped',updated_at=? WHERE key=? AND ${stored}`).bind(at, `advisor.block.${id}`, messageId, messageId),
   ];
 }
-/** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it changed. */
-export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const [stopped] = await db.batch(stopWrites(db, contactId, now.toISOString()));
+/**
+ * STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it
+ * changed. `messageId`: the text that asked is marked in the same batch. When only the model could read it as an opt-out
+ * (tools/stop_texts.ts), that mark is what a retry and a late START go by.
+ */
+export async function applyStop(db: D1Database, contactId: string, now: Date = new Date(), messageId: string | null = null): Promise<boolean> {
+  const [stopped] = await db.batch([...stopWrites(db, contactId, now.toISOString()),
+    ...(messageId ? [db.prepare("UPDATE advisor_messages SET intent='stop' WHERE id=? AND contact_id=? AND direction='in'").bind(messageId, contactId)] : [])]);
   return (stopped!.meta.changes ?? 0) > 0;
 }
 /**
  * START reactivates a stopped contact, unless they sent a STOP after it. The queue does not keep order, so the START `messageId`
- * (or a YES that counts as one) can be handled after a STOP sent later (AGE-6621). Their later texts are read, not the saved
- * intent: a STOP from someone who had stopped already has none. The update counts those texts again, so one that
- * arrives in between is read too. It never lifts an admin block. True if it changed.
+ * (or a YES that counts as one) can be handled after a STOP sent later (AGE-6621). Their later texts are read, because a STOP
+ * from someone who had stopped already has no saved intent; the intent counts too, for an opt-out only the model could read.
+ * The update looks at those texts again, so one that arrives, or is marked, in between counts too. It never lifts an admin block.
+ * True if it changed.
  */
 export async function applyStart(db: D1Database, contactId: string, messageId: string, now: Date = new Date()): Promise<boolean> {
   const id = requireId(contactId);
   const later = `FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment'
     AND (created_at,rowid)>(SELECT created_at,rowid FROM advisor_messages WHERE id=?)`;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const texts = (await db.prepare(`SELECT body ${later}`).bind(id, messageId).all<{body: string | null}>()).results;
-    if (texts.some(m => parseCommand(m.body ?? '') === 'stop')) return false;
-    const r = await db.prepare(`UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped' AND (SELECT COUNT(*) ${later})=?`)
-      .bind(now.toISOString(), id, id, messageId, texts.length).run();
+    const texts = (await db.prepare(`SELECT body,intent ${later}`).bind(id, messageId).all<{body: string | null; intent: string | null}>()).results;
+    if (texts.some(m => m.intent === 'stop' || parseCommand(m.body ?? '') === 'stop')) return false;
+    const r = await db.prepare(`UPDATE advisor_contacts SET status='active',updated_at=? WHERE id=? AND status='stopped' AND (SELECT COUNT(*) ${later})=?
+        AND NOT EXISTS (SELECT 1 ${later} AND intent='stop')`).bind(now.toISOString(), id, id, messageId, texts.length, id, messageId).run();
     if (r.meta.changes) return true;
     if (!await db.prepare("SELECT 1 AS x FROM advisor_contacts WHERE id=? AND status='stopped'").bind(id).first()) return false;
   }

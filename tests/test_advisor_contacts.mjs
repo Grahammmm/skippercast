@@ -128,6 +128,17 @@ dbTest('STOP stops, START restarts, and neither touches an admin block', async (
     assert.equal(await applyStart(busy, c.id, text('START'), T1), outcome === 'active', name); assert.equal(status(), outcome, name);
     assert.equal(landing.length, 0, name);
   }
+  // An opt-out in words only the model could read has no words to go by: applyStop marks the text, before START looks or in
+  // between. So does the webhook with a STOP from someone a newer START has just brought back (inbound.ts).
+  for (const between of [false, true, 'a new text']) {
+    await applyStop(db, c.id, T1);
+    const back = text('START'), own = between === 'a new text' ? null : text('I think we are finished here'), mark = () => applyStop(db, c.id, T1, own ?? text('STOP'));
+    if (!between) await mark();
+    let marked = false;
+    const busy = {...db, prepare(query) { const s = db.prepare(query); if (!between || marked || !/^UPDATE advisor_contacts SET status='active'/.test(query)) return s; return {bind: (...values) => ({async run() { marked = true; await mark(); return s.bind(...values).run(); }})}; }};
+    assert.equal(await applyStart(busy, c.id, back, T1), false, `marked in between: ${between}`); assert.equal(status(), 'stopped');
+    assert.equal(marked, !!between);
+  }
   const never = {...db, prepare(query) { if (/^UPDATE advisor_contacts SET status='active'/.test(query)) text('what is biting?'); return db.prepare(query); }};
   await assert.rejects(applyStart(never, c.id, text('START'), T1), /texts kept arriving/, 'the queue brings the START back');
   assert.equal(status(), 'stopped');

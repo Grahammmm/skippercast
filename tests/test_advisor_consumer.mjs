@@ -19,7 +19,9 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, releaseHeld, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
-  WARM_UP_TEXT, STILL_WORKING_TEXT, APOLOGY_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+  WARM_UP_TEXT, STILL_WORKING_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+
+const APOLOGY = (await import('../server/advisor/strings.ts')).noAnswer('en', 'apology', 'imessage');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const T0 = Date.parse('2026-10-03T15:00:00Z');
@@ -222,7 +224,7 @@ dbTest('dead letters: acked, inbound failed, one apology per contact per hour', 
   assert.deepEqual(batch.messages.map(m => m.outcome), ['ack', 'ack', 'ack']);
   assert.deepEqual(dead, {dead: 3, failed: 2, apologies: 1});
   assert.equal(row(sql, 'in1').status, 'failed'); assert.equal(row(sql, 'in2').status, 'failed');
-  assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY_TEXT]);
+  assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY]);
   assert.equal(ch.sent[0].id, await outboundId('in1', 'error'));
   assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, new Date(T0).toISOString());
   // Within the hour: no second apology. After it: one more.
@@ -266,7 +268,7 @@ dbTest('the 45 s hard stop: the signal aborts, "Still working" is sent once, one
   const second = await run(2);
   assert.equal(second.outcome, 'ack', 'the one retry also timed out: give up');
   assert.equal(row(sql, 'in1').status, 'failed');
-  assert.deepEqual(ch.sent.map(m => m.text), [STILL_WORKING_TEXT, APOLOGY_TEXT], '"Still working" is not repeated');
+  assert.deepEqual(ch.sent.map(m => m.text), [STILL_WORKING_TEXT, APOLOGY], '"Still working" is not repeated');
 });
 
 dbTest('runInline processes one message without a queue; a failure goes straight to the apology', async () => {
@@ -275,7 +277,7 @@ dbTest('runInline processes one message without a queue; a failure goes straight
   assert.equal(result.done, 1); assert.equal(row(sql, 'in1').status, 'done'); assert.deepEqual(ch.sent.map(m => m.text), [WARM_UP_TEXT]);
   const other = setup(), ch2 = channel();
   const failed = (await quiet(() => runInline({...ON, DB: other.db}, 'in1', {channel: ch2, handler: async () => { throw Error('boom'); }}))).value;
-  assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY_TEXT]);
+  assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY]);
 });
 
 dbTest('without a channel (before TA-C1) a send is recorded failed, the turn still completes', async () => {

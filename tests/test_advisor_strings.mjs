@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const {STRINGS, LANGUAGES, t, variablesOf} = await import('../server/advisor/strings.ts');
+const {STRINGS, LANGUAGES, noAnswer, t, variablesOf} = await import('../server/advisor/strings.ts');
 const {resolveLinks, linkPath} = await import('../server/advisor/links.ts');
 
 test('every key has both languages, non-empty, with the same variables and placeholders', () => {
@@ -38,7 +38,7 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
   assert.match(welcome, /^SkipperCast here\./);
   const runbook = readFileSync(new URL('../docs/operations/runbooks/advisor-port-to-twilio.md', import.meta.url), 'utf8');
   assert.equal(t('en', 'help'), /### HELP and STOP wording[\s\S]*?\n> (.+)\n/.exec(runbook)[1]);
-  assert.equal(t('en', 'stop_done'), "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe.");
+  assert.equal(t('en', 'stop_done'), "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911.");
   assert.match(t('es', 'stop_done'), /^SkipperCast: te diste de baja/);
 });
 
@@ -254,7 +254,8 @@ test('HELP and the welcome carry message frequency, rates and STOP; the STOP rep
     assert.match(t('en', key), /^SkipperCast\b.*Msg frequency varies\. Msg & data rates may apply\..*\bSTOP to opt out\b/, key);
     assert.match(t('es', key), /SkipperCast\b.*La frecuencia de mensajes varía\. Pueden aplicarse tarifas de mensajes y datos\..*\bSTOP para darte de baja\b/, key);
   }
-  for (const l of LANGUAGES) assert.match(t(l, 'stop_done'), /^SkipperCast: .*\bSTART\b/, l);
+  // A stopped person gets no answer, so the last text we send them names 911.
+  for (const l of LANGUAGES) assert.match(t(l, 'stop_done'), /^SkipperCast: .*\bSTART\b.*\b911\.$/, l);
   for (const [key, entry] of Object.entries(STRINGS)) for (const l of LANGUAGES) assert.doesNotMatch(entry[l], /\bfree\b|\bgratis\b/i, `${key}.${l}: never called free`);
 });
 
@@ -274,4 +275,10 @@ test('the compliance texts cost no more SMS segments than before AGE-6621', () =
   };
   const most = {help: [2, 4], welcome: [2, 4], stop_done: [1, 1], forget_ask: [1, 2]};
   for (const [key, limits] of Object.entries(most)) LANGUAGES.forEach((l, i) => assert.ok(segments(t(l, key)) <= limits[i], `${key}.${l}: ${segments(t(l, key))} segments`));
+  // A limit or an apology still fits one text with "Reply STOP to end all texts." after it.
+  for (const key of ['capped', 'global_cap', 'tool_loop', 'not_understood', 'warming_up', 'apology']) {
+    const text = noAnswer('en', key, 'sms').replace(/\{\{link:.*?\}\}+/, 'https://skippercast.com/?s=txt');
+    assert.match(text, /\bSTOP\b/, key); assert.equal(segments(text), 1, `${key}: ${text}`);
+    for (const channel of ['web', 'instagram_comment']) assert.equal(noAnswer('en', key, channel), t('en', key), channel);
+  }
 });
