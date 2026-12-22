@@ -5,8 +5,8 @@ name: Live feed freshness
 # alerts, tides, forecast models) has served degraded data past its limit; closes
 # each once it recovers. A stale feed or a full outage of a critical source kind
 # fails the run; a partial outage stays advisory. A fishing-rules alarm delivery
-# failure also fails the run. Limits: catalog/feed-health.json. The live-conditions alarm-clock
-# dispatches this hourly; the schedule is a fallback if that cycle stops.
+# failure also fails the run. Limits: catalog/feed-health.json. The site's cron
+# (server/watchdog.ts) and the live-conditions alarm-clock dispatch this hourly; the schedule is the fallback.
 on:
   schedule:
     - cron: "52 * * * *"
@@ -72,6 +72,13 @@ jobs:
               echo "Restarted the live loop." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
+      # GitHub starts the daily schedule 3 to 23 hours late (median 9). Dispatched runs start at once.
+      - name: Ask for a daily refresh if the feed is over 4.5 hours old
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/request_daily_refresh.py
       # The issue steps never fail the job themselves, so a stale feed cannot skip the
       # degraded-source refresh; the last step decides the job's result.
       # One open issue whose body tracks the current report, so a long source outage

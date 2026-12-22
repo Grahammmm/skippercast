@@ -46,6 +46,7 @@ jobs:
       survey: ${{ steps.filter.outputs.survey }}
       core: ${{ steps.filter.outputs.core }}
       web: ${{ steps.filter.outputs.web }}
+      old_app: ${{ steps.filter.outputs.old_app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,6 +240,9 @@ jobs:
       # (pull_request, merge_group, push, schedule, workflow_dispatch): a pull request and main run
       # the same projects, so main never runs a test a pull request cannot run. Never set an E2E_*
       # variable from github.event_name here; tests/test_ci_e2e_parity.mjs fails if it does (CI-PARITY-1).
+      # One exception: a pull request that changes only the new app leaves out the specs that open only
+      # the old one (E2E_OLD_APP, e2e/old-app.json). If one of them then fails on main, nothing deploys;
+      # prove the fix with a run of this workflow started by hand, which runs them all.
       # The SCB-02 timing journey is not part of this job; it has its own advisory nightly run
       # (.github/workflows/e2e-timing.yml).
       # This mounted-component suite needs Chromium, absent from the Node-only
@@ -249,6 +253,7 @@ jobs:
       - name: Browser flows and accessibility (serious and critical axe violations fail)
         env:
           E2E_WIDE: '1'
+          E2E_OLD_APP: ${{ needs.changes.outputs.old_app }}
           # The share of the test list each shard takes, in shard order. Without it every shard takes a
           # quarter by count, and the quarters are uneven in time: the third (the laptop v2-* specs) ran
           # 812 s at the median and the fourth (the five wide sizes) 424 s. Every test still runs in
