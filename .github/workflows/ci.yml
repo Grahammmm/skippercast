@@ -17,8 +17,8 @@ on:
 # CI policy R12 (hosted full suite before merge, G 2026-11-17). Pull requests,
 # main pushes, merge groups, nightly runs and dispatches all run the full
 # GIS-required Python suite. e2e runs on every event except a pull request whose
-# successful selector reports no web consumers. The non-GIS `check` matrix is
-# unchanged: PRs still select affected core/web areas on Python 3.11 and 3.13.
+# successful selector reports no web consumers. The `check` matrix runs each
+# selected suite once: Python without extra packages on 3.11, Node on 3.13.
 # Obsolete PR revisions are cancelled. Per G (2026-11-19), main pushes share
 # one running slot (not cancelled by concurrency) and one pending slot (newest
 # queued wins) on their first attempt. Reruns are isolated so an old revision
@@ -46,6 +46,7 @@ jobs:
       survey: ${{ steps.filter.outputs.survey }}
       core: ${{ steps.filter.outputs.core }}
       web: ${{ steps.filter.outputs.web }}
+      old_app: ${{ steps.filter.outputs.old_app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -258,6 +259,9 @@ jobs:
       # (pull_request, merge_group, push, schedule, workflow_dispatch): a pull request and main run
       # the same projects, so main never runs a test a pull request cannot run. Never set an E2E_*
       # variable from github.event_name here; tests/test_ci_e2e_parity.mjs fails if it does (CI-PARITY-1).
+      # One exception: a pull request that changes only the new app leaves out the specs that open only
+      # the old one (E2E_OLD_APP, e2e/old-app.json). If one of them then fails on main, nothing deploys;
+      # prove the fix with a run of this workflow started by hand, which runs them all.
       # The SCB-02 timing journey is not part of this job; it has its own advisory nightly run
       # (.github/workflows/e2e-timing.yml).
       # This mounted-component suite needs Chromium, absent from the Node-only
@@ -268,6 +272,7 @@ jobs:
       - name: Browser flows and accessibility (serious and critical axe violations fail)
         env:
           E2E_WIDE: '1'
+          E2E_OLD_APP: ${{ needs.changes.outputs.old_app }}
           # The share of the test list each shard takes, in shard order. Without it every shard takes a
           # quarter by count, and the quarters are uneven in time: the third (the laptop v2-* specs) ran
           # 812 s at the median and the fourth (the five wide sizes) 424 s. Every test still runs in
@@ -376,11 +381,6 @@ jobs:
           # The synthetic merge commit and its first parent: the deterministic-test lint and the
           # PR dependency audit selector diff HEAD^1..HEAD.
           fetch-depth: 2
-      # The frozen subsystem-retirement.manifest.json source is older than this
-      # shallow checkout. Fetch that exact snapshot before the offline tests;
-      # keep its hashes/ownership assertions and the small checkout unchanged.
-      - name: Fetch frozen inventory source for offline validation
-        run: git fetch --no-tags --depth=1 origin 351e321dd8c7b3ef82b149d2bb9476fbe337e180
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -407,24 +407,24 @@ jobs:
       # its manifest. This shallow checkout lacks it, so fetch it once here, before the parallel
       # workers start. The step fails the job if the commit cannot be supplied; the tests never skip.
       - name: Frozen retirement-manifest history
-        if: needs.changes.outputs.core != 'false'
+        if: matrix.python == '3.11' && needs.changes.outputs.core != 'false'
         run: |
           sha=$(python3 -c "import json; print(json.load(open('docs/engineering/subsystem-retirement.manifest.json'))['source_commit'])")
           git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
           git cat-file -e "$sha^{commit}" || { echo "::error::frozen source commit $sha is not available"; exit 1; }
-      # No survey/GIS packages here: the gis/ test directories run in survey-science.
-      # Unit, contract, integration and claims tests run on both Pythons.
+      # No survey/GIS packages here: the gis/ test directories run in survey-science,
+      # which also runs these tests on 3.13, with the packages installed.
       - name: Python tests without GIS packages
-        if: needs.changes.outputs.core != 'false'
+        if: matrix.python == '3.11' && needs.changes.outputs.core != 'false'
         run: python -m pytest -m "not gis" -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/pytest-core.xml"
       - name: Test summary
-        if: always() && needs.changes.outputs.core != 'false'
+        if: always() && matrix.python == '3.11' && needs.changes.outputs.core != 'false'
         run: |
           junit="$RUNNER_TEMP/pytest-core.xml"
           if [ ! -f "$junit" ]; then echo "::error::pytest wrote no JUnit report"; exit 1; fi
           python scripts/pytest_report.py "$junit" --title "Python ${{ matrix.python }}, no GIS packages" --strict-skips --no-gis >> "$GITHUB_STEP_SUMMARY"
       - name: Upload JUnit results
-        if: always() && needs.changes.outputs.core != 'false'
+        if: always() && matrix.python == '3.11' && needs.changes.outputs.core != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-core-${{ matrix.python }}
@@ -490,7 +490,7 @@ jobs:
           # Fails only if a hand edit changed a budget number without its history entry (SC-CI-2).
           python scripts/budget_drift.py --check
       - name: Forecast handling and GPX checks
-        if: needs.changes.outputs.web != 'false'
+        if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
         run: |
           # Keep the explicitly pinned contrast gate below, but run it only once.
           files=()
@@ -498,9 +498,13 @@ jobs:
             if [ "$path" != tests/test_contrast_ci_adoption.mjs ]; then files+=("$path"); fi
           done
           node --test "${files[@]}"
+      # Some Python is only started by Node tests, directly or in a shell script. Those tests run on this Python too.
+      - name: Node tests that start Python
+        if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
+        run: node --test $(grep -lE "python3?['\"]|bash'" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
-        if: needs.changes.outputs.web != 'false'
+        if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
       # Guide 5.8: no two "not" sentences in a row, and no GFS/ECMWF/MLLW/datum
       # outside a disclosure. Existing copy is in scripts/copy-lint-baseline.json,
       # which may only shrink relative to the base branch.

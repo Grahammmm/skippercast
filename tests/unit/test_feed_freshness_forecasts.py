@@ -11,6 +11,7 @@ from scripts import feed_stale_alert as alert
 NOW = datetime(2026, 12, 21, 21, 0, tzinfo=timezone.utc)
 BASE = "https://site.example"
 MODELS = freshness.FORECASTS["models"]
+LAYERS = freshness.FORECASTS["intelligence"]
 
 
 def manifest(hours):
@@ -62,6 +63,35 @@ def test_an_unreadable_missing_or_future_run_is_never_fresh(reply):
     assert events["forecast:gfs_global"]["last_published"] is None and events["forecast:gfs_global"]["reason"]
 
 
+def built(hours):
+    return {"completed_at": (NOW - timedelta(hours=hours)).isoformat()}
+
+
+def layers(reply):
+    def fetch(url):
+        assert url == f"{BASE}/feeds/{LAYERS['path']}"
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    events = []
+    return (*freshness.check_intelligence(BASE, NOW, fetch, events=events), events)
+
+
+def test_intelligence_layers_past_six_hours_alert_without_failing_the_run():
+    bits, message, events = layers(built(5))
+    assert (bits, events) == (0, []) and "Morro Bay intelligence layers is fresh" in message
+    bits, message, [event] = layers(built(7))
+    assert bits == freshness.PARTIAL and not bits & freshness.FAILING
+    assert (event["feed"], event["age_hours"], event["limit_hours"], event["late_hours"]) == ("intelligence", 7.0, 6, 1.0)
+
+
+@pytest.mark.parametrize("reply", [OSError("503"), {}, [], {"completed_at": None}, {"published_at": "2026-12-21T20:59:00Z"}, built(-1)])
+def test_unreadable_intelligence_layers_are_never_fresh(reply):
+    bits, message, [event] = layers(reply)
+    assert bits == freshness.PARTIAL and ("is unreadable" in message or "could not be fetched: 503" in message)
+    assert event["feed"] == "intelligence"
+
+
 def test_a_stalled_model_opens_one_issue_through_the_real_report_and_closes_on_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(freshness, "run_all", lambda *_args, **_kwargs: (0, "feeds"))
     calls, issues = [], []
@@ -74,7 +104,7 @@ def test_a_stalled_model_opens_one_issue_through_the_real_report_and_closes_on_r
         report = tmp_path / "report.json"
         with pytest.raises(SystemExit) as exited:
             freshness.main(["--public-base", BASE, "--report", str(report)],
-                           lambda url: manifest(age if "gfs_global" in url else 9), NOW)
+                           lambda url: {**manifest(age if "gfs_global" in url else 9), **built(1)}, NOW)
         assert exited.value.code == 0
         calls.clear()
         alert.main(["--report", str(report), "--stale", "false"], runner=github, now=NOW)

@@ -25,7 +25,7 @@ json.dump({"source_status": {"reddit": "error", "grounding": "unreachable"}, "it
 
 
 def steps():
-    body = WORKFLOW.read_text(encoding="utf-8").split("    steps:\n", 1)[1]
+    body = WORKFLOW.read_text(encoding="utf-8").split("\n  refresh:\n", 1)[1].split("    steps:\n", 1)[1]
     return re.split(r"^      - ", body, flags=re.M)[1:]
 
 
