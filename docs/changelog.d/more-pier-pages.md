@@ -1,0 +1,1 @@
+- New place pages answer "fishing at" four more piers: Monterey Wharf 2, Goleta, Malibu and Oceanside. Three are partly closed or limited, and their pages say so first.

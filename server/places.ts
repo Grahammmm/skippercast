@@ -39,7 +39,7 @@ export function placePoint(p: Page): [number, number] {
 }
 const countyOf = (p: Page) => PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
 /** The NWS office that issues beach and coastal flood alerts for the county. */
-const officeOf = (p: Page): [string, string] => ['Orange', 'San Diego'].includes(countyOf(p)) ? ['https://www.weather.gov/sgx/', 'NWS San Diego'] : ['https://www.weather.gov/lox/', 'NWS Los Angeles'];
+const officeOf = (p: Page): [string, string] => countyOf(p) === 'Monterey' ? ['https://www.weather.gov/mtr/', 'NWS San Francisco Bay Area'] : ['Orange', 'San Diego'].includes(countyOf(p)) ? ['https://www.weather.gov/sgx/', 'NWS San Diego'] : ['https://www.weather.gov/lox/', 'NWS Los Angeles'];
 const miles = (a: [number, number], b: [number, number]) =>
   Math.hypot((a[0] - b[0]) * 69.05, (a[1] - b[1]) * 69.17 * Math.cos((a[0] + b[0]) * Math.PI / 360));
 const far = (n: number) => n < 0.1 ? 'next to it' : `${n < 10 ? n.toFixed(1) : Math.round(n)} mi`;
@@ -84,7 +84,7 @@ export function placeContent(p: Page, weather: Weather | null, origin: string): 
     ['Approximate position', here.map(n => n.toFixed(3)).join(', ')]];
   const mpas = (places.protected_areas as unknown as Record<string, [string, number][]>)[p.id]!;
   const [a, ...others] = p.qa, faq = [...pier ? [['Do you need a fishing license here?', `Not while you fish from the pier. California does not require a license on a public pier. Size limits, bag limits, report cards and seasons still apply, and you may use no more than two rods or lines. Return any crab or lobster you hook on a rod.`, 'cdfw-pier-rule'] as [string, string, SourceKey]] : [], ...others];
-  const content = `<p class="small">${link('/places', 'Places to fish')} · ${county === 'San Luis Obispo' ? 'Central' : 'Southern'} California · Updated <time datetime="${places.updated}">${day(places.updated)}</time></p>
+  const content = `<p class="small">${link('/places', 'Places to fish')} · ${['San Luis Obispo', 'Monterey'].includes(county) ? 'Central' : 'Southern'} California · Updated <time datetime="${places.updated}">${day(places.updated)}</time></p>
 <h1>${esc(p.name)}</h1>
 <p><strong>${esc(p.answer)}</strong></p>
 <p class="small">Source: ${source(p.answerSource)}.</p>

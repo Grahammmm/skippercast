@@ -68,8 +68,16 @@ test('Imperial Beach warns of sewage closures and links the live status; Santa M
   assert.match(text(placeContent(placePage('santa-monica-pier'), weather, origin).content), /elevator nearby is inside a restaurant and runs only during its opening hours/);
 });
 
+test('a partly closed pier says so in its answer, and Monterey names its own coast and weather office', () => {
+  for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far end has been closed since a fire in 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
+  const monterey = placeContent(placePage('monterey-wharf-2'), weather, origin).content;
+  assert.match(text(monterey), /Central California/); assert.match(monterey, /weather\.gov\/mtr\//);
+  assert.match(placeContent(placePage('malibu-pier'), weather, origin).content, /weather\.gov\/lox\//);
+  assert.match(placeContent(placePage('oceanside-pier'), weather, origin).content, /weather\.gov\/sgx\//);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
-  const areas = new Map(['dist/data', 'dist/regions/southern-california'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
+  const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/santa-cruz-monterey-bay'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   for (const {id} of data.pages) {
     const [lat, lon] = placePoint(placePage(id)), k = Math.cos(lat * Math.PI / 180);
     const listed = new Map(data.protected_areas[id]), farthest = Math.max(...listed.values());
