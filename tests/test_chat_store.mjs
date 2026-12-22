@@ -109,7 +109,7 @@ test('while Chat is off, its storage cannot hold up the site release', () => {
   const workflow = readFileSync(join(repo, '.github/workflows/deploy-cloudflare.yml'), 'utf8');
   const step = workflow.split("- name: Release Chat's storage Worker\n")[1].split('\n      - name: ')[0];
   assert.match(step, /^ {8}timeout-minutes: 3$/m);
-  assert.match(step, /^ {8}continue-on-error: true$/m);
+  assert.match(step, /^ {8}continue-on-error: \$\{\{ vars\.CHAT_ENABLED != '1' \}\}$/m);
 });
 
 test('a refused or unconfirmed release fails, and no credentials means no calls', () => {
