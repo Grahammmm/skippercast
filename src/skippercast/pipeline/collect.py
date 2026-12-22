@@ -229,6 +229,13 @@ def _noaa21_response(session, now, url, limit):
                        allowed_hosts=(noaa21_chlorophyll.HOST,), follow_redirects=False)
 
 
+@lru_cache(maxsize=4)
+def _statewide_response(session, now, url):
+    # A slow file that is the same for every region: read once per run, its receipt repeated in each region's row.
+    # A failed read is not kept, so the next region asks again (inside the failure budget below).
+    return session.get(url, timeout=25, max_bytes=5_000_000, attempts=2, retry_statuses=RETRY_STATUSES)
+
+
 class Client:
     """Bounded source reads for one collected source; `requests` holds one receipt per attempt.
 
@@ -242,6 +249,7 @@ class Client:
         self.requests = []
         self.session = session if session is not None else http.default_session()
         self.cache = cache  # ... keeps the session's own conditional-GET cache
+        self.optional = False  # set by `source`; only the daily run's time limits read it
 
     def _record(self, url, receipt, error=None):
         """Append one receipt row per attempt; returns the last row."""
@@ -283,19 +291,29 @@ class Client:
         limit = 35_000_000 if as_pdf else 5_000_000
         # Server errors and throttling are retried; CoastWatch also answers bursts with 403.
         retry = RETRY_STATUSES | ({403} if coastwatch else set())
-        options = {} if self.cache is ... else {"cache": self.cache}
+        options = {"timeout": 25, "attempts": 3 if coastwatch else 2} | ({} if self.cache is ... else {"cache": self.cache})
+        run = _RUNS.get(self.now)
+        if run:
+            options |= run.terms(endpoint.hostname, self.optional)
+        began = _clock()
         try:
             if endpoint.netloc == noaa21_chlorophyll.HOST and self.cache is ...:
                 if as_binary and noaa21_chlorophyll.KEY.fullmatch(endpoint.path.removeprefix('/')):
                     limit = noaa21_chlorophyll.MAX_FILE_BYTES
                 response = _noaa21_response(self.session, self.now, url, limit)
+            elif url in CLIMATE_INDICES.values() and self.cache is ...:
+                response = _statewide_response(self.session, self.now, url)
             else:
                 response = self.session.get(
                     url, headers={"Accept": "application/json" if as_json else "*/*", "Accept-Encoding": "gzip"},
-                    timeout=25, max_bytes=limit, attempts=3 if coastwatch else 2, retry_statuses=retry, **options)
+                    max_bytes=limit, retry_statuses=retry, **options)
         except http.SourceError as error:
+            if run and not self.optional:
+                run.lost(endpoint.hostname, _clock() - began)
             self._record(url, error.receipt or http.Receipt(url=url), error)
             raise
+        if run and not self.optional:
+            run.answered(endpoint.hostname)
         record = self._record(url, response.receipt)
         try:
             body = response.body
@@ -345,6 +363,7 @@ def client_factory(session=None, cache=...):
 
 def source(ident, name, kind, url, max_age, loader, now, previous=None, client_factory=Client):
     client = client_factory(now)
+    client.optional = kind in OPTIONAL_KINDS
     result = {"id": ident, "name": name, "kind": kind, "url": url, "checked_at": stamp(now),
               "max_age_hours": max_age, "status": "failed", "data": None}
     try:
@@ -400,6 +419,53 @@ OPTIONAL_KINDS = frozenset({"grid", "astronomy", "wave-buoy", "river-gauge", "cl
 _FAILED_SECONDS = {}  # (run clock, source id) -> seconds its failed reads have taken; regions of a run share the clock
 _FAILED_LOCK = threading.Lock()
 _clock = time.monotonic
+# Two more limits for that run; only `begin_run` turns them on. On 2026-12-22 the PDO index answered every region, but so
+# slowly that the job had 2 minutes left. So 12 minutes into collection the optional sources of the remaining regions keep
+# their last copy. A normal collection takes 9 to 11 minutes, and publishing needs up to 6 more after it.
+OPTIONAL_RUN_SECONDS = 12 * 60.0
+# The other sources are asked in every region, so one host that hangs could take the run with it (the fishing rules site
+# alone: 282 reads). Once a host's failed reads have taken HOST_FAILURE_SECONDS it gets one short try per
+# HOST_RETRY_SECONDS, and its sources keep their last copy in between, as after a failed read. One answer ends that.
+HOST_FAILURE_SECONDS, HOST_RETRY_SECONDS, HOST_RETRY_TIMEOUT = 60.0, 120.0, 10
+
+
+class _Run:
+    """The time one daily run has used, and the hosts it is waiting for."""
+
+    def __init__(self):
+        self.began, self.lock, self.hosts = _clock(), threading.Lock(), {}  # host -> [seconds lost, when to try again]
+
+    def terms(self, host, optional):
+        """Request options for one read now, or RuntimeError when it is not to be asked."""
+        if optional:
+            if _clock() - self.began >= OPTIONAL_RUN_SECONDS:
+                raise RuntimeError(f"Not asked: optional sources stop {OPTIONAL_RUN_SECONDS / 60:.0f} minutes into a run")
+            return {}
+        with self.lock:
+            lost, again = self.hosts.get(host, (0.0, 0.0))
+            if lost < HOST_FAILURE_SECONDS:
+                return {}
+            if _clock() < again:
+                raise RuntimeError(f"Not asked: failed reads of {host} already took {lost:.0f} s in this run")
+            self.hosts[host] = [lost, _clock() + HOST_RETRY_SECONDS]  # this read is the try; the others wait for it
+            return {"timeout": HOST_RETRY_TIMEOUT, "attempts": 1}
+
+    def lost(self, host, seconds):
+        with self.lock:
+            self.hosts[host] = [self.hosts.get(host, (0.0, 0.0))[0] + seconds, _clock() + HOST_RETRY_SECONDS]
+
+    def answered(self, host):
+        with self.lock:
+            if self.hosts.get(host, (0.0, 0.0))[0] >= HOST_FAILURE_SECONDS:
+                del self.hosts[host]
+
+
+_RUNS = {}  # run clock -> _Run
+
+
+def begin_run(now):
+    """Start the time limits for a run over all regions, which share the clock `now`."""
+    _RUNS[now] = _Run()
 
 
 def budgeted(read, ident, kind, now):
