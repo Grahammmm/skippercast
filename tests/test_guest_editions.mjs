@@ -2568,3 +2568,26 @@ test('the backup forecast adds to the land notices in the tab and never clears o
   assert.deepEqual(await run(null,[list('CAZ530',[flood])]),[['CAZ530',['Coastal Flood Warning']]]);
   assert.deepEqual(await run(null,undefined),[]);
 });
+
+test('the page carries its own guard against a missing file, admitted by its exact hash and nothing broader', async () => {
+  const inline=[...edition.html.matchAll(/<script(?![^>]*\b(?:src|type)=)([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.equal(inline.length,1);
+  const [,attributes,body]=inline[0],digest=createHash('sha256').update(body).digest('base64');
+  assert.equal(attributes.trim(),'data-app="'+scope+file('app')+'"');
+  assert.ok(edition.html.indexOf(body)<edition.html.indexOf('<script type="module"'),'listens before the app is asked for');
+  const policy=edition.security['Content-Security-Policy'],before=original.security['Content-Security-Policy'];
+  assert.equal(policy,before.replace("script-src 'self'","script-src 'self' 'sha256-"+digest+"'"));
+});
+
+test('a gust below the wind is left out, in the trip and Shore tiles', async () => {
+  const {metrics}=await load('views');
+  const tiles=(wind,gust)=>String(metrics({metrics:{wind,gust,wave:2,period:9}})).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  assert.match(tiles(5.3,4.9),/Wind 5\.3 kt .*Gusts — kt/);
+  assert.match(tiles(5.3,5.3),/Gusts 5\.3 kt/);
+  assert.match(tiles(4,6),/Gusts 6 kt/);
+  // San Diego Shore read "Wind 5.3 kt, Gust 4.9 kt" on December 24, 2026.
+  const {summary}=await load('conditions');
+  const shore=gust=>String(summary({r:{style:{wind:5.3,gust,rain:0,feet:2,grid:{name:'Mission Bay'}}},place:{id:'san-diego',station:'Mission Bay'},mode:'Shore'})).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  assert.match(shore(4.9),/Wind 5\.3 kt Gust — kt/);
+  assert.match(shore(6),/Wind 5\.3 kt Gust 6 kt/);
+});

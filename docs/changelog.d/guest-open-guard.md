@@ -1,0 +1,1 @@
+- If a file is missing while the site updates, the guest app tries again, reloads once and then says so with a Try again button. An early tap on Find a spot now counts, and a gust lower than the wind is left out.

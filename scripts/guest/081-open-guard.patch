@@ -1,0 +1,96 @@
+--- a/app.js
++++ b/app.js
+@@ -56,7 +56,7 @@
+ let watches={};
+ let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
+ const wide=matchMedia('(min-width:760px)');
+-let stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
++let tapped, stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
+ let switchedHabitat=false;
+ // The last unsuccessful manual check belongs to the open place, even
+ // when Notifications redraws the screen at the next minute.
+@@ -143,6 +143,9 @@
+ 
+ // Start the planner alongside the directory and any linked forecast.
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
++// The page's own guard (scripts/guest/open-guard.js) retries, then reloads once.
++const missing=()=>dispatchEvent(new Event('sc-missing'));
++planner.catch(missing);
+ // A directory link can change the fragment while those imports are in
+ // flight. Before the directory arrives, start() reads the latest URL.
+ window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
+@@ -464,7 +467,7 @@
+     import('./picker.js').then(mod=>{
+       picker=mod;
+       if(page===generation)render(reset);
+-    }).catch(()=>{if(page===generation)fail();});
++    }).catch(()=>{if(page===generation){fail();missing();}});
+     return;
+   }
+   // A picker may finish loading after midnight. Keep the visitor’s
+@@ -560,10 +563,13 @@
+           return;
+         }
+         if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
++        // The button shows before the map can answer. Keep that tap, unless another followed.
++        else if(tapped?.request===actionId)handle('pin:'+tapped.value);
+       }
+-    }).catch(()=>{
++    }).catch(error=>{
+       if(page!==generation)return;
+       finish?.();
++      if(/import/i.test(error?.message))missing();
+       element('legend').textContent=tr('Map unavailable. Reconnect to open the overview.');
+       if(incoming && !incoming.failed)warn('courseOffline');
+     });
+@@ -1070,7 +1076,7 @@
+       return;
+     case 'pin': {
+       const pick=c.pick;
+-      if(!pick){message('Map still loading.');return;}
++      if(!pick){tapped={value,request};message('Map still loading.');return;}
+       void pick(value,()=>request!==actionId).then(spot=>{
+         if(pick===c.pick && request===actionId && spot)reveal(spot,marks?.find(p=>p.letter===value));
+       }).catch(()=>{if(pick===c.pick && request===actionId)message('Reconnect to see this spot.');});
+--- a/coast.js
++++ b/coast.js
+@@ -235,7 +235,7 @@
+       html`<p>${tr('Nearshore wave model unavailable for this time and place.')}</p>`}
+     <p>${!notice && tr(pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.')}
+       ${tr('Breaking surf is unknown.')}</p>
+-    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)} ${tr('kt · gusts')} ${decimal(data.gust)} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${inches(data.rain)} in.`}</p>`}
++    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)}${data.gust>=data.wind && html` ${tr('kt · gusts')} ${decimal(data.gust)}`} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${inches(data.rain)} in.`}</p>`}
+     ${!spot.caution && (entry || !notice && !spot.tamarack && html`<p>${tr('Parking and entry unconfirmed. Check local signs.')}</p>`)}
+     <p>${external(mpa,'Protected areas')} · ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','Beach and pier rules')}</p>
+     ${!spot.caution && !spot.unconfirmed && menu.length>0 && html`<h3>${tr('Choose a target by spot')}</h3>
+@@ -323,7 +323,7 @@
+     ${!limited && scores}
+     ${m && limited?html`<div class="measures">${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}
+       ${metric('Swell',m.swell,'ft')}${metric('Period',m.swellPeriod,'s')}</div>`:
+-      m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust,'kt')}
++      m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust<m.wind?null:m.gust,'kt')}
+       ${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}</div>
+       <p class="caption">${tr('Swell')} ${decimal(m.swell)} ft · ${decimal(m.swellPeriod)} s${!sea?tr(mode==='Kayak'?' offshore.':' offshore. Breaking surf at the entry is unknown.'):'.'}</p>`:
+       html`<p>${tr('Incomplete sea readings for this window. Check the')} ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
+--- a/conditions.js
++++ b/conditions.js
+@@ -265,7 +265,7 @@
+ const stat=(name,note,value)=>html`<div><dt>${tr(name)}<small>${tr(note)}</small></dt><dd>${tr(value)}</dd></div>`;
+ const measure=(label,value,unit)=>html`<div><small>${tr(label)}</small><strong>${unit==='in'?inches(value):decimal(value)} <em>${unit}</em></strong></div>`;
+ function readings(d){
+-  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
++  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust<d.wind?null:d.gust,'kt')}
+     ${measure('Rain',d.rain,'in')}${measure('Waves',d.feet,'ft')}</div>`;
+ }
+ 
+--- a/views.js
++++ b/views.js
+@@ -100,7 +100,7 @@
+ }
+ export function metrics(r) {
+   return html`<div class="measures">
+-    ${[['wind','Wind',r.metrics?.wind,'kt'],['wind','Gusts',r.metrics?.gust,'kt'],['swell','Seas',r.metrics?.wave,'ft'],['clock','Period',r.metrics?.period,'s']].map(([i,k,n,u])=>
++    ${[['wind','Wind',r.metrics?.wind,'kt'],['wind','Gusts',r.metrics?.gust<r.metrics?.wind?null:r.metrics?.gust,'kt'],['swell','Seas',r.metrics?.wave,'ft'],['clock','Period',r.metrics?.period,'s']].map(([i,k,n,u])=>
+       html`<div><small>${icon(i,15)}${tr(k)}</small><strong>${decimal(n)} <em>${u}</em></strong></div>`)}
+   </div>`;
+ }
