@@ -19,7 +19,6 @@ const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAM
 const {engineHandler} = await import('../server/advisor/engine.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
-const {STOP_WAIT_MS} = await import('../server/advisor/inbound.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
@@ -433,17 +432,19 @@ dbTest('a held text whose last look came too late waits for the next tick; a sen
 
 // The wait can only delay a STOP, never lose it, and nothing new is handed over during it.
 dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async ctx => {
-  const real = globalThis.setTimeout, clock = Date.now;
-  let slept = 0, total = 0, meanwhile = null;
-  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { slept++; total += ms; await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
-  Date.now = () => clock() + total;
-  ctx.after(() => { globalThis.setTimeout = real; Date.now = clock; });
+  // Time passes only for the database, whose clock judges the wait: every mark and note gets older by the time slept.
+  const real = globalThis.setTimeout, stamp = "'%Y-%m-%dT%H:%M:%fZ'";
+  let slept = 0, current = null, meanwhile = null;
+  const pass = seconds => { for (const [table, column] of [['advisor_messages', 'sent_at'], ['job_state', 'value'], ['job_state', 'updated_at']])
+    current.sql.prepare(`UPDATE ${table} SET ${column}=strftime(${stamp},${column},'-${seconds} seconds') WHERE ${table === 'job_state' ? "key LIKE 'advisor.stopwait.%'" : 'send_until IS NOT NULL'}`).run(); };
+  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); pass(ms / 1000); await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
+  ctx.after(() => { globalThis.setTimeout = real; });
   const marked = async (sentAt, {status = 'sending', until = iso(T0)} = {}) => {
     const l = line();
     await l.known();
     l.sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('m1',?,'out','sms','On its way.',?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',${sentAt}))`)
       .run(l.contact().id, status, iso(T0), until);
-    slept = 0; meanwhile = null;
+    slept = 0; meanwhile = null; current = l;
     return l;
   };
   const stops = l => l.sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE body='STOP'").get().n;
@@ -477,10 +478,10 @@ dbTest('a STOP waits only for a text that may still be handed over, and is store
   meanwhile = async () => { if (slept === 1) for (const q of ['DELETE FROM advisor_messages', 'DELETE FROM job_state', 'DELETE FROM advisor_contacts']) erased.sql.exec(q); };
   assert.equal((await erased.post(erased.params('STOP'))).status, 200);
   assert.deepEqual([slept, erased.contact().status, stops(erased), erased.contact().id === id, notes(erased, id)], [1, 'stopped', 1, false, 0]);   // nothing is put back under the erased id
-  // An older text gets ready while the STOP waits: at the first try, halfway, and just before the wait ends. Its sender goes on
-  // at once, or hears back from the database only when the STOP is stored. Either way it is not handed over.
+  // An older text gets ready while the STOP waits: after the first try, halfway, and just before the wait ends. Its sender goes
+  // on at once, or hears back from the database only when the STOP is stored. Either way it is not handed over.
   const mark = /^UPDATE advisor_messages SET sent_at/;
-  for (const k of [1, STOP_WAIT_MS / 200, STOP_WAIT_MS / 100 - 1]) for (const stalls of [false, true]) {
+  for (const k of [1, 20, 39]) for (const stalls of [false, true]) {
     const l = await marked("'now','+1 hour'"), older = await l.text('HELP'), label = `try ${k}${stalls ? ', slow database' : ''}`;
     let turn = null, posted = null;
     const crossed = [];
@@ -499,22 +500,28 @@ dbTest('a STOP waits only for a text that may still be handed over, and is store
     await l.run(older, 2);
     assert.deepEqual([l.handset, l.contact().status, notes(l)], [[], 'stopped', 0], label);
   }
-  // The time runs from the note. Here the first try takes nearly all of it, and a text was marked just before that try.
-  const slow = await marked('NULL', {status: 'sent', until: null}), before = await slow.text('HELP'), crossed = [], ready = gate(), go = gate();
-  slow.twilio = async form => { if (stops(slow)) crossed.push(form.get('Body')); return null; };
-  slow.after = async q => { if (mark.test(q)) { slow.after = async b => { if (b === 'batch') { slow.after = null; total += STOP_WAIT_MS - 100; } }; ready.open(); await go.wait; } };
-  const sending = slow.run(before);
-  await ready.wait;
-  meanwhile = async () => { if (slept === 5) { go.open(); await sending; } };
-  assert.equal((await slow.post(slow.params('STOP'))).status, 200);
+  // The webhook stalls after its first try, longer than its note counts, and a text is marked meanwhile. The wait starts again.
+  const late = await marked("'now','+1 hour'"), before = await late.text('HELP'), crossed = [], ready = gate(), go = gate();
+  let sending = null;
+  late.twilio = async form => { if (stops(late)) crossed.push(form.get('Body')); return null; };
+  meanwhile = async () => {
+    if (slept === 1) {
+      pass(15);
+      late.after = async q => { if (mark.test(q)) { late.after = null; ready.open(); await go.wait; } };
+      sending = late.run(before);
+      await ready.wait;
+    }
+    if (slept === 20) { go.open(); await sending; }
+  };
+  assert.equal((await late.post(late.params('STOP'))).status, 200);
   go.open(); await sending;
-  assert.deepEqual([crossed, slow.handset, slow.contact().status, stops(slow)], [[], [t('en', 'help')], 'stopped', 1]);
+  assert.deepEqual([crossed, late.handset, late.contact().status, stops(late), notes(late)], [[], [t('en', 'help')], 'stopped', 1, 0]);
   // A webhook that died while it waited holds the person's texts up for 15 s, and nobody else's.
   for (const [age, who, outcome] of [[14, 'them', 'retry'], [15, 'them', 'ack'], [0, 'somebody else', 'ack']]) {
     const l = line();
     await l.known();
     const id = await l.text('HELP'), key = stopWaitKey(who === 'them' ? l.contact().id : `${l.contact().id}0`, sid(77));
-    l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES(?,'1',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(key, `-${age} seconds`);
+    l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES(?,'',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(key, `-${age} seconds`);
     assert.equal(await l.run(id), outcome, `${age} s, ${who}`);
     assert.equal(l.handset.length, outcome === 'ack' ? 1 : 0);
   }

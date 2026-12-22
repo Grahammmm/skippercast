@@ -511,9 +511,10 @@ its sender is not done, except to note that it waits (`job_state`
 While that note is there no text to that person is marked, so an opt-out waits only for
 marks older than its note. It is stored either before a mark, which then fails, or after
 the call has begun. The wait is normally as long as one provider call, and 3 s when a
-sender died. 4 s after the note the opt-out is stored whatever the marks say: no sender
-can still use one. The batch that stores it deletes the note. If the webhook dies first,
-the note stops counting after 15 s, the time Twilio takes to send the text again.
+sender died. Once the note has stood for 4 s without a break the opt-out is stored
+whatever the marks say: no sender can still use one. The batch that stores it deletes
+the note. If the webhook dies first, the note stops counting after 15 s, the time Twilio
+takes to send the text again. The database's clock alone judges all of this.
 
 The text that stopped someone keeps `intent = 'stop'` while it waits: its turn owes
 the one confirmation, and fetches no photo sent with it.
