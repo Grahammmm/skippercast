@@ -24,6 +24,7 @@ import {coastPages} from './routes/coast-pages.ts';
 import {widget} from './routes/widget.ts';
 import {placePages} from './routes/places.ts';
 import {weeklyReport} from './routes/weekly-report.ts';
+import {publicRecord} from './routes/public-record.ts';
 import {telemetry} from './routes/telemetry.ts';
 import {jobs} from './routes/jobs.ts';
 import {advisorPublic} from './routes/advisor.ts';
@@ -56,6 +57,7 @@ app.route('/', publicApi);
 app.route('/', coastData);
 app.route('/', weeklyReport); // before coastPages: it adds its link to /report
 app.route('/', coastPages);
+app.route('/', publicRecord);
 // AGE-3645: /widget/<port>, the one document other sites may frame (docs/widget.md).
 app.route('/', widget);
 app.route('/', placePages);

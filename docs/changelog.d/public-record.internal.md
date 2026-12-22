@@ -1,0 +1,1 @@
+- Internal: a public record of every evening call for four boats, checked against two NOAA buoys the next afternoon, with its page at `/record`. Both stay off until the first morning is set.
