@@ -43,3 +43,14 @@ test('no page still shows the Dungeness health closure south of Cape Mendocino',
     assert.match(words, /can’t take or possess Dungeness|Don’t take or keep Dungeness/, page);
   }
 });
+
+// Duet #563. 50 CFR 660.360(c)(3) as amended by 91 FR 76986 and CDFW's groundfish table, both read on 2026-12-22: boats are
+// closed January 1 through March 31 in every area. Bug caught: in January a page that gives only the 2026 boat season, or
+// says "this December", reads as open or as next December.
+test('boat rockfish pages say the 2027 winter closure and never "this December"', () => {
+  for (const page of ['black', 'blue', 'bocaccio', 'cabezon', 'canary', 'chilipepper', 'copper', 'gopher', 'kelp-greenling', 'lingcod', 'rockfish', 'vermilion'])
+    assert.match(text(`species/${page}`), /January 1 through March 31, 2027/, page);
+  for (const name of readdirSync(new URL(`${edition}/species/`, root)).filter(n => n.endsWith('.html')))
+    assert.doesNotMatch(text(`species/${name.slice(0, -5)}`), /this (?:December|winter|year)/i, name);
+  assert.match(text('species/vermilion'), /From January 1, 2027, the federal limit is two in every area beyond 3 nautical miles/);
+});
