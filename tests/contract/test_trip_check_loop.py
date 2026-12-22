@@ -153,6 +153,9 @@ class LiveWorkflowTests(unittest.TestCase):
                 workflow = yaml.safe_load(source.read_text())
                 job = workflow['jobs'][job_name]
                 condition = "github.ref == 'refs/heads/main'"
+                if name == 'daily-data':  # the hourly check's own request may leave the refresh out
+                    condition = ("${{ !cancelled() && " + condition +
+                                 " && (needs.due.result == 'skipped' || needs.due.outputs.due == 'true') }}")
                 if job_name == 'notify':
                     condition += " && (vars.ENABLE_QUEUES != 'true' || inputs.check_trips)"
                 self.assertEqual(job.get('if'), condition)

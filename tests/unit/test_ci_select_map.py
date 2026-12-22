@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +87,24 @@ class EntrypointTest(MapTestCase):
                 contextlib.redirect_stdout(stdout), self.assertRaises(ValueError):
             ci_select.main()
         self.assertNotIn('passed', stdout.getvalue())
+
+    def test_old_app_specs_are_left_out_only_for_a_new_app_pull_request(self):
+        def old_app(event, paths):
+            with mock.patch.dict(os.environ, {'GITHUB_OUTPUT': '', 'GITHUB_STEP_SUMMARY': ''}), \
+                    mock.patch.object(ci_select, 'changed_paths', side_effect=paths), \
+                    mock.patch('sys.argv', ['ci_select.py', '--event', event]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                ci_select.main()
+            return [line for line in out.getvalue().split() if line.startswith('old_app=')]
+
+        new = ['CHANGELOG.md', 'release/rebuild-a/client/app.js', 'scripts/guest/one.patch']
+        self.assertEqual(old_app('pull_request', [new]), ['old_app=false'])
+        for paths in ([*new, 'release/rebuild-a/server/worker/front-door.mjs'], [*new, 'web/map.ts'], [*new, 'unknown'], [],
+                      ['scripts/guest/../build-worker.mjs']):
+            self.assertEqual(old_app('pull_request', [paths]), ['old_app=true'], paths)
+        self.assertEqual(old_app('pull_request', subprocess.CalledProcessError(1, 'git')), ['old_app=true'])
+        for event in ('push', 'schedule', 'merge_group', 'workflow_dispatch'):
+            self.assertEqual(old_app(event, [new]), ['old_app=true'], event)
 
     def test_checked_in_map_and_gate_are_unchanged(self):
         ci_select.load_map()

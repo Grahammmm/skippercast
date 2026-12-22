@@ -77,7 +77,8 @@ export function withChat(guest,fetcher=fetch,edition){
     if(url.origin===origin && url.pathname.startsWith(chatPath+'review/'))return review(req,env,chatPath+'review/');
     const op=url.pathname.slice(chatPath.length);
     // Every visit asks for the status. While Chat is off or paused, an empty 200
-    // keeps an error out of each visitor's console. Only a 204 opens Chat.
+    // keeps an error out of each visitor's console. Only a 204 that names
+    // a start file opens Chat.
     const closed=url.origin===origin && !url.search && op==='status' && req.method==='GET'?200:404;
     if(url.origin!==origin || url.search || env.CHAT_ENABLED!=='1' || !env.CHAT_ROOM ||
       !strong(env.CHAT_SIGNING_KEY))return respond(closed);
@@ -123,6 +124,8 @@ export function withChat(guest,fetcher=fetch,edition){
         return respond(result.status,headers,result.data);
       }
       const result=op==='ask'?await ask({req,env,ctx,guest,edition,fetcher,send,turnstile,visit}):await send({op,turnstile});
+      // While paused, nobody new gets a cookie.
+      if(result.status===404)return respond(closed);
       // Do not acknowledge a pause until the inbox also rejects every
       // confirmation admitted before that pause, even across a restart.
       if(op==='pause' && env.CHAT_INBOX){
@@ -145,7 +148,7 @@ export function withChat(guest,fetcher=fetch,edition){
       // Name the file that starts this Chat release. Guest files are cached
       // for a year, so a fixed name would keep serving the first one.
       if(op==='status' && result.status===204 && edition?.chatStart)headers['X-Chat-Start']=edition.chatStart;
-      const response=respond(result.status===404?closed:result.status,headers,result.data??result.counts);
+      const response=respond(result.status,headers,result.data??result.counts);
       if(result.data?.offer || visit.invited && headers['Set-Cookie'])
         response.headers.append('Set-Cookie',asked+cookieOptions);
       return response;

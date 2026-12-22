@@ -3,9 +3,11 @@
 // Neither holds a name, address, device, visit count or question.
 import {agreement} from './chat-permission.mjs';
 import {signKey,sign,verify} from './chat-sign.mjs';
-import {call,term} from './chat-consent.mjs';
+import {call} from './chat-consent.mjs';
 
 const cookie='__Host-sc_terms';
+// It opens AI on one browser for a year, then it is asked again.
+export const term=365*86400000;
 // The signature covers both versions, so changing either asks everyone again.
 const purpose=value=>['agreed',agreement.terms,agreement.version,value].join(':');
 

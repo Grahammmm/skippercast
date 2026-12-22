@@ -9,7 +9,7 @@ import {jurisdictionFor} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
-import {bindsSpecies, isDate, NAMED_IN_LABEL} from '../score/legal.ts';
+import {bindsSpecies, everyRowLegal, isDate, NAMED_IN_LABEL, REEF_SPECIES, shutDays, type SpeciesLegal} from '../score/legal.ts';
 
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
@@ -127,6 +127,21 @@ export async function lookupGateRules(db: D1Database, args: {region: string; spe
   const host = await lookupRules(db, {...args, speciesKey: named.host});
   return [...own, ...host.filter(r => bindsSpecies(r, args.speciesKey))];
 }
+
+export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
+export type ReefRules = (db: D1Database | null | undefined, region: string, dates: readonly string[], now: number) => Promise<ReefLegal | null>;
+/**
+ * Each reef fish's rule status per trip day and the days its seasons leave out every reef fish, or null when the table
+ * cannot be read (get_best_bets). Every one of the fish's own rows counts (everyRowLegal), not the first by label: the
+ * first central rockfish row is a gear rule with no season, which read open through the Jan-Mar boat closure.
+ */
+export const reefLegal: ReefRules = async (db, region, dates, now) => {
+  if (!db) return null;
+  try {
+    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupGateRules(db, {region, speciesKey, now})));
+    return {legal: REEF_SPECIES.map((species, i) => everyRowLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+  } catch { return null; }
+};
 
 /**
  * Put every active row of a jurisdiction back into review (the rule-change

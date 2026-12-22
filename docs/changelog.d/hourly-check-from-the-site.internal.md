@@ -1,0 +1,1 @@
+- The site starts the hourly feed check itself, once it has its GitHub token. A refused start shows as a failed cron run.

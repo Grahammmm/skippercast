@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {useBucket} from '../server/feeds.ts';
-import {watchdog} from '../server/watchdog.ts';
+import {startHourlyCheck, watchdog} from '../server/watchdog.ts';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -150,4 +150,38 @@ test('scheduled_records_discovery_error_and_rejects', async () => {
   const logged = lines.join('\n');
   assert.match(logged, /Cron watchdog failed.*watchdog run discovery unavailable/);
   assert.doesNotMatch(logged + JSON.stringify(points), new RegExp(`${TOKEN}|${BODY}`));
+});
+
+const FULL_HOUR = Date.parse('2026-12-22T14:00:00Z'), HOURLY = 'POST /actions/workflows/feed-freshness.yml/dispatches';
+
+test('hourly_check_starts_on_the_first_cron_of_an_hour_only', async () => {
+  await withFetch({}, async calls => {
+    for (const minutes of [15, 30, 45]) assert.equal(await startHourlyCheck({GITHUB_TOKEN: TOKEN}, FULL_HOUR + minutes * 60000), 'none');
+    assert.equal(await startHourlyCheck({GITHUB_TOKEN: TOKEN}), 'none');
+    assert.equal(await startHourlyCheck({}, FULL_HOUR), 'no-token');
+    assert.deepEqual(calls, []);
+    assert.equal(await startHourlyCheck({GITHUB_TOKEN: TOKEN}, FULL_HOUR), 'started');
+    assert.deepEqual(calls, [HOURLY]);
+  });
+});
+
+test('a_refused_hourly_check_fails_the_cron_run', async () => {
+  const {log, error, warn} = console, lines = [];
+  const FEEDS = {async get(key) {
+    if (key !== 'conditions/latest.json') return null;
+    return {size: 1, httpEtag: '"e"', body: new Blob(['{}']).stream(), json: async () => ({completed_at: new Date().toISOString()})};
+  }};
+  const cron = () => worker.scheduled({cron: '*/15 * * * *', scheduledTime: FULL_HOUR}, {FEEDS, GITHUB_TOKEN: TOKEN}, {waitUntil() {}});
+  console.log = console.error = console.warn = (...a) => lines.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '));
+  try {
+    await withFetch({}, async calls => {
+      await cron();   // GitHub accepts it: the run passes
+      assert.deepEqual(calls, [HOURLY]);
+      const accepted = globalThis.fetch;
+      globalThis.fetch = async () => new Response(BODY, {status: 403});
+      try { await assert.rejects(cron(), /cron run failed/); } finally { globalThis.fetch = accepted; }
+    });
+  } finally { Object.assign(console, {log, error, warn}); useBucket({}); }
+  assert.match(lines.join('\n'), /Cron hourly feed check failed.*refused: 403/);
+  assert.doesNotMatch(lines.join('\n'), new RegExp(`${TOKEN}|${BODY}`));
 });

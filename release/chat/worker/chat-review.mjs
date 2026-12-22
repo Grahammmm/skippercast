@@ -1,7 +1,7 @@
 import {html} from '../public/ui.js';
 import {inbox} from './chat-share.mjs';
 import {keep} from './chat-inbox.mjs';
-import {call} from './chat-consent.mjs';
+import {call,dayOf} from './chat-consent.mjs';
 import {bodyText,emptyBody} from './chat-body.mjs';
 import {authorized,strong,signKey,sign,verify} from './chat-sign.mjs';
 
@@ -44,7 +44,7 @@ function page(path,body,status=200){
     button,a{border:0;font:inherit;font-weight:650;border-radius:28px;padding:10px 16px;background:#075b59;color:white;cursor:pointer}
     .remove{background:#963415;display:block;margin-top:12px}label{display:block;margin-top:24px}
     form{flex-shrink:0}input{width:18px;height:18px;vertical-align:middle}div,p,small,li{overflow-wrap:anywhere}
-    [type=text]{display:block;width:100%;height:auto;margin:6px 0 10px;padding:10px;font:inherit}
+    [type=text],[type=date]{display:block;width:100%;height:auto;margin:6px 0 10px;padding:10px;font:inherit}
     img{width:100%;height:auto;max-height:45vh;object-fit:contain;background:#f4f5f0;border-radius:12px}
     a{display:inline-block;margin-top:12px;text-decoration:none}
     </style></head><body><header><h1>Catch review</h1>
@@ -69,10 +69,12 @@ const outcomes={posted:'Posted',withdrawn:'Removed at the guest’s request',dec
 async function consent(env,path,id){
   const {status,record,events,agreement}=await call(env.CHAT_CONSENT,{op:'view',id});
   if(agreement)return page(path,html`<section><strong>AI Chat agreement</strong><br><small>${id}</small>
-    <p>Agreed ${date(agreement.at)} to being 18 or older and to the Terms. Terms ${agreement.terms}. Wording ${agreement.version}. This record deletes itself on ${date(agreement.until)}.</p>
-    ${agreement.optout?html`<p>Arbitration opt-out recorded ${date(agreement.optout)}.</p>`:html`<form action="${path}optout" method="post">${idField(id)}
-      <label><input type="checkbox" name="optout" value="yes" required> This guest emailed or mailed an arbitration opt-out.</label>
-      <button>Record the opt-out</button></form>`}<a href="${path}">Back to list</a></section>`);
+    <p>Agreed ${date(agreement.at)} to being 18 or older and to the Terms. Terms ${agreement.terms}. Wording ${agreement.version}. This record has no end date yet.</p>
+    ${agreement.optout && html`<p>Arbitration opt-out sent ${date(agreement.optout)}.</p>`}
+    <form action="${path}optout" method="post">${idField(id)}
+      <label>The day this guest emailed or mailed an arbitration opt-out
+      <input type="date" name="sent" required min="${dayOf(agreement.at-86400000)}" max="${dayOf(Date.now())}" value="${agreement.optout||''}"></label>
+      <button>${agreement.optout?'Correct the day':'Record the opt-out'}</button></form><a href="${path}">Back to list</a></section>`);
   if(status!==200)return page(path,html`<section>No submission, consent record or agreement has that number.<br><a href="${path}">Back to list</a></section>`,404);
   return page(path,html`<section><strong>${record.credit || 'No credit requested'}</strong><br><small>${record.id}</small>
     <p>The photo is no longer here. This is the consent record. It deletes itself on ${date(record.until)}.</p>
@@ -130,8 +132,8 @@ export async function review(req,env,path){
           <button class="remove">Remove submission</button>
         </form><a href="${path}">Back to list</a></section>`);
     }
-    if(op==='optout' && id && data.size===2 && data.get('optout')==='yes'){
-      const result=await call(env.CHAT_CONSENT,{op,id});
+    if(op==='optout' && id && data.size===2 && data.has('sent')){
+      const result=await call(env.CHAT_CONSENT,{op,id,sent:data.get('sent')});
       return result.status===204?await consent(env,path,id):reply(result.status);
     }
     const kind=data.get('confirm');

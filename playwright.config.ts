@@ -7,7 +7,7 @@
 // chromium`). Where that download is not possible, set PW_CHROMIUM to a
 // Chromium binary; if unset, an existing /opt/pw-browsers/chromium-*/ build
 // is used when Playwright's own is missing (local sandboxes only).
-import {existsSync, readdirSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {defineConfig, devices} from '@playwright/test';
 import {registry} from './scripts/e2e-flakes.mjs';
 
@@ -26,8 +26,13 @@ function localChromium(): string | undefined {
 }
 const executablePath = localChromium();
 
+// Specs that open only the old map app. A pull request that changes nothing but the new app leaves them out
+// (scripts/ci_select.py, old_app). `main` and the nightly run never do; a spec missing here always runs.
+const oldApp: string[] = JSON.parse(readFileSync(new URL('e2e/old-app.json', import.meta.url), 'utf8'));
+
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: process.env.E2E_OLD_APP === 'false' ? oldApp.map(name => `**/e2e/${name}`) : [],
   outputDir: 'test-results/e2e',
   fullyParallel: true,
   workers: process.env.CI ? 4 : 3,
@@ -58,7 +63,7 @@ export default defineConfig({
     {name: 'laptop', use: {...devices['Desktop Chrome'], viewport: {width: 1280, height: 800}}},
     // UXFIX-12: five more sizes (`E2E_WIDE=1` in ci.yml's e2e step, set for every event: CI-2, CI-PARITY-1). They run just the specs that take
     // the project size (e2e/fixtures.ts wideViewport), not the whole suite. A pull request and main run the same projects:
-    // main must never run a test a pull request cannot run.
+    // main must never run a test a pull request cannot run (one exception: oldApp above).
     ...(process.env.E2E_WIDE === '1' ? ([
       ['phone-small', 360, 640, true], ['phone-land', 844, 390, true], ['tablet', 768, 1024, true],
       ['laptop-1024', 1024, 768, false], ['laptop-1366', 1366, 768, false],

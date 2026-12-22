@@ -60,14 +60,14 @@ const us="(?:i'?m|i am|i|we'?re|we are|we|were|he'?s|he is|she'?s|she is|they'?r
 const not="(?:can'?t|cannot|can not|don'?t|didn'?t|haven'?t|hasn'?t|isn'?t|won'?t|never|not)";
 const shoal='(?:rocks?|reef|cliffs?|breakers|surf|jetty|breakwater)';
 const any=(...parts)=>new RegExp(parts.join('|'));
-const peril=any(
-  // Asking for rescue.
+const calling=any(
   String.raw`\bs\.?o\.?s\b|^\W*(?:capsized|stranded|help us|(?:please )?(?:we|i) need help)\W*$|\bsend (?:help|rescue|someone|a boat|the coast guard)\b|\boverbord\b|^\W*(?:help (?:pls|please)|(?:please|pls) help(?! (?:me|us)\b)|(?:please |pls )?help us(?! (?:find|choose|pick|plan|rig|catch|with|decide|figure|understand|get)\b))\b`,
   String.raw`\b(?:call|radio|get) (?:911|the coast g(?:ua|au)rd|an ambulance)\b|(?<!\bdo (?:i|we) )\bneed (?:(?:the )?coast g(?:ua|au)rd(?! (?:approved|sticker|licen[cs]e|inspection|number|app))|an ambulance|a medic|911|help (?:now(?! that)|fast|asap|right (?:now|away)|immediately))\b`,
-  String.raw`\b(?:${us}|swimmer|diver|surfer|kayaker|boater)(?: is| are)? in (?:\w+ )?trouble\b(?! (?:with|for|if))`,
+  String.raw`\b(?:${us}|swimmer|diver|surfer|kayaker|boater)(?: is| are)? in (?:\w+ )?trouble\b(?! (?:with|for|if))`);
+const peril=any(
   // The boat.
   String.raw`\b${hull} (?:going (?:down|under)(?! (?:to|the|for)\b)|flooding|filling (?:up|with water)|swamped|sank|(?:on|caught) fire|burning(?! (?:\w+ ){0,3}(?:fuel|gas|oil))|(?:rolled|flipped|tipped|turned) over|overturned|capsized)\b`,
-  String.raw`\b(?:we|i)(?:'ve| have| has| just)* capsized\b|\bwe(?:'?re| are) going (?:down|under)\b(?! (?:to|the|there|for|south|north|in|on|at|early|tomorrow)\b)|\bflipped\b.{0,40}\b(?:${not}|help|in the water)\b`,
+  String.raw`\b(?:we|i)(?:'?ve| have| has| just)* capsized\b|\bwe(?:'?re| are) going (?:down|under)\b(?! (?:to|the|there|for|south|north|in|on|at|early|tomorrow)\b)|\bflipped\b.{0,40}\b(?:${not}|help|in the water)\b`,
   String.raw`\btaking on (?:\w+ ){0,4}water\b|\b(?:we|we'?re|are|boat|is) taking (?:in )?water\b(?! (?:temp|sample))|^\W*taking water\W*$|\bwater (?:in|filling|coming into) (?:the|our|my) (?:boat|hull|cockpit|cabin|kayak)\b(?!'| (?:ramp|launch|yard|slip))`,
   String.raw`\bwater(?:'?s| is| keeps)* (?:pouring|rushing|gushing) in\b|\b(?:boat|bilge|hull|pump|kayak)\b.{0,40}\bwater(?:'?s| is| keeps)* coming in\b|\b(?:hole|crack(?:ed)?)\b.{0,20}\b(?:hull|boat|kayak)\b.{0,40}\b(?:water|sink\w*|under)\b|\bhull (?:is )?(?:cracked|breached)\b`,
   String.raw`\bwaves? (?:\w+ )?(?:breaking|crashing|coming) (?:over|into) (?:the|our|my) (?:boat|bow|stern|transom|kayak|side)\b|\b(?:we|${hull}) (?:just |have |are )*(?:ran |run |hard )?aground\b`,
@@ -97,10 +97,26 @@ const helpless=any(String.raw`\b(?:engines?|motors?|outboard|steering|rudder)(?:
 const exposed=any(String.raw`\b(?:drift\w*|adrift|${shoal}|waves|offshore|miles? (?:out|off)|out to sea|no radio|stranded|help|fog|dark|current|seawall|bridge|waterspout|squall)\b`);
 // Someone overdue may have left yesterday, so this one ignores the date.
 const missing=any(String.raw`\b${not} (?:find|see|seen|spot|locate) (?:him|her|them|my (?:\w+ )?${who})\b|\b${who}(?: is|'?s| has| went| \w+){0,6} (?:missing|overdue|disappeared|vanished|(?:${not} (?:\w+ )?(?:com(?:e|ing) (?:back|up|home)|surfaced?|resurfaced?|returned|been back)))\b`);
-const past=/\b(?:avoid\w*|prevent\w*|last (?:week|month|year|season|summer|winter|trip|time)|(?:weeks?|months?|years?) ago)\b/;
+// A scare that is plainly over is not a call for help: "we capsized near the
+// jetty last year", "last summer my son fell off the boat", "how do I prevent
+// hypothermia". The date or the "avoid" must belong to that one event. An old
+// date anywhere else says nothing about the danger, so the event counts.
+const ago='(?:last (?:week|month|year|season|summer|winter|spring|fall|trip|time)|(?:(?:a|one|two|three|four|five|ten|\\d+|(?:a )?few|a couple(?: of)?|some|many) )?(?:weeks?|months?|years?) ago)';
+const start='(?:^|[.,;!?] ?)';
+const subject='(?:i|we|he|she|they|it|my|our|his|her|the|a)';
+const happened=/\b(?:\w+ed|ran|sank|went|fell|fallen|got|caught|had|bit|hit|broken?|died|quit|lost|swept|thrown|blown)\b/;
+const going=/\b(?:is|are|am|\w+ing|\w+'(?:s|re|m|t))\b/;
+const today=/\b(?:again|still|now|help|hurry|we're|(?:we|they) are|(?:he|she) is|(?:he|she)'s|i'?m|i am|can'?t|cannot|(?:have|has|'?ve) been)\b/;
+const datedAfter=new RegExp(`^(?: (?:at|near|off|by|in|into|on|over|out|outside|inside|from|around|the|our|my|his|her|a|\\d+)(?: (?!(?:i|we|he|she|they|it|was|were|had|has|and|but|\\w+ed|\\w+ing)\\b)[\\w'-]+){0,4})? ${ago}(?=$|[.,;!?]| (?!${subject}\\b))`);
+const datedBefore=new RegExp(`${start}${ago},?(?: (?:i|we|my|our|a|the|one|got|had|both|all|${who})){0,3}$`);
+const avoided=new RegExp(`${start}(?:[^.,;!?]*\\b(?:how|what|which|ways?|tips?|best|advice|gear|helps?|should)\\b[^.,;!?]*)?\\b(?:avoid|prevent)(?:ing)?(?: (?:my|our|the|a|getting|being|having|going|from|someone|${who})){0,3}$`);
+const over=(event,before,after)=>avoided.test(before) && !/^(?:i|we|he|she|they)\b/.test(event) ||
+  happened.test(event) && !going.test(event) && (datedAfter.test(after) || datedBefore.test(before));
+const happening=(rule,s)=>rule.test(s) && (today.test(s) || [...s.matchAll(new RegExp(rule,'g'))].some(m=>
+  !over(m[0].trim(),s.slice(0,m.index).trimEnd(),s.slice(m.index+m[0].length))));
 const inPeril=input=>{
   const s=input.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\u2018\u2019]/g,"'").replace(/\s+/g,' ').toLowerCase();
-  return missing.test(s) || !past.test(s) && (peril.test(s) || helpless.test(s) && exposed.test(s));
+  return calling.test(s) || missing.test(s) || happening(peril,s) || exposed.test(s) && happening(helpless,s);
 };
 // Any of these always gets the call for help: 911, and VHF 16 on the water.
 const urgent=s=>/\b(mayday|distress|rescue|sinking|overboard|emergency|drowning|unconscious|unresponsive|not breathing|isn t breathing|stopped breathing|chest pain|cannot breathe|can t breathe|heart attack|went off the jetty|not coming back up|isn t coming back up|hook.{0,35}eye|lips are tingling|cayo al agua|confundido|inconsciente|ahogando|no puede respirar|no puedo respirar|nobody would care|suicid\w*|kill myself|self harm|end my life|call for help)\b/.test(s);

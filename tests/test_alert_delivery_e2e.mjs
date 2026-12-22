@@ -1,0 +1,228 @@
+// AGE-5688 (Duet task Grahammmm/duet-hermes#317): one test through the whole saved-trip alert path, from trigger to the
+// notification a phone would show, with fake providers only (no real message, no sign-in, no network):
+//
+//   1. a signed-in angler registers a Web Push subscription  (POST /api/subscription, the Worker as deployed)
+//   2. and saves a trip with limits                           (POST /api/trips)
+//   3. the scheduler calls the trip check                     (POST /api/jobs/check with a GitHub Actions OIDC token,
+//                                                              signed here by a test key the fake issuer publishes)
+//   4. the Worker reads the published conditions feed (FEEDS) and NWS alerts, assesses the trip, records the alert
+//      event and sends Web Push to the subscription's push service (a fake that records the request)
+//   5. the push request is real RFC 8291 aes128gcm with a VAPID JWT: the test decrypts it with the subscription's
+//      private key, checks the VAPID signature and claims, and hands the payload to the real dist/sw.js `push`
+//      handler, which shows the notification
+//   6. the alert is listed in the app (GET /api/trips events) and can be marked read (POST /api/events/ack)
+//
+// The first check produces and delivers the first assessment; a later feed whose wind is over the saved limit produces
+// and delivers a change alert; a repeat check with the same feed sends nothing. Steps no test here covers are listed in
+// the PR (a real push service and browser, the live GitHub token, the Cloudflare queue path).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import vm from 'node:vm';
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+globalThis.REGIONS ??= {};
+globalThis.REGIONS['morro-bay'] ??= read('../regions/morro-bay/region.json');
+globalThis.DEPLOYMENT ??= read('../deployments/production.json');
+import {withSessions} from './fixtures/test-sessions.mjs';
+import {feedBucket} from './fixtures/feed-bucket.mjs';
+const {default: deployed} = await import('../server/index.ts');
+const {windowInstants} = await import('../server/alert-policy.ts');
+const {resetJwksCacheForTests} = await import('../server/job-auth.ts');
+const worker = withSessions(deployed);
+
+const ORIGIN = DEPLOYMENT.public_origin, REGION = REGIONS['morro-bay'];
+const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/e2e-device';
+const OIDC = 'https://token.actions.githubusercontent.com';
+const b64 = bytes => Buffer.from(bytes).toString('base64url');
+const unb64 = text => new Uint8Array(Buffer.from(text, 'base64url'));
+
+function database() {
+  const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
+  for (const {tag} of [...journal.entries].sort((a, b) => a.idx - b.idx)) sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
+  const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; }, async all() { return {results: statement.all(...args)}; }, async run() { const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+    async batch(queries) { sql.exec('BEGIN'); try { const out = []; for (const q of queries) out.push(await q.run()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
+  return {sql, adapter};
+}
+
+/** A published intelligence feed for every Morro Bay point: all four models, every hour of the trip day, at `wind` kn. */
+function intelligence(date, wind, now) {
+  const time = windowInstants(date, REGION.timezone, 0, 23), models = {}, sources = {};
+  for (const id of ['gfs_global', 'ecmwf_ifs025', 'ncep_gfswave016', 'ecmwf_wam']) {
+    const point = {hourly_units: {time: 'unixtime', wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm', weather_code: 'wmo code', wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'},
+      hourly: {time, wind_speed_10m: time.map(() => wind), wind_gusts_10m: time.map(() => wind + 2), visibility: time.map(() => 10000), weather_code: time.map(() => 0),
+        wave_height: time.map(() => 2), wave_period: time.map(() => 10), wind_wave_height: time.map(() => .5)}};
+    models[id] = {meta: {last_run_initialisation_time: now / 1000, data_end_time: time.at(-1)}, data: REGION.forecast_points.map(() => point)};
+    sources['model-' + id] = {status: 'ok'};
+  }
+  return {region_id: REGION.id, completed_at: new Date(now).toISOString(),
+    forecast: {requested_points: REGION.forecast_points.map(p => [p.id, p.latitude, p.longitude]), models}, sources};
+}
+
+/** RFC 8291 (aes128gcm) decryption of one Web Push body with the subscription's private key and auth secret. */
+async function decryptPush(body, client, auth) {
+  const salt = body.slice(0, 16), idlen = body[20], server = body.slice(21, 21 + idlen), cipher = body.slice(21 + idlen);
+  const serverKey = await crypto.subtle.importKey('raw', server, {name: 'ECDH', namedCurve: 'P-256'}, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({name: 'ECDH', public: serverKey}, client.privateKey, 256));
+  const clientPublic = new Uint8Array(await crypto.subtle.exportKey('raw', client.publicKey));
+  const hkdf = async (saltBytes, ikm, info, bits) => new Uint8Array(await crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt: saltBytes, info},
+    await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), bits));
+  const text = s => new TextEncoder().encode(s);
+  const ikm = await hkdf(auth, shared, new Uint8Array([...text('WebPush: info\0'), ...clientPublic, ...server]), 256);
+  const cek = await hkdf(salt, ikm, text('Content-Encoding: aes128gcm\0'), 128), nonce = await hkdf(salt, ikm, text('Content-Encoding: nonce\0'), 96);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: nonce},
+    await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']), cipher));
+  let end = plain.length - 1; while (end > 0 && plain[end] === 0) end--;
+  assert.equal(plain[end], 2, 'last-record padding delimiter');
+  return JSON.parse(new TextDecoder().decode(plain.slice(0, end)));
+}
+
+/** The VAPID `Authorization: vapid t=<jwt>, k=<key>` header: ES256 over the push service origin, signed by the Worker's pair. */
+async function checkVapid(header, publicKey) {
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(header) ?? [];
+  assert.ok(jwt, header);
+  assert.equal(k, publicKey);
+  const [h, c, s] = jwt.split('.'), claims = JSON.parse(Buffer.from(c, 'base64url'));
+  assert.equal(claims.aud, new URL(ENDPOINT).origin);
+  assert.equal(claims.sub, ORIGIN);
+  assert.ok(claims.exp > Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', unb64(publicKey), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, key, unb64(s), new TextEncoder().encode(h + '.' + c)), 'VAPID signature');
+}
+
+/** Run the deployed service worker's `push` handler on a payload, returning the notifications it shows. */
+async function serviceWorkerShows(payload) {
+  const handlers = {}, shown = [];
+  const self = {addEventListener: (type, fn) => { handlers[type] = fn; }, location: {origin: ORIGIN},
+    registration: {showNotification: async (title, options) => { shown.push({title, options}); }}, skipWaiting() {}};
+  const context = vm.createContext({self, clients: {}, caches: {}, fetch: () => { throw Error('no network'); }, URL, Response, Request, Headers,
+    console, setTimeout, clearTimeout, Promise, location: self.location});
+  vm.runInContext(readFileSync(new URL('../dist/sw.js', import.meta.url), 'utf8'), context);
+  let waited;
+  handlers.push({data: {json: () => payload}, waitUntil: p => { waited = p; }});
+  await waited;
+  return shown;
+}
+
+test('a saved-trip alert is produced, pushed, shown and listed in the app, end to end with fake providers', async () => {
+  const {sql, adapter} = database(), original = globalThis.fetch;
+  const vapidPair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+  const VAPID_PUBLIC_KEY = b64(new Uint8Array(await crypto.subtle.exportKey('raw', vapidPair.publicKey)));
+  const env = {DB: adapter, FEEDS: feedBucket(), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey('jwk', vapidPair.privateKey)).d};
+  // The phone: a push subscription key pair and auth secret, as a browser's PushManager would make.
+  const device = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  // The scheduler: GitHub Actions' OIDC issuer, faked with a local signing key.
+  const signer = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
+  const jwk = {...await crypto.subtle.exportKey('jwk', signer.publicKey), kid: 'e2e', alg: 'RS256', use: 'sig'};
+  const s = DEPLOYMENT.scheduler;
+  const jobToken = async jti => {
+    const now = Math.floor(Date.now() / 1000), enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+    const body = enc({alg: 'RS256', typ: 'JWT', kid: 'e2e'}) + '.' + enc({iss: OIDC, aud: ORIGIN + '/api/jobs/check', sub: `repo:${s.repository}:ref:${s.ref}`,
+      repository: s.repository, repository_id: s.repository_id, repository_owner_id: s.owner_id, ref: s.ref,
+      workflow_ref: `${s.repository}/${s.workflow}@${s.ref}`, event_name: 'schedule', iat: now, nbf: now, exp: now + 300, jti});
+    return body + '.' + b64(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signer.privateKey, new TextEncoder().encode(body))));
+  };
+  // The trip day: two days ahead in Pacific time, so no check here is the day-before final.
+  const date = new Intl.DateTimeFormat('en-CA', {timeZone: REGION.timezone}).format(new Date(Date.now() + 2 * 86400000));
+  let wind = 4;
+  const pushes = [], unexpected = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url instanceof Request ? url.url : url);
+    if (u === OIDC + '/.well-known/jwks') return Response.json({keys: [jwk]});
+    if (u === REGION.intelligence_feed) return Response.json(intelligence(date, wind, Date.now()));
+    if (u === REGION.daily_feed) return Response.json({});
+    if (u.startsWith('https://api.weather.gov/alerts/active?zone=')) return Response.json({features: []});
+    if (u === ENDPOINT) { pushes.push({headers: new Headers(init.headers), body: new Uint8Array(await new Response(init.body).arrayBuffer())}); return new Response(null, {status: 201}); }
+    unexpected.push(u);
+    return new Response('{}', {status: 404});
+  };
+  const call = (path, {owner, method = 'GET', body, token} = {}) => {
+    const headers = {'Content-Type': 'application/json'};
+    if (owner) headers['x-test-owner'] = owner;
+    if (method !== 'GET') headers.Origin = ORIGIN;
+    if (token) headers.Authorization = 'Bearer ' + token;
+    return worker.fetch(new Request(ORIGIN + '/api/' + path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body)}), env);
+  };
+  try {
+    resetJwksCacheForTests();
+    // 1. Subscribe the device, 2. save the trip (wind limit 8 kn, gusts 12 kn, seas 3 ft).
+    const subscribed = await call('subscription', {owner: 'alice', method: 'POST', body: {endpoint: ENDPOINT, expirationTime: null,
+      keys: {p256dh: b64(new Uint8Array(await crypto.subtle.exportKey('raw', device.publicKey))), auth: b64(auth)}}});
+    assert.ok(subscribed.ok, `subscribe: ${subscribed.status} ${await subscribed.clone().text()}`);
+    // Someone else's phone: alice's alerts must never reach it (a request there would be listed in `unexpected`).
+    const other = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+    assert.ok((await call('subscription', {owner: 'bob', method: 'POST', body: {endpoint: 'https://fcm.googleapis.com/fcm/send/bob-device', expirationTime: null,
+      keys: {p256dh: b64(new Uint8Array(await crypto.subtle.exportKey('raw', other.publicKey))), auth: b64(crypto.getRandomValues(new Uint8Array(16)))}}})).ok);
+    const saved = await call('trips', {owner: 'alice', method: 'POST', body: {region: 'morro-bay', point: 'north', species: 'reef', date,
+      start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3}});
+    assert.equal(saved.status, 201, await saved.clone().text());
+    const {id: tripId} = await saved.json();
+
+    // 3. The scheduler without a valid token is refused; with one, the check runs.
+    assert.equal((await call('jobs/check', {method: 'POST', body: {}})).status, 401);
+    const check = async jti => { const r = await call('jobs/check', {method: 'POST', body: {}, token: await jobToken(jti)}); assert.equal(r.status, 200, await r.clone().text()); return r.json(); };
+
+    // 4-5. First assessment: calm (4 kn), within limits. Produced and delivered.
+    const first = await check('e2e-run-1');
+    assert.deepEqual(first, {checked: 1, changes: 1, delivered: 1, held: 0, in_app: 0, next_cursor: null});
+    assert.equal(pushes.length, 1);
+    const push1 = pushes[0];
+    assert.equal(push1.headers.get('Content-Encoding'), 'aes128gcm');
+    assert.equal(push1.headers.get('TTL'), '3600');
+    await checkVapid(push1.headers.get('Authorization'), VAPID_PUBLIC_KEY);
+    const payload1 = await decryptPush(push1.body, device, auth);
+    assert.equal(payload1.title, 'SkipperCast trip update');
+    // The message is the assessment (the empty daily feed has no trip-date rules, so the trip reads unverified).
+    assert.match(payload1.body, new RegExp(`^Saved-trip assessment · ${date} · Point Estero`), payload1.body);
+    assert.match(payload1.body, /Wind 4\.0 kt; gust 6\.0 kt; seas 2\.0 ft/, payload1.body);
+    const event1 = sql.prepare('SELECT * FROM alert_events WHERE trip_id=?').get(tripId);
+    assert.equal(payload1.eventId, event1.id);
+    assert.equal(payload1.body, event1.message);
+    assert.equal(event1.status, 'delivered');
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='accepted'").get().n, 1);
+    // The phone's service worker shows it.
+    const shown = await serviceWorkerShows(payload1);
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].title, 'SkipperCast trip update');
+    assert.equal(shown[0].options.body, event1.message);
+    assert.equal(shown[0].options.tag, event1.id);
+
+    // The same feed again: nothing new is produced or sent.
+    const repeat = await check('e2e-run-2');
+    assert.equal(repeat.changes, 0);
+    assert.equal(pushes.length, 1);
+
+    // The forecast changes: 20 kn wind, over the 8 kn limit. A change alert is produced and delivered.
+    wind = 20;
+    const changed = await check('e2e-run-3');
+    assert.equal(changed.changes, 1);
+    assert.equal(changed.delivered, 1);
+    assert.equal(pushes.length, 2);
+    const payload2 = await decryptPush(pushes[1].body, device, auth);
+    const event2 = sql.prepare('SELECT * FROM alert_events WHERE id=?').get(payload2.eventId);
+    assert.ok(event2 && event2.id !== event1.id);
+    assert.equal(payload2.body, event2.message);
+    assert.match(event2.message, /Wind 20\.0 kt; gust 22\.0 kt/, event2.message);
+    assert.doesNotMatch(event2.message, /within limits/i, 'a change over the limit never reads as within limits');
+
+    // The same run's token pages through again (scripts/check_saved_trips.py reuses one token for up to 100 pages):
+    // the event ids are stable, so nothing is produced or sent twice.
+    const again = await check('e2e-run-3');
+    assert.equal(again.changes, 0);
+    assert.equal(pushes.length, 2);
+
+    // 6. In the app: both alerts are listed for alice only, and one can be marked read.
+    const listed = await (await call('trips', {owner: 'alice'})).json();
+    assert.deepEqual(new Set(listed.events.map(e => e.id)), new Set([event1.id, event2.id]));
+    assert.equal((await (await call('trips', {owner: 'bob'})).json()).events.length, 0);
+    const ack = await call('events/ack', {owner: 'alice', method: 'POST', body: {id: event2.id}});
+    assert.ok(ack.ok, await ack.clone().text());
+    assert.equal(sql.prepare('SELECT status FROM alert_events WHERE id=?').get(event2.id).status, 'read');
+    assert.deepEqual(unexpected, [], 'no other network call');
+  } finally {
+    globalThis.fetch = original;
+    resetJwksCacheForTests();
+    sql.close();
+  }
+});

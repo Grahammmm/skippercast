@@ -1,0 +1,1 @@
+- The seafloor build now refuses an unreadable or unsupported map archive in every region, and a refused build leaves the published archive in place instead of deleting it.

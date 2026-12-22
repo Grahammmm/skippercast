@@ -1,0 +1,1 @@
+- Best bets read their region's two feeds and the rules table directly. Answers do not change.

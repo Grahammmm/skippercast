@@ -78,10 +78,9 @@ Until step 3, R2 publication fails; on `main` that is a warning and GitHub branc
 ## WATCHDOG_GITHUB_TOKEN
 
 1. GitHub → **Settings → Developer settings → Fine-grained tokens → Generate**: repository access *Only Grahammmm/skippercast*, permission **Actions: Read and write**, nothing else; set an expiry.
-2. Check it: `curl -fsS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <new token>" https://api.github.com/repos/Grahammmm/skippercast/actions/workflows/live-conditions.yml` → `200`.
-3. Install: `gh secret set WATCHDOG_GITHUB_TOKEN`, then run the deploy workflow, or `$W secret put GITHUB_TOKEN --name skippercast` (the Worker secret is named `GITHUB_TOKEN`).
-4. Verify: `$W tail skippercast --format pretty --search "Live feed watchdog"` shows no `dispatch-failed-401` over the next stale period; `$W secret list --name skippercast` lists `GITHUB_TOKEN`.
-5. Delete the old token in GitHub settings.
+2. Install: `gh secret set WATCHDOG_GITHUB_TOKEN --repo Grahammmm/skippercast` and paste the token at the hidden prompt, then run the deploy workflow (the Worker secret is named `GITHUB_TOKEN`). Never put the token on a command line: the shell history keeps it.
+3. Verify: from the next full hour on, *Live feed freshness* has a run each hour that was started by the token's owner instead of `github-actions[bot]`. `$W secret list --name skippercast` lists `GITHUB_TOKEN`.
+4. Delete the old token in GitHub settings.
 
 ## VAPID key pair
 
