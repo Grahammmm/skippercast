@@ -376,3 +376,23 @@ test('daylight-saving changes keep local six o’clock slots and next lows on th
   assert.deepEqual(result.coming.map(d => d.date), ['2026-11-02', '2026-11-03', '2026-11-04']);
   assert.equal(result.coming[0].ride, 'nice');
 });
+
+test('combined seas stand beside a small swell, and a missing or stale reading is never a height', async () => {
+  const {intel, wave, deps} = planningWeather(NOW), wam = intel.forecast.models.ecmwf_wam.data[intel.forecast.requested_points.findIndex(([id]) => id === 'central')];
+  const heights = async () => { const {next} = await current(deps); return next.day && [next.day.swell_ft, next.day.seas_ft]; };
+  for (const [field, value] of [['swell_wave_height', 0.2], ['swell_wave_period', 13], ['wave_height', 10.6], ['wave_period', 8], ['wind_wave_height', 10.5]]) wave.hourly[field].fill(value);
+  assert.deepEqual(await heights(), [[0, 0], [11, 11]], 'a large wind sea is not hidden by 0 ft of swell');
+  assert.equal((await current(deps)).next.ride, 'rough');
+  wam.hourly.wave_height.fill(12.2);
+  assert.deepEqual((await heights())[1], [12, 13], 'the higher model counts, rounded up at the top');
+  // Either hour of the block missing, or a negative height, leaves no combined height. ECMWF alone does not fill the gap.
+  for (const bad of [null, -1]) for (const hour of [0, 1]) {
+    wave.hourly.wave_height.fill(10.6); wave.hourly.wave_height[hour] = bad;
+    assert.deepEqual(await heights(), [[0, 0], null], `${bad} at hour ${hour}`);
+  }
+  wave.hourly.wave_height.fill(10.6);
+  const ran = hoursAgo => { for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.last_run_initialisation_time = NOW / 1000 - hoursAgo * 3600; };
+  ran(40);
+  const old = await current(deps);
+  assert.deepEqual([old.modelState, old.next.day], ['unusable', null], 'no height from a run past its limit');
+});

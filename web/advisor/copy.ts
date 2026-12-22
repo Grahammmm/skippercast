@@ -496,7 +496,8 @@ export interface PageCopy {
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
-  rideDetail: (window: string, wind: string, swell: string, period: number) => string;
+  rideDetail: (window: string, wind: string, swell: string, period: number, seas: string | null) => string;
+  combinedSeas: (feet: string | null) => string; combinedSeasBasis: string;
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
   portThunder: string; forecastHeld: string; noLaterDays: string; noSeasons: string;
   nextDaysHeading: string; betterDay: (date: string) => string; noBetterDay: string;
@@ -580,7 +581,8 @@ const PAGES_EN: PageCopy = {
   bitingHeading: 'What’s likely biting',
   bitingUnknown: 'Too little recent information to say.',
   biteHint: names => `${names} would be worth checking first.`,
-  rideDetail: (window, wind, swell, period) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart.`,
+  rideDetail: (window, wind, swell, period, seas) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart. ${seas ? `Combined seas, with wind waves: ${seas} ft.` : 'No combined seas reading.'}`,
+  combinedSeas: feet => feet ? `Combined seas ${feet} ft` : 'Combined seas –', combinedSeasBasis: 'Combined seas: swell and wind waves together, the higher of two models',
   askFriend: 'Ask Fishing Friend',
   askFriendOff: 'Ask Fishing Friend · not open yet',
   howWeKnow: 'How we know',
@@ -778,7 +780,8 @@ const PAGES_ES: PageCopy = {
   bitingHeading: 'Qué puede estar picando',
   bitingUnknown: 'Falta información reciente para saberlo.',
   biteHint: names => `Primero averiguaría por ${names}.`,
-  rideDetail: (window, wind, swell, period) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h).`,
+  rideDetail: (window, wind, swell, period, seas) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h). ${seas ? `Mar combinado: ${seas} ft.` : 'Sin datos de mar combinado.'}`,
+  combinedSeas: feet => `Mar combinado ${feet ? `${feet} ft` : '–'}`, combinedSeasBasis: 'Mar combinado: el mayor de dos modelos',
   askFriend: 'Pregúntale a Fishing Friend',
   askFriendOff: 'Fishing Friend · aún no está disponible',
   howWeKnow: 'Cómo lo sabemos',
