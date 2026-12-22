@@ -57,12 +57,16 @@ export function inSeason(open: string | null, close: string | null, date: string
 }
 
 /**
- * A row the importer adds for a later run of reviewed windows ("Later season from YYYY-MM-DD."). Outside its own dates it
- * says nothing: before them the row for the current run decides, after them it has ended.
+ * A fish with a gap between reviewed windows has one row per run of windows. The later row says "Later season from
+ * YYYY-MM-DD." and the one before it "Next season from YYYY-MM-DD.", so for any date one of them speaks: the earlier row up
+ * to that day (through the gap, as ended), the later row from it on.
  */
 export const isLaterSeason = (row: Pick<Rule, 'area_notes'>): boolean => /\bLater season from \d{4}-\d{2}-\d{2}\./.test(row.area_notes ?? '');
-export const silentOn = (row: Pick<Rule, 'area_notes' | 'season_open' | 'season_close'>, date: string): boolean =>
-  isLaterSeason(row) && inSeason(row.season_open, row.season_close, date) === false;
+export function silentOn(row: Pick<Rule, 'area_notes'>, date: string): boolean {
+  const day = (marker: string): string | undefined => row.area_notes?.match(new RegExp(`\\b${marker} season from (\\d{4}-\\d{2}-\\d{2})\\.`))?.[1];
+  const from = day('Later'), until = day('Next');
+  return (from !== undefined && date < from) || (until !== undefined && date >= until);
+}
 
 /** The importer writes a species closed all year as no bounds and a 0 bag ("Closed: ..."); no bounds with a bag is year-round. */
 const closedAllYear = (row: Rule) => row.season_open === null && row.season_close === null && row.bag_limit === 0;

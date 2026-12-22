@@ -151,3 +151,15 @@ test('a gap between two reviewed windows is a closure, so the imported season en
   assert.deepEqual(season(w('2026-03-01', '2026-12-31')), ['2026-03-01', '2026-12-31']);
   assert.deepEqual(season(), [null, null]);
 });
+
+test('a gap between reviewed windows gives each season its own row, and one row speaks per date (duet-hermes #601)', async () => {
+  const {silentOn} = await import('../server/advisor/score/legal.ts');
+  const w = (start, end, restriction) => ({start, end, restriction});
+  const windows = [w('2026-03-01', '2026-06-30'), w('2026-08-01', '2026-12-31'), w('2027-03-01', '2027-03-31', 'Only seaward of the line.')];
+  const rows = importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern', {sheephead: {...species('Sheephead', '2 per person'), windows}})]);
+  assert.deepEqual(rows.map(r => [r.season_open, r.season_close]), windows.map(x => [x.start, x.end]));
+  assert.match(rows[2].area_notes, /Only seaward of the line\./);
+  assert.equal(new Set(rows.map(r => r.id)).size, 3);
+  for (const [day, open] of [['2026-07-15', '2026-03-01'], ['2026-08-01', '2026-08-01'], ['2027-02-28', '2026-08-01'], ['2027-04-01', '2027-03-01']])
+    assert.deepEqual(rows.filter(r => !silentOn(r, day)).map(r => r.season_open), [open], day);
+});

@@ -70,6 +70,36 @@ dbTest('the feed alone: the gap between two reviewed seasons reads double-check 
   assert.equal(shutDays([rows], ['sheephead'], ['2026-12-23']).size, 0);
 });
 
+dbTest('the published feed alone: sheephead is closed in the gap and open again on March 1, on every page and reply (duet-hermes #601)', async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  sql.prepare("UPDATE advisor_rules SET status='active'").run();                       // the import's own review_due, March 22
+  const {portSeasons} = await import('../server/advisor/pages/port.ts'), {speciesPage} = await import('../server/advisor/pages/species.ts'), {getRules} = await import('../server/advisor/tools/get_rules.ts');
+  const region = 'san-diego', noon = day => Date.parse(`${day}T20:00:00Z`);
+  const photo = async day => (await answerFor({candidates: [{species_key: 'sheephead', label: 'sheephead', confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1},
+    {db, region, now: noon(day), language: 'en'})).text;
+  const told = async (day, asked = day) => (await getRules.run({species_key: 'sheephead', region, date: day}, {db, now: noon(asked), contact: {}, settings: {regionDefault: region}})).result.rules
+    .map(r => [r.season_open, r.season_close, r.stale]);
+  for (const [day, status, open, close] of [['2026-12-31', 'open', 'Mar 1', 'Dec 31'], ['2027-01-01', 'closed', 'Mar 1', 'Dec 31'], ['2027-02-28', 'closed', 'Mar 1', 'Dec 31'], ['2027-03-01', 'open', 'Mar 1', 'Mar 31']]) {
+    const season = await seasonFor(db, region, 'sheephead', 'sheephead', [day], noon(day), 'en'), text = await photo(day);
+    const gap = status === 'closed';
+    assert.deepEqual([season.status, season.stale], [status, gap], `${day}: ${season.line}`);
+    if (gap) assert.match(text, /due for review, so double-check/, day);
+    else assert.ok(text.includes(`12 in. minimum, bag 2, open ${open} to ${close}`), `${day}: ${text}`);
+    if (!gap) assert.doesNotMatch(text, /due for review/, day);
+    assert.deepEqual(await portSeasons(db, region, ['sheephead'], day, noon(day)), [gap ? 'review' : status], day);
+    const page = await speciesPage({DB: db}, 'sheephead', 'en', {regionDefault: region}, {clock: () => noon(day)});
+    assert.match(page, new RegExp(day < '2027' ? 'Mar 1, 2026[^<]*Dec 31, 2026' : 'Mar 1, 2027[^<]*Mar 31, 2027'), day);
+    assert.deepEqual(await told(day), [day < '2027-03-01' ? ['2026-03-01', '2026-12-31', gap] : ['2027-03-01', '2027-03-31', false]], day);
+  }
+  assert.deepEqual(await told('2027-03-10', '2026-12-22'), [['2027-03-01', '2027-03-31', false]], 'a March trip asked about in December');
+  // Past its last reviewed season the row is due for a check: no date is made up.
+  const april = await seasonFor(db, region, 'sheephead', 'sheephead', ['2027-04-01'], noon('2027-04-01'), 'en');
+  assert.deepEqual([april.status, april.stale], ['closed', true], april.line);
+  assert.match(await photo('2027-04-01'), /due for review/);
+});
+
 for (const feed of [true, false]) {
   const data = feed ? 'feed + dataset' : 'dataset only';
 

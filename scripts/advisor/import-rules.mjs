@@ -127,14 +127,15 @@ export function rowsForFile({jurisdiction, data}) {
     const source = sourceId ? data.sources[sourceId] : {name: 'CDFW official regulation index', url: data.official_map_url};
     const key = speciesKeyFor(id);
     const seasonText = clean(sp.season);
-    // One set of rows per run of windows. A later run says so, and is read only inside its own dates (LATER_SEASON).
-    for (const [run, s] of seasons(sp.windows).entries()) {
+    // One set of rows per run of windows, each saying where the next takes over (silentOn in score/legal.ts).
+    const runs = seasons(sp.windows);
+    for (const [run, s] of runs.entries()) {
       const added = rows.length;
       const base = {
         region: '*', jurisdiction, file_species: id,
         season_open: s.open, season_close: s.close,
         area_notes: join_([s.closed ? `Closed: ${seasonText}` : `Season: ${seasonText}`, ...(s.notes ?? []), data.scope,
-          run ? `Later season from ${s.open}.` : '']),
+          run ? `Later season from ${s.open}.` : '', runs[run + 1] ? `Next season from ${runs[run + 1].open}.` : '']),
         source_name: clean(source.name), source_url: source.url, source_checked: source.reviewed_at ?? data.reviewed_at,
       };
       const details = (sp.details ?? []).map(clean);
