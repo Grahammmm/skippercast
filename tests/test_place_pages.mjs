@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {PLACE_PATHS, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
+import {PLACE_PATHS, fishGuides, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
 
 const json = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -216,4 +216,27 @@ test('the shell works one level down', () => {
   assert.match(html, /href="\/assets\/tokens\.css"/); assert.match(html, /href="\/app-icon\.svg"/);
   assert.doesNotMatch(html, /(?:href|src)="(?:\.|[a-z][^:"]*\.(?:css|svg|js)")|noindex/);
   assert.equal(placePage('nowhere'), null);
+});
+
+test('every place page leads to its port page, two or three fish guides and the fish index', () => {
+  const ports = new Set(json('catalog/home-ports.json').ports.map(p => p.id));
+  const fish = {...json('catalog/advisor/species-pages.json').species, ...json('catalog/advisor/species-guides.json').species};
+  for (const {id} of data.pages) {
+    const page = placePage(id), {content} = placeContent(page, weather, origin), guides = fishGuides(page);
+    const port = content.match(/href="\/ports\/([a-z-]+)"/)?.[1];
+    if (page.point_id) assert.match(content, /href="\/ports"/, id); else assert.ok(port === page.port && ports.has(port), id);
+    assert.ok(guides.length >= 2 && guides.length <= 3 && guides.every(g => fish[g.key]), id);
+    for (const g of guides) assert.ok(content.includes(`href="/species/${g.key}"`), `${id} ${g.key}`);
+    assert.match(content, /href="\/species"/);
+  }
+  const keys = id => fishGuides(placePage(id)).map(g => g.key);
+  assert.deepEqual(keys('carlsbad-state-beach'), ['california-corbina', 'barred-surfperch', 'halibut']);
+  assert.ok(!keys('gold-bluffs-beach').some(k => /surfperch|corbina|striped/.test(k)), 'no guide outside its published range');
+});
+
+test('/places links each port page and both indexes', () => {
+  const {content} = placesIndex();
+  for (const {id} of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/ports/${id}"`), id);
+  assert.match(content, /href="\/ports"/); assert.match(content, /href="\/species"/);
+  for (const [, item] of content.matchAll(/<li>(.*?)<\/li>/g)) for (const [tag] of item.matchAll(/<a [^>]*>/g)) assert.match(tag, /display:inline-block;line-height:24px/, 'list links keep a 24 px target');
 });

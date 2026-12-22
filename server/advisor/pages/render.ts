@@ -75,7 +75,7 @@ const assetPath = (name: string): string | null => {
 
 // ---- layout -------------------------------------------------------------------------------
 
-export type PageKind = 'port' | 'species' | 'boat' | 'missing';
+export type PageKind = 'port' | 'species' | 'index' | 'boat' | 'missing';
 export interface Crumb {name: string; path: string | null}
 export type PageAbout = {type: 'Place'; name: string; region?: string; geo?: [number, number]} | {type: 'Thing'; name: string; alternateName?: string};
 /** One question and its answer, as the page shows them. */
@@ -169,7 +169,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
   const crumbs: Crumb[] = [{name: copy.home, path: '/'}, ...page.crumbs];
   const ld: Record<string, unknown>[] = [
     {'@context': 'https://schema.org', '@type': 'Organization', name: 'SkipperCast', url: `${base}/`, logo: `${base}/app-icon-512.png`},
-    // Only crumbs with a page of their own (there is no index of ports, species or boats).
+    // Only crumbs with a page of their own (there is no index of boats).
     {'@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.filter(c => c.path).map((c, i) => ({'@type': 'ListItem', position: i + 1, name: c.name,
       item: c.path === '/' ? `${base}/` : canonicalUrl(base, c.path!, page.language)}))},
   ];
@@ -186,7 +186,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
   if (page.questions?.length && !page.noindex) ld.push({'@context': 'https://schema.org', '@type': 'FAQPage', '@id': `${canonical}#questions`, url: canonical, inLanguage: page.language,
     mainEntity: page.questions.map(q => ({'@type': 'Question', name: q.question, acceptedAnswer: {'@type': 'Answer', text: q.answer}}))});
   // The bare address answers in the visitor's language (pageLanguage), so it is the default for other languages.
-  const indexed = page.kind === 'port' || page.kind === 'species';
+  const indexed = page.kind === 'port' || page.kind === 'species' || page.kind === 'index';
   const doc = html`<!doctype html>
 <html lang="${page.language}" prefix="og: https://ogp.me/ns#">
 <head>

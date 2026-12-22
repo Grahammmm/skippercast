@@ -1,5 +1,5 @@
 // GET /sitemap-advisor.xml (08 § Public pages; TA-W1): the port pages of the
-// active regions, every species page and the verified boats' pages, each in
+// active regions, every species page, the two lists of them and the verified boats' pages, each in
 // English with its Spanish alternate, generated from D1 on request (the route
 // caches it for an hour). Served while the advisor or PUBLIC_PAGES_ENABLED is on (pagesGate);
 // robots.txt names it under the same switch. Only pages that answer 200 are listed.
@@ -38,7 +38,9 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
         ${advisor ? VERIFIED_LINK_EXCLUSION : ''}
       ORDER BY v.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results : [];
   return [
+    {path: '/ports', lastmod: null},
     ...activePortIds().map(id => ({path: `/ports/${id}`, lastmod: null})),
+    {path: '/species', lastmod: null},
     {path: IN_SEASON_PATH, lastmod: READ},
     ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null})),
     ...(places ? PLACE_PATHS : []).map(path => ({path, lastmod: PLACES_UPDATED, english: true})),
@@ -55,7 +57,7 @@ export async function sitemapXml(db: D1Database, base: string, options: {fleet?:
   const items = entries.map(e => `  <url>\n    <loc>${url(e.path)}</loc>\n${e.lastmod && /^\d{4}-\d{2}-\d{2}$/.test(e.lastmod) ? `    <lastmod>${e.lastmod}</lastmod>\n` : ''}`
     + (e.english ? '' : `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n`)
     // Port and species pages answer the bare address in the visitor's language (their head says the same).
-    + `${/^\/(?:ports|species)\//.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
+    + `${/^\/(?:ports|species)(?:\/|$)/.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${items}</urlset>\n`;
 }
 

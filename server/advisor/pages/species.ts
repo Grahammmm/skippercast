@@ -35,7 +35,7 @@ import type {Env} from '../../env.ts';
 export const SPECIES_CATCH_DAYS = PAGE_CATCH_DAYS;
 export const SPECIES_MAX_AGE = 900;       // 08: edge 15 min
 
-interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]}
+interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]; /** Pages to read next. */ related?: string[]}
 // A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
 // and what it eats (species-guides.json, AGE-3645).
 // Text with no Spanish yet shows its English on both pages.
@@ -124,11 +124,15 @@ ${answers.map(q => html`<section class="adv-card" aria-labelledby="${q}-title">
 <h2 id="${q}-title">${copy.guideQuestions[q](spoken)}</h2>
 <p lang="en">${guide.guide[q]}</p>
 </section>`)}
-<nav class="adv-card" aria-labelledby="related-title">
-<h2 id="related-title">${copy.relatedHeading}</h2>
-<ul class="adv-inline">${guide.related.map(k => html`<li><a href="/species/${k}${language === 'es' ? '?lang=es' : ''}">${PAGES[k]!.names[language]}</a></li>`)}</ul>
-</nav>`;
+${relatedCard(guide.related, copy, language)}`;
 }
+
+const relatedCard = (related: readonly string[], copy: PageCopy, language: PageLanguage): Html => html`<nav class="adv-card" aria-labelledby="related-title">
+<h2 id="related-title">${copy.relatedHeading}</h2>
+<ul class="adv-inline">${related.map(k => html`<li><a href="/species/${k}${language === 'es' ? '?lang=es' : ''}">${PAGES[k]!.names[language]}</a></li>`)}</ul>
+</nav>`;
+/** Every species page with its name, for the index. */
+export const speciesNames = (language: PageLanguage): {key: string; name: string}[] => SPECIES_PAGE_KEYS.map(key => ({key, name: PAGES[key]!.names[language]}));
 
 /** Active and review rows of every jurisdiction for the key (and its group), the default region's jurisdiction first, never retired. */
 export async function speciesRules(db: D1Database, key: string, firstJurisdiction: string | null): Promise<PageRule[]> {
@@ -309,6 +313,7 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${!guide && page.related ? relatedCard(page.related, copy, language) : ''}
 ${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
@@ -321,5 +326,5 @@ ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, lang
   return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(!release && !guide && title.length > TITLE_MAX ? copy.speciesTitle(name, false) : title),
     description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : leadDescription(page.description[language], pointer) ?? `${copy.speciesRecognize(name)} ${pointer}`,
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
-    questions: faq.questions, crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
+    questions: faq.questions, crumbs: [{name: copy.species, path: '/species'}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

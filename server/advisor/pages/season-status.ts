@@ -95,5 +95,5 @@ ${areas.map(([id, a]) => html`<section class="adv-card" aria-labelledby="${id}">
 </nav>`;
   return layout({language, kind: 'species', path: IN_SEASON_PATH, title: brandTitle(title), about: {type: 'Thing', name: 'California ocean fishing seasons'},
     description: 'What you can fish for in the California ocean today, by area: rockfish, Dungeness crab, salmon, lobster and more, with the date each rule was read.',
-    crumbs: [{name: copy.species, path: null}, {name: title, path: IN_SEASON_PATH}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
+    crumbs: [{name: copy.species, path: '/species'}, {name: title, path: IN_SEASON_PATH}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

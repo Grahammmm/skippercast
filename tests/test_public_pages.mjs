@@ -623,3 +623,43 @@ test('Pacific halibut range text matches NOAA: Nome, Alaska to Santa Barbara, Ca
   assert.match(page.description.es, /Nome, Alaska, hasta Santa Bárbara, California/);
   assert.doesNotMatch(JSON.stringify(page.description), /northern California|norte de California/);
 });
+
+test('/species and /ports list every page, lead the page trails and stay 404 with the switch off', async () => {
+  const {sql, db} = advisorDatabase();
+  try {
+    const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
+    const ports = read('../catalog/home-ports.json').ports.filter(p => REGIONS[p.region]);
+    for (const path of ['/species', '/ports']) for (const flag of [undefined, 'false']) assert.equal((await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 404, `${path} ${flag}`);
+    for (const [path, listed] of [['/species', SPECIES_PAGE_KEYS.map(k => `/species/${k}`)], ['/ports', ports.map(p => `/ports/${p.id}`)]]) for (const lang of ['', '?lang=es']) {
+      const page = await get(path + lang, {...pub, DB: db}), body = await page.text();
+      assert.equal(page.status, 200); assert.ok(listed.length);
+      for (const link of listed) assert.ok(body.includes(`href="${link}${lang}"`), `${path} ${link}`);
+      assert.ok(body.includes('href="/places"')); assert.doesNotMatch(body, /name="robots"/);
+      assert.ok(body.includes(`rel="canonical" href="https://skippercast.com${path}${lang}"`));
+      const solo = await (await get(path + lang, {...advisor, DB: db})).text();
+      assert.ok(!solo.includes('href="/places"'), 'no link to the place pages while they answer 404');
+    }
+    for (const [path, up] of [['/species/lingcod', '/species'], ['/species/in-season', '/species'], ['/ports/morro-bay', '/ports']]) {
+      const body = await (await get(path, {...pub, DB: db})).text(), trail = body.split('class="adv-crumbs"')[1].split('</nav>')[0];
+      assert.ok(trail.includes(`href="${up}"`), path);
+      assert.ok(body.includes(`"item":"https://skippercast.com${up}"`), `${path} BreadcrumbList`);
+    }
+    const map = await (await get('/sitemap-advisor.xml', {...pub, DB: db})).text();
+    for (const path of ['/species', '/ports']) assert.ok(map.includes(`<loc>https://skippercast.com${path}</loc>`), path);
+  } finally { sql.close(); }
+});
+
+test('fish pages without a guide of their own lead on to others that exist', async () => {
+  const {sql, db} = advisorDatabase();
+  try {
+    const related = Object.entries(read('../catalog/advisor/species-pages.json').species).filter(([, s]) => s.related);
+    const linked = new Map();
+    for (const [key, {related: next}] of related) {
+      assert.ok(next.length >= 3 && !next.includes(key) && new Set(next).size === next.length, key);
+      const body = await (await get(`/species/${key}`, {...pub, DB: db})).text(), card = body.split('id="related-title"')[1].split('</nav>')[0];
+      for (const k of next) { assert.ok(card.includes(`href="/species/${k}"`), `${key} ${k}`); linked.set(k, (linked.get(k) ?? 0) + 1); }
+    }
+    for (const thin of ['sheephead', 'whitefish', 'white-seabass', 'yellowtail', 'barracuda', 'dorado']) assert.ok(related.some(([k]) => k === thin), thin);
+    for (const k of ['whitefish', 'white-seabass', 'dorado', 'california-scorpionfish', 'pacific-mackerel', 'pacific-sanddab']) assert.ok(linked.get(k) >= 2, k);
+  } finally { sql.close(); }
+});
