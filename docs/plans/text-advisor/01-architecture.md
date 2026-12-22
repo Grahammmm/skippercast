@@ -266,8 +266,9 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   `(message_id, action_index)` so a retried message cannot double-send,
   double-post or double-draft.
 - Whoever writes an outbound row `sending` holds its claim (`send_until`) and
-  may hand the text to the provider for 45 s (`SEND_MS`), no longer: the time is
-  checked right before every provider call (`channels/claim.ts`). Only that
+  may hand the text to the provider for 45 s (`SEND_MS`), no longer: the time,
+  and that the person has not opted out, are checked right before every provider
+  call (`channels/claim.ts`). Only that
   sender clears the claim. If it dies, the cron marks the row `unknown` once the
   time is up (AGE-6621).
 - A send that fails after the provider accepted it (timeout) is marked

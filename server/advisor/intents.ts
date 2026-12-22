@@ -70,19 +70,21 @@ export const normalizeCommand = (text: string): string => String(text ?? '').nor
 
 /**
  * Opt-outs in other words, by language. US rules count any reply a reasonable person would take for one (47 CFR
- * 64.1200(a)(10)), and our Spanish texts themselves say "darte de baja". The whole message has to be the request, so
- * "stop by the dock" and "no más viento" stay fishing talk, and "stop posting my photos" stays about the photos.
+ * 64.1200(a)(10)), and our Spanish texts themselves say "darte de baja". The whole message, or every sentence of it, has to be
+ * the request, so "stop by the dock", "Stop, the bite is on" and "no más viento" stay fishing talk, and "stop posting my
+ * photos" stays about the photos.
  */
 const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
   en: [
     /^(?:stop|unsubscribe|opt out)$/,                     // "can you stop?": optOutLanguage drops the rest
-    /^(?:stop|quit) (?:texting|messaging|contacting)(?: me| us)?(?: any ?more| again)?$/,
+    /^(?:stop|quit) (?:texting|messaging|contacting)(?: me| us| (?:my|this) (?:phone|number))?(?: any ?more| again)?$/,
     /^(?:stop|quit) sending(?: me| us)?(?: these| any| any more| more| all| your| the)? (?:texts?|messages?|sms)(?: any ?more)?$/,
     /^stop (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
-    /^(?:dont|do not) (?:text|message|contact) (?:me|us)(?: any ?more| again| ever again)?$/,
+    /^(?:dont|do not) (?:text|message|contact) (?:me|us|(?:my|this) (?:phone|number))(?: any ?more| again| ever again)?$/,
     /^no more (?:texts?|messages?|sms)$/,
     /^(?:i want to |i would like to |id like to )(?:stop|unsubscribe|opt out)$/,
     /^(?:unsubscribe me|opt me out|remove me|remove my number|leave me alone)$/,
+    /^(?:unsubscribe(?: me)?|opt(?: me)? out) (?:from|of) (?:these |all |your |the )?(?:texts?|messages?|sms)$/,
     /^(?:remove me from|take me off) (?:this|the|your) list$/,
     /^i (?:dont|do not) want (?:to (?:get|receive) )?(?:any |these |your |more )*(?:texts?|messages?|sms)(?: any ?more)?$/,
   ],
@@ -97,19 +99,33 @@ const OPT_OUT: Readonly<Record<'en' | 'es', readonly RegExp[]>> = {
     /^(?:ya )?no quiero (?:recibir )?(?:mensajes|textos|sms)$/,
   ],
 };
-const POLITE_START = /^(?:(?:please|pls|plz|just|por favor|(?:can|could|will|would) (?:you|u)) )+/, POLITE_END = /(?: (?:please|pls|plz|now|thanks|thank you|por favor|gracias))+$/;
+const POLITE_START = /^(?:(?:please|pls|plz|just|i said|por favor|(?:can|could|will|would) (?:you|u)) )+/, POLITE_END = /(?: (?:please|pls|plz|now|thanks|thank you|por favor|gracias))+$/;
 
 /** A plain STOP word with a "please", or said twice. */
-const STOP_WORD = /^(?:(?:please|pls|plz) )*(stop all|stopall|stop|unsubscribe|cancel|end|quit|revoke|opt ?out)(?: \1)*(?: (?:please|pls|plz|now|thanks|thank you))*$/;
+const STOP_WORD = /^(?:(?:please|pls|plz) )*(stop all|stopall|stop|unsubscribe|cancel|end|quit|revoke|opt ?out)(?:(?: (?:please|pls|plz))? \1)*(?: (?:please|pls|plz|now|thanks|thank you))*$/;
 
 /** A question that asks us to stop ("can you stop texting me?"), not one about texts ("no more texts?"). */
 const ASKS_US = /^(?:please|pls|plz|(?:can|could|will|would) (?:you|u)) |\b(?:me|us)\b/;
+
+/** What may stand beside an opt-out as a sentence of its own. */
+const COURTESY = /^(?:please|pls|plz|now|thanks|thank you|por favor|gracias)?$/;
+/** Lower case, no accents or apostrophes, words only. */
+const wordsOf = (text: string): string => text.normalize('NFD').replace(/[\p{M}'\u2019]+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** The language of an opt-out in other words, or null when the message is not one. */
 export function optOutLanguage(text: string): 'en' | 'es' | null {
   const value = String(text ?? '');
   if (value.length > 100) return null;
-  const all = value.normalize('NFD').replace(/[\p{M}'\u2019]+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const whole = phraseLanguage(value, value);
+  if (whole) return whole;
+  // "STOP. Do not text me again."
+  const parts = value.split(/[.,;!\n]+/).filter(part => !COURTESY.test(wordsOf(part))).map(part => phraseLanguage(part, value));
+  return parts.every(Boolean) ? parts[0] ?? null : null;
+}
+
+/** The same for one sentence of the message `value`. */
+function phraseLanguage(sentence: string, value: string): 'en' | 'es' | null {
+  const all = wordsOf(sentence);
   // "Stop?" can only mean one thing here; "cancel?" may be about a trip.
   const word = STOP_WORD.exec(all)?.[1];
   if (word && (!value.includes('?') || /^(?:stop|unsub|opt)/.test(word))) return 'en';

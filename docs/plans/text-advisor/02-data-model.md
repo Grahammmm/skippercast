@@ -490,20 +490,23 @@ before the one confirmation goes out, and every send reads the status again, so
 an answer being written when someone opts out is not sent (its row is `failed`,
 error `stopped`). A text already on its way to the provider cannot be called
 back: our confirmation waits until every other sender is done or out of time
-(`send_until`, at most 50 s), so nothing follows the confirmation. Only the
-message and the contact are read before the stop is saved: no history, no boat
-and no photo download, which could stall or fail (a photo sent with STOP is not
-fetched). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off, and so is
-what a boat owner's REVOKE withdraws (05 § Consent). The queue does not keep
-order, so a START (or a YES that counts as one) can be handled after a STOP that
-was sent later: `applyStart` reads the person's later texts and changes nothing
-when one of them is a STOP, handled or not. Any other text to them, such as the
-answer to an older question, is refused too while their last STOP or START is a
-STOP we have stored but not handled (error `stop-waiting`). The other way round, a STOP handled
-after a later START still stops: when in doubt, no texts. A STOP whose text gets no
-turn (replies, the advisor or the channel switched off, or every try failed) is
-saved before its row is closed; if that fails too, the row stays `queued` and
-keeps holding everything back. A STOP from a blocked
+(`send_until`, at most 50 s), so nothing follows the confirmation.
+
+An opt-out takes effect when it is stored, not when its turn comes: the batch that
+stores the text also sets `stopped`, and withdraws the photo consent for a boat
+owner's REVOKE (05 § Consent). If that batch fails, the text is not stored or
+acknowledged, and the provider sends it again. So a STOP holds even when its queue
+message is late, lost or fails every try, and while the advisor, its replies or its
+channel are switched off. Every send reads the status again right before each
+provider call (`channels/claim.ts`), with nothing in between, so only a text already
+on its way can cross a STOP. The text that stopped someone keeps `intent = 'stop'`
+while it waits: its turn owes the one confirmation, and fetches no photo sent with it.
+
+The queue does not keep order, so a START (or a YES that counts as one) can be
+handled after a STOP that was sent later: `applyStart` reads the person's later
+texts and changes nothing when one of them is a STOP, handled or not. The other way
+round, a STOP handled after a later START still stops: when in doubt, no texts.
+A STOP from a blocked
 contact is not answered, and holds when the block is lifted.
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2

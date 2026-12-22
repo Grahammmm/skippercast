@@ -25,6 +25,7 @@ const {systemPrompt} = await import('../server/advisor/prompts/system.ts');
 const {detectLanguage, chooseLanguage, parseCommand, optOutLanguage, COMMANDS} = await import('../server/advisor/intents.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {consumeAdvisor, runInline, notifyAdmin, ADVISOR_QUEUE_NAME, SEND_MS, SEND_SKEW_MS, STOP_POLL_MS} = await import('../server/advisor/consumer.ts');
+const {storeInbound} = await import('../server/advisor/inbound.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {deriveKeys, phoneHash, encryptPhone, reviewId} = await import('../server/advisor/contacts.ts');
 const {sha256, outboundId} = await import('../server/advisor/ids.ts');
@@ -57,6 +58,12 @@ function inbound(sql, body, {contact = 'c1', ago = 0, media = null, intent = nul
   sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,intent,status,created_at) VALUES(?,?,'in',?,?,?,?,?,?,?)`)
     .run(id, contact, ch, `p-${id}`, body, media ? JSON.stringify(media) : null, intent, status, iso(T0 - ago * 60000));
   return sql.prepare('SELECT * FROM advisor_messages WHERE id=?').get(id);
+}
+/** The same as a text from c1's phone through the real store (inbound.ts), where an opt-out takes effect; returns its id. */
+async function arrives(sql, env, body, media = []) {
+  const number = '+1555' + '5550143';
+  sql.prepare("UPDATE advisor_contacts SET phone_hash=? WHERE id='c1'").run(await phoneHash(await deriveKeys(KEY), number));
+  return storeInbound({...env, ADVISOR_PHONE_KEY: KEY}, {channel: contactRow(sql).channel, providerId: `a-${++seq}`, from: number, text: body, media}, new Date(T0));
 }
 const contactRow = (sql, id = 'c1') => sql.prepare('SELECT * FROM advisor_contacts WHERE id=?').get(id);
 const texts = result => result.actions.filter(a => a.type === 'send_text').map(a => a.text);
@@ -210,16 +217,19 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
     en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
       'do not contact me', 'No more texts.', 'I want to unsubscribe', 'unsubscribe me', 'please opt me out', 'remove me from your list', 'Take me off this list', 'leave me alone',
       'Can you stop texting me?', 'could you please take me off your list?', 'Please stop texting me?', 'would you stop', "I don't want any more texts", 'I do not want to receive these messages anymore',
-      'quit please', 'Cancel, please', 'please end', 'revoke please', 'stopall please', 'Stop all', 'STOP STOP', 'stop stop stop!!', 'STOP?', 'unsubscribe?', 'opt out?'],
+      'quit please', 'Cancel, please', 'please end', 'revoke please', 'stopall please', 'Stop all', 'STOP STOP', 'stop stop stop!!', 'STOP?', 'unsubscribe?', 'opt out?',
+      // Duet's review of #4735: each of these got a fishing answer.
+      'STOP. Do not text me again.', 'Stop, no more texts', 'Stop texting my phone', 'unsubscribe from texts', 'Stop please stop', 'I said stop',
+      'Stop.\nDo not contact this number again!', 'please, stop texting me, thanks', 'opt out of these messages'],
     es: ['Darme de baja', 'quiero darme de baja', 'dame de baja por favor', 'Alto, por favor', 'Deja de escribirme', 'dejen de mandarme mensajes', 'No me escribas más', 'no me mandes mas mensajes',
-      'ya no me envíen mensajes', 'No más mensajes', 'no quiero recibir más mensajes', 'Ya no quiero mensajes'],
+      'ya no me envíen mensajes', 'No más mensajes', 'no quiero recibir más mensajes', 'Ya no quiero mensajes', 'Alto. No me escribas más, gracias'],
   };
   for (const [language, texts] of Object.entries(optOut)) for (const text of texts) {
     assert.equal(parseCommand(text), 'stop', text);
     assert.equal(optOutLanguage(text), language, text);
   }
   for (const text of ['stop by the dock at noon', 'where do I stop for bait', 'no more wind please', 'no more rockfish', 'stop sending the rockfish report to my deckhand', "don't stop texting me",
-    'stop posting my photos', 'how do I stop texts?', 'no more texts?', 'cancel?', 'can you cancel?', 'season end?', 'the bite just quit', 'stop all the rockfish talk', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
+    'stop posting my photos', 'Stop, the bite is on', 'Stop. What time is high tide?', 'We had to stop. No more texts from the deckhand yet', 'thanks', 'please, thanks', '...', 'I said stop at the bait shop', 'unsubscribe from the rockfish', 'how do I stop texts?', 'no more texts?', 'cancel?', 'can you cancel?', 'season end?', 'the bite just quit', 'stop all the rockfish talk', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
     'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '']) assert.equal(parseCommand(text), null, text);
 });
 
@@ -760,30 +770,30 @@ dbTest('consumer: a START or YES handled after a STOP that was sent later does n
   ]) for (const old of ['START', 'YES']) {
     const {sql, env} = setup({contact: {status: before}}), phone = recorder(), label = `${old}: ${name}`;
     seen(sql);
-    const deps = {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => {}}, arrive = body => inbound(sql, body, {status: 'queued'}).id;
-    const start = arrive(old), run = (id, e = env, over = {}) => quiet(() => consumeAdvisor(batchOf(id), e, {...deps, ...over}));
+    const deps = {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => {}}, arrive = body => arrives(sql, env, body);
+    const start = await arrive(old), run = (id, e = env, over = {}) => quiet(() => consumeAdvisor(batchOf(id), e, {...deps, ...over}));
     if (/^the STOP arrives/.test(name)) {
       let arrived = false;
       await run(start, {...env, DB: {...env.DB, prepare(query) {
         const statement = env.DB.prepare(query), save = statement.run;
-        if (/^UPDATE advisor_contacts SET status='active'/.test(query)) statement.run = async () => { arrived = true; await run(arrive(stop)); return save.call(statement); };
+        if (/^UPDATE advisor_contacts SET status='active'/.test(query)) statement.run = async () => { arrived = true; await run(await arrive(stop)); return save.call(statement); };
         return statement;
       }}});
       assert.ok(arrived, label);
     } else if (/still waiting/.test(name)) {
       // Another text is on its way, so the confirmation waits: the stop is saved, but its turn is not finished.
       sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,send_until,created_at) VALUES('o1','c1','out','imessage','x','sending',?,?)").run(iso(T0 + 1000), iso(T0));
-      await run(arrive(stop), env, {sleep: async () => { await run(start); sql.prepare("UPDATE advisor_messages SET status='sent',send_until=NULL WHERE id='o1'").run(); }});
+      await run(await arrive(stop), env, {sleep: async () => { await run(start); sql.prepare("UPDATE advisor_messages SET status='sent',send_until=NULL WHERE id='o1'").run(); }});
     } else {
-      const later = arrive(stop);
+      const later = await arrive(stop);
       if (vars) await run(later, {...env, ...vars});
       await run(start);
     }
     assert.equal(contactRow(sql).status, 'stopped', label);
     assert.deepEqual(phone.sent.map(m => m.text).filter(text => !bye.includes(text)), [], `${label}: nothing but the confirmation`);
     // Fishing talk with the same word is not an opt-out, and the person's own later START always works.
-    arrive('stop by the dock at noon');
-    await run(arrive('START'));
+    await arrive('stop by the dock at noon');
+    await run(await arrive('START'));
     assert.equal(contactRow(sql).status, 'active', `${label}, then START`);
     assert.equal(phone.sent.at(-1).text, t('en', 'welcome'), label);
   }
@@ -795,7 +805,8 @@ dbTest('consumer: a STOP from someone an admin blocked is not answered, and hold
     const {sql, env, db} = setup({env: vars}), phone = recorder();
     seen(sql);
     await quiet(() => setBlocked(db, 'c1', true, T0));
-    await quiet(() => consumeAdvisor(batchOf(inbound(sql, body, {status: 'queued'}).id), env, {channel: phone, handler: engineHandler, now: () => T0}));
+    const id = await arrives(sql, env, body);
+    await quiet(() => consumeAdvisor(batchOf(id), env, {channel: phone, handler: engineHandler, now: () => T0}));
     assert.deepEqual([contactRow(sql).status, phone.sent], ['blocked', []], body);
     await quiet(() => setBlocked(db, 'c1', false, T0));
     assert.equal(contactRow(sql).status, after, body);
@@ -850,8 +861,8 @@ dbTest('consumer: once someone opts out, only the one confirmation goes out, whi
   }
 });
 
-// AGE-6621: the narrowest overlap, through the real Twilio adapter. The answer's worker has read 'active' and stalls before it
-// calls Twilio. A text on its way cannot be called back, so it goes before the confirmation or not at all.
+// AGE-6621: the narrowest overlap, through the real Twilio adapter. The answer's worker has read 'active' for the last time
+// (claim.ts) and stalls before it calls Twilio. A text on its way cannot be called back, so it goes before the confirmation or not at all.
 dbTest('consumer: ALTO while an answer is stalled between its last status read and Twilio: nothing follows the confirmation', async () => {
   const {createTwilio} = await import('../server/advisor/channels/twilio.ts'), {normalizePayload} = await import('../server/advisor/channels/bluebubbles.ts');
   const bye = t('es', 'stop_done'), fish = 'Lingcod are on the reefs.', phone_enc = await encryptPhone(await deriveKeys(KEY), '+1555' + '5550142');
@@ -873,12 +884,12 @@ dbTest('consumer: ALTO while an answer is stalled between its last status read a
       received.push(new URLSearchParams(init.body).get('Body'));
       return Response.json({sid: 'SM' + String(received.length).padStart(32, '0'), status: 'queued'}, {status: 201});
     }});
-    let now = T0, written = false, polls = 0;
+    let now = T0, written = false, looks = 0, polls = 0;
     const stalled = {...env, DB: {...env.DB, prepare(query) {
       const statement = env.DB.prepare(query), first = statement.first;
-      if (query === 'SELECT * FROM advisor_contacts WHERE id=?') statement.first = async () => {
+      if (query === 'SELECT status FROM advisor_contacts WHERE id=?') statement.first = async () => {
         const row = await first();
-        if (written) { written = false; read.open(); await resume.opened; }
+        if (written && ++looks === 2) { read.open(); await resume.opened; }
         return row;
       };
       return statement;
@@ -890,7 +901,7 @@ dbTest('consumer: ALTO while an answer is stalled between its last status read a
       const answer = go(question, stalled, {handler: async () => { written = true; return answers(); }});
       await read.opened;
       await meanwhile({env, outId, again: () => go(question, env, {handler: answers})});
-      await go(inbound(sql, 'ALTO', {status: 'queued'}).id, env, {sleep: async ms => {
+      await go(await arrives(sql, env, 'ALTO'), env, {sleep: async ms => {
         now += ms;
         if (!polls++) {
           assert.deepEqual([contactRow(sql).status, received], ['stopped', []], `${name}: the stop is saved at once; the confirmation waits`);
@@ -926,33 +937,41 @@ dbTest('consumer: a crashed send delays the STOP confirmation only while it coul
 });
 
 // AGE-6621: whatever runs before the save can stall or fail, and until it is saved this person still gets texts.
-dbTest('consumer: an opt-out is saved right after the message and the contact are read: no other query and no photo download first', async () => {
-  const off = {ADVISOR_REPLIES_ENABLED: 'false'}, reads = ['SELECT * FROM advisor_messages', 'SELECT * FROM advisor_contacts'];
+dbTest('an opt-out is saved with the text itself, and its turn only confirms it: the photo sent with it is not fetched', async () => {
+  const off = {ADVISOR_REPLIES_ENABLED: 'false'};
   for (const [name, body, vars, received] of [
     ['STOP', 'STOP', {}, [t('en', 'stop_done')]], ['ALTO', 'alto', {}, [t('es', 'stop_done')]], ['REVOKE', 'REVOKE', {}, [t('en', 'stop_done')]],
-    ['STOP, replies off', 'STOP', off, []], ['REVOKE, replies off', 'REVOKE', off, []],
+    ['STOP, replies off', 'STOP', off, []], ['REVOKE, replies off', 'REVOKE', off, []], ['a question', 'what is this', {}, null],
   ]) {
-    const {sql, env} = setup({contact: {role: 'skipper'}, env: {ADVISOR_MEDIA: memoryBucket(), ...vars}}), phone = recorder(), before = [];
+    const {sql, env} = setup({contact: {role: 'skipper'}, env: {ADVISOR_MEDIA: memoryBucket(), ...vars}}), phone = recorder();
     seen(sql); withBoat(sql);
     // A photo comes with it, and an older one is waiting for "can we share it?".
-    const message = inbound(sql, body, {status: 'queued', media: ['m2']}), photo = sql.prepare(`INSERT INTO advisor_media(id,contact_id,message_id,kind,mime,bytes,r2_key,sha256,publish_state,provider_ref,created_at) VALUES(?,'c1',?,'image','image/jpeg',1,?,'','private',?,?)`);
-    photo.run('m1', null, 'advisor/media/c1/m1.jpg', null, iso(T0)); photo.run('m2', message.id, '', 'ref-2', iso(T0));
+    sql.prepare("INSERT INTO advisor_media(id,contact_id,kind,mime,bytes,r2_key,sha256,publish_state,created_at) VALUES('m1','c1','image','image/jpeg',1,'advisor/media/c1/m1.jpg','','private',?)").run(iso(T0));
     sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run('advisor.share.c1', JSON.stringify({step: 'offered', media_id: 'm1', asked_at: iso(T0)}), iso(T0));
-    const logged = {...env, DB: {...env.DB, prepare(query) {
-      const statement = env.DB.prepare(query);
-      for (const method of ['first', 'all', 'run']) {
-        const call = statement[method];
-        statement[method] = () => { if (contactRow(sql).status === 'active') before.push(query); return call.call(statement); };
-      }
-      return statement;
-    }}};
-    const batch = batchOf(message.id);
-    await quiet(() => consumeAdvisor(batch, logged, {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => {},
-      fetchMediaByRef: async () => { before.push('a photo download'); throw Error('HTTP 503'); }}));
-    assert.deepEqual(before.map(q => q.slice(0, 40).trim()).filter(q => !reads.some(r => q.startsWith(r)) && !q.startsWith('UPDATE advisor_messages SET status')), ["UPDATE advisor_contacts SET status='stop"], name);
-    assert.deepEqual([contactRow(sql).status, batch.messages[0].outcome, phone.sent.map(m => m.text)], ['stopped', 'ack', received], name);
+    const id = await arrives(sql, env, body, [{mime: 'image/jpeg', providerRef: 'ref-2'}]);
+    assert.deepEqual([contactRow(sql).status, sql.prepare('SELECT consent_revoked_at AS at FROM advisor_boats').get().at], [received ? 'stopped' : 'active', body === 'REVOKE' ? iso(T0) : null], `${name}: before its turn`);
+    assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_media WHERE message_id=?").get(id).n, 1, `${name}: the photo's row`);
+    let fetched = 0;
+    const batch = batchOf(id);
+    await quiet(() => consumeAdvisor(batch, env, {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => {}, fetchMediaByRef: async () => { fetched++; throw Error('HTTP 503'); }}));
+    if (!received) { assert.ok(fetched, name); continue; }
+    assert.deepEqual([contactRow(sql).status, batch.messages[0].outcome, phone.sent.map(m => m.text), fetched], ['stopped', 'ack', received, 0], name);
     if (!vars.ADVISOR_REPLIES_ENABLED) assert.equal(sql.prepare("SELECT 1 AS x FROM job_state WHERE key='advisor.share.c1'").get(), undefined, `${name}: the new photo still ends the older offer`);
   }
+});
+
+dbTest('only a text to us is an opt-out: the same word under a public post, or a second copy of the webhook, stops nobody', async () => {
+  const {sql, env} = setup(), comment = {channel: 'instagram_comment', providerId: 'cm-1', from: 'igsid-1', text: 'STOP', media: []};
+  assert.ok(await storeInbound(env, comment, new Date(T0)));
+  assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE ig_sid='igsid-1'").get().status, 'active');
+  assert.ok(await storeInbound(env, {...comment, channel: 'instagram_dm', providerId: 'dm-1'}, new Date(T0)));
+  assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE ig_sid='igsid-1'").get().status, 'stopped');
+  assert.equal(contactRow(sql).status, 'active', 'nobody else');
+  // Two copies at once: both pass the first look, one is stored, and the START between them holds.
+  sql.prepare("UPDATE advisor_contacts SET status='active' WHERE ig_sid='igsid-1'").run();
+  const late = {...env, DB: {...env.DB, prepare(query) { const s = env.DB.prepare(query); if (/^SELECT id FROM advisor_messages WHERE channel/.test(query)) s.first = async () => null; return s; }}};
+  assert.equal(await storeInbound(late, {...comment, channel: 'instagram_dm', providerId: 'dm-1'}, new Date(T0 + 1000)), null);
+  assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE ig_sid='igsid-1'").get().status, 'active');
 });
 
 // AGE-6621: the same send-time check covers an admin's block and an erase, which removes the row.
@@ -974,7 +993,7 @@ dbTest('consumer: an answer being written is not sent to someone blocked or eras
 });
 
 dbTest('consumer: REVOKE opts out like STOP: past the daily cap, with replies off, and a boat owner also withdraws photo consent', async () => {
-  const go = async (sql, env, body = 'REVOKE') => { const ch = recorder('twilio'); await quiet(() => consumeAdvisor(batchOf(inbound(sql, body, {status: 'queued'}).id), env, {channel: ch, handler: engineHandler, now: () => T0})); return ch.sent; };
+  const go = async (sql, env, body = 'REVOKE') => { const ch = recorder('twilio'), id = await arrives(sql, env, body); await quiet(() => consumeAdvisor(batchOf(id), env, {channel: ch, handler: engineHandler, now: () => T0})); return ch.sent; };
   const twilio = {ADVISOR_CHANNEL: 'twilio'};
   // Twilio has already confirmed it, so nothing is sent and no refusal (21610) comes back to stop the contact for us.
   for (const [name, env] of [['ordinary texter', twilio], ['over the cap', {...twilio, ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}]]) {
@@ -1033,7 +1052,7 @@ dbTest('consumer: a boat owner\'s REVOKE stops the texts before any photo work, 
       };
       return statement;
     }}};
-    const batch = batchOf(inbound(sql, 'REVOKE', {status: 'queued'}).id), post = () => sql.prepare("SELECT status FROM advisor_posts WHERE id='p1'").get().status;
+    const batch = batchOf(await arrives(sql, env, 'REVOKE')), post = () => sql.prepare("SELECT status FROM advisor_posts WHERE id='p1'").get().status;
     await quiet(() => consumeAdvisor(batch, failing, deps));
     assert.deepEqual([failed, batch.messages[0].outcome, contactRow(sql).status, post()], [true, 'retry', 'stopped', 'approved'], name);
     assert.deepEqual(phone.sent.map(m => m.text), received, name);

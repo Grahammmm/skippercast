@@ -269,6 +269,7 @@ dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost',
     l.sql.prepare('UPDATE advisor_messages SET status=?,created_at=? WHERE id=?').run(status, iso(l.clock()), stop);
     // The engine reads the message before this one by time, so the erase must see FORGET ME as the last answered text.
     l.sql.prepare("UPDATE advisor_messages SET intent='forget.ask' WHERE id=?").run(stop);
+    if (status === 'done') l.sql.prepare("UPDATE advisor_contacts SET status='active'").run();   // handled, and they came back since
     await l.deliver(erase);
     const row = l.sql.prepare('SELECT id,status FROM advisor_contacts WHERE phone_hash=?').get(phone_hash);
     assert.equal(row?.status ?? null, kept, name);

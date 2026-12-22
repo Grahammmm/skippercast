@@ -145,20 +145,26 @@ export async function findOrCreateContact(db: D1Database, keys: PhoneKeys | null
   return row!;
 }
 
+/**
+ * What a STOP writes, for one batch: an admin may lift a block at this moment, and the STOP must be in the status or in what
+ * unblocking restores (admin/skippers.ts setBlocked). `messageId`: only if that text was stored (inbound.ts).
+ */
+export function stopWrites(db: D1Database, contactId: string, at: string, messageId: string | null = null): D1PreparedStatement[] {
+  const id = requireId(contactId), stored = '(? IS NULL OR EXISTS (SELECT 1 FROM advisor_messages WHERE id=?))';
+  return [
+    db.prepare(`UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active' AND ${stored}`).bind(at, id, messageId, messageId),
+    db.prepare(`UPDATE job_state SET value='stopped',updated_at=? WHERE key=? AND ${stored}`).bind(at, `advisor.block.${id}`, messageId, messageId),
+  ];
+}
 /** STOP (FC-4): no outbound of any kind from now on. A blocked contact stays blocked, and is stopped once unblocked. True if it changed. */
 export async function applyStop(db: D1Database, contactId: string, now: Date = new Date()): Promise<boolean> {
-  const at = now.toISOString(), id = requireId(contactId);
-  // One batch: an admin may lift the block at this moment, and the STOP must be in the status or in what unblocking restores.
-  const [stopped] = await db.batch([
-    db.prepare("UPDATE advisor_contacts SET status='stopped',updated_at=? WHERE id=? AND status='active'").bind(at, id),
-    db.prepare("UPDATE job_state SET value='stopped',updated_at=? WHERE key=?").bind(at, `advisor.block.${id}`),   // admin/skippers.ts setBlocked
-  ]);
+  const [stopped] = await db.batch(stopWrites(db, contactId, now.toISOString()));
   return (stopped!.meta.changes ?? 0) > 0;
 }
 /**
  * START reactivates a stopped contact, unless they sent a STOP after it. The queue does not keep order, so the START `messageId`
  * (or a YES that counts as one) can be handled after a STOP sent later (AGE-6621). Their later texts are read, not the saved
- * intent: a STOP that is waiting, being handled or was held has none. The update counts those texts again, so one that
+ * intent: a STOP from someone who had stopped already has none. The update counts those texts again, so one that
  * arrives in between is read too. It never lifts an admin block. True if it changed.
  */
 export async function applyStart(db: D1Database, contactId: string, messageId: string, now: Date = new Date()): Promise<boolean> {

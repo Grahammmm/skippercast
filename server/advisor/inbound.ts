@@ -2,7 +2,7 @@
 // § request flow, steps 2-4), shared by every way a message arrives: the
 // provider webhooks and the upload link (TA-C4 moved it here from
 // server/routes/advisor.ts so both use one path).
-import {deriveKeys, findOrCreateContact} from './contacts.ts';
+import {deriveKeys, findOrCreateContact, stopWrites} from './contacts.ts';
 import {runInline, MAX_BODY} from './consumer.ts';
 import {channelFor} from './channels/index.ts';
 import {engineHandler} from './engine.ts';
@@ -10,7 +10,8 @@ import type {InboundMessage} from './channels/index.ts';
 import {advisorLog} from './log.ts';
 import {randomId} from './ids.ts';
 // TA-C6: the deep link's source marker is stripped from the stored body.
-import {parseSourceMarker} from './intents.ts';
+import {parseCommand, parseSourceMarker} from './intents.ts';
+import {revokePhotos} from './intake/skippers.ts';
 import type {Env} from '../env.ts';
 import type {AdvisorContactRow} from './types.ts';
 
@@ -36,6 +37,11 @@ const MEDIA_KIND = (mime: string | null): 'image' | 'video' | 'audio' => mime?.s
  *
  * TA-S6: an Instagram DM or comment (`from` the IGSID) finds its contact by
  * ig_sid and records source 'igdm' or 'igcomment' on a first message.
+ *
+ * AGE-6621: an opt-out takes effect here, in the batch that stores it, not when its turn comes: the queue may be slow, out of
+ * order or lose the message, and every text we send looks at the contact first (consumer.ts deliver). So does the photo
+ * consent a boat owner's REVOKE withdraws. The row that stopped the texts keeps intent 'stop' while it waits: its turn owes
+ * the one confirmation (engine.ts).
  */
 export async function storeInbound(env: Env, message: InboundMessage, now: Date = new Date()): Promise<string | null> {
   const db = env.DB!;
@@ -70,14 +76,18 @@ async function storeFor(db: D1Database, contact: AdvisorContactRow, message: Inb
   // TA-C3: a web chat contact without a marker started from the site ('web', 02 § advisor_contacts).
   // TA-S6: an Instagram contact started from a DM ('igdm') or a comment ('igcomment').
   const source = marker.source ?? (web ? 'web' : message.channel === 'instagram_dm' ? 'igdm' : message.channel === 'instagram_comment' ? 'igcomment' : null);
-  const statements = [
+  const body = marker.text.slice(0, MAX_BODY) || null;
+  const stop = message.channel !== 'instagram_comment' && parseCommand(body ?? '') === 'stop';
+  const first = [
     // TA-C6: first-touch attribution, before the message row so "first inbound" excludes this one.
     // TA-S7: with the post a per-post link named (`[via ig:<post_id>]`), kept in source_post_id for the post's "chats started".
     ...(source && !contact.source ? [db.prepare(`UPDATE advisor_contacts SET source=?,source_post_id=? WHERE id=? AND source IS NULL
       AND NOT EXISTS (SELECT 1 FROM advisor_messages WHERE contact_id=? AND direction='in')`).bind(source, marker.postId ?? null, contact.id, contact.id)] : []),
-    db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,created_at)
-      SELECT ?,?,'in',?,?,?,?,'queued',? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT DO NOTHING`)
-      .bind(id, contact.id, message.channel, message.providerId, marker.text.slice(0, MAX_BODY) || null, mediaIds.length ? JSON.stringify(mediaIds) : null, at, contact.id),
+  ];
+  const statements = [...first,
+    db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,intent,created_at)
+      SELECT ?,id,'in',?,?,?,?,'queued',CASE WHEN ? AND status='active' THEN 'stop' END,? FROM advisor_contacts WHERE id=? ON CONFLICT DO NOTHING`)
+      .bind(id, message.channel, message.providerId, body, mediaIds.length ? JSON.stringify(mediaIds) : null, stop ? 1 : 0, at, contact.id),
     // Only if this call's message row exists, i.e. it was not a concurrent duplicate.
     ...media.map(m => db.prepare(`INSERT INTO advisor_media(id,contact_id,message_id,boat_id,kind,mime,bytes,width,height,r2_key,sha256,publish_state,provider_ref,created_at)
       SELECT ?,?,?,?,?,?,?,?,?,'','','private',?,? WHERE EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`)
@@ -85,9 +95,11 @@ async function storeFor(db: D1Database, contact: AdvisorContactRow, message: Inb
     // TA-C3: only this contact's media that no message has claimed yet.
     ...attached.map(mediaId => db.prepare('UPDATE advisor_media SET message_id=? WHERE id=? AND contact_id=? AND message_id IS NULL AND EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)')
       .bind(id, mediaId, contact.id, id)),
+    ...(stop ? stopWrites(db, contact.id, at, id) : []),
+    ...(stop && revokePhotos(body ?? '').length ? [db.prepare(`UPDATE advisor_boats SET consent_revoked_at=?,updated_at=? WHERE owner_contact_id=?
+      AND id=(SELECT boat_id FROM advisor_contacts WHERE id=?) AND EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`).bind(at, at, contact.id, contact.id, id)] : []),
   ];
-  const results = await db.batch(statements);
-  const inserted = results[statements.length - media.length - attached.length - 1];
+  const inserted = (await db.batch(statements))[first.length];
   return inserted?.meta.changes ? id : null;
 }
 

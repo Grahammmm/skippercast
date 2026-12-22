@@ -232,48 +232,41 @@ async function othersSent(db: D1Database, deps: ConsumerDeps, contactId: string)
   }
 }
 
-/**
- * Whether the person's last STOP or START is a STOP that waits in the queue or is being handled (AGE-6621). The queue does not
- * keep order, so an older START or question can be answered first. Read from the oldest unfinished text on; a START after a
- * STOP that got stuck counts, or that person would never hear from us again.
- */
-async function stopWaiting(db: D1Database, contactId: string): Promise<boolean> {
-  const texts = (await db.prepare(`SELECT body,status FROM advisor_messages WHERE contact_id=? AND direction='in' AND channel<>'instagram_comment'
-    AND (created_at,rowid)>=(SELECT created_at,rowid FROM advisor_messages WHERE contact_id=? AND direction='in' AND status IN ('queued','processing') ORDER BY created_at,rowid LIMIT 1)
-    ORDER BY created_at DESC,rowid DESC`).bind(contactId, contactId).all<{body: string | null; status: string}>()).results;
-  const last = texts.find(m => ['stop', 'start'].includes(parseCommand(m.body ?? '') ?? ''));
-  return Boolean(last) && parseCommand(last!.body ?? '') === 'stop' && ['queued', 'processing'].includes(last!.status);
-}
-
 const isStop = (row: AdvisorMessageRow): boolean => row.channel !== 'instagram_comment' && parseCommand(row.body ?? '') === 'stop';
 
 /**
- * Save the opt-out in a text that gets no turn (AGE-6621): replies, the advisor or its channel are switched off, or every try
- * failed. Such a text is never handled later. Call it before the row leaves the queue: if this fails, the STOP still waits,
- * and stopWaiting holds everything else back.
+ * The photo work of a REVOKE that gets no turn (AGE-6621): replies, the advisor or its channel are switched off, or every try
+ * failed. The opt-out and the withdrawn consent were saved with the text (inbound.ts); this rejects the boat's drafts.
  */
-async function saveStop(env: Env, deps: ConsumerDeps, row: AdvisorMessageRow): Promise<void> {
-  if (!isStop(row)) return;
-  const contact = await env.DB!.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
-  if (contact) await applyActions(env, deps, contact, row, [{type: 'set_status', status: 'stopped'}, ...revokePhotos(row.body ?? '')]);
+async function finishRevoke(env: Env, deps: ConsumerDeps, row: AdvisorMessageRow): Promise<void> {
+  const work = isStop(row) ? revokePhotos(row.body ?? '') : [];
+  const contact = work.length ? await env.DB!.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>() : null;
+  if (contact) await applyActions(env, deps, contact, row, work);
 }
 
-/** Send a claimed row through the adapter and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
+/** Send a claimed row through the adapter, if the contact still is as this turn read it, and normalise the outcome. A throw is 'unknown' (the provider may have accepted it), except a stub adapter's. */
 async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>, until: number): Promise<SendResult> {
   const to = address(contact);
   if (contact.status === 'blocked') return {providerId: null, status: 'failed', error: 'blocked'};
   if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
-  if (contact.status === 'active' && await stopWaiting(env.DB!, contact.id)) return {providerId: null, status: 'failed', error: 'stop-waiting'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
-  // overlap (AGE-6621). The turn that applied the stop has 'stopped' in hand, so its one confirmation still goes out.
-  const current = (await env.DB!.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(contact.id).first<AdvisorContactRow>())?.status ?? 'no-contact';
-  if (current !== contact.status) return {providerId: null, status: 'failed', error: current};
+  // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks again right before
+  // every provider call, so only a text already on its way can cross it. A status that cannot be read sends nothing. The
+  // turn that confirms the stop has 'stopped' in hand, so its one text still goes out.
+  let current: string = contact.status;
+  const left = async (): Promise<number> => {
+    try { current = (await env.DB!.prepare('SELECT status FROM advisor_contacts WHERE id=?').bind(contact.id).first<{status: string}>())?.status ?? 'no-contact'; }
+    catch { current = 'status-unread'; }
+    return current === contact.status ? until - clock(deps) : 0;
+  };
+  if (await left() <= 0) return {providerId: null, status: 'failed', error: current === contact.status ? 'send-expired' : current};
   const outbound: OutboundMessage = {...message, to, ...(hint(contact.channel) ? {channelHint: hint(contact.channel)} : {})};
-  return adapter.send(outbound, env, () => until - clock(deps)).catch((error: unknown) => error instanceof ChannelNotImplemented
+  const result: SendResult = await adapter.send(outbound, env, left).catch((error: unknown) => error instanceof ChannelNotImplemented
     ? {providerId: null, status: 'failed' as const, error: reason(error)}
     : {providerId: null, status: 'unknown' as const, error: reason(error)});
+  return result.error === 'send-expired' && current !== contact.status ? {...result, error: current} : result;
 }
 
 /** The outcome on the row, and the claim released, unless a later sender has claimed the row since. */
@@ -297,7 +290,7 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
 async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, key: number | string,
   content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
   const db = env.DB!, id = await outboundId(inId, key);
-  // Only the turn that applied a STOP has 'stopped' in hand: its confirmation goes last.
+  // Only the turn that confirms a STOP sends with 'stopped' in hand: its text goes last.
   if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
   const at = iso(deps), until = clock(deps) + SEND_MS;
   const body = content.text == null ? null : content.text.slice(0, MAX_BODY);
@@ -922,7 +915,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   if (!row || !['queued', 'processing'].includes(row.status)) { out.invalid++; message.ack(); return; }
   if (!advisorSettings(env).repliesEnabled) {
     // The soft switch (04 stage 0): stored and acked, nothing sent, no model call.
-    await saveStop(env, deps, row);
+    await finishRevoke(env, deps, row);
     await setStatus(db, id, 'held', ['queued', 'processing']);
     out.held++; message.ack(); turn(env, started, deps, message, 'held', 'held'); return;
   }
@@ -930,10 +923,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
   if (!contact) { await setStatus(db, id, 'dropped', ['processing'], 'no-contact'); out.dropped++; message.ack(); return; }
   // Slice P2: queued work from any other channel is dropped unanswered during the private preview (no model call).
-  if (previewBlocks(env, channelOf(env, deps, contact))) { await saveStop(env, deps, row); await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
+  if (previewBlocks(env, channelOf(env, deps, contact))) { await finishRevoke(env, deps, row); await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
 
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
-  // nothing holds up saving it (AGE-6621).
+  // nothing holds up its confirmation (AGE-6621).
   let mediaError: string | null = null;
   if (row.media_json && !isStop(row)) {
     const media = await ingestInboundMedia(env, row, deps.fetchMediaByRef ?? adapterFetchMediaByRef,
@@ -1015,7 +1008,7 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
       const id = message.body?.message_id;
       try {
         const row = typeof id === 'string' && ID.test(id) ? await inbound(env.DB, id) : null;
-        if (row && ['queued', 'processing'].includes(row.status)) { await saveStop(env, deps, row); await setStatus(env.DB, row.id, 'dropped', ['queued', 'processing'], 'disabled'); }
+        if (row && ['queued', 'processing'].includes(row.status)) { await finishRevoke(env, deps, row); await setStatus(env.DB, row.id, 'dropped', ['queued', 'processing'], 'disabled'); }
       } catch (error) { advisorLog('error', 'advisor_drop_failed', {reason: reason(error)}); }
       message.ack();
     }
@@ -1055,7 +1048,7 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
 /**
  * Dead-letter consumer: a message lands here after max_retries failed turns.
  * Every message is acknowledged; its inbound row is marked failed and the
- * contact gets the apology (throttled hourly), or for a STOP is stopped. Counts are logged, never ids.
+ * contact gets the apology (throttled hourly), but not for a STOP. Counts are logged, never ids.
  */
 export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessage>, env: Env, deps: ConsumerDeps = {}): Promise<{dead: number; failed: number; apologies: number}> {
   let failed = 0, apologies = 0;
@@ -1065,11 +1058,11 @@ export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessa
       if (typeof id !== 'string' || !ID.test(id)) continue;
       const row = await inbound(env.DB, id);
       if (!row || !['queued', 'processing'].includes(row.status)) continue;
-      await saveStop(env, deps, row);
+      await finishRevoke(env, deps, row);
       if (!await setStatus(env.DB, id, 'failed', ['queued', 'processing'], row.error ?? 'dead-letter')) continue;
       failed++;
       const contact = await env.DB.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
-      if (contact && await apologise(env, deps, contact, id)) apologies++;
+      if (contact && !isStop(row) && await apologise(env, deps, contact, id)) apologies++;
     } catch (error) { advisorLog('error', 'advisor_dead_letter_failed', {reason: reason(error)}); }
   }
   batch.ackAll();

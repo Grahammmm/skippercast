@@ -439,7 +439,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // actions reachable, but never interpret public comments as contact commands.
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
-  if (contact.status === 'stopped') {
+  // The STOP that stopped them was saved when it arrived (inbound.ts) and still has its confirmation to come, below.
+  const confirms = command === 'stop' && message.intent === 'stop' && message.channel !== 'instagram_comment';
+  if (contact.status === 'stopped' && !confirms) {
     // Erasing needs no START (AGE-6621). Nothing may be sent to ask "are you sure?", so FORGET ME itself erases, and so does
     // the DELETE we asked for before the STOP. The consumer sends no confirmation to a stopped contact.
     if (message.channel !== 'instagram_comment' && (command === 'forget' || (command === 'delete' && await forgetAsked(db, contact.id, message.id, now, true))))
@@ -464,7 +466,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const detected = commandLanguage ?? detectLanguage(text);
   const language: Language = chooseLanguage(contact.language, detected, null).reply;
   const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
-  // Stage 1, STOP: decided without reading anything, and saved first, so nothing can hold it up or fail it (AGE-6621). No
+  // Stage 1, STOP: decided without reading anything, so nothing can hold up or fail its confirmation (AGE-6621). It was saved
+  // with the text; saving it again stops someone whose later START was handled first: when in doubt, no texts. No
   // other turn may text this person while our confirmation goes out (consumer.ts sendOnce). Twilio answers its own STOP words
   // on SMS and refuses our confirmation (21610), so it is skipped for those (03 § Twilio "As built"). It does not know ALTO
   // or PARAR unless the owner adds them, so we confirm them.
