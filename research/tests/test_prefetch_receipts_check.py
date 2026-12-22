@@ -1,9 +1,8 @@
 """S-029 refrozen 2026-10-24 11:44 PDT: partial producer evidence stays HELD.
 
-All inputs are inert synthetic metadata. Producer is inspected via AST only,
-never imported: no downloader defaults, payload, store, network or retry access.
+All inputs are inert synthetic metadata: no downloader defaults, payload, store,
+network or retry access.
 """
-import ast
 from copy import deepcopy
 import hashlib
 import json
@@ -14,7 +13,6 @@ import socket
 import pytest
 
 from research.scripts.coast_mvp import prefetch_receipts_check as c
-from tests._support import ROOT
 
 URL = 'https://reviewed.example/source.bag'
 DIGEST = hashlib.sha256(b'synthetic payload identity; never fetched').hexdigest()
@@ -71,12 +69,7 @@ def assert_supported_pass(result):
     return by
 
 
-def test_fixture_fields_are_exact_actual_producer_shape():
-    tree = ast.parse((ROOT / 'src/skippercast/coastal/prefetch.py').read_bytes())
-    dicts = [{key.value for key in node.keys if isinstance(key, ast.Constant)}
-             for node in ast.walk(tree) if isinstance(node, ast.Dict)]
-    assert set(receipt()) in dicts
-    assert any({'transfer_bytes_this_pass', 'parked_hosts', 'sources'} <= keys for keys in dicts)
+def test_policy_limits_are_pinned():
     # Explicitly pin the independent policy constants, not RESERVE or enumerator limits.
     assert c.RECEIVED_CAP_BYTES == 80000000000
     assert c.RAW_GROWTH_CAP_BYTES == 100000000000

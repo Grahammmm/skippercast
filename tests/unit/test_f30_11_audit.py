@@ -66,17 +66,13 @@ def test_complete_m2_fixture_cannot_pass_with_wrong_hash(tmp_path, args):
     assert bad.returncode != 0 and 'PASS' not in bad.stdout
 
 
-@pytest.mark.parametrize('checker', [
-    'research.scripts.check_coast_c1_discovery',
-    pytest.param('research.scripts.coast_mvp.verify_c4_real', marks=pytest.mark.gis),
-])
-def test_optimized_cli_refuses_before_reading_evidence(tmp_path, checker):
+@pytest.mark.gis
+def test_optimized_cli_refuses_before_reading_evidence(tmp_path):
     missing = str(tmp_path / 'not-present')
     out = tmp_path / 'output.json'
-    options = (['--packet', missing, '--manifest', missing, '--output', str(out)]
-               if checker.endswith('verify_c4_real') else ['--receipts', missing])
-    result = subprocess.run([sys.executable, '-B', '-O', '-m', checker, *options], cwd=ROOT,
-                            capture_output=True, text=True, timeout=30)
+    options = ['--packet', missing, '--manifest', missing, '--output', str(out)]
+    result = subprocess.run([sys.executable, '-B', '-O', '-m', 'research.scripts.coast_mvp.verify_c4_real', *options],
+                            cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert result.returncode != 0
     assert 'Evidence checks require Python assertions' in result.stderr
     assert 'PASS' not in result.stdout and not out.exists()

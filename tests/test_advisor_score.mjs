@@ -744,13 +744,13 @@ test('every get_best_bets result reaches the model whole, whatever the model sen
 // Slice 6a: "is it legal?" per trip day from the rules table (score/legal.ts over answers/rules.ts lookupRules). The rows are
 // the importer's own rows from the reviewed regulation files, in node:sqlite.
 const {speciesLegal, dayStatus, inSeason, isDate, seasonShut, shutDays, REEF_SPECIES} = await import('../server/advisor/score/legal.ts');
-const {advisorDatabase, sqliteUnavailable} = await import('./_advisor_d1.mjs');
+const {advisorDatabase, reviewedBy, sqliteUnavailable} = await import('./_advisor_d1.mjs');
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 /** A rules database seeded by the importer at NOW (every row in review), then `fix` (SQL) applied. */
 function rulesDb(fix = '') {
   const {sql, db} = advisorDatabase();
-  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  sql.exec(importer.rulesSql(importer.importRows(NOW, reviewedBy(importer.regulationFiles(), NOW))));
   if (fix) sql.exec(fix);
   return db;
 }

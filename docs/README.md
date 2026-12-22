@@ -69,9 +69,6 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [engineering/e2e-quarantine.md](engineering/e2e-quarantine.md) | Bounded browser-test quarantine (SC-CI-3): retries, never skips |
 | [perf/tile-cost.md](perf/tile-cost.md) | Opt-in Playwright audit of requests and bytes per app view (no budget gate) |
 | [coastal-service.md](coastal-service.md) | Coastal data service during the Fish merge: retired habitat paths (HTTP 410) and what is unchanged |
-| [coastal-live-discovery.md](coastal-live-discovery.md) | Governed live coastal discovery: one bounded attempt, frozen into a discovery catalog |
-| [coastal-catalog-bridge.md](coastal-catalog-bridge.md) | Bridge from a frozen discovery catalog to the coordinator's acquire stage |
-| [coastal-discovery-intake.md](coastal-discovery-intake.md) | Held intake for metadata leads that cannot meet the strict 2 m BAG inventory contract (proposal; admits no execution) |
 | [seafloor-second-scope.md](seafloor-second-scope.md) | Tooling for a private, physical-only second seafloor scope (no scope is approved) |
 | [engineering/native-terrain-support.md](engineering/native-terrain-support.md) | Optional positive-support gate for original depth grids with documented vessel-heave artifacts |
 | [engineering/classified-geometry.md](engineering/classified-geometry.md) | Classified habitat map representation: native polygons kept across map representations |
@@ -94,18 +91,7 @@ One page per guarded behaviour in the coast tools and the fleet and advisor code
 
 | Document | Purpose |
 | --- | --- |
-| [engineering/sc32_bridge_bounds.md](engineering/sc32_bridge_bounds.md) | SC32-BRIDGE-BOUNDS: malformed geographic boxes never plan a coast catalog bridge |
-| [engineering/sc34_terrain_json.md](engineering/sc34_terrain_json.md) | SC34: strict JSON in the terrain CLI metadata reader |
-| [engineering/sc38_prefetch_version.md](engineering/sc38_prefetch_version.md) | SC38: integer `schema_version` for coast prefetch plans |
-| [engineering/sc_cache_clock.md](engineering/sc_cache_clock.md) | SC-CACHE-CLOCK: explicit, host-independent cached evidence times |
-| [engineering/sc_catalog_rows.md](engineering/sc_catalog_rows.md) | SC-CATALOG-ROWS: unique literal candidate identities in frozen catalog diffs |
-| [engineering/sc_metadata_object.md](engineering/sc_metadata_object.md) | SC-METADATA-OBJECT: cached metadata must be a JSON object |
-| [engineering/sc_png_dtype.md](engineering/sc_png_dtype.md) | SC-PNG-DTYPE: the coastal preview PNG accepts uint8 input only |
-| [engineering/sc_recipe_offline.md](engineering/sc_recipe_offline.md) | SC-RECIPE-OFFLINE: offline coast recipe schema references |
 | [engineering/sc_rights_delta.md](engineering/sc_rights_delta.md) | SC-RIGHTS-DELTA: compare two frozen rights observations |
-| [engineering/sc_sample_audit.md](engineering/sc_sample_audit.md) | SC-SAMPLE-AUDIT: coast sample composition report |
-| [engineering/sc_schema_closure.md](engineering/sc_schema_closure.md) | SC-SCHEMA-CLOSURE: static JSON Schema dependency closure |
-| [engineering/sc_segment_delta.md](engineering/sc_segment_delta.md) | SC-SEGMENT-DELTA: explain two frozen segment receipts |
 | [engineering/sp1301_event_segment.md](engineering/sp1301_event_segment.md) | SP1301-EVENT-SEGMENT: an event's segment must belong to the event's own trip |
 | [engineering/sp1510_classifier_identity.md](engineering/sp1510_classifier_identity.md) | Classifier identity v3 (SP-15-v1 / SP1510-CLASSIFIER-IDENTITY) |
 | [engineering/sp1602_report_unknown_counts.md](engineering/sp1602_report_unknown_counts.md) | Advisor count display semantics (SP1602) |
@@ -142,7 +128,6 @@ One page per guarded behaviour in the coast tools and the fleet and advisor code
 | [operations/perf-budget.md](operations/perf-budget.md) | Size budget: the pull request check on first-load and brief data file sizes |
 | [operations/station-failover.md](operations/station-failover.md) | Ordered station priorities per role in `region.json` |
 | [operations/basemap-detail.md](operations/basemap-detail.md) | Trinidad–Klamath basemap detail box and zooms (R4-SC-12) |
-| [operations/coast-prefetch.md](operations/coast-prefetch.md) | Coast campaign raw prefetch runbook (its generated seed is marked incomplete; read the status first) |
 | [operations/coast-statewide-runsheet.md](operations/coast-statewide-runsheet.md) | Statewide coast recipe runsheet (OC-STATE): preparation only, not a run or approval |
 | [operations/runbooks/](operations/runbooks/) | [Feed stale](operations/runbooks/feed-stale.md), [rollback a release](operations/runbooks/rollback-release.md), [D1 restore](operations/runbooks/d1-restore.md), [R2 outage](operations/runbooks/r2-outage.md), [secrets rotation](operations/runbooks/secrets-rotation.md), [advisor relay setup](operations/runbooks/advisor-relay-setup.md), [advisor relay down](operations/runbooks/advisor-relay-down.md), [advisor port to Twilio](operations/runbooks/advisor-port-to-twilio.md), [advisor Meta App Review](operations/runbooks/advisor-meta-app-review.md), [advisor queue stuck](operations/runbooks/advisor-queue-stuck.md), [fleet registry run](operations/runbooks/fleet-registry.md), [fleet OSINT run](operations/runbooks/fleet-osint.md), [fleet public heat map go-live](operations/runbooks/fleet-public-heat.md), [fleet labelling](operations/runbooks/fleet-labelling.md), [fleet AIS listener down](operations/runbooks/fleet-ais-down.md), [Morro Bay AIS receiver](operations/runbooks/fleet-ais-receiver.md), [fleet schedule evidence](operations/runbooks/fleet-schedule-evidence.md), [coherent R2 feed publication](operations/runbooks/r2-snapshots.md), [region promotion check](operations/runbooks/region-promotion.md), [relief rollback](operations/runbooks/relief-rollback.md), [research-daily ENC unavailable](operations/runbooks/research-daily-enc-unavailable.md), [saved-trip alerts late](operations/runbooks/trip-checks.md) |
 
@@ -177,16 +162,12 @@ Reports, receipts, plans and diagnostics that record what was true at the commit
 | [showcase/showcase-2026-10-31.html](showcase/showcase-2026-10-31.html) | SkipperCast: what changed on screen, 2026-10-31 (before/after gallery) |
 | [audit/](audit/README.md) | Cross-repository audit start page: ownership and path reservations, issue packets and the status index |
 | [audit/SC-11-browser-2m-scope.md](audit/SC-11-browser-2m-scope.md) | SC-11: 2 m selected-copy browser acceptance (not demonstrated; why it is out of scope) |
-| [engineering/audits/coastal-snapshot-2026-10-20.md](engineering/audits/coastal-snapshot-2026-10-20.md) | SC-4: coastal snapshot port-or-retire inventory |
 | [engineering/audits/coastal-receipt-erratum-20261020.md](engineering/audits/coastal-receipt-erratum-20261020.md) | Erratum: two retained-byte figures in the 2026-10-20 four128 rerun receipts |
-| [engineering/audits/coast-pilot-b3-root-gaps.md](engineering/audits/coast-pilot-b3-root-gaps.md) | COAST / PILOT / B3 original-root evidence gaps |
 | [engineering/audits/coast-prod-window-crosswalk.md](engineering/audits/coast-prod-window-crosswalk.md) | COAST-PROD identifiers and saved-area window crosswalk |
 | [engineering/audits/coast-prod-window-receipt.md](engineering/audits/coast-prod-window-receipt.md) | AUDINV-FIX-111 bounded implementation receipt |
 | [engineering/audits/four-sector-fetch-ready-receipt.md](engineering/audits/four-sector-fetch-ready-receipt.md) | Four-sector PSIX fetch: offline retry-readiness receipt (AUDINV-FIX-115) |
-| [engineering/audits/live-hole-preservation-gap.md](engineering/audits/live-hole-preservation-gap.md) | Live hole and disjoint-core preservation: retained evidence gap |
 | [engineering/audits/local-merge-queue-feasibility.md](engineering/audits/local-merge-queue-feasibility.md) | Local merge-queue feasibility (AUDINV-CIW-67) |
 | [engineering/audits/morro-bay-readiness-gap.md](engineering/audits/morro-bay-readiness-gap.md) | Morro Bay bathymetry readiness gap (AUDINV-OLD-21) |
-| [engineering/audits/prepare-assembly-receipt.md](engineering/audits/prepare-assembly-receipt.md) | Prepare-to-assembly regression receipt (AUDINV-FIX-056) |
 | [engineering/audits/python-pr-matrix-policy-gap.md](engineering/audits/python-pr-matrix-policy-gap.md) | CIW-56 policy-gap report: Python PR matrix and advisory audit |
 | [engineering/audits/registry-discovery-receipt.md](engineering/audits/registry-discovery-receipt.md) | Registry and shared-fixture discovery receipt |
 | [engineering/audits/remaining-dossier-archival-consumer-gap.md](engineering/audits/remaining-dossier-archival-consumer-gap.md) | OLD-07: remaining dossier archival and consumer gap |
@@ -194,7 +175,6 @@ Reports, receipts, plans and diagnostics that record what was true at the commit
 | [engineering/audits/run218-receipt-locator.md](engineering/audits/run218-receipt-locator.md) | Run218 receipt and preview locator (AUDINV-FIX-125) |
 | [engineering/audits/skippercast-layer-rail-policy-proposal.md](engineering/audits/skippercast-layer-rail-policy-proposal.md) | Layer-rail ownership and dependency-only lockfile policy: proposal (AUDINV-CIW-75) |
 | [engineering/audits/standing-e2e-diagnosis.md](engineering/audits/standing-e2e-diagnosis.md) | Standing e2e diagnosis (AUDINV-CIW-19) |
-| [engineering/audits/t08-admission-gap.md](engineering/audits/t08-admission-gap.md) | T08 admission gap report (AUDINV-FIX-059) |
 
 ## Archive
 

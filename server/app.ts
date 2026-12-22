@@ -21,6 +21,7 @@ import {om} from './routes/om.ts';
 import {publicApi} from './routes/public.ts';
 import {coastData} from './routes/coast.ts';
 import {coastPages} from './routes/coast-pages.ts';
+import {weeklyReport} from './routes/weekly-report.ts';
 import {telemetry} from './routes/telemetry.ts';
 import {jobs} from './routes/jobs.ts';
 import {advisorPublic} from './routes/advisor.ts';
@@ -51,6 +52,7 @@ app.route('/', feeds);
 app.route('/', om);
 app.route('/', publicApi);
 app.route('/', coastData);
+app.route('/', weeklyReport); // before coastPages: it adds its link to /report
 app.route('/', coastPages);
 app.route('/', telemetry);
 app.route('/', jobs);

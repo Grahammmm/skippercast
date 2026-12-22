@@ -18,7 +18,7 @@ const expected = {'2026-04-15': true, '2026-06-01': false, '2026-07-15': true};
 const now = Date.parse('2026-03-01T12:00:00Z');
 const imported = windows => importRows(now, [{
   jurisdiction: 'fixture',
-  data: {species: {example: {windows, season: 'April and/or July as listed.', bag: '2 per person'}}},
+  data: {reviewed_at: '2026-02-01T00:00:00Z', species: {example: {windows, season: 'April and/or July as listed.', bag: '2 per person'}}},
 }]);
 
 function observe(rows) {
