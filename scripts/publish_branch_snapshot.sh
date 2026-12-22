@@ -60,13 +60,15 @@ remote_head() {  # sha of origin's <branch>, or empty when it does not exist
 }
 
 load() {
-  local branch=$1 dir=$2 remote current status
+  local branch=$1 dir=$2 ignored='' remote current status
   remote=$(remote_head "$branch")
   if [ -d "$dir" ]; then
     own_repo "$dir"
     current=$(git -C "$dir" rev-parse -q --verify HEAD || true)
     if [ "$current" = "$remote" ]; then
-      status=$(git -C "$dir" status --porcelain=v1 --untracked-files=all) || return 1
+      # A folder from elsewhere must not hold ignored files either: a publisher deletes what is not in its own output.
+      made_here "$branch" "$dir" 2>/dev/null || ignored=--ignored
+      status=$(git -C "$dir" status --porcelain=v1 --untracked-files=all $ignored) || return 1
       [ -z "$status" ] || {
         echo "::error title=Feed branch::$dir is dirty; use a fresh staging directory or resolve local changes before retrying" >&2
         return 1

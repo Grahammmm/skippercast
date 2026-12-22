@@ -355,6 +355,27 @@ esac
         self.seed_history('data', 1)
         refused('another branch', self.load('data', 'var/data'))
 
+    def test_ignored_files_are_kept_in_a_folder_from_elsewhere_and_do_not_stop_our_own(self):
+        self.publish_from_elsewhere('first', 'published')
+        other = self.clone('other')
+        pub = self.checkout / 'var' / 'forecasts-published'
+        pub.parent.mkdir()
+        for name, owner in (('elsewhere', other), ('ours', self.checkout)):
+            with self.subTest(name):
+                staging = self.load('forecasts', 'var/forecasts-published', cwd=owner)
+                (staging / self.git('rev-parse', '--git-path', 'info/exclude', cwd=staging)).write_text('local.cache\n')
+                (staging / 'local.cache').write_text('mine')
+                if owner is other:
+                    self.git('worktree', 'move', str(staging), str(pub), cwd=other)
+                out = self.forecast_cycle('12Z', '22:37')
+                if owner is other:
+                    self.assertEqual((pub / 'local.cache').read_text(), 'mine')
+                    self.assertIn('is dirty', out.stderr)
+                    pub.rename(self.base / 'kept')
+                else:
+                    self.assertEqual(out.returncode, 0, out.stderr)
+                    self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], '12Z')
+
     def test_a_folder_made_before_the_branch_existed_still_reloads(self):
         ours = self.load('forecasts', 'var/forecasts-published')  # branch absent: a plain repository
         self.publish_from_elsewhere('other', 'theirs')
