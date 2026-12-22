@@ -6,11 +6,16 @@ run, statewide completion, a datum qualification or source-use permission.
 Candidate, restricted and unknown catalog values remain unchanged. The six SoCal
 draft regions remain draft; adding a recipe publishes nothing. Not for navigation.
 
+Status (December 2026): the coast campaign's code was removed from `main`.
+`skills/coast-sign-off`, `validate_coast_receipt.py` and the coast-prefetch runbook
+named below are in commit `c95eada7b2b`. A future run starts from a worktree of that
+commit.
+
 ## Future order: Central → SoCal → NorCal
 
 Finish and sign off each stage before advancing. At most two segments run at once.
 Pause the whole loop on any regression. Each segment needs its own approved
-sign-off through `skills/coast-sign-off` (Git tag `coast-campaign-final`).
+sign-off through `skills/coast-sign-off` (commit `c95eada7b2b`).
 A failed run gets a card; otherwise no new cards are created. This document
 creates no timer, automatic job, downloads, prefetch or segment execution.
 
@@ -88,7 +93,7 @@ OC-BAG1 retains:
 
 > Any download, prefetch or live segment run (S-030/S-031 holds stand).
 
-The coast-prefetch runbook (Git tag `coast-campaign-final`) retains:
+The coast-prefetch runbook (commit `c95eada7b2b`) retains:
 
 > GEBCO reviewed-host subset, Borderland and Gridimage TIFF holds remain explicit.
 

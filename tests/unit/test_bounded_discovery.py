@@ -49,11 +49,13 @@ def test_a_footprint_becomes_a_lead_and_never_an_accepted_map(tmp_path):
     assert manifest['budget_charged_bytes'] == manifest['observed_body_bytes'] == len(BODY)
 
 
-@pytest.mark.parametrize(('answer', 'cap', 'status'), [(denied, 10_000, 'ACCESS_STOP'), (reply, 10, 'OVERSIZED')])
-def test_a_stop_costs_nothing_and_is_not_retried(tmp_path, answer, cap, status):
+@pytest.mark.parametrize(('answer', 'cap', 'status', 'refusal'), [
+    (denied, 10_000, 'ACCESS_STOP', 'catalog access stopped'),
+    (reply, 10, 'OVERSIZED', 'unchanged retries forbidden')])
+def test_a_stop_costs_nothing_and_is_not_retried(tmp_path, answer, cap, status, refusal):
     path = tmp_path / 'run.json'
     row = run(path, answer, cap)
     assert (row['status'], row['observed_body_bytes']) == (status, 0)
     assert discover.read(path)['budget_charged_bytes'] == 0
-    with pytest.raises(ValueError, match='access stopped|unchanged retries forbidden'):
-        discover.request(path, 'ncei', URL)
+    with pytest.raises(ValueError, match=refusal):
+        discover.request(path, 'ncei', URL, runner=lambda *a: pytest.fail('a refused request was started'))

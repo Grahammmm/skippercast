@@ -119,7 +119,7 @@ jobs:
           TESTS: ${{ needs.survey-tests.result }}
           CHECK: ${{ needs.check.result }}
         run: |
-          # A valid no-survey PR selection still requires the full survey matrix.
+          # A valid no-survey PR selection still requires the full survey run.
           # Leave malformed or empty selections for the existing gate to reject.
           if [ "$EVENT" = pull_request ] && [ "$SURVEY" = false ] && { [ "$CORE" = true ] || [ "$WEB" = true ]; }; then
             export SURVEY=true
