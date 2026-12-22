@@ -1,7 +1,7 @@
 """Pro Grounds water routes (scripts/build_grounds_water.py): the shortest way round land, on a small synthetic coast.
 
 Contracts protected: open water adds nothing to the straight line, whatever the direction; land in the way adds the way
-round and is never jumped, not even at a corner; water that is cut off gives no route; a port without open water near
+round and is never jumped, not even at a corner; a missing depth is never water; water that is cut off gives no route; a port without open water near
 it is reported, not guessed; the zone build reads the file as written, and refuses it for a port that moved.
 """
 import json
@@ -69,12 +69,12 @@ def test_a_route_never_slips_between_two_corners():
     assert math.isclose(bw.routes(wet, (0, 0), (1, 1), 9)[1, 2], math.sqrt(2) + 1)
 
 
-def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
-    z, transform = coast((-6, -20, -5, 10), (30, -80, 80, 80))
+def reader(tmp_path, monkeypatch, z, transform, ports, nodata=None):
+    """Run the script on a grid file; the result reads one port of its file the way the zone build does."""
     grid, output = tmp_path / "grid.tif", tmp_path / "water.json"
-    with rasterio.open(grid, "w", driver="GTiff", height=1600, width=1600, count=1, dtype="float32", crs="EPSG:4326", transform=transform) as dst:
+    with rasterio.open(grid, "w", driver="GTiff", height=1600, width=1600, count=1, dtype="float32", crs="EPSG:4326", transform=transform,
+                       nodata=nodata) as dst:
         dst.write(z, 1)
-    ports = {"coast": PORT, "inland": (35.0, -119.0)}
     monkeypatch.setattr(bw, "load_region", lambda region: SimpleNamespace(ports=[SimpleNamespace(id=k, point=v) for k, v in ports.items()]))
     monkeypatch.setattr(bw, "_catalog_access_url", lambda source: "https://example.invalid")
     monkeypatch.setattr(zones, "fetch_blocks", lambda *a, **k: ([], {"data_last_edit": 7}))
@@ -84,6 +84,12 @@ def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
 
     def read(port, point):
         return zones.parse_water(json.loads(output.read_text()), {port: point}, source="crfs", layer_edit=7, reach_nm=60.0)
+    return read
+
+
+def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
+    ports = {"coast": PORT, "inland": (35.0, -119.0)}
+    read = reader(tmp_path, monkeypatch, *coast((-6, -20, -5, 10), (30, -80, 80, 80)), ports)
     found = read("coast", PORT)["coast"]
     assert set(found) == {"behind"} and found["behind"] > 15
     with pytest.raises(ValueError, match="has moved"):
@@ -92,7 +98,29 @@ def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
         read("inland", ports["inland"])
 
 
+def test_a_missing_depth_is_never_a_way_through(tmp_path, monkeypatch):
+    # The wall has gaps without a usable depth: the declared value, sentinels nobody declared, and a line one pixel wide.
+    z, transform = coast((-6, -20, -5, 10))
+    wall = slice(740, 750)
+    for k, value in enumerate((-50.0, -9999.0, -30740.5, -np.inf, np.nan)):
+        z[770 + 10 * k:780 + 10 * k, wall] = value
+    z[820:830, wall], z[820:830, 745] = -10.0, -50.0
+    assert reader(tmp_path, monkeypatch, z, transform, {"coast": PORT}, nodata=-50.0)("coast", PORT)["coast"]["behind"] > 20
+    # The same place with a real depth is a way through, and the straight line stands.
+    z[790:800, wall] = -10.0
+    assert reader(tmp_path, monkeypatch, z, transform, {"coast": PORT}, nodata=-50.0)("coast", PORT) == {"coast": {}}
+
+
 def test_a_port_without_open_water_near_it_is_reported():
     # The pond at the port is water, but not the way out.
     around = [(-10, -10, -1, 10), (1, -10, 10, 10), (-1, 1, 1, 10), (-1, -10, 1, -1)]
     assert distances(around, [block("sea", 35.5, -120.0)]) is None
+
+
+def test_a_route_does_not_start_past_missing_depths():
+    z, transform = coast()
+    for value, found in ((5.0, {}), (np.nan, None)):
+        z[790:810, 790:810] = value
+        assert bw.port_distances(bw.Sea(z, transform, PORT), [block("sea", 35.5, -120.0)]) == found
+    # A port at the edge of the grid: what lies past the edge is not known either.
+    assert bw.port_distances(bw.Sea(z[:800], transform, PORT), [block("sea", 35.5, -120.0)]) is None

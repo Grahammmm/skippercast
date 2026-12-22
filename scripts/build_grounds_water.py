@@ -7,8 +7,10 @@ writes a private JSON file with, for every port, the blocks whose shortest water
 that is not listed is as far as the straight line says. ``skippercast.fleet.grounds`` reads the file and stops when the
 survey layer has changed since, because a new block would not be in it, or when a port has moved.
 
-Input: a depth grid as GeoTIFF in latitude and longitude, below zero = water. GMRT serves one (catalog id gmrt-synthesis, CC BY
-4.0). It is a candidate source, so the output must not be committed or published. Needs numpy and rasterio (the survey extra).
+Input: a depth grid as GeoTIFF in latitude and longitude, in metres, below zero = water. No route crosses a place without a
+usable depth or outside the grid, and a port with such a place nearer than its open water gets no distances. GMRT serves a grid
+(catalog id gmrt-synthesis, CC BY 4.0). It is a candidate source, so the output must not be committed or published. Needs numpy
+and rasterio (the survey extra).
 
 Usage: python scripts/build_grounds_water.py --region <id> --crfs-source <catalog id> --grid <file.tif> --grid-url <request> --output <private file>
 """
@@ -34,6 +36,7 @@ STEP_MIN = 0.25                # the route grid, minutes of arc (about 460 m nor
 RADIUS_NM = 60.0
 MIN_EXTRA_NM = 0.5             # a smaller detour changes no map: a block is about this wide
 GRID_ERROR = 1.03              # a route in 16 directions is up to 3 percent longer than the line it follows
+DEEPEST_M = -9000.0            # a value below this is a missing depth the file does not declare, such as -9999
 START_NM = 3.0                 # a port further than this from open water has no route here
 MOVES = [(i, j) for i in range(-2, 3) for j in range(-2, 3) if math.gcd(i, j) == 1]
 
@@ -104,14 +107,16 @@ class Sea:
         rows = [self._cut(port[1], port[0] + (i - n + d) * step, 1) for i in range(2 * n + 1) for d in (0.5, -0.5)]
         cols = [self._cut(port[1] + (j - m + d) * step, port[0], 0) for j in range(2 * m + 1) for d in (-0.5, 0.5)]
         wet = np.zeros((2 * n + 1, 2 * m + 1), bool)
+        self.unknown = ~wet
         for i in range(2 * n + 1):
-            band = z[rows[2 * i]:rows[2 * i + 1]] < 0
+            band = z[rows[2 * i]:rows[2 * i + 1]]
             if not band.size:
                 continue
-            total = np.concatenate([[0], np.cumsum(band.sum(axis=0))])
+            total, missing = (np.concatenate([[0], np.cumsum(x.sum(axis=0))]) for x in (band < 0, ~(band >= DEEPEST_M)))
             for j in range(2 * m + 1):
                 a, b = cols[2 * j], cols[2 * j + 1]
-                wet[i, j] = b > a and total[b] - total[a] >= 0.5 * band.shape[0] * (b - a)
+                self.unknown[i, j] = b <= a or missing[b] > missing[a]
+                wet[i, j] = not self.unknown[i, j] and total[b] - total[a] >= 0.5 * band.shape[0] * (b - a)
         self.wet = open_water(wet)
 
     def _cut(self, lon: float, lat: float, axis: int) -> int:
@@ -124,12 +129,12 @@ class Sea:
         return round((lat - self.port[0]) * 60 / STEP_MIN) + self.mid[0], round((lon - self.port[1]) * 60 / STEP_MIN) + self.mid[1]
 
     def start(self) -> tuple[int, int] | None:
-        """The open-water cell nearest to the port; None when it is over ``START_NM`` away."""
+        """The open-water cell nearest to the port; None when it is over ``START_NM`` away or an unknown cell is as near."""
         n, m = self.mid
-        cells = ((math.hypot((i - n) * self.cell_nm[0], (j - m) * self.cell_nm[1]), (int(i), int(j)))
-                 for i, j in zip(*np.nonzero(self.wet), strict=True))
-        near = min(cells, default=None)
-        return near[1] if near and near[0] <= START_NM else None
+        (water, cell), (unknown, _) = (
+            min(((math.hypot((i - n) * self.cell_nm[0], (j - m) * self.cell_nm[1]), (int(i), int(j)))
+                 for i, j in zip(*np.nonzero(cells), strict=True)), default=(math.inf, None)) for cells in (self.wet, self.unknown))
+        return cell if water <= START_NM and water < unknown else None
 
 
 def port_distances(sea: Sea, blocks: list[zones.Block]) -> dict[str, float | None] | None:
@@ -175,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     with rasterio.open(args.grid) as src:
         if not src.crs or not src.crs.is_geographic:
             raise SystemExit("the grid is not in latitude and longitude")
-        z, transform = src.read(1), src.transform
+        z, transform = src.read(1, masked=True).astype("float32").filled(np.nan), src.transform
+    print("no usable depth, never crossed:", int((~(z >= DEEPEST_M)).sum()), "of", z.size, "places")
     found = {}
     for port, point in sorted(ports.items()):
         found[port] = port_distances(Sea(z, transform, point), blocks)
