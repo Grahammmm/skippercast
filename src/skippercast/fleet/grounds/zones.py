@@ -20,7 +20,8 @@ Method, per area (the region config's port ``region``) and season:
    whole bands that reach it, so two zones can only differ by whole passing bands. Bands can still share
    boats or owners, so a shown count could step by one or two from one zone to the next. Such a zone
    shows the smaller zone's evidence instead and says so (``evidence_partial``), until no count gives one
-   or two away (``differencing_violations``, which also checks the output).
+   or two away. ``differencing_violations`` finds these, and checks the blocks once more before they are scored:
+   one that still gives a boat or owner away is left out.
 3. **Zones.** CRFS 1' blocks (``BlockBox`` = ``<10' block>-<row><col>``) within reach of a band. A
    block is shown only with at least ``min_boats`` boats and ``min_owners`` owners of reaching trips.
    A block wholly inside mapped marine protected areas is left out (``screen_blocks``). Every mapped area
@@ -487,6 +488,13 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
             continue
         expected = sum(len(band.trips) * weight(b, band) / band_total[id(band)] for band in reaching)
         candidates.append((b, trips, boats, owners, expected))
+    # The last privacy check comes before any score, so that shares and ranks are of the blocks really shown.
+    leaks = {large for _, large in differencing_violations(
+        [{"zone": c[0].block, "_trip_keys": c[1]} for c in candidates],
+        {key: t for c in candidates for key, t in c[1].items()}, min_boats, min_owners)}
+    held = {frozenset(c[1]) for c in candidates if c[0].block in leaks}
+    counts["differencing-suppressed"] = sum(frozenset(c[1]) in held for c in candidates)
+    candidates = [c for c in candidates if frozenset(c[1]) not in held]
     sample_total = sum(b.samples for b, *_ in candidates) or 1
     expected_total = sum(e for *_, e in candidates) or 1.0
     mean_cpua = sum(b.cpua * b.samples for b, *_ in candidates) / sample_total

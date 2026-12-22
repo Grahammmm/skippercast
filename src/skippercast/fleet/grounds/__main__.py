@@ -204,18 +204,22 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
     stored = read_rows(files)
-    # Without these every trip would drop out, and an empty map would replace the earlier one and read as "no zones".
-    if not stored:
-        raise ValueError(f"no stored boat-days to map ({len(files)} count files)")
-    if not lengths:
-        raise ValueError("no boat-page lengths: matching needs counts/boat-pages.json in the grounds directory (--out)")
-    rows = rematch(stored, registry, lengths, region_port)
-    group = zones.GROUPS[args.group]
     ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
               if args.reach_table else zones.TRIP_RANGE_NM)
     rules = depth.parse_rules(json.loads(Path(args.depth_rules).read_text(encoding="utf-8")), args.group)
+    # A table that lacks a trip type would drop those trips and shrink the map.
+    lacking = sorted({str(row["trip_type"]) for row in stored if zones.trip_range(row.get("trip_type")) is not None
+                      and zones.trip_range(row["trip_type"], ranges) is None})
+    if lacking:
+        raise ValueError(f"the reach table has no reach for these trip types: {lacking}")
+    rows = rematch(stored, registry, lengths, region_port)
+    group = zones.GROUPS[args.group]
     trips, skipped = zones.load_trips(rows, port_of=lambda city: match.port_id(city, region_port),
                                       area_ports=ports, seasons=region.seasons, group=group, ranges=ranges, rules=rules)
+    # Missing inputs, or inputs of other boats, drop every trip. An empty map would then replace the earlier one.
+    if not trips:
+        raise ValueError(f"no usable trip for this area, so no map: {len(stored)} stored boat-days, {len(lengths)} boat-page "
+                         f"lengths, {len(registry)} registry boats, left out {dict(sorted(skipped.items()))}")
     reach = max(nm for _, nm in ranges) + 2.0
     lats, lons = [p[0] for p in ports.values()], [p[1] for p in ports.values()]
     dlat, dlon = reach / 60.0, reach / (60.0 * math.cos(math.radians(sum(lats) / len(lats))))
@@ -231,19 +235,15 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
         line = depth.parse_line(pieces, rules, min(y for b in blocks for _, y in b.ring))
         line.check_ports(ports)
         blocks = [replace(b, sides=zones.side_shares(b, areas, line)) for b in blocks]
-    rows_out, counts, dropped = [], Counter(), Counter()
+    shown, counts, dropped = [], Counter(), Counter()
     for season in region.seasons:
         season_trips = [t for t in trips if t.season == season]
         bands, lost = zones.fleet_bands(season_trips, args.min_boats, args.min_owners)
         dropped[season] = sum(len(b.trips) for b in lost)
         found, c = zones.build_zones(blocks, bands, ports, season=season, group=args.group,
                                      min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm)
-        rows_out += found
+        shown += found
         counts.update({f"{season}:{k}": v for k, v in c.items()})
-    by_key = {t.key: t for t in trips}
-    violations = zones.differencing_violations(rows_out, by_key, args.min_boats, args.min_owners)
-    leaky = {frozenset(z["_trip_keys"]) for z in rows_out if z["zone"] in {b for _, b in violations}}
-    shown = [z for z in rows_out if frozenset(z["_trip_keys"]) not in leaky]
     for z in shown:
         z.pop("_trip_keys")
     out = _private_dir(base / "zones")
@@ -256,7 +256,8 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                "protected": {"areas": len(areas), "blocks_wholly_inside": wholly_protected,
                              "blocks_partly_inside": sum(b.protected > 0 for b in blocks),
                              "data_last_edit": area_layer.get("data_last_edit")},
-               "zones": {"shown": len(shown), "differencing_suppressed": len(rows_out) - len(shown),
+               "zones": {"shown": len(shown),
+                         "differencing_suppressed": sum(counts[f"{season}:differencing-suppressed"] for season in region.seasons),
                          "by_season": dict(Counter(z["season"] for z in shown)), **dict(sorted(counts.items()))},
                "seasons_shown": sorted({z["season"] for z in shown}),
                "boats_min": min((z["fleet"]["boats"] for z in shown), default=0),
