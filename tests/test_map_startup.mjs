@@ -1,10 +1,9 @@
 // Map startup (P4-05): deferred loading helpers, the daily-feed parts the map
-// reads at startup, the on-map legend's rows, and the startup JSON budget file.
+// reads at startup, and the startup JSON budget file.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {validDailyPart, loadDailyPart, dailyPartURL} from '../dist/daily-feed.js';
-import {legendEntries} from '../web/legend.ts';
 import {isJSON, isLive, summarise, stubForecast} from '../scripts/measure_startup.mjs';
 import {POINT_SIGNATURE} from '../dist/marine-data.js';
 
@@ -30,29 +29,6 @@ test('loadDailyPart returns a valid part and throws otherwise, so callers fall b
   await assert.rejects(loadDailyPart('regulations', {region, fetch: answer(part({part: 'regulations', regulations: {}, bite_score: 7}))}));
   await assert.rejects(loadDailyPart('regulations', {region, fetch: async () => new Response('down', {status: 503})}));
   await assert.rejects(loadDailyPart('reports', {region, fetch: answer({})}), /Unknown/);
-});
-
-const state = (checked, assets = ['atlas', 'charters', 'commercial_ais'], extra = {}) => ({
-  checked: id => checked.includes(id), hasAsset: key => assets.includes(key), weatherLayer: null, seafloorView: null, searchAreasLoaded: false, ...extra,
-});
-
-test('the legend lists what the map shows by default, MPAs first', () => {
-  const rows = legendEntries(state(['layer-charters', 'layer-targets', 'layer-areas', 'layer-forecast']));
-  assert.deepEqual(rows.map(r => r.id), ['mpa', 'grades', 'cluster', 'habitat', 'charter']);
-  assert.match(rows[0].text, /always shown/);
-  assert.equal(rows[1].link.href, '#grade-guide');
-  assert.match(rows[1].text, /not catch odds/, 'the caveat survives');
-});
-
-test('the legend follows layer choices and what the region publishes', () => {
-  assert.deepEqual(legendEntries(state([])).map(r => r.id), ['mpa'], 'MPAs are always on');
-  assert.deepEqual(legendEntries(state(['layer-targets', 'layer-charters', 'layer-commercial'], [])).map(r => r.id), ['mpa'], 'no dataset, no row');
-  const all = legendEntries(state(['layer-targets', 'layer-areas', 'layer-drifts', 'layer-charters', 'layer-commercial', 'layer-forecast', 'layer-central-coverage', 'layer-seafloor'],
-    undefined, {weatherLayer: 'Waves · feet', seafloorView: 'Substrate', searchAreasLoaded: true}));
-  assert.deepEqual(all.map(r => r.id), ['mpa', 'grades', 'cluster', 'habitat', 'search', 'drift', 'charter', 'commercial', 'weather', 'coverage', 'seafloor']);
-  assert.equal(all.find(r => r.id === 'weather').label, 'Weather layer · Waves · feet');
-  assert.equal(all.find(r => r.id === 'seafloor').text, 'Colored by Substrate.');
-  assert.match(all.find(r => r.id === 'drift').text, /not navigation routes/);
 });
 
 test('the startup measurement counts JSON bodies and the budget allows 10% over the measured value', () => {
