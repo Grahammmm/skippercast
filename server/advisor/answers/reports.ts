@@ -338,9 +338,12 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   // Said at every read, so an outage is told even when the stored answer is from before it. A stored answer read while the forecast
   // feed is down may hold wind and seas of any age (its row can also be a late write from older inputs), so that is said too.
   const told = (text: string, to: Language, stored = false): string => {
-    const missing = ([inputs.conditions.alerts_unchecked && 'daily_alerts_unchecked', inputs.conditions.forecast_old && 'daily_forecast_old',
-      stored && !inputs.feeds.intelligence && 'daily_forecast_unread'] as const).filter(id => !!id).map(id => t(to, id)).filter(s => !text.includes(s));
-    return missing.length ? capReply([...missing, text].join(' '), text.match(/https?:\/\/\S+|\{\{link:[^}]+\}\}/g) ?? [], DAILY_MAX) : text;
+    const required = ([inputs.conditions.alerts_unchecked && 'daily_alerts_unchecked', inputs.conditions.forecast_old && 'daily_forecast_old',
+      stored && !inputs.feeds.intelligence && 'daily_forecast_unread'] as const).filter(id => !!id).map(id => t(to, id));
+    if (required.every(s => text.includes(s))) return text;
+    // All of them lead: one already late in a long text would be cut when another is put in front of it.
+    const rest = required.reduce((words, s) => words.replace(s, ' '), text).replace(/\s+/g, ' ').trim();
+    return capReply([...required, rest].join(' '), text.match(/https?:\/\/\S+|\{\{link:[^}]+\}\}/g) ?? [], DAILY_MAX);
   };
   if (row && canUseDailyCache(inputs, row.inputs_hash, hash)) {
     const en = told(row.text_en, 'en', true), es = told(row.text_es, 'es', true);

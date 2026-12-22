@@ -301,6 +301,38 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   assert.equal(stored(sql), undefined);
 });
 
+dbTest('two warnings at once: one already late in a long answer is not cut when the other is put in front', async () => {
+  const OLD = {en: t('en', 'daily_forecast_old'), es: t('es', 'daily_forecast_old')}, ALERTS = {en: t('en', 'daily_alerts_unchecked'), es: t('es', 'daily_alerts_unchecked')};
+  // Alert checks missing and the run 30 hours old, with both feeds read.
+  const base = feeds(), broken = async url => {
+    const feed = structuredClone(await base(url));
+    for (const m of Object.values(feed.forecast?.models ?? {})) if (m?.meta) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    for (const [key, s] of Object.entries(feed.sources ?? {})) if (s?.kind === 'advisory') delete feed.sources[key];
+    return feed;
+  };
+  const fish = {en: 'Example Boat One reported Sun: 40 vermilion and 8 lingcod kept on a full-day trip. Another boat reported Sat with the same mix of fish. ', es: 'Example Boat One reportó el dom: 40 vermilion y 8 lingcod en un viaje de día completo. Otro barco reportó lo mismo el sáb. '};
+  const long = lang => `Morro Bay, Mon Sep 28: ${fish[lang]}${fish[lang]}Seas 7 ft at 17 s, wind 15-19 kt from the NW, rough. ${OLD[lang]} {{link:port:morro-bay}}`;
+  const check = (a, name) => { for (const lang of ['en', 'es']) {
+    const text = a[`text_${lang}`];
+    for (const line of [OLD[lang], ALERTS[lang]]) assert.equal(text.split(line).length, 2, `${name}, ${lang}: ${text}`);
+    assert.ok(text.length <= DAILY_MAX && text.endsWith(LINK), `${name}, ${lang}: ${text}`);
+  } };
+  const {sql, env} = setup();
+  twoReports(sql);
+  assert.ok(long('en').length > 400);
+  const {value: made} = await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: fakeApi([withTexts('generate-skipper-reports', long('en'), long('es'))]).fetcher, clock: () => NOW}));
+  assert.equal(made.source, 'model');
+  check(made, 'model');
+  // A slower writer with older words lands last: the stored row is told again at read time.
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?').run(long('en').replace('{{link:port:morro-bay}}', LINK), long('es').replace('{{link:port:morro-bay}}', LINK));
+  const cached = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW});
+  assert.equal(cached.source, 'cache');
+  check(cached, 'late write');
+  check(await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW}, {generate: false}), 'read again');
+  sql.prepare('DELETE FROM advisor_daily_answers').run();
+  check(await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW}, {generate: false}), 'composed');
+});
+
 dbTest('a long composed answer over an old, rough forecast keeps the old-forecast warning on every path that skips the model', async () => {
   const {sql, env} = setup();
   const many = JSON.stringify([['vermilion', 'vermilion rockfish'], ['copper', 'copper rockfish'], ['lingcod', 'lingcod over the limit'], ['bocaccio', 'bocaccio rockfish']].map(([species_key, label]) => ({species_key, label, kept: 140, released: 0})));
