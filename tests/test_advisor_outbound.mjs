@@ -417,6 +417,14 @@ dbTest('P2: during the private preview offer_text_link refuses, a link_start act
   assert.equal((await tool.run({phone: number(700)}, ctx(open))).result.sent, false);
   assert.deepEqual((await webTurn(open, preview.sql, 'wp', actions)).phone, []);
   assert.equal(preview.sql.prepare('SELECT COUNT(*) AS n FROM advisor_contacts WHERE phone_hash IS NOT NULL').get().n, 0);
+  // Nor a crew invitation, should one get past the tool list: the chat of a skipper who linked a phone.
+  for (const [extra, texted] of [[{ADVISOR_WEB_INVITE: INVITE, ADVISOR_TEXTING_OPEN: 'true'}, 0], [{}, 1]]) {
+    const s = setup(extra);
+    addContact(s.sql, {id: 'o1', phone_hash: 'h-o1', phone_enc: 'E-o1', web_session: 's-o1', role: 'skipper', boat_id: 'b1'});
+    s.sql.prepare("INSERT INTO advisor_boats(id,slug,name,port,region,owner_contact_id,status,created_at,updated_at) VALUES('b1','boat-b1','Test Boat','morro-bay','morro-bay','o1','verified',?,?)").run(iso(T0), iso(T0));
+    const crew = [{type: 'crew_add', boatId: 'b1', phoneHash: await hashOf(700), phoneEnc: await encryptPhone(keys, number(700))}];
+    assert.equal((await webTurn(s.env, s.sql, 'o1', crew)).phone.length, texted, `crew invitation from the web chat: ${JSON.stringify(extra)}`);
+  }
   // Control: the same action without the invite (and with a blank one) texts the code to the number.
   for (const extra of [{}, {ADVISOR_WEB_INVITE: '  '}]) {
     const control = setup(extra);

@@ -33,6 +33,8 @@ private preview right now." and nothing is stored.
 covers the web chat only: texting, its links, boat pages and the schedules run, and texts are sent. The masthead entry
 stays hidden, the chat still offers no phone link and no crew invitation, and port and species pages still wait for
 `PUBLIC_PAGES_ENABLED`. While `ADVISOR_REPLIES_ENABLED` is `false`, held texts are not released either.
+Instagram and Facebook stay off: no post, draft, Story or direct message, even with `ADVISOR_SOCIAL_ENABLED` or
+`ADVISOR_INBOX_ENABLED` on. They start only once the invite is removed.
 Leave it unset for a web-only preview. Before setting it, raise the preview's caps (step 2) and clear
 `ADVISOR_BETA_REGIONS`: texts use the same limits and the same region list.
 

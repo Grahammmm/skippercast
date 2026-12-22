@@ -205,9 +205,9 @@ const sleep = (deps: ConsumerDeps, ms: number): Promise<void> => (deps.sleep ?? 
  * Fishing friend slice P2: while the private preview invite (ADVISOR_WEB_INVITE) is set, the web chat's
  * per-request collector is the only way out. Every other adapter (texts, iMessage, DMs, the owner's
  * notification texts, phone-link codes, held rows) is refused here, whatever channel secrets exist,
- * unless ADVISOR_TEXTING_OPEN lets texting run beside the private chat (AGE-6621). Phone-link codes stay off.
+ * unless ADVISOR_TEXTING_OPEN lets texting run beside the private chat (AGE-6621). Phone-link codes and Instagram stay off.
  */
-const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => textingHeld(env) && adapter?.name !== 'web';
+const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => adapter?.name !== 'web' && (textingHeld(env) || (webInviteOn(env) && adapter?.name === 'instagram'));
 
 /** True while the relay watchdog says the Mac is down and this adapter is BlueBubbles (01 § idempotency). */
 async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boolean> {
@@ -458,7 +458,9 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         if (await ownsBoat(db, contact.id, action.boatId)) advisorLog('info', 'advisor_post_revoke', {rejected: await revokeBoatPosts(db, action.boatId, clock(deps))});
         break;
       case 'crew_add':
-        sends += await applyCrewAdd(env, deps, contact, message.id, index, action);
+        // The private chat texts no number typed in it: the tool is not offered there, and an action that gets this far is refused (AGE-6621).
+        if (webInviteOn(env) && message.channel === 'web') advisorLog('warn', 'advisor_outbound_refused', {kind: 'crew_invite', reason: 'private-preview'});
+        else sends += await applyCrewAdd(env, deps, contact, message.id, index, action);
         break;
       case 'crew_remove':
         await applyCrewRemove(env, deps, contact, action.boatId, action.contactId);

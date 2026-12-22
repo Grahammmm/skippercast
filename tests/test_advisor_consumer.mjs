@@ -307,8 +307,9 @@ const PREVIEW = {...ON, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'};
 const TEXTING_OPEN = {...PREVIEW, ADVISOR_TEXTING_OPEN: 'true'};   // AGE-6621: texting runs beside the private chat
 
 dbTest('P2: queued work from a text channel is dropped unanswered during the private preview (no handler call); without the invite it runs', async () => {
-  for (const [env, expected] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [TEXTING_OPEN, 'done'], [ON, 'done']]) {
-    const {sql, db} = setup(), ch = channel();
+  for (const [env, expected, name] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [TEXTING_OPEN, 'done'], [ON, 'done'],
+    [TEXTING_OPEN, 'dropped', 'instagram'], [ON, 'done', 'instagram']]) {   // opening texting does not open Instagram
+    const {sql, db} = setup(), ch = Object.assign(channel(), name ? {name} : {});
     let called = false;
     const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
     await quiet(() => consumeAdvisor(batch, {...env, DB: db}, {channel: ch, handler: async () => { called = true; return {actions: [{type: 'send_text', text: 'hi'}], intent: 'chat'}; }}));
