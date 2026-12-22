@@ -507,7 +507,7 @@ export interface PageCopy {
   reportsHeading: string; reportsNone: string; recentCatch: (species: string, port: string) => string;
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
-  speciesTitle: (name: string, catches: boolean) => string;
+  speciesTitle: (name: string, catches: boolean) => string; guideTitle: (name: string) => string; planTrip: string; diet: string; checkedOn: (date: string) => string;
   speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
@@ -646,6 +646,7 @@ const PAGES_EN: PageCopy = {
   seasonsNote: 'Pick a fish for dates, limits, size and depth where available. Double-check the rules for your exact area.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
+  guideTitle: name => `${name}: where and when to fish`, planTrip: 'Pick a port and plan a day', diet: 'What it eats', checkedOn: date => `checked ${date}`,
   speciesRecognize: name => `How to recognize ${name}.`,
   speciesPointer: rules => rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.',
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
@@ -841,6 +842,7 @@ const PAGES_ES: PageCopy = {
   seasonsNote: 'Elige una especie para consultar fechas, límites, tallas y profundidad. Confirma las reglas donde vas a pescar.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
+  guideTitle: name => `${name}: dónde y cuándo pescar`, planTrip: 'Elige un puerto y planea un día', diet: 'Qué come', checkedOn: date => `revisado el ${date}`,
   speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
   speciesPointer: rules => rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.',
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,

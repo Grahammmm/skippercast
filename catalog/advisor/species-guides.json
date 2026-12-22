@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-22",
+  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat. Every statement comes from a page in `sources`, read on `checked`. Nothing here states a size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
+  "species": {
+    "barred-surfperch": {
+      "names": {
+        "en": "Barred surfperch",
+        "es": "Mojarra rayada"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for barred surfperch in the surf along open sandy beaches, from Bodega Bay south to Mexico. State beach guides list October to June as the main months in Central California and September to May in Southern California.",
+        "es": "Busca la mojarra rayada en el oleaje de las playas de arena abiertas, desde Bodega Bay hasta México. Las guías estatales de playa señalan de octubre a junio como los meses principales en el centro de California y de septiembre a mayo en el sur."
+      },
+      "cues": {
+        "en": [
+          "compressed, oval body with a forked tail",
+          "vertical bars on the sides, though some fish north of Santa Cruz have none"
+        ],
+        "es": [
+          "cuerpo ovalado y comprimido, con cola ahorquillada",
+          "barras verticales en los costados, aunque algunos peces al norte de Santa Cruz no las tienen"
+        ]
+      },
+      "guide": {
+        "where": "The surf zone of open sandy beaches and pocket beaches. They also use bays and estuaries, in smaller numbers.",
+        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk.",
+        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+      ],
+      "checked": "2026-12-22"
+    },
+    "california-corbina": {
+      "names": {
+        "en": "California corbina",
+        "es": "Corbina de California"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for California corbina in the shallow surf along sandy beaches from Point Conception to the Mexican border, and sometimes in shallow bays. The state beach guide lists July to September as the main months in Southern California.",
+        "es": "Busca la corbina de California en el oleaje poco profundo de las playas de arena, desde Point Conception hasta la frontera con México, y a veces en bahías someras. La guía estatal de playa señala de julio a septiembre como los meses principales en el sur de California."
+      },
+      "cues": {
+        "en": [
+          "long, slightly flattened grey body with wavy diagonal lines on the sides",
+          "a single barbel on the chin",
+          "one weak spine at the front of the anal fin, where yellowfin croaker have two strong ones"
+        ],
+        "es": [
+          "cuerpo gris, largo y un poco comprimido, con líneas diagonales onduladas en los costados",
+          "un solo barbillón en la barbilla",
+          "una espina débil al frente de la aleta anal; la corvineta de aleta amarilla tiene dos fuertes"
+        ]
+      },
+      "guide": {
+        "where": "Shallow, wave-washed sand in Southern California, and sometimes shallow bays. The guide suggests casting near sand crab beds and learning to spot corbina feeding in the white water.",
+        "when": "July to September. The guide suggests an incoming high tide, early in the morning or in the hour before dusk.",
+        "bait": null
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+      ],
+      "checked": "2026-12-22"
+    },
+    "california-scorpionfish": {
+      "names": {
+        "en": "California scorpionfish",
+        "es": "Escorpión de California"
+      },
+      "rules_key": "scorpionfish",
+      "description": {
+        "en": "Look for California scorpionfish, also called sculpin, on rocky reefs, pipes and wrecks south of Point Conception. They feed mostly at night, and they gather to spawn from April to September. Handle them with care: the spines are venomous.",
+        "es": "Busca el escorpión de California, también llamado sculpin, en arrecifes rocosos, tuberías y naufragios al sur de Point Conception. Come sobre todo de noche y se reúne para desovar de abril a septiembre. Manéjalo con cuidado: las espinas son venenosas."
+      },
+      "cues": {
+        "en": [
+          "red to brown body with dark blotches and spots on the body and fins",
+          "venomous spines"
+        ],
+        "es": [
+          "cuerpo de rojo a café, con manchas oscuras en el cuerpo y las aletas",
+          "espinas venenosas"
+        ]
+      },
+      "guide": {
+        "where": "Hard bottom such as rocky reefs, pipes and wrecks. They range north to Santa Cruz but are common only south of Point Conception.",
+        "when": "They feed mainly at night. Spawning runs from April to September and peaks in June and July.",
+        "bait": "They eat crustaceans, squid, octopus and small fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
+      ],
+      "checked": "2026-12-22"
+    },
+    "leopard-shark": {
+      "names": {
+        "en": "Leopard shark",
+        "es": "Tiburón leopardo"
+      },
+      "rules_key": "leopard-shark",
+      "description": {
+        "en": "Look for leopard sharks near the bottom in shallow bays and along sandy beaches of Central and Southern California. In fall, large numbers can gather in San Francisco Bay and Monterey Bay.",
+        "es": "Busca el tiburón leopardo cerca del fondo en bahías someras y a lo largo de playas de arena del centro y sur de California. En otoño pueden juntarse muchos en la bahía de San Francisco y la bahía de Monterey."
+      },
+      "cues": {
+        "en": [
+          "dark saddle-shaped markings and spots along the back",
+          "slender body with a pair of triangular fins on the back"
+        ],
+        "es": [
+          "marcas oscuras en forma de silla y manchas a lo largo del lomo",
+          "cuerpo delgado con dos aletas triangulares en el lomo"
+        ]
+      },
+      "guide": {
+        "where": "Shallow bays, estuaries, kelp forest and nearshore sand, usually near the bottom and rarely in deep water.",
+        "when": "Fall is when large numbers may be found in San Francisco and Monterey bays. In bays they move in and out with the tide to feed over the flats.",
+        "bait": "They eat fish such as anchovies, squid and crabs."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/leopard-shark/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410",
+        "https://caseagrant.ucsd.edu/seafood-profiles/leopard-shark"
+      ],
+      "checked": "2026-12-22"
+    },
+    "pacific-mackerel": {
+      "names": {
+        "en": "Pacific mackerel",
+        "es": "Macarela del Pacífico"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for Pacific mackerel in schools near the surface, most often south of Point Conception. Off California they are more abundant inshore from July to November and farther offshore from March to May.",
+        "es": "Busca la macarela del Pacífico en cardúmenes cerca de la superficie, casi siempre al sur de Point Conception. Frente a California abunda más cerca de la costa de julio a noviembre y más mar adentro de marzo a mayo."
+      },
+      "cues": {
+        "en": [
+          "body that tapers at both ends, with a pointed head and a large mouth",
+          "dark blue back with about thirty dark wavy lines and silver-green undersides",
+          "typically four to six finlets behind the back fin"
+        ],
+        "es": [
+          "cuerpo que se afila en los dos extremos, con cabeza puntiaguda y boca grande",
+          "lomo azul oscuro con unas treinta líneas onduladas oscuras y vientre verde plateado",
+          "por lo general, de cuatro a seis aletillas detrás de la aleta del lomo"
+        ]
+      },
+      "guide": {
+        "where": "Within about 20 miles of shore. Young fish stay off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
+        "when": "More abundant inshore from July to November.",
+        "bait": "They eat plankton and young anchovies and sardines."
+      },
+      "sources": [
+        "https://www.fisheries.noaa.gov/species/pacific-mackerel"
+      ],
+      "checked": "2026-12-22"
+    },
+    "pacific-sanddab": {
+      "names": {
+        "en": "Pacific sanddab",
+        "es": "Lenguadina del Pacífico"
+      },
+      "rules_key": "sanddab",
+      "description": {
+        "en": "Look for Pacific sanddabs over deep, sandy bottom, most often from 120 to 300 feet down, so this is mainly a boat fish. California spawning runs from June to September and peaks in August.",
+        "es": "Busca la lenguadina del Pacífico sobre fondos de arena profundos, casi siempre entre 120 y 300 pies, así que se pesca sobre todo en lancha. En California desova de junio a septiembre, con el punto más alto en agosto."
+      },
+      "cues": {
+        "en": [
+          "left-eyed flatfish: both eyes are on the left side of the head",
+          "brown, white, yellow and orange on the eyed side, white or light brown on the other"
+        ],
+        "es": [
+          "pez plano con los dos ojos en el lado izquierdo de la cabeza",
+          "café, blanco, amarillo y naranja en el lado de los ojos; blanco o café claro en el otro"
+        ]
+      },
+      "guide": {
+        "where": "Deep, sandy bottom. They are most abundant from about 120 to 300 feet.",
+        "when": "The source gives no best fishing months. Spawning runs from June to September.",
+        "bait": "They eat small fish, squid, octopus, shrimp, crabs and marine worms."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-sanddab/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/pacific-sanddab"
+      ],
+      "checked": "2026-12-22"
+    },
+    "striped-bass": {
+      "names": {
+        "en": "Striped bass",
+        "es": "Lobina rayada"
+      },
+      "rules_key": "striped-bass",
+      "description": {
+        "en": "Look for striped bass in San Francisco Bay and the Delta, and in the surf from Tomales Bay to Cayucos. The state beach guide lists April to September as the main beach months in Central California.",
+        "es": "Busca la lobina rayada en la bahía de San Francisco y el Delta, y en el oleaje desde Tomales Bay hasta Cayucos. La guía estatal de playa señala de abril a septiembre como los meses principales en las playas del centro de California."
+      },
+      "cues": {
+        "en": [
+          "seven or eight unbroken dark stripes along each side, from the gills to the tail",
+          "stout body, white or silver underneath"
+        ],
+        "es": [
+          "siete u ocho rayas oscuras continuas en cada costado, de las branquias a la cola",
+          "cuerpo robusto, blanco o plateado por debajo"
+        ]
+      },
+      "guide": {
+        "where": "San Francisco Bay and the Delta give by far the largest part of the catch. On the coast, look in shallow water along sandy beaches.",
+        "when": "April to September on Central California beaches. Winter fishing is generally poor, because striped bass do not feed actively in cold water.",
+        "bait": "On sandy beaches they eat sand crabs, anchovies, surfperch and smelt."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/striped-bass/",
+        "https://wildlife.ca.gov/Fishing/Inland/Striped-Bass",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://www.fisheries.noaa.gov/species/atlantic-striped-bass"
+      ],
+      "checked": "2026-12-22"
+    }
+  },
+  "aliases": {
+    "corbina": "california-corbina",
+    "scorpionfish": "california-scorpionfish",
+    "sanddab": "pacific-sanddab",
+    "barred-sand-bass": "sand-bass",
+    "calico-bass": "kelp-bass",
+    "black-rockfish": "black",
+    "blue-rockfish": "blue",
+    "california-barracuda": "barracuda",
+    "california-sheephead": "sheephead",
+    "california-spiny-lobster": "lobster",
+    "chinook-salmon": "salmon",
+    "copper-rockfish": "copper",
+    "dungeness-crab": "dungeness",
+    "gopher-rockfish": "gopher",
+    "ocean-whitefish": "whitefish",
+    "pacific-bluefin-tuna": "bluefin",
+    "pacific-bonito": "bonito",
+    "vermilion-rockfish": "vermilion",
+    "yellowfin-tuna": "yellowfin"
+  }
+}
