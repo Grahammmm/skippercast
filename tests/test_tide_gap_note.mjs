@@ -4,7 +4,7 @@
 import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -79,4 +79,24 @@ test('guest app: a day with a lost turn says some tide times are missing and lin
   const pair = h => [[0, 'H', 4], [h * 3600, 'L', 1]];
   assert.deepEqual([tideHole(pair(9.5), 0, 9 * 3600), tideHole(pair(17.3), 0, 17 * 3600)], [false, true]);
   assert.equal(tideHole([], 0, 86400), false);
+});
+
+test('guest app: the coast page notes a lost turn beside its tide list, with the station link', async () => {
+  // Expose the forecast card only in the temporary test copy of the guest.
+  const name = edition.staticFiles.findLast(f => f.startsWith('coast.') && f.endsWith('.js')), copy = join(root, 'coast-card.mjs');
+  await writeFile(copy, await readFile(join(root, name), 'utf8') + '\nexport {readings};\n');
+  const {readings, readTrip, forecast} = await import(pathToFileURL(copy)), {tripCatalog} = await load('places'), places = await data('places');
+  places.targets = tripCatalog((await data('guide')).species, true);
+  const now = Date.parse('2026-12-18T14:00:00Z'), at = now / 1000, NOTE = 'Missing tide times for some hours.', LINK = 'href="https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=9412110"';
+  for (const mode of ['Shore', 'Boat', 'Kayak']) for (const [fault, [change, noted]] of Object.entries(FAULTS)) {
+    const trip = readTrip(`#coast:p62:${mode}:2026-12-18:7`, at), found = forecast(places, trip, null, at, false);
+    assert.equal(found.area.region, 'morro-bay');
+    const pack = {id: 'morro-bay', saved: at, buoys: [], zones: [], shore: [], points: {[found.place.point]: {seaAt: at, windAt: at, hours: Array.from({length: 12}, (_, i) => [at + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])}},
+      tides: {name: 'NOAA Port San Luis reference tide predictions', station: '9412110', checked: at, turns: change(series(now - 10 * H)).map(t => [t.at / 1000, t.type, t.ft])}};
+    const result = forecast(places, trip, pack, at, false), html = String(readings(trip, result, false, false, {}));
+    assert.match(html, /NOAA Port San Luis reference tide predictions|No current reference tide for this date/);
+    const listed = result.state.turns.length > 0;
+    assert.equal(html.includes(NOTE), noted && listed, `${mode}, ${fault}`);
+    assert.equal(html.includes(LINK), noted && listed, `${mode}, ${fault}: the station link`);
+  }
 });

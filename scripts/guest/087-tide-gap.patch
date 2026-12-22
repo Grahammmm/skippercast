@@ -1,11 +1,28 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -329,7 +329,7 @@
+@@ -5,6 +5,7 @@
+ import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook} from './day.js';
+ import {coastArt,languageSwitch} from './places.js';
+ import * as styleGuide from './conditions.js';
++import {tideReference} from './source-links.js';
+ import {coastSites,lookup,distinctSite,reference,nearestCovered,miles,readSettings,paddleWindow} from './coast-names.js';
+ export {reference};
+ 
+@@ -90,7 +91,7 @@
+     state.title=warning?'Marine alert':'Check the launch';
+     state.reason='Check breakers at the entry and wind on the way back.';
+   }
+-  return {...ref,target,state,options,paddle,hideScore:false,tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
++  return {...ref,target,state,options,paddle,hideScore:false,tideRef:tideReference({area,place,pack}),tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
+ }
+ 
+ const link=(p,mode='',day='',slot=0,target='')=>'#coast:'+p.id+(mode?':'+mode:'')+(day?':'+day+':'+slot+(target?':'+target:''):'');
+@@ -329,7 +330,7 @@
        html`<p>${tr('Incomplete sea readings for this window. Check the')} ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
      ${limited && style?.buoy && !offline && html`<p>${tr('Buoy')} ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} ${tr('°F on')} ${tr('{0} at {1} PT',shortDay(style.buoy.time),clock(style.buoy.time))}.</p>`}
      ${sun && html`<p>${tr('Sunrise')} ${clock(sun[0])} ${tr('· Sunset')} ${clock(sun[1])}</p>`}
 -    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>tr(key==='H'?'High':'Low')+' '+decimal(ft)+' '+tr('ft at')+' '+clock(at)).join(' · ')}<br>${r.point && result.tideName}</p>`:html`<p class="caption">${tr('No current reference tide for this date.')}</p>`}
-+    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>tr(key==='H'?'High':'Low')+' '+decimal(ft)+' '+tr('ft at')+' '+clock(at)).join(' · ')}<br>${r.tideMissing && tr('Missing tide times for some hours')+' · '}${r.point && result.tideName}</p>`:html`<p class="caption">${tr('No current reference tide for this date.')}</p>`}
++    ${tides.length?html`<p class="caption">${tides.map(([at,key,ft])=>tr(key==='H'?'High':'Low')+' '+decimal(ft)+' '+tr('ft at')+' '+clock(at)).join(' · ')}<br>${r.point && result.tideName}</p>${r.tideMissing && result.tideRef && html`<p>${tr('Missing tide times for some hours')}. ${external(result.tideRef.url,'NOAA tide predictions')}</p>`}`:html`<p class="caption">${tr('No current reference tide for this date.')}</p>`}
    </section>`;
  }
  
