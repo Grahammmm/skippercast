@@ -56,6 +56,8 @@ export interface RuleSummary {
   gear?: readonly (RuleSource & {label: string})[];
 }
 export interface RuleSource {name: string; url: string; checked: string}
+/** Which page or document a source is, short enough for a text: "DocumentID 245296", or the address with no scheme. Two CDFW documents can share a name and a check date. */
+const documentRef = (url: string): string => { const id = /[?&](DocumentID=\d+)/i.exec(url)?.[1]; return id ? id.replace('=', ' ') : url.replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/$/, ''); };
 const sourceOf = (r: Rule): RuleSource => ({name: r.source_name, url: r.source_url, checked: r.reviewed_at.slice(0, 10)});
 export interface FishIdAnswer {
   band: FishBand;
@@ -196,8 +198,8 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   if (r.bag_limit === 0) parts.push(t(language, 'rule_no_take'));
   else if (r.bag_limit !== null) parts.push(t(language, 'rule_bag', {n: r.bag_limit}));
   /** A part another row states carries that row's source, unless it is the one the reply already names. */
-  const cited = (part: string, s: RuleSource | undefined) => !s || s.name === r.source_name && s.checked === r.checked ? part
-    : t(language, 'rule_cited', {part, source: s.name, date: monthDay(s.checked, language)!});
+  const cited = (part: string, s: RuleSource | undefined) => !s || s.name === r.source_name && s.checked === r.checked && s.url === r.source_url ? part
+    : t(language, 'rule_cited', {part, source: `${s.name}, ${documentRef(s.url)}`, date: monthDay(s.checked, language)!});
   // A row that names a closed window states no open season: it never reads "open all year" (AGE-915).
   const closed = r.closed_from && r.closed_to ? closureWords({from: r.closed_from, to: r.closed_to, boat: r.closed_boat === true}, r.closed_scope ?? r.label, language) : null;
   // A no-take fish has no season to name: a dated yelloweye row read "no take, open Apr 1 to Dec 31".

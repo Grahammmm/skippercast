@@ -63,10 +63,18 @@ for (const feed of [true, false]) {
     const {sql, db, rowFor, photo, season} = approved(t, feed), at = CLOCKS['2027-01-01'];
     const {rules} = await rowFor('copper', 'morro-bay', at), closing = (await lookupGateRules(db, {region: 'morro-bay', speciesKey: 'copper', now: Date.parse(at)})).find(r => closedWindow(r) && r.source_name === rules.closed_source.name);
     assert.match(rules.source_url, /DocumentID=239985/); assert.equal(rules.closed_source.url, closing.source_url); assert.notEqual(rules.closed_source.url, rules.source_url);
+    const said = await photo('copper', 'morro-bay', at), ref = `DocumentID ${/DocumentID=(\d+)/.exec(closing.source_url)[1]}`;
+    assert.ok(said.includes(`closed from a boat Jan 1 to Mar 31 (${closing.source_name}, ${ref}, checked `), said);
     const trip = await season('copper', 'morro-bay', '2027-01-01', at);
-    assert.equal(trip.source_name, rules.closed_source.name); assert.equal(trip.checked, rules.closed_source.checked);
-    // The same source on the same day is said once.
+    assert.deepEqual([trip.source_name, trip.source_url, trip.checked], [rules.closed_source.name, rules.closed_source.url, rules.closed_source.checked]);
+    // The same agency on the same day is still two documents.
     sql.prepare("UPDATE advisor_rules SET source_name='CDFW', reviewed_at='2026-12-20'").run();
+    assert.ok((await photo('copper', 'morro-bay', at)).includes(`Mar 31 (CDFW, ${ref}, checked Dec 20).`));
+    assert.ok((await photo('dungeness', 'morro-bay', at)).includes('(CDFW, wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason, checked Dec 20).'));
+    assert.equal((await season('copper', 'morro-bay', '2027-01-01', at)).source_url, closing.source_url);
+    assert.equal((await season('dungeness', 'morro-bay', '2027-01-01', at)).source_url, 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason');
+    // One document is said once.
+    sql.prepare('UPDATE advisor_rules SET source_url=?').run(closing.source_url);
     assert.equal((await photo('copper', 'morro-bay', at)).match(/checked Dec 20/g).length, 1);
   });
 

@@ -142,7 +142,7 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
 // ---- season, activity, confidence -----------------------------------------------------------
 
 export type SeasonStatus = 'open' | 'limited' | 'closed' | 'no_rule';
-export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; checked: string | null; line: string; link: string}
+export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; source_url: string | null; checked: string | null; line: string; link: string}
 
 /**
  * How a row's named closed window (rules.ts closedWindow) binds on `date`: null outside it; 'limited' when it is boat-only or
@@ -172,7 +172,7 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const link = `{{link:rules:${speciesKey}}}`;
   const rules = await lookupGateRules(db, {region, speciesKey, now});
   const row = pickRule(rules, dates);
-  if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
+  if (!row) return {status: 'no_rule', stale: false, source_name: null, source_url: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => {
     const own = pickRule(rules, [d]) ?? row;
     const shared = sharedClosure(rules, own, [d]), shut = shared && closedOn(shared, d) ? shared : own;
@@ -191,7 +191,7 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
   const closure = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
   const cited = limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
-  return {status, stale, source_name: cited.source_name, checked: cited.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
+  return {status, stale, source_name: cited.source_name, source_url: cited.source_url, checked: cited.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */
