@@ -122,5 +122,6 @@ def test_a_route_does_not_start_past_missing_depths():
     for value, found in ((5.0, {}), (np.nan, None)):
         z[790:810, 790:810] = value
         assert bw.port_distances(bw.Sea(z, transform, PORT), [block("sea", 35.5, -120.0)]) == found
-    # A port at the edge of the grid: what lies past the edge is not known either.
-    assert bw.port_distances(bw.Sea(z[:800], transform, PORT), [block("sea", 35.5, -120.0)]) is None
+    # All water again, but the grid stops half a mile north of the port: what lies past its edge is not known either.
+    z[790:810, 790:810] = -10.0
+    assert bw.port_distances(bw.Sea(z[:795], transform, PORT), [block("sea", 35.5, -120.0)]) is None
