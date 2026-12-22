@@ -32,7 +32,7 @@ function workspaceLink(href:string,preserved=false):string{
 function fieldClock(at:unknown):number{return typeof at==='string'?Date.parse(at):NaN;}
 function stamp(at:unknown):string{const epoch=fieldClock(at);return Number.isFinite(epoch)?`<time datetime="${esc(at)}">${esc(new Intl.DateTimeFormat('en-US',{timeZone:slo.timezone,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(epoch)))}</time>`:'Unknown time';}
 // A reading outside these bounds is a broken feed, not weather or water, and shows as a gap like a missing one.
-const WIND=[0,200] as const,GUST=[0,250] as const,WAVE=[0,125] as const,PERIOD=[0,60] as const,TIDE=[-30,30] as const,WATER=[26,113] as const;
+const WIND=[0,200] as const,GUST=[0,250] as const,WAVE=[0,125] as const,PERIOD=[0,60] as const,TIDE=[-30,30] as const,WATER=[0,113] as const;
 function value(number:unknown,decimals=1,[low,high]:readonly [number,number]=[-Infinity,Infinity]):string{return typeof number==='number'&&Number.isFinite(number)&&number>=low&&number<=high?number.toFixed(decimals):'—';}
 function sourceLink(url:unknown,label:string):string{try{if(typeof url!=='string')throw Error('Missing link');const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw Error('Unsupported link');return `<a href="${esc(parsed.href)}" rel="noopener">${esc(label)}</a>`;}catch{return esc(label);}}
 
