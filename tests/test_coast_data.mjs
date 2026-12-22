@@ -579,7 +579,6 @@ test('the fixture report passes packages/coast readiness in every county area', 
   const {slo} = await import('../packages/coast/src/counties.ts');
   const {freshForecast, freshObservation, assess} = await import('../packages/coast/src/assessment.ts');
   const {availableDays, buildDaily} = await import('../packages/coast/src/daily.ts');
-  const {createState} = await import('../packages/coast/src/state/experience.ts');
   const {recentCatchTrips} = await import('../packages/coast/src/ui/catches.ts');
   const report = skippercastReport, now = new Date(Date.parse(report.generatedAt) + 10 * 60_000);
   for (const area of slo.areas) {
@@ -601,7 +600,7 @@ test('the fixture report passes packages/coast readiness in every county area', 
     assert.equal(assess(report, area, 'boat', now, slo.timezone).status, 'Caution', 'the active advisory, not missing data');
   }
   assert.ok(report.observations.some(o => o.stationId === slo.temperatureStationId && freshObservation(o.observedAt, now)));
-  assert.deepEqual(recentCatchTrips(createState(report, slo, 'boat', 'central', undefined, undefined, now)).map(t => t.boat), ['Fixture Vessel']);
+  assert.deepEqual(recentCatchTrips({report, county: slo, now}).map(t => t.boat), ['Fixture Vessel']);
 });
 
 test('with every source switched and published, the snapshots make no Fish request and keep each source\'s clocks', async () => {

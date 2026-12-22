@@ -120,7 +120,8 @@ SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride
 # only on open sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
 ERDDAP_BATCH = {
     "mur-sst": ("NASA JPL MUR SST, daily 0.01 degree (CoastWatch ERDDAP)", 72,
-                {"dataset": "jplMURSST41", "variables": ["analysed_sst", "mask"], "stride": 4, "base_url": ERDDAP}),
+                {"dataset": "jplMURSST41", "variables": ["analysed_sst", "analysis_error", "mask"], "stride": 4,
+                 "base_url": ERDDAP}),  # also the map's backup temperature (habitat_dynamics.py), which needs the error
     "acspo-sst": ("NOAA ACSPO L3S-LEO SST and thermal fronts, daily 0.02 degree (CoastWatch ERDDAP)", 72,
                   {"dataset": "noaacwLEOACSPOSSTL3SnrtCDaily",
                    "variables": ["sea_surface_temperature", "sst_front_position", "quality_level"], "stride": 2,
@@ -172,18 +173,22 @@ def glider_loader(bounds, now):
     def load(client):
         found = parsers.glider_deployments(client.get(parsers.glider_index_url(now, GLIDER_MAX_AGE)), bounds, now,
                                            GLIDER_MAX_AGE)
-        profiles, skipped = [], []
+        profiles, skipped, failed = [], [], []
         for dataset, newest in found:
             try:
                 profile = parsers.glider_profile(client.get(parsers.glider_rows_url(dataset, newest)), dataset,
                                                  bounds, now)
             except Exception as error:  # one glider's failed read leaves the others
-                skipped.append({"dataset": dataset, "reason": f"{type(error).__name__}: {str(error)[:160]}"})
+                reason = f"{type(error).__name__}: {str(error)[:160]}"
+                skipped.append({"dataset": dataset, "reason": reason})
+                failed.append(f"{dataset} ({reason})")
                 continue
             if profile:
                 profiles.append(profile)
             else:
                 skipped.append({"dataset": dataset, "reason": "no profile with readings inside the region"})
+        if failed and not profiles:  # one of these may be the glider in the region: a failed read, not an empty sea
+            raise ValueError("Gliders that could not be read: " + "; ".join(failed))
         return parsers.gliders(profiles, skipped)
     return load
 
@@ -276,11 +281,11 @@ class Client:
         self.requests.extend(rows)
         return last
 
-    def get(self, url, as_json=False, as_pdf=False, as_binary=False):
+    def get(self, url, as_json=False, as_pdf=False, as_binary=False, max_bytes=None):
         public_url(url)
         endpoint = urlsplit(url)
         coastwatch = endpoint.hostname == 'coastwatch.pfeg.noaa.gov'
-        limit = 35_000_000 if as_pdf else 5_000_000
+        limit = max_bytes or (35_000_000 if as_pdf else 5_000_000)
         # Server errors and throttling are retried; CoastWatch also answers bursts with 403.
         retry = RETRY_STATUSES | ({403} if coastwatch else set())
         options = {} if self.cache is ... else {"cache": self.cache}
@@ -734,7 +739,7 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
         jobs.append(("gliders", "IOOS Glider DAC newest glider profiles (gliders.ioos.us ERDDAP)", "glider",
                      parsers.GLIDER_TABLEDAP + "allDatasets.html", GLIDER_MAX_AGE, glider_loader(bounds, now),
                      client_factory(erddap_polite.default_session())))
-    def run(job):
+    def read_job(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)
             return budgeted(lambda skip: source(*job[:5], skip or job[5], now=now, previous=old_sources.get(job[0]),
@@ -765,10 +770,17 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             return source(job[0], job[1] if used == stations[role] else backup_name,
                           job[2], url, job[4], load, now, old)
         return ordered_source(station_chain(stations, role), read_station, now, old_sources.get(job[0]))
+    def run(job):
+        row = read_job(job)
+        if job[0] == "tides":
+            from .failover import keep_good_tides, station_chain
+            row = keep_good_tides(row, old_sources.get("tides"), station_chain(stations, "tide"), now)
+        return row
     with ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(run, jobs):
             sources[result["id"]] = result
-            print(f"{result['id']}: {result['status']}", flush=True)
+            kept = f" ({result['issue']})" if result["status"] == "ok" and result.get("issue") else ""
+            print(f"{result['id']}: {result['status']}{kept}", flush=True)
     # Refetch the latest seven completed local dates for late corrections. Older
     # successful day facts are reused with their original retrieval timestamps.
     report_jobs = []
