@@ -29,6 +29,7 @@ import type {StringKey} from '../strings.ts';
 import {resolveLinks, portRegion, portName, PORT_IDS} from '../links.ts';
 import {findPort, fold} from '../answers/resolve.ts';
 import {e164} from '../contacts.ts';
+import {normalizeCommand} from '../intents.ts';
 import {sha256} from '../ids.ts';
 import type {Action, AdvisorContactRow, AdvisorSettings, EngineResult, FlowState, Language, NewBoat} from '../types.ts';
 import type {Flow, FlowContext} from '../engine.ts';
@@ -65,8 +66,8 @@ const START_EN = /\b(?:register (?:my|a|our|the) boat|i'?m the (?:captain|skippe
 const START_ES = /\b(?:registrar (?:mi|un|nuestro|el) barco|soy el capit[aá]n)\b/i;
 /** "I'm the captain of the Sea Example" / "soy el capitán del Sea Example": the name after of/on/del/de. */
 const NAME_AFTER = /\b(?:captain|skipper|capit[aá]n)\s+(?:of|on|del|de)\s+(?:the\s+|el\s+|la\s+)?(.+)$/i;
-/** Revoking consent (05 § Consent), and granting it again after declining or revoking. */
-const REVOKE = /^(?:revoke|stop posting (?:my )?(?:photos|pictures|pics|videos)|don'?t post (?:my )?(?:photos|pictures|pics)|no publiques(?: mis fotos)?|deja de publicar mis fotos)$/i;
+/** Revoking consent (05 § Consent; the word "revoke" alone is STOP, engine.ts), and granting it again after declining or revoking. */
+const REVOKE = /^(?:stop posting (?:my )?(?:photos|pictures|pics|videos)|don'?t post (?:my )?(?:photos|pictures|pics)|no publiques(?: mis fotos)?|deja de publicar mis fotos)$/i;
 const GRANT = /^(?:post my photos|you can post my photos|publica mis fotos|puedes publicar mis fotos)$/i;
 
 /** Start phrase in this text: the reply language it implies ('es' for a Spanish phrase) and a boat name if one follows. */
@@ -178,6 +179,17 @@ export async function ownedBoat(db: D1Database, contact: Pick<AdvisorContactRow,
   if (!contact.boat_id) return null;
   return db.prepare('SELECT * FROM advisor_boats WHERE id=? AND owner_contact_id=?').bind(contact.boat_id, contact.id).first<BoatRow>();
 }
+
+/** What withdrawing photo consent changes: the boat, its unposted drafts, and the clock for asking again. */
+export const revokeConsent = (boatId: string, now: number): Action[] => [{type: 'consent', boatId, decision: 'revoke'}, {type: 'post_revoke', boatId},
+  {type: 'flow_set', state: {flow: 'consent', step: 'revoked', draft: {boat_id: boatId}, asked_at: new Date(now).toISOString()}}];
+
+/**
+ * What a STOP changes besides the texts: REVOKE can mean the texts or the photo consent, so a boat's owner gets both. It goes
+ * after the stop, and only then does the consumer look for the boat: no photo work, not even that read, may hold up the
+ * stop. It runs again for a contact already stopped (engine.ts), so a retry finishes photo work that failed.
+ */
+export const revokePhotos = (text: string): Action[] => normalizeCommand(text) === 'revoke' ? [{type: 'photos_revoke'}] : [];
 
 /** True for a verified boat (05 § Verification): only these are named by the tools and listed by get_trips. */
 export const isVerified = (status: string | null | undefined): boolean => status === VERIFIED;
@@ -359,8 +371,7 @@ export async function skipperFlow(f: FlowContext): Promise<EngineResult | null> 
   }
   const words = norm(f.text);
   if (words && REVOKE.test(words)) {
-    return {actions: [{type: 'consent', boatId: boat.id, decision: 'revoke'}, {type: 'post_revoke', boatId: boat.id},
-      {type: 'flow_set', state: {flow: 'consent', step: 'revoked', draft: {boat_id: boat.id}, asked_at: new Date(f.now).toISOString()}}, say(f.settings, f.language, 'consent_revoked')], intent: 'consent.revoke'};
+    return {actions: [...revokeConsent(boat.id, f.now), say(f.settings, f.language, 'consent_revoked')], intent: 'consent.revoke'};
   }
   if (words && GRANT.test(words)) {
     return {actions: [{type: 'consent', boatId: boat.id, decision: 'yes'}, {type: 'flow_set', state: null}, say(f.settings, f.language, 'consent_yes', {name: boat.name})], intent: 'consent.yes'};

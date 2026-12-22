@@ -432,8 +432,11 @@ def coastal_forecast(text, zone, tz):
             name_lines.append(line.strip())
     if issued_at is None:
         raise ValueError("NWS coastal waters forecast has no issuance time")
-    sent = issued_at.replace(day=int(wmo[2]), hour=int(wmo[3]), minute=int(wmo[4]))  # an impossible day raises ValueError
-    if abs((sent - issued_at).total_seconds()) > 2 * 3600:
+    # The header names only a day of the month. Near 00Z it can be the day before or after the issuance line's, in another
+    # month at a month's end: 3:59 PM PST Dec 31 under a header of 010001.
+    near = (issued_at + timedelta(days=d) for d in (-1, 0, 1))
+    sent = next((day.replace(hour=int(wmo[3]), minute=int(wmo[4])) for day in near if day.day == int(wmo[2])), None)
+    if sent is None or abs((sent - issued_at).total_seconds()) > 2 * 3600:
         raise ValueError("NWS issuance time does not match the WMO header")
     expires_at = None
     for month_step in (0, 1):

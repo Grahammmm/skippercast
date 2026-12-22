@@ -6,7 +6,7 @@
 import type {Env} from '../env.ts';
 import type {LlmUsage} from '../analytics.ts';
 import type {VisionChain} from './vision/index.ts';
-import type {ReefRules} from './fish-brain-door.ts';
+import type {ReefRules} from './answers/rules.ts';
 
 export type AdvisorChannel = 'bluebubbles' | 'twilio';
 export type VisionProviderName = 'hermes' | 'claude';
@@ -69,6 +69,7 @@ export interface AdvisorMessageRow {
   body: string | null; media_json: string | null; intent: string | null; status: string; error: string | null;
   in_reply_to: string | null; tokens_in: number | null; tokens_out: number | null; created_by: string | null;
   created_at: string; sent_at: string | null;
+  send_until?: string | null;   // 0024 (AGE-6621): outbound, the end of its sender's claim
 }
 
 /** The contact columns an action may change (02 § advisor_contacts); everything else is owned by contacts.ts. */
@@ -112,6 +113,7 @@ export type Action =
   | {type: 'boat_create'; boat: NewBoat}                                // 05's boat.create: the pending boat, the contact made its skipper, the new_skipper review
   | {type: 'flow_set'; state: FlowState | null}                         // job_state advisor.flow.<contact_id>; null deletes it
   | {type: 'consent'; boatId: string; decision: 'yes' | 'revoke'}      // consent_photos_at + consent_message_id, or consent_revoked_at
+  | {type: 'photos_revoke'}                                             // a boat owner's REVOKE: finds the boat, then consent, post_revoke and flow_set (AGE-6621)
   | {type: 'post_revoke'; boatId: string}                               // TA-S1: the boat's draft and approved posts rejected (social/drafts.ts revokeBoatPosts)
   | {type: 'crew_add'; boatId: string; phoneHash: string; phoneEnc: string}   // find-or-create the contact, record a pending invitation, text it (crew only after YES)
   | {type: 'crew_accept'; boatId: string; language: Language}          // the invitee's YES within 72 h: the crew link, role and boat_id
@@ -187,7 +189,7 @@ export interface EngineDeps {
   sleep?: (ms: number) => Promise<void>;                              // the 429/529 back-off; default setTimeout
   vision?: VisionChain;                                               // TA-I2: a vision chain; default visionChain(env) with this fetcher, clock and sleep
   feeds?: (url: string) => Promise<unknown>;                          // TA-E2: the data tools' feed reader; default readFeed (tests pass fixtures)
-  reefRules?: ReefRules;                                              // FB02: get_best_bets' rules read; the Fish Brain card passes its one shared read (default reefLegal)
+  reefRules?: ReefRules;                                              // get_best_bets' rules read (default reefLegal in answers/rules.ts)
 }
 
 /**
@@ -207,8 +209,10 @@ export interface OutboundMessage {
   files?: {name: string; mime: string; base64: string}[];   // TA-E1: small inline attachments (the contact card); BlueBubbles only
 }
 export interface SendResult {providerId: string | null; status: 'sent' | 'failed' | 'unknown'; error?: string}
+/** Milliseconds the sender of a message may still use to hand it to a provider (its claim, consumer.ts); 0 or less: none. */
+export type TimeLeft = () => number;
 /** The part of 03's ChannelAdapter the consumer needs (channels/index.ts ChannelAdapter implements it). */
-export interface OutboundChannel {name?: string; send(message: OutboundMessage, env: Env): Promise<SendResult>}
+export interface OutboundChannel {name?: string; send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult>}
 
 /** Injectable dependencies of the consumer, so tests run offline and deterministic. */
 export interface ConsumerDeps {

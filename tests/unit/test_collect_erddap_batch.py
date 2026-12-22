@@ -75,12 +75,14 @@ def test_acspo_reads_coastwatch_noaa_directly_and_changed_units_fail():
 
 
 def test_mur_sst_only_on_open_sea():
-    variables = ['analysed_sst', 'mask']
-    attrs = {'analysed_sst': {'units': 'degree_C', '_FillValue': '-7.768'}, 'mask': {'_FillValue': '-128'}}
-    cells = [[18.464, 1], [18.9, 2], [None, -128]]
-    result, _ = run('mur-sst', {'info': meta(variables, attrs, '0.01'), 'grid': grid(variables, ['degree_C', None], cells)})
+    variables = ['analysed_sst', 'analysis_error', 'mask']
+    attrs = {'analysed_sst': {'units': 'degree_C', '_FillValue': '-7.768'}, 'analysis_error': {'units': 'degree_C', '_FillValue': '-327.68'},
+             'mask': {'_FillValue': '-128'}}
+    cells = [[18.464, .38, 1], [18.9, .37, 2], [None, -327.68, -128]]
+    result, _ = run('mur-sst', {'info': meta(variables, attrs, '0.01'), 'grid': grid(variables, ['degree_C', 'degree_C', None], cells)})
     assert result['status'] == 'ok'
     assert [s['analysed_sst'] for s in result['data']['samples']] == [18.464, None, None]  # land and fill out
+    assert [s['analysis_error'] for s in result['data']['samples']] == [.38, .37, None]
 
 
 def test_sardine_habitat_probability_zero_kept_fill_null():

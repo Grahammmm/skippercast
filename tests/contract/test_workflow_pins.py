@@ -65,6 +65,17 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertEqual(gate['if'], "${{ !cancelled() && (github.event_name != 'pull_request' "
                          "|| github.event.pull_request.draft == false) }}")
 
+    def test_each_check_suite_runs_on_one_python_of_the_matrix(self):
+        # A step tied to a Python that left the matrix never runs, and the job stays green.
+        check = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['check']
+        tied = {step.get('name'): re.findall(r"matrix\.python == '([^']+)'", step.get('if', ''))
+                for step in check['steps']}
+        self.assertLessEqual({leg for legs in tied.values() for leg in legs},
+                             set(check['strategy']['matrix']['python']))
+        for suite in ('Python tests without GIS packages', 'Forecast handling and GPX checks',
+                      'Node tests that start Python'):
+            self.assertEqual(len(tied[suite]), 1, suite)
+
     def test_actions_are_pinned_to_commit_shas(self):
         unpinned = []
         for path in sorted((ROOT / '.github/workflows').glob('*.y*ml')):

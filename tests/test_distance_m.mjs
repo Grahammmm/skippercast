@@ -229,3 +229,28 @@ test('distance_m_projects_linear_work_and_prunes_exactly', async () => {
   assert.ok(r.seg * 4 < legacySegCalls, `pruned: ${r.seg} of ${legacySegCalls} segment distances`);
   assert.equal(r.proj, 1 + 2 * positions(smrma).length, `projections ${r.proj}`); // the point once; each outline position as a point and as an edge end
 });
+
+test('screen_place_measures_only_closures_that_could_be_nearest', async () => {
+  const src = await readFile(new URL('../dist/geo-screen.js', import.meta.url), 'utf8'), head = 'export function distanceM(a, b) {';
+  assert.equal(src.split(head).length, 2);
+  const file = join(await mkdtemp(join(tmpdir(), 'nearest-')), 'geo-screen-measured.mjs');
+  await writeFile(file, src.replace(head, `${head} globalThis.__measured++;`));
+  const counted = await import(pathToFileURL(file).href);
+  const run = (closures, place) => { globalThis.__measured = 0; return {v: counted.screenPlace(screenOf(closures), place), measured: globalThis.__measured}; };
+  const at = {latitude: 35.35, longitude: -120.95}, square = (west, name) => ({name, geometry: poly(ring(west, 35.3, west + 0.02, 35.4))});
+  // The nearest is listed last: one measurement, not three.
+  const row = [square(-120.80, 'far'), square(-120.86, 'mid'), square(-120.92, 'near')];
+  assert.deepEqual([run(row, at).v.name, run(row, at).measured], ['near', 1]);
+  // Equal distances still name the first one listed, whichever way round they are.
+  const twins = [square(-120.92, 'one'), {...square(-120.92, 'two')}];
+  assert.equal(run(twins, at).v.name, 'one');
+  assert.equal(run([...twins].reverse(), at).v.name, 'two');
+  // Real marks and closures: the old answers in every order, for fewer measurements.
+  let measured = 0, pairs = 0;
+  for (const t of ATLAS.targets) for (const closures of [CLOSURES, [...CLOSURES].reverse()]) {
+    const place = {latitude: t.latitude, longitude: t.longitude}, r = run(closures, place);
+    assert.deepEqual(r.v, legacyScreenPlace(closures, place), t.id);
+    measured += r.measured; pairs += closures.length;
+  }
+  assert.ok(measured * 3 < pairs, `${measured} measurements for ${pairs} pairs`);
+});

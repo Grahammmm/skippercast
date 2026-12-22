@@ -1,0 +1,94 @@
+// AGE-3645: the guide pages for fish the advisor does not name (catalog/advisor/species-guides.json), and the addresses
+// that lead to the one page for a fish. Offline.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
+globalThis.DEPLOYMENT = read('../deployments/production.json');
+globalThis.BUILD_ID = '0123456789';
+globalThis.SHELLS = {'/': '/index.0123456789.html'};
+globalThis.ADVISOR_ASSETS = {};
+const {default: worker} = await import('../server/index.ts');
+const {SPECIES_PAGE_KEYS, speciesPageKey} = await import('../server/advisor/pages/species.ts');
+const {ALL_SPECIES_KEYS} = await import('../server/advisor/vision/species.ts');
+const importer = await import('../scripts/advisor/import-rules.mjs');
+const {pagesDeps} = await import('../server/routes/advisor.ts');
+const now = Date.parse('2026-12-22T18:00:00Z');
+pagesDeps.clock = () => now;
+
+const {species: guides, aliases} = read('../catalog/advisor/species-guides.json');
+const pages = read('../catalog/advisor/species-pages.json').species;
+const rows = read('../catalog/advisor/ca-rules-2026.json');
+const origin = 'https://skippercast.com';
+const get = (path, env) => worker.fetch(new Request(origin + path), {ASSETS: {fetch: async () => new Response('site', {status: 299})}, ...env});
+const text = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+
+test('each guide is one new fish with a short answer, official sources and no size, limit or catch claim', () => {
+  assert.equal(Object.keys(guides).length, 7);
+  for (const [key, g] of Object.entries(guides)) {
+    assert.ok(!Object.hasOwn(pages, key) && !ALL_SPECIES_KEYS.has(key), `${key} has no other page and is not a photo target`);
+    assert.ok(g.rules_key === null || rows.some(r => r.species_key === g.rules_key), `${key}: rules rows for ${g.rules_key}`);
+    assert.match(g.checked, /^2026-\d\d-\d\d$/, key);
+    assert.ok(g.sources.length, key);
+    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu)\//, `${key}: ${url}`);
+    const sentences = g.description.en.split(/(?<=\.)\s+/);
+    assert.ok(sentences.length >= 2 && sentences.length <= 4, `${key}: ${sentences.length} sentences`);
+    assert.ok(g.description.en.split(/\s+/).length <= 60, `${key}: the answer fits the page standard's 60 words`);
+    assert.ok(g.related.length >= 4 && g.related.every(k => k !== key && SPECIES_PAGE_KEYS.includes(k)), `${key}: four pages to read next`);
+    assert.match(g.facts.scientific, /^[A-Z][a-z]+ [a-z]+$/, key);
+    assert.doesNotMatch(Object.values(g.facts).join(' '), /limit|legal|minimum|keep/i, `${key}: facts are not rules`);
+    assert.equal(g.cues.en.length, g.cues.es.length, key);
+    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...g.cues.es, g.guide.where, g.guide.when, g.guide.bait ?? ''].join(' ');
+    assert.doesNotMatch(words, /\d\s*-?(?:in\b|inch|pulg)|\blimit|\blegal|\bfree\b|gratis|hot ?spot|guarantee|best spot|\d\s*%|\bbag\b/i, key);
+  }
+});
+
+test('every alias leads to a page that exists, and never hides one', () => {
+  for (const [from, to] of Object.entries(aliases)) {
+    assert.ok(SPECIES_PAGE_KEYS.includes(to), `${from} -> ${to}`);
+    assert.ok(!SPECIES_PAGE_KEYS.includes(from), `${from} is not itself a page`);
+    assert.equal(speciesPageKey(from), to);
+  }
+  // The research drafts' addresses (duet #122) all lead to a page.
+  for (const slug of ['albacore', 'barred-sand-bass', 'california-halibut', 'chinook-salmon', 'dungeness-crab', 'kelp-bass', 'pacific-bluefin-tuna', 'white-seabass', 'dorado', 'cabezon']) assert.ok(speciesPageKey(slug), slug);
+  for (const unknown of ['unicorn', 'constructor', '__proto__', '']) assert.equal(speciesPageKey(unknown), null, unknown);
+});
+
+test('guide pages answer first, show source and date, lead to the planner, and stay behind the public pages switch', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db};
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  try {
+    const sitemap = await (await get('/sitemap-advisor.xml', env)).text(), titles = new Set();
+    for (const [key, g] of Object.entries(guides)) {
+      assert.equal((await get(`/species/${key}`, {DB: db})).status, 404, `${key}: off by default`);
+      const response = await get(`/species/${key}`, env), page = await response.text(), seen = text(page);
+      assert.equal(response.status, 200, key);
+      assert.ok(page.includes(`<link rel="canonical" href="${origin}/species/${key}">`), key);
+      assert.ok(sitemap.includes(`<loc>${origin}/species/${key}</loc>`), `${key}: in the sitemap`);
+      const title = page.match(/<title>([^<]+)/)[1];
+      assert.ok(title.startsWith(`${g.names.en}: where and when to fish`) && !titles.has(title), title); titles.add(title);
+      const answer = seen.indexOf(g.description.en);
+      assert.ok(answer > 0 && answer < seen.indexOf('How to tell it apart'), `${key}: the answer comes first`);
+      assert.match(seen.slice(answer), /Source: .{5,200}checked Dec 22, 2026/, key);
+      assert.match(page, /<a class="adv-button" href="\/\?view=places">Pick a port and plan a day<\/a>/, key);
+      assert.equal(page.match(/<h1>/g).length, 1, key);
+      const spoken = /^(California|Pacific)/.test(g.names.en) ? g.names.en : g.names.en.toLowerCase();
+      for (const question of [`Where can you catch ${spoken}?`, `When is the best time to catch ${spoken}?`]) assert.ok(page.includes(`${question}</h2>`), `${key}: ${question}`);
+      for (const k of g.related) assert.ok(page.includes(`href="/species/${k}"`), `${key} -> ${k}`);
+      for (const part of [...Object.values(g.guide), ...Object.values(g.facts)]) if (part) assert.ok(seen.includes(part), `${key}: ${part}`);
+      assert.doesNotMatch(seen, /\d\/10/, `${key}: no mixed-fish score beside sourced months`);
+      // Rules come only from the rules table. With no row the page says so and links CDFW.
+      const rules = page.split('id="rules"')[1].split('</section>')[0];
+      assert.match(rules, /https:\/\/wildlife\.ca\.gov\//, key);
+      assert.equal(rules.includes('No rule on file for this species yet.'), g.rules_key === null, key);
+      assert.doesNotMatch(seen, /\bfree\b/i, key);
+    }
+    const moved = await get('/species/calico-bass?lang=es', env);
+    assert.deepEqual([moved.status, moved.headers.get('location')], [301, '/species/kelp-bass?lang=es']);
+    assert.ok((await (await get('/species/lingcod', env)).text()).includes('Pick a port and plan a day'), 'the existing pages lead to the planner too');
+    assert.ok(!(await (await get('/species/cowcod', env)).text()).includes('Pick a port and plan a day'), 'a fish to release does not');
+  } finally { sql.close(); }
+});
