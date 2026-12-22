@@ -143,7 +143,6 @@ export const ADVISOR_DLQ_NAME = 'skippercast-advisor-dlq';
 
 export const TURN_TIMEOUT_MS = 45000;          // 01 § request flow: hard stop per message
 export const TIMEOUT_RETRY_SECONDS = 20;
-export const ERROR_NOTICE_MS = 60 * 60000;     // one apology per contact per hour
 export const MAX_BODY = 4000;                  // 02 § advisor_messages.body
 // TA-A6: the consumer's own texts come from catalog/advisor/strings.json in the contact's language; these are the English ones.
 export const WARM_UP_TEXT = t('en', 'warming_up');
@@ -1013,6 +1012,12 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     }
   }
 
+  // The first try failed, and the model may be down for minutes: say so now, and where to go in danger (AGE-6621). Not when no
+  // other try follows (runInline, so in the web chat), in public, or to someone who opted out.
+  const stillWorking = async (): Promise<void> => {
+    if ((message.attempts ?? 1) > 1 || deps.redelivers === false || contact.status !== 'active' || isStop(row) || row.channel === 'instagram_comment') return;
+    out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
+  };
   const handler = deps.handler ?? warmUpHandler;
   let result: EngineResult | typeof TIMED_OUT;
   try {
@@ -1020,6 +1025,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   } catch (error) {
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
+    await stillWorking();
     advisorLog('error', 'advisor_turn_failed', {attempt: message.attempts, reason: why});
     message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
     out.retried++; turn(env, started, deps, message, 'error', 'retried'); return;
@@ -1028,7 +1034,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     if ((message.attempts ?? 1) <= 1) {
       // First attempt over the hard stop: tell the person, retry once (01 § request flow).
       await setStatus(db, id, 'queued', ['processing'], 'timeout');
-      if (contact.status === 'active') out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
+      await stillWorking();
       advisorLog('warn', 'advisor_turn_timeout', {attempt: message.attempts});
       message.retry({delaySeconds: TIMEOUT_RETRY_SECONDS});
       out.retried++; turn(env, started, deps, message, 'timeout', 'timeout'); return;
@@ -1105,7 +1111,8 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
 }
 
 /**
- * The apology text, at most once per contact per hour: claimed atomically on
+ * The apology text, unless one went out since this message came in: it
+ * covered this one too (AGE-6621). Claimed atomically on
  * advisor_contacts.last_error_notice_at, then sent through the same idempotent
  * outbound row (key 'error'). Never to a stopped or blocked contact, and not
  * while replies are switched off.
@@ -1114,9 +1121,8 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
   if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
-  const now = clock(deps);
-  const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
-    .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
+  const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<?)')
+    .bind(iso(deps), contact.id, row.created_at).run();
   if (!claim.meta.changes) return false;
   return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
 }
@@ -1124,7 +1130,7 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
 /**
  * Dead-letter consumer: a message lands here after max_retries failed turns.
  * Every message is acknowledged; its inbound row is marked failed and the
- * contact gets the apology (throttled hourly), but not for a STOP. Counts are logged, never ids.
+ * contact gets the apology, but not for a STOP. Counts are logged, never ids.
  */
 export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessage>, env: Env, deps: ConsumerDeps = {}): Promise<{dead: number; failed: number; apologies: number}> {
   let failed = 0, apologies = 0;
@@ -1160,7 +1166,7 @@ export async function runInline(env: Env, messageId: string, deps: ConsumerDeps 
   const batch = {queue: ADVISOR_QUEUE_NAME, messages: [message], ackAll() {}, retryAll() { retried = true; }} as unknown as MessageBatch<AdvisorMessage>;
   // TA-C4: nothing re-delivers an inline message, so a failed download is final at once.
   // TA-M1: nor can it wait for the media job's public.jpg (derivedWaits 0).
-  const result = await consumeAdvisor(batch, env, {mediaRetries: 0, derivedWaits: 0, ...deps});
+  const result = await consumeAdvisor(batch, env, {mediaRetries: 0, derivedWaits: 0, redelivers: false, ...deps});
   if (retried) {
     const dead = await consumeAdvisorDeadLetters({...batch, queue: ADVISOR_DLQ_NAME} as MessageBatch<AdvisorMessage>, env, deps);
     result.failed += dead.failed; result.sends += dead.apologies;

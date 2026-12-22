@@ -56,7 +56,7 @@ One row per person (phone number) or web visitor.
 | `messages_today` | integer | rolling counter reset by date in `messages_day` |
 | `messages_day` | text, nullable | `YYYY-MM-DD` (America/Los_Angeles) the counter belongs to |
 | `last_seen_at` | text | |
-| `last_error_notice_at` | text, nullable | throttles the "something went wrong" text |
+| `last_error_notice_at` | text, nullable | when the last "something went wrong" text went out: one covers every message sent before it |
 | `created_at` | text | |
 | `updated_at` | text | |
 

@@ -61,7 +61,7 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction} from './safety.ts';
+import {claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
 import {mayBeDanger} from './danger.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
@@ -290,14 +290,19 @@ export interface ModelTurn {
   advisory?: {line: string; events: string[]} | null;
   /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
   stop?: boolean;
+  /** A step before the last one sent the person to 911, or said help was called. `text` is only the last step's (AGE-6621). */
+  toldEarlier?: boolean;
 }
+// A reply the model finished, or a step it goes on from. Anything else (max_tokens, refusal, a full context window) is cut off.
+const FINISHED = new Set(['end_turn', 'stop_sequence', 'tool_use', 'pause_turn']);
 
 /**
  * Claude with tools: at most MAX_TOOL_ROUNDS executed tool rounds; a fifth
  * tool_use is not executed (outcome 'tool_loop'). pause_turn continues the
  * assistant turn (as lookupBoat does) up to MAX_PAUSES times. 429/529 are
  * retried once after 2 s; any other HTTP error throws (the consumer retries
- * the message). A response stopped at MAX_TOKENS ends the loop with outcome
+ * the message), unless an earlier step sent the person to 911. A response the
+ * model did not finish (MAX_TOKENS, a refusal) ends the loop with outcome
  * 'cut_off'. The 30 s budget ends it with outcome 'budget'; the
  * consumer's hard-stop signal aborts it with an error.
  */
@@ -312,8 +317,9 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   // No temperature, top_p or top_k: the default model returns a 400 for them.
   const request = {model: settings.model, max_tokens: MAX_TOKENS, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
-  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
+  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '', toldEarlier = false;
   let advisory: ModelTurn['advisory'] = null;
+  const end = (text: string, outcome: ModelTurn['outcome']): ModelTurn => ({text, toolsCalled, usableRules, actions, outcome, advisory, toldEarlier});
 
   async function call(): Promise<ApiResponse> {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -352,16 +358,17 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       const optOut = uses.find(use => use.name === 'stop_texts');
       if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
       // An answer cut off at the limit: its text may stop mid-sentence and its tool call may be incomplete, so runTurn sends neither.
-      if (data.stop_reason === 'max_tokens') return {text: raw.trim(), toolsCalled, usableRules, actions, outcome: 'cut_off', advisory};
+      if (!FINISHED.has(data.stop_reason ?? 'end_turn')) return end(raw.trim(), 'cut_off');
       if (raw.trim()) lastText = raw.trim();
       if (data.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
         pauses++; carry = raw;
         messages.push({role: 'assistant', content});
         continue;
       }
-      if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
-      if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
+      if (data.stop_reason !== 'tool_use' || !uses.length) return end(lastText, 'ok');
+      if (rounds >= MAX_TOOL_ROUNDS) return end(lastText, 'tool_loop');
       rounds++;
+      toldEarlier ||= sendsForHelp(raw);
       const results: unknown[] = [];
       for (const use of uses) {
         const out = await dispatchTool(use.name!, use.input, ctx, tools);
@@ -377,7 +384,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }
   } catch (error) {
-    if (error instanceof BudgetSpent) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'budget', advisory};
+    if (error instanceof BudgetSpent) return end(lastText, 'budget');
+    if (toldEarlier && !signal?.aborted) return end('', 'cut_off');   // the 911 text now, not another try in 20 s
     throw error;
   }
 }
@@ -653,13 +661,13 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // Half an answer can lose its warning (AGE-6621): none of it is sent, first aid included. One that was sending the person to 911, or
   // said help was called, becomes the fixed text; any other the check-back line below, also when the model had asked for a review.
   const cutOff = turn.outcome === 'cut_off';
-  if (cutOff) reply = claimedAction(reply) === 'dispatch' || emergencyDuringReview(reply, language) ? emergency[language] : '';
+  if (cutOff) reply = turn.toldEarlier || sendsForHelp(reply) ? emergency[language] : '';
   // The model cannot issue receipts, even after a successful dispatchTool:
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
   const reviewing = !cutOff && (claim === 'review' || turn.toolsCalled.includes('escalate'));
-  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
+  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && (emergencyDuringReview(reply, language) ?? (turn.toldEarlier ? emergency[language] : null));
   if (urgent) {
     reply = urgent;
   } else if (reviewing) {
@@ -701,6 +709,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
+  // An earlier step sent them to 911 and the last one, written after a lookup, does not say so (AGE-6621).
+  if (turn.toldEarlier && !/\b9-?1-?1\b/.test(reply)) reply = `${emergency[language]} ${reply}`;
   const resolved = resolveLinks(reply, settings.publicBase);
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';

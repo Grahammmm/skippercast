@@ -83,7 +83,7 @@ total per message, after which the person gets "Still working on that, one
 moment" and the message is retried once with `retry({delaySeconds: 20})`.
 The handler receives an `AbortSignal` that fires at the hard stop (pass it to
 every `fetch`). If the retry also runs past 45 s the message is marked
-`failed` and the contact gets the hourly-throttled apology, as on the
+`failed` and the contact gets the apology, as on the
 dead-letter path. Without a queue (`runInline`) nothing retries, so a failed
 or timed-out turn goes straight to that dead-letter handling.
 
@@ -279,9 +279,14 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
 - A send that fails after the provider accepted it (timeout) is marked
   `unknown`; the next cron run reconciles by querying the provider
   (BlueBubbles `GET /api/v1/message/:guid`, Twilio message status) before any retry.
+- The first time a turn fails, the contact gets "Still working on that, one
+  moment. In danger? Call 911." (key `still-working`, once per message), because
+  the model may be down for minutes. Not where nothing tries again (the web chat),
+  not for a STOP or a public comment (AGE-6621).
 - The DLQ consumer logs counts and acks; the contact gets one apology text
-  ("Sorry, something went wrong on my end. Please send that again.") at most
-  once per hour, recorded in `advisor_contacts.last_error_notice_at`.
+  ("Sorry, something went wrong on my end. Please send that again."), unless one
+  went out since that message came in, recorded in
+  `advisor_contacts.last_error_notice_at`.
 - The relay watchdog (`cron.ts`): every 15 minutes `GET {BLUEBUBBLES_URL}/api/v1/ping`;
   three consecutive failures write `job_state` key `advisor.relay` = `down`, log an error
   line (Cloudflare alerting picks it up like the trip watchdog), and the

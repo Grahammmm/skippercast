@@ -103,6 +103,11 @@ headers and `pause_turn` handling as `lookupBoat`):
   `conversation` review opens with reason `cut_off` (AGE-6621), also when the
   model had asked for a review itself. If it was sending the person to 911, or
   said help was called, they get the fixed emergency text, never its first aid.
+  The same for every other way the API stops before the end (`refusal`, a full
+  context window).
+- The reply is the last step's text. If a step before it, beside a tool call, sent
+  the person to 911 or the Coast Guard and the reply does not name 911, the fixed
+  emergency text goes in front, also when the API then fails (AGE-6621).
 - No `temperature`: Claude Sonnet 5 returns a 400 for it.
 - Loop: at most 4 tool rounds, 30 s total; a fifth `tool_use` is not
   executed: the last text is the reply or, if none, "Let me check on that and

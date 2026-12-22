@@ -226,20 +226,27 @@ dbTest('a picture that cannot go does not take the words with it', async () => {
 
 // 04 § As built: 429 and 529 are retried once, any other HTTP error throws so the consumer retries the message.
 // 01 § Idempotency: the dead-letter consumer sends one apology.
-dbTest('a model that keeps failing: every delivery is retried, nothing is sent, then the dead letter apologises once', async () => {
+dbTest('a model that keeps failing: the first failure says so and names 911, every delivery is retried, then the dead letter apologises once', async () => {
   for (const [status, calls] of [[500, 1], [529, 2]]) {
     const l = line();
     await l.known();
     l.model = async () => reply(status, {type: 'error'});
     const question = await l.text(QUESTION);
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.equal(await l.run(question, attempt), 'retry', `${status}, attempt ${attempt}`);
+    const wait = t('en', 'still_working'), sorry = noAnswer('en', 'apology', 'sms');
     assert.equal(l.asked, MAX_ATTEMPTS * calls);
-    assert.deepEqual(l.handset, []);
+    assert.deepEqual(l.handset, [wait]);
     await l.dead(question); await l.dead(question);
-    assert.deepEqual(l.handset, [noAnswer('en', 'apology', 'sms')]);
+    assert.deepEqual(l.handset, [wait, sorry]);
     assert.equal(l.row(question).status, 'failed');
     assert.equal(await l.run(question, 1), 'ack', 'a stray copy is dropped');
-    assert.equal(l.handset.length, 1);
+    assert.equal(l.handset.length, 2);
+    // Still down a minute later: the next text is not met with silence (AGE-6621).
+    const next = await l.text('bilge pump cant keep up, stern is low');
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) await l.run(next, attempt);
+    await l.dead(next);
+    assert.deepEqual(l.handset, [wait, sorry, wait, sorry]);
+    assert.match(wait, /In danger\? Call 911\./);
   }
 });
 
@@ -285,7 +292,7 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   const lost = await failing.text(DANGER);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.equal(await failing.run(lost, attempt), 'retry');
   await failing.dead(lost);
-  assert.deepEqual(failing.handset, [help, noAnswer('en', 'apology', 'sms')]);
+  assert.deepEqual(failing.handset, [help, t('en', 'still_working'), noAnswer('en', 'apology', 'sms')]);
 
   const slow = await known(), never = gate();
   slow.model = async () => { await never.wait; return answer('Too late.'); };
@@ -380,7 +387,7 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   assert.equal(await fresh.run(first), 'retry');
   fresh.model = async () => answer(KNOT);
   assert.equal(await fresh.run(first, 2), 'ack');
-  assert.deepEqual([fresh.handset[0], fresh.handset[1], fresh.handset.at(-1)], [help, t('en', 'welcome'), KNOT]);
+  assert.deepEqual([...fresh.handset.slice(0, 3), fresh.handset.at(-1)], [help, t('en', 'still_working'), t('en', 'welcome'), KNOT]);
   assert.equal(fresh.handset.filter(body => body === help).length, 1);
 
   // The clear cases need no answer. A refused send is tried again under the same key.
