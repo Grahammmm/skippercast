@@ -8,8 +8,7 @@ ones now need somebody to act.
 """
 from datetime import datetime, timedelta, timezone
 
-UNREACHABLE_LIMIT = timedelta(hours=72)
-CHANGED_LIMIT = timedelta(hours=48)
+LIMITS = {'changed': timedelta(hours=48), 'unreachable': timedelta(hours=72)}
 
 
 def _since(value, now):
@@ -37,27 +36,25 @@ def carry(health, previous, now):
     needed = {source for rows in groups.values() for row in rows for source in row['required_sources']}
     problems = []
     for ident, check in health.get('checks', {}).items():
-        if check['status'] in ('unchanged', 'out-of-scope'):
+        if check['status'] == 'unchanged':
             continue
         before = old.get(ident)
         before = before if isinstance(before, dict) else {}
-        unreachable = check['status'] == 'unavailable'
-        if unreachable:
-            started = _since(before.get('unreachable_since'), now)
-            check['unreachable_since'] = _stamp(started)
-            if before.get('changed_since'):
-                check['changed_since'] = before['changed_since']
-        else:
-            started = _since(before.get('changed_since'), now)
-            check['changed_since'] = _stamp(started)
-        if ident not in needed:
+        if check['status'] == 'out-of-scope':
+            # Not read today, so nothing is cleared: the clocks wait for the source to be in scope again.
+            check.update({key: before[key] for key in ('changed_since', 'unreachable_since') if before.get(key)})
             continue
-        late = now - started > (UNREACHABLE_LIMIT if unreachable else CHANGED_LIMIT)
+        clocks = {}
         # A change seen before the source went dark is still waiting for its review.
-        if unreachable and check.get('changed_since'):
-            late = late or now - _since(check['changed_since'], now) > CHANGED_LIMIT
-        problems.append({'id': ident, 'problem': 'unreachable' if unreachable else 'changed',
-                         'hours': int((now - started).total_seconds() // 3600), 'stale': late})
+        if check['status'] != 'unavailable' or before.get('changed_since'):
+            clocks['changed'] = _since(before.get('changed_since'), now)
+        if check['status'] == 'unavailable':
+            clocks['unreachable'] = _since(before.get('unreachable_since'), now)
+        for problem, started in clocks.items():
+            check[f'{problem}_since'] = _stamp(started)
+            if ident in needed:
+                problems.append({'id': ident, 'problem': problem, 'hours': int((now - started).total_seconds() // 3600),
+                                 'stale': now - started > LIMITS[problem]})
     late = {p['id'] for p in problems if p['stale']}
     expired = not health.get('valid_for_current_date')
     if expired or late:

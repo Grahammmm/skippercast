@@ -1,6 +1,8 @@
 """The clocks that say when a changed or unreachable rules source needs somebody (AGE-7408)."""
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from scripts.report_regulations import _status_line
 from skippercast.pipeline.rules_watch import carry
 
@@ -37,6 +39,20 @@ def test_unreachable_has_72_hours_and_only_a_matching_read_clears_a_change():
     assert run(['changed', 'changed', 'unavailable', 'changed'])['state'] == 'stale'
     assert run(['changed', 'changed', 'changed', 'unavailable'])['state'] == 'stale'
     assert run(['changed', 'changed', 'changed', 'unchanged', 'changed'])['state'] == 'changed-needs-review'
+
+
+@pytest.mark.parametrize('status, problem', [('changed', 'changed'), ('unavailable', 'unreachable')])
+def test_leaving_the_scope_and_coming_back_does_not_restart_either_clock(status, problem):
+    watch = run([status, 'out-of-scope', 'out-of-scope', 'out-of-scope', status])
+    assert watch['state'] == 'stale'
+    assert watch['sources'] == [{'id': 'used', 'problem': problem, 'hours': 96, 'stale': True}]
+
+
+def test_a_changed_source_that_goes_dark_reports_the_clock_that_made_it_stale():
+    watch = run(['changed'] * 4 + ['unavailable'])
+    assert watch['sources'] == [{'id': 'used', 'problem': 'changed', 'hours': 96, 'stale': True},
+                                {'id': 'used', 'problem': 'unreachable', 'hours': 0, 'stale': False}]
+    assert _status_line('morro-bay', watch) == '- morro-bay: stale (used changed 96 h; used unreachable 0 h)'
 
 
 def test_an_ended_review_period_is_stale_and_an_unreadable_previous_receipt_restarts_the_clock():
