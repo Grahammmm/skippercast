@@ -46,7 +46,7 @@ fi
 # Copy this cycle's files into the published tree, push it and confirm that the site serves it.
 publish() {
   cp var/live/latest.json var/live/habitat-health.json var/live-published/
-  # Not there yet in the first cycle of a job: the last published summary stays.
+  # Not there before the first good run of a job: the last published summary stays.
   if [ -f var/live/intelligence-health.json ]; then
     cp var/live/intelligence-health.json var/live-published/
   fi
@@ -86,9 +86,12 @@ PY
 }
 
 publish
-# The intelligence layers take about half an hour. The readings are out by now, and a failure keeps the last layers.
+# The intelligence layers take about half an hour, and the readings are out by now. They are collected in a folder of
+# their own: a failed run leaves part of its files there, and the last published layers stay whole.
 if [ "$intelligence" = 1 ] || [ ! -f var/live/intelligence-health.json ]; then
-  if python scripts/refresh_regions.py intelligence --output var/live --previous-root var/live-published; then
+  rm -rf var/live-intelligence
+  if python scripts/refresh_regions.py intelligence --output var/live-intelligence --previous-root var/live-published; then
+    cp -R var/live-intelligence/. var/live/
     publish
   else
     echo "::warning title=Intelligence layers::refresh failed; regions keep their last published intelligence.json"

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,12 +20,15 @@ from tests._support import NOW, ROOT
 PYTHON = '''#!/usr/bin/env bash
 case "$*" in
   "scripts/refresh_regions.py live "*)
-    mkdir -p var/live/regions/morro-bay; echo '{}' > var/live/latest.json; echo readings >> "$STEPS" ;;
+    mkdir -p var/live/regions/morro-bay; echo '{"regions": []}' > var/live/regions/index.json
+    echo '{"completed_at": "now", "sources": {}, "health": {"issues": []}}' > var/live/latest.json; echo readings >> "$STEPS" ;;
   "scripts/refresh_regions.py habitat "*)
-    echo '{}' > var/live/habitat-health.json; echo habitat >> "$STEPS" ;;
+    echo '{"regions": []}' > var/live/habitat-health.json; echo habitat >> "$STEPS" ;;
   "scripts/refresh_regions.py intelligence "*)
+    mkdir -p "$4/regions/morro-bay"; echo '{"regions": []}' > "$4/intelligence-health.json"
+    echo "${LAYERS:-new}" > "$4/regions/morro-bay/intelligence.json"
     if [ -n "${FAIL_INTELLIGENCE:-}" ]; then echo 'intelligence failed' >> "$STEPS"; exit 1; fi
-    echo '{}' > var/live/intelligence-health.json; echo intelligence >> "$STEPS" ;;
+    echo intelligence >> "$STEPS" ;;
   scripts/check_saved_trips.py) echo trips >> "$STEPS" ;;
 esac
 '''
@@ -94,25 +98,34 @@ class RhythmTests(unittest.TestCase):
 class CycleOrderTests(unittest.TestCase):
     """The slow intelligence layers never hold back the buoy readings."""
 
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = root = Path(directory.name)
+        for folder in ('scripts', 'bin', 'docs', 'var/live'):
+            (root / folder).mkdir(parents=True)
+        for name in ('live_cycle.sh', 'live_loop.py', 'report_conditions.py'):
+            shutil.copy(ROOT / 'scripts' / name, root / 'scripts')
+        (root / 'scripts/publish_branch_snapshot.sh').write_text(SNAPSHOT)
+        for name in ('publish_forecasts.sh', 'publish_branch_r2.sh'):
+            (root / 'scripts' / name).write_text('')
+        (root / 'docs/live-conditions.md').write_text('')
+        (root / 'bin/python').write_text(PYTHON)
+        (root / 'bin/python').chmod(0o755)
+
+    def run_job(self, *command, **env):
+        steps = self.root / 'steps'
+        steps.write_text('')
+        env = {**os.environ, 'PATH': f'{self.root / "bin"}{os.pathsep}{os.environ["PATH"]}', 'STEPS': str(steps), **env}
+        for name in ('FEEDS_PUBLIC_BASE', 'GITHUB_STEP_SUMMARY'):
+            env.pop(name, None)
+        done = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr, steps.read_text().splitlines()
+
     def cycle(self, *args, summary=False, **env):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for folder in ('scripts', 'bin', 'docs', 'var/live'):
-                (root / folder).mkdir(parents=True)
-            shutil.copy(ROOT / 'scripts/live_cycle.sh', root / 'scripts')
-            (root / 'scripts/publish_branch_snapshot.sh').write_text(SNAPSHOT)
-            for name in ('publish_forecasts.sh', 'publish_branch_r2.sh'):
-                (root / 'scripts' / name).write_text('')
-            (root / 'docs/live-conditions.md').write_text('')
-            (root / 'bin/python').write_text(PYTHON)
-            (root / 'bin/python').chmod(0o755)
-            if summary:
-                (root / 'var/live/intelligence-health.json').write_text('{}')
-            steps = root / 'steps'
-            env = {**os.environ, 'PATH': f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}', 'STEPS': str(steps), **env}
-            env.pop('FEEDS_PUBLIC_BASE', None)
-            done = subprocess.run(['bash', 'scripts/live_cycle.sh', *args], cwd=root, env=env, capture_output=True, text=True)
-            return done.returncode, done.stdout + done.stderr, steps.read_text().splitlines()
+        if summary:
+            (self.root / 'var/live/intelligence-health.json').write_text('{}')
+        return self.run_job('bash', 'scripts/live_cycle.sh', *args, **env)
 
     def test_readings_are_published_before_intelligence_starts(self):
         code, output, steps = self.cycle('--intelligence', summary=True)
@@ -129,6 +142,25 @@ class CycleOrderTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertEqual(steps, ['readings', 'habitat', 'publish', 'intelligence failed', 'trips'])
         self.assertEqual(output.count('::warning title=Intelligence layers::'), 1)
+
+    def test_a_half_finished_intelligence_run_is_never_published(self):
+        layers = self.root / 'var/live-published/regions/morro-bay/intelligence.json'
+        self.cycle('--intelligence', LAYERS='whole')
+        code, output, steps = self.cycle('--intelligence', '--skip-trips', LAYERS='half', FAIL_INTELLIGENCE='1')
+        self.assertEqual((code, steps[-1]), (0, 'intelligence failed'), output)
+        self.assertEqual(self.cycle('--skip-trips')[2], ['readings', 'habitat', 'publish'])
+        self.assertEqual(layers.read_text(), 'whole\n')
+
+    def test_a_job_without_a_good_run_yet_tries_again_and_publishes_nothing_of_the_failed_one(self):
+        self.cycle('--intelligence', LAYERS='half', FAIL_INTELLIGENCE='1')
+        self.assertEqual(list((self.root / 'var/live-published').rglob('intelligence*')), [])
+        self.assertEqual(self.cycle('--skip-trips')[2], ['readings', 'habitat', 'publish', 'intelligence', 'publish'])
+
+    def test_the_loop_stays_green_when_the_first_intelligence_run_of_a_job_fails(self):
+        code, output, steps = self.run_job(sys.executable, 'scripts/live_loop.py', '--once', '--skip-trips', FAIL_INTELLIGENCE='1')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(steps, ['readings', 'habitat', 'publish', 'intelligence failed'])
+        self.assertIn('::warning title=Degraded source::intelligence-health.json was not produced', output)
 
     def test_cycle_without_intelligence_publishes_once(self):
         code, output, steps = self.cycle('--skip-trips', summary=True)
