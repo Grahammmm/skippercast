@@ -627,19 +627,20 @@ dbTest('a held text whose last look came too late waits for the next tick; a sen
 
 // The wait can only delay a STOP, never lose it, and nothing new is handed over during it.
 dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async ctx => {
-  // Time passes only for the database, whose clock judges the wait: every mark and note gets older by the time slept.
+  // Time passes only for the database, whose clock judges the wait: every mark and note gets older by the time slept. The real
+  // time a try took is taken off again, so a busy machine does not end the wait early.
   const real = globalThis.setTimeout, stamp = "'%Y-%m-%dT%H:%M:%fZ'";
-  let slept = 0, current = null, meanwhile = null;
+  let slept = 0, current = null, meanwhile = null, last = 0;
   const pass = seconds => { for (const [table, column] of [['advisor_messages', 'sent_at'], ['job_state', 'value'], ['job_state', 'updated_at']])
-    current.sql.prepare(`UPDATE ${table} SET ${column}=strftime(${stamp},${column},'-${seconds} seconds') WHERE ${table === 'job_state' ? "key LIKE 'advisor.stopwait.%'" : 'send_until IS NOT NULL'}`).run(); };
-  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); pass(ms / 1000); await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
+    current.sql.prepare(`UPDATE ${table} SET ${column}=strftime(${stamp},${column},'${(-seconds).toFixed(3)} seconds') WHERE ${table === 'job_state' ? "key LIKE 'advisor.stopwait.%'" : 'send_until IS NOT NULL'}`).run(); };
+  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); const at = performance.now(); pass((ms - at + last) / 1000); last = at; await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
   ctx.after(() => { globalThis.setTimeout = real; });
   const marked = async (sentAt, {status = 'sending', until = iso(T0)} = {}) => {
     const l = line();
     await l.known();
     l.sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('m1',?,'out','sms','On its way.',?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',${sentAt}))`)
       .run(l.contact().id, status, iso(T0), until);
-    slept = 0; meanwhile = null; current = l;
+    slept = 0; meanwhile = null; current = l; last = performance.now();
     return l;
   };
   const stops = l => l.sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE body='STOP'").get().n;
