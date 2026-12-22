@@ -2,6 +2,7 @@
 collected, so on 2026-12-17 (PDO index) and 2026-12-21 (CoastWatch ERDDAP) no forecast, tide or advisory went out.
 Offline: the default HTTP session is replaced and the clock is moved by hand."""
 from datetime import datetime, timezone
+import json
 import re
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from skippercast import http
 from skippercast.pipeline import collect
 from skippercast.platform.contracts import REPO
+from tests.unit import test_collect_gliders as gliders, test_collect_hab_sampling as habs, test_collect_ifcb_imaging as ifcb
 
 NOW = datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)
 PDO = collect.CLIMATE_INDICES['climate-pdo']
@@ -163,6 +165,60 @@ def test_slow_answers_stop_the_optional_sources_twelve_minutes_into_a_run(clock)
     assert (late['status'], late['data'], late['data_retrieved_at']) == ('retained', LAST['data'], LAST['data_retrieved_at'])
     assert late['issue'] == 'RuntimeError: Not asked: optional sources stop 12 minutes into a run'
     assert ask(provider, TIDES, 'prediction')['status'] == ask(provider, RULES, 'page-watch')['status'] == 'ok'
+
+
+SANTA_CRUZ = 'santa-cruz-monterey-bay'
+# Kind -> (answers by a part of the URL, the read that ends at 12 minutes). Each loader lists an item it could not read
+# and goes on, so it has half a layer by then: one glider of two, one pier of two, one camera of two.
+HALF_READ = {
+    'glider': ({'allDatasets': gliders.INDEX, 'sp999-later': gliders.HEAD + gliders.SPRAY_UNITS + gliders.rows(
+        1, '2026-12-10T19:00:00Z', 36.75, -122.15, [(3.0, 18.0, 33.7, 1, 1)] * 4), 'sp055-': gliders.SPRAY}, 'sp999-later'),
+    'hab-sampling': ({'HABs-SantaCruzWharf': habs.LIVE['CalPolyPier'], 'HABs-MontereyWharf': habs.LIVE['CalPolyPier']}, 'HABs-SantaCruz'),
+    'ifcb-imaging': ({f'{call}?dataset={site}': json.dumps(answer) for site in collect.IFCB_SITES[SANTA_CRUZ] for call, answer in
+                      (('most_recent_bin', ifcb.latest('2026-12-08T21:07:22Z')), ('concentration', ifcb.series(ifcb.WHARF)))},
+                     'concentration?dataset=santa-cruz'),
+}
+
+
+@pytest.mark.parametrize('kind', HALF_READ)
+def test_a_layer_half_read_at_the_limit_keeps_its_last_whole_copy(monkeypatch, clock, kind):
+    now, (answers, last_in_time) = gliders.NOW, HALF_READ[kind]
+    asked, loaders = [], {}
+
+    class Session:
+        cache = None
+
+        def get(self, url, **_options):
+            asked.append(url)
+            clock['t'] += 720 * (last_in_time in url and limited)
+            body = next(text for part, text in answers.items() if part in url).encode()
+            return http.Response(url, url, 200, http.Headers(), body, http.Receipt(url=url, status=200))
+
+    def job(ident, name, kind, url, max_age, loader, now, previous=None, client_factory=None):
+        loaders[kind] = loader
+        return {'id': ident, 'kind': kind, 'status': 'ok', 'data': {}}
+
+    original = collect.settings
+    with monkeypatch.context() as patch:
+        patch.setattr(collect, 'settings', lambda region: {**original(region), 'report_ports': {}})
+        patch.setattr(collect, 'grid_loader', lambda *_args: None)
+        patch.setattr(collect, 'source', job)
+        collect.collect(now, region_id=SANTA_CRUZ)
+
+    def layer(previous=None):
+        collect.begin_run(now)
+        return collect.source(kind, kind, kind, 'https://example.gov', 21 * 24, loaders[kind], now, previous,
+                              client_factory=lambda clock: collect.Client(clock, session=Session()))
+    limited = False
+    whole = layer()
+    items = whole['data']['gliders' if kind == 'glider' else 'sites']
+    assert whole['status'] == 'ok' and len(items) == 2
+    reads, limited = len(asked), True
+    late = layer({**LAST, 'data': whole['data']})
+    assert reads < len(asked) < 2 * reads  # some reads answered, then no more were sent
+    assert (late['status'], late['data'], late['data_retrieved_at']) == ('retained', whole['data'], LAST['data_retrieved_at'])
+    assert late['issue'] == 'RuntimeError: Not asked: optional sources stop 12 minutes into a run'
+    assert (layer()['status'], layer()['data']) == ('failed', None)  # no earlier copy: half a layer is not shown as a whole one
 
 
 def test_the_limit_leaves_time_to_finish_and_publish():

@@ -255,6 +255,7 @@ class Client:
         self.session = session if session is not None else http.default_session()
         self.cache = cache  # ... keeps the session's own conditional-GET cache
         self.optional = False  # set by `source`; only the daily run's time limits read it
+        self.out_of_time = None  # the refusal of an optional read past the run's time limit; `source` reads it
 
     def _record(self, url, receipt, error=None):
         """Append one receipt row per attempt; returns the last row."""
@@ -299,7 +300,12 @@ class Client:
         options = {"timeout": 25, "attempts": 3 if coastwatch else 2} | ({} if self.cache is ... else {"cache": self.cache})
         run = _RUNS.get(self.now)
         if run:
-            options |= run.terms(endpoint.hostname, self.optional)
+            try:
+                options |= run.terms(endpoint.hostname, self.optional)
+            except RuntimeError as error:
+                if self.optional:
+                    self.out_of_time = error
+                raise
         began = _clock()
         try:
             if endpoint.netloc == noaa21_chlorophyll.HOST and self.cache is ...:
@@ -373,6 +379,10 @@ def source(ident, name, kind, url, max_age, loader, now, previous=None, client_f
               "max_age_hours": max_age, "status": "failed", "data": None}
     try:
         data = loader(client)
+        # A loader that lists what it could not read (gliders, HAB and IFCB sites) returns what it had when time ran out.
+        out_of_time = getattr(client, "out_of_time", None)
+        if out_of_time is not None:
+            raise out_of_time
         # Loader output stays provisional until every post-load check has passed.
         fresh = dict(data=data, status="ok", last_success_at=stamp(), data_retrieved_at=stamp())
         sample = data.get("sample_at") or data.get("issued_at")
