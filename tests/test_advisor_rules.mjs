@@ -98,6 +98,43 @@ dbTest('get_rules does not mix Northern and Central/Southern vermilion limits', 
   }
 });
 
+// AGE-915: from 2027 the federal limit beyond 3 nm is 2 while the table's Northern rows still say 4 (state waters). The
+// qualification travels in dated_rules, which the note budget never cuts.
+dbTest('get_rules: a Northern vermilion limit of 4 never reaches the model in 2027 without the federal limit of 2', async t => {
+  const now = Date.parse('2026-12-22T18:00:00Z');
+  const {db, sql} = seeded(now), north = ['trinidad-klamath', 'humboldt-bay-cape-mendocino'];
+  for (const id of north) REGIONS[id] = read(`../regions/${id}/region.json`);
+  t.after(() => { sql.close(); for (const id of north) delete REGIONS[id]; });
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const ask = async (region, species_key, date) => (await tool.run({region, species_key, date}, {db, now, contact: {home_port: region}, settings: {}})).result;
+  const federal = r => (r.dated_rules ?? []).filter(d => d.id === 'federal-vermilion-northern-2027');
+  for (const region of ['crescent-city', ...north]) for (const species of ['vermilion', 'rockfish']) {
+    const result = await ask(region, species, '2027-01-02'), label = `${region} ${species}`;
+    assert.ok(JSON.stringify(result).length <= TOOL_RESULT_MAX - 100, label);
+    assert.deepEqual(federal(result).map(d => [d.applies, d.status]), [['yes', 'in_force']], label);
+    assert.match(federal(result)[0].rule, /Beyond 3 nautical miles.*: 2 vermilion.*never quote 4 for a trip beyond 3/, label);
+    assert.ok(result.note.endsWith(DATED_NOTE), label);
+  }
+  // The real imported rows alone, then crowded into the 100-character notes: their own note loses the 2, the dated rule keeps it.
+  sql.exec("DELETE FROM advisor_rules WHERE species_key <> 'vermilion' OR import_origin IS NOT 'ca-rules-2026'");
+  const four = async () => {
+    const result = await ask('crescent-city', 'vermilion', '2027-01-02');
+    assert.equal(federal(result).length, 1);
+    const rows = result.rules.filter(r => r.bag_limit === 4);
+    assert.ok(rows.length > 0, 'the imported row is shown');
+    return rows.map(r => /3 nm: 2 vermilion/.test(r.area_notes));
+  };
+  assert.deepEqual(await four(), [true, true], 'whole notes');
+  const pad = 'Long note. '.repeat(40);
+  sql.prepare(`INSERT INTO advisor_rules SELECT 'pad', region, jurisdiction, species_key, 'zz pad', size_min_in, size_max_in, NULL, ?, season_open, season_close,
+    depth_limit_ft, ?, ?, source_name, source_url, reviewed_at, review_due, status, updated_by, updated_at, import_origin FROM advisor_rules WHERE jurisdiction = 'california-northern' LIMIT 1`).run(pad, pad, pad);
+  assert.ok((await four()).includes(false), 'the short notes drop the federal limit');
+  assert.equal(federal(await ask('crescent-city', 'vermilion', '2026-12-31')).length, 0, 'not before January 1');
+  assert.equal(federal(await ask('morro-bay', 'vermilion', '2027-01-02')).length, 0, 'south of 40° 10\' the table already says 2');
+  assert.equal(federal(await ask('crescent-city', 'lingcod', '2027-01-02')).length, 0, 'only for rockfish');
+});
+
 dbTest('get_rules finds the rules-only fish by ordinary name and by key in the imported dataset', async t => {
   const now = Date.parse('2026-12-10T18:00:00Z');
   const {db, sql} = advisorDatabase();
@@ -389,7 +426,9 @@ test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point th
   const r = datedRules('morro-bay', '2026-11-28')[0];
   assert.equal(r.valid_through, '2026-12-31');
   assert.equal(r.rule, SHARK.rule, 'the approved wording passes through unchanged');
-  assert.match(r.extension, /pending/);
+  // FGC lists the extension's end as April 1, 2026, before its start: no end date is stated as confirmed (AGE-915).
+  assert.match(r.extension, /end date is not confirmed.*check CDFW/);
+  assert.doesNotMatch(r.extension, /2027/);
 });
 
 test('dated rules: the shore-gear rule keeps the approved wording of 14 CCR 28.65(c) (mean high tide line, man-made structures)', () => {

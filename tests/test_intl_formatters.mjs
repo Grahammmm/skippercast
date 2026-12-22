@@ -1,5 +1,5 @@
 // SC1407-04 (#1762 R2): the shared bounded formatter cache (packages/coast/src/date-format.ts) and the nine hot
-// sites that read it (daily.ts dateKey, offsetMinutes, dayInfo, hourText, clockText and the spear sentence;
+// sites that read it, two of them through its table of local hours (daily.ts dateKey, offsetMinutes, dayInfo, hourText, clockText and the spear sentence;
 // verdict.ts local(); RulesCard.tsx RulesLine; PlanView.tsx targetRules). Synthetic and offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -31,6 +31,8 @@ const ORIGINAL = {
   'RulesCard day': ['en-CA', {year: 'numeric', month: '2-digit', day: '2-digit'}],
   'PlanView date': ['en-CA', {year: 'numeric', month: '2-digit', day: '2-digit'}],
 };
+// Read through zonedHour since #1762 R2; the oracle below still answers them with these patterns.
+const SHARED = new Set(['daily dateKey', 'verdict local']);
 const sorted = options => Object.fromEntries(Object.entries(options).sort(([a], [b]) => a < b ? -1 : 1));
 const original = (locale, options) => Object.values(ORIGINAL).some(([l, o]) => l === locale && isDeepStrictEqual(sorted(o), sorted(options)));
 
@@ -121,12 +123,11 @@ test('formatter_native_refusals_do_not_poison_or_evict', async () => {
 
 test('formatter_verdict_source_guard_is_narrow', () => {
   // tests/test_brief_agreement.mjs puts exactly this import and expression back to the old bytes before its digest,
-  // so a changed locale or option at local() no longer matches and breaks that pin.
-  const source = readFileSync(join(ROOT, 'web/brief/verdict.ts'), 'utf8'), [locale, options] = ORIGINAL['verdict local'];
-  const literal = `{${Object.entries(options).map(([k, v]) => `${k}: '${v}'`).join(', ')}}`;
-  assert.equal(source.split(`dateTimeFormat('${locale}', tz, ${literal})`).length, 2);
-  assert.equal(source.split('dateTimeFormat(').length, 2, 'one helper call in verdict.ts');
-  assert.equal(source.split("import {dateTimeFormat} from '../../packages/coast/src/date-format.ts';\n").length, 2);
+  // so any other change at local() no longer matches and breaks that pin.
+  const source = readFileSync(join(ROOT, 'web/brief/verdict.ts'), 'utf8');
+  assert.equal(source.split('const {day: date, hour} = zonedHour(ms, tz);').length, 2);
+  assert.equal(source.split('zonedHour(').length, 2, 'one helper call in verdict.ts');
+  assert.equal(source.split("import {zonedHour} from '../../packages/coast/src/date-format.ts';\n").length, 2);
   assert.doesNotMatch(source, /Intl\.DateTimeFormat/);
 });
 
@@ -143,17 +144,23 @@ const ENTRY = `
   export {regsData} from './web/regs.ts';
   export * as state from './web/state.ts';
   export {render} from 'preact-render-to-string'; export {h} from 'preact';`;
-const record = (name, body) => ({name, setup: b => {
+const record = (name, body, hours) => ({name, setup: b => {
   b.onResolve({filter: /date-format\.ts$/}, args => args.namespace === name ? undefined : {path: HELPER, namespace: name});
   b.onLoad({filter: /.*/, namespace: name}, () => ({resolveDir: ROOT, loader: 'js', contents: `${body}
-    export function dateTimeFormat(locale, timeZone, options) { (globalThis.__sc1407 ??= []).push([locale, timeZone, {...options}]); return make(locale, timeZone, options); }`}));
+    export function dateTimeFormat(locale, timeZone, options) { (globalThis.__sc1407 ??= []).push([locale, timeZone, {...options}]); return make(locale, timeZone, options); }
+    ${hours}`}));
 }});
-const cachedPlugin = record('cached', `import {dateTimeFormat as make} from ${JSON.stringify(HELPER)};`);
+const cachedPlugin = record('cached', `import {dateTimeFormat as make} from ${JSON.stringify(HELPER)};`, `export {zonedHour} from ${JSON.stringify(HELPER)};`);
 const oraclePlugin = record('oracle', `const ORIGINAL = ${JSON.stringify(Object.values(ORIGINAL))};
   const sorted = o => JSON.stringify(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
   function make(locale, timeZone, options) {
     if (!ORIGINAL.some(([l, o]) => l === locale && sorted(o) === sorted(options))) throw Error('not an original pattern: ' + locale + ' ' + JSON.stringify(options));
     return new Intl.DateTimeFormat(locale, {timeZone, ...options});
+  }`, `// dateKey's own pattern for the day, verdict local()'s for the hour, a fresh formatter each time.
+  export function zonedHour(ms, tz) {
+    const read = ([locale, options]) => Object.fromEntries(make(locale, tz, options).formatToParts(new Date(ms)).map(p => [p.type, p.value]));
+    const d = read(ORIGINAL[0]), h = read(ORIGINAL[6]);
+    return {day: d.year + '-' + d.month + '-' + d.day, hour: Number(h.hour), weekday: make('en-US', tz, ORIGINAL[2][1]).format(new Date(ms)).slice(0, 3)};
   }`);
 const bundles = {};
 async function bundle(kind) {
@@ -217,7 +224,7 @@ test('formatter_all_nine_real_sites_match_original', async () => {
     const want = sites(oracle, tz);
     for (const key of Object.keys(want)) assert.ok(isDeepStrictEqual(got[key], want[key]), `${tz} ${key} matches the uncached original patterns`);
     for (const [locale, zone, options] of requests) assert.ok(original(locale, options) && [tz, 'Not/AZone'].includes(zone), `${locale} ${zone} ${JSON.stringify(options)} is an original site pattern`);
-    for (const [name, [locale, options]] of Object.entries(ORIGINAL)) assert.ok(requests.some(([l, , o]) => l === locale && isDeepStrictEqual(sorted(o), sorted(options))), `${name} was exercised`);
+    for (const [name, [locale, options]] of Object.entries(ORIGINAL)) if (!SHARED.has(name)) assert.ok(requests.some(([l, , o]) => l === locale && isDeepStrictEqual(sorted(o), sorted(options))), `${name} was exercised`);
     assert.match(got['daily spear'].summary, /Calmest daylight hour: \d{1,2} (AM|PM) \(/, 'the spear sentence ran with a best hour');
     assert.deepEqual(got.refusals.map(r => r.name), ['RangeError', 'RangeError', 'RangeError', 'RangeError']);
     assert.equal(got.refusals[0].message, 'Invalid date');
@@ -228,4 +235,40 @@ test('formatter_all_nine_real_sites_match_original', async () => {
   for (const tz of Intl.supportedValuesOf('timeZone').slice(0, 130)) cached.dateKey(INSTANTS[0], tz);
   const again = sites(cached, 'America/Los_Angeles'), want = sites(oracle, 'America/Los_Angeles');
   for (const key of Object.keys(want)) assert.ok(isDeepStrictEqual(again[key], want[key]), `after eviction ${key}`);
+});
+
+/** `at` in `tz` as main's localParts, dateKey and verdict local() read it before the shared table: a fresh native formatter. */
+const nativeHour = (at, tz) => {
+  const p = Object.fromEntries(new Native('en-US', {timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short'}).formatToParts(at).map(x => [x.type, x.value]));
+  return {day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, weekday: p.weekday};
+};
+
+test('zoned_hour_matches_intl_for_every_hour_of_a_year_and_across_clock_changes', async () => {
+  const {zonedHour} = await import(`${pathToFileURL(HELPER).href}?instance=${++fresh}`);
+  for (const tz of [...ZONES, 'Asia/Kathmandu', 'Australia/Lord_Howe', 'Pacific/Honolulu']) {
+    for (const at of INSTANTS) for (let twice = 0; twice < 2; twice++) assert.deepEqual({...zonedHour(at.getTime(), tz)}, nativeHour(at, tz), `${tz} ${at.toISOString()}`);
+  }
+  const start = Date.parse('2026-01-01T00:00:00Z'), format = new Native('en-CA', {timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit'});
+  // Over the table's size, so answers after it was emptied are checked too.
+  for (let i = 0; i < 8760; i++) assert.equal(zonedHour(start + i * 3_600_000, 'America/Los_Angeles').day, format.format(start + i * 3_600_000));
+});
+
+test('zoned_hour_formats_an_instant_once_and_its_answer_cannot_be_changed', async () => {
+  const {zonedHour} = await import(`${pathToFileURL(HELPER).href}?instance=${++fresh}`);
+  let calls = 0;
+  Intl.DateTimeFormat = class extends Native { formatToParts(at) { calls++; return super.formatToParts(at); } };
+  try {
+    const at = INSTANTS[0].getTime(), first = zonedHour(at, 'UTC');
+    for (let i = 0; i < 50; i++) assert.equal(zonedHour(at, 'UTC'), first);
+    assert.equal(calls, 1);
+    assert.notEqual(zonedHour(at, 'America/Los_Angeles').hour, first.hour, 'zones are kept apart');
+    zonedHour(at + 1, 'UTC');
+    assert.equal(calls, 3, 'only the exact instant is reused');
+    assert.throws(() => { first.hour = 1; }, TypeError);
+    for (let twice = 0; twice < 2; twice++) {
+      assert.throws(() => zonedHour(NaN, 'UTC'), RangeError);
+      assert.throws(() => zonedHour(undefined, 'UTC'), RangeError, 'a missing instant is never read as now');
+      assert.throws(() => zonedHour(at, 'Not/AZone'), RangeError);
+    }
+  } finally { Intl.DateTimeFormat = Native; }
 });

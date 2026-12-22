@@ -5,6 +5,11 @@ on:
     - cron: "17 4 * * *"
       timezone: America/Los_Angeles
   workflow_dispatch:
+    inputs:
+      only_if_due:
+        description: "Leave the refresh out if another one started in the last 3 hours (the hourly check sets this)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -31,8 +36,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only the hourly check's own request asks this. The concurrency group above has made it wait its turn, so it sees
+  # any push or scheduled run that got in first. If it cannot tell, nothing is refreshed and the next check asks again.
+  due:
+    if: github.ref == 'refs/heads/main' && inputs.only_if_due
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Check that no other refresh went first
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/request_daily_refresh.py --confirm
   refresh:
-    if: github.ref == 'refs/heads/main'
+    needs: due
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.due.result == 'skipped' || needs.due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
