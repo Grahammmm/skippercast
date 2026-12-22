@@ -46,7 +46,7 @@ An issue titled "Published feed is stale: forecast:<model>" means the site still
 
 ## The intelligence layers stalled
 
-An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red.
+An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red. One exception: if the step dies in a new job before it has written `intelligence-health.json`, every cycle is red although the readings are out.
 
 - Find the reason in the latest live run: look for the warning `Intelligence layers` and the lines above it.
 
