@@ -209,7 +209,7 @@
         ]
       },
       "guide": {
-        "where": "Within about 20 miles of shore. Young fish stay off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
+        "where": "Within about 20 miles of shore. Young fish live in the water off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
         "when": "More abundant inshore from July to November.",
         "bait": "They eat plankton and young anchovies and sardines.",
         "eat": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat Pacific mackerel, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier it suggests two and four. Look up the advice for the place you fish."
@@ -313,7 +313,7 @@
       "facts": {
         "scientific": "Morone saxatilis",
         "size": "Largest measured in California: 4 feet and 90 pounds",
-        "range": "In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
+        "range": "British Columbia to far northern Baja California. In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
         "depth": "Generally shallow water"
       },
       "related": [
@@ -461,7 +461,7 @@
       "facts": {
         "scientific": "Tivela stultorum",
         "size": "Up to 7 inches or more",
-        "range": "Now known from Monterey Bay to San Diego, with the northern Channel Islands; once found farther north",
+        "range": "Recorded from Stinson Beach to Baja California Sur. A 2018 to 2019 survey covered Monterey Bay to San Diego; they also live at the northern Channel Islands",
         "depth": "Beach to 80 feet"
       },
       "related": [
@@ -589,7 +589,7 @@
         "where": "Rocky areas and kelp beds, and low hard or soft bottom. Most are shallower than 175 feet.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from December to June, most in December and January.",
         "bait": "They ambush prey. Adults eat crabs and small fish.",
-        "eat": "On open coast without its own local advice, the state suggests women aged 18 to 49 and children eat no more than one serving of brown rockfish a week. Bays and parts of Southern California have separate advice."
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of brown rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/brown-rockfish/",
@@ -639,7 +639,7 @@
         "where": "Rocky reefs, and kelp forests at times. Most live between 10 and 420 feet.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. Off Central and Northern California they spawn from January to June, most in January.",
         "bait": "They eat crustaceans, brittle stars and mollusks.",
-        "eat": "On open coast without its own local advice, the state tells women aged 18 to 49 and children not to eat China rockfish. Bays and parts of Southern California have separate advice."
+        "eat": "On open coast without its own local advice, the state tells women aged 18 to 49 and children not to eat China rockfish, and suggests no more than one serving a week for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/china-rockfish/",
@@ -733,7 +733,7 @@
         "where": "Kelp beds and rocky reefs, mostly shallower than 98 feet.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from February to June off Central California and from March to June in the south.",
         "bait": "They eat crustaceans such as shrimp and amphipods, and small fish, especially young blue rockfish.",
-        "eat": "On open coast without its own local advice, the state suggests women aged 18 to 49 and children eat no more than one serving of kelp rockfish a week. Bays and parts of Southern California have separate advice."
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of kelp rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/kelp-rockfish/",
@@ -782,7 +782,7 @@
         "where": "In and around kelp beds, oil platforms, surfgrass and other structure, from the surface to the bottom.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from December through March, most in January.",
         "bait": "They eat fish, especially young rockfish, and small crustaceans, worms, tunicates, and squid and their relatives.",
-        "eat": "On open coast without its own local advice, the state suggests women aged 18 to 49 and children eat no more than one serving of olive rockfish a week. Bays and parts of Southern California have separate advice."
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of olive rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/olive-rockfish/",
@@ -1211,7 +1211,7 @@
         "where": "Sandy beaches open to the surf, bays, channels and harbors.",
         "when": "June to September, from the state beach guide. They are more abundant along beaches in summer, when they spawn, and may move deeper in winter.",
         "bait": "Mainly small fish and fry, and many small crustaceans, worms and mollusks.",
-        "eat": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat yellowfin croaker. On open coast without its own local advice, it suggests no more than two servings a week for them. Look up the advice for the place you fish."
+        "eat": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat yellowfin croaker, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two for everyone. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/yellowfin-croaker/",
@@ -1219,7 +1219,8 @@
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1291,7 +1292,7 @@
       },
       "guide": {
         "where": "Open sandy beaches and pocket beaches, in the surf. They also use bays and estuaries, in smaller numbers. Females carrying young move into estuaries before they give birth.",
-        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group. It suggests an incoming high tide, early in the morning or in the hour before dusk. For the North Coast, our sources give no best months.",
+        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group. It suggests an incoming high tide, early in the morning or in the hour before dusk. The state says stormy winter seas make them harder to fish for, so catches drop then.",
         "bait": "They eat mostly Pacific mole crabs (sand crabs), amphipods, skeleton shrimp and marine worms, and sometimes small fish. Anglers have reported them feeding on night smelt.",
         "how": "From the beach with hook and line. For light bait or grubs on a Carolina rig, the Central California guide suggests a 7- to 9-foot rod and casting near sand crab beds.",
         "apart": "Compare the back fin. On a redtail the longest spines stand well above the soft rays; on a calico surfperch the two are nearly equal. Barred surfperch have no red in the tail.",
@@ -1344,7 +1345,7 @@
         "bait": "They eat small crustaceans, such as amphipods, sand crabs and shrimp.",
         "how": "With hook and line, from piers and beaches.",
         "apart": "Compare it with a redtail surfperch. A calico has a rounder body, spots as well as broken bars, and back-fin spines about as long as the soft rays. A redtail has much longer spines and usually has bars without spots.",
-        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. Look up the advice for the place you fish."
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings of surfperch a week. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/calico-surfperch/false/",
@@ -1352,7 +1353,8 @@
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1438,7 +1440,7 @@
         "bait": "Adults eat marine worms, crustaceans, snails and other mollusks.",
         "how": "With hook and line from piers, jetties, rocky shores, boats and kayaks. Divers also take them with spears.",
         "apart": "The name misleads: color runs from silvery or tan to orange-brown, to match the bottom. Look for the colored lips and the patch of large scales below the pectoral fin.",
-        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. In San Diego Bay it suggests one for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish."
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. In San Diego Bay it suggests one for women aged 18 to 49 and children, and two for other adults. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and six for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two servings of surfperch for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/black-perch/false/",
@@ -1448,7 +1450,9 @@
         "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1485,7 +1489,7 @@
         "bait": "They eat brittle stars, fish eggs, bryozoans, clams and other bivalves, snails and sea urchins.",
         "how": "With hook and line.",
         "apart": "Look at the stripes. A striped seaperch has orange and blue stripes along its body and blue spots on its head. Rainbow surfperch are both barred and striped, with a dark spot on the anal fin and on the soft part of the back fin.",
-        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. Look up the advice for the place you fish."
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings of surfperch a week. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/striped-seaperch/false/",
@@ -1494,7 +1498,8 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1580,7 +1585,7 @@
         "when": "Summer is when they are in shallow water and estuaries. They spawn from November through February, mostly in December and January, near river mouths and sloughs.",
         "bait": "Small ones eat mostly worms and small crustaceans. Larger ones also eat small fish, such as sardines, sanddabs and surfperch.",
         "how": "With baited hook and line. Sea Grant lists sardines, clams, shrimp, squid and worms as baits.",
-        "apart": "Look at the fins first: no eye-side check works, because the eyes can be on the left or the right. The bold bars on the back and anal fins and the rough, star-shaped scales mark a starry flounder.",
+        "apart": "Look at the fins first: no eye-side check works, because the eyes can be on the left or the right. The bold bars on the back and anal fins and the large, star-shaped scales on the eyed side mark a starry flounder.",
         "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
       },
       "sources": [
