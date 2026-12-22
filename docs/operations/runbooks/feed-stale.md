@@ -44,6 +44,12 @@ An issue titled "Published feed is stale: forecast:<model>" means the site still
 - NOAA runs reach the site about 7 hours after 00, 06, 12 and 18 UTC. ECMWF runs arrive about 9 hours after 00 and 12 UTC, so an ECMWF run up to 22 hours old is normal.
 - If the provider has the run and the live loop is healthy, rebuild with `gh workflow run forecast-tiles.yml --ref main -f force=true`.
 
+## The intelligence layers stalled
+
+An issue titled "Published feed is stale: intelligence" means the buoy readings are current, but the slower map layers for Morro Bay are more than 6 hours old (limit in `catalog/forecast-health.json`). The live cycle publishes the readings first, so a failing intelligence step does not hold them back and does not turn the run red.
+
+- Find the reason in the latest live run: look for the warning `Intelligence layers` and the lines above it.
+
 ## Diagnose (in order)
 
 1. **Is a live run going at all?**
