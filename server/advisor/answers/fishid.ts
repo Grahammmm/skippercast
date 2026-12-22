@@ -20,7 +20,7 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {beforeNextSeason, boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, expired, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
+import {boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, expired, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {inSeason, isDate, isSubRule} from '../score/legal.ts';
 import {localDate, pacificMinute} from './time.ts';
@@ -156,8 +156,7 @@ export function pickRule(rules: readonly Rule[], dates: readonly string[] = []):
  * Of rows of one level, the one whose bag and season hold on these dates, before any named closed window (pickRule): a
  * sub-rule row (isSubRule) inside its window, in either table order; else the first other row. When that row's dated
  * bounds ended before a date (expired: the published feed's rows dated to 2026, or to Mar 31 2027, on a later day; #4544),
- * or it waits for its next season (beforeNextSeason: the feed's sheephead in January, #601), the first other row that itself
- * states a season for every date (statesSeason) is read instead; with none, still the
+ * the first other row that itself states a season for every date (statesSeason) is read instead; with none, still the
  * first (the callers then read it as stale). Else the first row. A first row that states no bag is a gear rule or one kind of
  * the fish ("Crab trap prohibition until 8:01 a.m. Jan 2", "Redtail surfperch"), so the row under the fish's own name with a
  * bag is read before it (#590: the January crab reply read "opens Nov 7; closing date not listed").
@@ -167,7 +166,7 @@ export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): 
   const others = rows.filter(r => !isSubRule(r));
   const named = (r: Rule) => r.bag_limit !== null && Boolean(r.species_key) && (r.species_label ?? '').toLowerCase().startsWith(r.species_key.replaceAll('-', ' '));
   const own = others[0]?.bag_limit === null ? others.filter(named) : [], pool = own.length ? own : others, first = pool[0];
-  const later = first && dates.some(d => expired(first, d) || beforeNextSeason(first, d)) ? pool.find(r => r !== first && dates.every(d => statesSeason(r, d))) : undefined;
+  const later = first && dates.some(d => expired(first, d)) ? pool.find(r => dates.every(d => statesSeason(r, d))) : undefined;
   return rows.find(within) ?? later ?? first ?? rows[0] ?? null;
 }
 

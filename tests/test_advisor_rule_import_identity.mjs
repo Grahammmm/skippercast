@@ -143,16 +143,11 @@ test('preview apply stops on provider failure without printing raw diagnostics',
   }
 });
 
-test('a gap between two reviewed windows is a closure: the season ends before it and the later one is kept in words (duet-hermes #601)', () => {
-  const NOW = Date.parse('2026-12-22T20:00:00Z');
-  const rows = (...windows) => importer.importRows(NOW, [file('california-southern', {sheephead: {...species('Sheephead', '2 per person'), windows}})]);
-  const season = (...windows) => { const [row] = rows(...windows); return [row.season_open, row.season_close, (row.area_notes.match(/Next season: [^.]+\./g) ?? []).join(' '), row.review_due]; };
-  const w = (start, end, restriction) => ({start, end, restriction});
-  assert.deepEqual(season(w('2026-03-01', '2026-12-31'), w('2027-03-01', '2027-03-31')), ['2026-03-01', '2026-12-31', 'Next season: 2027-03-01 to 2027-03-31.', '2027-03-22'], 'due after 90 days, not at the gap');
-  assert.deepEqual(season(w('2026-11-07', '2027-01-01'), w('2027-01-02', '2027-06-30')).slice(0, 3), ['2026-11-07', '2027-06-30', ''], 'windows that follow on are one season');
-  assert.deepEqual(season(w('2026-03-01', '2026-12-31')), ['2026-03-01', '2026-12-31', '', '2026-12-31']);
-  assert.deepEqual(season(w('2026-03-01', '2026-06-30'), w('2026-08-01', '2026-12-31'), w('2027-03-01', '2027-03-31')).slice(0, 3),
-    ['2026-03-01', '2026-06-30', 'Next season: 2026-08-01 to 2026-12-31. Next season: 2027-03-01 to 2027-03-31.']);
-  assert.deepEqual(season().slice(0, 2), [null, null]);
-  assert.match(rows(w('2026-03-01', '2026-12-31'), w('2027-03-01', '2027-03-31', 'Only seaward of the line.'))[0].area_notes, /Next season: 2027-03-01 to 2027-03-31\. Only seaward of the line\./, 'its restriction is kept too');
+test('a gap between two reviewed windows is a closure, so the imported season ends before it (duet-hermes #601)', () => {
+  const season = (...windows) => { const [row] = importer.rowsForFile(file('california-southern', {sheephead: {...species('Sheephead', '2 per person'), windows}})); return [row.season_open, row.season_close]; };
+  const w = (start, end) => ({start, end});
+  assert.deepEqual(season(w('2026-03-01', '2026-12-31'), w('2027-03-01', '2027-03-31')), ['2026-03-01', '2026-12-31']);
+  assert.deepEqual(season(w('2026-11-07', '2027-01-01'), w('2027-01-02', '2027-06-30')), ['2026-11-07', '2027-06-30'], 'windows that follow on are one season');
+  assert.deepEqual(season(w('2026-03-01', '2026-12-31')), ['2026-03-01', '2026-12-31']);
+  assert.deepEqual(season(), [null, null]);
 });

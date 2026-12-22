@@ -99,17 +99,13 @@ export function bagLimit(text) {
 /**
  * Season bounds from the reviewed windows: first start to the end of the last window that follows on without a gap; none ->
  * closed (null, null, closed). A gap is a closure, and one pair of bounds cannot hold it: sheephead's Mar 1 to Dec 31 and next
- * March's window read as open through its January and February boat closure (duet-hermes #601). The seasons past a gap are kept in
- * words, with their own restrictions ("Next season: 2027-03-01 to 2027-03-31."), and rules.ts seasonNow reads them once the first ends.
+ * March's window read as open through its January and February boat closure (duet-hermes #601). Past the gap the row has ended.
  */
 function season(windows) {
   const all = Array.isArray(windows) ? windows.filter(w => w?.start && w?.end) : [];
   if (!all.length) return {open: null, close: null, closed: true};
-  const runs = [];
-  all.forEach((w, i) => i > 0 && Date.parse(w.start) - Date.parse(all[i - 1].end) <= DAY ? runs.at(-1).push(w) : runs.push([w]));
-  const notes = run => run.map(w => w.restriction).filter(Boolean), [first, ...later] = runs;
-  return {open: first[0].start, close: first.at(-1).end, closed: false, last: all.at(-1).end,
-    notes: [...notes(first), ...later.flatMap(run => [`Next season: ${run[0].start} to ${run.at(-1).end}.`, ...notes(run)])]};
+  const gap = all.findIndex((w, i) => i > 0 && Date.parse(w.start) - Date.parse(all[i - 1].end) > DAY), list = gap < 0 ? all : all.slice(0, gap);
+  return {open: list[0].start, close: list.at(-1).end, closed: false, notes: list.map(w => w.restriction).filter(Boolean)};
 }
 
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -129,7 +125,7 @@ export function rowsForFile({jurisdiction, data}) {
     const seasonText = clean(sp.season);
     const base = {
       region: '*', jurisdiction, file_species: id,
-      season_open: s.open, season_close: s.close, season_last: s.last,
+      season_open: s.open, season_close: s.close,
       area_notes: join_([s.closed ? `Closed: ${seasonText}` : `Season: ${seasonText}`, ...(s.notes ?? []), data.scope]),
       source_name: clean(source.name), source_url: source.url, source_checked: source.reviewed_at ?? data.reviewed_at,
     };
@@ -180,9 +176,8 @@ function checkedAt(date, rule) {
 export function importRows(now = Date.now(), files = regulationFiles()) {
   const today = isoDay(now), due90 = isoDay(now + REVIEW_DAYS * DAY), stamp = new Date(now).toISOString();
   const out = files.flatMap(rowsForFile).map(row => {
-    // The last reviewed season, not the first: a row is not due in the gap between two of them.
-    const {file_species, source_checked, season_last, ...rest} = row;
-    const end = /^\d{4}-\d{2}-\d{2}$/.test(season_last ?? '') && season_last >= today && season_last < due90 ? season_last : due90;
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(row.season_close ?? '') && row.season_close >= today && row.season_close < due90 ? row.season_close : due90;
+    const {file_species, source_checked, ...rest} = row;
     return {id: ruleId(row), ...rest, reviewed_at: checkedAt(source_checked, `${row.jurisdiction}/${file_species}`), review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
   });
   return uniqueRows(out);

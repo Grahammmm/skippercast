@@ -17,7 +17,7 @@ import coasts from '../../../catalog/coasts.json' with {type: 'json'};
 import {canonicalSpecies, PROTECTED, speciesCues} from '../vision/species.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import {strategyFor} from '../answers/advice.ts';
-import {ruleKeys, isStale, seasonNow} from '../answers/rules.ts';
+import {ruleKeys, isStale} from '../answers/rules.ts';
 import type {RuleRow} from '../answers/rules.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {primaryStrategies, searchMethods} from '../data/catalog.ts';
@@ -266,7 +266,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   ]);
   // A general rockfish limit or method can contradict an individual release
   // reminder. Only show the species' own no-take rule alongside it.
-  const applicable = (release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules).map(r => ({...r, row: seasonNow(r.row, today)}));
+  const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
   const open = seasonStatus(key, today, language);
