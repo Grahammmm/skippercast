@@ -1,10 +1,10 @@
 {
-  "build": "03d75a9232",
+  "build": "838453a77a",
   "scope": "/rebuild-a/9ba2424af790d98fda2a/",
   "base": {
-    "sw.js": "d8aadf48fe6b48860fe54d31eea179b51e3795575fd2cbf0f3410573482fb2e2",
+    "sw.js": "3b897cc56a3c07be53354e5c0d60a97e21296fe3f270b058eb0e2ed23a4970db",
     "_headers": "6187f54de6fa46ceb8369fe0e805460ea326b5da89a3d32e36bb8c25ae2f09f0",
-    "precache.json": "0a167239942e61703bbf506050e0dbd5b12b85b494d10ab3b4b8ac2e50a8bd06",
+    "precache.json": "abb86d42045832977608945a5cec26fb161b0e06279eeae2de313f60572e54a9",
     "data/home-ports.json": "04d3bc4bf4acac1f1ed46751e98f2fd18f034814a67b9f486d6e7678cf25d25b",
     "regions/index.json": "9d895196d227ce2f5aa78a77ec1126b3a5af07790ea8b63ef35fd19c79b6ba5c"
   },
@@ -12,7 +12,7 @@
     "server/bridge.mjs": "b811fe5baa6f9bd89f1a331c829a48a879f4490c83ff32f202bac807827a6044",
     "server/candidate.mjs": "c37037630faa889bd83fed1ffc774a987aa83e108aaa1677fad9980a6ee41d93",
     "server/edition.mjs": "c658346553ce9c9397459930fad9f65ce04aaa0a1e1bee72af37dfec2be8a5cb",
-    "server/worker/front-door.mjs": "e9edf4a9129bb7c7b6d4efcf90e3c28140465487466cc885ffa9f96d07d2bd20",
+    "server/worker/front-door.mjs": "8c8a8068b2e98ebe2b0d5d10e69ac9db2fc154b1e68901a3019c0141982d0338",
     "server/worker/regions.mjs": "9cf208533ada8dc7819197ac793ffb214cc755112d13cd65f21a6e6e1bae63b3",
     "server/tools/feeds.mjs": "0e8c62bae25558e668f6958a8fcc21e79509d5c61ddb4e3863e8aa9735bb2b22",
     "client/rebuild-a/9ba2424af790d98fda2a/app.js": "cb40a8ce4aedcddd5f01d560d26874bbc5c775a2b0a321f1d69838683fb71173",
