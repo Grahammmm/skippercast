@@ -139,7 +139,18 @@ every limit; the limits differ because each surface reads a different input):
 Saved-trip alerts (`server/alert-policy.ts`) still decide `within limits` or
 `above limits` only from a trip's window maxima (wind, gusts, seas and chop)
 against the limits saved on the trip, and unavailable inputs still make the
-status `unverified`. Separately, when the wave-model height and period for the
+status `unverified`. Two gaps do not count as unavailable. ECMWF's open data has
+no visibility, so only GFS has to have one. And the wave model names no chop in
+an hour where it finds only swell, or that lies between two of its 3-hour steps
+(after 72 hours) when only one of them has a chop. With another number over its
+limit the answer is `above limits` anyway. Otherwise the check counts the
+highest of three: the most chop the window's strongest wind can raise, a swell
+part with a period under 8 s or without one, and a chop named within 3 hours. If
+that is over the chop limit the status stays `unverified`. A short swell part
+over the chop limit also does so in a window where every hour names a chop. When
+the chop is known for some hours only and none was assumed for the others, the
+alert shows no chop number.
+Separately, when the wave-model height and period for the
 same model and hour reach `LONG_PERIOD_SWELL` (`web/score.ts`: 2.5 ft at 15 s),
 the assessment adds a hazard note naming the earliest such local hour in the
 saved window (departure and return extensions included). The note is not a

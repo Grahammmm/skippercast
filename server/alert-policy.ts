@@ -109,6 +109,12 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const limits:Values={wind:trip.wind_limit,gust:trip.gust_limit,sea:trip.sea_limit,chop:tripChopLimit(trip)};
   // Long-period swell: height and period from the same wave model, point and hour, read only from a usable model. A hazard note, never an issue.
   const swell:{t:number;model:string;height:number;period:number}[]=[];
+  // The wave model names no chop in an hour where it finds only swell, or that lies between two of its 3-hour steps (after 72 hours) when
+  // only one of them has a chop. Of those hours: the highest whole sea, and the highest chop named within 3 hours.
+  let swellOnly:number|null=null,nearby=0;
+  // Highest swell part of any hour with a period under 8 s, or without one: a sea the wind raised earlier, which the model now files as swell.
+  let short=0;
+  let chopKnown=times.length===want.length;
   const max=(key:keyof Values,value:number|null)=>{if(finite(value)){const v=values[key];values[key]=v===null?value:Math.max(v,value);if(legs&&leg&&value>limits[key]!)legs[leg]=true;}else issues.push('Required '+key+' sample missing');};
   for(const model of ['gfs_global','ecmwf_ifs025','ncep_gfswave016','ecmwf_wam']){
     const m=models[model];
@@ -122,13 +128,31 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
         const w=samplePoint(d,'wind_speed_10m',t,'kn'),g=samplePoint(d,'wind_gusts_10m',t,'kn');max('wind',w);max('gust',g);
         if(finite(g)&&finite(w)&&g<w)issues.push('Inconsistent gust sample');
         const visibility=samplePoint(d,'visibility',t,'m'),code=samplePoint(d,'weather_code',t,'wmo code');
-        if(visibility===null||code===null)issues.push('Visibility or weather hazard check missing');
+        // Only GFS has to have a visibility: ECMWF's open data has none (src/skippercast/forecast/models.py).
+        if(visibility===null&&model==='gfs_global'||code===null)issues.push('Visibility or weather hazard check missing');
         if(visibility!==null&&visibility<1609.344||code!==null&&code>=95)issues.push('Fog or thunderstorm signal');
       }else{const period=samplePoint(d,'wave_period',t,'s'),height=samplePoint(d,'wave_height',t,'ft');if(period===null||period<=0)issues.push('Combined wave period unavailable or invalid');max('sea',height);
         if(usable&&finite(m?.meta?.data_end_time)&&t<=m.meta.data_end_time&&finite(height)&&finite(period)&&height>=LONG_PERIOD_SWELL.height&&period>0&&period>=LONG_PERIOD_SWELL.period)swell.push({t,model,height,period});
-        if(model==='ncep_gfswave016')max('chop',samplePoint(d,'wind_wave_height',t,'ft'));}
+        if(model==='ncep_gfswave016'){
+          const chop=samplePoint(d,'wind_wave_height',t,'ft');
+          for(const part of ['swell_wave','secondary_swell_wave']){const h=samplePoint(d,part+'_height',t,'ft'),s=samplePoint(d,part+'_period',t,'s');if(h!==null&&(s===null||s<8))short=Math.max(short,h);}
+          if(chop===null&&height!==null&&samplePoint(d,'swell_wave_height',t,'ft')!==null){
+            swellOnly=Math.max(swellOnly??0,height);
+            for(let k=-3;k<=3;k++)nearby=Math.max(nearby,samplePoint(d,'wind_wave_height',t+k*3600,'ft')??0);
+          }else{if(chop===null)chopKnown=false;max('chop',chop);}
+        }}
     }
   }
+  // With another number over its limit the missing chop changes nothing. Otherwise count the most this wind can raise: a fully grown sea,
+  // 0.0246 x wind squared in metres and m/s, never more than the whole sea. If that is over the limit too, the answer stays open, because
+  // in more wind the model can hide the chop in its swell. The same goes for a short swell part and for a chop named within 3 hours.
+  const over=(Object.keys(limits) as (keyof Values)[]).some(k=>finite(values[k])&&values[k]!>limits[k]!);
+  const most=finite(values.wind)&&swellOnly!==null?Math.max(short,nearby,Math.min(swellOnly,.0246*(values.wind*.514444)**2/.3048)):null;
+  if(!over&&most!==null&&most<=limits.chop!)max('chop',most);
+  else if(swellOnly!==null){chopKnown=false;if(!over)max('chop',null);}
+  else if(!over&&short>limits.chop!)issues.push('Swell with a period under 8 s is over the chop limit');
+  // The chop of some hours is not the chop of the window.
+  if(!chopKnown)values.chop=null;
   const species=trip.species==='reef'?['lingcod','rockfish']:[trip.species];
   let legal='reviewed season';
   for(const id of species){
@@ -150,7 +174,7 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   if(!Array.isArray(advisories))issues.push('Marine advisories unavailable');
   else if(advisories.some((a:unknown)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null)))issues.push('Applicable marine advisory');
   const chopLimit=tripChopLimit(trip);
-  const within=finite(values.wind)&&finite(values.gust)&&finite(values.sea)&&values.wind<=trip.wind_limit&&values.gust<=trip.gust_limit&&values.sea<=trip.sea_limit&&(values.chop as number)<=chopLimit;
+  const within=finite(values.wind)&&finite(values.gust)&&finite(values.sea)&&values.wind<=trip.wind_limit&&values.gust<=trip.gust_limit&&values.sea<=trip.sea_limit&&finite(values.chop)&&values.chop<=chopLimit;
   const status=issues.length?'unverified':within?'within limits':'above limits';
   // Earliest real hour wins; ties take the greater height, then period, then model id. Raw values decide, rounded values only display.
   const first=[...swell].sort((a,b)=>a.t-b.t||b.height-a.height||b.period-a.period||(a.model<b.model?-1:a.model>b.model?1:0))[0];
@@ -167,12 +191,17 @@ export function alertDecision(previous:Assessment|null,current:Assessment,{final
   if(previous.status!==current.status||JSON.stringify(previous.issues)!==JSON.stringify(current.issues))return 'update';
   if(JSON.stringify(previous.hazards??[])!==JSON.stringify(current.hazards??[]))return 'update';
   const limits:Record<keyof Values,number>={wind:2,gust:3,sea:.5,chop:.5};
-  return (Object.keys(limits) as (keyof Values)[]).some(k=>{const a=previous.values?.[k],b=current.values[k];return finite(a)!==finite(b)||finite(b)&&Math.abs(b-(a as number))>=limits[k];})?'update':null;
+  return (Object.keys(limits) as (keyof Values)[]).some(k=>{const a=previous.values?.[k],b=current.values[k];
+    // From run to run the wave model names a chop for more or for fewer hours. A chop number that comes or goes is no news by itself.
+    if(finite(a)!==finite(b))return k!=='chop';
+    return finite(b)&&Math.abs(b-(a as number))>=limits[k];})?'update':null;
 }
 
 export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,kind:string):string{
   const value=(v:number|null,u:string)=>finite(v)?v.toFixed(1)+' '+u:'unavailable';
   const name=region.forecast_points.find(p=>p.id===trip.point)?.name||trip.point;
+  // "Above limits" with every other number within its limit and no chop number: a chop known for some hours only is what is over.
+  const v=assessment.values,chop=assessment.status==='above limits'&&!finite(v.chop)&&v.wind!<=trip.wind_limit&&v.gust!<=trip.gust_limit&&v.sea!<=trip.sea_limit?'over its limit':value(v.chop,'ft');
   const w=planWindow(trip),legText=(assessment.legs?.depart&&w.depart?`\nDeparture at ${w.depart}: above saved limits`:'')+(assessment.legs?.return&&w.return_by?`\nReturn by ${w.return_by}: above saved limits`:'');
-  return `${kind==='retraction'?'No longer within saved limits':kind==='final'?'Day-before assessment':kind==='missed-final'?'Missed day-before assessment':kind==='initial'?'Saved-trip assessment':'Trip update'} · ${trip.date} · ${name}\n${assessment.status}. Window ${trip.start_hour}:00–${trip.end_hour}:00 ${region.timezone}.\nWind ${value(assessment.values.wind,'kt')}; gust ${value(assessment.values.gust,'kt')}; seas ${value(assessment.values.sea,'ft')}; chop ${value(assessment.values.chop,'ft')}.\n${(assessment.hazards??[]).map(note=>`Hazard note: ${note}\n`).join('')}${finite(trip.boat_sea)?`Boat: ${trip.boat_name||'saved boat'} · chop limit ${(assessment.chop_limit??tripChopLimit(trip)).toFixed(1)} ft for this boat.\n`:''}${assessment.issues.join('; ')||'Within your numerical preferences; this does not evaluate route, entrance or catch success.'}\nRules: ${assessment.legal}. Recheck current marine, species and entrance conditions before departure.\nChecked ${assessment.checked_at}. NOAA/ECMWF run times: ${Object.entries(assessment.runs||{}).map(([k,v])=>k+' '+(v?new Date(v*1000).toISOString():'unavailable')).join('; ')}\nhttps://forecast.weather.gov/MapClick.php?TextType=2&zoneid=${(region.contexts?.[region.forecast_points.find(p=>p.id===trip.point)?.context??'']?.marine_zones||region.marine_zones)[region.forecast_points.find(p=>p.id===trip.point)?.offshore?'offshore':'coastal']}\n${region.harbor.information_url}${legText}`;
+  return `${kind==='retraction'?(assessment.status==='unverified'?'Can no longer be confirmed':'No longer within saved limits'):kind==='final'?'Day-before assessment':kind==='missed-final'?'Missed day-before assessment':kind==='initial'?'Saved-trip assessment':'Trip update'} · ${trip.date} · ${name}\n${assessment.status}. Window ${trip.start_hour}:00–${trip.end_hour}:00 ${region.timezone}.\nWind ${value(assessment.values.wind,'kt')}; gust ${value(assessment.values.gust,'kt')}; seas ${value(assessment.values.sea,'ft')}; chop ${chop}.\n${(assessment.hazards??[]).map(note=>`Hazard note: ${note}\n`).join('')}${finite(trip.boat_sea)?`Boat: ${trip.boat_name||'saved boat'} · chop limit ${(assessment.chop_limit??tripChopLimit(trip)).toFixed(1)} ft for this boat.\n`:''}${assessment.issues.join('; ')||(assessment.status==='within limits'?'Within':'Above')+' your numerical preferences; this does not evaluate route, entrance or catch success.'}\nRules: ${assessment.legal}. Recheck current marine, species and entrance conditions before departure.\nChecked ${assessment.checked_at}. NOAA/ECMWF run times: ${Object.entries(assessment.runs||{}).map(([k,v])=>k+' '+(v?new Date(v*1000).toISOString():'unavailable')).join('; ')}\nhttps://forecast.weather.gov/MapClick.php?TextType=2&zoneid=${(region.contexts?.[region.forecast_points.find(p=>p.id===trip.point)?.context??'']?.marine_zones||region.marine_zones)[region.forecast_points.find(p=>p.id===trip.point)?.offshore?'offshore':'coastal']}\n${region.harbor.information_url}${legText}`;
 }

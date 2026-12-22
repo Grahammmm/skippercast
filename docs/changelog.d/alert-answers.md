@@ -1,0 +1,1 @@
+- Trip alerts: an alert can now say "within limits" or "above limits" when the forecast is complete and the rule pages for the trip's species are approved and current. Until then it still says "unverified". Before, the check also asked for a visibility forecast that ECMWF does not publish, so no alert could answer.

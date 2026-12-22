@@ -20,7 +20,8 @@ function intelligence(t = trip, wave = () => null, {reg = region, nowMs = now} =
     const w = time.map(e => (WAVE.includes(id) ? wave(id, e) : null) || {});
     models[id] = {meta: {last_run_initialisation_time: nowMs / 1000, data_end_time: time.at(-1)}, data: [{
       hourly_units: {time: 'unixtime', wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm', weather_code: 'wmo code', wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'},
-      hourly: {time, wind_speed_10m: time.map(() => 4), wind_gusts_10m: time.map(() => 6), visibility: time.map(() => 10000), weather_code: time.map(() => 0),
+      hourly: {time, wind_speed_10m: time.map(() => 4), wind_gusts_10m: time.map(() => 6), weather_code: time.map(() => 0),
+        visibility: time.map(() => id === 'ecmwf_ifs025' ? null : 10000), // as published: ECMWF's open data has none
         wave_height: w.map(x => x.height ?? 2), wave_period: w.map(x => x.period ?? 10), wind_wave_height: time.map(() => .5)}}]};
     sources['model-' + id] = {status: 'ok'};
   }
@@ -30,6 +31,124 @@ const check = (t, intel = intelligence(t), {reg = region, r = rules, adv = [], n
 const only = (model, epochs, sample) => (m, e) => m === model && epochs.has(e) ? sample : null;
 const at = (t, h) => new Set(epochAt(t, h));
 const note = (h, height = '2.5', period = '15') => `Long-period swell (${height} ft at ${period} s) at ${h}; surge and entrance conditions need a separate check.`;
+
+test('visibility_is_required_from_gfs_only', () => {
+  const filled = (model, key, value) => { const i = intelligence(trip); i.forecast.models[model].data[0].hourly[key].fill(value); return check(trip, i); };
+  assert.equal(check(trip).status, 'within limits');
+  const missing = ['Visibility or weather hazard check missing'];
+  assert.deepEqual(filled('gfs_global', 'visibility', null).issues, missing);
+  for (const model of ['gfs_global', 'ecmwf_ifs025']) {
+    assert.deepEqual(filled(model, 'weather_code', null).issues, missing, model);
+    assert.deepEqual(filled(model, 'visibility', 1500).issues, ['Fog or thunderstorm signal'], model + ': fog counts from either model');
+  }
+});
+
+test('chop_the_wave_model_leaves_out', () => {
+  // GFS wave finds only swell. The strongest wind comes in the last hour of the window and in the other wind model only.
+  const leftOut = (wind, {sea = 3, swell = 3, t = trip} = {}) => {
+    const i = intelligence(t, () => ({height: sea, period: 12})), wave = i.forecast.models.ncep_gfswave016.data[0];
+    const other = i.forecast.models.ecmwf_ifs025.data[0].hourly, last = other.time.indexOf(epochAt(t, t.end_hour)[0]);
+    other.wind_speed_10m[last] = wind; other.wind_gusts_10m[last] = wind + 2;
+    wave.hourly_units.swell_wave_height = 'ft'; wave.hourly.swell_wave_height = wave.hourly.time.map(() => swell);
+    wave.hourly_units.swell_wave_period = 's'; wave.hourly.swell_wave_period = wave.hourly.time.map(() => 12);
+    wave.hourly.wind_wave_height.fill(null);
+    return check(t, i);
+  };
+  const light = leftOut(6);
+  assert.deepEqual([light.status, light.issues], ['within limits', []]);
+  assert.ok(light.values.chop > .7 && light.values.chop < .8, 'the most 6 kt can raise, not zero: ' + light.values.chop);
+  const open = ['unverified', ['Required chop sample missing']], answer = a => [a.status, a.issues];
+  assert.deepEqual(answer(leftOut(7)), open, '7 kt can raise more than 1 ft');
+  assert.deepEqual(answer(leftOut(7, {t: {...trip, boat_sea: 1.5}})), ['within limits', []], 'a boat that takes more chop');
+  assert.equal(leftOut(9, {sea: .8}).values.chop, .8, 'never more than the whole sea');
+  assert.deepEqual(answer(leftOut(6, {swell: null})), open, 'no swell either: the sea was not split, so the chop is missing');
+  assert.deepEqual(answer(leftOut(12, {sea: 7})), ['above limits', []], 'the seas are over the limit whatever the chop is');
+  assert.deepEqual(answer(leftOut(16)), ['above limits', []], 'and so is the wind');
+});
+
+// One row per hour, the first `before` hours ahead of the window. What a row leaves out is quiet: 4 kt and 3 ft of swell at 12 s, no chop.
+function seas(rows, {t = trip, before = 0} = {}) {
+  const i = intelligence(t), first = epochAt(t, t.start_hour)[0] - before * 3600;
+  for (const id of ALL) {
+    const {hourly, hourly_units} = i.forecast.models[id].data[0];
+    const hours = hourly.time.map(e => ({wind: 4, gust: 6, sea: 3, chop: null, swell: [3, 12], second: [null, null], ...rows[(e - first) / 3600]}));
+    for (const k of ['swell_wave', 'secondary_swell_wave']) { hourly_units[k + '_height'] = 'ft'; hourly_units[k + '_period'] = 's'; }
+    Object.assign(hourly, {wind_speed_10m: hours.map(h => h.wind), wind_gusts_10m: hours.map(h => h.gust), wave_height: hours.map(h => h.sea), wind_wave_height: hours.map(h => h.chop),
+      swell_wave_height: hours.map(h => h.swell[0]), swell_wave_period: hours.map(h => h.swell[1]), secondary_swell_wave_height: hours.map(h => h.second[0]), secondary_swell_wave_period: hours.map(h => h.second[1])});
+  }
+  return i;
+}
+const each = (n, row) => Array.from({length: n}, () => row);
+const reply = (rows, options = {}) => { const a = check(options.t ?? trip, seas(rows, options)); return [a.status, a.issues]; };
+const OPEN = ['unverified', ['Required chop sample missing']], WITHIN = ['within limits', []], ABOVE = ['above limits', []];
+
+test('a_sea_the_wind_left_behind_keeps_the_answer_open', () => {
+  // Santa Monica, Dec 27, 8 to 11 am, limits 8/12/3: 1.5 ft at 4.4 s stands under swell.
+  const santaMonica = {...trip, start_hour: 8, end_hour: 11, wind_limit: 8, gust_limit: 12, sea_limit: 3};
+  assert.deepEqual(reply([{wind: 3.7, gust: 6.9, sea: 1.99, swell: [1.53, 4.43], second: [1.08, 8.19]}, {wind: 5.2, gust: 7, sea: 1.97, swell: [1.5, 4.5], second: [1.08, 8.68]},
+    {wind: 6, gust: 7, sea: 1.94, swell: [1.44, 4.57], second: [1.08, 8.92]}, {wind: 4.5, gust: 7.3, sea: 1.88, swell: [1.35, 4.63], second: [1.08, 8.91]}], {t: santaMonica}), OPEN);
+  // San Miguel, Dec 23, 8 to 11 am, large boat (15/22/8, chop limit 2.6 ft): 6.8 ft of chop three hours before the window.
+  const sanMiguel = {...trip, start_hour: 8, end_hour: 11, wind_limit: 15, gust_limit: 22, sea_limit: 8, boat_sea: 2.6};
+  const morning = [{wind: 14.5, gust: 20.6, sea: 6.22, chop: 6.82, swell: [4.73, 12.8]}, {wind: 12.3, gust: 19.5, sea: 5.99, swell: [5.96, 11.81]}, {wind: 10.6, gust: 17.7, sea: 5.78, swell: [5.75, 11.77]},
+    {wind: 7.4, gust: 14.1, sea: 5.59, swell: [5.55, 11.73]}, {wind: 5, gust: 9.8, sea: 5.39, swell: [5.35, 11.69]}, {wind: 3.6, gust: 7.7, sea: 5.19, swell: [5.16, 11.65]}, {wind: 2.4, gust: 7.7, sea: 5.01, swell: [4.97, 11.6]}];
+  assert.deepEqual(reply(morning, {t: sanMiguel, before: 3}), OPEN);
+  assert.deepEqual(reply(morning, {t: sanMiguel, before: 4}), WITHIN, 'four hours before the window it no longer counts');
+  assert.deepEqual(reply([{}, {}, {}, {}, {}, {}, {}, {chop: 1.1}]), OPEN, 'three hours after the window it does');
+  // Made up: 25 kt until one hour before, then 4 kt; 3.9 ft at 5 s.
+  const dropped = {...trip, start_hour: 7, end_hour: 10, wind_limit: 10, gust_limit: 15, sea_limit: 4}, left = {sea: 3.9, swell: [3.9, 5]};
+  assert.deepEqual(reply([...each(6, {...left, wind: 25, gust: 32}), ...each(4, left)], {t: dropped, before: 6}), OPEN);
+});
+
+test('which_swell_counts_as_chop', () => {
+  const one = row => reply([{}, row]);
+  assert.deepEqual(one({swell: [1.1, 7.9]}), OPEN);
+  assert.deepEqual(one({swell: [1.1, 8]}), WITHIN);
+  assert.deepEqual(one({swell: [1.1, null]}), OPEN, 'a part without a period');
+  assert.deepEqual(one({second: [1.1, 5]}), OPEN, 'the second part too');
+  assert.equal(check(trip, seas([{}, {swell: [.9, 5]}])).values.chop, .9, 'within the limit it is the number shown');
+  assert.deepEqual(reply([{}, {swell: [1.5, 5]}], {t: {...trip, boat_sea: 1.6}}), WITHIN, 'a boat that takes more chop');
+  assert.deepEqual(one({swell: [1.1, 5], wind: 16, gust: 18}), ABOVE, 'the wind is over its limit whatever the chop is');
+  // Palos Verdes, Dec 23: the model names a chop in every hour and a higher short sea beside it.
+  assert.deepEqual(reply(each(5, {sea: 1.8, chop: .94, swell: [1.33, 7.3], second: [.67, 9.23]})), ['unverified', ['Swell with a period under 8 s is over the chop limit']]);
+});
+
+test('a_window_that_names_a_chop_in_some_hours_only', () => {
+  assert.deepEqual(reply([{sea: .8, swell: [.8, 12], wind: 7, gust: 9}, {}]), OPEN, 'the highest sea of the hours without a chop counts, not the lowest');
+  const stale = seas([]); stale.forecast.models.ncep_gfswave016.meta.last_run_initialisation_time = now / 1000 - 37 * 3600;
+  assert.deepEqual([check(trip, stale).status, check(trip, stale).issues], ['unverified', ['ncep_gfswave016 is unavailable or stale']], 'an old wave run that leaves the chop out');
+  assert.deepEqual(reply([{wind: 7, gust: 21}]), ABOVE, 'the gust alone settles it');
+  assert.deepEqual(reply([{wind: 7, gust: 9, chop: 1.5}]), ABOVE, 'and so does a chop known for one hour');
+  assert.equal(check(trip, seas([{chop: .9}, ...each(3, {chop: .3}), {}])).values.chop, .9, 'a known chop above the assumed one stays, also four hours from the hour without one');
+});
+
+test('a_chop_number_that_comes_or_goes_sends_nothing', () => {
+  const windy = {wind: 16, gust: 18}, every = check(trip, seas(each(5, {...windy, chop: 1.5}))), some = check(trip, seas([{...windy, chop: 1.5}, windy]));
+  assert.deepEqual([every.status, every.values.chop, some.status, some.values.chop], ['above limits', 1.5, 'above limits', null]);
+  assert.deepEqual([alertDecision(every, some), alertDecision(some, every)], [null, null]);
+  assert.equal(alertDecision(every, {...every, values: {...every.values, chop: 2}}), 'update', 'half a foot more still counts');
+  assert.equal(alertDecision(every, {...every, values: {...every.values, sea: null}}), 'update', 'another number that goes missing still counts');
+});
+
+test('message_says_what_the_answer_says', () => {
+  const say = (a, kind) => alertMessage(trip, region, a, kind), calm = check(trip, seas([])), over = check(trip, seas([{wind: 16, gust: 18}])), open = check(trip, seas([{wind: 7, gust: 9}]));
+  assert.deepEqual([calm.status, over.status, open.status], ['within limits', 'above limits', 'unverified']);
+  const later = check(trip, seas([{wind: 19, gust: 20}]));
+  for (const [a, kind] of [[over, alertDecision(null, over)], [over, alertDecision(calm, over)], [later, alertDecision(over, later)], [over, 'final']]) {
+    assert.ok(say(a, kind).includes('Above your numerical preferences; this does not evaluate route, entrance or catch success.'), kind);
+    assert.ok(!say(a, kind).includes('Within your'), kind);
+  }
+  assert.deepEqual([alertDecision(null, over), alertDecision(calm, over), alertDecision(over, later), alertDecision(calm, open)], ['initial', 'retraction', 'update', 'retraction']);
+  assert.ok(say(over, 'retraction').startsWith('No longer within saved limits · '));
+  assert.ok(say(open, 'retraction').startsWith('Can no longer be confirmed · ') && !say(open, 'retraction').includes('No longer within'));
+  // the chop of one hour is not shown as the chop of the window
+  const chop = (rows, t = trip) => /; chop ([^\n]*)\.\n/.exec(alertMessage(t, region, check(t, seas(rows, {t})), 'initial'))[1];
+  assert.equal(chop([{chop: .3, sea: 7}]), 'unavailable', 'above limits for another reason');
+  assert.equal(chop([{chop: .3, wind: 7, gust: 9}]), 'unavailable', 'the answer stays open');
+  assert.equal(chop([{chop: .3}, {swell: [null, null]}]), 'unavailable', 'nothing can be assumed for one of the hours');
+  assert.equal(chop([{chop: 1.5}]), 'over its limit', 'nothing else is over, so the message says what is');
+  assert.equal(chop([{chop: .3}]), '0.3 ft', 'the assumed chop is a number');
+  assert.equal(chop(each(5, {chop: 1.5})), '1.5 ft', 'and so is one known for every hour');
+});
 
 test('long_period_threshold_and_pairing', () => {
   assert.deepEqual(LONG_PERIOD_SWELL, {height: 2.5, period: 15});
