@@ -1,0 +1,1 @@
+- New place pages answer "fishing at" eight Southern California piers: Port Hueneme, Santa Monica, Huntington Beach, San Clemente, Shelter Island, Embarcadero, Pepper Park and Imperial Beach.
