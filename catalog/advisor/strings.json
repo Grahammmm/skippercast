@@ -563,8 +563,8 @@
       "es": "No pude revisar las alertas marinas del NWS, así que consulta el pronóstico marino del NWS."
     },
     "daily_forecast_old": {
-      "en": "That forecast is getting old, so I can't rate the ride.",
-      "es": "Ese pronóstico ya es viejo, así que no puedo calificar el viaje."
+      "en": "That forecast is getting old, so check a newer one before you go.",
+      "es": "Ese pronóstico ya es viejo, así que busca uno más nuevo antes de salir."
     },
     "daily_seas": {
       "en": "seas {range} ft at {period} s",

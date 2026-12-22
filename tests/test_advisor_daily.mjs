@@ -280,7 +280,10 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
     assert.deepEqual(stored(sql), before, fail);
   }
   const kept = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
-  assert.deepEqual([kept.source, kept.text], ['cache', good.text_en]);
+  // AGE-5157: the stored answer is from before the outage, so the reader is told that nobody could check the alerts since.
+  assert.deepEqual([kept.source, kept.text], ['cache', `I couldn't check NWS marine alerts just now, so look at the NWS marine forecast. ${good.text_en}`]);
+  assert.match(kept.text_es, /^No pude revisar las alertas marinas del NWS/);
+  assert.deepEqual(stored(sql), before, 'the stored answer is left as it was');
   sql.prepare('DELETE FROM advisor_daily_answers').run();
   const api = fakeApi([]);
   const degraded = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'intelligence'}), fetcher: api.fetcher, clock: () => NOW});
@@ -289,6 +292,23 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   assert.match(degraded.text_en, /Today's forecast isn't in yet\./);
   assert.deepEqual(api.requests, []);
   assert.equal(stored(sql), undefined);
+});
+
+dbTest('a model-written answer over an old, rough forecast says the forecast is old, and keeps its link and length', async () => {
+  const {sql, env} = setup();
+  twoReports(sql);
+  const base = feeds(), aged = async url => {
+    const feed = structuredClone(await base(url));
+    for (const m of Object.values(feed.forecast?.models ?? {})) if (m?.meta) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    return feed;
+  };
+  const {value: a} = await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: aged, fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.equal(a.source, 'model');
+  assert.match(a.text_en, /^That forecast is getting old, so check a newer one before you go\. Morro Bay, Mon Sep 28: .*rough for a mid-size/);
+  assert.match(a.text_es, /^Ese pronóstico ya es viejo/);
+  for (const text of [a.text_en, a.text_es]) assert.ok(text.length <= DAILY_MAX && text.endsWith(LINK), text);
+  const again = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: aged, fetcher: noModel, clock: () => NOW});
+  assert.deepEqual([again.source, again.text], ['cache', a.text_en], 'said once');
 });
 
 test('composeDaily and acceptable on hand-built inputs: the 06 example passes, and every text is plain', () => {

@@ -74,7 +74,7 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
       sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
     for (const row of obs.data.observations) {
-      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !(row.WTMP >= -3 && row.WTMP < 45)) continue;
+      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !Number.isFinite(row.WTMP) || row.WTMP < -3 || row.WTMP >= 45) continue;
       const at = stationClock(row.time);
       if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
     }

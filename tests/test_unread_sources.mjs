@@ -52,8 +52,10 @@ test('an impossible wind or sea is a gap on the page, the widget and in the text
 });
 
 test('hot or frozen buoy water and a 196 ft tide are not readings', async () => {
-  for (const bad of [99, 45, -40]) assert.equal(await row(world(w => { w.sources['buoy-46215'].data.observations[0].WTMP = bad; }), 'Water'), null, `${bad}`);
+  for (const bad of [99, 45, -40, null, '15', undefined, NaN]) assert.equal(await row(world(w => { w.sources['buoy-46215'].data.observations[0].WTMP = bad; }), 'Water'), null, `${bad}`);
   assert.equal(await row(world(), 'Water'), '59 °F');
+  assert.equal(await row(world(w => { w.sources['buoy-46215'].data.observations[0].WTMP = 0; }), 'Water'), '32 °F', 'zero is a reading');
+  for (const bad of [null, '15']) assert.equal((await portWeather(globalThis.REGIONS['morro-bay'], 'morro-bay', '2026-12-22', NOW, world(w => { w.sources['buoy-46215'].data.observations[0].WTMP = bad; }).deps)).water, null, `port page: ${bad}`);
   const w = world(({sources}) => { sources.tides.data.predictions[2].height_ft = 196; });
   assert.equal(await row(w, 'Next tides'), null);
   assert.equal((await portWeather(globalThis.REGIONS['morro-bay'], 'morro-bay', '2026-12-22', NOW, w.deps)).low, null);
@@ -89,5 +91,17 @@ test('the daily text says when alerts were not checked and when its forecast is 
   down.deps.feeds = async url => { if (!url.endsWith('intelligence.json')) throw Error('HTTP 503'); return feeds(url); };
   assert.match(await text(down), /couldn't check NWS marine alerts/, 'the whole daily feed down');
   const old = world(({intel}) => { for (const m of Object.values(intel.forecast.models)) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600; });
-  assert.match(await text(old), /wind 4 kt.*That forecast is getting old, so I can't rate the ride\./);
+  assert.match(await text(old), /wind 4 kt.*That forecast is getting old, so check a newer one before you go\./);
+});
+
+test('an old forecast says so when it rates rough too, in the composed and the model-written daily text', async () => {
+  const rough = world(({intel}) => {
+    for (const m of Object.values(intel.forecast.models)) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    for (const d of intel.forecast.models.gfs_global.data) { d.hourly.wind_speed_10m.fill(32); d.hourly.wind_gusts_10m.fill(40); }
+  });
+  const inputs = await dailyInputs({DB}, 'morro-bay', '2026-12-22', rough.deps, NOW);
+  assert.equal(inputs.conditions.day.comfort, 'rough'); assert.equal(inputs.conditions.forecast_old, true);
+  assert.match(composeDaily(inputs, 'en'), /wind 32 kt.*rough.*That forecast is getting old/);
+  const fresh = await dailyInputs({DB}, 'morro-bay', '2026-12-22', world().deps, NOW);
+  assert.equal('forecast_old' in fresh.conditions, false);
 });
