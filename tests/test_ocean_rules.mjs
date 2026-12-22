@@ -166,7 +166,8 @@ test('the Dungeness health closure ends at Cape Mendocino from December 14, and 
     r.effective_from <= date && r.effective_through >= date).map(r => r.area);
   for (const area of ['northern', 'mendocino']) for (const date of ['2026-11-05', '2026-12-13'])
     assert.match(health(area, date).join(), /^Reading Rock .* to Ten Mile SMR southern boundary \(39°33\.3′ N\)$/, area + date);
-  for (const date of ['2026-12-14', '2026-12-31']) {
+  // The notice gives no end date, so the line runs on past New Year to the season's last day.
+  for (const date of ['2026-12-14', '2026-12-31', '2027-01-01', '2027-07-30']) {
     assert.match(health('northern', date).join(), /^Reading Rock .* to Cape Mendocino \(40°10′ N\)$/, date);
     assert.deepEqual(health('mendocino', date), [], date);
   }
@@ -190,6 +191,34 @@ test('the Dungeness health closure ends at Cape Mendocino from December 14, and 
     assert.deepEqual([held.status, held.value], [status, null]);
     assert.ok(held.problems.some(p => p.url === release.url));
   }
+});
+
+test('the December 14 crab notice goes through the rules watch: withheld until reviewed, shown once reviewed, withheld when edited', () => {
+  // Hashes the watch itself wrote, not entries made from this catalog. The fixture says how it was run.
+  const {day, reviewed_source, watch: saw} = JSON.parse(readFileSync(new URL('fixtures/advisor/ocean-rules-watch-crab.json', import.meta.url)));
+  const reviewed = structuredClone(db); Object.assign(reviewed.sources.crabOpening, reviewed_source);
+  const ask = (catalog, state) => {
+    const found = lookupRules(catalog, state, {species: 'dungeness', area: 'northern', date: day, mode: 'boat'}, day);
+    return {...found, cards: [...found.rows, ...found.places], cape: found.places.find(r => r.id === 'crab-health-cape')};
+  };
+  // The watch reads every source in the catalog, so the notice needs no list of its own. A new one starts unapproved.
+  const {normalization, ...entry} = db.sources.crabOpening;
+  assert.equal(normalization, undefined, 'the watch hashes page bytes, like every other source here');
+  for (const [name, catalog] of [['first', db], ['edited', reviewed]]) {
+    const {status, cards, cape} = ask(catalog, saw[name]);
+    assert.equal(status, 'changed - check', name);
+    assert.ok(cards.length > 3 && cards.every(card => card.value === null), name + ' withholds every value');
+    assert.deepEqual([cape.status, cape.problems], ['changed - check', [{key: 'crabOpening', url: entry.url}]], name);
+  }
+  // Reviewed: every request gives different bytes, and the watch still knows the page.
+  const crab = saw.reviewed.sources.crabOpening;
+  assert.notEqual(crab.observed_sha256, crab.sha256);
+  const {status, rows, cape} = ask(reviewed, saw.reviewed);
+  assert.equal(status, 'checked');
+  assert.equal(cape.label, 'Rules checked 2026-12-22 · official source');
+  assert.match(cape.value, /take and possession prohibited/);
+  assert.match(cape.area, /to Cape Mendocino \(40°10′ N\)$/);
+  assert.match(rows.find(r => r.id === 'crab-northern-2026').value, /^Ten Dungeness crab/);
 });
 
 test('the 2027 bonito size is 24 inches fork length, all year and in every area', () => {
