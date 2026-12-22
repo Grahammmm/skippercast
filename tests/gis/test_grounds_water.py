@@ -2,12 +2,16 @@
 
 Contracts protected: open water adds nothing to the straight line, whatever the direction; land in the way adds the way
 round and is never jumped, not even at a corner; water that is cut off gives no route; a port without open water near
-it is reported, not guessed.
+it is reported, not guessed; the zone build reads the file as written, and refuses it for a port that moved.
 """
+import json
 import math
+from types import SimpleNamespace
 
 from affine import Affine
 import numpy as np
+import pytest
+import rasterio
 
 from scripts import build_grounds_water as bw
 from skippercast.fleet.grounds import zones
@@ -63,6 +67,29 @@ def test_a_route_never_slips_between_two_corners():
     wet = np.ones((2, 3), bool)
     wet[0, 1] = False
     assert math.isclose(bw.routes(wet, (0, 0), (1, 1), 9)[1, 2], math.sqrt(2) + 1)
+
+
+def test_the_written_file_is_what_the_zone_build_reads(tmp_path, monkeypatch):
+    z, transform = coast((-6, -20, -5, 10), (30, -80, 80, 80))
+    grid, output = tmp_path / "grid.tif", tmp_path / "water.json"
+    with rasterio.open(grid, "w", driver="GTiff", height=1600, width=1600, count=1, dtype="float32", crs="EPSG:4326", transform=transform) as dst:
+        dst.write(z, 1)
+    ports = {"coast": PORT, "inland": (35.0, -119.0)}
+    monkeypatch.setattr(bw, "load_region", lambda region: SimpleNamespace(ports=[SimpleNamespace(id=k, point=v) for k, v in ports.items()]))
+    monkeypatch.setattr(bw, "_catalog_access_url", lambda source: "https://example.invalid")
+    monkeypatch.setattr(zones, "fetch_blocks", lambda *a, **k: ([], {"data_last_edit": 7}))
+    monkeypatch.setattr(zones, "parse_blocks", lambda features: ([block("behind", 35.0, -120 - 10 / 60), block("north", 35.5, -120.0)], {}))
+    assert bw.main(["--region", "XX", "--crfs-source", "crfs", "--grid", str(grid), "--grid-url", "synthetic", "--output", str(output)]) == 0
+    assert output.stat().st_mode & 0o777 == 0o600
+
+    def read(port, point):
+        return zones.parse_water(json.loads(output.read_text()), {port: point}, source="crfs", layer_edit=7, reach_nm=60.0)
+    found = read("coast", PORT)["coast"]
+    assert set(found) == {"behind"} and found["behind"] > 15
+    with pytest.raises(ValueError, match="has moved"):
+        read("coast", (35.001, -120.0))
+    with pytest.raises(ValueError, match="no water distances"):
+        read("inland", ports["inland"])
 
 
 def test_a_port_without_open_water_near_it_is_reported():
