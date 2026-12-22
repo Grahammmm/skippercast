@@ -20,10 +20,10 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {boatSeasonGap, closedOn, closedWindow, expired, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
+import {boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, expired, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {inSeason, isDate, isSubRule} from '../score/legal.ts';
-import {localDate} from './time.ts';
+import {localDate, pacificMinute} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {speciesSynonyms as synonyms} from '../data/catalog.ts';
@@ -50,7 +50,13 @@ export interface RuleSummary {
    * (the row's label, e.g. "Nearshore rockfish, cabezon, greenlings"), so a reply never widens a limited closure.
    */
   closed_from?: string | null; closed_to?: string | null; closed_boat?: boolean; closed_scope?: string;
+  /** Where the closure is written and when that was checked, when it is another row's (rules.ts sharedClosure). */
+  closed_source?: RuleSource;
+  /** Gear bans in force beside the season ("Crab trap prohibition until 8:01 a.m. Jan 2, 2027"), each with its own source. */
+  gear?: readonly (RuleSource & {label: string})[];
 }
+export interface RuleSource {name: string; url: string; checked: string}
+const sourceOf = (r: Rule): RuleSource => ({name: r.source_name, url: r.source_url, checked: r.reviewed_at.slice(0, 10)});
 export interface FishIdAnswer {
   band: FishBand;
   top: {species_key: string | null; label: string; confidence: number} | null;
@@ -173,7 +179,7 @@ const summary = (r: Rule, shared: Rule | null = null, boatShut: ReturnType<typeo
   return {species_key: r.species_key, label: r.species_label, applies_as: r.applies_as, stale: r.stale,
     size_min_in: r.size_min_in, size_max_in: r.size_max_in, bag_limit: r.bag_limit, season_open: boatShut ? null : r.season_open, season_close: boatShut ? null : r.season_close,
     depth_limit_ft: r.depth_limit_ft, source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10),
-    ...(closed ? {closed_from: closed.from, closed_to: closed.to, closed_boat: closed.boat, closed_scope: (shared ?? r).species_label} : {})};
+    ...(closed ? {closed_from: closed.from, closed_to: closed.to, closed_boat: closed.boat, closed_scope: (shared ?? r).species_label, ...(shared && !closedWindow(r) ? {closed_source: sourceOf(shared)} : {})} : {})};
 };
 
 /** A named closure in words, with the fish it covers and its mode: "Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31". */
@@ -189,6 +195,9 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   if (r.size_max_in !== null) parts.push(t(language, 'rule_size_max', {n: n(r.size_max_in)}));
   if (r.bag_limit === 0) parts.push(t(language, 'rule_no_take'));
   else if (r.bag_limit !== null) parts.push(t(language, 'rule_bag', {n: r.bag_limit}));
+  /** A part another row states carries that row's source, unless it is the one the reply already names. */
+  const cited = (part: string, s: RuleSource | undefined) => !s || s.name === r.source_name && s.checked === r.checked ? part
+    : t(language, 'rule_cited', {part, source: s.name, date: monthDay(s.checked, language)!});
   // A row that names a closed window states no open season: it never reads "open all year" (AGE-915).
   const closed = r.closed_from && r.closed_to ? closureWords({from: r.closed_from, to: r.closed_to, boat: r.closed_boat === true}, r.closed_scope ?? r.label, language) : null;
   // A no-take fish has no season to name: a dated yelloweye row read "no take, open Apr 1 to Dec 31".
@@ -196,12 +205,14 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   else if (!closed && !r.season_open && !r.season_close && r.bag_limit !== 0) parts.push(t(language, 'rule_year_round'));
   else if (r.season_open) parts.push(t(language, 'rule_season_opens', {open: monthDay(r.season_open, language)!}));
   else if (r.season_close) parts.push(t(language, 'rule_season_closes', {close: monthDay(r.season_close, language)!}));
-  if (closed) parts.push(closed);
+  if (closed) parts.push(cited(closed, r.closed_source));
+  for (const ban of r.gear ?? []) parts.push(cited(ban.label, ban));
   if (r.depth_limit_ft !== null) parts.push(t(language, 'rule_depth', {n: r.depth_limit_ft}));
   return parts;
 }
 const sameRule = (a: RuleSummary, b: RuleSummary): boolean => a.stale === b.stale &&
-  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft', 'closed_from', 'closed_to', 'closed_boat', 'closed_scope'] as const).every(k => a[k] === b[k]);
+  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft', 'closed_from', 'closed_to', 'closed_boat', 'closed_scope'] as const).every(k => a[k] === b[k]) &&
+  (a.gear ?? []).map(g => g.label).join() === (b.gear ?? []).map(g => g.label).join();
 
 /**
  * The rules sentences (06 § fish ID step 3): "Rules ({source}, checked {date}):
@@ -260,9 +271,11 @@ async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSumma
   const row = pickRule(rules, [today]);
   if (!row) return null;
   const shared = sharedClosure(rules, row, [today]);
+  const gear = gearBansAt(rules, pacificMinute(deps.now)).map(r => ({label: r.species_label, ...sourceOf(r)}));
   // A size limit on one kind of the fish (redtail surfperch, 10.5 in.) stays beside the family's bag: the photo may be that kind.
   const kind = row.size_min_in === null ? rules.find(r => r.applies_as === 'species' && row.applies_as === 'species' && r.bag_limit === null && r.size_min_in !== null) : undefined;
-  return {...summary(row, shared, boatSeasonGap(rules, row)), size_min_in: row.size_min_in ?? kind?.size_min_in ?? null, stale: row.stale || Boolean(shared?.stale) || (expired(row, today) && !(shared && closedOn(shared, today))) || lapsedWith(rules, row, shared, today)};
+  return {...summary(row, shared, boatSeasonGap(rules, row)), size_min_in: row.size_min_in ?? kind?.size_min_in ?? null, ...(gear.length ? {gear} : {}),
+    stale: row.stale || gearBan(row) !== null || Boolean(shared?.stale) || (expired(row, today) && !(shared && closedOn(shared, today))) || lapsedWith(rules, row, shared, today)};
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */

@@ -34,6 +34,7 @@ function approved(t, feed) {
   return {sql, db,
     photo: async (key, region, at, language = 'en') => (await answerFor({candidates: [{species_key: key, label: key, confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1},
       {db, region, now: Date.parse(at), language})).text,
+    rowFor: (key, region, at) => answerFor({candidates: [{species_key: key, label: key, confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1}, {db, region, now: Date.parse(at), language: 'en'}),
     season: (key, region, day, at) => seasonFor(db, region, key, key, [day], Date.parse(at), 'en')};
 }
 
@@ -54,12 +55,23 @@ for (const feed of [true, false]) {
 
   dbTest(`the fish keeps its own limit beside the closure (${data})`, async t => {
     const {photo} = approved(t, feed);
-    assert.match(await photo('copper', 'morro-bay', CLOCKS['2027-01-01']), /: bag 1, Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31\./);
+    assert.match(await photo('copper', 'morro-bay', CLOCKS['2027-01-01']), /: bag 1, Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31 \(.*, checked [A-Z][a-z]{2} \d+\)\./);
     assert.match(await photo('vermilion', 'crescent-city', CLOCKS['2027-01-01']), /: bag 4, Rockfish, lingcod, cabezon, greenlings - boat closed season: closed from a boat/);
   });
 
+  dbTest(`a closure from another row is cited to that row (${data})`, async t => {
+    const {sql, db, rowFor, photo, season} = approved(t, feed), at = CLOCKS['2027-01-01'];
+    const {rules} = await rowFor('copper', 'morro-bay', at), closing = (await lookupGateRules(db, {region: 'morro-bay', speciesKey: 'copper', now: Date.parse(at)})).find(r => closedWindow(r) && r.source_name === rules.closed_source.name);
+    assert.match(rules.source_url, /DocumentID=239985/); assert.equal(rules.closed_source.url, closing.source_url); assert.notEqual(rules.closed_source.url, rules.source_url);
+    const trip = await season('copper', 'morro-bay', '2027-01-01', at);
+    assert.equal(trip.source_name, rules.closed_source.name); assert.equal(trip.checked, rules.closed_source.checked);
+    // The same source on the same day is said once.
+    sql.prepare("UPDATE advisor_rules SET source_name='CDFW', reviewed_at='2026-12-20'").run();
+    assert.equal((await photo('copper', 'morro-bay', at)).match(/checked Dec 20/g).length, 1);
+  });
+
   dbTest(`the January sweep (${data}): sheephead, crab and surfperch quote the fish's own rule`, async t => {
-    const {photo, season} = approved(t, feed), day = '2027-01-01', at = CLOCKS[day];
+    const {photo, season, rowFor} = approved(t, feed), day = '2027-01-01', at = CLOCKS[day];
     for (const [area, region] of Object.entries(AREAS)) {
       // Sheephead: boats Mar 1 to Dec 31, shore anglers and divers all year. It read plainly "closed".
       const text = await photo('sheephead', region, at), s = await season('sheephead', region, day, at);
@@ -70,9 +82,24 @@ for (const feed of [true, false]) {
       // The family's bag, with the redtail size limit kept: it read the size alone, with no bag.
       assert.match(await photo('surfperch', region, at), /: 10\.5 in\. minimum, bag 20, open all year\./, area);
     }
-    // The trap prohibition is a gear rule, not the season: these read "opens Nov 7; closing date not listed".
-    assert.match(await photo('dungeness', 'morro-bay', at), /5\.75 in\. minimum, bag 10, open Nov 7 to Jun 30\./);
-    assert.match(await photo('dungeness', 'crescent-city', at), /5\.75 in\. minimum, bag 10, open Nov 7 to Jul 30\./);
+    // The trap prohibition is a gear rule, not the season: these read "opens Nov 7; closing date not listed". Both are said, each with its source.
+    const NOTICE = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason';
+    for (const [region, close] of [['morro-bay', 'Jun 30'], ['crescent-city', 'Jul 30']]) {
+      const season_ = new RegExp(`5\\.75 in\\. minimum, bag 10, open Nov 7 to ${close}`), ban = /Crab trap prohibition until 8:01 a\.m\. Jan 2, 2027.*, checked Dec 20\)\./;
+      for (const [when, held] of [['2027-01-01T20:00:00Z', true], ['2027-01-02T16:00:00Z', true], ['2027-01-02T16:01:00Z', false], ['2027-01-15T20:00:00Z', false]]) {
+        const text = await photo('dungeness', region, when);
+        assert.match(text, season_, `${region} ${when}: ${text}`);
+        if (held) assert.match(text, ban, `${region} ${when}: ${text}`); else assert.doesNotMatch(text, /prohibition/, `${region} ${when}`);
+      }
+      // A trip names a day, not an hour: January 2 still carries the ban, January 3 does not.
+      for (const [d, status] of [['2027-01-01', 'limited'], ['2027-01-02', 'limited'], ['2027-01-03', 'open']]) {
+        const trip = await season('dungeness', region, d, at);
+        assert.equal(trip.status, status, `${region} ${d}: ${trip.line}`);
+        if (status === 'limited') assert.match(trip.line, /Crab trap prohibition until 8:01 a\.m\. Jan 2, 2027/);
+      }
+      const {rules} = await rowFor('dungeness', region, at);
+      assert.equal(rules.gear[0].url, NOTICE); assert.notEqual(rules.source_url, NOTICE);
+    }
     for (const region of ['humboldt-bay-cape-mendocino', 'trinidad-klamath']) {
       const text = await photo('dungeness', region, at), s = await season('dungeness', region, day, at);
       assert.match(text, /double-check with CDFW/, `${region} (domoic acid closure): ${text}`);

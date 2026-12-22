@@ -139,6 +139,22 @@ export function boatSeasonGap(rules: readonly Rule[], row: Rule): {from: string;
   const from = step(close, 1), to = step(open, -1);
   return from === open ? null : {from, to, boat: true};
 }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/**
+ * A ban on one kind of gear that the table keeps as a row of its own, with its end in the label: "Crab trap prohibition until
+ * 8:01 a.m. Jan 2, 2027". It is not the fish's season, but it holds beside it. `until` is Pacific time, "2027-01-02T08:01".
+ */
+export function gearBan(row: Pick<Rule, 'species_label' | 'bag_limit' | 'season_open'>): {from: string; until: string} | null {
+  const m = row.bag_limit === null ? /\bprohibition until (\d{1,2}):(\d{2}) ([ap])\.m\. ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})/.exec(row.species_label ?? '') : null;
+  if (!m) return null;
+  const hour = Number(m[1]) % 12 + (m[3] === 'p' ? 12 : 0), two = (n: number | string) => String(n).padStart(2, '0');
+  return {from: row.season_open ?? '', until: `${m[6]}-${two(MONTHS.indexOf(m[4]!) + 1)}-${two(m[5]!)}T${two(hour)}:${m[2]}`};
+}
+/** The gear bans in force at `at`: a Pacific time ("2027-01-02T08:00"), or a date for a trip whose hour is not known (any part of that day). */
+export const gearBansAt = (rules: readonly Rule[], at: string): Rule[] => rules.filter(r => {
+  const ban = gearBan(r);
+  return ban && at.slice(0, 10) >= ban.from && at < (at.length === 10 ? ban.until.slice(0, 10) + 'Z' : ban.until);
+});
 /** Point Sur as the regions' bounds draw it (monterey-point-sur starts there). */
 const POINT_SUR = 36.3;
 /**

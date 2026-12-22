@@ -31,7 +31,7 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {boatSeasonGap, closedOn, closedWindow, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
+import {boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
 import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
@@ -177,7 +177,10 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
     const own = pickRule(rules, [d]) ?? row;
     const shared = sharedClosure(rules, own, [d]), shut = shared && closedOn(shared, d) ? shared : own;
     const closure = closureOn(rules, shut, d), gone = shut === own && expired(own, d), open = seasonOpen(own, d);
-    return {own: shut, stale: own.stale || shut.stale || gone || lapsedWith(rules, own, shared, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : open === false && boatSeasonGap(rules, own) ? 'limited' as const : open};
+    const value = closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : open === false && boatSeasonGap(rules, own) ? 'limited' as const : open;
+    // A ban on one kind of gear leaves the season open for the others: limited, under the ban's own row and source.
+    const ban = value === false || value === 'limited' ? undefined : gearBansAt(rules, d)[0];
+    return {own: ban ?? shut, stale: gearBan(own) !== null || own.stale || shut.stale || gone || lapsedWith(rules, own, shared, d), value: ban ? 'limited' as const : value};
   });
   const values = days.map(d => d.value);
   const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
@@ -186,8 +189,9 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');
   const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
-  const closure = limited ? closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language) : '';
-  return {status, stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
+  const closure = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
+  const cited = limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
+  return {status, stale, source_name: cited.source_name, checked: cited.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */
