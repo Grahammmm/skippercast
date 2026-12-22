@@ -20,7 +20,6 @@ const app = await (async () => {
         export {History} from './web/app/views/History.tsx';
         export {CoastMarkup, coastMarkup} from './web/app/CoastMarkup.tsx';
         export {coastData} from './web/coast-data.ts';
-        export {overviewReportContext} from './web/overview-context.ts';
         export {language} from './web/i18n.ts';
         export {setUnits} from './web/unit-choice.ts';
         export {historyCopy} from './web/view-copy.ts';
@@ -179,7 +178,7 @@ test('C3: the real History component supplies new preferences to CoastMarkup in 
     app.language.value = 'en';
     app.coastData.destroy();
   });
-  assert.ok(app.coastData.setPlace(app.overviewReportContext(point, {...point, id: 'synthetic-selection', region: 'morro-bay'}, [region], 'boat', 'lingcod', now)));
+  assert.ok(app.coastData.setPlace({regionId: 'morro-bay', point, localAreas: region.map.local_areas, profile: 'boat', target: 'lingcod', at: now}));
   await app.coastData.load('history');
   for (const lang of ['en', 'es']) for (const preferences of [defaults, metricUnits]) {
     app.language.value = lang;

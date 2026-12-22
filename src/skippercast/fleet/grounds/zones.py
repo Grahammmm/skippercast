@@ -44,8 +44,9 @@ Method, per area (the region config's port ``region``) and season:
 Gaps this version names instead of guessing: no sea state or SST in the baseline; areas closed to
 groundfish only (exclusion areas) are not screened; blocks across the national border keep the land or sea side
 of the line's last point; CRFS samples are not split by the limits of their own years;
-the baseline knows only the area's charter ports, while CRFS effort also comes from private boats and
-other launch points; CRFS mixes fishing modes and pools 2021-2024 (samples span 2004-2024); reach
+the baseline knows only the area's charter ports, while the CRFS grid holds no charter trips: it comes from
+CDFW's surveys of private and rental boats at public launch sites (ds3185 metadata). So the order says where
+private boats were sampled and caught fish. Sampling varies by place, and catch pools 2021-2024 (samples span 2004-2024); reach
 bands are assumptions unless a measured table is given.
 """
 from __future__ import annotations
@@ -506,7 +507,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                       "reach_nm": max(band.reach_nm for band in reach[b.block]),
                       "basis": "trips whose trip-type reach covers the block (modelled, not observed)",
                       "evidence_partial": b.block in partial},
-            "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
+            "survey": {"source": "CDFW CRFS", "anglers": "private and rental boats", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
             "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
             "open_when_fished": {side or "all depths": round(b.open_share(side), 3)

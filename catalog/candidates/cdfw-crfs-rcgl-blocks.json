@@ -43,7 +43,7 @@
     }
   ],
   "limitations": [
-    "Combined RCGL catch cannot separate lingcod from rockfish, cabezon or greenling. Bottomfish effort includes modes other than a private recreational boat.",
+    "Combined RCGL catch cannot separate lingcod from rockfish, cabezon or greenling. CDFW's metadata says the grid comes from its private and rental boat surveys at public launch sites (PR1 and PR2), so it holds no charter trips. It also says sampling varies by place and time, so sample counts are a poor measure of total effort.",
     "Historical 2004–2024 interview-reported one-minute blocks do not mark exact catches; multi-block trips allocate catch across all reported blocks.",
     "The 2021–2024 CPUA fields are multi-year averages. The Samples field covers the whole period and is not a 2021–2024 denominator. -9999 means unavailable, not zero.",
     "Some service polygons are clipped within nominal blocks. Latitude browse sectors are not management areas, exact fishing locations or MPA clearance.",
