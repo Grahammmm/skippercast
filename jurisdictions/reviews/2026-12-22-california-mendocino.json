@@ -2,7 +2,7 @@
   "schema_version": 1,
   "jurisdiction_id": "california-mendocino",
   "revision": "2026-12-22-california-mendocino-age-7408",
-  "reviewed_at": "2026-12-22T16:47:43Z",
+  "reviewed_at": "2026-12-22T17:01:59Z",
   "record_path": "jurisdictions/reviews/2026-12-22-california-mendocino.json",
   "reviewed_by": "Claude Sonnet 5.6, AGE-7408, under the owner request of 2026-12-22; independent exact-head review on the pull request",
   "rules_content_sha256": "aecf728d78b92a6b24840372b2a8984043a78d34730c20d13dd6de8e82f0e848",

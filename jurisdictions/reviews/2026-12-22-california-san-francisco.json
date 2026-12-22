@@ -2,7 +2,7 @@
   "schema_version": 1,
   "jurisdiction_id": "california-san-francisco",
   "revision": "2026-12-22-california-san-francisco-age-7408",
-  "reviewed_at": "2026-12-22T16:47:43Z",
+  "reviewed_at": "2026-12-22T17:01:59Z",
   "record_path": "jurisdictions/reviews/2026-12-22-california-san-francisco.json",
   "reviewed_by": "Claude Sonnet 5.6, AGE-7408, under the owner request of 2026-12-22; independent exact-head review on the pull request",
   "rules_content_sha256": "da241af28c200a47d567b2f3e9c4663b2fb298255600700c966497ac6bc7d446",

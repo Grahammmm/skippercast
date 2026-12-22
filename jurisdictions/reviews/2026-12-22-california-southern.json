@@ -2,7 +2,7 @@
   "schema_version": 1,
   "jurisdiction_id": "california-southern",
   "revision": "2026-12-22-california-southern-age-7408",
-  "reviewed_at": "2026-12-22T16:47:43Z",
+  "reviewed_at": "2026-12-22T17:01:59Z",
   "record_path": "jurisdictions/reviews/2026-12-22-california-southern.json",
   "reviewed_by": "Claude Sonnet 5.6, AGE-7408, under the owner request of 2026-12-22; independent exact-head review on the pull request",
   "rules_content_sha256": "a0f5a3a967874545c4acbed5c5a14b9cf3e2e618a89866994d6f2732bb6f3d20",
@@ -214,9 +214,9 @@
       "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sci": {
-      "decision": "hold",
-      "content_sha256": null,
-      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): held: TransportError: TimeoutError: The read operation timed out"
+      "decision": "approve",
+      "content_sha256": "64084771d461542275d3a271bbe3974585880abaf0c904238fa3c90975a9b3f1",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sci-base": {
       "decision": "approve",
@@ -229,19 +229,19 @@
       "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sni": {
-      "decision": "hold",
-      "content_sha256": null,
-      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): held: TransportError: TimeoutError: The read operation timed out"
+      "decision": "approve",
+      "content_sha256": "97d1eca415d68fa73cb0eb011ccd58950835dfaeab142b19b84a16bd82f630be",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-point-mugu": {
-      "decision": "hold",
-      "content_sha256": null,
-      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): held: TransportError: TimeoutError: The read operation timed out"
+      "decision": "approve",
+      "content_sha256": "2973977825969c17bf1977e7a5f95bb217621343b5fc49e69fd3b1647552a458",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-san-diego-naval": {
-      "decision": "hold",
-      "content_sha256": null,
-      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): held: TransportError: TimeoutError: The read operation timed out"
+      "decision": "approve",
+      "content_sha256": "5feefa0a33e3313a39692b868f2ec4eef2eef767e3720fb7a9eefff32a314ffc",
+      "note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-pendleton": {
       "decision": "approve",
