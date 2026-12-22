@@ -6,12 +6,14 @@
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
-import {hashPages} from '../scripts/client-build.mjs';
+import {advisorAssetPaths, hashPages} from '../scripts/client-build.mjs';
+import {PORT_ENTRY} from '../scripts/precache.mjs';
+import {PAGE_STYLESHEET} from '../vite.config.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)), DIST = join(ROOT, 'dist'), ORIGIN = 'https://skippercast.com';
 const json = path => JSON.parse(readFileSync(join(ROOT, path), 'utf8'));
@@ -31,7 +33,24 @@ const FIELDS = {WebPage: ['name', 'url', 'inLanguage'], WebSite: ['name', 'url']
 // The Worker, its build-time values and its feeds, set before it is imported.
 const built = mkdtempSync(join(tmpdir(), 'page-guard-'));
 test.after(() => rmSync(built, {recursive: true, force: true}));
-for (const name of PAGES) copyFileSync(join(DIST, name), join(built, name));
+// Stylesheets as the build leaves them: a page's local sheets become one file under /assets, and its links one link. A page
+// whose source sheet does not exist gets no file, so its link answers 404 below, as an address the build does not know does.
+mkdirSync(join(built, 'assets'));
+function buildSheet(name, sources) {
+  const file = `assets/${name}.0123456789.css`;
+  if (sources.every(source => existsSync(source))) writeFileSync(join(built, file), sources.map(source => readFileSync(source, 'utf8')).join('\n'));
+  return file;
+}
+for (const name of PAGES) {
+  const text = readFileSync(join(DIST, name), 'utf8'), sources = [...text.matchAll(PAGE_STYLESHEET)].map(match => join(DIST, match[1]));
+  const file = sources.length && buildSheet(name.slice(0, -'.html'.length), sources);
+  writeFileSync(join(built, name), file ? text.replace(PAGE_STYLESHEET, '').replace('</head>', `<link rel="stylesheet" crossorigin href="./${file}">\n</head>`) : text);
+}
+const portScript = join(DIST, PORT_ENTRY), portSheets = [...readFileSync(portScript, 'utf8').matchAll(/^import '(\.[^']+\.css)';/gm)].map(match => join(portScript, '..', match[1]));
+assert.ok(portSheets.length, 'the port planner imports its stylesheet');
+// The Worker's own pages link the chat page's built sheet and the port planner's.
+globalThis.ADVISOR_ASSETS = advisorAssetPaths({'chat.html': {isEntry: true, file: 'assets/chat.0123456789.js', css: ['assets/chat.0123456789.css']},
+  [PORT_ENTRY]: {isEntry: true, file: 'assets/port.0123456789.js', css: [buildSheet('port', portSheets)]}});
 const {buildId, shells} = await hashPages(built, PAGES, DIST);
 globalThis.BUILD_ID = buildId; globalThis.SHELLS = shells;
 globalThis.DEPLOYMENT = json('deployments/production.json');
@@ -62,7 +81,7 @@ globalThis.fetch = async url => { throw Error(`this test is offline: ${url}`); }
 const ASSETS = {async fetch(request) {
   const path = decodeURIComponent(new URL(request.url).pathname).slice(1);
   for (const file of [join(built, path), join(built, `${path}.html`), join(DIST, path)])
-    if (path && existsSync(file) && statSync(file).isFile()) return new Response(readFileSync(file), {headers: {'Content-Type': file.endsWith('.html') ? 'text/html' : /\.(jpg|png|svg)$/.test(file) ? 'image/*' : 'text/plain'}});
+    if (path && existsSync(file) && statSync(file).isFile()) return new Response(readFileSync(file), {headers: {'Content-Type': file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : /\.(jpg|png|svg)$/.test(file) ? 'image/*' : 'text/plain'}});
   return new Response('Not found', {status: 404});
 }};
 
@@ -142,10 +161,21 @@ const CHECKS = {
     try { const faults = blocks.flatMap(block => [JSON.parse(block)].flat()).flatMap(item => itemFaults(item, urls)); return [...faults, ...await faultsOf(web, path, urls)]; }
     catch (error) { return [`structured data does not parse: ${error.message}`]; }
   },
-  // The build writes a page's stylesheet as ./assets/..., which only works at the top level: below it the address must be absolute.
-  styles: ({page, path}) => path.lastIndexOf('/') === 0 ? [] : all(headOf(page), /<link rel="stylesheet"[^>]* href="([^"]*)"/g).filter(href => !href.startsWith('/')).map(href => `${href} is relative on a nested page`),
+  // Every page needs a stylesheet that loads from its own address. The build writes ./assets/..., which breaks below the top level.
+  styles: async ({web, page, path}) => {
+    const hrefs = [...new Set([...page.text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<link\b[^>]*>/g)].map(match => match[0]).filter(tag => /\srel="stylesheet"/.test(tag)).map(tag => all(tag, /\shref="([^"]*)"/g)[0] ?? ''))];
+    if (!hrefs.length) return ['no stylesheet'];
+    return (await Promise.all(hrefs.map(async href => {
+      const broken = href ? await brokenLink(web, href, path) : 'a stylesheet link without an address';
+      if (broken) return broken;
+      const url = new URL(href, ORIGIN + path);
+      if (url.origin !== ORIGIN) return `${href} is on another site`;
+      const sheet = await web.get(url.pathname + url.search);
+      return sheet.type.startsWith('text/css') && sheet.text.trim() ? '' : `${href} is not a stylesheet`;
+    }))).filter(Boolean);
+  },
   links: ({web, page, path}) => {
-    // Stylesheet files are not followed: a source page names its Vite input, which the build replaces.
+    // Stylesheets have their own check. A preload names a Vite input, which the build replaces.
     const body = page.text.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/g, '').replace(/<link rel="(?:stylesheet|preload|modulepreload)"[^>]*>/g, '');
     return faultsOf(web, path, all(body, /\s(?:href|src)="([^"]*)"/g));
   },
@@ -191,4 +221,28 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     // llms.txt sends answer engines to the same pages.
     assert.deepEqual(await faultsOf(web, '/', all((await web.get('/llms.txt')).text, /\]\(([^)\s]+)\)/g)), []);
   } finally { globalThis.fetch = network; web.sql.close(); }
+});
+
+test('the stylesheet check finds a page that would ship unstyled', {skip: sqliteUnavailable || false}, async () => {
+  const web = site('public pages and texting'), assets = globalThis.ADVISOR_ASSETS, missing = '/assets/missing.0123456789.css';
+  const check = (page, path) => CHECKS.styles({web, page, path});
+  try {
+    const styled = {text: '<link rel="stylesheet" href="/assets/chat.0123456789.css">'};
+    assert.deepEqual(await check(styled, '/ports/morro-bay'), []);
+    assert.deepEqual(await check({text: `${styled.text}<link rel="stylesheet" href="${missing}">`}, '/about'), [`${missing} answers 404`]);
+    assert.deepEqual(await check({text: `<link href="${missing}" rel="stylesheet">`}, '/about'), [`${missing} answers 404`], 'attributes in the other order');
+    assert.deepEqual(await check({text: '<link rel="stylesheet" href="./assets/chat.0123456789.css">'}, '/about'), []);
+    assert.deepEqual(await check({text: '<link rel="stylesheet" href="./assets/chat.0123456789.css">'}, '/ports/morro-bay'), ['./assets/chat.0123456789.css answers 404'], 'relative below the top level');
+    assert.deepEqual(await check({text: '<link rel="stylesheet" href="/about">'}, '/about'), ['/about is not a stylesheet']);
+    assert.deepEqual(await check({text: '<title>x</title>'}, '/about'), ['no stylesheet']);
+    // Pages the Worker renders: the same page, once as built and once with a sheet the build did not make.
+    for (const path of ['/ports/morro-bay', '/species/lingcod', '/boats/example-verified']) {
+      globalThis.ADVISOR_ASSETS = assets;
+      assert.deepEqual(await check(await site('public pages and texting').get(path), path), [], path);
+      globalThis.ADVISOR_ASSETS = {...assets, 'advisor/pages.css': missing};
+      assert.deepEqual(await check(await site('public pages and texting').get(path), path), [`${missing} answers 404`], path);
+    }
+    globalThis.ADVISOR_ASSETS = {};
+    assert.deepEqual(await check(await site('public pages and texting').get('/ports/morro-bay'), '/ports/morro-bay'), ['no stylesheet']);
+  } finally { globalThis.ADVISOR_ASSETS = assets; web.sql.close(); }
 });
