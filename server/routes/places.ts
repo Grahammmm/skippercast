@@ -33,7 +33,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     if (weather && !weather.remaining.length) weather = await on(addDays(today, 1)); // the outlook covers 6 am to 6 pm
     // A stated alert check or forecast must not outlive its own clock.
     maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor(((weather?.validUntil ?? Infinity) - now) / 1000)));
-    content = placeContent(place, weather, origin);
+    content = placeContent(place, weather, origin, now);
   } else content = placesIndex();
   const shell = await shellResponse(c, '/coast-readable.html');
   const body = shell.ok ? placeHtml(content, await shell.text(), origin) : null;

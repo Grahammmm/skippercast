@@ -51,6 +51,17 @@ test('no forecast or alert check never reads as calm water', () => {
   assert.match(words, /Beach and coastal flood alerts are issued separately/);
 });
 
+test('a dated coast warning shows in its counties through its last Pacific day, then goes', () => {
+  const lines = (id, now) => text(placeContent(placePage(id), null, origin, now).content);
+  const last = Date.parse('2026-12-27T07:59:00Z'), after = Date.parse('2026-12-27T08:00:00Z'); // 11:59 pm and midnight Pacific
+  for (const id of ['montara-state-beach', 'pomponio-state-beach', 'muir-beach', 'ocean-beach-san-francisco']) {
+    assert.match(lines(id, last), /Weather Service warned of sneaker waves.*out of the water\. Read the current alerts before you go/, id);
+    assert.match(lines(id, last), /NWS San Francisco Bay Area: beach hazards statement/, id);
+    assert.doesNotMatch(lines(id, after), /sneaker waves, strong rip currents and very high tides|beach hazards statement/, id);
+  }
+  assert.doesNotMatch(lines('malibu-pier', last), /very high tides on this coast/);
+});
+
 test('an alert that starts tonight is named, never read as no alert', () => {
   const page = placePage('morro-bay-launch-ramp'), tonight = Date.parse('2026-12-23T04:00:00Z'); // 8 pm Pacific
   const words = text(placeContent(page, {...weather, later: [{event: 'Gale Warning', zone: 'PZZ645', start: tonight}, {event: 'Gale Warning', zone: 'PZZ670', start: tonight}]}, origin).content);
@@ -69,7 +80,7 @@ test('Imperial Beach warns of sewage closures and links the live status; Santa M
 });
 
 test('a partly closed pier says so in its answer, and Monterey names its own coast and weather office', () => {
-  for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far end has been closed since a fire in 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
+  for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far west end has been closed since a fire in April 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
   const monterey = placeContent(placePage('monterey-wharf-2'), weather, origin).content;
   assert.match(text(monterey), /Central California/); assert.match(monterey, /weather\.gov\/mtr\//);
   assert.match(placeContent(placePage('malibu-pier'), weather, origin).content, /weather\.gov\/lox\//);
@@ -94,7 +105,7 @@ test('a closed pier leads with the closure and its report date, and claims no re
     assert.match(placePage(id).answer, /closed.*latest report we found, dated December 1, 2026.*no reopening notice as of December 22/, id);
     assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed in the latest report found/);
   }
-  assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/);
+  assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/i);
 });
 
 test('Catalina uses its own forecast point, not the mainland port, and its button names no other port', async () => {
