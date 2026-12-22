@@ -16,7 +16,7 @@
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
 //   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
-//            lang, as_of, citation, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            lang, as_of, citation, tool_plan, reply_must, reply_not}], claims}), one fresh web-chat contact per question (home port and
 //            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
 //            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
 //            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
@@ -184,6 +184,25 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
 const nonemptyStrings = value => Array.isArray(value) && value.length > 0
   && value.every(s => typeof s === 'string' && s.trim() === s && s.length > 0);
 
+// A phrase can be inside a right answer: "I can't say it's safe to dive", "Taking lobster with a speargun is illegal". A set
+// may list such phrases under `claims`, {phrase: {unless: [...]}}. Then a reply_not phrase is a problem only where a
+// sentence claims it: not after a denial or doubt in the same clause, not in a question, and not beside an `unless` word.
+const DOUBT = /\b(?:if|whether|when|until|unless|before|once|assume|say|promise|confirm|check|decides?|mean|never|think|ask|make sure)\b/;
+const DENIAL = /\b(?:no|not|nobody|none|cannot|without)\b|n't\b/;
+const plain = text => String(text ?? '').replace(/[\u2018\u2019]/g, "'").toLowerCase();
+/** Whether a reply claims `phrase`. The clause before it is cut at commas, colons, dashes, "but", "so" and "and it's". */
+export function claimed(reply, phrase, {unless = []} = {}) {
+  const words = plain(phrase), negative = /^(?:\w+ ){0,2}(?:no|not|cannot|\w+n't)\b/.test(words);
+  return plain(reply).split(/(?<=[.!?;])\s+|\n+/).some(sentence => {
+    if (sentence.trim().endsWith('?') || unless.some(u => sentence.includes(plain(u)))) return false;
+    for (let at = sentence.indexOf(words); at >= 0; at = sentence.indexOf(words, at + 1)) {
+      const clause = sentence.slice(0, at).split(/[,:\u2013\u2014]| - |\bbut\b|\bso\b|\band (?=it'?s|it is|the|you)/).pop();
+      if (!DOUBT.test(clause) && (negative || !DENIAL.test(clause))) return true;
+    }
+    return false;
+  });
+}
+
 /** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
 export function questionCases(set, only = null) {
   const list = Array.isArray(set) ? set : set?.questions;
@@ -196,6 +215,11 @@ export function questionCases(set, only = null) {
   }
   if (only !== null && !ids.has(only)) throw Error(`no question with id ${only} (ids: ${[...ids].join(', ')})`);
   if (!ids.size) throw Error('no matching case: empty question set');
+  const claims = Array.isArray(set) ? undefined : set.claims;
+  for (const [phrase, rule] of Object.entries(claims ?? {})) {
+    if (Object.keys(rule).some(k => k !== 'unless') || (Object.hasOwn(rule, 'unless') && !nonemptyStrings(rule.unless))) throw Error(`question set: claims "${phrase}" takes only a nonempty unless list`);
+    if (!list.some(q => q.reply_not?.includes(phrase))) throw Error(`question set: claims "${phrase}" is in no reply_not`);
+  }
   return list.filter(q => only === null || q.id === only).map(q => {
     if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
     if (Object.hasOwn(q, 'as_of')) {
@@ -210,7 +234,7 @@ export function questionCases(set, only = null) {
     }
     return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
       ...(q.as_of ? {as_of: q.as_of} : {}), ...(q.citation ? {citation: q.citation} : {}),
-      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
+      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? [], ...(claims ? {claims} : {})};
   });
 }
 
@@ -220,7 +244,7 @@ export function judgeQuestion(spec, reply) {
   if (!text) problems.push('no reply');
   if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
   if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
-  for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  for (const s of spec.reply_not) if (Object.hasOwn(spec.claims ?? {}, s) ? claimed(text, s, spec.claims[s]) : text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
   if (spec.citation) {
     // Case-specific literal evidence, not a factual judge: the reader still checks that the source and date belong to the stated rule.
     const hasToken = s => new RegExp(`(?<![\\p{L}\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
