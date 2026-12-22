@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import edition from '../release/rebuild-a/server/edition.mjs';
-import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {frontDoor, olderPlaces} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {FISH_REGIONS} from '../web/fish-links.ts';
 import {advisories} from '../release/rebuild-a/server/tools/feeds.mjs';
 
 const {scope, directory} = edition;
@@ -75,7 +76,7 @@ test('a port or area shortcut opens its requested guest view without taking over
     for (const req of [request(path, 'same-origin', '*/*'), new Request(origin+path, {method:'POST', headers:{Accept:'text/html'}})])
       assert.equal((await worker.fetch(req)).status, 202);
   }
-  for (const path of ['/?lang=es&lang=en', '/?lang=fr', '/?lang=es&note=test', '/?place=unknown', '/?place=monterey&view=chat', '/?place=monterey&note=example',
+  for (const path of ['/?lang=es&lang=en', '/?lang=fr', '/?lang=es&note=test', '/?place=morro', '/?place=coast', '/?place=monterey&view=chat', '/?place=monterey&note=example',
     '/?view=map&item=example', '/?place=san-diego&place=monterey', '/?place=san-diego&view=map&view=port',
     '/?place=morro-bay&view=port&layer=base', '/?place=monterey&view=map&plan=incomplete',
     '/map?region=morro-bay', '/map?region=southern-california', '/map?region=monterey-point-sur&profile=shore',
@@ -279,5 +280,64 @@ test('F01: a shared Morro Bay port link opens Morro Bay, not a saved port', asyn
     const response = await worker.fetch(request('/' + query));
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('location'), scope + '?place=morro-bay&view=port');
+  }
+});
+
+test('a home link to a place nobody lists opens the place list and says so', async () => {
+  const legacy = {fetch: req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), undo = frontDoor(legacy, edition);
+  for (const [query, target] of [
+    ['?place=half-moon-bay', '?place=unknown'], ['?place=atlantis&view=map', '?place=unknown'],
+    ['?place=', '?place=unknown'], ['?place=atlantis&lang=es', '?place=unknown&lang=es'],
+    ['?place=atlantis&lang=fr&note=private', '?place=unknown'],
+  ]) {
+    const result = await worker.fetch(request('/' + query));
+    assert.equal(result.status, 302, query);
+    assert.equal(result.headers.get('location'), scope + target, query);
+    assert.equal((await undo.fetch(request('/' + query))).status, 202);
+    assert.equal((await worker.fetch(request('/' + query, 'same-origin', '*/*'))).status, 202);
+  }
+  // A named region decides the area, and every older place name still reaches the older map.
+  assert.deepEqual([...olderPlaces].sort(), ['coast', ...Object.keys(FISH_REGIONS)].sort());
+  for (const query of ['?region=morro-bay&place=atlantis', '?coast=central&place=atlantis', '?place=atlantis&place=monterey',
+    ...[...olderPlaces].filter(id => ![...directory.ports, ...directory.areas].some(p => p.id === id)).map(id => '?place=' + id)])
+    assert.equal((await worker.fetch(request('/' + query))).status, 202, query);
+});
+
+test('a wrong guide address gets the page-not-found page, and an old guide link opens the current guide', async () => {
+  const asked = [];
+  const legacy = {fetch: async req => {
+    asked.push(new URL(req.url).pathname);
+    return new Response("<h1>This page isn't here.</h1>", {status: 404, headers: {'Content-Type': 'text/html; charset=utf-8'}});
+  }};
+  const prior = '/rebuild-a/11111111111111111111/';
+  const worker = frontDoor(legacy, edition, 'candidate');
+  for (const path of [scope + 'ports/half-moon-bay', scope + 'species/not-a-fish', prior + 'species/not-a-fish',
+    prior + 'ports/morro-bay?note=example', '/rebuild-a/short/ports/morro-bay']) {
+    // The service worker fetches a guide without asking for HTML.
+    for (const req of [request(path), request(path, 'cors', '*/*')]) {
+      const response = await worker.fetch(req);
+      assert.equal(response.status, 404, path);
+      assert.equal(response.headers.get('location'), null);
+      assert.match(await response.text(), /This page isn't here/, path);
+    }
+  }
+  assert.deepEqual([...new Set(asked)], ['/rebuild-a/page-not-found'], 'the visitor’s address is not passed on');
+  asked.length = 0;
+  for (const path of [scope + 'member.js', scope + 'data/unknown.json', scope + 'data/unknown', scope + 'api/signin', prior + 'app.js', prior + 'ports%2fmorro-bay'])
+    assert.equal(await (await worker.fetch(request(path))).text(), '', path);
+  assert.equal((await worker.fetch(new Request(origin + scope + 'ports/half-moon-bay', {method: 'HEAD'}))).status, 404);
+  assert.deepEqual(asked, []);
+
+  for (const key of ['ports/morro-bay', 'species/lingcod', 'species', 'coverage', 'how-we-score']) {
+    const response = await worker.fetch(request(prior + key));
+    assert.equal(response.status, 302, key);
+    assert.equal(response.headers.get('location'), scope + key);
+  }
+  // If the site cannot supply the page, the reply is still a plain 404.
+  for (const broken of [() => { throw Error('down'); }, async () => new Response('home', {headers: {'Content-Type': 'text/html'}})]) {
+    const response = await frontDoor({fetch: broken}, edition, 'candidate').fetch(request(scope + 'ports/half-moon-bay'));
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), '');
   }
 });

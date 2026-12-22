@@ -12,7 +12,7 @@
     "server/bridge.mjs": "b811fe5baa6f9bd89f1a331c829a48a879f4490c83ff32f202bac807827a6044",
     "server/candidate.mjs": "c37037630faa889bd83fed1ffc774a987aa83e108aaa1677fad9980a6ee41d93",
     "server/edition.mjs": "c658346553ce9c9397459930fad9f65ce04aaa0a1e1bee72af37dfec2be8a5cb",
-    "server/worker/front-door.mjs": "e9edf4a9129bb7c7b6d4efcf90e3c28140465487466cc885ffa9f96d07d2bd20",
+    "server/worker/front-door.mjs": "8c8a8068b2e98ebe2b0d5d10e69ac9db2fc154b1e68901a3019c0141982d0338",
     "server/worker/regions.mjs": "9cf208533ada8dc7819197ac793ffb214cc755112d13cd65f21a6e6e1bae63b3",
     "server/tools/feeds.mjs": "0e8c62bae25558e668f6958a8fcc21e79509d5c61ddb4e3863e8aa9735bb2b22",
     "client/rebuild-a/9ba2424af790d98fda2a/app.js": "cb40a8ce4aedcddd5f01d560d26874bbc5c775a2b0a321f1d69838683fb71173",
