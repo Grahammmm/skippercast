@@ -6,9 +6,7 @@
 // shows its parent group's, as get_rules does), recent catches of the species
 // as links to verified reporting ports, and the method summary get_strategy
 // gives. Fish flagged for release keep their ID cues and the catalog
-// reminder. Only the rules table can supply limits or seasons. A fish the advisor
-// does not name (striped bass, corbina) has a guide instead: a sourced where, when
-// and what it eats (species-guides.json, AGE-3645).
+// reminder. Only the rules table can supply limits or seasons.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
@@ -34,6 +32,8 @@ export const SPECIES_CATCH_DAYS = PAGE_CATCH_DAYS;
 export const SPECIES_MAX_AGE = 900;       // 08: edge 15 min
 
 interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]}
+// A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
+// and what it eats (species-guides.json, AGE-3645).
 interface SpeciesGuide {names: SpeciesPage['names']; rules_key: string | null; description: SpeciesPage['description']; cues: {en: string[]; es: string[]};
   guide: {where: string; when: string; bait: string | null}; sources: string[]; checked: string}
 const GUIDES = speciesGuides.species as Record<string, SpeciesGuide>;
