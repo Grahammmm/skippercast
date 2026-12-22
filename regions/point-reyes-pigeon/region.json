@@ -88,10 +88,19 @@
     "airport_name": "San Carlos Airport · inland reference",
     "nearshore_buoy": "46012",
     "nearshore_buoy_name": "Half Moon Bay offshore reference · mobile USV at nominal station",
-    "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance.",
+    "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance. If it stops reporting, 46026 San Francisco (about 44 km north, this region's offshore buoy) serves as the named backup, so both buoy readings then come from one place.",
     "offshore_buoy": "46026",
     "offshore_buoy_name": "San Francisco offshore reference",
-    "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012."
+    "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012.",
+    "roles": {
+      "nearshore_buoy": {
+        "stations": [
+          "46012",
+          "46026"
+        ],
+        "evidence": "catalog/station-failover.json"
+      }
+    }
   },
   "mpa": {
     "bounds": [
@@ -247,7 +256,7 @@
     },
     "wave-observations": {
       "status": "partial",
-      "reason": "NDBC 46012 and 46026 returned current observations. 46012 is a mobile USV at a nominal offshore location with a large watch circle; neither station measures Pillar Point entrance."
+      "reason": "NDBC 46012 and 46026 returned current observations. 46012 is a mobile USV at a nominal offshore location with a large watch circle; neither station measures Pillar Point entrance. 46026 is the reviewed backup for 46012."
     },
     "weather-observations": {
       "status": "partial",
@@ -351,10 +360,19 @@
         "airport_name": "San Carlos Airport · inland reference",
         "nearshore_buoy": "46012",
         "nearshore_buoy_name": "Half Moon Bay offshore reference · mobile USV at nominal station",
-        "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance.",
+        "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance. If it stops reporting, 46026 San Francisco (about 44 km north, this region's offshore buoy) serves as the named backup, so both buoy readings then come from one place.",
         "offshore_buoy": "46026",
         "offshore_buoy_name": "San Francisco offshore reference",
-        "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012."
+        "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012.",
+        "roles": {
+          "nearshore_buoy": {
+            "stations": [
+              "46012",
+              "46026"
+            ],
+            "evidence": "catalog/station-failover.json"
+          }
+        }
       },
       "marine_zones": {
         "coastal": "PZZ545",
@@ -371,10 +389,19 @@
         "airport_name": "San Carlos Airport · inland reference",
         "nearshore_buoy": "46012",
         "nearshore_buoy_name": "Half Moon Bay offshore reference · mobile USV at nominal station",
-        "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance.",
+        "nearshore_buoy_note": "NDBC 46012 is about 24 NM SSW of San Francisco in 209 m water; its mobile USV sensor and large watch circle do not measure a fishing patch or entrance. If it stops reporting, 46026 San Francisco (about 44 km north, this region's offshore buoy) serves as the named backup, so both buoy readings then come from one place.",
         "offshore_buoy": "46026",
         "offshore_buoy_name": "San Francisco offshore reference",
-        "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012."
+        "offshore_buoy_note": "NDBC 46026 is about 18 NM west of San Francisco, a separate distant reference from 46012.",
+        "roles": {
+          "nearshore_buoy": {
+            "stations": [
+              "46012",
+              "46026"
+            ],
+            "evidence": "catalog/station-failover.json"
+          }
+        }
       },
       "marine_zones": {
         "coastal": "PZZ545",

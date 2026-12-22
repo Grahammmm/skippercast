@@ -23,12 +23,14 @@ import {rulesFor, type RuleRow} from '../data/records.ts';
 import {isStale, ruleKeys} from '../answers/rules.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
+import {questionsBlock, questionsFor} from './questions.ts';
 import {html, layout, copyFor, nextPageHour, brandTitle} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageCopy, PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
+import {partnerCards, partnerReports} from '../../partner-reports.ts';
 
 export const PORT_REPORT_DAYS = PAGE_CATCH_DAYS;
 export const PORT_MAX_AGE = 300;          // 08: edge 5 min
@@ -158,6 +160,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const lang = language === 'es' ? '?lang=es' : '';
   const port = ports.ports.find(p => p.id === id)!;
   const nearby = nearbyPorts(id);
+  const faq = questionsBlock(questionsFor('ports', id, date), language);
   const advisor = 'enabled' in settings && settings.enabled === true;
   const locale = language === 'es' ? 'es-US' : 'en-US', timeZone = region.timezone;
   const time = new Intl.DateTimeFormat(locale, {hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
@@ -297,6 +300,7 @@ ${highlights?.evidence}
 ${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => html`<li class="adv-verdict-${d.verdict}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`)}</ul>` : ''}
 <p>${betterNote}</p>
 </section>
+${partnerCards(partnerReports(id, date, deps.partners))}
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
@@ -310,6 +314,7 @@ ${scores.caption}
 </section>
 ${plan?.cautions}
 ${plan?.access}
+${faq.card}
 ${nearby.length ? html`<nav class="adv-card" aria-labelledby="nearby-ports-title">
 <h2 id="nearby-ports-title">${copy.nearbyPortsHeading}</h2>
 <ul>${nearby.map(n => html`<li><a href="/ports/${n.id}${lang}">${n.name}</a></li>`)}</ul>
@@ -328,7 +333,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
   const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
   const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
-    about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
+    questions: faq.questions, about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);
   return {body: page, expiresAt: noindex ? 0 : until};
 }

@@ -507,7 +507,8 @@ export interface PageCopy {
   reportsHeading: string; reportsNone: string; recentCatch: (species: string, port: string) => string;
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
-  speciesTitle: (name: string, catches: boolean) => string;
+  speciesTitle: (name: string, catches: boolean) => string; guideTitle: (name: string) => string; planTrip: string; factsHeading: string; relatedHeading: string;
+  guideFacts: Record<'scientific' | 'size' | 'range' | 'depth', string>; guideQuestions: Record<'where' | 'when' | 'bait', (name: string) => string>; checkedOn: (date: string) => string;
   speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
@@ -530,7 +531,7 @@ export interface PageCopy {
   fleetTripsHeading: string; fleetTrips: Record<string, string>; hours: (n: string) => string; departs: (time: string) => string;
   priceListed: (price: string, basis: string | null, host: string, date: string) => string; listedOn: (host: string, date: string) => string;
   websiteLink: string; photoLinksHeading: string; googleRating: (rating: string) => string; googleReviews: (n: number) => string;
-  fleetSourcesNote: string; sourceChecked: (host: string, date: string) => string;
+  fleetSourcesNote: string; sourceChecked: (host: string, date: string) => string; sourceUpdated: (date: string) => string; questionsHeading: string;
 }
 
 const PAGES_EN: PageCopy = {
@@ -646,6 +647,10 @@ const PAGES_EN: PageCopy = {
   seasonsNote: 'Pick a fish for dates, limits, size and depth where available. Double-check the rules for your exact area.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
+  guideTitle: name => `${name}: where and when to fish`, planTrip: 'Pick a port and plan a day', factsHeading: 'Key facts', relatedHeading: 'Read next',
+  guideFacts: {scientific: 'Scientific name', size: 'How big it grows', range: 'Range', depth: 'Depth'},
+  guideQuestions: {where: name => `Where can you catch ${name}?`, when: name => `When is the best time to catch ${name}?`, bait: name => `What does ${name} eat?`},
+  checkedOn: date => `checked ${date}`,
   speciesRecognize: name => `How to recognize ${name}.`,
   speciesPointer: rules => rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.',
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
@@ -723,7 +728,7 @@ const PAGES_EN: PageCopy = {
   googleRating: rating => `${rating} out of 5`,
   googleReviews: n => (n === 1 ? '1 review' : `${n} reviews`),
   fleetSourcesNote: 'Details as published by the boat, its landing and public records. Confirm trips and prices with the boat before you book.',
-  sourceChecked: (host, date) => `${host}, checked ${date}`,
+  sourceChecked: (host, date) => `${host}, checked ${date}`, sourceUpdated: date => `source updated ${date}`, questionsHeading: 'Common questions',
 };
 
 const PAGES_ES: PageCopy = {
@@ -841,6 +846,10 @@ const PAGES_ES: PageCopy = {
   seasonsNote: 'Elige una especie para consultar fechas, límites, tallas y profundidad. Confirma las reglas donde vas a pescar.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
+  guideTitle: name => `${name}: dónde y cuándo pescar`, planTrip: 'Elige un puerto y planea un día', factsHeading: 'Datos clave', relatedHeading: 'Sigue leyendo',
+  guideFacts: {scientific: 'Nombre científico', size: 'Cuánto crece', range: 'Distribución', depth: 'Profundidad'},
+  guideQuestions: {where: name => `${name}: ¿dónde se pesca?`, when: name => `${name}: ¿cuándo es mejor pescar?`, bait: name => `${name}: ¿qué come?`},
+  checkedOn: date => `revisado el ${date}`,
   speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
   speciesPointer: rules => rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.',
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,
@@ -918,7 +927,7 @@ const PAGES_ES: PageCopy = {
   googleRating: rating => `${rating} de 5`,
   googleReviews: n => (n === 1 ? '1 reseña' : `${n} reseñas`),
   fleetSourcesNote: 'Datos tal como los publican el barco, su muelle y los registros públicos. Confirma viajes y precios con el barco antes de reservar.',
-  sourceChecked: (host, date) => `${host}, revisado el ${date}`,
+  sourceChecked: (host, date) => `${host}, revisado el ${date}`, sourceUpdated: date => `fuente actualizada el ${date}`, questionsHeading: 'Preguntas frecuentes',
 };
 
 /** Every string of the public pages, by language. */

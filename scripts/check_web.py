@@ -35,7 +35,7 @@ def check_page_references(path):
     """Resolve static resources; only registered navigation/RSS routes are dynamic."""
     parser = AssetParser()
     parser.feed(path.read_text())
-    public_pages = {"/report", "/feed.xml", "/methodology", "/about", "/places"}
+    public_pages = {"/report", "/feed.xml", "/methodology", "/about"}
     # tests/test_worker_routes.mjs checks dispatch; here only the linked files must exist.
     linked_shells = {
         "/privacy": "privacy.html",
@@ -58,10 +58,9 @@ def check_page_references(path):
                    attrs.get("rel") == "alternate" and
                    attrs.get("type") == "application/rss+xml" and ref == "/feed.xml")
             if (navigation and url.path in public_pages) or rss:
-                places = url.path == "/places"
-                router = (ROOT / f"server/routes/{'places' if places else 'coast-pages'}.ts").read_text()
+                router = (ROOT / "server/routes/coast-pages.ts").read_text()
                 app = (ROOT / "server/app.ts").read_text()
-                assert f"'{url.path}'" in router and f"app.route('/', {'placePages' if places else 'coastPages'});" in app, (path, ref)
+                assert f"'{url.path}'" in router and "app.route('/', coastPages);" in app, (path, ref)
                 continue
             if navigation and url.path in linked_shells:
                 assert (WEB / linked_shells[url.path]).exists(), (path, ref)
@@ -184,18 +183,6 @@ MARKUP_ROOTS = ("web", "packages/coast/src")
 # repeated digests allow exactly that many matches. Line numbers may move.
 # These entries record legacy behavior, not a claim that templates are safe.
 COAST_MARKUP_ALLOWLIST = {
-    "packages/coast/src/coast3d/report.ts": (
-        "8a4f7f01e236440a815536ca5e7cafa9eaac5e79fe8d9c03e887476ccb6adcab",  # root capability check
-        "1fd0b699569d742878dc4cc193d34368ed876fa91f5b6b4ea11af7375ac154bc",  # refresh failure
-        "a787267ae194c31a5d8607aa32a8715ce47075ed1ce2ec802e0a7a5289c4a004",  # no-area bar
-        "13d9af5c2cde5124d56650e948d4161552fb527ad1639f4cd83bfbede4e2f28b",  # staging div
-        "13d9af5c2cde5124d56650e948d4161552fb527ad1639f4cd83bfbede4e2f28b",  # report bar on same line
-        "dafbe4d500f14244e9d2fe1ebcf230682c52fdcc28c8be15aa01a5f4fdf547f1",  # loading panel
-        "b6491e4064d09d89a54350b74e1ea76ca8d6aba73bd2bffc19d8e97148cbd600",  # standalone panel
-        "f18e079cb2c67903ce9e8c58f554d2161a7eaffc2d5cf8fc4982fbc98d602f2c",  # history reference
-        "15add1cc81d7c674a6a134dc5998ba314c976028a4ad7bf3741383953b662ce0",  # managed unavailable panel
-        "25fb9e106ad1a964ad4db7724bdfb1908be22180646c6adfee748fbcd7399fa9",  # managed panel
-    ),
     "packages/coast/src/coast3d/viewer.ts": (
         "27b30da9fee4c5bc16f2e3141ff215876d7b01764469124e52c5920f08557b85",  # loading failure
         "52682c34e28ed31da426058790f763272f6fcc3bc5be6cc57b06faf1bc48752d",  # shore pin

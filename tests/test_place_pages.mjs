@@ -86,12 +86,10 @@ test('the index lists every pier and port once, with its closure', () => {
   assert.doesNotMatch(words, /\bfree\b/i);
 });
 
-test('the shell works one level down, and the sitemap lists each page', () => {
+test('the shell works one level down', () => {
   const html = placeHtml(placeContent(placePage('harford-pier'), null, origin), read('dist/coast-readable.html').replace('../web/tokens.css', './assets/tokens.css'), origin);
   assert.match(html, /<link rel="canonical" href="https:\/\/skippercast\.com\/places\/harford-pier">/);
   assert.match(html, /href="\/assets\/tokens\.css"/); assert.match(html, /href="\/app-icon\.svg"/);
   assert.doesNotMatch(html, /(?:href|src)="(?:\.|[a-z][^:"]*\.(?:css|svg|js)")|noindex/);
   assert.equal(placePage('nowhere'), null);
-  const listed = [...read('dist/sitemap.xml').matchAll(/<loc>https:\/\/skippercast\.com(\/places[^<]*)<\/loc>/g)].map(m => m[1]);
-  assert.deepEqual(listed, [...PLACE_PATHS]);
 });

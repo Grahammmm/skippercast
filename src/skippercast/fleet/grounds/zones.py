@@ -12,16 +12,22 @@ Method, per area (the region config's port ``region``) and season:
    overridable, to be calibrated from tracked ports). Unknown trip types are skipped and counted.
    Boat identity is only ``likely`` (``match``), so it is used to count different boats and owners and
    for nothing else, and every zone says so (``boat_identity``).
-2. **Fleet groups.** Trips are grouped by reach band. A band with fewer than ``min_boats`` boats or
-   ``min_owners`` owners is merged into its shorter neighbour (the merged band keeps the shorter reach)
-   until every band passes; a lone failing band is dropped. Each zone's fleet evidence is the union of
-   the whole bands that reach it, so two zones can only differ by whole passing bands: no zone pair can
-   be differenced down to one or two boats (``differencing_violations`` checks the output anyway).
+2. **Fleet groups.** Trips are grouped by departure port and reach band, and a band reaches only the blocks
+   within its reach of its own port. A band with fewer than ``min_boats`` boats or ``min_owners`` owners is
+   merged into its shorter neighbour at the same port (the merged band keeps the shorter reach) until every
+   band passes; a port whose trips fail together is left out, never lent to another port. Each zone's fleet evidence is the union of
+   whole bands that reach it, so two zones can only differ by whole passing bands. Bands can still share
+   boats or owners, so a shown count could step by one or two from one zone to the next. Such a zone
+   shows the smaller zone's evidence instead and says so (``evidence_partial``), until no count gives one
+   or two away (``differencing_violations``, which also checks the output).
 3. **Zones.** CRFS 1' blocks (``BlockBox`` = ``<10' block>-<row><col>``) within reach of a band. A
    block is shown only with at least ``min_boats`` boats and ``min_owners`` owners of reaching trips.
+   A block wholly inside mapped marine protected areas is left out (``screen_blocks``). Every mapped area
+   counts as closed, also one that allows some take, so some legal ground is missing. A block partly
+   inside is shown with its protected share and the areas' names.
 4. **Score.** Expected effort spreads each band's trips over the blocks it reaches with a distance
-   decay from the nearest area port (``exp(-d / decay_nm)``): where boats would go if distance alone
-   decided. Observed effort is the block's CRFS survey sample share among the same blocks.
+   decay from the band's port (``exp(-d / decay_nm)``) times the block's open share: where boats
+   would go if distance and protected areas alone decided. Observed effort is the block's CRFS survey sample share among the same blocks.
    ``effort_ratio`` = (observed share + 1/n) / (expected share + 1/n) over the n shown blocks (> 1: more
    fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
    expected share is near zero, from reading as a huge ratio);
@@ -35,7 +41,7 @@ bands are assumptions.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date as Date
 import json
 import math
@@ -46,8 +52,9 @@ from urllib.parse import urlencode
 from ... import http
 from .match import CONFIDENCE
 
-__all__ = ["Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
-           "distance_nm", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_blocks", "trip_range"]
+__all__ = ["Area", "Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
+           "distance_nm", "fetch_areas", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_areas",
+           "parse_blocks", "protected_share", "screen_blocks", "trip_range"]
 
 # Species groups by the publisher's labels. "rcgl" follows CDFW's grid: rockfish (incl. "rockcod",
 # bocaccio, bolina), cabezon, greenling and lingcod.
@@ -64,6 +71,10 @@ TRIP_RANGE_NM: tuple[tuple[str, float], ...] = (
 )
 MISSING = -9999
 CRFS_FIELDS = ("BlockBox", "CPUA_All", "All_21_24", "Samples", "Catch", "Trip")
+AREA_FIELDS = ("NAME", "Type")
+SHARE_STEPS = 12               # a block's protected share is sampled on a 12 x 12 grid (about 150 m apart)
+EDGE_DEG = 1e-9                # a hole's corner this close to its outer ring touches it (about 0.1 mm)
+MIN_AREA_DEG2 = 1e-12          # a ring with less surface than this (about 0.01 m2) is a line or a point
 EARTH_NM = 3440.065
 
 
@@ -81,6 +92,7 @@ class Trip:
 
 @dataclass(frozen=True)
 class Band:
+    port: str
     reach_nm: float
     trips: tuple[Trip, ...]
 
@@ -102,6 +114,15 @@ class Block:
     cpua: float                # recent (2021-2024) catch per angler when present, else the whole period
     cpua_period: str
     samples: int
+    protected: float = 0.0     # share of the block inside mapped protected areas
+    protected_areas: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Area:
+    """One mapped marine protected area; rings as (lon, lat), outer rings clockwise and holes the other way."""
+    name: str
+    rings: tuple[tuple[tuple[float, float], ...], ...]
 
 
 def distance_nm(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -162,17 +183,27 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
 
 
 def fleet_bands(trips: Sequence[Trip], min_boats: int = 3, min_owners: int = 3) -> tuple[list[Band], list[Band]]:
-    """Reach bands that each hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    """Reach bands of each port that hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    kept: list[Band] = []
+    lost: list[Band] = []
+    for port in sorted({t.port for t in trips}):
+        passing, failing = _port_bands(port, [t for t in trips if t.port == port], min_boats, min_owners)
+        kept += passing
+        lost += failing
+    return kept, lost
+
+
+def _port_bands(port: str, trips: Sequence[Trip], min_boats: int, min_owners: int) -> tuple[list[Band], list[Band]]:
     by_reach: dict[float, list[Trip]] = defaultdict(list)
     for t in trips:
         by_reach[t.reach_nm].append(t)
-    bands = [Band(r, tuple(ts)) for r, ts in sorted(by_reach.items())]
+    bands = [Band(port, r, tuple(ts)) for r, ts in sorted(by_reach.items())]
     ok = lambda b: b.boats >= min_boats and b.owners >= min_owners  # noqa: E731
     while len(bands) > 1 and not all(ok(b) for b in bands):
         i = next(i for i, b in enumerate(bands) if not ok(b))
         j = i - 1 if i > 0 else i + 1                     # the shorter neighbour, else the next one
         lo, hi = sorted((i, j))
-        merged = Band(min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
+        merged = Band(port, min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
         bands[lo:hi + 1] = [merged]
     kept = [b for b in bands if ok(b)]
     return kept, [b for b in bands if not ok(b)]
@@ -204,25 +235,155 @@ def parse_blocks(features: Iterable[Mapping[str, Any]]) -> tuple[list[Block], Co
 def fetch_blocks(get: Callable[[str], http.Response], layer_url: str,
                  bbox: tuple[float, float, float, float], page: int = 1000) -> tuple[list[dict], dict]:
     """Every CRFS feature in ``bbox`` (lon/lat min, max) as WGS84, paged; the layer's edit stamp."""
+    return _fetch(get, layer_url, bbox, CRFS_FIELDS, "CRFS", page)
+
+
+def fetch_areas(get: Callable[[str], http.Response], layer_url: str,
+                bbox: tuple[float, float, float, float], page: int = 1000) -> tuple[list[dict], dict]:
+    """Every protected area touching ``bbox`` or a block that sticks out of it (blocks are 1' wide)."""
+    pad = 2 / 60
+    return _fetch(get, layer_url, (bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad), AREA_FIELDS,
+                  "protected-area", page)
+
+
+def _fetch(get: Callable[[str], http.Response], layer_url: str, bbox: tuple[float, float, float, float],
+           fields: Sequence[str], label: str, page: int) -> tuple[list[dict], dict]:
     meta = json.loads(get(f"{layer_url}?f=json").body or b"{}")
     names = {f.get("name") for f in meta.get("fields") or ()}
-    missing = [n for n in CRFS_FIELDS if n not in names]
+    missing = [n for n in fields if n not in names]
     if missing:
-        raise ValueError(f"CRFS layer schema changed: missing {missing}")
+        raise ValueError(f"{label} layer schema changed: missing {missing}")
     features: list[dict] = []
+    last: list[dict] = []
     while True:
         query = {"where": "1=1", "geometry": ",".join(f"{v:.4f}" for v in bbox),
                  "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
-                 "outFields": ",".join(CRFS_FIELDS), "outSR": 4326, "returnGeometry": "true",
+                 "outFields": ",".join(fields), "outSR": 4326, "returnGeometry": "true",
                  "orderByFields": "OBJECTID", "resultOffset": len(features), "resultRecordCount": page, "f": "json"}
         doc = json.loads(get(f"{layer_url}/query?{urlencode(query)}").body or b"{}")
         if "error" in doc or "features" not in doc:
-            raise ValueError(f"CRFS query failed: {str(doc.get('error'))[:200]}")
+            raise ValueError(f"{label} query failed: {str(doc.get('error'))[:200]}")
         features += doc["features"]
-        if not doc.get("exceededTransferLimit") or not doc["features"]:
+        if not doc.get("exceededTransferLimit"):
             break
+        if not doc["features"] or doc["features"] == last:   # more is promised, but this page did not advance
+            raise ValueError(f"{label} answer is incomplete: it stopped after {len(features)} features")
+        last = doc["features"]
     return features, {"data_last_edit": (meta.get("editingInfo") or {}).get("dataLastEditDate"),
                       "name": meta.get("name")}
+
+
+def parse_areas(features: Iterable[Mapping[str, Any]]) -> list[Area]:
+    """Protected areas from the layer's features. An unreadable or empty answer raises: a closure that was not
+    read must stop the build, never pass as open water."""
+    areas = []
+    for f in features:
+        name = str((f.get("attributes") or {}).get("NAME") or "").strip()
+        try:
+            rings = tuple(tuple((float(x), float(y)) for x, y, *_ in ring)
+                          for ring in (f.get("geometry") or {}).get("rings") or [])
+        except (TypeError, ValueError):
+            rings = ()
+        if not name or not _readable(rings):
+            raise ValueError("protected-area feature without a name or a readable boundary")
+        areas.append(Area(name, rings))
+    if not areas:
+        raise ValueError("the protected-area layer returned nothing for this area")
+    return areas
+
+
+def _crosses(x: float, y: float, ring: Sequence[tuple[float, float]]) -> bool:
+    hit = False
+    for (x1, y1), (x2, y2) in zip(ring, (*ring[1:], ring[0]), strict=True):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
+def _signed_area(ring: Sequence[tuple[float, float]]) -> float:
+    """Square degrees, positive when clockwise; measured from the first corner so a small ring keeps its digits."""
+    x0, y0 = ring[0]
+    return sum((x2 - x0) * (y1 - y0) - (x1 - x0) * (y2 - y0) for (x1, y1), (x2, y2) in zip(ring, ring[1:])) / 2
+
+
+def _clockwise(ring: Sequence[tuple[float, float]]) -> bool:
+    return _signed_area(ring) > 0
+
+
+def _on_edge(x: float, y: float, ring: Sequence[tuple[float, float]]) -> bool:
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) or 1.0)))
+        if math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= EDGE_DEG:
+            return True
+    return False
+
+
+def _inner_point(ring: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """A point inside the ring: the middle of its widest stretch, halfway between two corner latitudes."""
+    lats = sorted({y for _, y in ring})
+    low, high = max(zip(lats, lats[1:]), key=lambda pair: pair[1] - pair[0])
+    y = (low + high) / 2
+    cuts = sorted((x2 - x1) * (y - y1) / (y2 - y1) + x1
+                  for (x1, y1), (x2, y2) in zip(ring, ring[1:]) if (y1 > y) != (y2 > y))
+    west, east = max(zip(cuts[::2], cuts[1::2]), key=lambda pair: pair[1] - pair[0])
+    return (west + east) / 2, y
+
+
+def _readable(rings: Sequence[Sequence[tuple[float, float]]]) -> bool:
+    """Whether the rings draw closed water: finite closed rings with a surface, and every hole inside an outer ring.
+
+    A ring drawn the wrong way round reads as a hole, that is as open water. So each hole must lie in one outer ring
+    and must open water that is closed without it."""
+    for ring in rings:
+        if (len(ring) < 4 or ring[0] != ring[-1] or not all(abs(x) <= 180 and abs(y) <= 90 for x, y in ring)
+                or abs(_signed_area(ring)) < MIN_AREA_DEG2):
+            return False
+    outers = [r for r in rings if _clockwise(r)]
+    holes = [r for r in rings if not _clockwise(r)]
+    for hole in holes:
+        if not any(all(_crosses(*p, outer) or _on_edge(*p, outer) for p in hole) for outer in outers):
+            return False
+        point = _inner_point(hole)
+        if sum(_crosses(*point, r) for r in outers) <= sum(_crosses(*point, r) for r in holes if r is not hole):
+            return False
+    return bool(outers)
+
+
+def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[str, ...]]:
+    """The share of the block inside any area, and those areas' names. A point is inside when more outer rings
+    than holes hold it, so an outer ring drawn inside another one never reads as a hole."""
+    lons, lats = [p[0] for p in block.ring], [p[1] for p in block.ring]
+    west, east, south, north = min(lons), max(lons), min(lats), max(lats)
+    near = []
+    for area in areas:
+        rings = [r for r in area.rings if min(p[0] for p in r) <= east and max(p[0] for p in r) >= west
+                 and min(p[1] for p in r) <= north and max(p[1] for p in r) >= south]
+        if rings:
+            near.append((area.name, [(ring, 1 if _clockwise(ring) else -1) for ring in rings]))
+    if not near:
+        return 0.0, ()
+    steps = [(i + 0.5) / SHARE_STEPS for i in range(SHARE_STEPS)]
+    points = [(west + i * (east - west), south + j * (north - south)) for i in steps for j in steps]
+    points = [p for p in points if _crosses(*p, block.ring)] or [(block.center[1], block.center[0])]
+    names, inside = set(), 0
+    for x, y in points:
+        holding = {name for name, rings in near if sum(sign for ring, sign in rings if _crosses(x, y, ring)) > 0}
+        names |= holding
+        inside += bool(holding)
+    return inside / len(points), tuple(sorted(names))
+
+
+def screen_blocks(blocks: Iterable[Block], areas: Sequence[Area]) -> tuple[list[Block], int]:
+    """Blocks with some water outside every area, each with its protected share; the count left out."""
+    kept, closed = [], 0
+    for block in blocks:
+        share, names = protected_share(block, areas)
+        if share >= 1.0:
+            closed += 1
+        else:
+            kept.append(replace(block, protected=share, protected_areas=names))
+    return kept, closed
 
 
 def _strength(trips: int, samples: int) -> str:
@@ -234,13 +395,18 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                 decay_nm: float = 10.0) -> tuple[list[dict], Counter]:
     """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest."""
     counts: Counter = Counter()
-    near = {b.block: min(distance_nm(b.center, p) for p in ports.values()) for b in blocks} if ports else {}
-    reach = {b.block: [band for band in bands if near[b.block] <= band.reach_nm] for b in blocks}
-    weight = {b.block: math.exp(-near[b.block] / decay_nm) for b in blocks} if ports else {}
-    band_total = {id(band): sum(weight[b.block] for b in blocks if band in reach[b.block]) for band in bands}
+    away = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
+    reach = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
+
+    partial = _hold_back_small_steps(reach, min_boats, min_owners)
+
+    def weight(b: Block, band: Band) -> float:
+        return math.exp(-away[b.block, band.port] / decay_nm) * (1 - b.protected)
+
+    band_total = {id(band): sum(weight(b, band) for b in blocks if band in reach[b.block]) for band in bands}
     candidates = []
     for b in blocks:
-        reaching = reach.get(b.block) or []
+        reaching = reach[b.block]
         if not reaching:
             counts["out-of-fleet-reach"] += 1
             continue
@@ -249,7 +415,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
         if boats < min_boats or owners < min_owners:
             counts["suppressed-few-boats-or-owners"] += 1
             continue
-        expected = sum(len(band.trips) * weight[b.block] / band_total[id(band)] for band in reaching)
+        expected = sum(len(band.trips) * weight(b, band) / band_total[id(band)] for band in reaching)
         candidates.append((b, trips, boats, owners, expected))
     sample_total = sum(b.samples for b, *_ in candidates) or 1
     expected_total = sum(e for *_, e in candidates) or 1.0
@@ -266,33 +432,71 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                       "fish_per_angler": round(sum(t.fish for t in trips.values()) / anglers, 2),
                       "ports": sorted({t.port for t in trips.values()}),
                       "reach_nm": max(band.reach_nm for band in reach[b.block]),
-                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)"},
+                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)",
+                      "evidence_partial": b.block in partial},
             "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
+            "protected": {"share": round(b.protected, 3), "areas": list(b.protected_areas)},
             "score": {"effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
                       "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,
                       "observed_share": round(observed_share, 5), "expected_share": round(expected_share, 5),
-                      "distance_nm": round(near[b.block], 1)},
+                      "distance_nm": round(min(away[b.block, band.port] for band in reach[b.block]), 1)},
             "strength": _strength(len(trips), b.samples),
             "_trip_keys": sorted(trips),
         })
         counts["shown"] += 1
+        counts["evidence-partial"] += b.block in partial
     return zones, counts
+
+
+def _hold_back_small_steps(reach: dict[str, list[Band]], min_boats: int, min_owners: int) -> set[str]:
+    """Give blocks the bands of a smaller shown block until no two or three shown counts give away 1..min-1 boats
+    or owners. Changes ``reach``; returns the blocks that now show less than reaches them. Every swap takes trips
+    away, so this ends."""
+    trips = {t.key: t for bands in reach.values() for band in bands for t in band.trips}
+    partial: set[str] = set()
+    while True:
+        alike: dict[tuple[int, ...], list[str]] = defaultdict(list)
+        for block, bands in reach.items():
+            alike[tuple(id(band) for band in bands)].append(block)
+        rows = []
+        for blocks in alike.values():
+            keys = [t.key for band in reach[blocks[0]] for t in band.trips]
+            if (len({trips[k].vessel for k in keys}) >= min_boats and len({trips[k].owner for k in keys}) >= min_owners):
+                rows.append({"zone": blocks[0], "_trip_keys": keys})
+        rows.sort(key=lambda row: len(row["_trip_keys"]))      # the largest smaller set is found last, and is used
+        swaps = {large: reach[small] for small, large in differencing_violations(rows, trips, min_boats, min_owners)}
+        if not swaps:
+            return partial
+        for blocks in alike.values():
+            if blocks[0] in swaps:
+                reach.update(dict.fromkeys(blocks, swaps[blocks[0]]))
+                partial.update(blocks)
 
 
 def differencing_violations(zones: Sequence[Mapping[str, Any]], trips: Mapping[int, Trip],
                             min_boats: int = 3, min_owners: int = 3) -> list[tuple[str, str]]:
-    """Zone pairs whose trip sets nest with a difference of 1..min-1 boats or owners (re-identifying)."""
+    """(smaller, larger) zones whose shown counts together give away a group of 1..min-1 boats or owners.
+
+    Two zones, one holding all trips of the other: the added trips must come from enough boats and owners, and the
+    counts may rise by none or by enough. Three zones, one holding exactly the trips of the two others: those two may
+    share none or enough, because their counts minus the joint count give the shared number."""
     sets: dict[frozenset, str] = {}
     for z in zones:
         sets.setdefault(frozenset(z["_trip_keys"]), z["zone"])
+    who = {keys: ({trips[k].vessel for k in keys}, {trips[k].owner for k in keys}) for keys in sets}
+    least = (min_boats, min_owners)
     bad = []
     items = list(sets.items())
     for a, za in items:
         for b, zb in items:
             if a < b:
                 rest = [trips[k] for k in b - a]
-                boats, owners = len({t.vessel for t in rest}), len({t.owner for t in rest})
-                if boats < min_boats or owners < min_owners:
+                added = ({t.vessel for t in rest}, {t.owner for t in rest})
+                if (any(len(x) < n for x, n in zip(added, least, strict=True))
+                        or any(0 < len(y - x) < n for x, y, n in zip(who[a], who[b], least, strict=True))):
                     bad.append((za, zb))
+            elif len(a) >= len(b) and not b < a and a != b and a | b in sets:
+                if any(0 < len(x & y) < n for x, y, n in zip(who[a], who[b], least, strict=True)):
+                    bad.append((za, sets[a | b]))
     return bad
