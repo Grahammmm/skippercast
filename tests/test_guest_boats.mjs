@@ -216,4 +216,14 @@ test('only reviewed charter pages use the scoped guest router and survive shared
   assert.match(savedPage,/data-day="21" data-start="480" data-duration="360" data-cents="9342"/);
   assert.match(savedPage,/class="quote"[^>]*data-ready hidden/);
   assert.doesNotMatch(savedPage,/\$93\.42 per adult/);
+  // A browser keeps a file for a year only if its name holds the hash of these bytes.
+  let kept=0;
+  for(const key of edition.staticFiles.filter(k=>k.includes('.'))){
+    const file=await worker.fetch(new Request(origin+scope+key),{ASSETS:{fetch:()=>new Response()}},{});
+    if(file.headers.get('Cache-Control')==='no-cache')continue;
+    kept++;
+    const hash=createHash('sha256').update(await readFile(join(root,key))).digest('hex').slice(0,16);
+    assert.ok(key.endsWith(hash+(key.endsWith('.js')?'.js':'.css')),key);
+  }
+  assert.equal(kept,edition.staticFiles.filter(k=>/[a-f0-9]{16}/.test(k)).length);
 });

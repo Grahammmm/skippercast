@@ -9,6 +9,8 @@ const namespace='/rebuild-a/';
 // document identical to the offline fill. Leave compression available for data,
 // scripts, charts and other assets. The script policy remains in force.
 const documentPolicy='no-store, no-transform';
+// The build puts the hash of a script or sheet in its name: app.<hash>.js, boats/day-<hash>.css.
+const renamed=/[.-][0-9a-f]{16}\.(?:js|css)$/;
 
 function navigation(request){
   const mode=request.headers.get('Sec-Fetch-Mode');
@@ -133,10 +135,14 @@ export function frontDoor(legacy,edition,entry='bridge'){
     if(!allowed.has(key))return send(null,404);
     const guide=!key.includes('.');
     if(!primary && guide && navigation(request))return redirect('/');
-    const asset=await env.ASSETS.fetch(new Request(origin+path));
-    if(asset.status!==200)return send(null,404);
-    return send(asset.body,200,{'Content-Type':asset.headers.get('Content-Type'),
-      'Cache-Control':guide?documentPolicy:'public, max-age=31536000, immutable'});
+    // Any file without its hash in its name can change under that name. Send
+    // its tag, so the browser can ask each time and download only a new copy.
+    const tag=request.headers.get('If-None-Match');
+    const asset=await env.ASSETS.fetch(new Request(origin+path,tag?{headers:{'If-None-Match':tag}}:undefined));
+    if(asset.status!==200 && asset.status!==304)return send(null,404);
+    const headers={'Cache-Control':guide?documentPolicy:renamed.test(key)?'public, max-age=31536000, immutable':'no-cache'};
+    for(const name of ['Content-Type','ETag'])if(asset.headers.has(name))headers[name]=asset.headers.get(name);
+    return send(asset.body,asset.status,headers);
   }};
 }
 
