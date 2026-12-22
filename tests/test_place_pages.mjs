@@ -130,9 +130,9 @@ test('the San Francisco coast pages name their own coast, weather office and mar
 });
 
 test('each page lists its nearest protected areas, at the published distances', () => {
-  const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
-  // The Bodega and Point Reyes package has no boundaries, so its areas come from CDFW's own layer (tests/fixtures).
-  for (const f of json('tests/fixtures/bodega-marin-protected-areas.geojson').features) areas.set(f.properties.FULLNAME, f.geometry);
+  const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/big-sur-coast', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
+  // The Bodega and Point Reyes package and the coast north of Point Arena have none, so those areas come from CDFW's own layer (tests/fixtures).
+  for (const f of ['bodega-marin', 'north-coast'].flatMap(name => json(`tests/fixtures/${name}-protected-areas.geojson`).features)) areas.set(f.properties.FULLNAME, f.geometry);
   for (const {id} of data.pages) {
     const [lat, lon] = placePoint(placePage(id)), k = Math.cos(lat * Math.PI / 180);
     const listed = new Map(data.protected_areas[id]), farthest = Math.max(...listed.values());
