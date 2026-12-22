@@ -1,0 +1,1 @@
+- The private Pro Grounds zone map now stops when it finds no stored counts or no boat lengths. Before, every trip dropped out without a word and an empty map replaced the earlier one. No public page changed.

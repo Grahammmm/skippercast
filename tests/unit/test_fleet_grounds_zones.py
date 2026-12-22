@@ -380,6 +380,21 @@ class ZonesCommandTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incomplete" if more else "readable boundary"):
                     cli.run_zones(args, cut, region=region, region_port=lambda c: "harbor-a",
                                   layer_url=CRFS_URL, areas_url=AREAS_URL)
+            # No stored boat-day, or no boat length to match by: every trip would drop out, which must not read as a
+            # map without zones. The build stops before it asks for a layer, and the earlier map stays.
+            pages, stored = Path(tmp) / "counts" / "boat-pages.json", counts_file.read_text()
+            lengths = pages.read_text()
+
+            def no_fetch(url):
+                raise AssertionError("a layer was asked for")
+            for path, text in ((counts_file, ""), (pages, "{}"), (pages, json.dumps({"boat-0": {"length_ft": None}})), (pages, None)):
+                with self.subTest(path=path.name, text=text):
+                    path.unlink() if text is None else path.write_text(text)
+                    with self.assertRaisesRegex(ValueError, "boat-days|boat-page lengths"):
+                        cli.run_zones(args, no_fetch, region=region, region_port=lambda c: "harbor-a",
+                                      layer_url=CRFS_URL, areas_url=AREAS_URL)
+                    counts_file.write_text(stored)
+                    pages.write_text(lengths)
             self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "zones").iterdir()}, built)
             # The same rows, but this registry knows only two owners: nothing may be shown.
             registry_file.write_text(json.dumps(registry(["owner-0", "owner-1", "owner-1", "owner-1"])))

@@ -201,7 +201,13 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     store = base / "counts" / "boat-pages.json"
     pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
-    rows = rematch(read_rows(files), registry, lengths, region_port)
+    stored = read_rows(files)
+    # Without these every trip would drop out, and an empty map would replace the earlier one and read as "no zones".
+    if not stored:
+        raise ValueError(f"no stored boat-days to map ({len(files)} count files)")
+    if not lengths:
+        raise ValueError("no boat-page lengths: matching needs counts/boat-pages.json in the grounds directory (--out)")
+    rows = rematch(stored, registry, lengths, region_port)
     group = zones.GROUPS[args.group]
     ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
               if args.reach_table else zones.TRIP_RANGE_NM)
