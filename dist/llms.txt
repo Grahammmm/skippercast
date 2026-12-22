@@ -18,6 +18,7 @@ Limits: SkipperCast is not for navigation; use official NOAA nautical charts and
 - [Coverage](https://skippercast.com/coverage): the published regions, their fishing bounds and review status
 - [Status](https://skippercast.com/status): when each published data source last updated and which are outside their expected interval
 - [Forecast skill](https://skippercast.com/skill): how the wind and wave forecasts compare with buoy readings over 7 and 30 days
+- [Conditions widget](https://skippercast.com/widget): wind, swell, tide and water temperature for a California harbor, as one line of code for another website
 
 ## Research and limits
 
