@@ -453,6 +453,21 @@ test('P2: with the invite set, only the web chat, its API, health and the job ro
   }
 });
 
+// AGE-6621: ADVISOR_TEXTING_OPEN opens texting and nothing else. The chat stays invite-only; pages wait for their own switch.
+dbTest('ADVISOR_TEXTING_OPEN: texting paths answer as without the invite; the chat, its site entry and the port and species pages stay closed', async () => {
+  const {env} = setup();
+  const get = (path, e) => quiet(() => worker.fetch(new Request(ORIGIN + path), {ASSETS, ...e})).then(r => r.value);
+  const open = {...ON, ADVISOR_WEB_INVITE: INVITE, ADVISOR_TEXTING_OPEN: 'true'};
+  const PAGES = ['/ports/morro-bay', '/species/lingcod', '/sitemap-advisor.xml'];
+  for (const [path, status] of Object.entries(PREVIEW_DARK)) assert.equal((await get(path, open)).status, PAGES.includes(path) ? 404 : status, path);
+  for (const [path, status] of Object.entries(PREVIEW_DARK_POST)) assert.equal((await quiet(() => call(path, open, {body: '{}'}))).value.status, status, path);
+  assert.equal((await get('/text', {...open, TEXT_ADVISOR_ENABLED: 'false'})).status, 404, 'the main switch still closes everything');
+  const live = {...env, ADVISOR_WEB_INVITE: INVITE, ADVISOR_TEXTING_OPEN: 'true'};
+  const {value: refused} = await quiet(() => message(live, {text: 'hi'}));
+  assert.equal(refused.status, 403, 'a browser without the invite is still refused');
+  assert.equal((await (await get('/api/session', live)).json()).advisor, false, 'no chat entry on the site');
+});
+
 test('P2: port and species pages still follow PUBLIC_PAGES_ENABLED during the private preview; boat pages still follow the fleet', async () => {
   const get = (path, env) => quiet(() => worker.fetch(new Request(ORIGIN + path), {ASSETS, ...env})).then(r => r.value);
   const preview = {...ON, ADVISOR_WEB_INVITE: INVITE};

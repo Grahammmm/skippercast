@@ -59,14 +59,14 @@ export const isWebOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_se
  * The tools this contact may use: by role (anglers never see skipper tools;
  * the admin-test role sees what an angler sees), and web-only tools only on
  * the web chat. get_best_bets only with ADVISOR_BEST_BETS on (settings.bestBets;
- * no settings means off). offer_text_link never during the private preview (slice P2:
- * `preview`, ADVISOR_WEB_INVITE set); get_approach (spec 012 audience playbook and
+ * no settings means off). offer_text_link and add_crew, which text a number typed in the chat, never
+ * during the private preview (slice P2: `preview`, ADVISOR_WEB_INVITE set); get_approach (spec 012 audience playbook and
  * driver cards) only during it. stop_texts only for someone we can text or message. Nobody sees an admin tool: there is none.
  */
 export function toolsForRole(contact: Pick<AdvisorContactRow, 'role' | 'phone_enc' | 'web_session'>, settings?: Pick<AdvisorSettings, 'bestBets'> & {preview?: boolean}): AdvisorTool[] {
   const role: ToolAudience = contact.role === 'skipper' || contact.role === 'crew' ? contact.role : 'angler';
   const web = isWebOnly(contact);
-  return TOOLS.filter(tool => (tool !== getBestBets || settings?.bestBets === true) && (tool !== offerTextLink || settings?.preview !== true)
+  return TOOLS.filter(tool => (tool !== getBestBets || settings?.bestBets === true) && ((tool !== offerTextLink && tool !== addCrew) || settings?.preview !== true)
     && (tool !== getApproach || settings?.preview === true) && (tool !== stopTexts || !web)
     && (tool.roles.includes('web') ? web : tool.roles.includes(role)));
 }

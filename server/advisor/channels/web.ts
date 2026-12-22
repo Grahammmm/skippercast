@@ -15,6 +15,8 @@
 import {body as readJson} from '../../http.ts';
 import {ClientError} from '../../errors.ts';
 import {sha256} from '../ids.ts';
+import {advisorSettings} from '../settings.ts';
+import type {AdvisorVars} from '../settings.ts';
 import type {Env} from '../../env.ts';
 import type {ChannelAdapter, InboundMessage} from './index.ts';
 import type {OutboundChannel, OutboundMessage, SendResult} from '../types.ts';
@@ -73,6 +75,8 @@ const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** Whether the private preview is on: ADVISOR_WEB_INVITE is set to something non-blank. */
 export const webInviteOn = (env: Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean => Boolean(env.ADVISOR_WEB_INVITE?.trim());
+/** Whether the private preview also holds everything that is not the web chat (AGE-6621): it does, unless ADVISOR_TEXTING_OPEN is "true". */
+export const textingHeld = (env: AdvisorVars & Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean => webInviteOn(env) && !advisorSettings(env).textingOpen;
 
 /** The admit cookie value for `session` under the current invite code. */
 export const webAdmitValue = async (invite: string, session: string): Promise<string> => base64url(await hmac(invite.trim(), `sc-adv-admit:${session}`));

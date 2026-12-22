@@ -311,6 +311,15 @@ export function loadDailyFeed(id: string, fetchFn: typeof fetch = fetch): Promis
   return readFeeds(id, fetchFn, false);
 }
 
+/**
+ * How long a daily feed that has been read waits for the buoy feed before the brief shows without it (duet-hermes #591). A buoy read
+ * that never answered kept the wind, the tide and a Gale Warning off the screen. Only the brief stops waiting: the verdict keeps its
+ * own limit (VERDICT_SETTLE_MS), and buoys that arrive later still join the brief.
+ */
+export const BUOY_WAIT_MS = 5_000;
+const LATE = Symbol('late');
+const buoyLimit = (): Promise<typeof LATE> => new Promise(resolve => { (setTimeout(() => resolve(LATE), BUOY_WAIT_MS) as unknown as {unref?: () => void}).unref?.(); });
+
 let dailyRequest: {id: string; fetchFn: typeof fetch} | null = null;
 let dailyLoadedAt = 0, dailyPending = false;
 /** SC1922-08: the region the coast client's place was last bound for; it trails the selection until that region's metadata is read. */
@@ -332,9 +341,19 @@ async function readFeeds(id: string, fetchFn: typeof fetch, refresh: boolean): P
   };
   // SC1922-08: a pressed refresh has read the feeds itself and hands them in here, to be admitted as an ordinary load admits its reads.
   const pressed = pressedFeeds; pressedFeeds = null;
-  const [dailyRead, conditionsRead] = pressed ? [report('daily')(pressed[0]), report('conditions')(pressed[1])] : await Promise.all([readDaily(id, fetchFn, load).then(report('daily')), readFeed(feedPath(undefined, id), id, fetchFn).then(report('conditions'))]);
+  let dailyRead: FeedRead | null, conditionsRead: FeedRead | null, late = false;
+  if (pressed) [dailyRead, conditionsRead] = [report('daily')(pressed[0]), report('conditions')(pressed[1])];
+  else {
+    const buoys = readFeed(feedPath(undefined, id), id, fetchFn).then(report('conditions')), limit = buoyLimit();
+    dailyRead = await readDaily(id, fetchFn, load).then(report('daily'));
+    const answer = await (dailyRead ? Promise.race([buoys, limit]) : buoys);
+    late = answer === LATE;
+    conditionsRead = answer === LATE ? null : answer;
+    if (late) void buoys.then(read => { if (read) joinLateBuoys(id, load, read); });
+  }
   // A refresh that read neither keeps the feeds already admitted, as the brief keeps them on screen; one that read one drops the other's.
-  for (const source of ['daily', 'conditions'] as const) verdictLoad.settle(ticket, source, {state: 'failed', ...(!dailyRead && !conditionsRead && before?.[source].data ? {data: before[source].data} : {})});
+  // Late buoys are not failed: the verdict still waits for them, to its own limit.
+  for (const source of late ? ['daily'] as const : ['daily', 'conditions'] as const) verdictLoad.settle(ticket, source, {state: 'failed', ...(!dailyRead && !conditionsRead && before?.[source].data ? {data: before[source].data} : {})});
   const daily = dailyRead?.feed ?? null, conditions = conditionsRead?.feed ?? null;
   // A later load (another region) owns the feed and its gap lines; this one only returns what it read.
   if (load !== feedLoad) return mergeFeeds(daily, conditions);
@@ -358,6 +377,15 @@ async function readFeeds(id: string, fetchFn: typeof fetch, refresh: boolean): P
     else markPack('daily', id, Math.min(...packTimes));
   } else if (daily) { markFresh('daily', id); persistSaved(id); }
   return dailyFeed.peek();
+}
+
+/** Buoys that answered after BUOY_WAIT_MS join the brief already on screen, unless a later load owns it. */
+function joinLateBuoys(id: string, load: number, read: FeedRead): void {
+  const shown = dailyFeed.peek();
+  if (load !== feedLoad || shown?.region_id !== id) return;
+  batch(() => { feedGaps.value = []; dailyFeed.value = mergeFeeds(shown, read.feed); });
+  if (read.savedAt !== null) markPack('daily', id, Math.min(read.savedAt, held.daily?.saved ? held.daily.at : Infinity));
+  else persistSaved(id);
 }
 
 /**
