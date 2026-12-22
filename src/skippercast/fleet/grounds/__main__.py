@@ -270,7 +270,8 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
               "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed",
               "depth_rule": {"source": rules.source, "fathoms": rules.fathoms, "south_of": rules.south_of,
                              "reviewed": [str(rules.first), str(rules.last)],
-                             "limits": [[str(x.first), str(x.last), x.open_side] for x in rules.limits]}}
+                             "limits": [[str(x.first), str(x.last), x.open_side, "all" if x.species is None else sorted(x.species)]
+                                        for x in rules.limits]}}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
                                                          indent=1, sort_keys=True) + "\n")
     rings = {b.block: b.ring for b in blocks}

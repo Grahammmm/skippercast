@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "species_group": "rcgl",
-  "checked": "2026-12-21",
+  "checked": "2026-12-22",
   "source_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed). January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
+  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed at every depth). open_species holds CDFW's shelf and slope lists and lingcod as catch labels; a label that is not on it, also a plain \"Rockfish\", is never read as open there. January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
   "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
   "line": {
     "source": "cdfw-rockfish-depth-lines",
@@ -22,7 +22,17 @@
     ]
   },
   "limits": [
-    {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward"},
-    {"from": "2026-10-01", "to": "2026-12-31", "open_side": "seaward"}
+    {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward", "open_species": "all"},
+    {"from": "2026-10-01", "to": "2026-12-31", "open_side": "seaward", "open_species": [
+      "lingcod", "ling cod", "bocaccio", "bocaccio rockfish", "chilipepper", "vermilion", "canary rockfish",
+      "chilipepper rockfish", "dusky rockfish", "flag rockfish", "greenblotched rockfish", "greenspotted rockfish",
+      "greenstriped rockfish", "harlequin rockfish", "honeycomb rockfish", "mexican rockfish", "pink rockfish",
+      "redstripe rockfish", "rosethorn rockfish", "rosy rockfish", "shortbelly rockfish", "silvergray rockfish",
+      "speckled rockfish", "squarespot rockfish", "starry rockfish", "stripetail rockfish", "tiger rockfish",
+      "vermilion rockfish", "vermillion rockfish", "sunset rockfish", "widow rockfish", "yellowtail rockfish",
+      "aurora rockfish", "bank rockfish", "blackgill rockfish", "darkblotched rockfish", "redbanded rockfish",
+      "rougheye rockfish", "sharpchin rockfish", "shortraker rockfish", "splitnose rockfish",
+      "yellowmouth rockfish"
+    ]}
   ]
 }

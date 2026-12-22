@@ -5,6 +5,9 @@ water on the open side, so ``zones`` keeps trips under different limits in diffe
 
 - The rules are a reviewed file (``zones --depth-rules``): the days it covers, the limits inside them, and the
   line they use. A trip on a day the file does not cover is left out, never read as "no limit".
+- A limit names the species that may be taken on its open side; the group's other species are closed on both sides.
+  A trip is evidence for that side only when every catch label of the group is a named species. Any other label
+  (a closed species, or one like "Rockfish" that does not say which) leaves only the water without limits (``OUTSIDE``).
 - The line is the published legal line, a chain of waypoints. It is not the depth under a boat.
 - **Shoreward** is the land side of the coastal line, or inside a closed line around an island or bank. The
   land lies east of the coastal line; ``Line.check_ports`` stops a build where that is not so.
@@ -21,9 +24,10 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .zones import _crosses
 
-__all__ = ["LINE_FIELDS", "Limit", "Line", "Rules", "SIDES", "parse_line", "parse_rules"]
+__all__ = ["LINE_FIELDS", "Limit", "Line", "OUTSIDE", "Rules", "SIDES", "parse_line", "parse_rules"]
 
 SIDES = ("shoreward", "seaward")
+OUTSIDE = "north-of-limits"    # open to the whole group whatever the day's limit south of ``south_of``
 LINE_FIELDS = ("area_name", "START_Fath")
 JOIN_DEG = 1e-6                # line pieces whose ends are this close are one line (about 0.1 m)
 END_DEG = 0.01                 # how far the line's ends may lie from the latitudes the rules give
@@ -38,6 +42,7 @@ class Limit:
     first: Date
     last: Date
     open_side: str
+    species: frozenset[str] | None  # the catch labels open on that side; None: the whole group
 
 
 @dataclass(frozen=True)
@@ -54,11 +59,15 @@ class Rules:
     def covers(self, day: Date) -> bool:
         return self.first <= day <= self.last
 
-    def open_side(self, day: Date, port: tuple[float, float], reach_nm: float) -> str | None:
-        """The side open that day, or None when no limit holds in water a trip from ``port`` (lat, lon) can reach."""
+    def open_side(self, day: Date, port: tuple[float, float], reach_nm: float, labels: Iterable[str]) -> str | None:
+        """Where the group's catch ``labels`` could all be taken that day: one side, or ``OUTSIDE``. None when no limit
+        holds in water a trip from ``port`` (lat, lon) can reach."""
         if port[0] - (reach_nm + 1) / 60 >= self.south_of:      # a block may stick out 1' beyond the reach
             return None
-        return next((x.open_side for x in self.limits if x.first <= day <= x.last), None)
+        limit = next((x for x in self.limits if x.first <= day <= x.last), None)
+        if limit is None:
+            return None
+        return limit.open_side if limit.species is None or {_label(x) for x in labels} <= limit.species else OUTSIDE
 
 
 @dataclass(frozen=True)
@@ -80,13 +89,26 @@ class Line:
             raise ValueError(f"the depth line puts these ports on its sea side: {wrong}")
 
 
+def _label(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _species(value: Any) -> frozenset[str] | None:
+    if value == "all":
+        return None
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
+        raise ValueError('each limit names its open species, or says "all"')
+    return frozenset(map(_label, value))
+
+
 def parse_rules(doc: Any, group: str) -> Rules:
     """The reviewed rules for one species group; anything missing, out of order or overlapping raises."""
     try:
         if doc["species_group"] != group:
             raise ValueError(f"written for species group {doc['species_group']!r}, not {group!r}")
         line = doc["line"]
-        limits = tuple(sorted((Limit(Date.fromisoformat(x["from"]), Date.fromisoformat(x["to"]), x["open_side"])
+        limits = tuple(sorted((Limit(Date.fromisoformat(x["from"]), Date.fromisoformat(x["to"]), x["open_side"],
+                                      _species(x["open_species"]))
                                for x in doc["limits"]), key=lambda x: x.first))
         rules = Rules(Date.fromisoformat(doc["reviewed"]["from"]), Date.fromisoformat(doc["reviewed"]["to"]),
                       str(line["source"]), int(line["fathoms"]), float(line["south_of"]),
