@@ -156,6 +156,7 @@ export const RELEASE_BATCH = 50;               // held rows sent per cron tick
 export const SEND_MS = 45000;
 export const SEND_SKEW_MS = 5000;              // another worker's clock may be this far off
 export const STOP_POLL_MS = 500;
+const IN_ANSWER = 'in-answer';                // the 911 text's row: the answer carries it, so it is not sent on its own (onceOnly)
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
 // ADVISOR_QUEUES), so the fourth delivery is the last: it always runs the handler.
@@ -372,15 +373,36 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
   return out;
 }
 
+/** The answer's texts; the 911 text itself has a key. */
+const isAnswer = (action: Action): action is Extract<Action, {type: 'send_text'}> => action?.type === 'send_text' && !action.key && typeof action.text === 'string' && action.text.trim() !== '';
+
 /**
- * AGE-6621: the model is told to start with the 911 text, and so do the replies that replace an unsafe answer. Once that text is
- * out for this message, an answer keeps only what it adds. If it was refused, or may not have arrived, the answer stays whole.
- * An emptied text keeps its place, so a retry finds every other text under the same id.
+ * AGE-6621: the model is told to start with the 911 text, and so do the replies that replace an unsafe answer. The row of that
+ * text (key 'danger') decides who says it, also when two deliveries of one message run at the same time:
+ *   sent or held      -> an answer keeps only what it adds. An emptied text keeps its place, so a retry finds the others under the same id.
+ *   being sent now    -> an answer that repeats it waits for the outcome.
+ *   refused again, or its sender ran out of time -> the answer says it, and the row becomes 'unknown' ("in-answer") in one step,
+ *                        so no delivery sends it on its own after that.
+ *   may have arrived  -> the answer says it too: twice is better than never.
  */
-async function onceOnly(db: D1Database, inId: string, actions: Action[]): Promise<Action[]> {
-  const out = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(inId, 'danger')).first<{status: string}>();
-  if (out?.status !== 'sent' && out?.status !== 'held') return actions;
-  return actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action);
+async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, alarm: string, actions: Action[]): Promise<{actions: Action[]; sends: number}> {
+  const db = env.DB!, id = await outboundId(inId, 'danger');
+  const repeats = actions.some(action => isAnswer(action) && besidesEmergency(action.text) !== action.text.trim());
+  let sends = 0;
+  for (let waited = 0; ; waited += STOP_POLL_MS) {
+    sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused
+    const out = await db.prepare('SELECT status,error FROM advisor_messages WHERE id=?').bind(id).first<{status: string; error: string | null}>();
+    if (out?.status === 'sent' || out?.status === 'held') return {sends, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
+    if (!repeats) {
+      // An earlier try left it to its answer. That one may not have gone out, so this one says it.
+      const first = out?.error === IN_ANSWER ? actions.findIndex(isAnswer) : -1;
+      return {sends, actions: actions.map((action, n) => n === first && isAnswer(action) ? {...action, text: `${alarm} ${action.text}`} : action)};
+    }
+    const left = await db.prepare(`UPDATE advisor_messages SET status='unknown',error='${IN_ANSWER}',sent_at=NULL,send_until=NULL WHERE id=? AND (status='failed' OR (status='sending' AND send_until<?))`)
+      .bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
+    if (left.meta.changes || !out || out.status === 'unknown' || waited >= SEND_MS + SEND_SKEW_MS) return {sends, actions};
+    await sleep(deps, STOP_POLL_MS);
+  }
 }
 
 /** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
@@ -963,7 +985,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   if (previewBlocks(env, channelOf(env, deps, contact))) { await finishRevoke(env, deps, row); await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
 
   // AGE-6621: someone may be in danger. The 911 text waits for no photo, cap or model; the turn then goes on as usual.
-  const alarm = await alarmFor({env, contact, message: row, now: clock(deps)});
+  const alarm = await alarmFor({env, contact, message: row});
   if (alarm) out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
 
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
@@ -1018,8 +1040,8 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
   try {
-    sends = alarm ? await sendText(env, deps, contact, id, 'danger', alarm) : 0;   // again only if the provider refused it above
-    sends += await applyActions(env, deps, contact, row, alarm ? await onceOnly(env.DB!, id, actions) : actions);
+    const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0};
+    sends = said.sends + await applyActions(env, deps, contact, row, said.actions);
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.

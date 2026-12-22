@@ -153,11 +153,15 @@ export async function messagesToday(db: D1Database, contact: Pick<AdvisorContact
 const sinceDay = (now: number): string => new Date(now - 27 * 3600000).toISOString();
 const onDay = (rows: readonly {created_at: string}[], day: string): number => rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === day).length;
 
-/** Whether a message still gets safety advice: by its own place among today's, so texts that came after it never use that up (AGE-6621). */
-async function safetyAllowed(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, message: Pick<AdvisorMessageRow, 'id'>, settings: AdvisorSettings, now: number): Promise<boolean> {
+/**
+ * Whether a message still gets safety advice: by its own place among the messages of the day it was sent (AGE-6621). So neither
+ * the texts that came after it nor the time it is handled change the answer.
+ */
+async function safetyAllowed(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, message: Pick<AdvisorMessageRow, 'id' | 'created_at'>, settings: AdvisorSettings): Promise<boolean> {
+  const sent = Date.parse(message.created_at);
   const rows = (await db.prepare(`SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=?
-    AND (created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) LIMIT 2000`).bind(contact.id, sinceDay(now), message.id).all<{created_at: string}>()).results;
-  return onDay(rows, localClock(now, DEFAULT_TZ).date) <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP;
+    AND (created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) LIMIT 2000`).bind(contact.id, sinceDay(sent), message.id).all<{created_at: string}>()).results;
+  return onDay(rows, localClock(sent, DEFAULT_TZ).date) <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP;
 }
 
 /** One use of a day counter in request_limits (UTC day, the routes/boat.ts idiom). Returns the new count. */
@@ -445,11 +449,11 @@ function outsideBeta(env: Env, contact: AdvisorContactRow, settings: AdvisorSett
  * starts the turn, so no download, cap, pending question or failing model holds it up. The turn then goes on as usual: a wrong
  * guess costs one text, not the answer.
  */
-export async function alarmFor({env, contact, message, now}: Pick<EngineInput, 'env' | 'contact' | 'message' | 'now'>): Promise<string | null> {
+export async function alarmFor({env, contact, message}: Pick<EngineInput, 'env' | 'contact' | 'message'>): Promise<string | null> {
   const text = String(message.body ?? '').trim();
   if (contact.status !== 'active' || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
   const settings = advisorSettings(env), language = chooseLanguage(contact.language, detectLanguage(text), null).reply;
-  if (outsideBeta(env, contact, settings, language) || !await safetyAllowed(env.DB!, contact, message, settings, now)) return null;
+  if (outsideBeta(env, contact, settings, language) || !await safetyAllowed(env.DB!, contact, message, settings)) return null;
   return emergencyFor(text, language);
 }
 
@@ -541,7 +545,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const sent = await messagesToday(db, contact, now);
   const guidance = comment ? null : protectiveAction(text, language);
   // The 911 text has gone out already (alarmFor), under this key: nobody gets it twice.
-  if (guidance && await safetyAllowed(db, contact, message, settings, now)) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
+  if (guidance && await safetyAllowed(db, contact, message, settings)) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
 
   // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
   if (sent > settings.dailyMessagesPerContact) {

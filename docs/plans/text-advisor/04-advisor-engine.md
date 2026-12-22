@@ -279,8 +279,10 @@ and the web chat route). Where the code differs from the text above:
     so a wrong guess costs one text and not the answer. It has the key `danger`:
     a retry never repeats it, and one the provider refused is tried once more
     before the answer. An answer that says the same text, as the prompt
-    asks, is sent without it once it is out. The web chat shows it with the
-    answer, when the turn ends.
+    asks, is sent without it once it is out; while another delivery of the
+    same message is still sending it, that answer waits (50 s at most). If the
+    text was refused twice the answer says it, and it is not sent on its own
+    after that. The web chat shows it with the answer, when the turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
     steps, or 911 and VHF channel 16), intent `safety` and no model call.
@@ -288,8 +290,8 @@ and the web chat route). Where the code differs from the text above:
     danger before every other rule, and the replies sent when there is no answer
     (limit, busy, tool loop, apology) say to call 911.
   - Both stop ten messages past the daily cap, counted at the message itself:
-    texts that came after it do not count. A new texter gets the welcome
-    after it. A stopped contact still gets nothing.
+    on the day it was sent, without the texts that came after it. A new texter
+    gets the welcome after it. A stopped contact still gets nothing.
 - **Group chats** never reach the engine: the adapters drop them (03 §
   BlueBubbles "As built"), so stage 0 step 4 has no code.
 - **No API key.** Without `ANTHROPIC_API_KEY` the model turn answers the
