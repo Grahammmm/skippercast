@@ -47,6 +47,8 @@ def describe(event):
     feed = event["feed"]
     if feed == CHECK_FEED:
         return "The check did not finish or reported a stale feed without naming it. Feed freshness is unknown."
+    if event.get("says"):  # the app check: it has no publish time, and says itself what is missing where
+        return event["says"]
     if event.get("last_published") is None:
         reason = f" Reason: {event['reason']}" if event.get("reason") else ""
         return f"Could not read the last publish time for {feed}.{reason}"
@@ -97,7 +99,8 @@ def plan(events, issues, now, still_hours=STILL_HOURS):
             if feed == CHECK_FEED:
                 title = CHECK_TITLE
             else:
-                title = (UNKNOWN_TITLE if event.get("last_published") is None else TITLE) + feed
+                known = event.get("last_published") is not None or event.get("says")
+                title = (TITLE if known else UNKNOWN_TITLE) + feed
             actions.append(("create", title, describe(event)))
             continue
         opened = (now - parse(issue["createdAt"])).total_seconds() / 3600

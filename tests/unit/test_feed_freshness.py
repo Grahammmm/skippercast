@@ -321,7 +321,8 @@ class RunAllTests(unittest.TestCase):
                           **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
                              for model in FORECASTS["models"]},
                           f"{self.BASE}/feeds/{FORECASTS['intelligence']['path']}": {"completed_at": RECENT}})
-        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
+        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]), \
+                patch("scripts.check_feed_freshness.check_app", return_value=(0, "app")):  # test_feed_freshness_app.py
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:
                 main(["--public-base", self.BASE, "--report", str(report)], site, NOW)
