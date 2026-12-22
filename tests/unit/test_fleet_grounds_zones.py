@@ -264,6 +264,7 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(by["1-2"]["fleet"]["trips"], 3)          # only full-day trips reach the far block
         self.assertTrue(all(z["fleet"]["boats"] >= 3 and z["fleet"]["owners"] >= 3 for z in rows))
         self.assertEqual(by["1-1"]["track_data"], "none")
+        self.assertEqual({z["survey"]["anglers"] for z in rows}, {"private and rental boats"})
         shares = [z["score"]["observed_share"] for z in rows]
         self.assertAlmostEqual(sum(shares), 1.0, places=4)
         self.assertAlmostEqual(sum(z["score"]["expected_share"] for z in rows), 1.0, places=4)
