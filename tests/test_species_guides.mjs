@@ -27,21 +27,21 @@ const get = (path, env) => worker.fetch(new Request(origin + path), {ASSETS: {fe
 const text = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 
 test('each guide is one new fish with a short answer, official sources and no size, limit or catch claim', () => {
-  assert.equal(Object.keys(guides).length, 7);
+  assert.equal(Object.keys(guides).length, 22);
   for (const [key, g] of Object.entries(guides)) {
     assert.ok(!Object.hasOwn(pages, key) && !ALL_SPECIES_KEYS.has(key), `${key} has no other page and is not a photo target`);
     assert.ok(g.rules_key === null || rows.some(r => r.species_key === g.rules_key), `${key}: rules rows for ${g.rules_key}`);
     assert.match(g.checked, /^2026-\d\d-\d\d$/, key);
     assert.ok(g.sources.length, key);
-    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu)\//, `${key}: ${url}`);
+    for (const url of g.sources) assert.match(url, /^https:\/\/((marinespecies\.)?wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|www\.fisheries\.noaa\.gov|caseagrant\.ucsd\.edu|www\.aquariumofpacific\.org)\//, `${key}: ${url}`);
     const sentences = g.description.en.split(/(?<=\.)\s+/);
     assert.ok(sentences.length >= 2 && sentences.length <= 4, `${key}: ${sentences.length} sentences`);
     assert.ok(g.description.en.split(/\s+/).length <= 60, `${key}: the answer fits the page standard's 60 words`);
     assert.ok(g.related.length >= 4 && g.related.every(k => k !== key && SPECIES_PAGE_KEYS.includes(k)), `${key}: four pages to read next`);
     assert.match(g.facts.scientific, /^[A-Z][a-z]+ [a-z]+$/, key);
     assert.doesNotMatch(Object.values(g.facts).join(' '), /limit|legal|minimum|keep/i, `${key}: facts are not rules`);
-    assert.equal(g.cues.en.length, g.cues.es.length, key);
-    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...g.cues.es, g.guide.where, g.guide.when, g.guide.bait ?? ''].join(' ');
+    if (g.description.es || g.cues.es || g.names.es) assert.ok(g.description.es && g.names.es && g.cues.en.length === g.cues.es.length, `${key}: Spanish is whole or absent`);
+    const words = [...Object.values(g.names), ...Object.values(g.description), ...g.cues.en, ...(g.cues.es ?? []), ...Object.values(g.guide).filter(Boolean)].join(' ');
     assert.doesNotMatch(words, /\d\s*-?(?:in\b|inch|pulg)|\blimit|\blegal|\bfree\b|gratis|hot ?spot|guarantee|best spot|\d\s*%|\bbag\b/i, key);
   }
 });
@@ -85,6 +85,13 @@ test('guide pages answer first, show source and date, lead to the planner, and s
       assert.match(rules, /https:\/\/wildlife\.ca\.gov\//, key);
       assert.equal(rules.includes('No rule on file for this species yet.'), g.rules_key === null, key);
       assert.doesNotMatch(seen, /\bfree\b/i, key);
+      if (g.guide.how) assert.ok(page.includes(`How do people catch ${spoken}?</h2>`), key);
+      if (g.guide.apart) assert.ok(page.includes(`How do you tell ${spoken} from similar fish?</h2>`), key);
+      if (!g.description.es) {
+        const es = await (await get(`/species/${key}?lang=es`, env)).text();
+        assert.ok(es.includes(`<p lang="en">${g.description.en.replaceAll("'", '&#39;')}</p>`), `${key}: English text is marked as English on the Spanish page`);
+        assert.doesNotMatch(es, />undefined<|undefined:/, key);
+      }
     }
     const moved = await get('/species/calico-bass?lang=es', env);
     assert.deepEqual([moved.status, moved.headers.get('location')], [301, '/species/kelp-bass?lang=es']);
