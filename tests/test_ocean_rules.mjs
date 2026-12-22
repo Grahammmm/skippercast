@@ -171,6 +171,25 @@ test('the Dungeness health closure ends at Cape Mendocino from December 14, and 
     assert.deepEqual(health('mendocino', date), [], date);
   }
   assert.match(row('crab-recheck').value, /Reading Rock to Cape Mendocino health closure/);
+  // The new line rests on the notice that drew it, read after it was issued. The December 11 snapshots cannot vouch for it.
+  const cape = row('crab-health-cape'), release = db.sources.crabOpening;
+  assert.match(cape.source_url, /\/News\/Archive\/recreational-dungeness-crab-fishery-opens-in-portions-of-humboldt-and-mendocino-counties$/);
+  assert.deepEqual([cape.source_url, cape.retrieved, cape.content_hash], [release.url, release.retrieved, release.sha256]);
+  assert.ok(cape.retrieved >= cape.effective_from, 'read on or after the day it took effect');
+  // An ordinary lookup with every watched source current.
+  const day = '2026-12-22', now = {version: 1, sources: Object.fromEntries(Object.entries(db.sources).map(([key, s]) => [key, {state: 'current', checked: day, sha256: s.sha256}]))};
+  const ask = (area, state = now) => query({species: 'dungeness', area, date: day}, state, day), seen = ask('northern').places.find(r => r.id === 'crab-health-cape');
+  assert.deepEqual([seen.status, seen.label, seen.source_url], ['checked', 'Rules checked 2026-12-22 · official source', release.url]);
+  assert.match(seen.value, /take and possession prohibited/);
+  assert.match(seen.area, /to Cape Mendocino \(40°10′ N\)$/);
+  assert.ok(!ask('mendocino').places.some(r => /^crab-health/.test(r.id)));
+  // A changed release, or one last checked before it was read, withholds the line and links it.
+  for (const [entry, status] of [[{state: 'changed'}, 'changed - check'], [{checked: '2026-12-11'}, 'check source']]) {
+    const state = structuredClone(now); Object.assign(state.sources.crabOpening, entry);
+    const held = ask('northern', state).places.find(r => r.id === 'crab-health-cape');
+    assert.deepEqual([held.status, held.value], [status, null]);
+    assert.ok(held.problems.some(p => p.url === release.url));
+  }
 });
 
 test('the 2027 bonito size is 24 inches fork length, all year and in every area', () => {
