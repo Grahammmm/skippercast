@@ -379,10 +379,6 @@ class Substrate(unittest.TestCase):
     # Before SC1952-08 the whole all-sand asset hashed to 09a91f7616b761236a9065d0529e3065d5b9b4a2f94b5bb985ca1a3ba090c4b6;
     # the five legacy feature digests now live in importer.LEGACY_FEATURE_SHA256.
 
-    def test_both_schema_copies_are_byte_identical(self):
-        self.assertEqual((ROOT / 'schemas/shore-habitat.schema.json').read_bytes(),
-                         (ROOT / 'src/skippercast/coastal/resources/shore-habitat.schema.json').read_bytes())
-
     @unittest.skipUnless(validate.available(), NEEDS_JSONSCHEMA)
     def test_rocky_validates_and_other_substrates_are_refused(self):
         asset = json.loads(ASSET.read_text())

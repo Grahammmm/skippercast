@@ -14,8 +14,7 @@ a projected CRS with square pixels (and the sidecar's ``source_transform`` when 
 pins that pixel spacing into the source's map in ``catalog/sources.json`` (keys sorted, file
 formatting kept). The spacing is the original product's grid spacing, not a survey-resolution or
 navigation claim. Then rebuild ``dist/data/source-catalog.json``
-(``PYTHONPATH=src python -m skippercast.platform.build``), refresh the catalog hash pins in
-``tests/unit/test_coast_recipe.py`` and ``tests/unit/test_sc_recipe_delta.py``, and open a data PR.
+(``PYTHONPATH=src python -m skippercast.platform.build``) and open a data PR.
 Sources with no per-original map (a scalar or no review) are listed as notes, never pinned here.
 """
 
@@ -221,8 +220,7 @@ def main(argv=None):
         return 1
     spacings = sorted({row['spacing_m'] for row in rows})
     print(f'{args.region}: pinned {added} originals ({len(rows)} measured; spacings m: {spacings}) in {args.catalog}')
-    print('next: PYTHONPATH=src python -m skippercast.platform.build; refresh the catalog hash in '
-          'tests/unit/test_coast_recipe.py and tests/unit/test_sc_recipe_delta.py; open the data PR')
+    print('next: PYTHONPATH=src python -m skippercast.platform.build; open the data PR')
     return 0
 
 

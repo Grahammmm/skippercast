@@ -78,23 +78,7 @@ policies, source catalogs, caches, reaches, screens or publication outputs,
 and it makes no habitat, fish-presence, depth-datum, measurement or ranking
 claim.
 
-## Private terrain acceptance and clean reruns
-
-Four128 admission uses a single JSON-configured issuer/assembler with historical
-byte replay and a hash-bound charge ledger. See [four128 admission](four128-admission.md)
-for the separate replay/live modes, review boundary, commands and rerun card template.
-
-`research/scripts/check_terrain_acceptance.py` renders reviewed terrain-only
-packets, one per `core-<X>/` directory, with the existing
-`skippercast.coastal.render.terrain_only` CLI (`run`), or checks renders that
-already exist (`verify`). It writes one receipt. For each core it checks the
-output hashes, that the render is bound to the reviewed acceptance digest, and
-that the preview is a bounded 640x480 PNG. It also checks that holes and
-separate supported regions are kept: mesh support equals the mask, no-data
-stays NaN, and every triangle lies inside a quad whose corners are all
-supported. Across cores it checks for a single CRS and no overlap. It counts
-supported cells, holes and connected regions; it does not judge geography or
-depth, so a vision-capable reviewer must still look at the previews.
+## Clean reruns
 
 `research/scripts/rerun_clean_twice.py` runs a declared step list twice. Each
 pass starts in a new empty root with its own `HOME`, `TMPDIR` and `XDG_*`
@@ -116,8 +100,8 @@ PASS. The overall verdict also needs every declared step to succeed in both
 passes with identical declared outputs, so cited receipts cannot stand in for
 a failed or nondeterministic rerun.
 
-Both scripts produce private, review-required evidence. They never read sources,
-download or publish.
+It produces private, review-required evidence. It never reads sources, downloads
+or publishes.
 
 ## Workflows
 
