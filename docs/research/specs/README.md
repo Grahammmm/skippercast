@@ -6,7 +6,7 @@ For convenience, each spec is also concatenated into one file, `NN-slug.md`, gen
 
 Every spec opens with **Intended goal → Purpose → User journey → Use cases**, then the build detail. The specs are self-contained: a coding agent with the repo and this folder needs nothing else.
 
-Parts of specs 01 to 06 and 08 were built but never connected, and were removed in December 2026. `git log --grep=AGE-7032 --name-status` lists the files. Where a spec or this index says that a file already exists, check first: it may be one of them. Read a removed file with `git show 76a5d20d9a6:<path>`. The method note for spec 05 is `git show 76a5d20d9a6:docs/ocean-features-method.md`.
+Parts of specs 01, 02, 04, 05 and 08 were built but never connected, and were removed in December 2026. `git log --grep=AGE-7032 --name-status` lists the files. Where a spec or this index says that a file already exists, check first: it may be one of them. Read a removed file with `git show 76a5d20d9a6:<path>`. The method note for spec 05 is `git show 76a5d20d9a6:docs/ocean-features-method.md`.
 
 ## Index and build order
 
