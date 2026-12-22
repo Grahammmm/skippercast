@@ -14,7 +14,7 @@ pull request and the normal review.
     python scripts/rules_triage.py --archive var/rules-archive [--reader 'some-model-cli --file {prompt}']
 """
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from difflib import unified_diff
 import json
 from pathlib import Path
@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
@@ -38,6 +39,7 @@ FEED = 'https://skippercast.com/feeds/data'
 PAUSE_SECONDS = 5
 STALE_RECEIPT = timedelta(hours=72)
 MAX_READS = 6  # per run; the rest wait for the next one
+REVIEW_NOTICE = timedelta(days=21)  # said this long before a reviewed period ends
 PAGE_LIMIT = 40000  # characters of page text or difference put in one prompt
 READ_TIMEOUT = 900
 
@@ -220,6 +222,16 @@ def read_bundles(archive, reader, documents):
     return calls, proposals, problems
 
 
+def review_due(jurisdictions, now):
+    """Jurisdictions whose reviewed period has ended or ends soon, with its last day."""
+    due = {}
+    for ident, _, registry in jurisdictions:
+        today = now.astimezone(ZoneInfo(registry['timezone'])).date()
+        if date.fromisoformat(registry['valid_through']) - today <= REVIEW_NOTICE:
+            due[ident] = registry['valid_through']
+    return due
+
+
 def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
     fetched, bundles = 0, []
@@ -259,6 +271,7 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
         problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
             'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
+            'review_due': review_due(jurisdictions, now),
             'model_calls': calls}
 
 

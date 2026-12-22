@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.rules_triage import command_reader, triage
+from scripts.rules_triage import command_reader, review_due, triage
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 URL = 'https://wildlife.ca.gov/rules'
@@ -38,6 +38,7 @@ class Official:
 
 JURISDICTIONS = [('california-central', {'watches': {'rules-area': {'url': URL}}},
                   {'jurisdiction_id': 'california-central', 'reviewed_regions': [{'id': 'morro-bay'}],
+                   'timezone': 'America/Los_Angeles', 'valid_through': '2027-03-31',
                    'sources': {'rules-area': {'url': URL, 'approved_content_sha256': sha(OLD)}},
                    'species': {'lingcod': {'season': 'Opens April 1', 'source_ids': ['rules-area']},
                                'crab': {'season': 'All year', 'source_ids': ['rules-other']}}})]
@@ -124,6 +125,12 @@ def test_a_page_the_receipt_does_not_call_unchanged_is_never_fetched_just_for_a_
         return data
     result = run(official, tmp_path, mismatch)
     assert official.fetches == 0 and result['problems'] == ['california-central:rules-area: normalization-mismatch']
+
+
+@pytest.mark.parametrize('day, due', [('2027-03-09', False), ('2027-03-10', True), ('2027-04-02', True)])
+def test_a_reviewed_period_is_announced_three_weeks_before_it_ends(day, due):
+    now = datetime.fromisoformat(day + 'T20:00:00+00:00')
+    assert review_due(JURISDICTIONS, now) == ({'california-central': '2027-03-31'} if due else {})
 
 
 def test_a_one_line_page_is_compared_by_sentence(tmp_path):
