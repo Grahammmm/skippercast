@@ -89,7 +89,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import logging
 import math
 from typing import Any, Iterable, Mapping
@@ -580,7 +580,7 @@ class MatchState:
             if advance is not None:
                 if self.state.get(_cursor(source)) != advance[0]:
                     return False
-                self._recover_origin()
+                self._recover_origin(zone)
                 self.state.put(_cursor(source), advance[2])
                 if advance[0] is None:
                     self.state.put(_origin(source), advance[1])
@@ -601,18 +601,20 @@ class MatchState:
             self.db.executemany("INSERT OR IGNORE INTO match_away VALUES(?,?)", sorted(away))
         return True
 
-    def _recover_origin(self) -> None:
+    def _recover_origin(self, zone: ZoneInfo) -> None:
         """Settle where an earlier processor's scan began, which it did not keep, before this one writes anything.
 
-        That scan ran without a gap from its start to its cursor and recorded a sighting for every report, so it counted
-        nothing before the earliest sighting. Once another source has been scanned the sightings no longer tell them
-        apart; the earlier scan is then taken to have counted nothing, so a report may count twice but never not at all."""
+        Only reports it scanned are in ``match_days``, so it had begun by the end of the first day there. The sightings
+        cannot say: a name filled in from long before that scan is one too. A report it counted earlier on that first day
+        may count twice, but none is left out. Once another source has been scanned the days no longer tell them apart;
+        the earlier scan is then taken to have counted nothing, which errs the same way."""
         cursor = self.state.get(_cursor(INCUMBENT))
         if cursor is None or self.state.get(_origin(INCUMBENT)) is not None:
             return
         shared = any(self.state.get(_cursor(s)) is not None for s in LIVE if s != INCUMBENT)
-        first = None if shared else self.db.execute("SELECT MIN(first_ms) FROM match_seen").fetchone()[0]
-        self.state.put(_origin(INCUMBENT), cursor if first is None else first)
+        first = None if shared else self.db.execute("SELECT MIN(day) FROM match_days").fetchone()[0]
+        begun = cursor if first is None else min(cursor, _day_end(first, zone))
+        self.state.put(_origin(INCUMBENT), begun)
 
     def _merged(self, statics: Iterable) -> dict[int, Static]:
         """The stored statics these change: the newest value wins, an older one only fills a gap."""
@@ -724,6 +726,10 @@ def _live_beside(ctx) -> list[tuple[str, Any]]:
 
 def _day(ms: int, zone: ZoneInfo) -> str:
     return datetime.fromtimestamp(ms / 1000, zone).date().isoformat()
+
+
+def _day_end(day: str, zone: ZoneInfo) -> int:
+    return round(datetime.combine(date.fromisoformat(day) + timedelta(days=1), time.min, zone).timestamp() * 1000)
 
 
 # ---------------------------------------------------------------- the Worker

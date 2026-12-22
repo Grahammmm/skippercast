@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from skippercast.fleet.ais import match, process
 from skippercast.fleet.ais.listener import Listener, Settings
@@ -30,6 +31,11 @@ SHIP = {'Name': 'TEST BOAT@@@@', 'CallSign': 'WTS1234', 'ImoNumber': 0, 'Type': 
 PART_A = {'PartNumber': False, 'Valid': True, 'ReportA': {'Valid': True, 'Name': 'TEST BOAT'}}
 PART_B = {'PartNumber': True, 'Valid': True, 'ReportB': {'Valid': True, 'CallSign': 'WTS1234', 'ShipType': 30,
                                                           'Dimension': {'A': 12, 'B': 6, 'C': 3, 'D': 3}}}
+
+
+def local_day(ms):
+    """The region-local day a scan files this time under."""
+    return datetime.fromtimestamp(ms / 1000, ZoneInfo(REGION.timezone)).date().isoformat()
 
 
 def event(second, kind='PositionReport', body=None, **changes):
@@ -311,39 +317,52 @@ class ProcessorTests(unittest.TestCase):
             state.db.executescript("""CREATE TABLE match_days (mmsi INTEGER NOT NULL, day TEXT NOT NULL, positions INTEGER NOT NULL,
               PRIMARY KEY (mmsi, day));
               CREATE TABLE match_seen (mmsi INTEGER PRIMARY KEY, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, last_source TEXT);""")
-            state.db.execute('INSERT INTO match_days VALUES(?,?,2)', (MMSI, datetime.fromtimestamp(T0 / 1000, timezone.utc).date().isoformat()))
+            state.db.execute('INSERT INTO match_days VALUES(?,?,2)', (MMSI, local_day(T0)))
+            state.db.execute('INSERT INTO match_days VALUES(?,?,1)', (MMSI + 1, local_day(T0 - 24 * HOUR)))   # it had begun by then
             state.db.execute("INSERT INTO match_seen VALUES(?,?,?,'aisstream')", (MMSI, T0, T0 + 60_000))
             state.put('match_scanned_ms', cursor)
         self.assertEqual(self.scan('aisstream').seen('2026-01-01')[MMSI].positions_30d, 2, 'upgrade: kept, nothing read again')
-        self.assertEqual(as_before(), ([(MMSI, 2)], cursor))
+        self.assertEqual(as_before(), ([(MMSI, 2), (MMSI + 1, 1)], cursor))
         self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 4, 'the switch adds its own two')
-        self.assertEqual(as_before(), ([(MMSI, 4)], cursor), 'rollback: every count is there, and its own cursor')
+        self.assertEqual(as_before(), ([(MMSI, 4), (MMSI + 1, 1)], cursor), 'rollback: every count is there, and its own cursor')
         self.assertEqual(self.scan('open-waters').seen('2026-01-01')[MMSI].positions_30d, 4, 'and upgrading again adds nothing')
 
-    def earlier(self, state, sightings):
-        """The state file as the earlier processor leaves it: one count for each ``(mmsi, ts)``, and no scan start."""
+    def earlier(self, state, sightings, names=()):
+        """The state file as the earlier processor leaves it: one count for each ``(mmsi, ts)``, and no scan start.
+
+        ``names`` are statics it filled in for the watch list. They are sightings too, but no position was scanned then."""
         match.MatchState(state)
         for mmsi, ts in sightings:
-            state.db.execute('INSERT INTO match_days VALUES(?,?,1)', (mmsi, datetime.fromtimestamp(ts / 1000, timezone.utc).date().isoformat()))
+            state.db.execute('INSERT INTO match_days VALUES(?,?,1)', (mmsi, local_day(ts)))
+        for mmsi, ts in (*sightings, *names):
             state.db.execute("INSERT INTO match_seen VALUES(?,?,?,'aisstream')", (mmsi, ts, ts))
         state.put('match_scanned_ms', self.now - match.SETTLE_MS)
 
     def test_a_switch_from_the_earlier_processor_counts_reports_from_before_it_started(self):
         day, other = 24 * HOUR, MMSI + 1
         old, new = -20 * day / 1000, -5 * day / 1000        # it started seven days ago: it counted the second one only
-        for first in ('open-waters', 'aisstream'):          # the switch may come at once or after a run on the old source
-            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp:
+        # A name filled in from before that scan is no sign of what the scan read.
+        for first, names in ((f, n) for f in ('open-waters', 'aisstream') for n in ((), ((MMSI + 2, T0 - 25 * day),))):
+            # The switch may come at once or after a run on the old source.
+            with self.subTest(first=first, names=names), tempfile.TemporaryDirectory() as tmp:
                 self.root = Path(tmp) / 'CA' / 'ais'
                 self.incumbent = AisStore(self.root)
                 self.both([(old, 0), (new, 0)], [(old + 2, 0), (new + 2, 0)])
                 with closing(process.State(self.root / 'state.sqlite')) as state:
-                    # Another boat heard first shows how far back that scan had read.
-                    self.earlier(state, [(other, T0 - 7 * day), (MMSI, T0 - 5 * day)])
+                    # Another boat's count shows how far back that scan had read.
+                    self.earlier(state, [(other, T0 - 7 * day), (MMSI, T0 - 5 * day)], names)
                     for source in (first, 'open-waters', 'aisstream', 'open-waters'):
                         seen = self.scan(source, state=state).seen('2026-01-01')
                         if source == 'open-waters':
                             self.assertEqual(seen[MMSI].positions_30d, 2, 'each report once, the old one included')
-                    self.assertEqual(state.get('match_scanned_from:aisstream'), T0 - 7 * day)
+                    begun = state.get('match_scanned_from:aisstream')
+                    self.assertEqual((local_day(begun - 1), local_day(begun)), (local_day(T0 - 7 * day), local_day(T0 - 6 * day)), 'the end of its first day')
+
+    def test_a_report_from_the_earlier_scans_first_day_may_count_twice_but_never_goes_missing(self):
+        self.both([(0, 0)], [(2, 0)])
+        with closing(process.State(self.root / 'state.sqlite')) as state:
+            self.earlier(state, [(MMSI, T0)])       # the hour it began that day is not known
+            self.assertEqual(self.scan('open-waters', state=state).seen('2026-01-01')[MMSI].positions_30d, 2)
 
     def test_an_earlier_scan_whose_start_cannot_be_known_never_hides_a_report(self):
         day = 24 * HOUR
