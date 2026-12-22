@@ -61,21 +61,25 @@ test('smoke test passes a healthy site with a large home page', async () => {
 });
 
 test('canary smoke pins every request and rejects a preceding attempt of the same commit', async () => {
-  const env = {SMOKE_VERSION: pin, SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2'};
+  const env = {SMOKE_VERSION: pin, SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', SMOKE_RETRY_SLEEP: '0'};
   const pass = await smoke({pinned: true}, {env});
   assert.equal(pass.code, 0, pass.out);
-  const fail = await smoke({pinned: true, rollout: '123-1'}, {env});
+  const deployReads = [];
+  const fail = await smoke({pinned: true, rollout: '123-1', deployReads}, {env});
   assert.notEqual(fail.code, 0);
-  assert.match(fail.out, /deploy.json did not confirm/);
+  assert.match(fail.out, /deploy.json did not confirm .*\(12 tries\): served \{"commit":"1{40}","rollout":"123-1"\}/);
+  assert.equal(deployReads.length, 12, 'a candidate that never confirms still fails');
 });
 
-test('canary smoke reads deploy.json once: a pinned wrong answer fails at once', async () => {
+// A location that has not received the 90/10 deployment yet ignores the override and serves the previous
+// version, even right after /api/health answered from the candidate.
+test('canary smoke reads deploy.json again while a location still ignores the override (runs 49555222192, 50925974467, 51120303895)', async () => {
   const deployReads = [];
   const env = {SMOKE_VERSION: pin, SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', SMOKE_RETRY_SLEEP: '0'};
-  const fail = await smoke({pinned: true, staleDeploy: 1, deployReads}, {env});
-  assert.notEqual(fail.code, 0);
-  assert.match(fail.out, /deploy.json did not confirm .*\(1 tries\)/);
-  assert.equal(deployReads.length, 1);
+  const pass = await smoke({pinned: true, staleDeploy: 1, deployReads}, {env});
+  assert.equal(pass.code, 0, pass.out);
+  assert.equal(deployReads.length, 2);
+  assert.match(pass.out, /Waiting for deploy.json to confirm rollout 123-2 \(try 1\): served .*"rollout":"99-1"/);
 });
 
 test('promoted smoke reads deploy.json again while the previous version still answers (runs 48533084770, 48596120847)', async () => {

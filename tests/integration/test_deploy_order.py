@@ -445,7 +445,7 @@ class GradualRolloutTests(unittest.TestCase):
                             [ "$SCENARIO" != list_lag ] || [ -e lag ] || { cp traffic.json before.json; echo 2 > lag; }
                             set -- "$3" "$4";;
                           'triggers deploy') exit 0;;
-                          'rollback '*) set -- "$2@100";;
+                          'rollback '*) [ "$SCENARIO" != rollback_refused ] || exit 1; set -- "$2@100";;
                           *) exit 99;;
                         esac
                         jq -n --args '[{created_on:"2026-11-01T00:00:00Z", versions:
@@ -503,9 +503,17 @@ class GradualRolloutTests(unittest.TestCase):
                         self.assertNotIn(f'versions deploy {new}@100', calls)
                     script = folder / 'rollback.sh'
                     script.write_text(rollback)
-                    restored = subprocess.run(['bash', '-eo', 'pipefail', str(script)], cwd=folder,
-                                              env={**env, 'SITE': ''}, text=True, capture_output=True, timeout=15)
-                    self.assertEqual(restored.returncode, 1, restored.stderr)
+                    # Only a rollback Cloudflare lists as live is reported as one; the job stays red either way.
+                    for answer, message, result in (
+                            ('rollback_refused', '::error::Deployment of ', 'unconfirmed'),
+                            (scenario, '::error title=Rolled back::Deployment of ', 'confirmed')):
+                        output.write_text('')
+                        restored = subprocess.run(['bash', '-eo', 'pipefail', str(script)], cwd=folder,
+                                                  env={**env, 'SITE': '', 'SCENARIO': answer},
+                                                  text=True, capture_output=True, timeout=15)
+                        self.assertEqual(restored.returncode, 1, restored.stderr)
+                        self.assertIn(message + D, restored.stdout)
+                        self.assertEqual(output.read_text().splitlines()[-1], 'result=' + result)
                     self.assertIn(f'rolled back to Worker version {old}, now live', restored.stdout)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -572,16 +580,31 @@ class ReportTests(unittest.TestCase):
                 self.assertIn('HELD (nothing deployed)', summary)
                 self.assertIn(why, stdout)
 
+    def test_a_verified_rollback_is_told_apart_from_other_failures(self):
+        for rollback, title, heading in [('confirmed', 'Rolled back: ' + D[:9] + ' is not live', 'ROLLED BACK'),
+                                         ('unconfirmed', 'Deploy failed: rollback NOT confirmed', 'FAILED'),
+                                         ('', 'Deploy failed: no rollback was run', 'FAILED')]:
+            with self.subTest(rollback=rollback):
+                code, posts, summary, stdout = self.report(DEPLOY_RESULT='failure', DEPLOYED='', ROLLBACK=rollback)
+                body = posts[0][1]
+                self.assertEqual((code, body['conclusion'], body['head_sha']), (0, 'failure', D))
+                self.assertEqual(body['output']['title'], title)
+                self.assertIn('Deploy to Cloudflare: ' + heading + '\n', summary)
+                self.assertIn(title, stdout)
+                self.assertEqual('live again, serving ' + B in body['output']['summary'], rollback == 'confirmed')
+        self.assertIn('rollback: ${{ steps.rollback.outputs.result }}', DEPLOY_JOB)
+        self.assertIn('ROLLBACK: ${{ needs.deploy.outputs.rollback }}', REPORT)
+
     def test_a_failed_check_run_write_warns_without_failing(self):
         code, posts, summary, stdout = self.report(error=URLError('denied'), DEPLOY_HELD='true', DEPLOYED='', DEPLOY_REASON='held')
         self.assertEqual((code, len(posts)), (0, 1))
         self.assertIn('::warning::Could not create the deploy check run', stdout)
         self.assertIn('HELD', summary)
 
-    def test_report_job_is_check_write_only_and_runs_after_holds_not_failures(self):
+    def test_report_job_is_check_write_only_and_runs_unless_cancelled(self):
         self.assertIn('needs: [source, deploy]', REPORT)
         self.assertIn("needs.source.result == 'success' && !cancelled()", REPORT)
-        self.assertIn("(needs.deploy.result == 'success' || needs.deploy.result == 'skipped')", REPORT)
+        self.assertIn("(needs.deploy.result == 'success' || needs.deploy.result == 'skipped' || needs.deploy.result == 'failure')", REPORT)
         self.assertIn('    permissions:\n      checks: write\n    env:', REPORT)
         self.assertNotIn('secrets.', REPORT)
         self.assertNotIn('actions/checkout', REPORT)
