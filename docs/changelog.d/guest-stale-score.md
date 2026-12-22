@@ -1,1 +1,1 @@
-- Trip planner: the fishing score no longer goes up when a saved forecast gets too old, and an open page now looks for a newer forecast every half hour.
+- Trip planner: the fishing score no longer goes up when a saved forecast gets too old, and an open page now looks for a newer forecast and new marine warnings every half hour.

@@ -2,7 +2,8 @@
 // left open made no forecast request for hours and still looked current. On the built edition with a fake clock:
 //   1. nothing is asked in the first 29 minutes, then a newer forecast is fetched and shown without a tap;
 //   2. a failed check marks the page as a saved copy, and the next good answer clears that within minutes;
-//   3. a hidden page asks for nothing, and asks as soon as it is seen again.
+//   3. a hidden page asks for nothing, and asks as soon as it is seen again;
+//   4. an answer with the same forecast stamp still brings its new warning, and an earlier bulletin arriving late keeps it.
 import type {Page, Request} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveGuest} from './guest-edition.ts';
@@ -13,8 +14,8 @@ test.describe('guest forecast recheck', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'phone', 'The page timer does not depend on width'); });
 
   /** Open Morro Bay's trip. `feed.saved` is the forecast the server has; null means it fails. `asked` counts the requests. */
-  async function openTrip(page: Page) {
-    const feed: {saved: number | null; asked: number; waiting: number} = {saved: OPENED, asked: 0, waiting: 0};
+  async function openTrip(page: Page, zones: object[] = []) {
+    const feed: {saved: number | null; asked: number; waiting: number; zones: object[]} = {saved: OPENED, asked: 0, waiting: 0, zones};
     await page.clock.install({time: new Date(OPENED * 1000)});
     const scope = await serveGuest(page);
     // serveGuest holds the clock still. Let it follow the timers again.
@@ -27,7 +28,7 @@ test.describe('guest forecast recheck', () => {
       const {saved} = feed;
       if (saved === null) return route.fulfill({status: 503});
       const point = {seaAt: saved, windAt: saved, hours: Array.from({length: 24}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
-      return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], zones: [], tides: {}}});
+      return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], zones: feed.zones, tides: {}}});
     });
     await page.goto(scope + '?place=morro-bay');
     await expect(page.locator('.snapshot time')).toHaveText(/6:00\s?am PT/);
@@ -79,5 +80,28 @@ test.describe('guest forecast recheck', () => {
     await show(false);
     await expect(page.locator('.snapshot time')).toHaveText(/6:50\s?am PT/);
     expect(feed.asked).toBe(1);
+  });
+
+  test('a new warning with the same forecast stamp appears, and a late earlier bulletin does not remove it', async ({page}) => {
+    const bulletin = (checked: number, warning?: string) => ['PZZ645', 'PZZ670'].map(zone => ({zone, checked,
+      events: warning ? [{name: warning, from: GUEST_START - 7200, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : []}));
+    const feed = await openTrip(page, bulletin(OPENED));
+    const warning = page.locator('#main').getByText('Gale Warning').first();
+    await expect(warning).toHaveCount(0);
+    feed.zones = bulletin(OPENED + 1500, 'Gale Warning');
+    await pass(page, 32, feed);
+    expect(feed.asked).toBe(1);
+    await expect(page.locator('.snapshot time')).toHaveText(/6:00\s?am PT/);
+    await expect(warning).toBeVisible();
+    // The answer made before the warning arrives last.
+    feed.zones = bulletin(OPENED + 600);
+    await pass(page, 31, feed);
+    expect(feed.asked).toBe(2);
+    await expect(warning).toBeVisible();
+    // Only a later check clears it.
+    feed.zones = bulletin(OPENED + 5000);
+    await pass(page, 31, feed);
+    expect(feed.asked).toBe(3);
+    await expect(warning).toHaveCount(0);
   });
 });

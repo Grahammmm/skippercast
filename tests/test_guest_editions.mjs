@@ -2254,3 +2254,30 @@ test('a forecast that only gets older never raises the fishing score, in any sty
   const seen=(hours,at)=>({at,file:saved,wind:saved,sea:saved,checked:false,recent:hours<=18,offline:false,gap:false,score:outlook({...ready,now:saved+hours*3600}).fishing.score});
   assert.doesNotMatch(String(comparison({before:seen(17,1),check:seen(19,2)})),/Fishing outlook changed/);
 });
+
+test('two answers with one forecast stamp keep every warning, whichever arrives last', async () => {
+  const {keepWarnings,checkZones}=await load('day');
+  const now=1_797_600_000,event=(name,until=now+36000)=>({name,from:now-3600,until,expires:until});
+  const gale=event('Gale Warning'),craft=event('Small Craft Advisory');
+  const pack=(checked,events,over={})=>({id:'morro-bay',saved:now-7200,points:{},buoys:[],tides:{},zones:[{zone:'PZZ645',checked,events}],...over});
+  const zone=(next,held)=>keepWarnings(next,held,now).zones[0];
+  // A warning issued between the two answers, in both orders of arrival.
+  const before=pack(now-600,[]),after=pack(now-60,[gale]);
+  assert.deepEqual(zone(after,before),after.zones[0]);
+  assert.deepEqual(zone(before,after),after.zones[0]);
+  // A cancelled warning clears only on a later check.
+  assert.deepEqual(zone(pack(now-30,[]),after).events,[]);
+  // The same second or a failed check proves nothing: keep both, and do not call the zone checked.
+  for(const checked of [now-60,null]){
+    const z=zone(pack(checked,[craft]),after);
+    assert.deepEqual([z.checked,z.events.map(e=>e.name)],[null,['Small Craft Advisory','Gale Warning']]);
+    assert.equal(checkZones({zones:['PZZ645']},{zones:[z]},now,now).checked,false);
+  }
+  assert.deepEqual(zone(pack(null,[]),pack(now-60,[event('Old',now-1)])).events,[],'a finished warning is not kept');
+  // Newer weather with an earlier bulletin keeps the later bulletin. Everything else is the new answer.
+  const newer=pack(now-600,[],{saved:now-300,buoys:[{id:'46011'}]}),merged=keepWarnings(newer,after,now);
+  assert.deepEqual([merged.saved,merged.buoys,merged.zones],[newer.saved,newer.buoys,after.zones]);
+  // Another region or an unreadable file changes nothing.
+  for(const held of [null,undefined,pack(now,[gale],{id:'monterey'}),{id:'morro-bay'},pack(now,null)])assert.deepEqual(keepWarnings(before,held,now),before);
+  assert.equal(keepWarnings(null,after,now),null);
+});
