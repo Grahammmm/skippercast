@@ -295,12 +295,13 @@ def review_due(jurisdictions, now):
     return due
 
 
-def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None):
+def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None,
+           drafts=None):
     with _one_run(archive):
-        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader)
+        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts)
 
 
-def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader):
+def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
     fetched, bundles = 0, []
     for url, row in sorted(documents.items()):
@@ -342,10 +343,14 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader):
     if reader:
         calls, proposals, failed = read_bundles(archive, reader, documents)
         problems += failed
+    opened = []
+    if drafts:
+        opened, failed = drafts(archive, documents)
+        problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
             'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
             'review_due': review_due(jurisdictions, now),
-            'model_calls': calls}
+            'model_calls': calls, 'draft_prs': opened}
 
 
 def main(argv=None):
@@ -353,13 +358,22 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--root', type=Path, default=REPO)
     parser.add_argument('--reader', help='command that reads one prompt file ({prompt}) and prints its answer')
+    parser.add_argument('--draft-pr', action='store_true',
+                        help='open a draft pull request for groundfish season dates that differ from the reviewed rules')
     args = parser.parse_args(argv)
     jurisdictions = []
     for path in sorted((args.root / 'jurisdictions').glob('*.json')):
         jurisdiction, registry, _ = jurisdiction_files(path.stem, args.root)
         jurisdictions.append((path.stem, jurisdiction, registry))
+    drafts = None
+    if args.draft_pr:
+        from rules_draft_pr import draft_all  # beside this script, which is how the daily job runs it
+
+        def drafts(archive, documents):
+            return draft_all(args.root, archive, documents)
     result = triage(jurisdictions, args.archive, datetime.now(timezone.utc),
-                    reader=command_reader(args.reader) if args.reader else None)
+                    reader=command_reader(args.reader) if args.reader else None,
+                    drafts=drafts)
     print(json.dumps(result, indent=1))
     return 1 if result['problems'] else 0
 
