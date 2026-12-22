@@ -22,6 +22,12 @@ test('ci.yml e2e job never sets an E2E_* variable from github.event_name', () =>
     'tests a pull request cannot run, so a fix pull request goes green without running the test it fixes. Set it for every event.');
 });
 
+// ci_select.py takes a missing EVENT for a pull request, and only a pull request may leave out the old app's specs.
+test('ci.yml tells the path selector which event it runs for', () => {
+  const changes = workflow.split(/^  changes:\n/m)[1]?.split(/^  [a-z][\w-]*:\n/m)[0] ?? '';
+  assert.match(changes, /^ +EVENT: \$\{\{ github\.event_name \}\}$/m);
+});
+
 // The e2e step splits its shards by time with a variable Playwright reads but does not document. If an
 // upgrade stops reading it, every shard quietly takes an equal share again and no other check notices.
 test('the installed Playwright splits shards by the weights variable ci.yml sets', () => {
