@@ -6,24 +6,31 @@ import type {MiddlewareHandler} from 'hono';
 import {json} from '../http.ts';
 import {advisorSettings} from './settings.ts';
 import type {AdvisorVars, BetaScope} from './settings.ts';
-import {webInviteOn} from './channels/web.ts';
+import {textingHeld, webInviteOn} from './channels/web.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
 import type {AppEnv, Env} from '../env.ts';
 
 // Fishing friend slice P2: while the private preview invite (ADVISOR_WEB_INVITE) is set, only the
 // web chat opens; every other advisor surface (pages, texting, webhooks, upload/export links,
-// schedules, the masthead hint) stays as if TEXT_ADVISOR_ENABLED were off.
+// schedules, the masthead hint) stays as if TEXT_ADVISOR_ENABLED were off. AGE-6621: with
+// ADVISOR_TEXTING_OPEN "true", texting (webhooks, links, schedules, boat pages) runs and only the
+// web chat stays private; port and species pages then still wait for PUBLIC_PAGES_ENABLED.
 const PREVIEW_PATHS = /^\/(?:chat\.html$|api\/advisor\/(?:web\/|health$|jobs\/))/;
 
-/** Whether the advisor's public surfaces are on: TEXT_ADVISOR_ENABLED and not the private preview. */
+/** Whether everyone may use the web chat, so pages and the masthead may offer it: TEXT_ADVISOR_ENABLED and not the private preview. */
 export function advisorPublicOn(env: AdvisorVars & Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean {
   return advisorSettings(env).enabled && !webInviteOn(env);
 }
 
+/** Whether texting is on: as advisorPublicOn, or during the private preview with ADVISOR_TEXTING_OPEN. */
+export function advisorTextingOn(env: AdvisorVars & Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean {
+  return advisorSettings(env).enabled && !textingHeld(env);
+}
+
 export const gate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!advisorSettings(c.env).enabled) return json({error: 'Not found'}, 404);
-  if (webInviteOn(c.env) && !PREVIEW_PATHS.test(c.req.path)) return json({error: 'Not found'}, 404);
+  if (textingHeld(c.env) && !PREVIEW_PATHS.test(c.req.path)) return json({error: 'Not found'}, 404);
   await next();
 };
 
@@ -39,11 +46,11 @@ export function inBetaScope(scope: BetaScope, region: string | null, language: s
 
 /**
  * /boats/* (charter-fleet design § 13, CF-33): the one boat page serves advisor boats and
- * charter fleet registry vessels, so it passes when either the advisor's public side or
+ * charter fleet registry vessels, so it passes when either texting (where advisor boats come from) or
  * FLEET_ENABLED is on; the page itself reads each source only while its flag is on.
  */
 export const boatsGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!advisorPublicOn(c.env) && !fleetSettings(c.env).enabled) return json({error: 'Not found'}, 404);
+  if (!advisorTextingOn(c.env) && !fleetSettings(c.env).enabled) return json({error: 'Not found'}, 404);
   await next();
 };
 
