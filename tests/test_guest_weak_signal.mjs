@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {runInNewContext} from 'node:vm';
+import {transform} from 'esbuild';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
@@ -16,6 +17,8 @@ const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = origina
 let dist, root, edition;
 const file = id => edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = id => import(pathToFileURL(join(root, file(id))));
+// The entry ships without its spaces. Print it again, so that a case can find and run one function of it.
+const printed = async () => (await transform(await readFile(join(root, file('app')), 'utf8'), {format: 'esm', target: 'es2022', charset: 'utf8'})).code;
 const data = async id => JSON.parse(await readFile(new URL('client' + scope + 'data/' + id + '.json', kit), 'utf8'));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -81,18 +84,18 @@ test('a dead request opens the saved copy after three seconds, and a live one al
   assert.equal(await first.result().text(), 'late');
 });
 
-/** Run the starter with a fake page. `reply(url, n)` answers the nth request for a file. */
-async function starter({started = false, failed = false, online = true, tries = 0, reply}) {
+/** Run the starter with a fake page that names `files`. `reply(url, n)` answers the nth request for a file. */
+async function starter({started = false, failed = false, online = true, tries = 0, files = ['a.js', 'b.js', 'a.js'], reply}) {
   const line = {textContent: 'Opening your coast…'}, calls = [], listeners = {}, store = new Map([['rebuild-a-slow-start', String(tries)]]);
   let reloads = 0;
   const window = {addEventListener: (k, f) => { listeners[k] = f; }}, pageUrl = origin + scope;
-  runInNewContext(await readFile(join(root, file('slow-start')), 'utf8'), {window, AbortSignal: {timeout: () => undefined}, navigator: {onLine: online},
+  runInNewContext(await readFile(join(root, file('slow-start')), 'utf8'), {window, URL, AbortSignal: {timeout: () => undefined}, navigator: {onLine: online},
     setTimeout: (run, ms) => { if (ms < 10000) setImmediate(run); },
     sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)},
     location: {href: pageUrl, reload: () => { reloads++; }},
     fetch: async url => { calls.push(url); return reply(url, calls.filter(u => u === url).length); },
     document: {readyState: 'complete', documentElement: {hasAttribute: name => name === 'data-reopen' ? failed : started},
-      querySelector: s => s.endsWith(' p') ? line : null, querySelectorAll: () => [{href: 'a.js'}, {href: 'b.js'}, {src: 'a.js'}]}});
+      querySelector: s => s.endsWith(' p') ? line : null, querySelectorAll: () => files.map((file, i) => i === files.length - 1 ? {src: file} : {href: file})}});
   await settle(); await settle();
   return {line: line.textContent, calls, reloads, tries: store.get('rebuild-a-slow-start'), window};
 }
@@ -100,7 +103,7 @@ async function starter({started = false, failed = false, online = true, tries = 
 test('a dropping link fetches the app one file at a time, says it is slow and reopens', async () => {
   assert.match(edition.html, new RegExp(`<script async src="${scope}${file('slow-start')}"></script>`));
   assert.ok(edition.sw.includes(`'/${file('slow-start')}'`), 'saved with the app');
-  const ok = {ok: true, status: 200, arrayBuffer: async () => {}};
+  const ok = {ok: true, status: 200, text: async () => ''};
   const page = origin + scope;
   const flaky = await starter({reply: async (url, n) => { if (url === 'a.js' && n < 3) throw Error('dropped'); return ok; }});
   assert.deepEqual(flaky.calls, ['a.js', 'a.js', 'a.js', 'b.js', page], 'in order, each until it arrives, the page last');
@@ -115,10 +118,24 @@ test('a dropping link fetches the app one file at a time, says it is slow and re
   assert.deepEqual([offline.calls, offline.line], [[], 'Reconnect to open your coast.']);
 });
 
+test('the starter also fetches the planner files that only the app names', async () => {
+  // The page of the port list leaves these out. app.js asks for them.
+  const left = [...edition.html.matchAll(/href="([^"]+\.js)" fetchpriority="low"/g)].map(([, url]) => origin + url);
+  const app = origin + scope + file('app'), body = await readFile(join(root, file('app')), 'utf8'), drops = left.at(-1);
+  const page = await starter({started: true, failed: true, files: [origin + scope + 'style.css', app], reply: async (url, n) => {
+    if (url === drops && n < 4) throw Error('dropped');
+    return {status: 200, text: async () => url === app ? body : ''};
+  }});
+  assert.ok(left.length > 5, 'the page marks what the port list can wait for');
+  for (const url of left) assert.equal(page.calls.filter(u => u === url).length, url === drops ? 4 : 1, url);
+  for (const id of ['map', 'spots', 'picker', 'coast']) assert.ok(!page.calls.includes(origin + scope + file(id)), 'only the planner: ' + id);
+  assert.deepEqual([page.calls.at(-1), page.reloads], [origin + scope, 1], 'the page last, then it reopens');
+});
+
 test('a module that fails is recovered whether the starter arrives before the failure or after it', async () => {
-  const app = await readFile(join(root, file('app')), 'utf8');
-  const code = app.match(/let reopening=false;\nplanner\.catch\(\(\)=>\{[\s\S]*?\n\}\);\n/)[0];
-  const ok = {ok: true, status: 200, arrayBuffer: async () => {}};
+  const app = await printed();
+  const code = app.match(/let reopening = false;\nplanner\.catch\(\(\) => \{[\s\S]*?\n\}\);\n/)[0];
+  const ok = {ok: true, status: 200, text: async () => ''};
   /** The app's planner rejects. `here` says whether the starter has already arrived. */
   const reject = async here => {
     const marks = new Set(), asked = [];
@@ -143,10 +160,10 @@ test('a module that fails is recovered whether the starter arrives before the fa
 });
 
 test('a slow first visit tries the port list and guide three times before giving up', async () => {
-  const app = await readFile(join(root, file('app')), 'utf8');
-  const code = app.match(/const slowText=[\s\S]*?\nfunction slow\(\)\{[\s\S]*?\n\}\nasync function patient[\s\S]*?\n\}\n/)[0];
+  const app = await printed();
+  const code = app.match(/const slowText = [\s\S]*?\nfunction slow\(\) \{[\s\S]*?\n\}\nasync function patient[\s\S]*?\n\}\n/)[0];
   assert.match(app, /patient\(placesURL\)/);
-  assert.match(app, /patient\(guideURL,choice\.signal\)/);
+  assert.match(app, /patient\(guideURL, choice\.signal\)/);
   const run = async (failures, online = true) => {
     const line = {textContent: 'Opening your coast…'}, limits = [];
     const patient = runInNewContext(code + 'patient', {tr: t => t, element: () => ({}), navigator: {onLine: online}, clearTimeout() {},
@@ -159,7 +176,7 @@ test('a slow first visit tries the port list and guide three times before giving
   assert.deepEqual(await run(2), {result: 'guide', limits: [15000, 30000, 45000], line: 'Slow connection. Still trying…'});
   assert.equal((await run(3)).result, 'timeout');
   assert.deepEqual((await run(9, false)).limits, [15000], 'offline is not slow');
-  assert.ok(app.includes("'The connection is too slow or keeps dropping. Try again in a moment.':'Reconnect to load your saved places.'"));
+  assert.ok(app.includes('"The connection is too slow or keeps dropping. Try again in a moment." : "Reconnect to load your saved places."'));
 });
 
 /** A Trip context for Morro Bay, with or without a saved forecast. */

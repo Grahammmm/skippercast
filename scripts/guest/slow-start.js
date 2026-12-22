@@ -21,19 +21,22 @@
       sessionStorage.setItem(key,String(n+1));
       busy=true;
       say(slow);
-      const files=[...document.querySelectorAll('link[rel=modulepreload],link[rel=stylesheet],script[type=module]')].map(tag=>tag.href || tag.src);
+      const files=new Set([...document.querySelectorAll('link[rel=modulepreload],link[rel=stylesheet],script[type=module]')].map(tag=>tag.href || tag.src));
       void (async()=>{
-        // The page itself comes last: never trade this screen for the browser's own error page.
-        for(const url of [...new Set(files),location.href]){
+        const get=async(url,cache)=>{
           for(let wait=300;;wait=Math.min(wait*1.5,10000)){
             try{
-              const response=await fetch(url,{cache:url===location.href?'no-store':'default',signal:AbortSignal.timeout(30000)});
-              await response.arrayBuffer();
-              if(response.status<500)break; // A missing file will not appear by asking again.
+              const response=await fetch(url,{cache,signal:AbortSignal.timeout(30000)}), text=await response.text();
+              if(response.status<500)return text; // A missing file will not appear by asking again.
             }catch{ /* Not yet. */ }
             await new Promise(resolve=>setTimeout(resolve,wait));
           }
-        }
+        };
+        // The page of the port list does not name the planner's files. The app does, so they join the list there.
+        for(const url of files)
+          for(const [name] of ((await get(url)).match(/planner=[^;]+/)?.[0] ?? '').matchAll(/\.\/[^'"]+/g))files.add(new URL(name,url).href);
+        // The page itself comes last: never trade this screen for the browser's own error page.
+        await get(location.href,'no-store');
         location.reload();
       })();
       return true;
