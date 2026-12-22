@@ -1,1 +1,1 @@
-- The guest first-paint browser test now checks the frames the browser really drew, at the first paint and at 100 and 500 ms, against how fast the same runner can draw the same shell.
+- The guest first-paint browser test judges every opening on the frames the browser really drew, and holds the 100 ms and 500 ms limits against the time the page itself needs, so a busy runner cannot fail it and a bad opening cannot be retried away.
