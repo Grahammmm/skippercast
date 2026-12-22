@@ -76,6 +76,27 @@ def test_an_updated_corrected_or_late_bulletin_is_read(suffix):
     assert parsers.coastal_forecast(text, 'PZZ670', LA) == parsers.coastal_forecast(PZZ670, 'PZZ670', LA)
 
 
+def _new_year(header, line):
+    return PZZ670.replace('FZUS56 KLOX 082216', 'FZUS56 KLOX ' + header).replace('216 PM PST Tue Dec 8 2026', line).replace(
+        'PZZ670-091130-', 'PZZ670-011130-').split('.TODAY...')[0] + '.TONIGHT...N wind 10 to 20 kt. Seas 9 to 11 ft.\n\n$$\n'
+
+
+@pytest.mark.parametrize('header, line, issued', [
+    ('010001', '359 PM PST Thu Dec 31 2026', '2026-12-31T23:59:00Z'),    # the header is past 00Z, in the next year
+    ('312358', '401 PM PST Thu Dec 31 2026', '2027-01-01T00:01:00Z'),    # the issuance line is
+    ('010500', '900 PM PST Thu Dec 31 2026', '2027-01-01T05:00:00Z'),
+])
+def test_a_bulletin_sent_across_00z_at_the_year_end_is_read(header, line, issued):
+    r = parsers.coastal_forecast(_new_year(header, line), 'PZZ670', LA)
+    assert (r['issued_at'], r['expires_at']) == (issued, '2027-01-01T11:30:00Z')
+
+
+@pytest.mark.parametrize('header', ['312100', '010300', '020001', '300001', '990001'])
+def test_a_header_that_disagrees_at_the_year_end_is_still_refused(header):
+    with pytest.raises(ValueError, match='does not match the WMO header'):
+        parsers.coastal_forecast(_new_year(header, '401 PM PST Thu Dec 31 2026'), 'PZZ670', LA)
+
+
 def test_coastal_forecast_multi_zone_ugc_gaps_dst_and_missing_numbers():
     # A segment for a UGC range, issued at noon with TONIGHT first (as San Diego does), across the 2027-11-07 fall back:
     # TONIGHT is 18:00 PDT (01:00Z) to 06:00 PST (14:00Z), 13 h. "Seas" left out of SUN stays None; the "..." inside a

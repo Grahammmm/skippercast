@@ -12,6 +12,7 @@ import {randomId} from './ids.ts';
 // TA-C6: the deep link's source marker is stripped from the stored body.
 import {parseSourceMarker} from './intents.ts';
 import type {Env} from '../env.ts';
+import type {AdvisorContactRow} from './types.ts';
 
 const MEDIA_KIND = (mime: string | null): 'image' | 'video' | 'audio' => mime?.startsWith('video/') ? 'video' : mime?.startsWith('audio/') ? 'audio' : 'image';
 
@@ -45,10 +46,21 @@ export async function storeInbound(env: Env, message: InboundMessage, now: Date 
   // TA-S6: an Instagram DM or comment is from an IGSID (advisor_contacts.ig_sid), and needs no phone key either.
   const instagram = message.channel === 'instagram_dm' || message.channel === 'instagram_comment';
   if (!web && !instagram && !env.ADVISOR_PHONE_KEY) throw Error('ADVISOR_PHONE_KEY is not set');
-  const contact = web
-    ? await findOrCreateContact(db, null, {webSession: message.from, channel: 'web'}, now)
-    : instagram ? await findOrCreateContact(db, null, {igSid: message.from, channel: message.channel}, now)
-    : await findOrCreateContact(db, await deriveKeys(env.ADVISOR_PHONE_KEY!), {e164: message.from, channel: message.channel}, now);
+  const keys = web || instagram ? null : await deriveKeys(env.ADVISOR_PHONE_KEY!);
+  const who = web ? {webSession: message.from, channel: 'web'} : instagram ? {igSid: message.from, channel: message.channel} : {e164: message.from, channel: message.channel};
+  // AGE-6621: a "forget me" can commit between finding the contact and storing the message. Then nothing is stored under
+  // the erased id; the contact is found (or created) again. A throw makes the provider deliver the message again.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const contact = await findOrCreateContact(db, keys, who, now);
+    const id = await storeFor(db, contact, message, now);
+    if (id || await db.prepare('SELECT 1 AS x FROM advisor_contacts WHERE id=?').bind(contact.id).first()) return id;
+  }
+  throw Error('the contact kept changing while a message was stored');
+}
+
+/** The message and its media for this contact, in one batch, only while the contact exists. The new id, or null when nothing was stored. */
+async function storeFor(db: D1Database, contact: AdvisorContactRow, message: InboundMessage, now: Date): Promise<string | null> {
+  const web = message.channel === 'web';
   const id = randomId(), at = now.toISOString();
   const media = message.media.map(m => ({id: randomId(), ...m}));
   // TA-C3: already stored media (web uploads) are attached by id, after the media placeholders.
@@ -63,8 +75,9 @@ export async function storeInbound(env: Env, message: InboundMessage, now: Date 
     // TA-S7: with the post a per-post link named (`[via ig:<post_id>]`), kept in source_post_id for the post's "chats started".
     ...(source && !contact.source ? [db.prepare(`UPDATE advisor_contacts SET source=?,source_post_id=? WHERE id=? AND source IS NULL
       AND NOT EXISTS (SELECT 1 FROM advisor_messages WHERE contact_id=? AND direction='in')`).bind(source, marker.postId ?? null, contact.id, contact.id)] : []),
-    db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,created_at) VALUES(?,?,'in',?,?,?,?,'queued',?) ON CONFLICT DO NOTHING`)
-      .bind(id, contact.id, message.channel, message.providerId, marker.text.slice(0, MAX_BODY) || null, mediaIds.length ? JSON.stringify(mediaIds) : null, at),
+    db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,media_json,status,created_at)
+      SELECT ?,?,'in',?,?,?,?,'queued',? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT DO NOTHING`)
+      .bind(id, contact.id, message.channel, message.providerId, marker.text.slice(0, MAX_BODY) || null, mediaIds.length ? JSON.stringify(mediaIds) : null, at, contact.id),
     // Only if this call's message row exists, i.e. it was not a concurrent duplicate.
     ...media.map(m => db.prepare(`INSERT INTO advisor_media(id,contact_id,message_id,boat_id,kind,mime,bytes,width,height,r2_key,sha256,publish_state,provider_ref,created_at)
       SELECT ?,?,?,?,?,?,?,?,?,'','','private',?,? WHERE EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`)
