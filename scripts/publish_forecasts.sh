@@ -10,10 +10,7 @@ mkdir -p var
 
 # This folder only carries "$out" to the branch. What an earlier cycle of this job left in it (a new index.json without
 # a new run, or tiles whose push failed) was never published, and --load refuses a changed folder in every later cycle.
-if [ -e "$pub/.git" ]; then
-  git -C "$pub" reset -q --hard
-  git -C "$pub" clean -q -fdx
-fi
+bash scripts/publish_branch_snapshot.sh --discard forecasts "$pub"
 # Reloaded only when another job (the manual Forecast tiles workflow) published.
 bash scripts/publish_branch_snapshot.sh --load forecasts "$pub"
 
