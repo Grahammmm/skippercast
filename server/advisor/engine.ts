@@ -69,7 +69,6 @@ import {classifyComment, keywordReply} from './social/inbox.ts';
 
 export const API = 'https://api.anthropic.com/v1/messages';
 export const MAX_TOKENS = 700;
-export const TEMPERATURE = 0.3;
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_PAUSES = 3;
 export const TURN_BUDGET_MS = 30_000;
@@ -290,7 +289,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const started = clock();
   const messages = [...args.messages];
-  const request = {model: settings.model, max_tokens: MAX_TOKENS, temperature: TEMPERATURE, system: args.system, tools: claudeTools(tools), messages};
+  // No temperature, top_p or top_k: the default model returns a 400 for them.
+  const request = {model: settings.model, max_tokens: MAX_TOKENS, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
   let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
   let advisory: ModelTurn['advisory'] = null;
