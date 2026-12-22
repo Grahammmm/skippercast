@@ -697,8 +697,9 @@ jobs:
               conclusion, sha, title = 'neutral', trigger, held
               text = env.get('SOURCE_REASON') or 'no main commit was eligible'
           elif env.get('DEPLOY_RESULT') == 'failure' and env.get('ROLLBACK') == 'confirmed':
-              conclusion, sha, title, outcome = 'failure', selected, 'Rolled back: ' + selected[:9] + ' is not live', 'ROLLED BACK'
-              text = ('the rollout of ' + selected + ' failed and Cloudflare confirmed the previous Worker version live again'
+              conclusion, sha, title, outcome = 'failure', selected, 'Rolled back: rollout of ' + selected[:9] + ' failed', 'ROLLED BACK'
+              # A manual redeploy can restore an older version of this same commit, so name the version, not the commit.
+              text = ('the new Worker version of ' + selected + ' failed its rollout and Cloudflare confirmed the previous version live again'
                       + (', serving ' + production if production else ''))
           elif env.get('DEPLOY_RESULT') == 'failure':
               conclusion, sha, outcome = 'failure', selected, 'FAILED'

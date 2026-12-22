@@ -581,17 +581,22 @@ class ReportTests(unittest.TestCase):
                 self.assertIn(why, stdout)
 
     def test_a_verified_rollback_is_told_apart_from_other_failures(self):
-        for rollback, title, heading in [('confirmed', 'Rolled back: ' + D[:9] + ' is not live', 'ROLLED BACK'),
-                                         ('unconfirmed', 'Deploy failed: rollback NOT confirmed', 'FAILED'),
-                                         ('', 'Deploy failed: no rollback was run', 'FAILED')]:
-            with self.subTest(rollback=rollback):
-                code, posts, summary, stdout = self.report(DEPLOY_RESULT='failure', DEPLOYED='', ROLLBACK=rollback)
+        # production D: a manual redeploy of the live commit, rolled back to its own older Worker version.
+        for rollback, production, title, heading in [
+                ('confirmed', B, 'Rolled back: rollout of ' + D[:9] + ' failed', 'ROLLED BACK'),
+                ('confirmed', D, 'Rolled back: rollout of ' + D[:9] + ' failed', 'ROLLED BACK'),
+                ('unconfirmed', B, 'Deploy failed: rollback NOT confirmed', 'FAILED'),
+                ('', B, 'Deploy failed: no rollback was run', 'FAILED')]:
+            with self.subTest(rollback=rollback, production=production):
+                code, posts, summary, stdout = self.report(DEPLOY_RESULT='failure', DEPLOYED='', ROLLBACK=rollback,
+                                                           PRODUCTION_SHA=production)
                 body = posts[0][1]
                 self.assertEqual((code, body['conclusion'], body['head_sha']), (0, 'failure', D))
                 self.assertEqual(body['output']['title'], title)
                 self.assertIn('Deploy to Cloudflare: ' + heading + '\n', summary)
                 self.assertIn(title, stdout)
-                self.assertEqual('live again, serving ' + B in body['output']['summary'], rollback == 'confirmed')
+                self.assertEqual('live again, serving ' + production in body['output']['summary'], rollback == 'confirmed')
+                self.assertNotIn('not live', title + summary, 'the previous version can hold the same commit')
         self.assertIn('rollback: ${{ steps.rollback.outputs.result }}', DEPLOY_JOB)
         self.assertIn('ROLLBACK: ${{ needs.deploy.outputs.rollback }}', REPORT)
 
