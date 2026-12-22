@@ -92,11 +92,6 @@ test('the committed wrangler.jsonc becomes a valid deploy config', () => {
   assert.equal(config.d1_databases[0].database_id, '12345678-1234-1234-1234-123456789abc');
   assert.equal(config.r2_buckets[0].bucket_name, 'skippercast-feeds');
   assert.equal(config.main, 'dist/server/chat.mjs');
-  // The site owns no storage class. It points at the ones Chat's own Worker has released.
-  const store = JSON.parse(readFileSync(new URL('../release/chat/store.json', import.meta.url), 'utf8'));
-  assert.ok(!('migrations' in config));
-  assert.deepEqual(config.durable_objects.bindings.map(b => b.class_name), store.migrations.flatMap(m => m.new_sqlite_classes));
-  assert.ok(config.durable_objects.bindings.every(b => b.script_name === store.name));
   assert.deepEqual(config.assets.run_worker_first, ['/rebuild-a/*']);
   assert.equal(config.assets.directory, 'dist/client');
   assert.equal(config.assets.binding, 'ASSETS');
@@ -324,15 +319,24 @@ test('the deploy script creates the advisor bucket and queues only with ENABLE_A
 test("Chat's settings reach the Worker only from the deploy, and its keys never do", () => {
   const base = deployConfig(committed(), ID, 'skippercast-feeds');
   assert.ok(!Object.keys(base.vars).some(name => name.startsWith('CHAT_')), 'off unless a repository variable says so');
+  assert.ok(!('durable_objects' in base), 'while Chat is off, a missing storage Worker cannot stop the site');
   assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' ', CHAT_AI_ENABLED: ''}}), base);
   const on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' 1 ', CHAT_AI_FUNDING: '2027-01:100'}});
   assert.deepEqual(on.vars, {...base.vars, CHAT_ENABLED: '1', CHAT_AI_FUNDING: '2027-01:100'});
+  // The site owns no storage class. It points at the ones Chat's own Worker has released.
+  const store = JSON.parse(readFileSync(new URL('../release/chat/store.json', import.meta.url), 'utf8'));
+  const {bindings} = on.durable_objects;
+  assert.ok(!('migrations' in on));
+  assert.deepEqual(bindings.map(b => b.class_name), store.migrations.flatMap(m => m.new_sqlite_classes));
+  assert.ok(bindings.every(b => b.script_name === store.name));
+  // Reviewers can still take a photo down after Chat itself is switched off again.
+  assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_DEVICE_TOOLS: '1'}}).durable_objects, on.durable_objects);
   // Every setting Chat's code reads is a listed variable, a binding or a secret.
   const worker = new URL('../release/chat/worker/', import.meta.url);
   const read = new Set(readdirSync(worker).flatMap(name => [...readFileSync(new URL(name, worker), 'utf8').matchAll(/env\.(CHAT_[A-Z_]+)/g)].map(m => m[1])));
   const secrets = ['CHAT_OPENAI_KEY', 'CHAT_OWNER_KEY', 'CHAT_REVIEW_OWNER', 'CHAT_REVIEW_PARTNER', 'CHAT_SIGNING_KEY', 'CHAT_TURNSTILE_SECRET'];
   // CHAT_CREDITS is an optional link to a spending ledger that this site does not have.
-  assert.deepEqual([...read].sort(), [...CHAT_VARS, ...secrets, ...base.durable_objects.bindings.map(b => b.name), 'CHAT_CREDITS'].sort());
+  assert.deepEqual([...read].sort(), [...CHAT_VARS, ...secrets, ...bindings.map(b => b.name), 'CHAT_CREDITS'].sort());
   assert.deepEqual(chatVars(Object.fromEntries(secrets.map(name => [name, 'leak-me']))), {});
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   for (const name of CHAT_VARS) assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
