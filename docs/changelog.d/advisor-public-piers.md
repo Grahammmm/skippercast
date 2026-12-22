@@ -1,0 +1,1 @@
+- Text Advisor (preview): ask where you can fish without a boat, and the answer names the public piers and jetties on CDFW's list there.

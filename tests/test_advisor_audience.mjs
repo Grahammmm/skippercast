@@ -30,7 +30,7 @@ globalThis.REGIONS['morro-bay'] ??= read('../regions/morro-bay/region.json');
 const PLAYBOOK = read('../catalog/advisor/audience-playbook.json');
 const CARDS = read('../catalog/advisor/species-drivers.json');
 const PORTS = read('../catalog/home-ports.json').ports;
-const {getApproach, APPROACH_NOTE} = await import('../server/advisor/tools/get_approach.ts');
+const {getApproach, APPROACH_NOTE, APPROACH_RESULT_MAX} = await import('../server/advisor/tools/get_approach.ts');
 const {approachFor, cardFor, modeFrom, regionGroup, MODE_IDS, ASK_MODE} = await import('../server/advisor/answers/audience.ts');
 const {seaTempNear, worthIt, monthRuns, SEASONAL_GUESS, NO_SEA_TEMP, SEA_TOO_FAR, SST_MAX_KM, RANGE_LIMIT} = await import('../server/advisor/score/drivers.ts');
 const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
@@ -144,7 +144,7 @@ test('every mode x region group x card fits one tool read and keeps the safety g
     const port = PORTS.find(p => regionGroup(p.region) === group).id;
     const r = await approach({...(mode ? {mode} : {}), port, ...(s ? {species_key: s} : {})});
     const size = JSON.stringify(r).length;
-    assert.ok(size <= TOOL_RESULT_MAX, `${mode}/${group}/${s}: ${size} chars`);
+    assert.ok(size <= (mode === 'pier' ? APPROACH_RESULT_MAX : TOOL_RESULT_MAX), `${mode}/${group}/${s}: ${size} chars`);   // pier mode adds CDFW's list (AGE-3342)
     if (mode) {
       assert.deepEqual([r.safety.gate, r.safety.rules], [PLAYBOOK.modes[mode].safety.gate, PLAYBOOK.modes[mode].safety.thresholds.map(t => t.rule)], `${mode}/${group}/${s}`);
       assert.deepEqual(r.never, PLAYBOOK.modes[mode].never);
