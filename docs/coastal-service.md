@@ -146,7 +146,7 @@ region:
 | `water-quality` | `conditions/regions/morro-bay/beach-health.json` | FE-41, about hourly | 3 h after `generatedAt` | the report's `waterQuality` and its `slo-beach-water-quality` source |
 | `ocean` | `conditions/regions/morro-bay/coast-ocean.json` | `coast_snapshots.py`, each live cycle | 3 h after `generatedAt` | the whole `/api/coast/ocean` packet |
 | `history` | `data/regions/morro-bay/history.json` | FE-42, weekly recent pass | 8 days after `generatedAt` | the whole `/api/coast/history` packet |
-| `report` | `conditions/regions/morro-bay/coast-report.json` | `coast_report.py`, each live cycle (FE-87) | 2 h after `generatedAt` | the report's base: forecasts, observations, tides, alerts, catches and spatial layers |
+| `report` | `conditions/regions/morro-bay/coast-report.json` | `coast_report.py`, each live cycle (FE-87) | 2 h after `generatedAt` | the report's base: forecasts, observations, tides, alerts and spatial layers |
 
 A switched feed is used only while it is present, readable, shaped as the
 `packages/coast` type it stands for and inside its age limit, measured by the
@@ -209,12 +209,12 @@ in `scripts/live_cycle.sh` after the ocean packet and writes
 | `alerts` | `nws-alerts` | NWS active alerts for `CA,PZ`, kept for an area when an affected zone is the area's marine zone or one its marine or shore point reports, or the polygon covers either point (`filterAlerts`); a paginated answer is an error |
 | `tides`, `tideEvents` | `coops-tides`, `coops-tide-events` | CO-OPS Port San Luis predictions, MLLW, 6-minute and high/low, the previous UTC day to three days ahead (`parseTides`) |
 | `observations` | `ndbc-46215`, `ndbc-46028` | this cycle's `regions/morro-bay/latest.json` (`live.py`): the newest row with a wave height, else with wind, every field from that one row (`parseNdbc`) |
-| `catches`, `catchStatus`, `catchContext` | `landing-reports` | the daily feed (`collect.py`, its public copy), with `fish` `collectCatches` checks: each trip within the reviewed window and identical to its day receipt, receipts under 72 h old, facts and links only |
+| `catches`, `catchStatus` | none | no trips, and the words the Worker uses (`server/catch-boundary.ts`): charter catch rows are internal-only, and this file is on a public branch |
 | `spatial` | `noaa-blended-sst`, `cdfw-protected-areas` | the daily feed's sea-surface temperature grid (NOAA Geo-Polar Blended 5 km, the region's configured analysis; `fish` read JPL MUR, so the layer keeps this source's id and resolution) and CDFW DS582 boundaries |
 
 Each source keeps its own outcome and clocks: an NWS source's issue and valid
 times, a buoy's live-feed retrieval, the daily feed's retrieval and analysis
-times, a trip's receipt time. A failed source is an `error` status with no
+times. A failed source is an `error` status with no
 rows. As `fish` did, a run with no populated forecast area and no buoy
 observation under three hours old writes nothing; the last report then ages out
 of the Worker's 2 h limit and the bridge serves Fish's. On October 8, 2026 a

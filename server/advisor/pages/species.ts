@@ -10,6 +10,7 @@
 // common questions (questions.ts), which carry their own source and review date
 // and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
+import eatingAdvice from '../../../catalog/advisor/species-eating-advice.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
@@ -110,11 +111,13 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
   return html`${copy.source}: ${links} · ${copy.checkedOn(longDate(guide.checked, language))}`;
 };
 
+/** Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish". */
+const spokenName = (name: string, language: PageLanguage): string => language === 'en' && !/^(?:California|China|Chinook|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish".
-  const spoken = language === 'en' && !/^(?:California|China|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const spoken = spokenName(name, language);
   const answers = (['where', 'when', 'how', 'bait', 'apart', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
@@ -126,6 +129,14 @@ ${answers.map(q => html`<section class="adv-card" aria-labelledby="${q}-title">
 </section>`)}
 ${relatedCard(guide.related, copy, language)}`;
 }
+
+/** The state's eating advice for a fish without a guide. Its text is English on both pages, as in the guides. */
+const EATING = eatingAdvice.species as Record<string, {en: string; posters: string[]}>, POSTERS = eatingAdvice.posters as Record<string, {name: string; url: string}>;
+const eatCard = (eat: {en: string; posters: string[]}, name: string, copy: PageCopy, language: PageLanguage): Html => html`<section class="adv-card" aria-labelledby="eat-title">
+<h2 id="eat-title">${copy.guideQuestions.eat(spokenName(name, language))}</h2>
+<p lang="en">${eat.en}</p>
+<p class="adv-note">${copy.source}: ${eat.posters.map((id, i) => html`${i ? ' · ' : ''}<a href="${POSTERS[id]!.url}" rel="noopener">OEHHA, ${POSTERS[id]!.name}</a>`)} · ${copy.checkedOn(longDate(eatingAdvice.checked, language))}</p>
+</section>`;
 
 const relatedCard = (related: readonly string[], copy: PageCopy, language: PageLanguage): Html => html`<nav class="adv-card" aria-labelledby="related-title">
 <h2 id="related-title">${copy.relatedHeading}</h2>
@@ -313,6 +324,7 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${!guide && Object.hasOwn(EATING, key) ? eatCard(EATING[key]!, name, copy, language) : ''}
 ${!guide && page.related ? relatedCard(page.related, copy, language) : ''}
 ${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
