@@ -147,3 +147,12 @@ a.admin-button { display: inline-flex; align-items: center; text-decoration: non
 .admin-slot.is-other { border-left-color: var(--line); }
 .admin-slot-time { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .admin-slot-post { display: block; }
+
+@media (max-width: 900px) {
+  .admin-week { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 600px) {
+  .admin-media { grid-template-columns: 1fr; }
+  .admin-messages li { max-width: 100%; }
+}
