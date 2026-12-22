@@ -1,0 +1,83 @@
+// AGE-5105 (Duet task Grahammmm/duet-hermes#416): an open guest page looks for a newer forecast by itself. Before, a tab
+// left open made no forecast request for hours and still looked current. On the built edition with a fake clock:
+//   1. nothing is asked in the first 29 minutes, then a newer forecast is fetched and shown without a tap;
+//   2. a failed check marks the page as a saved copy, and the next good answer clears that within minutes;
+//   3. a hidden page asks for nothing, and asks as soon as it is seen again.
+import type {Page, Request} from '@playwright/test';
+import {test, expect} from './fixtures.ts';
+import {GUEST_START, serveGuest} from './guest-edition.ts';
+
+const OPENED = GUEST_START - 3600;
+
+test.describe('guest forecast recheck', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'phone', 'The page timer does not depend on width'); });
+
+  /** Open Morro Bay's trip. `feed.saved` is the forecast the server has; null means it fails. `asked` counts the requests. */
+  async function openTrip(page: Page) {
+    const feed: {saved: number | null; asked: number; waiting: number} = {saved: OPENED, asked: 0, waiting: 0};
+    await page.clock.install({time: new Date(OPENED * 1000)});
+    const scope = await serveGuest(page);
+    // serveGuest holds the clock still. Let it follow the timers again.
+    await page.clock.setSystemTime(new Date(OPENED * 1000));
+    const forecast = (request: Request) => request.url().endsWith(scope + 'data/morro-bay.json');
+    page.on('request', request => { if (forecast(request)) feed.waiting++; });
+    for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end as 'requestfinished', request => { if (forecast(request)) feed.waiting--; });
+    await page.route('**' + scope + 'data/morro-bay.json', route => {
+      feed.asked++;
+      const {saved} = feed;
+      if (saved === null) return route.fulfill({status: 503});
+      const point = {seaAt: saved, windAt: saved, hours: Array.from({length: 24}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], zones: [], tides: {}}});
+    });
+    await page.goto(scope + '?place=morro-bay');
+    await expect(page.locator('.snapshot time')).toHaveText(/6:00\s?am PT/);
+    feed.asked = 0;
+    return feed;
+  }
+  /** Pass minutes on the page's clock. It also runs the page's 12 s request timeout, so step 4 s and let each request end first. */
+  async function pass(page: Page, minutes: number, feed: {waiting: number}) {
+    for (let i = 0; i < minutes * 15; i++) {
+      await page.clock.runFor(4_000);
+      await page.evaluate(() => 0);
+      await expect.poll(() => feed.waiting, {intervals: [5, 20, 50]}).toBe(0);
+    }
+  }
+
+  test('a newer forecast appears without a tap', async ({page}) => {
+    const feed = await openTrip(page);
+    feed.saved = OPENED + 1200;
+    await pass(page, 28, feed);
+    expect(feed.asked).toBe(0);
+    await pass(page, 4, feed);
+    await expect(page.locator('.snapshot time')).toHaveText(/6:20\s?am PT/);
+    expect(feed.asked).toBe(1);
+  });
+
+  test('a failed check shows a saved copy until the next good answer', async ({page}) => {
+    const feed = await openTrip(page);
+    const offline = page.locator('.snapshot').getByText('Offline forecast').or(page.locator('.decision').getByText('Offline forecast')).first();
+    await expect(offline).toHaveCount(0);
+    feed.saved = null;
+    await pass(page, 33, feed);
+    await expect(offline).toBeVisible();
+    feed.saved = OPENED + 2400;
+    await pass(page, 7, feed);
+    await expect(page.locator('.snapshot time')).toHaveText(/6:40\s?am PT/);
+    await expect(offline).toHaveCount(0);
+  });
+
+  test('a hidden page waits, then asks when it is seen again', async ({page}) => {
+    const feed = await openTrip(page);
+    const show = (hidden: boolean) => page.evaluate(value => {
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => value});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await show(true);
+    feed.saved = OPENED + 3000;
+    await pass(page, 45, feed);
+    expect(feed.asked).toBe(0);
+    await show(false);
+    await expect(page.locator('.snapshot time')).toHaveText(/6:50\s?am PT/);
+    expect(feed.asked).toBe(1);
+  });
+});

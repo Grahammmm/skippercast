@@ -2202,3 +2202,55 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
     for(const run of course.runs)for(let i=1;i<run.length;i++)assert.ok(grid.clear(run[i-1],run[i]));
   }
 });
+
+test('a forecast that only gets older never raises the fishing score, in any style', async t => {
+  const styleGuide=await load('conditions');
+  const {outlook,timeline,windowStart}=await load('day');
+  const {trip,comparison}=await load('views');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  // A trip far enough ahead that the clock can pass every age limit first.
+  const day='2026-12-20',slot=7,start=windowStart(day,slot),saved=start-50*3600,iso=n=>new Date(n*1000).toISOString();
+  const rough=i=>[start+3600*i,16,24,300,9.6,12,8,14,9000];
+  const point={windAt:saved,seaAt:saved,hours:[0,1,2,3].map(rough),coast:[0,1,2].map(i=>[start+3600*i,16,24,4])};
+  const pack=(over={})=>({id:place.region,saved,points:{[place.point]:point},buoys:[],
+    zones:area.zones.map(zone=>({zone,checked:saved,events:[]})),
+    tides:{name:'NOAA Port San Luis reference tide predictions',checked:saved,turns:[[start-7200,'L',0],[start+14400,'H',5]]},...over});
+  t.mock.method(globalThis,'fetch',async()=>Response.json({schema_version:1,source_id:'cdip-mop',region_id:place.region,generated_at:iso(saved),
+    sources:[{id:'cdip-SL345',issuedAt:iso(saved),kind:'forecast',outcome:'ok'}],
+    nearshore:[{id:'SL345',name:'Morro Rock',lat:35.36503,lon:-120.87659,sourceId:'cdip-SL345',issuedAt:iso(saved),fetchedAt:iso(saved),
+      hours:[0,3,6].map(i=>({at:iso(start+i*3600),waveFt:7,periodS:15,directionDeg:230,qualityFlag:1,secondaryFlag:0}))}]}));
+  await new Promise(done=>styleGuide.load(place,'Shore',saved,done));
+  const base={places,place,area,guide,day,slot,styleGuide,pack:pack()};
+  for(const [mode,target] of [['Boat','lingcod'],['Charter','lingcod'],['Shore','surfperch'],['Spearfishing','lingcod']]) for(const offline of [false,true]){
+    const at=hours=>({...base,mode,target,offline,now:saved+hours*3600});
+    const first=outlook(at(1)).fishing;
+    assert.ok(first.score<4,mode+' starts below the limit for missing data, so a lost deduction would show');
+    let last=first.score,hourly=timeline(at(1)).map(h=>h.fishing);
+    for(let hours=2;hours<50;hours++){
+      const ctx=at(hours),r=outlook(ctx),next=timeline(ctx).map(h=>h.fishing);
+      assert.ok(r.fishing.score<=last,`${mode} at ${hours} h: ${last} to ${r.fishing.score}`);
+      assert.ok(next.every((n,i)=>n<=hourly[i]),`${mode} hourly at ${hours} h`);
+      last=r.fishing.score;hourly=next;
+      if(hours<=18)continue;
+      assert.equal(r.recent,false);
+      assert.equal(r.comfortScore??null,null,'an old forecast still has no comfort score');
+      assert.ok(r.fishing.partial && r.fishing.cap<=4 && r.fishing.deduction>0,mode);
+      const html=String(trip({...ctx,r}));
+      assert.match(html,offline?/Offline guide/:/Limited data/);
+      assert.match(html,/Forecast out of date/);
+    }
+  }
+  // A good day cannot look better than the limit once its forecast is old.
+  const calm={...point,hours:[0,1,2,3].map(i=>[start+3600*i,3,5,300,1,8,1,8,9000])};
+  const good={...base,mode:'Boat',target:'lingcod',pack:pack({points:{[place.point]:calm}})};
+  assert.ok(outlook({...good,now:saved+3600*20}).fishing.score<=4);
+  // An update that arrives without this point keeps deducting for the earlier readings.
+  const now=saved+3*3600,ready={...base,mode:'Boat',target:'lingcod',now};
+  const gap=outlook({...ready,pack:pack({saved:now,points:{[place.point]:{windAt:null,seaAt:null,hours:[],previous:{...point,saved}}}})});
+  assert.equal(gap.forecastGap,true);
+  assert.ok(gap.fishing.score<=outlook(ready).fishing.score && gap.fishing.deduction>0);
+  // The note about the last visit has no rise to report.
+  const seen=(hours,at)=>({at,file:saved,wind:saved,sea:saved,checked:false,recent:hours<=18,offline:false,gap:false,score:outlook({...ready,now:saved+hours*3600}).fishing.score});
+  assert.doesNotMatch(String(comparison({before:seen(17,1),check:seen(19,2)})),/Fishing outlook changed/);
+});
