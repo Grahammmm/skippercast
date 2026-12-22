@@ -170,16 +170,19 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
 def _catalog_access_url(source_id: str) -> str:
     from ...paths import repo_root
 
-    for folder in ("candidates", "sources"):
-        path = repo_root() / "catalog" / folder / f"{source_id}.json"
-        if path.is_file():
-            return json.loads(path.read_text(encoding="utf-8"))["access_url"]
+    path = repo_root() / "catalog" / "candidates" / f"{source_id}.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))["access_url"]
+    listed = json.loads((repo_root() / "catalog" / "sources.json").read_text(encoding="utf-8"))["sources"]
+    for source in listed:
+        if source["id"] == source_id and source.get("service_url"):
+            return source["service_url"]
     raise SystemExit(f"catalog source {source_id!r} not found")
 
 
 def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], region=None,
               region_port: Callable[[str | None], str | None] | None = None,
-              layer_url: str | None = None) -> dict[str, Any]:
+              layer_url: str | None = None, areas_url: str | None = None) -> dict[str, Any]:
     """Private zone map for one area and species group (spec 007 check 2); returns the counts-only summary."""
     import math
 
@@ -206,6 +209,9 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
     features, layer = zones.fetch_blocks(get, layer_url or _catalog_access_url(args.crfs_source), bbox)
     blocks, block_skips = zones.parse_blocks(features)
+    area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)
+    areas = zones.parse_areas(area_features)
+    blocks, wholly_protected = zones.screen_blocks(blocks, areas)
     rows_out, counts, dropped = [], Counter(), Counter()
     for season in region.seasons:
         season_trips = [t for t in trips if t.season == season]
@@ -226,8 +232,11 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     summary = {"status": "ok", "area": args.area, "species_group": args.group, "count_files": len(files),
                "trips_used": len(trips), "trips_skipped": dict(sorted(skipped.items())),
                "trips_dropped_small_bands": dict(dropped),
-               "crfs": {"features": len(features), "blocks": len(blocks), "skipped": dict(block_skips),
-                        "data_last_edit": layer.get("data_last_edit")},
+               "crfs": {"features": len(features), "blocks": len(blocks) + wholly_protected,
+                        "skipped": dict(block_skips), "data_last_edit": layer.get("data_last_edit")},
+               "protected": {"areas": len(areas), "blocks_wholly_inside": wholly_protected,
+                             "blocks_partly_inside": sum(b.protected > 0 for b in blocks),
+                             "data_last_edit": area_layer.get("data_last_edit")},
                "zones": {"shown": len(shown), "differencing_suppressed": len(rows_out) - len(shown),
                          "by_season": dict(Counter(z["season"] for z in shown)), **dict(sorted(counts.items()))},
                "seasons_shown": sorted({z["season"] for z in shown}),
@@ -235,7 +244,8 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
                "owners_min": min((z["fleet"]["owners"] for z in shown), default=0)}
     method = {"min_boats": args.min_boats, "min_owners": args.min_owners, "decay_nm": args.decay_nm,
               "trip_range_nm": [list(r) for r in zones.TRIP_RANGE_NM], "track_data": "none",
-              "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name")}
+              "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
+              "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed"}
     write_private(out / f"zones-{stem}.json", json.dumps({"summary": summary, "method": method, "zones": shown},
                                                          indent=1, sort_keys=True) + "\n")
     rings = {b.block: b.ring for b in blocks}
@@ -244,7 +254,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
          "properties": {"zone": z["zone"], "season": z["season"], "trips": z["fleet"]["trips"],
                         "boats": z["fleet"]["boats"], "owners": z["fleet"]["owners"],
                         "effort_ratio": z["score"]["effort_ratio"], "catch_ratio": z["score"]["catch_ratio"],
-                        "boat_identity": z["fleet"]["boat_identity"],
+                        "boat_identity": z["fleet"]["boat_identity"], "protected_share": z["protected"]["share"],
                         "strength": z["strength"]}} for z in shown]}) + "\n")
     write_private(out / f"crfs-{args.crfs_source}.json", json.dumps({"layer": layer, "bbox": bbox,
                                                                      "features": features}) + "\n")
@@ -266,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--area", required=True, help="the region config's port 'region' (the ports to map from)")
     z.add_argument("--group", default="rcgl", choices=sorted(zones.GROUPS), help="species group")
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
+    z.add_argument("--protected-source", required=True, help="catalog source id of the marine protected area layer")
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")

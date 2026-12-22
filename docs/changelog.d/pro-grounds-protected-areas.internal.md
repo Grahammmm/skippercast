@@ -1,0 +1,1 @@
+- The private Pro Grounds zone map now leaves out every block wholly inside a mapped marine protected area, and shows how much of a partly covered block is protected. If the protected areas cannot be read, the build stops. No public page changed.

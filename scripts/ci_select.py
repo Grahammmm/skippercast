@@ -19,14 +19,24 @@ AREAS = ('core', 'survey', 'web')
 
 def load_map():
     data = json.loads(MAP.read_text())
-    for rule in data['rules']:
-        patterns = rule['patterns']
+    for patterns in [data['new_app'], *(rule['patterns'] for rule in data['rules'])]:
         # A scalar string would otherwise iterate character by character as globs.
         if (not isinstance(patterns, list) or not patterns
-                or not all(isinstance(p, str) and p for p in patterns)
-                or not rule['areas'] or set(rule['areas']) - set(AREAS)):
+                or not all(isinstance(p, str) and p for p in patterns)):
             raise ValueError('invalid affected-area map')
+    if any(not rule['areas'] or set(rule['areas']) - set(AREAS) for rule in data['rules']):
+        raise ValueError('invalid affected-area map')
     return data
+
+
+def plain(path):
+    return bool(path) and not path.startswith('/') and '..' not in PurePosixPath(path).parts and '\\' not in path
+
+
+def old_app(paths, new_app=None):
+    """Can these paths change the old map app? No only if every one belongs to the new app."""
+    new_app = load_map()['new_app'] if new_app is None else new_app
+    return not paths or not all(plain(path) and any(fnmatchcase(path, p) for p in new_app) for path in paths)
 
 
 def select(paths, rules=None):
@@ -34,8 +44,7 @@ def select(paths, rules=None):
     rules = load_map()['rules'] if rules is None else rules
     selected = set()
     for path in paths:
-        parts = PurePosixPath(path).parts
-        if not path or path.startswith('/') or '..' in parts or '\\' in path:
+        if not plain(path):
             return dict.fromkeys(AREAS, True)
         for rule in rules:
             if any(fnmatchcase(path, pattern) for pattern in rule['patterns']):
@@ -84,6 +93,8 @@ def fixtures():
         expected = {area: area in fixture['areas'] for area in AREAS}
         if actual != expected:
             raise AssertionError(f"{fixture['name']}: {actual} != {expected}")
+        if old_app(fixture['paths'], data['new_app']) != fixture.get('old_app', True):
+            raise AssertionError(f"{fixture['name']}: wrong old_app")
         count += 1
     # Exercise the required-context decision on real GitHub result vocabulary.
     # Only explicit success can provide evidence; no truthy substring matching.
@@ -171,10 +182,10 @@ def main():
         except subprocess.CalledProcessError:
             print('::warning::Changed paths unavailable; selecting every area', file=sys.stderr)
             paths = []
-        selected = select(paths)
+        selected = select(paths) | {'old_app': old_app(paths)}
     else:
         paths = []
-        selected = dict.fromkeys(AREAS, True)
+        selected = dict.fromkeys((*AREAS, 'old_app'), True)
     lines = [f'{area}={str(value).lower()}' for area, value in selected.items()]
     print('\n'.join(lines))
     if output := os.environ.get('GITHUB_OUTPUT'):

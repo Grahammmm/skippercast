@@ -33,7 +33,7 @@ class DailyStageSummaryTests(unittest.TestCase):
     def check_failure(self, failed):
         # Check the real workflow's default success() gates before modeling their
         # outcomes: a blocking failure must skip the release writer, but not the summary.
-        body = WORKFLOW.read_text(encoding="utf-8").split("    steps:\n", 1)[1]
+        body = WORKFLOW.read_text(encoding="utf-8").split("\n  refresh:\n", 1)[1].split("    steps:\n", 1)[1]
         steps = re.split(r"^      - ", body, flags=re.M)[1:]
         ordered = [re.findall(r"^        id: ([\w-]+)$", block, re.M)[0] for block in steps[:-1]]
         fail_at, publish_at = ordered.index(failed), ordered.index("publish")
@@ -134,7 +134,7 @@ class DailyStageSummaryTests(unittest.TestCase):
         self.assertIn("First blocking failure: Verify the public site serves this snapshot", summary)
 
     def test_stage_order_and_optional_outcomes_match_the_workflow(self):
-        text = WORKFLOW.read_text(encoding="utf-8")
+        text = WORKFLOW.read_text(encoding="utf-8").split("\n  refresh:\n", 1)[1]
         observed = re.findall(r"^            ([\w-]+)=\$\{\{ steps\.\1\.outcome \}\}$", text, re.M)
         self.assertEqual(observed, re.findall(r"^        id: ([\w-]+)$", text, re.M))
         self.assertEqual(observed, list(STAGES))

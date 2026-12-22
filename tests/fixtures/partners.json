@@ -1,0 +1,14 @@
+{
+  "note": "Invented partners for tests/test_partner_reports.mjs. The .example addresses cannot be registered.",
+  "partners": [
+    {
+      "id": "example-tackle", "name": "Example Tackle", "site": "https://www.tackle.example/", "places": ["morro-bay", "port-san-luis"],
+      "permission": {"granted_on": "2026-09-01", "by": "owner", "max_characters": 120},
+      "receive": {"method": "rss", "url": "https://www.tackle.example/reports.xml"},
+      "reports": [
+        {"date": "2026-09-20", "text": "An older report that the newer one replaces.", "url": "https://www.tackle.example/reports/20"},
+        {"date": "2026-09-26", "text": "Half-day boats found rockfish along the north reefs before the wind came up at noon. Squid strips worked better than plastics, and most limits came from water deeper than usual.", "url": "https://www.tackle.example/reports/26"}
+      ]
+    }
+  ]
+}
