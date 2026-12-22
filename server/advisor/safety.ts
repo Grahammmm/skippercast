@@ -1,3 +1,4 @@
+import {DISTRESS} from './danger.ts';
 import type {Language} from './types.ts';
 
 // Channel 16 is the Coast Guard's distress channel: https://www.navcen.uscg.gov/us-vhf-channel-information
@@ -6,15 +7,6 @@ export const emergency = {
   es: 'Si hay peligro inmediato, llama al 911 ahora. En el mar, llama a la Guardia Costera por el canal 16 de VHF. No puedo contactar a rescatistas ni enviar ayuda.',
 };
 
-// Someone in the water, a boat going down, or a cry for help. Not tackle such as a sinking fly line, nor a boat named for a saint (Socorro).
-const DISTRESS = new RegExp([
-  String.raw`\b(?:mayday|(?:boat|skiff|vessel|kayak|canoe)(?: is|['’]s)? sinking|we(?:['’]re| are) sinking|taking on water|overboard)\b`,
-  String.raw`\b(?:we|boat|skiff|vessel|kayak|canoe|panga)(?: just| has| have)* capsized\b`,
-  String.raw`\b(?:fell|swept|washed|knocked) off (?:(?:the|a|our|my|his|her|their) )?(?:boat|skiff|kayak|deck|jetty|pier|rocks?|cliff|breakwater)\b`,
-  String.raw`\b(?:he|she|someone|somebody|friend|buddy|son|daughter|kid|child|husband|wife|dad|mom|brother|sister|man|woman|guy|passenger|deckhand)(?: just| has)* fell in(?:to)? the (?:water|ocean|sea|surf|harbor|bay)\b`,
-  String.raw`^\W*(?:socorro|auxilio)\b|\b(?:socorro|auxilio)\s*!`,
-  String.raw`\b(?:nos hundimos|nos estamos hundiendo|hombre al agua)\b|\bcay[oó] al (?:agua|mar)\b`,
-].join('|'), 'i');
 // The rip-current steps are for a swimmer off a beach. By a boat, rocks or a pier it takes 911 and the Coast Guard.
 const NOT_OFF_A_BEACH = /\b(?:boats?|skiff|vessel|ship|yacht|kayak\w*|canoe|panga|dinghy|paddle ?board\w*|deck|crew|aboard|rocks?|jetty|pier|bote|barco|lancha|cubierta|muelle|rocas?)\b/i;
 // Carried out to sea. "Pulled out my kayak" is not.
@@ -27,6 +19,9 @@ const CAUGHT_IN_RIP = /\b(?:caught|trapped|stuck|swimming|pulled|dragged|drownin
 const PLANNING = /\b(?:forecast|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|chance of|will there|any storms|pronóstico|mañana|fin de semana|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b|\bhabrá/i;
 // These words get the Spanish text even when the stored language is English.
 const SPANISH = /\b(?:socorro|auxilio|hundimos|hundiendo|ahogando|resaca|tormenta|rayos|al (?:agua|mar))\b/i;
+
+/** The 911 text, in Spanish for a Spanish call for help whatever language is stored. */
+export const emergencyFor = (text: string, language: Language): string => emergency[language === 'es' || SPANISH.test(text) ? 'es' : 'en'];
 
 // A mistaken review request must not replace first aid with a receipt or
 // make it wait for a database write. Validate the whole sequence of instructions:
@@ -47,7 +42,7 @@ export function emergencyDuringReview(reply: string, language: Language): string
 // https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing
 export function protectiveAction(text: string, language: Language): string | null {
   const es = language === 'es' || SPANISH.test(text);
-  const distress = emergency[es ? 'es' : 'en'];
+  const distress = emergencyFor(text, language);
   // Distress overrides shelter and swimming advice.
   if (DISTRESS.test(text)) return distress;
   const swept = CARRIED_OUT.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);

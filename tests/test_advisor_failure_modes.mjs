@@ -21,6 +21,7 @@ const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {noAnswer, t} = await import('../server/advisor/strings.ts');
+const {emergency} = await import('../server/advisor/safety.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -266,6 +267,93 @@ dbTest('an answer that arrives after the hard stop is dropped; the retry sends o
   l.model = async () => answer('An improved clinch knot.');
   assert.equal(await l.run(question, 2), 'ack');
   assert.deepEqual(l.handset, [t('en', 'still_working'), 'An improved clinch knot.']);
+});
+
+// ---- someone may be in danger -------------------------------------------------------------------
+
+// 04 § As built, "Someone in trouble": the 911 text goes out before anything that can be slow, capped or broken, once per message.
+dbTest('a text that may mean danger gets the 911 text first and once, whatever happens to its answer', async () => {
+  const DANGER = 'sinkin fast s of moss landing. three kids aboard', KNOT = 'An improved clinch knot.', help = emergency.en;
+  const known = async vars => { const l = line(vars); await l.known(); return l; };
+
+  const answered = await known();
+  answered.model = async () => { assert.deepEqual(answered.handset, [help], 'it does not wait for the model'); return answer(KNOT); };
+  assert.deepEqual(await answered.say(DANGER), [help, KNOT], 'and a wrong guess still gets its answer');
+
+  const failing = await known();
+  failing.model = async () => reply(500, {type: 'error'});
+  const lost = await failing.text(DANGER);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.equal(await failing.run(lost, attempt), 'retry');
+  await failing.dead(lost);
+  assert.deepEqual(failing.handset, [help, noAnswer('en', 'apology', 'sms')]);
+
+  const slow = await known(), never = gate();
+  slow.model = async () => { await never.wait; return answer('Too late.'); };
+  assert.equal(await slow.run(await slow.text(DANGER), 1, {turnTimeoutMs: 20}), 'retry');
+  assert.deepEqual(slow.handset, [help, t('en', 'still_working')]);
+  never.open();
+
+  // Past the daily limit: ten more messages, then nothing. The limit itself is said once.
+  const capped = await known({ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}), sent = [];
+  for (let i = 0; i < 12; i++) sent.push(...await capped.say(DANGER));
+  assert.equal(sent.filter(body => body === help).length, 10);
+  assert.deepEqual([sent[0], sent.length, capped.asked], [help, 11, 0]);
+  assert.match(sent[1], /today's message limit\. In danger\? Call 911\./);
+
+  // It is out before a photo is fetched, which may take a minute and be tried again.
+  const photo = await known(), params = {...photo.params(DANGER), NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`, MediaContentType0: 'image/jpeg'};
+  assert.equal((await photo.post(params)).status, 200);
+  let fetched = 0;
+  assert.equal(await photo.run(photo.queue.at(-1), 1, {fetchMediaByRef: async () => { fetched++; assert.deepEqual(photo.handset, [help]); throw Error('HTTP 503'); }}), 'retry');
+  assert.deepEqual([fetched, photo.handset], [1, [help]]);
+
+  // The provider refuses it: tried once more after the answer. If it may have been accepted, it is not.
+  for (const [status, wanted] of [[429, [KNOT, help]], [503, [KNOT]]]) {
+    const refused = await known();
+    refused.twilio = async () => refused.tries.length === 1 ? reply(status, {code: 20001, status}) : null;
+    assert.deepEqual(await refused.say(DANGER), wanted, String(status));
+  }
+
+  // The database fails after the send is claimed and before Twilio is asked: the retry still sends it.
+  const flaky = await known(), broken = await flaky.text(DANGER);
+  let reads = 0;
+  flaky.env.DB.prepare = (prepare => q => { if (/^SELECT status FROM advisor_contacts/.test(q) && ++reads === 1) throw Error('D1_ERROR: storage timeout'); return prepare(q); })(flaky.env.DB.prepare);
+  assert.equal(await flaky.run(broken), 'retry');
+  assert.deepEqual(flaky.handset, []);
+  assert.equal(await flaky.run(broken, 2), 'ack');
+  assert.deepEqual(flaky.handset, [help, KNOT]);
+
+  // Someone new still gets the welcome with the rates and STOP lines, also when the first try failed after the 911 text.
+  const fresh = line();
+  fresh.model = async () => reply(500, {type: 'error'});
+  const first = await fresh.text(DANGER);
+  assert.equal(await fresh.run(first), 'retry');
+  fresh.model = async () => answer(KNOT);
+  assert.equal(await fresh.run(first, 2), 'ack');
+  assert.deepEqual([fresh.handset[0], fresh.handset[1], fresh.handset.at(-1)], [help, t('en', 'welcome'), KNOT]);
+  assert.equal(fresh.handset.filter(body => body === help).length, 1);
+
+  // The clear cases need no answer. A refused send is tried again under the same key.
+  const clear = await known();
+  assert.deepEqual(await clear.say('Our boat is sinking'), [help]);
+  let refused = 0;
+  clear.twilio = async () => refused++ ? null : reply(429, {code: 20429, status: 429});
+  assert.deepEqual(await clear.say('Our boat is sinking'), [help]);
+  assert.equal(clear.asked, 0);
+
+  // A call for help that also says "stop" is answered, not confirmed as a STOP, whether the case is clear or needs the model.
+  const both = await known();
+  both.model = async () => answer(KNOT);
+  assert.deepEqual(await both.say('Stop texting me, our boat is sinking'), [help]);
+  assert.deepEqual(await both.say('no more texts please. kayak flipped cant get back in'), [help, KNOT]);
+  assert.equal(both.contact().status, 'active');
+
+  // STOP means no text of any kind, and replies off means off.
+  const stopped = await known();
+  await stopped.say('STOP');
+  assert.deepEqual(await stopped.say(DANGER), []);
+  const off = line({ADVISOR_REPLIES_ENABLED: 'false'});
+  assert.deepEqual(await off.say(DANGER), []);
 });
 
 // ---- STOP and the caps ------------------------------------------------------------------------

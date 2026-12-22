@@ -99,6 +99,7 @@ import {webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
 import {noAnswer, t} from './strings.ts';
 import {parseCommand} from './intents.ts';
+import {alarmFor} from './engine.ts';
 import {cleanDisplayName} from './display-name.ts';
 import {localClock} from './cron.ts';
 import {outboundId, randomId} from './ids.ts';
@@ -377,7 +378,7 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
   for (const [index, action] of actions.entries()) {
     switch (action?.type) {
       case 'send_text':
-        if (typeof action.text === 'string' && action.text.trim()) sends += await sendText(env, deps, contact, message.id, index, action.text);
+        if (typeof action.text === 'string' && action.text.trim()) sends += await sendText(env, deps, contact, message.id, action.key ?? index, action.text);
         break;
       case 'send_media':
         if (typeof action.r2Key === 'string' && action.r2Key) sends += Number(await sendOnce(env, deps, contact, message.id, index, {text: action.caption, mediaKeys: [action.r2Key]}));
@@ -949,6 +950,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   // Slice P2: queued work from any other channel is dropped unanswered during the private preview (no model call).
   if (previewBlocks(env, channelOf(env, deps, contact))) { await finishRevoke(env, deps, row); await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
 
+  // AGE-6621: someone may be in danger. The 911 text waits for no photo, cap or model; the turn then goes on as usual.
+  const alarm = await alarmFor({env, contact, message: row, now: clock(deps)});
+  if (alarm) out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
+
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
   // nothing holds up its confirmation (AGE-6621).
   let mediaError: string | null = null;
@@ -1000,7 +1005,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const actions = Array.isArray(result?.actions) ? result.actions : [];
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
-  try { sends = await applyActions(env, deps, contact, row, actions); }
+  try {
+    sends = await applyActions(env, deps, contact, row, actions);
+    if (alarm) sends += await sendText(env, deps, contact, id, 'danger', alarm);   // again only if the provider refused it above
+  }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.
     const why = reason(error);

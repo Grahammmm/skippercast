@@ -122,7 +122,7 @@ dbTest('stage 0: the daily message cap answers once a day and keeps the counter 
   inbound(sql, 'yesterday', {ago: 60 * 20, status: 'done'});   // 2026-10-02 21:00 local: not today
   const first = await run(env, contactRow(sql), inbound(sql, 'one more'));
   assert.equal(first.intent, 'capped');
-  assert.deepEqual(texts(first), ["You've reached today's message limit. Ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt Reply STOP to end all texts."]);
+  assert.deepEqual(texts(first), ["You've reached today's message limit. In danger? Call 911. Otherwise, ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt Reply STOP to end all texts."]);
   assert.deepEqual([contactRow(sql).messages_today, contactRow(sql).messages_day], [4, '2026-10-03']);
   const second = await run(env, contactRow(sql), inbound(sql, 'and another'));
   assert.deepEqual(second, {actions: [], intent: 'capped'}, 'the capped reply goes out once a day');
@@ -142,7 +142,7 @@ dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "
   seen(all.sql);
   const swamped = (await quiet(() => run(all.env, contactRow(all.sql), inbound(all.sql, 'any lingcod around the rock?'), {fetcher: api.fetcher}))).value;
   assert.equal(swamped.intent, 'global_cap');
-  assert.deepEqual(texts(swamped), ["I'm swamped right now. Try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
+  assert.deepEqual(texts(swamped), ["I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   assert.equal(api.requests.length, 0);
   const counter = all.sql.prepare("SELECT count FROM request_limits WHERE id LIKE 'global:advisor-llm:%'").get();
   assert.equal(counter.count, 1, 'the request_limits UPSERT counted the attempt');
@@ -665,7 +665,7 @@ dbTest('an answer the model could not finish is never sent: the person gets the 
   const {ESCALATION_REASONS} = await import('../server/advisor/tools/escalate.ts');
   const say = text => ({type: 'text', text}), rules = id => ({type: 'tool_use', id, name: 'get_rules', input: {species: 'lingcod'}});
   const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
-  const later = 'Let me check on that and get back to you. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si estás en peligro inmediato, llama al 911 ahora/};
+  const later = 'Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si hay peligro inmediato, llama al 911 ahora/};
   const escalate = reason => reply('tool_use', {type: 'tool_use', id: 'e1', name: 'escalate', input: {reason}});
   for (const [name, responses, want, review, language = 'en'] of [
     ['mid-sentence', [reply('max_tokens', say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off'],
@@ -771,9 +771,9 @@ dbTest('a texter in trouble gets the advice first: with no model key, past the d
   const first = await run(fresh.env, contactRow(fresh.sql), inbound(fresh.sql, 'Our boat is sinking'));
   assert.equal(first.intent, 'safety');
   assert.deepEqual(texts(first).slice(0, 2), [emergency.en, t('en', 'welcome')]);
-  // Over the message cap it still answers, ten times a day at most.
+  // Over the message cap it still answers, for ten messages.
   const busy = setup({contact: {channel: 'sms'}, env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}});
-  for (let i = 0; i < 3; i++) inbound(busy.sql, 'earlier today', {ago: 5 + i, status: 'done'});
+  inbound(busy.sql, 'earlier today', {ago: 5, status: 'done'});
   const replies = [];
   for (let i = 0; i < 12; i++) replies.push(...texts(await run(busy.env, contactRow(busy.sql), inbound(busy.sql, 'mayday'))));
   assert.deepEqual(replies, Array(10).fill(emergency.en));
@@ -788,8 +788,15 @@ dbTest('a texter in trouble gets the advice first: with no model key, past the d
   // Someone who opted out still gets nothing, and a public comment never gets it.
   const out = setup({contact: {channel: 'sms', status: 'stopped'}});
   assert.deepEqual(await run(out.env, contactRow(out.sql), inbound(out.sql, 'mayday')), {actions: [], intent: 'stopped'});
-  const comment = setup({contact: {channel: 'instagram_dm'}});
-  assert.notEqual((await run(comment.env, contactRow(comment.sql), inbound(comment.sql, 'mayday, is it that rough?', {channel: 'instagram_comment'}))).intent, 'safety');
+  const comment = setup({contact: {channel: 'instagram_dm'}, env: {ADVISOR_INBOX_PUBLIC_REPLIES: 'true'}});
+  const under = {env: comment.env, now: T0, contact: contactRow(comment.sql), message: inbound(comment.sql, 'mayday, is it that rough?', {channel: 'instagram_comment'})};
+  assert.deepEqual([(await runTurn(under)).intent, await engine.alarmFor(under)], ['unconfigured', null], 'with public replies on, it goes the ordinary way');
+  // Nor does someone outside the pilot, or blocked. In the pilot it follows the language of the message.
+  const who = async (body, contact, env) => { const s = setup({contact: {channel: 'sms', ...contact}, env}); return engine.alarmFor({env: s.env, now: T0, contact: contactRow(s.sql), message: inbound(s.sql, body)}); };
+  assert.equal(await who('boat is on fire', {}, {}), emergency.en);
+  assert.equal(await who('hombre al agua', {}, {}), emergency.es);
+  assert.equal(await who('boat is on fire', {home_port: 'morro-bay'}, {ADVISOR_BETA_REGIONS: 'nowhere'}), null);
+  assert.equal(await who('boat is on fire', {status: 'blocked'}, {}), null);
 });
 
 dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {

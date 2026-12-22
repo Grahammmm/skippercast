@@ -272,13 +272,21 @@ and the web chat route). Where the code differs from the text above:
   day). Each capped reply goes out once a day; the global one ("swamped")
   every time.
 - **Someone in trouble** (AGE-6621). After the commands and before the daily
-  message cap, `safety.ts` `protectiveAction` looks for a call for help, a
-  person carried out by a rip current, or a storm over a small boat. The answer
-  is a fixed text (NWS steps, or 911 and VHF channel 16) with intent `safety`
-  and no model call, so it also works without an API key and in the middle of a
-  registration. At most ten a day per contact, even past the cap. It applies to
-  texts, DMs and the web chat, not to public comments. A new texter gets the
-  welcome after it. A stopped contact still gets nothing.
+  message cap, on texts, DMs and the web chat, never on a public comment:
+  - A message that may mean danger (`safety.ts` `mayBeDanger`, a broad word
+    check) gets the 911 text at once: the consumer asks `alarmFor` and sends it
+    before it fetches a photo or starts the turn. Then the turn goes on as usual,
+    so a wrong guess costs one text and not the answer. It has the key `danger`:
+    a retry never repeats it, and one the provider refused is tried once more
+    after the turn. The web chat shows it with the answer, when the turn ends.
+  - The clear cases (`protectiveAction`: a call for help, a person carried out by
+    a rip current, a storm over a small boat) end the turn with fixed text (NWS
+    steps, or 911 and VHF channel 16), intent `safety` and no model call.
+  - The word check misses many ways to say it. The system prompt therefore puts
+    danger before every other rule, and the replies sent when there is no answer
+    (limit, busy, tool loop, apology) say to call 911.
+  - Both stop ten messages past the daily cap. A new texter gets the welcome
+    after it. A stopped contact still gets nothing.
 - **Group chats** never reach the engine: the adapters drop them (03 §
   BlueBubbles "As built"), so stage 0 step 4 has no code.
 - **No API key.** Without `ANTHROPIC_API_KEY` the model turn answers the
@@ -325,7 +333,7 @@ and the web chat route). Where the code differs from the text above:
   529 are retried once after 2 s; any other HTTP error throws, so the consumer
   retries the message. `pause_turn` is continued up to 3 times and its text is
   joined to the continuation. The 30 s budget ends the loop like a fifth
-  `tool_use`: the last text, or "Let me check on that and get back to you."
+  `tool_use`: the last text, or "Let me check on that and get back to you. In danger? Call 911."
   with a `conversation` review (reason `tool_loop`, or `model_timeout` for the
   budget).
 - **Post-processing order.** Strip markdown → rules guard (only when no
