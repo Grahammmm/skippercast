@@ -53,6 +53,20 @@ def test_partial_target_or_unusable_donor_refuses(tmp_path, capsys):
     assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
 
 
+def test_an_installed_tree_older_than_package_json_is_refused(tmp_path, capsys):
+    """A producer whose node_modules predated a web/map dependency passed the check and failed at shots."""
+    declares = '{"dependencies": {"@scope/later": "1.0.0"}}\n'
+    stale, fresh = checkout(tmp_path / 'stale'), checkout(tmp_path / 'fresh', packages=())
+    for root in (stale, fresh):
+        (root / 'package.json').write_text(declares)
+    assert '@scope/later' in str(rr.shots_runtime_problem(rr.Config(node_modules=stale / 'node_modules')))
+    assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 3
+    assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
+    (stale / 'node_modules/@scope/later').mkdir(parents=True)
+    (stale / 'node_modules/@scope/later/package.json').write_text('{}\n')
+    assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 0
+
+
 def test_the_printed_recovery_command_runs_as_displayed(tmp_path):
     """#4319 RETURN 1: the refusal named a non-executable script; run the exact displayed argv."""
     donor, fresh = checkout(tmp_path / 'donor'), checkout(tmp_path / 'fresh', packages=())
