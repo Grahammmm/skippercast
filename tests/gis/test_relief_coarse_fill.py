@@ -112,6 +112,46 @@ def test_only_the_coned_row_is_repointed_and_it_remembers_its_original(tmp_path)
     assert first['sha256'] == receipts.sha256_file(built) and first['original_sha256'] == original
 
 
+def masked(path, values, mask):
+    """``write`` with an internal mask; the hidden cells keep their stored values."""
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True):
+        write(path, values)
+        with rasterio.open(path, 'r+') as out:
+            out.write_mask(mask)
+    return path
+
+
+def test_the_copy_keeps_the_cells_the_original_masks(tmp_path):
+    values = measured()
+    values[:, :SIDE // 2] = resampled(30)[:, :SIDE // 2]
+    mask = np.full(values.shape, 255, dtype='uint8')
+    mask[-64:, -64:] = 0  # measured side: nothing covers or drops it, and it does not hold NODATA
+    source, target = masked(tmp_path / 'coned.tif', values, mask), tmp_path / 'out.tif'
+
+    count = coarse_fill.drop_fill(source, [cover(tmp_path, width_m=SIDE // 2)], target)
+
+    with rasterio.open(target) as grid:
+        valid = grid.read_masks(1) != 0
+    assert count == SIDE * SIDE // 2
+    assert not valid[:, :SIDE // 2].any() and not valid[-64:, -64:].any()
+    assert valid[:, SIDE // 2:].sum() == SIDE * SIDE // 2 - 64 * 64
+
+
+def test_a_cover_with_its_own_mask_replaces_nothing(tmp_path):
+    # The warp ignores a mask band beside a nodata value, so it cannot say where such a survey has data.
+    values = np.full((SIDE // 4, SIDE // 4), -55.0)
+    mask = np.zeros(values.shape, dtype='uint8')
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True):
+        with rasterio.open(tmp_path / 'blue.tif', 'w', driver='GTiff', width=SIDE // 4, height=SIDE // 4, count=1,
+                           dtype='float32', crs='EPSG:26911', transform=from_origin(500000.0, 3770000.0, 4, 4),
+                           nodata=NODATA) as out:
+            out.write(values.astype('float32'), 1)
+            out.write_mask(mask)
+
+    assert coarse_fill.drop_fill(coned(tmp_path), [(tmp_path / 'blue.tif', 4.0)], tmp_path / 'out.tif') == 0
+    assert not (tmp_path / 'out.tif').exists()
+
+
 def test_another_coned_tile_is_no_cover(tmp_path):
     other = write(tmp_path / 'next.tif', measured())
     selected = [row(coned(tmp_path), 'usgs-coned-ca-8658', 1.0), row(other, 'usgs-coned-ca-8657', 1.0)]

@@ -7,7 +7,7 @@ later stages a copy of such a tile without those cells. A cell no finer source c
 """
 import numpy as np
 import rasterio
-from rasterio.enums import Resampling
+from rasterio.enums import MaskFlags, Resampling
 from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window, bounds as window_bounds
@@ -67,6 +67,9 @@ def drop_fill(path, covers, target):
                 if rank is None:
                     continue
                 source = rasterio.open(cover)
+                if MaskFlags.per_dataset in source.mask_flag_enums[0]:
+                    source.close()  # the warp ignores that band beside nodata: its holes would read as data
+                    continue
                 view = WarpedVRT(source, crs=grid.crs, transform=grid.transform, width=grid.width,
                                  height=grid.height, resampling=Resampling.nearest)
                 handles += [view, source]
@@ -102,7 +105,7 @@ def drop_fill(path, covers, target):
             for row in range(0, grid.height, CHUNK):
                 for col in range(0, grid.width, CHUNK):
                     window = Window(col, row, min(CHUNK, grid.width - col), min(CHUNK, grid.height - row))
-                    values = grid.read(1, window=window)
+                    values = grid.read(1, window=window, masked=True).filled(nodata)  # keeps a mask band's holes
                     if window in dropped:
                         cells = np.unpackbits(dropped[window], count=values.size).reshape(values.shape)
                         values[cells.astype(bool)] = nodata
