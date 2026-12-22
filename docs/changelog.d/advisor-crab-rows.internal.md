@@ -1,0 +1,1 @@
+- Text Advisor (preview): San Francisco and Mendocino Dungeness crab replies now state the daily limit and size.\n
