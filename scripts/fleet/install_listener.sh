@@ -13,9 +13,9 @@
 #      fleet.json loads with that interpreter;
 #   2. repoints app/current at it (app/previous keeps the revision it replaced);
 #   3. writes ~/.config/skippercast/fleet-ais.env with mode 0600 (AISSTREAM_API_KEY,
-#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA, and SKIPPERCAST_AIS_RESUME=1 while live
-#      tracking is resumed: SKIPPERCAST_AIS_RESUME=1 or 0 in the caller's environment sets
-#      or clears it, unset keeps the file's value);
+#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA, OPENWATERS_TOKEN once one was given, and
+#      SKIPPERCAST_AIS_RESUME=1 while live tracking is resumed: SKIPPERCAST_AIS_RESUME=1 or 0
+#      in the caller's environment sets or clears it, unset keeps the file's value);
 #   4. installs the user unit skippercast-fleet-ais@.service, enables and restarts
 #      skippercast-fleet-ais@<REGION>;
 #   5. fails unless this revision's heartbeat shows messages or an intentional pause
@@ -27,8 +27,9 @@
 # revision's unit, restarts and runs the same heartbeat check. Runbook:
 # docs/operations/runbooks/fleet-ais-down.md.
 #
-# The aisstream key is never traced or printed. Python uses AISSTREAM_API_KEY when non-empty,
-# otherwise it reuses the key in the existing env file. Rollback always uses the file.
+# Neither the aisstream key nor the Open Waters token is traced or printed. Python uses
+# AISSTREAM_API_KEY and OPENWATERS_TOKEN when non-empty, otherwise it reuses the value in the
+# existing env file. Rollback always uses the file.
 # Owner, once per box: `sudo loginctl enable-linger <runner user>` so the user's systemd
 # manager runs without a login session.
 set +x
@@ -125,17 +126,31 @@ if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,512}", key):
 resume = "" if mode == "rollback" else os.environ.get("SKIPPERCAST_AIS_RESUME", "").strip()
 if resume not in ("", "0", "1"):
     sys.exit("install_listener: SKIPPERCAST_AIS_RESUME must be 1 (resume live tracking) or 0 (keep the pause)")
-if not resume:
+
+
+def stored(wanted):
+    value = ""
     try:
         with open(path, encoding="utf-8") as handle:
             for line in handle:
-                name, sep, value = line.partition("=")
-                if sep and name.strip() == "SKIPPERCAST_AIS_RESUME":
-                    resume = value.strip()
+                name, sep, text = line.partition("=")
+                if sep and name.strip() == wanted:
+                    value = text.strip()
     except FileNotFoundError:
         pass
     except (OSError, UnicodeError):
         sys.exit("install_listener: cannot read fleet-ais.env (contents not shown)")
+    return value
+
+
+if not resume:
+    resume = stored("SKIPPERCAST_AIS_RESUME")
+# The Open Waters token is optional: only a region whose fleet.json lists open-waters reads it.
+# A redeploy or rollback without it in the environment keeps the stored one.
+token = "" if mode == "rollback" else os.environ.get("OPENWATERS_TOKEN", "").strip()
+token = token or stored("OPENWATERS_TOKEN")
+if token and not re.fullmatch(r"(?:(?![\"'\\$`#])[!-~]){8,512}", token):
+    sys.exit("install_listener: OPENWATERS_TOKEN has unexpected characters (value not shown)")
 if not write_args:
     sys.exit(0)
 sha, fleet_var = write_args
@@ -144,6 +159,8 @@ if not re.fullmatch(r"/[^\s\"'\\$`#]*", fleet_var):
 body = f"AISSTREAM_API_KEY={key}\nSKIPPERCAST_FLEET_VAR={fleet_var}\nSKIPPERCAST_GIT_SHA={sha}\n"
 if resume == "1":
     body += "SKIPPERCAST_AIS_RESUME=1\n"
+if token:
+    body += f"OPENWATERS_TOKEN={token}\n"
 tmp = f"{path}.tmp-{os.getpid()}"
 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 try:
@@ -303,9 +320,9 @@ if [ "$MODE" = install ]; then
   SOURCE=${SKIPPERCAST_SOURCE:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)}
   SHA=$(git -C "$SOURCE" rev-parse HEAD)
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "cannot read the checkout's commit"
-  # The build (git, pip, the revision's own code) runs without the key in its environment:
-  # same effect as `env -u AISSTREAM_API_KEY`, which cannot wrap a shell function.
-  (unset AISSTREAM_API_KEY; build_revision "$SOURCE" "$SHA")
+  # The build (git, pip, the revision's own code) runs without the keys in its environment:
+  # same effect as `env -u`, which cannot wrap a shell function.
+  (unset AISSTREAM_API_KEY OPENWATERS_TOKEN; build_revision "$SOURCE" "$SHA")
 else
   if [ -n "$ROLLBACK_SHA" ]; then
     SHA=$ROLLBACK_SHA

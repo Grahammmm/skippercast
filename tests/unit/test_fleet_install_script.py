@@ -47,8 +47,8 @@ class InstallScriptStaticTests(unittest.TestCase):
         self.assertEqual(code_lines(self.text)[0], 'set +x', 'turn tracing off before anything reads the key')
 
     def test_secret_is_never_echoed(self):
-        # Python handles the key; the shell must never expand it, even in a test.
-        self.assertNotRegex('\n'.join(code_lines(self.text)), r'\$\{?AISSTREAM_API_KEY')
+        # Python handles the keys; the shell must never expand them, even in a test.
+        self.assertNotRegex('\n'.join(code_lines(self.text)), r'\$\{?(AISSTREAM_API_KEY|OPENWATERS_TOKEN)')
         self.assertIn('os.environ.get("AISSTREAM_API_KEY"', self.text)
         self.assertIn('0o600', self.text)
 
@@ -109,8 +109,8 @@ from skippercast.paths import repo_root
 
 def load_region(ident):
     import os
-    if "AISSTREAM_API_KEY" in os.environ:
-        raise SystemExit("the build step saw the aisstream key")
+    if "AISSTREAM_API_KEY" in os.environ or "OPENWATERS_TOKEN" in os.environ:
+        raise SystemExit("the build step saw a listener key")
     if not (repo_root() / "regions" / ident / "fleet.json").is_file():
         raise SystemExit(f"no fleet.json for {ident}")
 '''
@@ -349,6 +349,34 @@ class InstallScriptRunTests(unittest.TestCase):
         result = self.run_script('--region', 'CA', SKIPPERCAST_AIS_RESUME='yes')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('SKIPPERCAST_AIS_RESUME must be 1', result.stderr)
+        self.assertEqual(self.env_file.read_text(encoding='utf-8'), before)
+
+    def test_the_open_waters_token_survives_redeploys_and_rollbacks_without_showing(self):
+        token = 'synthetic.open-waters:token_for+tests/only='
+        env_token = {'OPENWATERS_TOKEN': token}
+        result = self.run_script('--region', 'CA', trace=True, **env_token)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(token, result.stdout + result.stderr)
+        self.assertEqual(self.env_values()['OPENWATERS_TOKEN'], token)
+        self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), 0o600)
+
+        # The listener workflow passes no secret: a later deploy must not drop the token.
+        self.shas.append(self.commit('second'))
+        result = self.run_script('--region', 'CA', trace=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(token, result.stdout + result.stderr)
+        self.assertEqual(self.env_values()['OPENWATERS_TOKEN'], token)
+
+        result = self.run_script('--region', 'CA', '--rollback', key=None,
+                                 OPENWATERS_TOKEN='synthetic-ignored-by-rollback')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.env_values()['OPENWATERS_TOKEN'], token)
+
+        before = self.env_file.read_text(encoding='utf-8')
+        result = self.run_script('--region', 'CA', trace=True, OPENWATERS_TOKEN=f'{token} "x"')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('OPENWATERS_TOKEN has unexpected characters', result.stderr)
+        self.assertNotIn(token, result.stdout + result.stderr)
         self.assertEqual(self.env_file.read_text(encoding='utf-8'), before)
 
     def test_keeps_only_recent_revisions(self):
