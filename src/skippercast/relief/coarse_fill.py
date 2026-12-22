@@ -3,14 +3,16 @@
 Offshore, some southern CoNED tiles hold linear resamples of grids about 10 to 30 m apart
 (AGE-7023: stripes on Channel Islands North, published as 1 m). CoNED sorts ahead of every
 coarser source, so the survey that does resolve the bottom there never showed. ``select`` hands
-later stages a copy of such a tile without those cells. A cell no finer source covers stays.
+later stages a copy of such a tile without those cells. A cell no finer source covers stays,
+as does one whose only cover is itself a straight-line stretch there.
 """
 import numpy as np
 import rasterio
 from rasterio.enums import MaskFlags, Resampling
+from rasterio.io import MemoryFile
 from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform_bounds
-from rasterio.windows import Window, bounds as window_bounds
+from rasterio.windows import Window, bounds as window_bounds, from_bounds, transform as window_transform
 
 from . import receipts
 
@@ -43,6 +45,39 @@ def linearity(z):
     return np.where(count >= (BLOCK - 2) ** 2 // 2, linear.sum(axis=(2, 3)) / np.maximum(count, 1), 0.0)
 
 
+def _straight(z, least):
+    """Cells of ``z`` (NaN = no data) in blocks at least ``least`` straight."""
+    pad = [(0, -size % BLOCK) for size in z.shape]
+    blocks = linearity(np.pad(z, pad, constant_values=np.nan)) >= least
+    return blocks.repeat(BLOCK, 0).repeat(BLOCK, 1)[:z.shape[0], :z.shape[1]]
+
+
+def _resolved(source, area, least):
+    """The part of ``source`` in ``area`` (its CRS) as a grid in memory: 1 where it can stand in, else 0.
+
+    A survey's own interpolated stretches resolve no more than the fill, so a cell stands in only
+    where it has data and its block, on the survey's grid, is less straight than ``least``.
+    Returns ``None`` when the two do not meet.
+    """
+    wanted = from_bounds(*area, transform=source.transform)
+    left, top = (max(0, int(at) // BLOCK * BLOCK) for at in (wanted.col_off, wanted.row_off))
+    width = min(source.width, int(np.ceil(wanted.col_off + wanted.width))) - left
+    height = min(source.height, int(np.ceil(wanted.row_off + wanted.height))) - top
+    if width <= 0 or height <= 0:
+        return None
+    memory = MemoryFile()
+    with memory.open(driver='GTiff', width=width, height=height, count=1, dtype='uint8', crs=source.crs,
+                     transform=window_transform(Window(left, top, width, height), source.transform),
+                     nodata=0, tiled=True, compress='deflate') as out:
+        for row in range(0, height, CHUNK):
+            for col in range(0, width, CHUNK):
+                size = min(CHUNK, width - col), min(CHUNK, height - row)
+                z = source.read(1, window=Window(left + col, top + row, *size), masked=True)
+                z = z.astype('float64').filled(np.nan)
+                out.write((np.isfinite(z) & ~_straight(z, least)).astype('uint8'), 1, window=Window(col, row, *size))
+    return memory
+
+
 def _covered(window, grid, views):
     """Cells of ``window`` on ``grid`` where any of these cover sources has data."""
     out = np.zeros((window.height, window.width), dtype=bool)
@@ -54,7 +89,7 @@ def _covered(window, grid, views):
 
 
 def drop_fill(path, covers, target):
-    """Write ``path`` to ``target`` without the resampled cells a finer cover has; return how many.
+    """Write ``path`` to ``target`` without the resampled cells a finer cover resolves; return how many.
 
     ``covers`` is ``[(path, resolution_m), ...]``. Nothing is written when no cell goes.
     """
@@ -69,26 +104,28 @@ def drop_fill(path, covers, target):
                 rank = next((i for i, (finest, _) in enumerate(TIERS) if resolution <= finest), None)
                 if rank is None:
                     continue
-                source = rasterio.open(cover)
-                if MaskFlags.per_dataset in source.mask_flag_enums[0]:
-                    source.close()  # the warp ignores that band beside nodata: its holes would read as data
+                with rasterio.open(cover) as source:
+                    if MaskFlags.per_dataset in source.mask_flag_enums[0]:
+                        continue  # not used as a cover (#4790)
+                    area = transform_bounds(grid.crs, source.crs, *grid.bounds)
+                    memory = _resolved(source, area, TIERS[rank][1])
+                if memory is None:
                     continue
-                view = WarpedVRT(source, crs=grid.crs, transform=grid.transform, width=grid.width,
+                proxy = memory.open()
+                view = WarpedVRT(proxy, crs=grid.crs, transform=grid.transform, width=grid.width,
                                  height=grid.height, resampling=Resampling.nearest)
-                handles += [view, source]
-                tiers[rank].append((transform_bounds(source.crs, grid.crs, *source.bounds), view))
+                handles += [view, proxy, memory]
+                tiers[rank].append((transform_bounds(proxy.crs, grid.crs, *proxy.bounds), view))
             for row in range(0, grid.height, CHUNK) if handles else ():
                 for col in range(0, grid.width, CHUNK):
                     window = Window(col, row, min(CHUNK, grid.width - col), min(CHUNK, grid.height - row))
                     z = grid.read(1, window=window, masked=True).astype('float64').filled(np.nan)
-                    pad = [(0, -size % BLOCK) for size in z.shape]
-                    score = linearity(np.pad(z, pad, constant_values=np.nan))
                     cells = np.zeros(z.shape, dtype=bool)
                     for (_, least), views in zip(TIERS, tiers):
-                        flagged = score >= least
-                        if views and flagged.any():
-                            flagged = flagged.repeat(BLOCK, 0).repeat(BLOCK, 1)[:z.shape[0], :z.shape[1]]
-                            cells |= flagged & _covered(window, grid, views)
+                        if views:
+                            flagged = _straight(z, least)
+                            if flagged.any():
+                                cells |= flagged & _covered(window, grid, views)
                     cells &= np.isfinite(z)
                     if cells.any():
                         dropped[window] = np.packbits(cells)
