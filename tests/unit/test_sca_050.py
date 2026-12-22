@@ -1,7 +1,7 @@
 """D1-04: only a complete prior forecast is current or retained."""
 import importlib.util
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -125,6 +125,14 @@ class ForecastGenerationTest(unittest.TestCase):
         row, source = self._build(self.output)
         self.assertEqual((row['status'], row['state'], row['tiles']), ('ok', 'current', 2))
         self.assertEqual(source.kwargs['state'], 'current')
+        self.fetch.assert_not_called()
+        self._assert_previous_copied()
+
+    def test_an_older_cycle_never_replaces_the_published_one(self):
+        # The first host is down and the second does not have the newest run yet.
+        self.latest.return_value = CYCLE - timedelta(hours=12)
+        row, _ = self._build(self.output)
+        self.assertEqual((row['status'], row['state'], row['cycle']), ('ok', 'current', '2026-01-01T00:00:00Z'))
         self.fetch.assert_not_called()
         self._assert_previous_copied()
 

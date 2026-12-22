@@ -1,0 +1,1 @@
+- NOAA wind and wave forecasts now update on time when one of the two public copies of NOAA's files is late or down.
