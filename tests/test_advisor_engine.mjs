@@ -532,6 +532,7 @@ dbTest('text admin fallback: only the configured admin-test contact, only ok/no 
 dbTest('notifyAdmin texts the admin-test contact for new skipper and media reviews only, once per review', async () => {
   const {sql, db, env} = setup({contact: {id: ADMIN_ID, role: 'admin-test'}, env: {ADVISOR_ADMIN_CONTACT_ID: ADMIN_ID}});
   const angler = 'c2', at = iso(T0);
+  inbound(sql, 'hi', {contact: ADMIN_ID, status: 'done', ago: 60});
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(angler, 'h2', 'ENC2', 'imessage', at, at, at);
   const msg = inbound(sql, 'photo', {contact: angler, status: 'queued'});
   const ch = recorder();
@@ -658,6 +659,41 @@ for (const file of engineFixtures) {
     assert.equal(result.usage.turns, api.requests.length);
   });
 }
+
+// AGE-6621: thinking counts toward max_tokens, so a reply can stop mid-sentence, before any text, or inside a tool call.
+dbTest('an answer the model could not finish is never sent: the person gets the check-back line and a person gets a review', async () => {
+  const {ESCALATION_REASONS} = await import('../server/advisor/tools/escalate.ts');
+  const say = text => ({type: 'text', text}), rules = id => ({type: 'tool_use', id, name: 'get_rules', input: {species: 'lingcod'}});
+  const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
+  const later = 'Let me check on that and get back to you. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si estás en peligro inmediato, llama al 911 ahora/};
+  const escalate = reason => reply('tool_use', {type: 'tool_use', id: 'e1', name: 'escalate', input: {reason}});
+  for (const [name, responses, want, review, language = 'en'] of [
+    ['mid-sentence', [reply('max_tokens', say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off'],
+    ['while thinking', [reply('max_tokens', {type: 'thinking', thinking: '', signature: 's'})], later, 'cut_off'],
+    ['inside a tool call', [reply('max_tokens', say('Let me look at the rules.'), rules('t1'))], later, 'cut_off'],
+    ['after a tool ran', [reply('tool_use', say('Checking the rules.'), rules('t1')), reply('max_tokens', say('Lingcod is open, but'))], later, 'cut_off'],
+    ['sending them to 911', [reply('max_tokens', say('Call 911 now. Put on your life jacket and'))], help.en, 'cut_off'],
+    // First aid that a finished reply may give word for word: cut off, its next words could be the condition on it.
+    ...['Call 911 now. Start CPR', 'Call an ambulance immediately and start CPR.', 'Call 911 and start CPR. Continue until first responders arrive.', 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.']
+      .map(text => [text, [reply('max_tokens', say(text))], help.en, 'cut_off']),
+    ...['Llama al 911 ahora. Inicia la RCP', 'Llama a una ambulancia e inicia la RCP.'].map(text => [text, [reply('max_tokens', say(text))], help.es, 'cut_off', 'es']),
+    ['claiming help was called', [reply('max_tokens', say("I've alerted the Coast Guard and"))], help.en, 'cut_off'],
+    // The model asked for a review first. Our lines for a finished turn (no receipt, a refusal, the end of abuse) do not replace the check-back line.
+    ...ESCALATION_REASONS.map(reason => [`after a review for ${reason}`, [escalate(reason), reply('max_tokens', say('Thanks for telling me. I will'))], later, `cut_off,${reason}`]),
+    ['911 after a review', [escalate('needs_human'), reply('max_tokens', say('Call 911 now. Start CPR'))], help.en, 'cut_off,needs_human'],
+    ['control: finished', [reply('end_turn', say('The bar is rough today.'))], 'The bar is rough today.', null],
+  ]) {
+    const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    seen(sql);
+    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? '¿es seguro salir con mi lancha hoy?' : 'is it safe to take my skiff out past the harbor mouth?'), {fetcher: api.fetcher}));
+    assert.equal(api.remaining(), 0, name);
+    const sent = texts(result);
+    assert.equal(sent.length, 1, name);
+    if (typeof want === 'string') assert.equal(sent[0], want, name); else assert.match(sent[0], want, name);
+    assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), review ?? '', name);
+    assert.ok(result.actions.every(a => !a.acknowledge), name);
+  }
+});
 
 dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
   const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'}, env: {ADVISOR_WEB_INVITE: 'test'}});
@@ -823,8 +859,9 @@ dbTest('tools are filtered by role: anglers never see skipper tools; offer_text_
 });
 
 dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish brief line only in the private preview; a saved mode shows in the brief', async () => {
-  const turn = async (env, mode = null) => {
-    const {sql, env: e} = setup({contact: {home_port: 'morro-bay'}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
+  const WEB = {phone_hash: null, phone_enc: null, web_session: 'session', channel: 'web'};
+  const turn = async (env, mode = null, who = WEB) => {
+    const {sql, env: e} = setup({contact: {home_port: 'morro-bay', ...who}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
     seen(sql);
     if (mode) sql.prepare('UPDATE advisor_contacts SET fishing_mode=? WHERE id=?').run(mode, 'c1');
     const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
@@ -834,11 +871,15 @@ dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish bri
   };
   const off = await turn({});
   assert.ok(!off.tools.includes('get_approach') && !off.prompt.includes('HOW THEY FISH') && !off.brief.includes('how they fish'));
-  assert.equal(off.prompt, systemPrompt('en'), 'outside the preview the cached prompt is byte for byte unchanged');
+  assert.equal(off.prompt, systemPrompt('en', {stop: false}), 'outside the preview the cached prompt is byte for byte unchanged');
   const on = await turn({ADVISOR_WEB_INVITE: 'invite-code'});
   assert.ok(on.tools.includes('get_approach') && on.prompt.includes('HOW THEY FISH'));
   assert.match(on.brief, /- how they fish: not given yet/);
   assert.match((await turn({ADVISOR_WEB_INVITE: 'invite-code'}, 'spear')).brief, /- how they fish: spearfishing or freediving \(spear\)/);
+  // AGE-6621: a text answered while the web chat is private gets the public prompt and tools, not the preview's.
+  const text = await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'}, null, {});
+  assert.equal(text.prompt, systemPrompt('en')); assert.ok(!text.tools.includes('get_approach') && !text.brief.includes('how they fish'));
+  assert.ok((await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'})).tools.includes('get_approach'), 'the web preview keeps its own');
 });
 
 dbTest('the hard-stop signal aborts the model call', async () => {
