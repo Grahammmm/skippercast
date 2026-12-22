@@ -1,0 +1,248 @@
+// K-03: saved trips are checked by the clock, every 15 minutes from 72 hours before launch until the trip ends, whether or not a new forecast
+// came, with every alert zone of the trip. The clock, the forecast, the alerts, the phones and the people are made up (helpers/trip-clock.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import {Hono} from 'hono';
+import {clock, notice, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
+const {trips: routes} = await import('../server/routes/trips.ts');
+const {ClientError} = await import('../server/errors.ts');
+const {checkOwnerTrips, tripSpan, WATCH_MS} = await import('../server/trips.ts');
+
+const at = text => Date.parse(text), MARINE = 'PZZ645', BEACH = 'CAZ340';
+const since = (list, from) => list.filter(e => e.at > from);
+const COULD_NOT = /Could not check/;
+
+// Wednesday, February 10, 2027 (PST). Evening: Alice's trip is on Friday, Bob's tomorrow, Carol is out until 11 pm, Dave goes on May 1.
+function evening(t) {
+  const s = clock(t, at('2027-02-10T17:30:00-08:00'));
+  s.trip('alice', '2027-02-12', 7, 13); s.trip('bob', '2027-02-11', 7, 13); s.trip('carol', '2027-02-10', 17, 23, {created_at: '2027-02-09T18:00:00.000Z'});
+  s.trip('dave', '2027-05-01', 7, 13);
+  return s;
+}
+for (const [how, stop, deadline] of [
+  ['is no longer built', (s, now) => { s.built = now; }, 3 * HOUR],
+  ['can no longer be read', s => { s.readable = false; }, 0],
+]) test(`the feed stops: every trip gets "could not check" within 30 minutes, and a new advisory still arrives (the feed ${how})`, async t => {
+  const s = evening(t), watched = ['alice', 'bob', 'carol'], stopped = at('2027-02-10T18:30:00-08:00');
+  await s.run(stopped - TICK);
+  assert.deepEqual(watched.map(o => s.said(o).at(-1).kind), ['initial', 'final', 'missed-final'], 'before the feed stops: each is told, and nothing is wrong');
+  for (const o of watched) assert.doesNotMatch(s.said(o).at(-1).message, COULD_NOT, o);
+  stop(s, stopped);
+  await s.run(stopped + deadline);   // a forecast of three hours is still good
+  if (deadline) for (const o of watched) assert.deepEqual(since(s.said(o), stopped), [], `${o}: nothing while the forecast is under three hours old`);
+  s.set(stopped + deadline + (deadline ? TICK : 0));
+  await s.run(stopped + deadline + 30 * MINUTE);
+  for (const o of watched) {
+    const news = since(s.said(o), stopped - 1);
+    assert.equal(news.length, 1, `${o}: told once`); assert.match(news[0].message, COULD_NOT); assert.equal(news[0].status, 'delivered');
+    assert.ok(news[0].at - (stopped + deadline) <= 30 * MINUTE, `${o}: within 30 minutes`);
+  }
+  // NWS posts an advisory while there is no forecast. It covers tonight and the next two days.
+  const issued = s.now + MINUTE;
+  s.alerts[MARINE] = [notice('Small Craft Advisory', MARINE, issued, issued + 60 * HOUR)];
+  s.set(s.now + TICK); await s.tick();
+  for (const o of watched) {
+    const [news, ...more] = since(s.said(o), issued);
+    assert.match(news.message, /Applicable marine advisory/, o); assert.deepEqual(more, []); assert.equal(news.status, 'delivered');
+    assert.deepEqual(s.stored(o).warnings, ['Small Craft Advisory']); assert.ok(s.stored(o).call.blocks.includes('nws'));
+  }
+  // A second, worse one is news too, though the first already kept the trip from being called.
+  s.alerts[MARINE].push(notice('Gale Warning', MARINE, s.now, s.now + 60 * HOUR));
+  s.set(s.now + TICK); await s.tick();
+  for (const o of watched) assert.deepEqual(s.stored(o).warnings, ['Gale Warning', 'Small Craft Advisory'], o);
+  // The forecast is back: said once, also to Carol, who is out.
+  const before = watched.map(o => s.said(o).length);
+  s.built = undefined; s.readable = true; s.set(s.now + TICK);
+  await s.run(s.now + TICK);
+  assert.deepEqual(watched.map(o => s.said(o).length), before.map((n, i) => n + (i === 2 && s.now > at('2027-02-10T23:00:00-08:00') ? 0 : 1)));
+  assert.doesNotMatch(s.said('alice').at(-1).message, COULD_NOT);
+  assert.deepEqual([s.said('dave'), s.pushes.filter(p => p.owner === 'dave')], [[], []], 'a trip months ahead hears nothing of it');
+});
+
+test('a beach-only surf notice reaches a kayak trip', async t => {
+  const s = clock(t, at('2027-02-10T09:00:00-08:00')), day = '2027-02-12';
+  for (const mode of ['kayak', 'shore', 'dive', 'boat', 'charter', null]) s.trip(String(mode), day, 7, 13, {travel_mode: mode});
+  await s.tick();
+  const beach = ['kayak', 'shore', 'dive'], water = ['boat', 'charter', 'null'], posted = s.now + MINUTE;
+  s.alerts[BEACH] = [notice('High Surf Advisory', BEACH, at(day + 'T03:00:00-08:00'), at(day + 'T21:00:00-08:00')), notice('Freeze Warning', BEACH, at(day + 'T03:00:00-08:00'), at(day + 'T09:00:00-08:00'))];
+  s.set(s.now + TICK); await s.tick();
+  for (const o of beach) {
+    const news = since(s.said(o), posted);
+    assert.equal(news.length, 1, o); assert.equal(news[0].status, 'delivered');
+    assert.deepEqual(s.stored(o).warnings, ['High Surf Advisory'], `${o}: the surf notice by name, and nothing about the cold`);
+    assert.notEqual(s.stored(o).status, 'within limits'); assert.equal(s.stored(o).call.result, null);
+  }
+  for (const o of water) assert.deepEqual(since(s.said(o), posted), [], `${o}: the beach zones are not this trip's`);
+  // The beach zone alone goes quiet for an hour: those trips could not be checked, and the notice is still known.
+  s.deaf.add(BEACH); const quiet = s.now; s.set(s.now + TICK);
+  await s.run(quiet + 45 * MINUTE);
+  for (const o of beach) assert.deepEqual(since(s.said(o), quiet), [], `${o}: one missed read is not an unread zone`);
+  s.set(quiet + HOUR); await s.tick();
+  for (const o of beach) {
+    assert.equal(since(s.said(o), quiet).length, 1, o); assert.deepEqual(s.stored(o).warnings, ['High Surf Advisory']);
+    assert.ok(s.stored(o).call.blocks.includes('unchecked')); assert.ok(s.stored(o).issues.includes('Marine advisories unavailable'));
+  }
+  for (const o of water) assert.deepEqual(since(s.said(o), quiet), [], o);
+});
+
+/** The trip routes for one signed-in, made-up person. */
+const api = (s, owner) => { const app = new Hono(); app.use(async (c, next) => { c.set('owner', owner); await next(); }); app.route('/', routes); app.onError((e, c) => c.json({error: e.message}, e instanceof ClientError ? 400 : 500)); return (method, body) => app.request('/api/trips', {method, ...(body ? {body: JSON.stringify(body)} : {})}, s.env); };
+test('a trip 80 days out shows a forecast and sends nothing', async t => {
+  const {useBucket} = await import('../server/feeds.ts');
+  const start = at('2027-02-10T10:00:00-08:00'), s = clock(t, start), call = api(s, 'dave'), form = {region: 'morro-bay', point: 'central', species: 'reef', start_hour: 7, end_hour: 13, wind_limit: 12, gust_limit: 18, sea_limit: 6};
+  useBucket(s.env); s.phone('dave');
+  assert.equal((await call('POST', {...form, date: '2027-05-12'})).status, 400, '91 days ahead is refused');
+  assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'swim'})).status, 400);
+  assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'kayak'})).status, 201);
+  const shown = async () => (await (await call('GET')).json()).trips[0];
+  // No model reaches 80 days: it says so with blanks, never with a guess. Where the forecast has the day, its numbers show.
+  assert.deepEqual((await shown()).forecast, {wind: null, gust: null, sea: null});
+  s.reach = 81 * 24;
+  const trip = await shown();
+  assert.deepEqual(trip.forecast, {wind: 5, gust: 7, sea: 2}); assert.deepEqual([trip.travel_mode, trip.last_assessment], ['kayak', null]);
+  s.readable = false; assert.equal((await shown()).forecast, null, 'a forecast that can\'t be read is not "none yet"'); s.readable = true;
+  s.reach = 120; s.alerts[MARINE] = [notice('Gale Warning', MARINE, start, start + 90 * 24 * HOUR)];
+  const launch = at('2027-05-01T07:00:00-07:00');
+  for (let now = start; now < launch - WATCH_MS; now += 6 * HOUR) await s.tick(now);
+  await s.tick(launch - WATCH_MS - TICK);
+  assert.deepEqual([s.said('dave'), s.pushes, s.nwsReads], [[], [], []], 'not checked, so nothing to send, before 72 hours');
+  await s.tick(launch - WATCH_MS);
+  assert.deepEqual(s.said('dave').map(e => [e.kind, e.status, e.at]), [['initial', 'delivered', launch - WATCH_MS]]);
+  assert.equal('forecast' in await shown(), false, 'from here on the check speaks for the trip');
+});
+
+test('one trip is checked 288 times in the 72 hours before launch, then until it ends', async t => {
+  const launch = at('2027-02-13T06:00:00-08:00'), end = at('2027-02-13T13:00:00-08:00'), start = launch - WATCH_MS - 2 * HOUR, s = clock(t, start), lines = [];
+  s.trip('erin', '2027-02-13', 6, 13, {travel_mode: 'kayak'});
+  const local = now => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(now);
+  // The story: the forecast stops for six hours on Thursday; the sea lies down on Friday evening after the day-before message; at 3 am the wind
+  // comes up for Saturday 11 am; NWS posts a surf notice for the beach at 9 am, while she is out.
+  const windy = now => e => now >= at('2027-02-13T03:00:00-08:00') && e >= at('2027-02-13T11:00:00-08:00') ? 16 : 5;
+  const story = [
+    [launch - WATCH_MS, 'initial', 'first check, 72 hours before launch'],
+    [at('2027-02-11T15:15:00-08:00'), 'retraction', 'the forecast is over 3 hours old'],
+    [at('2027-02-11T18:00:00-08:00'), 'update', 'the forecast is back'],
+    [at('2027-02-12T18:00:00-08:00'), 'final', 'the evening before'],
+    [at('2027-02-13T03:00:00-08:00'), 'retraction', 'the wind forecast goes over the limit'],
+    [at('2027-02-13T09:15:00-08:00'), 'update', 'a surf notice for the beach'],
+  ];
+  let checks = 0, afloat = 0;
+  const told = [];
+  for (let now = start; now <= end + 2 * HOUR; now += TICK) {
+    s.built = now >= at('2027-02-11T12:00:00-08:00') && now < at('2027-02-11T18:00:00-08:00') ? at('2027-02-11T12:00:00-08:00') : undefined;
+    s.wind = windy(now); s.sea = () => now > at('2027-02-12T20:00:00-08:00') ? 1 : 2;
+    if (now > at('2027-02-13T09:00:00-08:00')) s.alerts[BEACH] = [notice('High Surf Advisory', BEACH, now, end + HOUR)];
+    s.nwsReads.length = 0;
+    await s.tick(now);
+    const checked = s.nwsReads.length > 0, news = s.said('erin').filter(e => e.at === now);
+    assert.equal(checked, now >= launch - WATCH_MS && now <= end, local(now));
+    if (checked) { assert.deepEqual([...s.nwsReads].sort(), [BEACH, MARINE], 'both zones, once'); if (now < launch) checks++; else afloat++; }
+    told.push(...news.map(e => [now, e.kind]));
+    if (checked) lines.push([String(checks + afloat).padStart(3), local(now), now < launch ? `${((launch - now) / HOUR).toFixed(2)} h to launch` : 'out', `forecast ${Math.round((now - (s.built ?? Math.floor(now / (30 * MINUTE)) * 30 * MINUTE)) / MINUTE)} min old`,
+      news.length ? `SENT ${news[0].kind}: ${s.stored('erin').status}; ${s.stored('erin').call.say.join('. ')}${s.stored('erin').warnings ? '; NWS ' + s.stored('erin').warnings.join(', ') : ''}` : 'checked, nothing new to say'].join(' | '));
+  }
+  if (process.env.TRIP_CLOCK_LOG) writeFileSync(process.env.TRIP_CLOCK_LOG, lines.join('\n') + '\n');
+  assert.deepEqual(told.map(([now, kind]) => [local(now), kind]), story.map(([now, kind]) => [local(now), kind]));
+  assert.equal(checks, 288); assert.equal(afloat, 29, 'every quarter hour from launch to the end, both included');
+  assert.equal(s.pushes.length, story.length, 'one push for each');
+});
+
+test('two checks that overlap never send twice', async t => {
+  const now = at('2027-02-10T12:00:00-08:00');
+  let points = 0;
+  // The first check stops ahead of each of its database calls in turn; a second one, a few seconds later, runs from start to end. In the second round
+  // a new forecast came in between: 21 knots instead of 20, both over the limit.
+  for (const second of [20, 21]) for (let stop = 0, stopped = true; stopped; stop++) {
+    stopped = false;
+    await t.test(`${second} kn, stop ${stop}`, async t => {
+      const s = clock(t, now - TICK), {useBucket} = await import('../server/feeds.ts');
+      s.trip('alice', '2027-02-12', 7, 13); await s.tick();
+      s.pushes.length = 0; s.set(now); useBucket(s.env);
+      let n = 0;
+      const pause = async () => { if (n++ !== stop) return; stopped = true; s.wind = () => second; await checkOwnerTrips(s.env, 'alice', now + 5000); };
+      const wrap = q => ({...q, bind(...a) { q.bind(...a); return this; }, first: async () => { await pause(); return q.first(); }, all: async () => { await pause(); return q.all(); }, run: async () => { await pause(); return q.run(); }});
+      s.wind = () => 20;
+      await checkOwnerTrips({...s.env, DB: {prepare: q => wrap(s.env.DB.prepare(q)), batch: async list => { await pause(); return s.env.DB.batch(list); }}}, 'alice', now);
+      await s.tick(now + TICK);
+      assert.equal(s.pushes.length, 1, 'the phone rings once');
+      assert.equal(s.said('alice').filter(e => e.status === 'delivered').length, 2, 'the first result, and this change');
+    });
+    points++;
+  }
+  assert.ok(points > 12, `${points} stopping points`);
+});
+
+test('a check that crashes halfway is picked up by the next one', async t => {
+  const now = at('2027-02-10T18:00:00-08:00');
+  let points = 0, lost = 0;
+  for (const [owner, date] of [['alice', '2027-02-12'], ['bob', '2027-02-11']]) for (let stop = 0, crashed = true; crashed; stop++) {
+    crashed = false;
+    await t.test(`${owner}, call ${stop}`, async t => {   // an ordinary change, and the day-before assessment
+      const s = clock(t, now - TICK), DB = s.env.DB;
+      s.trip(owner, date, 7, 13); await s.tick();
+      s.pushes.length = 0; s.set(now); s.wind = () => 20;
+      let n = 0;
+      const live = () => { if (crashed || n++ === stop) { crashed = true; throw Error('the Worker stopped'); } };
+      const wrap = q => ({...q, bind(...a) { q.bind(...a); return this; }, first: async () => { live(); return q.first(); }, all: async () => { live(); return q.all(); }, run: async () => { live(); return q.run(); }});
+      s.queued.push({owner, slot: 'x'});
+      await s.deliver({...s.env, DB: {prepare: q => wrap(DB.prepare(q)), batch: async list => { live(); return DB.batch(list); }}});
+      s.queued.length = 0;   // its queue message is lost with it
+      const open = s.sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='sending'").get().n;
+      await s.tick(now + TICK); await s.tick(now + 2 * TICK);
+      // A push whose answer was lost may have arrived, so it is never sent again (server/trips.ts deliver). Every other stop is made good.
+      if (open) { lost++; assert.ok(s.pushes.length <= 1); } else assert.equal(s.pushes.length, 1, 'said once, at the next check');
+      assert.equal(s.stored(owner).values.wind, open && owner === 'alice' ? 5 : 20);
+    });
+    points++;
+  }
+  assert.ok(points > 20 && lost <= 4, JSON.stringify({points, lost}));
+});
+
+for (const [name, date, opens, launch, eve, end] of [
+  ['spring forward', '2027-03-14', '2027-03-11T14:00:00Z', '2027-03-14T14:00:00Z', '2027-03-14T02:00:00Z', '2027-03-14T20:00:00Z'],
+  ['fall back', '2026-11-01', '2026-10-29T15:00:00Z', '2026-11-01T15:00:00Z', '2026-11-01T01:00:00Z', '2026-11-01T21:00:00Z'],
+]) test(`the day the clocks change (${name}): 72 real hours, the evening before at 6 pm, and the trip's own last hour`, async t => {
+  const s = clock(t, at(opens) - 2 * HOUR);
+  s.trip('alice', date, 7, 13);
+  assert.deepEqual(tripSpan(s.sql.prepare('SELECT * FROM trips').get(), 'America/Los_Angeles'), {launch: at(launch), end: at(end)});
+  assert.equal(at(launch) - at(opens), WATCH_MS);
+  await s.tick(at(opens) - TICK); assert.deepEqual(s.said('alice'), []);
+  await s.tick(at(opens)); assert.deepEqual(s.said('alice').map(e => e.kind), ['initial']);
+  await s.tick(at(eve) - TICK); assert.equal(s.said('alice').length, 1);
+  await s.tick(at(eve)); assert.deepEqual(s.said('alice').map(e => e.kind), ['initial', 'final']);
+  s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(launch), at(end) + HOUR)];
+  await s.tick(at(end)); assert.equal(s.said('alice').length, 3, 'the last check, at the end of the trip');
+  s.alerts[MARINE].push(notice('Storm Warning', MARINE, at(launch), at(end) + HOUR));
+  await s.tick(at(end) + TICK); assert.equal(s.said('alice').length, 3, 'and none after it');
+});
+
+test('out past 4 pm, when a new forecast no longer has the morning, is not "could not check"', async t => {
+  const s = clock(t, at('2027-02-10T08:00:00-08:00')); s.trip('alice', '2027-02-10', 9, 18, {created_at: '2027-02-09T18:00:00.000Z'});
+  await s.run(at('2027-02-10T18:00:00-08:00'));
+  assert.deepEqual(s.said('alice').map(e => e.kind), ['missed-final'], 'nothing after the first message');
+});
+
+test('could not check: an old model run, or alerts not read for an hour, each alone', async t => {
+  const start = at('2027-02-10T09:00:00-08:00');
+  await t.test('no model run under 36 hours old', async t => {
+    const s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); await s.tick();
+    assert.equal(s.stored('alice').status, 'within limits');
+    s.runAge = 38; await s.tick(start + TICK);
+    assert.match(s.said('alice').at(-1).message, COULD_NOT); assert.ok(s.stored('alice').call.blocks.includes('unchecked'));
+  });
+  await t.test('NWS does not answer', async t => {
+    const s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); await s.tick();
+    s.deaf.add(MARINE); s.set(start + TICK);
+    await s.run(start + 45 * MINUTE); assert.equal(s.said('alice').length, 1, 'read 45 minutes ago');
+    await s.tick(start + HOUR); assert.equal(s.said('alice').length, 2);
+    assert.ok(s.stored('alice').issues.includes('Marine advisories unavailable')); assert.equal(s.stored('alice').call.result, null);
+    assert.match(s.stored('alice').call.say[0], COULD_NOT);
+    s.deaf.clear(); await s.tick(start + HOUR + TICK);
+    assert.deepEqual([s.said('alice').length, s.stored('alice').status], [3, 'within limits'], 'and said again when it can be checked');
+  });
+  await t.test('NWS never answered', async t => {
+    const s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); s.deaf.add(MARINE); await s.tick();
+    assert.equal(s.stored('alice').status, 'unverified');
+  });
+});

@@ -51,8 +51,8 @@ test('form problems keep their order and carry catalogue ids; the English text i
   // A bad date wins over a bad window, which wins over a bad gust.
   const all = form({date: '2026-02-31', end_hour: 5, gust_limit: 1});
   assert.equal(alerts.formProblemId(all, range), 'alerts.problem.date');
-  assert.equal(alerts.formProblem(all, range), 'Choose a date from today to seven days ahead.');
-  assert.equal(alerts.formProblem(all, range, 'es'), 'Elige una fecha desde hoy hasta siete días después.');
+  assert.equal(alerts.formProblem(all, range), 'Choose a date from today to 90 days ahead.');
+  assert.equal(alerts.formProblem(all, range, 'es'), 'Elige una fecha desde hoy hasta 90 días después.');
   assert.equal(alerts.formProblemId(form({end_hour: 7}), range), 'alerts.problem.window');
   assert.equal(alerts.formProblem(form({end_hour: 7}), range, 'es'), 'La ventana debe terminar después de comenzar.');
   assert.equal(alerts.formProblemId(form({gust_limit: 5}), range), 'alerts.problem.gust');
@@ -242,6 +242,6 @@ test('privacy, retention, deletion and purpose sentences keep their meaning in S
   for (const word of ['claves de acceso', 'sesiones iniciadas', 'viajes guardados', 'suscripciones a notificaciones', 'evaluaciones', 'informes de comodidad', 'registro de capturas', 'lugares guardados']) assert.ok(es('alerts.confirm').includes(word), word);
   assert.ok(en('alerts.purpose').includes('they do not plan navigation or predict catches.'));
   assert.ok(es('alerts.purpose').includes('no planifican la navegación ni predicen capturas.'));
-  assert.ok(es('alerts.status.saved').includes('aproximadamente cada 30 minutos') && es('alerts.status.saved').includes('permiso del dispositivo'));
+  assert.ok(es('alerts.status.saved').includes('cada 15 minutos desde 72 horas antes') && es('alerts.status.saved').includes('permiso del dispositivo'));
   assert.ok(es('alerts.english').includes('en inglés'));
 });

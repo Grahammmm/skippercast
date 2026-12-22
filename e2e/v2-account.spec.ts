@@ -383,7 +383,7 @@ test('signed in, saved-trip alerts save, list, delete and acknowledge through th
   await dialog.getByLabel('Area').selectOption('central');
   await dialog.getByLabel('Gust limit · kt').fill('14');
   await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
-  await expect(dialog.locator('#alert-status')).toHaveText('Trip saved. Scheduled checks run about every 30 minutes; notifications require device permission.');
+  await expect(dialog.locator('#alert-status')).toHaveText('Trip saved. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission.');
   expect(posted).toHaveLength(1);
   expect(Object.keys(posted[0]!).sort()).toEqual(['date', 'end_hour', 'gust_limit', 'point', 'region', 'sea_limit', 'species', 'start_hour', 'wind_limit']);
   expect(posted[0]).toMatchObject({region: 'morro-bay', species: 'halibut', point: 'central', start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 14, sea_limit: 3});

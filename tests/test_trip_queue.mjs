@@ -14,7 +14,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker, checkTrips} = await import('../server/index.ts');
-const {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, publicationMarker, SEND_BATCH, OWNER_PAGE, STATE_KEY, TRIP_QUEUE, TRIP_DLQ} = await import('../server/trip-queue.ts');
+const {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, SLOT_MS, SEND_BATCH, OWNER_PAGE, STATE_KEY, TRIP_QUEUE, TRIP_DLQ} = await import('../server/trip-queue.ts');
 
 const CONSUMER = TRIP_QUEUES.consumers.find(c => c.queue === TRIP_QUEUE);
 
@@ -101,10 +101,6 @@ async function withFeedsDown(run) {
   globalThis.fetch = async () => { calls++; return Response.json({}, {status: 503}); };
   try { return await run(() => calls); } finally { globalThis.fetch = original; }
 }
-const feed = (run, minutesAgo = 10) => {
-  const at = new Date(Date.now() - minutesAgo * 60000).toISOString();
-  return Promise.resolve({completed_at: at, published_at: at, run_id: run});
-};
 const count = (sql, table) => sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
 
 test('the deploy config and the Worker agree on queue names and consumer limits', () => {
@@ -117,18 +113,12 @@ test('the deploy config and the Worker agree on queue names and consumer limits'
   assert.ok(TRIP_QUEUES.consumers.some(c => c.queue === TRIP_DLQ), 'the dead-letter queue has a consumer');
 });
 
-test('a publication marker is stable per run and completion time, and null for an unreadable feed', () => {
-  assert.equal(publicationMarker({run_id: '42', completed_at: '2026-09-29T10:00:00Z'}), '42@2026-09-29T10:00:00Z');
-  assert.equal(publicationMarker({completed_at: '2026-09-29T10:00:00Z'}), '@2026-09-29T10:00:00Z');
-  for (const bad of [null, undefined, {}, {completed_at: 'yesterday'}, 'text']) assert.equal(publicationMarker(bad), null);
-});
-
 test('the consumer checks every trip of each owner in a batch and acknowledges each message', async () => {
   const {sql, adapter} = database(), env = {DB: adapter};
   addTrips(sql, 6, 2);   // owner-00000..owner-00002, two trips each
   sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)').run('trip-off', 'owner-00000', 'morro-bay', 'north', 'reef', DATE, 7, 13, 8, 12, 3, new Date().toISOString());
   await withFeedsDown(async fetches => {
-    const batch = batchOf(TRIP_QUEUE, ['owner-00000', 'owner-00001', 'owner-00002'].map(owner => ({owner, publication: 'p1'})));
+    const batch = batchOf(TRIP_QUEUE, ['owner-00000', 'owner-00001', 'owner-00002'].map(owner => ({owner, slot: 's1'})));
     const {value} = await quietly(() => consumeTripChecks(batch, env));
     assert.deepEqual(value, {owners: 3, retried: 0, invalid: 0, checked: 6, changes: 6, delivered: 0, held: 0, in_app: 6});
     assert.ok(batch.messages.every(m => m.outcome === 'ack'));
@@ -143,7 +133,7 @@ test('re-delivering the same messages creates no second event and changes nothin
   const {sql, adapter} = database(), env = {DB: adapter};
   addTrips(sql, 4, 2);
   await withFeedsDown(async () => {
-    const bodies = [{owner: 'owner-00000', publication: 'p1'}, {owner: 'owner-00001', publication: 'p1'}];
+    const bodies = [{owner: 'owner-00000', slot: 's1'}, {owner: 'owner-00001', slot: 's1'}];
     await quietly(() => consumeTripChecks(batchOf(TRIP_QUEUE, bodies), env));
     const events = sql.prepare('SELECT id,status FROM alert_events ORDER BY id').all(), trips = sql.prepare('SELECT id,last_assessment FROM trips ORDER BY id').all();
     // At-least-once delivery: the same batch again, and the manual job over the same trips.
@@ -162,13 +152,13 @@ test('a message whose check keeps failing is retried with backoff, then dead-let
   const {sql, adapter} = database({failOwner: 'owner-00001'}), env = {DB: adapter};
   addTrips(sql, 3);
   await withFeedsDown(async () => {
-    const bodies = ['owner-00000', 'owner-00001', 'owner-00002'].map(owner => ({owner, publication: 'p1'}));
+    const bodies = ['owner-00000', 'owner-00001', 'owner-00002'].map(owner => ({owner, slot: 's1'}));
     const first = batchOf(TRIP_QUEUE, bodies);
     await quietly(() => consumeTripChecks(first, env));
     assert.deepEqual(first.messages.map(m => m.outcome), ['ack', 'retry', 'ack']);
     assert.equal(first.messages[1].delay, 30);
     const {value: {dead, stats}, lines} = await quietly(() => drain(env, bodies));
-    assert.deepEqual(dead, [{owner: 'owner-00001', publication: 'p1'}]);
+    assert.deepEqual(dead, [{owner: 'owner-00001', slot: 's1'}]);
     assert.equal(stats.deliveries, 3 + CONSUMER.max_retries, 'the failing message was delivered 1 + max_retries times');
     assert.equal(stats.deadBatches, 1);
     const logged = lines.find(l => l.includes('trip_check_dead_letter'));
@@ -180,48 +170,42 @@ test('a message whose check keeps failing is retried with backoff, then dead-let
   const {value} = await quietly(() => consumeTripChecks(bad, {DB: adapter}));
   assert.equal(value.invalid, 4);
   assert.ok(bad.messages.every(m => m.outcome === 'ack'));
-  assert.equal(consumeDeadLetters(batchOf(TRIP_DLQ, [{owner: 'x', publication: 'p'}])).dead, 1);
+  assert.equal(consumeDeadLetters(batchOf(TRIP_DLQ, [{owner: 'x', slot: 's'}])).dead, 1);
   sql.close();
 });
 
-test('the cron enqueues each owner once per new publication, in bounded batches, and not again for the same one', async () => {
+test('the cron enqueues each owner once per quarter hour, in bounded batches, whatever the forecast does', async () => {
   const {sql, adapter} = database(), queue = producer(), env = {DB: adapter, TRIP_QUEUE: queue};
   addTrips(sql, 30, 3);   // 10 owners
-  assert.equal((await scheduleTripChecks(env, Date.now(), feed('7', 1))).action, 'settling');
-  assert.equal(queue.calls.length, 0, 'a publication younger than the settle time is left for the next run');
-  const published = feed('7');
-  const first = await scheduleTripChecks(env, Date.now(), published);
-  assert.equal(first.action, 'enqueued');
-  assert.equal(first.owners, 10);
+  const now = Math.floor(Date.now() / SLOT_MS) * SLOT_MS;
+  const first = await scheduleTripChecks(env, now + 3000);
+  assert.deepEqual(first, {action: 'enqueued', slot: new Date(now).toISOString(), owners: 10, batches: 1});
   assert.equal(queue.messages().length, 10);
-  assert.deepEqual(queue.messages()[0], {body: {owner: 'owner-00000', publication: first.publication}, contentType: 'json'});
-  assert.equal(sql.prepare('SELECT value FROM job_state WHERE key=?').get(STATE_KEY).value, first.publication);
-  assert.equal((await scheduleTripChecks(env, Date.now(), published)).action, 'unchanged');
-  assert.equal(queue.messages().length, 10, 'the same publication is queued once');
-  assert.equal((await scheduleTripChecks(env, Date.now(), feed('8'))).action, 'enqueued');
-  assert.equal(queue.messages().length, 20, 'the next publication queues the owners again');
-  assert.equal((await scheduleTripChecks(env, Date.now(), Promise.resolve(null))).action, 'no-feed');
+  assert.deepEqual(queue.messages()[0], {body: {owner: 'owner-00000', slot: first.slot}, contentType: 'json'});
+  assert.equal(sql.prepare('SELECT value FROM job_state WHERE key=?').get(STATE_KEY).value, first.slot);
+  assert.equal((await scheduleTripChecks(env, now + 9000)).action, 'unchanged', 'a cron that fires twice');
+  assert.equal((await scheduleTripChecks(env, now - 1)).action, 'unchanged', 'a late cron of an earlier quarter hour');
+  assert.equal(queue.messages().length, 10, 'the same quarter hour is queued once');
+  assert.equal((await scheduleTripChecks(env, now + SLOT_MS)).action, 'enqueued');
+  assert.equal(queue.messages().length, 20, 'the next quarter hour queues the owners again');
   sql.close();
 });
 
-test('a failed send releases the claim so the next cron run retries the publication', async () => {
+test('a send that fails halfway is made good by the next cron run', async () => {
   const {sql, adapter} = database();
-  addTrips(sql, 3);
-  sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(STATE_KEY, 'old@publication', new Date().toISOString());
-  const failing = producer({failAt: 0});
-  const {value} = await quietly(() => scheduleTripChecks({DB: adapter, TRIP_QUEUE: failing}, Date.now(), feed('9')));
+  addTrips(sql, 150);
+  const now = Date.now(), {value} = await quietly(() => scheduleTripChecks({DB: adapter, TRIP_QUEUE: producer({failAt: 1})}, now));
   assert.equal(value.action, 'enqueue-failed');
-  assert.equal(sql.prepare('SELECT value FROM job_state WHERE key=?').get(STATE_KEY).value, 'old@publication');
   const working = producer();
-  assert.equal((await scheduleTripChecks({DB: adapter, TRIP_QUEUE: working}, Date.now(), feed('9'))).action, 'enqueued');
-  assert.equal(working.messages().length, 3);
+  assert.equal((await scheduleTripChecks({DB: adapter, TRIP_QUEUE: working}, now + SLOT_MS)).action, 'enqueued');
+  assert.equal(working.messages().length, 150, 'every owner, also those already queued once');
   sql.close();
 });
 
 test('5,000 synthetic trips are enqueued in bounded batches, one message per owner', async () => {
   const {sql, adapter, queries} = database(), queue = producer(), env = {DB: adapter, TRIP_QUEUE: queue};
   addTrips(sql, 5000, 2);   // 2,500 owners
-  const scheduled = await scheduleTripChecks(env, Date.now(), feed('5000'));
+  const scheduled = await scheduleTripChecks(env);
   assert.equal(scheduled.action, 'enqueued');
   assert.equal(scheduled.owners, 2500);
   assert.equal(scheduled.batches, Math.ceil(2500 / SEND_BATCH));
@@ -244,15 +228,15 @@ test('5,000 synthetic trips are enqueued in bounded batches, one message per own
 test('without a queue binding the cron leaves trip checks to the manual job, which still pages through them', async () => {
   const {sql, adapter} = database(), env = {DB: adapter};
   addTrips(sql, 30);
-  assert.deepEqual(await scheduleTripChecks(env, Date.now(), feed('1')), {action: 'no-queue'});
-  assert.deepEqual(await scheduleTripChecks({TRIP_QUEUE: producer()}, Date.now(), feed('1')), {action: 'no-db'});
+  assert.deepEqual(await scheduleTripChecks(env), {action: 'no-queue'});
+  assert.deepEqual(await scheduleTripChecks({TRIP_QUEUE: producer()}), {action: 'no-db'});
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json({}, {status: 503});
   const pending = [];
   try {
     await quietly(() => worker.scheduled({}, env, {waitUntil: p => pending.push(p)}));
     await quietly(() => Promise.all(pending));
-    assert.equal(count(sql, 'job_state'), 0, 'no publication is claimed without a queue');
+    assert.equal(count(sql, 'job_state'), 0, 'no quarter hour is claimed without a queue');
     assert.equal(count(sql, 'alert_events'), 0, 'the cron itself checks no trips');
     const {value: page1} = await quietly(() => checkTrips(env));
     assert.equal(page1.checked, 25);
@@ -265,11 +249,11 @@ test('without a queue binding the cron leaves trip checks to the manual job, whi
   sql.close();
 });
 
-test('the cron handler queues checks when the binding is present', async () => {
+test('the cron handler queues checks when the binding is present, also when no forecast can be read', async () => {
   const {sql, adapter} = database(), queue = producer(), env = {DB: adapter, TRIP_QUEUE: queue};
   addTrips(sql, 4);
-  const at = new Date(Date.now() - 10 * 60000).toISOString(), original = globalThis.fetch;
-  globalThis.fetch = async url => String(url).endsWith('conditions/latest.json') ? Response.json({completed_at: at, published_at: at, run_id: '77'}) : Response.json({}, {status: 503});
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({}, {status: 503});
   const pending = [];
   try {
     const {lines} = await quietly(async () => { await worker.scheduled({}, env, {waitUntil: p => pending.push(p)}); await Promise.all(pending); });

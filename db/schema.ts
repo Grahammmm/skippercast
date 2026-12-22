@@ -14,6 +14,8 @@ export const trips=sqliteTable('trips',{
   // window and the exports taken. Null on trips saved before the planner.
   launchPoint:text('launch_point'),targets:text('targets'),plan:text('plan'),
   status:text('status').notNull().default('planned'),updatedAt:text('updated_at'),
+  // 0025: how they go (server/trip-zones.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
+  travelMode:text('travel_mode'),
 },t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.

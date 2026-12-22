@@ -89,7 +89,8 @@ test('public habitat endpoint is region-pinned and rejects a cross-region produc
     assert.equal((await worker.fetch(request('habitat?region=morro-bay'),{FEEDS:feedBucket()})).status,503);
   }finally{globalThis.fetch=original;}
 });
-test('outbox produces one in-app event for repeated checks and does not silently skip a missed final',async()=>{
+test('outbox produces one in-app event for repeated checks and does not silently skip a missed final',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-10T20:00:00Z')});
   const {sql,adapter}=database(),env={DB:adapter};const originalFetch=globalThis.fetch;
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(Date.now()+2*86400000));
   sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-1','alice','morro-bay','north','reef',date,7,13,8,12,3,new Date().toISOString());
@@ -97,7 +98,7 @@ test('outbox produces one in-app event for repeated checks and does not silently
   try{
     const first=await checkTrips(env);assert.equal(first.changes,1);assert.equal(first.in_app,1);
     const second=await checkTrips(env);assert.equal(second.changes,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM alert_events').get().n,1);
-    sql.prepare('UPDATE trips SET date=?,created_at=?').run('2026-01-01','2025-12-30T12:00:00.000Z');const missed=await checkTrips(env);assert.equal(missed.changes,1);
+    t.mock.timers.setTime(Date.parse('2026-11-12T17:00:00Z'));const missed=await checkTrips(env);assert.equal(missed.changes,1);
     assert.equal(sql.prepare("SELECT kind FROM alert_events WHERE kind='missed-final'").get().kind,'missed-final');
   }finally{globalThis.fetch=originalFetch;sql.close();}
 });
