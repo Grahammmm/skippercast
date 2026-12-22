@@ -1,0 +1,1 @@
+- Where a USGS southern-California tile holds only a coarse grid resampled to 1 m, later map releases use the finer NOAA survey there instead. Released maps are unchanged until rebuilt.
