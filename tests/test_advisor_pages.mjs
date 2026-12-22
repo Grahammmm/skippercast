@@ -1099,6 +1099,24 @@ dbTest('P2: robots.txt follows the advisor sitemap\'s gate: preview alone keeps 
   }
 });
 
+// AGE-6621: a skipper's reply links to the boat page, so it opens with texting; the private web chat is not offered on it.
+dbTest('ADVISOR_TEXTING_OPEN: boat pages show advisor boats without the chat, under their own cache key', async () => {
+  noCache();
+  const {db} = seed();
+  const {flagsVersion} = await import('../server/routes/advisor.ts');
+  const held = {...ON, DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'}, open = {...held, ADVISOR_TEXTING_OPEN: 'true'};
+  assert.equal((await get('/boats/sea-example', held)).status, 404);
+  const response = await get('/boats/sea-example', open), page = await response.text();
+  assert.equal(response.status, 200); assert.match(page, /Verified boat/);
+  for (const chat of ['/chat.html', 'advisor-chat', 'data-advisor-cta']) assert.ok(!page.includes(chat), chat);
+  // The port page has its own switch: no link to a 404.
+  assert.ok(!page.includes('href="/ports/')); assert.equal((await get('/ports/morro-bay', open)).status, 404);
+  assert.match(await (await get('/boats/sea-example', {...open, PUBLIC_PAGES_ENABLED: 'true'})).text(), /href="\/ports\/morro-bay"/);
+  assert.ok((await (await get('/boats/sea-example', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
+  const fleet = {FLEET_ENABLED: 'true'};
+  assert.equal(new Set([held, open, {...ON, DB: db}].map(env => flagsVersion({...env, ...fleet}, 'v'))).size, 3, 'a flipped switch never serves the other page from the cache');
+});
+
 dbTest('without a number the call to action opens the web chat', async () => {
   noCache();
   const {db} = seed();

@@ -587,8 +587,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done(comment ? [] : [sayNone('global_cap')], 'global_cap');
   }
 
-  // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview.
-  const toolSettings = {...settings, preview: webInviteOn(env)};
+  // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview. The preview is the web chat's:
+  // a text answered beside it (ADVISOR_TEXTING_OPEN) gets the public prompt and tools.
+  const toolSettings = {...settings, preview};
   const tools = comment ? toolsForRole(contact, toolSettings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, toolSettings);
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const approach = tools.some(tool => tool.name === 'get_approach');
