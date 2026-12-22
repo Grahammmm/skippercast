@@ -122,7 +122,7 @@ dbTest('stage 0: the daily message cap answers once a day and keeps the counter 
   inbound(sql, 'yesterday', {ago: 60 * 20, status: 'done'});   // 2026-10-02 21:00 local: not today
   const first = await run(env, contactRow(sql), inbound(sql, 'one more'));
   assert.equal(first.intent, 'capped');
-  assert.deepEqual(texts(first), ["You've reached today's message limit. Ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt"]);
+  assert.deepEqual(texts(first), ["You've reached today's message limit. Ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt Reply STOP to end all texts."]);
   assert.deepEqual([contactRow(sql).messages_today, contactRow(sql).messages_day], [4, '2026-10-03']);
   const second = await run(env, contactRow(sql), inbound(sql, 'and another'));
   assert.deepEqual(second, {actions: [], intent: 'capped'}, 'the capped reply goes out once a day');
@@ -142,7 +142,7 @@ dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "
   seen(all.sql);
   const swamped = (await quiet(() => run(all.env, contactRow(all.sql), inbound(all.sql, 'any lingcod around the rock?'), {fetcher: api.fetcher}))).value;
   assert.equal(swamped.intent, 'global_cap');
-  assert.deepEqual(texts(swamped), ["I'm swamped right now. Try again in a bit, or see https://skippercast.com/?s=txt"]);
+  assert.deepEqual(texts(swamped), ["I'm swamped right now. Try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   assert.equal(api.requests.length, 0);
   const counter = all.sql.prepare("SELECT count FROM request_limits WHERE id LIKE 'global:advisor-llm:%'").get();
   assert.equal(counter.count, 1, 'the request_limits UPSERT counted the attempt');
@@ -231,7 +231,145 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
   }
   for (const text of ['stop by the dock at noon', 'where do I stop for bait', 'no more wind please', 'no more rockfish', 'stop sending the rockfish report to my deckhand', "don't stop texting me",
     'stop posting my photos', 'Stop, the bite is on', 'Stop. What time is high tide?', 'We had to stop. No more texts from the deckhand yet', 'thanks', 'please, thanks', '...', 'I said stop at the bait shop', 'unsubscribe from the rockfish', 'how do I stop texts?', 'no more texts?', 'cancel?', 'can you cancel?', 'season end?', 'the bite just quit', 'stop all the rockfish talk', 'can you stop at the bait shop?', 'can you text me the tides?', "I don't want any more rockfish", 'will you message me when it opens?', 'leave me a limit', 'remove me a hook', 'Baja', 'de baja', 'marea baja', 'no más viento', 'no quiero más jurel',
-    'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '']) assert.equal(parseCommand(text), null, text);
+    'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '¿Alto?', '']) assert.equal(parseCommand(text), null, text);
+});
+
+test('a clear opt-out inside a longer message is STOP; the same words refused, about someone else, or about part of the texts are not', () => {
+  const optOut = {
+    en: ['My trip is over so please stop. Thanks!', 'I never signed up. Please stop', 'Too many texts, please stop', 'I want to stop getting these messages', 'I no longer wish to receive messages from you',
+      'These texts have to stop!!', 'make the texts stop', 'I revoke my consent to be texted', 'We moved to Ohio, just leave me alone', 'you can stop texting me now, season is over', 'If you dont stop texting me im calling my lawyer',
+      'why wont you people quit? stop texting me', 'My number changed, take the number off your texting list', 'please dont text this phone ever again', 'Great info on the lingcod but dont text me anymore',
+      'I sold the boat and I dont want any more texts', 'I am no longer interested in getting your messages', 'ok thats enough, unsubcribe me please', 'opt me out of all this', 'Hi, my husband signed me up. Please remove me.', 'No, stop texting me', 'I want zero texts', 'no texts at all please',
+      'hey u guys stop txting me ok', 'delete my # please', 'I need you to stop messaging me', 'I told you to stop texting me', 'I said, please stop texting me', 'We are done here, please stop texting me', 'No thanks, stop', 'I asked you to stop', 'Wrong number. Stop.', 'STOP. Thanks, Sam', 'stop\nSent from my phone', 'Please stop and remove me', 'STOP and unsubscribe', 'Please stop reaching out to this number',
+      'STOP\n\nSent from my iPhone', 'STOP\r\n\r\nGet Outlook for iOS', 'Stop\nSent via the Samsung Galaxy S22', 'Stop\nDave', 'STOP\nThanks\nDave', "Unsubscribe\n-- \nPat O'Neil Jr.\n(805) 555-0142",
+      'do not text', "Don't text.", 'cancel my subscription', "I'm no longer interested", 'No longer interested, thanks',
+      // The advisory review of #4825.
+      'this is spam, stop', "you're texting me too much, stop", 'unsuscribe', 'unsubcribe', 'Unsubscibe please', 'un-subscribe', 'unsub', 'stopp', 'stpo', 'thanks for the help but please stop texting me', 'Thanks for all your help. Stop', 'I revoke my consent to text me',
+      // A reason is not a limit, whatever time or number it names.
+      'I sold the boat, please stop', 'You text me twice a day, please stop', 'enough is enough, please stop', 'I dont want to keep getting these, please stop', 'I get these when Im asleep, please stop', 'I signed up for this stuff by mistake, please stop', 'If you can, please stop',
+      'From now on, stop texting me', 'Once again, stop texting me', 'Before I report you, stop texting me', 'If I report you will you quit? Please stop texting me', 'stop texting me, for good', 'Stop texting me, for the last time', 'I never asked for this, stop', 'wrong person, stop',
+      // Nothing here asks to keep a part.
+      'Stop texting me, you keep texting me', 'Text me again and I call my lawyer. Stop texting me', 'Sorry but I want you to stop texting me', 'Stop texting me, but thanks', 'I sold the boat\nThanks, stop', 'Stop texting me or I will report you'],
+    es: ['Quiero dejar de recibir mensajes', 'Vendí el barco, déjenme en paz', 'Quítenme de su lista por favor', 'Hola, ya no me escriban, vendí el barco', 'Basta de mensajes, gracias', 'no me vuelvan a mandar mensajes', 'Me pueden dar de baja del servicio?', 'Alto\n\nEnviado desde mi iPhone'],
+  };
+  for (const [language, texts] of Object.entries(optOut)) for (const text of texts) {
+    assert.equal(parseCommand(text), 'stop', text);
+    assert.equal(optOutLanguage(text), language, text);
+  }
+  const refused = ["Please don't ever stop texting me", 'I never asked you to stop texting me', "I don't think you should stop texting me", 'No quiero dejar de recibir mensajes', 'I dont want you to stop texting me', 'please dont cancel my texts', "don't unsubscribe me", 'do not remove my number', 'no dejen de mandarme mensajes', 'no quiero que dejen de mandarme mensajes'];
+  const others = ['My wife wants you to stop texting me. She is not on the boat', "A bait shop won't even stop texting me", 'Will the switch stop texting?', 'Mi amigo dice que quiere darse de baja', 'Mi esposa quiere que me den de baja', 'Remove me, Dave is running the boat tomorrow', 'My buddy wont stop texting me about salmon', 'my wife told me to stop texting', 'My son said, "Please stop texting me."', 'they said please stop texting me', 'the deckhand said stop sending him messages', 'I cant stop texting my buddies about this bite', 'the seals wont leave me alone', 'they dont text me back at the landing',
+    'I never text while driving, call you later', 'I dont text anymore, just call the landing for me', 'mi compa no deja de mandarme mensajes', 'I dont text', 'remove me from the crew of the Sea Wren', 'take me off the crew list for the Sea Wren'];
+  const partly = ['No more texts, just the fishing alerts please', 'Please stop sending texts and keep the weather alerts on', 'No más mensajes, solo alertas del tiempo', 'I revoke consent, for posting boat photos only', 'stop texting me please until the season opens', 'stop texting me, except when a rule changes', 'no more texts please before noon', 'Dont text me before 6am', "don't text me right now, I'm driving", 'no me mandes mensajes ahorita, voy manejando', 'stop texting me at night, mornings are fine', 'dont text me until the wind drops', 'stop sending me the wind for Half Moon Bay, I moved to Morro Bay', 'no me mandes mensajes largos', 'Dont text my crew, just me',
+    'too many texts, please stop. Send me weather alerts instead', 'Send me the tides instead. Please stop', 'stop texting me, but if a storm comes give me a call', 'Unsubscribe me. Let me know if rockfish closes', 'Unsubscribe me. Tell me if rockfish closes', 'stop texting me, leave the red ones on', 'No más mensajes. Las alertas del tiempo están bien', 'Deja de escribirme, pero mándame el clima', 'Stop texting me\nJust the tides please'];
+  // Reviews of #4825: the request ends the texts, and what follows or comes first keeps some of them. Every way to say STOP.
+  const requests = ['Stop texting me', 'No more texts please', 'take me off your list', 'please stop', 'pls unsubscribe', 'stop'];
+  const wishes = ['keep weather alerts', 'send weather alerts', 'weather alerts are fine', 'only closures', 'text me if a rule changes', 'I still want the forecast', 'leave the weather alerts on', 'you can send trip reminders', 'I want the weather ones',
+    'Continue sending weather alerts', 'I love the weather alerts', 'Weather alerts please', 'Tell me when a season opens', 'You can still send the counts', 'Just the closures', 'I still want the salmon ones', 'Only the salmon ones'];
+  for (const a of requests) for (const b of wishes) partly.push(`${a}, but ${b}`, `${a} but ${b}`, `${a}, ${b}`, `${a} and ${b}`, `${a}. ${b}`, `${a}\n${b}`, `${b}, but ${a}`, `${b}, ${a}`, `${b} and ${a}`, `${b} but ${a}`, `${b}. ${a}`, `${b}\n${a}`);
+  // A limit in time or number keeps the rest, on either side of the request.
+  const later = ['After Christmas', 'When I get home', 'If the season closes', 'Whenever its raining', 'Once crab closes', 'As soon as crab closes', 'Starting Monday', 'On Sundays', 'On the weekends', 'During work hours', 'Tomorrow', 'Tonight', 'Next week', 'At night', 'From Friday', 'I fish Saturday, so after that', 'If you have no salmon news'];
+  const limits = ['just for tonight', 'for now', 'at least for this week', 'only on weekends', 'just this week', 'at least until Monday', 'for the winter', 'once a week is plenty', 'I want to keep getting the salmon ones'];
+  const after = ['less often please', 'fewer would be nice', 'weekly is better', 'start again Monday', 'try back tomorrow', 'once a day max', 'for a few days', 'maybe for a month'];
+  for (const a of requests) {
+    for (const b of later) partly.push(`${b}, ${a}`, `${b} ${a.replace(/^stop$/, 'stop texting me')}`);
+    for (const b of limits) partly.push(`${a}, ${b}`, `${a}. ${b}`, `${b}, ${a}`, `${b}. ${a}`);
+    for (const b of after) partly.push(`${a}, ${b}`);
+  }
+  const fishing = ['My retrieve is twitch, twitch, stop', 'Reel five turns, stop', 'they bit all morning, then, stop', 'heading to the bus, stop', 'Not biting, stop at the next spot', 'Too rough, stop at noon?', 'I want to sub squid for anchovy', 'We want to go, stop at noon', 'Thanks for the tips', 'delete the number on my report', 'remove the hook from my line', 'drop the line to 200 feet', 'cancel my trip for Saturday', 'We have to stop at noon, please advise', 'text me when the bite stops', 'quita mi foto del reporte', 'dont share my number with anyone',
+    'cancel my subscription to the tide magazine', 'no longer interested in halibut', 'Stop\nby the dock at noon', 'Stop. Morro Bay', 'Stop - Avila', 'Going to Avila\nDave', 'Sent from my kayak'];
+  const help = ['Stop! We are taking on water.', 'Stop. The boat is sinking.', 'Engine is on fire. Please stop', 'Alto. Hay una persona en el agua.', 'Stop! The bite is on', 'We are taking on water, get me out of this', 'stuck on the rocks, somebody take me off this thing', 'I am on the reef, please take me off',
+    'Stop\nThe boat is sinking', 'I need help, stop', 'no help here, please stop', 'STOP\nMAN DOWN', 'STOP\nDAD IS NOT MOVING', 'Stop\nmy dad is not moving', 'Stop\nCapsized', 'STOP\nDAD FELL', 'STOP\nMan Overboard\nDave', 'Stop\nMan Down'];   // the model decides, with danger first
+  const asked = ['Checked my phone. No messages. Send it again', 'how do I stop texts?', 'what happens if I unsubscribe?', 'did my texts stop?', 'should I stop texting you counts?', 'no texts yesterday?', 'I got no more texts from you yesterday, what happened?', 'My phone died. No messages came through. What was the count?'];
+  for (const text of [...refused, ...others, ...partly, ...fishing, ...help, ...asked]) assert.equal(parseCommand(text), null, text);
+  // It runs on every stored text, before anything else: long and repetitive input must stay cheap.
+  const started = performance.now();
+  for (const part of ['stop sending me any all more of these ', 'take me off of all the any every ', 'I dont want you to stop texting me ', 'please ', ', ', 'dont ', 'stop. ', 'never send me any more ', 'any more ', 'dont want to stop ', '\n', '\n-', '-', '\nAb Cd ', "Ab'"])
+    for (const lead of ['', 'never send me ', 'I dont want ', 'take me off '])
+      parseCommand(lead + part.repeat(Math.ceil(4000 / part.length)) + 'fish counts');
+  assert.ok(performance.now() - started < 2000, `${performance.now() - started} ms`);
+});
+
+// AGE-6621: a text that may mean danger is never read as an opt-out by its words. As people type it, with no apostrophes and bad spelling.
+test('which messages may mean danger, and which are fishing talk in the same words', async () => {
+  const {mayBeDanger} = await import('../server/advisor/danger.ts');
+  const danger = ['SOS', 'pls help', 'help the boats upside down', 'need coast gaurd right now off san onofre', 'please help us were out here off oxnard', 'someone is yelling for help', // asking
+    'sinkin fast. three kids aboard', 'kayak flipped cant get back in', 'boat is on fire', 'smoke coming from the engine', 'theres water in the boat and its rising', 'we ran aground', 'were going under',      // the boat
+    'engine died and we are drifting toward the rocks', 'motor quit 8 miles out', 'anchor wont hold and we are heading for the reef',
+    'lost in fog cant see the harbor', 'im getting blown offshore', 'stuck on the sandbar with two kids', 'trapped by the tide', 'too tired to swim back',                                                  // adrift, cut off
+    'man overbord orange jacket', 'my dad fell in and I dont see him', 'big wave knocked my wife in', 'he hasnt come back up', 'kid choking on the boat cant make a sound', 'my son is choking on my sandwich', 'man down man down', 'he isn\u2019t breathing',       // people
+    'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua'];
+  const fishing = ['what sinking line for surfperch', 'fast sinking jig', 'the bite is on fire', 'fire up the engine at 5', 'is there an emergency rockfish closure', 'coast guard approved vests',
+    'should I bleed lingcod before icing', 'do blood worms work', '4 stroke or 2 stroke kicker?', 'fishing the flood tide', 'lost my rig on the rocks', 'my phone fell in the water', 'my kid fell in love with fishing',
+    'my engine died last week, any mechanics?', 'the boat is going down to avila tomorrow', 'reel broke down, help me pick a new one', 'help me rig for lingcod', 'help with a knot',
+    'drifting for rockfish', 'the lings are choking the jigs', 'they were choking on my swimbait', 'ask the old man down the dock', 'smoke a lingcod', 'this bite gave me a heart attack', 'swamped at work, is saturday good', 'what\u2019s biting in Morro Bay', 'thanks!', 'Stella Mar', ''];
+  assert.deepEqual(danger.filter(m => !mayBeDanger(m)), []);
+  assert.deepEqual(fishing.filter(mayBeDanger), []);
+  // Words about the past or about staying safe never switch the check off: the danger may be in the other half.
+  const past = ['last year this never happened but the boat is sinking', 'my cousin capsized here two years ago and now hes missing', 'last trip was fine, today dad has chest pains', 'trying to avoid the rocks but we are taking on water',
+    'flipped my kayak last year', 'how do I avoid capsizing'];
+  assert.deepEqual(past.filter(m => !mayBeDanger(m)), []);
+
+  // The same people also say "stop": the model reads those, whichever half comes first. A reason that only sounds bad is still an opt-out.
+  for (const text of danger) for (const both of [`Stop texting me. ${text}`, `${text}. No more texts please`]) assert.equal(parseCommand(both), null, both);
+  for (const text of ['My dad passed away, take me off your list', 'phone is dying, stop texting me', 'Had knee surgery and sold the skiff. Please unsubscribe me', 'Too seasick for this, no more texts please', 'I lost my job so please stop sending me texts', 'I fell in love with fly fishing. Please stop texting me'])
+    assert.equal(parseCommand(text), 'stop', text);
+});
+
+// The text may have asked to opt out in words only the model can read. When the model gives no answer, the reply says how to.
+dbTest('a reply that is not an answer ends with how to stop the texts, but not on the web', async () => {
+  const OWN = 'I think we are finished here, lose the digits';
+  const none = {status: 200, body: {content: [], stop_reason: 'end_turn', usage: {}}};
+  const slow = async () => { throw Object.assign(Error('timed out'), {name: 'TimeoutError'}); };
+  const cases = {
+    'no key': [{}, 'warming_up'],
+    'past the message cap': [{ANTHROPIC_API_KEY: 'k', ADVISOR_DAILY_MESSAGES_PER_CONTACT: '0'}, 'capped'],
+    'past the model cap': [{ANTHROPIC_API_KEY: 'k', ADVISOR_DAILY_LLM_PER_CONTACT: '0'}, 'capped'],
+    'everybody past the model cap': [{ANTHROPIC_API_KEY: 'k', ADVISOR_GLOBAL_DAILY_LLM: '0'}, 'global_cap'],
+    'a model that times out': [{ANTHROPIC_API_KEY: 'k'}, 'tool_loop', slow],
+    'a model that says nothing': [{ANTHROPIC_API_KEY: 'k'}, 'not_understood', fakeApi(Array(8).fill(none)).fetcher],
+  };
+  const people = {sms: {channel: 'sms'}, instagram_dm: {phone_hash: null, phone_enc: null, ig_sid: 'g1', channel: 'instagram_dm'}, web: {phone_hash: null, phone_enc: null, web_session: 'w'.repeat(64), channel: 'web'}};
+  for (const [name, [vars, key, fetcher]] of Object.entries(cases)) for (const [channel, who] of Object.entries(people)) for (const language of ['en', 'es']) {
+    const {ig_sid, ...contact} = who, {sql, env} = setup({contact: {...contact, language}, env: vars});
+    if (ig_sid) sql.prepare('UPDATE advisor_contacts SET ig_sid=?').run(ig_sid);
+    seen(sql);
+    const {value} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? 'ya terminamos con esto, busquen a otro' : OWN), {fetcher}));
+    const [text] = texts(value), label = `${name}, ${channel}, ${language}`, line = ` ${t(language, 'stop_line')}`;
+    assert.equal(texts(value).length, 1, label);
+    assert.ok(text.startsWith(t(language, key).split('{{')[0]), `${label}: ${text}`);
+    assert.equal(text.endsWith(line), channel !== 'web', label);
+    assert.equal(/STOP/.test(text), channel !== 'web', label);
+  }
+});
+
+dbTest('an opt-out only the model can read: its stop_texts call gives the same result as STOP, whatever else it called or wrote', async () => {
+  const OWN = 'I think we are finished here, lose the digits', call = (name, input = {}) => ({type: 'tool_use', id: `t-${name}`, name, input});
+  assert.equal(parseCommand(OWN), null);
+  const reply = (stop_reason, ...content) => ({status: 200, body: {content, stop_reason, usage: {input_tokens: 5, output_tokens: 2}}});
+  const say = {type: 'text', text: 'Sure, you are off the list. By the way, rockfish is open.'};
+  const rounds = Array.from({length: 4}, () => reply('tool_use', call('get_species', {species_key: 'lingcod'})));
+  const cases = {
+    'alone': [reply('tool_use', call('stop_texts'))],
+    'after some text and another tool': [reply('tool_use', say, call('update_profile', {home_port: 'morro-bay'}), call('stop_texts'))],
+    'before another tool': [reply('tool_use', call('stop_texts'), call('escalate', {reason: 'complaint'}))],
+    'after four rounds of tools': [...rounds, reply('tool_use', call('stop_texts'))],
+    'cut off at the token limit': [reply('max_tokens', say, call('stop_texts'))],
+  };
+  for (const [name, responses] of Object.entries(cases)) for (const [language, body] of [['en', OWN], ['es', 'Hola, ya estuvo con esto, busquen a otro para los avisos']]) {
+    const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    let result;
+    await quiet(async () => { result = await run(env, contactRow(sql), inbound(sql, body), {fetcher: api.fetcher}); });   // their first text: no welcome either
+    assert.deepEqual([result.intent, result.actions], ['stop', [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: t(language, 'stop_done')}]], `${name}, ${language}`);
+    assert.equal(api.remaining(), 0, `${name}: no call after it`);
+    assert.ok(result.usage.input_tokens > 0, 'the spend is still recorded');
+  }
+  // Where it is not offered, a model that names it anyway stops nobody.
+  const web = setup({contact: {phone_hash: null, phone_enc: null, web_session: 'w'.repeat(64), channel: 'web'}, env: {ANTHROPIC_API_KEY: 'k'}});
+  const api = fakeApi([reply('tool_use', call('stop_texts')), reply('end_turn', {type: 'text', text: 'ok'})]);
+  let result;
+  await quiet(async () => { result = await run(web.env, contactRow(web.sql), inbound(web.sql, OWN, {channel: 'web'}), {fetcher: api.fetcher}); });
+  assert.ok(!result.actions.some(a => a.type === 'set_status'));
+  assert.ok(!api.requests[0].tools.some(tool => tool.name === 'stop_texts') && !api.requests[0].system[0].text.includes('stop_texts'));
 });
 
 dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word for word)', async () => {
@@ -243,9 +381,9 @@ dbTest('STOP, START, HELP replies and actions (HELP is the runbook wording, word
   assert.deepEqual(h, {actions: [{type: 'send_text', text: help}], intent: 'help'});
   assert.equal(t('en', 'help'), help);
   const s = await run(env, contactRow(sql), inbound(sql, 'STOP'));
-  assert.deepEqual(s, {actions: [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe."}], intent: 'stop'});
+  assert.deepEqual(s, {actions: [{type: 'set_status', status: 'stopped'}, {type: 'send_text', text: "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911."}], intent: 'stop'});
   const es = await run(env, contactRow(sql), inbound(sql, 'alto'));
-  assert.equal(texts(es)[0], 'SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos.', 'a Spanish command answers in Spanish');
+  assert.equal(texts(es)[0], 'SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos. En una emergencia, llama al 911.', 'a Spanish command answers in Spanish');
   sql.prepare("UPDATE advisor_contacts SET status='stopped'").run();
   const start = await run(env, contactRow(sql), inbound(sql, 'START'));
   assert.equal(start.intent, 'start');
@@ -310,7 +448,7 @@ dbTest('a second Spanish message in a row stores es', async () => {
   inbound(sql, '¿Qué está picando en Morro Bay hoy?', {ago: 3, status: 'done'});
   const result = await quiet(() => run(env, contactRow(sql), inbound(sql, '¿Y cómo está el mar para el sábado?')));
   assert.deepEqual(result.value.actions.find(a => a.type === 'contact_update'), {type: 'contact_update', fields: {language: 'es'}});
-  assert.equal(texts(result.value).at(-1), 'SkipperCast se está preparando. Vuelve a escribir pronto.');
+  assert.equal(texts(result.value).at(-1), 'SkipperCast se está preparando. Vuelve a escribir pronto. Responde STOP para darte de baja.');
 });
 
 // ---- stage 2 ----------------------------------------------------------------------------
@@ -394,6 +532,7 @@ dbTest('text admin fallback: only the configured admin-test contact, only ok/no 
 dbTest('notifyAdmin texts the admin-test contact for new skipper and media reviews only, once per review', async () => {
   const {sql, db, env} = setup({contact: {id: ADMIN_ID, role: 'admin-test'}, env: {ADVISOR_ADMIN_CONTACT_ID: ADMIN_ID}});
   const angler = 'c2', at = iso(T0);
+  inbound(sql, 'hi', {contact: ADMIN_ID, status: 'done', ago: 60});
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(angler, 'h2', 'ENC2', 'imessage', at, at, at);
   const msg = inbound(sql, 'photo', {contact: angler, status: 'queued'});
   const ch = recorder();
@@ -520,6 +659,41 @@ for (const file of engineFixtures) {
     assert.equal(result.usage.turns, api.requests.length);
   });
 }
+
+// AGE-6621: thinking counts toward max_tokens, so a reply can stop mid-sentence, before any text, or inside a tool call.
+dbTest('an answer the model could not finish is never sent: the person gets the check-back line and a person gets a review', async () => {
+  const {ESCALATION_REASONS} = await import('../server/advisor/tools/escalate.ts');
+  const say = text => ({type: 'text', text}), rules = id => ({type: 'tool_use', id, name: 'get_rules', input: {species: 'lingcod'}});
+  const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
+  const later = 'Let me check on that and get back to you. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si estás en peligro inmediato, llama al 911 ahora/};
+  const escalate = reason => reply('tool_use', {type: 'tool_use', id: 'e1', name: 'escalate', input: {reason}});
+  for (const [name, responses, want, review, language = 'en'] of [
+    ['mid-sentence', [reply('max_tokens', say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off'],
+    ['while thinking', [reply('max_tokens', {type: 'thinking', thinking: '', signature: 's'})], later, 'cut_off'],
+    ['inside a tool call', [reply('max_tokens', say('Let me look at the rules.'), rules('t1'))], later, 'cut_off'],
+    ['after a tool ran', [reply('tool_use', say('Checking the rules.'), rules('t1')), reply('max_tokens', say('Lingcod is open, but'))], later, 'cut_off'],
+    ['sending them to 911', [reply('max_tokens', say('Call 911 now. Put on your life jacket and'))], help.en, 'cut_off'],
+    // First aid that a finished reply may give word for word: cut off, its next words could be the condition on it.
+    ...['Call 911 now. Start CPR', 'Call an ambulance immediately and start CPR.', 'Call 911 and start CPR. Continue until first responders arrive.', 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.']
+      .map(text => [text, [reply('max_tokens', say(text))], help.en, 'cut_off']),
+    ...['Llama al 911 ahora. Inicia la RCP', 'Llama a una ambulancia e inicia la RCP.'].map(text => [text, [reply('max_tokens', say(text))], help.es, 'cut_off', 'es']),
+    ['claiming help was called', [reply('max_tokens', say("I've alerted the Coast Guard and"))], help.en, 'cut_off'],
+    // The model asked for a review first. Our lines for a finished turn (no receipt, a refusal, the end of abuse) do not replace the check-back line.
+    ...ESCALATION_REASONS.map(reason => [`after a review for ${reason}`, [escalate(reason), reply('max_tokens', say('Thanks for telling me. I will'))], later, `cut_off,${reason}`]),
+    ['911 after a review', [escalate('needs_human'), reply('max_tokens', say('Call 911 now. Start CPR'))], help.en, 'cut_off,needs_human'],
+    ['control: finished', [reply('end_turn', say('The bar is rough today.'))], 'The bar is rough today.', null],
+  ]) {
+    const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    seen(sql);
+    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? '¿es seguro salir con mi lancha hoy?' : 'is it safe to take my skiff out past the harbor mouth?'), {fetcher: api.fetcher}));
+    assert.equal(api.remaining(), 0, name);
+    const sent = texts(result);
+    assert.equal(sent.length, 1, name);
+    if (typeof want === 'string') assert.equal(sent[0], want, name); else assert.match(sent[0], want, name);
+    assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), review ?? '', name);
+    assert.ok(result.actions.every(a => !a.acknowledge), name);
+  }
+});
 
 dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
   const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'}, env: {ADVISOR_WEB_INVITE: 'test'}});
@@ -685,8 +859,9 @@ dbTest('tools are filtered by role: anglers never see skipper tools; offer_text_
 });
 
 dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish brief line only in the private preview; a saved mode shows in the brief', async () => {
-  const turn = async (env, mode = null) => {
-    const {sql, env: e} = setup({contact: {home_port: 'morro-bay'}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
+  const WEB = {phone_hash: null, phone_enc: null, web_session: 'session', channel: 'web'};
+  const turn = async (env, mode = null, who = WEB) => {
+    const {sql, env: e} = setup({contact: {home_port: 'morro-bay', ...who}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
     seen(sql);
     if (mode) sql.prepare('UPDATE advisor_contacts SET fishing_mode=? WHERE id=?').run(mode, 'c1');
     const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
@@ -696,11 +871,15 @@ dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish bri
   };
   const off = await turn({});
   assert.ok(!off.tools.includes('get_approach') && !off.prompt.includes('HOW THEY FISH') && !off.brief.includes('how they fish'));
-  assert.equal(off.prompt, systemPrompt('en'), 'outside the preview the cached prompt is byte for byte unchanged');
+  assert.equal(off.prompt, systemPrompt('en', {stop: false}), 'outside the preview the cached prompt is byte for byte unchanged');
   const on = await turn({ADVISOR_WEB_INVITE: 'invite-code'});
   assert.ok(on.tools.includes('get_approach') && on.prompt.includes('HOW THEY FISH'));
   assert.match(on.brief, /- how they fish: not given yet/);
   assert.match((await turn({ADVISOR_WEB_INVITE: 'invite-code'}, 'spear')).brief, /- how they fish: spearfishing or freediving \(spear\)/);
+  // AGE-6621: a text answered while the web chat is private gets the public prompt and tools, not the preview's.
+  const text = await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'}, null, {});
+  assert.equal(text.prompt, systemPrompt('en')); assert.ok(!text.tools.includes('get_approach') && !text.brief.includes('how they fish'));
+  assert.ok((await turn({ADVISOR_WEB_INVITE: 'invite-code', ADVISOR_TEXTING_OPEN: 'true'})).tools.includes('get_approach'), 'the web preview keeps its own');
 });
 
 dbTest('the hard-stop signal aborts the model call', async () => {
@@ -751,7 +930,7 @@ dbTest('consumer: STOP then START through the engine; nothing is sent while stop
   const go = async body => { const m = inbound(sql, body, {status: 'queued'}); await quiet(() => consumeAdvisor(batchOf(m.id), env, {channel: ch, handler: engineHandler, now: () => T0})); return m; };
   await go('STOP');
   assert.equal(contactRow(sql).status, 'stopped');
-  assert.deepEqual(ch.sent.map(m => m.text), ["SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe."]);
+  assert.deepEqual(ch.sent.map(m => m.text), ["SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911."]);
   await go('what is biting');
   assert.equal(ch.sent.length, 1, 'silence while stopped');
   await go('START');
@@ -1251,5 +1430,5 @@ dbTest('runInline with the engine: a new contact without an API key gets the war
   const ch = recorder();
   const m = inbound(sql, 'hi', {status: 'queued'});
   await quiet(() => runInline(env, m.id, {channel: ch, handler: engineHandler}));
-  assert.deepEqual(ch.sent.map(x => x.text), ['SkipperCast is warming up. Check back soon.']);
+  assert.deepEqual(ch.sent.map(x => x.text), ['SkipperCast is warming up. Check back soon. Reply STOP to end all texts.']);
 });

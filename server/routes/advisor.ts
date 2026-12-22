@@ -5,7 +5,7 @@
 // path such as /ports/x never falls through to the static site while dark.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
-import {gate, boatsGate, pagesGate, advisorPublicOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
+import {gate, boatsGate, pagesGate, advisorPublicOn, advisorTextingOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {advisorSettings} from '../advisor/settings.ts';
 import {relayState} from '../advisor/relay.ts';
@@ -722,10 +722,12 @@ export const pageCacheKey = (url: URL, language: PageLanguage, version: string):
 /**
  * CF-33: the pages version with the flags that change a page's content, so flipping
  * FLEET_ENABLED (or the advisor while the fleet is on) is a cache miss. Unchanged while the
- * fleet is off, so the advisor's keys stay as they were.
+ * fleet is off, so the advisor's keys stay as they were. Texting beside a private web chat
+ * (AGE-6621) shows boats without the chat, so it has its own key.
  */
 export const flagsVersion = (env: Env, version: string): string =>
-  (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '');
+  (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '')
+  + (advisorTextingOn(env) && !advisorPublicOn(env) ? ':texting' : '');
 
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
@@ -794,7 +796,7 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env), places: publicPagesSettings(env).enabled, weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
+  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorTextingOn(env), places: publicPagesSettings(env).enabled, weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });
 

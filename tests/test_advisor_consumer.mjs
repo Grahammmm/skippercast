@@ -19,7 +19,9 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, releaseHeld, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
-  WARM_UP_TEXT, STILL_WORKING_TEXT, APOLOGY_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+  WARM_UP_TEXT, STILL_WORKING_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+
+const APOLOGY = (await import('../server/advisor/strings.ts')).noAnswer('en', 'apology', 'imessage');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const T0 = Date.parse('2026-10-03T15:00:00Z');
@@ -222,7 +224,7 @@ dbTest('dead letters: acked, inbound failed, one apology per contact per hour', 
   assert.deepEqual(batch.messages.map(m => m.outcome), ['ack', 'ack', 'ack']);
   assert.deepEqual(dead, {dead: 3, failed: 2, apologies: 1});
   assert.equal(row(sql, 'in1').status, 'failed'); assert.equal(row(sql, 'in2').status, 'failed');
-  assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY_TEXT]);
+  assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY]);
   assert.equal(ch.sent[0].id, await outboundId('in1', 'error'));
   assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, new Date(T0).toISOString());
   // Within the hour: no second apology. After it: one more.
@@ -266,7 +268,7 @@ dbTest('the 45 s hard stop: the signal aborts, "Still working" is sent once, one
   const second = await run(2);
   assert.equal(second.outcome, 'ack', 'the one retry also timed out: give up');
   assert.equal(row(sql, 'in1').status, 'failed');
-  assert.deepEqual(ch.sent.map(m => m.text), [STILL_WORKING_TEXT, APOLOGY_TEXT], '"Still working" is not repeated');
+  assert.deepEqual(ch.sent.map(m => m.text), [STILL_WORKING_TEXT, APOLOGY], '"Still working" is not repeated');
 });
 
 dbTest('runInline processes one message without a queue; a failure goes straight to the apology', async () => {
@@ -275,7 +277,7 @@ dbTest('runInline processes one message without a queue; a failure goes straight
   assert.equal(result.done, 1); assert.equal(row(sql, 'in1').status, 'done'); assert.deepEqual(ch.sent.map(m => m.text), [WARM_UP_TEXT]);
   const other = setup(), ch2 = channel();
   const failed = (await quiet(() => runInline({...ON, DB: other.db}, 'in1', {channel: ch2, handler: async () => { throw Error('boom'); }}))).value;
-  assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY_TEXT]);
+  assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY]);
 });
 
 dbTest('without a channel (before TA-C1) a send is recorded failed, the turn still completes', async () => {
@@ -302,10 +304,12 @@ dbTest('the Worker queue() routes advisor batches and records a queue_batch poin
 // ---- fishing friend slice P2: while the private preview invite is set, only the web chat is answered ----
 
 const PREVIEW = {...ON, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'};
+const TEXTING_OPEN = {...PREVIEW, ADVISOR_TEXTING_OPEN: 'true'};   // AGE-6621: texting runs beside the private chat
 
 dbTest('P2: queued work from a text channel is dropped unanswered during the private preview (no handler call); without the invite it runs', async () => {
-  for (const [env, expected] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [ON, 'done']]) {
-    const {sql, db} = setup(), ch = channel();
+  for (const [env, expected, name] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [TEXTING_OPEN, 'done'], [ON, 'done'],
+    [TEXTING_OPEN, 'dropped', 'instagram'], [ON, 'done', 'instagram']]) {   // opening texting does not open Instagram
+    const {sql, db} = setup(), ch = Object.assign(channel(), name ? {name} : {});
     let called = false;
     const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
     await quiet(() => consumeAdvisor(batch, {...env, DB: db}, {channel: ch, handler: async () => { called = true; return {actions: [{type: 'send_text', text: 'hi'}], intent: 'chat'}; }}));
@@ -317,7 +321,7 @@ dbTest('P2: queued work from a text channel is dropped unanswered during the pri
 });
 
 dbTest('P2: dead letters send no apology by text during the private preview; the control still apologises', async () => {
-  for (const [env, apologies] of [[PREVIEW, 0], [ON, 1]]) {
+  for (const [env, apologies] of [[PREVIEW, 0], [TEXTING_OPEN, 1], [ON, 1]]) {
     const {sql, db} = setup(), ch = channel();
     const {value} = await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: 'in1'}]), {...env, DB: db}, {channel: ch, now: () => T0}));
     assert.equal(row(sql, 'in1').status, 'failed');
@@ -326,13 +330,14 @@ dbTest('P2: dead letters send no apology by text during the private preview; the
   }
 });
 
-dbTest('P2: held outbound texts are not released during the private preview (they still age out)', async () => {
-  for (const [env, released] of [[PREVIEW, 0], [ON, 1]]) {
-    const {sql, db} = setup(), ch = channel();
+dbTest('P2: held outbound texts are not released during the private preview or while replies are off (they still age out)', async () => {
+  const quietly = {...TEXTING_OPEN, ADVISOR_REPLIES_ENABLED: 'false'};   // AGE-6621: the soft switch sends nothing
+  for (const [env, skipped] of [[PREVIEW, 'private-preview'], [quietly, 'replies-off'], [TEXTING_OPEN, null], [ON, null]]) {
+    const {sql, db} = setup(), ch = channel(), released = skipped ? 0 : 1;
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,error,created_at) VALUES('h1','c1','out','imessage','later','held','relay-down',?)`).run(new Date(T0 - 60000).toISOString());
     const {value} = await quiet(() => releaseHeld({...env, DB: db}, {channelFor: () => ch, sleep: async () => {}}, T0));
     assert.equal(value.released, released); assert.equal(ch.sent.length, released);
-    assert.equal(value.skipped, released ? null : 'private-preview');
+    assert.equal(value.skipped, skipped);
     assert.equal(row(sql, 'h1').status, released ? 'sent' : 'held');
   }
 });

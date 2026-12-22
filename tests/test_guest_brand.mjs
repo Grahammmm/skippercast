@@ -100,5 +100,8 @@ test('guest branding keeps install identity, noindex, saved guides and original 
     assert.ok(html.includes('https://skippercast.com/skippercast-preview.jpg'),path);
     assert.ok(html.includes('noindex'),path);
     assert.doesNotMatch(html,/art\/mark\.svg/);
+    // The rules page has no date, area or species choice, so no link offers one.
+    assert.doesNotMatch(html,/date and area|rules\?species/);
+    if (path.startsWith('species/')) assert.match(html,new RegExp('href="'+scope+'rules">Official rules <svg'),path);
   }
 });

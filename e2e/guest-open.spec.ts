@@ -72,6 +72,38 @@ test.describe('guest app with a missing file', () => {
     onlyMissing(pageErrors);
   });
 
+  // The starter can arrive after the first failure. The guard must not reload the page while it fetches.
+  test('a planner file that keeps dropping under the port list is fetched before the page reopens', async ({page, pageErrors}) => {
+    const seen = await missing(page, scope, 'none.js', () => false), file = await active('outlook');
+    let asked = 0, dropped = () => {};
+    const first = new Promise<void>(done => { dropped = done; });
+    await page.route(`**${scope}${file}`, route => { dropped(); return ++asked < 8 ? route.abort('connectionreset') : route.fallback(); });
+    await page.route(`**${scope}${await active('slow-start')}`, async route => { await first; await page.waitForTimeout(200); return route.fallback(); });
+    await page.goto(scope);
+    await expect.poll(() => seen.loads, {timeout: 40_000}).toBe(2);
+    expect(asked, 'fetched until it arrived, then reopened').toBeGreaterThan(7);
+    await page.getByRole('button', {name: /^Morro Bay/}).first().click();
+    await expect(page).toHaveURL(/place=morro-bay/);
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
+    expect(seen.loads).toBe(2);
+    onlyMissing(pageErrors);
+  });
+
+  // The list can show without the planner. It must not stay up when no port in it can open.
+  test('a planner file that stays missing under the port list ends in the message, after a single reload', async ({page, pageErrors}) => {
+    let gone = true;
+    const seen = await missing(page, scope, await active('outlook'), () => gone);
+    await page.goto(scope);
+    await expect(page.getByRole('alert')).toHaveText('Part of this page did not load. We may be updating the site. Wait a minute, then try again.');
+    await page.waitForTimeout(2500);
+    expect(seen.loads, 'no reload loop').toBe(2);
+    gone = false;
+    await page.getByRole('button', {name: 'Try again'}).click();
+    await page.getByRole('button', {name: /^Morro Bay/}).first().click();
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
+    onlyMissing(pageErrors);
+  });
+
   test('without session storage the page never reloads by itself', async ({page, pageErrors}) => {
     await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('blocked', 'SecurityError'); }}));
     const seen = await missing(page, scope, await active('outlook'), () => true);

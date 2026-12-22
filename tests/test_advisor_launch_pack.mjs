@@ -144,7 +144,7 @@ dbTest('a DELETE more than 24 hours after FORGET ME deletes nothing', async () =
 
 dbTest('ADVISOR_GLOBAL_DAILY_COLD is one cap across link codes, crew invitations and admin invites; 0 stops them all; a new day resets it', async () => {
   const {sql, db} = advisorDatabase(), keys = await deriveKeys(KEY);
-  const ask = async (kind, n, cap, now = T0) => checkOutbound(db, {globalDailyCold: cap}, {kind, recipientHash: await phoneHash(keys, `+1805555${n}`), origin: `from-${n}`, now});
+  const ask = async (kind, n, cap, now = T0) => checkOutbound(db, {globalDailyCold: cap, coldInvites: true}, {kind, recipientHash: await phoneHash(keys, `+1805555${n}`), origin: `from-${n}`, now});
   for (const [kind, n] of [['link_code', 1001], ['crew_invite', 1002], ['admin_invite', 1003]]) {
     assert.deepEqual(await ask(kind, n, 0), {ok: false, reason: 'global'}, `${kind} with a cap of 0`);
     const verdict = await ask(kind, n, 3);
@@ -314,7 +314,7 @@ async function eraseRace(arrivals, {status = 'active', channel = 'sms', fail = (
 dbTest('an ordinary text that lands between the erase\'s read and its batch opts nobody out, whatever words are in it', async () => {
   const {COMMANDS, parseCommand} = await import('../server/advisor/intents.ts');
   const words = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
-  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} it`, `re${word}`, `is it ${word}?`])]) {
+  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} at noon`, `re${word}`, `is it ${word}?`])]) {
     assert.notEqual(parseCommand(body), 'stop', body);
     const race = await eraseRace([body]), result = await race.erase();
     assert.equal(race.batches(), 2, `${body}: read again, then erased`);

@@ -93,6 +93,7 @@ export const clockText = englishClock;
  * 6 am) and before noon, from the current hour on when the date is today; once
  * the morning has passed, the hours ending by sunset (or 6 pm). Epoch
  * ms, ascending. `covered` says whether the candidates reach the date at all.
+ * The hours have no gaps, and a morning runs to noon as its label says: an hour no candidate has is listed, for the caller to count as missing.
  */
 export function windowHours(candidates: readonly number[], date: string, tz: string, sunrise: string | null, sunset: string | null, now: Date): {hours: number[]; label: string | null; covered: boolean; bounds?: readonly [number, number]} {
   const riseMs = sunrise ? Date.parse(sunrise) : NaN, setMs = sunset ? Date.parse(sunset) : NaN;
@@ -102,18 +103,42 @@ export function windowHours(candidates: readonly number[], date: string, tz: str
   const onDate = [...candidates].filter(ms => local(ms, tz).date === date).sort((a, b) => a - b);
   const on = onDate.filter(ms => ms >= from && afterRise(ms) && beforeSet(ms));
   const label = (hours: number[], end: string) => `${clockText(hours[0]!, tz)}–${end}`;
+  const filled = (hours: number[], end: number): number[] => {
+    const out = [...hours];
+    for (let ms = hours[0]!; ms < end; ms += HOUR) if (!hours.some(at => at >= ms && at < ms + HOUR)) out.push(ms);
+    return out.sort((a, b) => a - b);
+  };
   const morning = on.filter(ms => local(ms, tz).hour < WINDOW_END_HOUR);
-  if (morning.length) return {hours: morning, label: label(morning, 'noon'), covered: true, bounds: [morning[0]!, morning[0]! + (WINDOW_END_HOUR - local(morning[0]!, tz).hour) * HOUR]};
-  return {hours: on, label: on.length ? label(on, clockText(on.at(-1)! + HOUR, tz)) : null, covered: onDate.length > 0, ...(on.length ? {bounds: [on[0]!, on.at(-1)! + HOUR] as const} : {})};
+  if (morning.length) {
+    const noon = morning[0]! + (WINDOW_END_HOUR - local(morning[0]!, tz).hour) * HOUR;
+    return {hours: filled(morning, noon), label: label(morning, 'noon'), covered: true, bounds: [morning[0]!, noon]};
+  }
+  return {hours: on.length ? filled(on, on.at(-1)!) : on, label: on.length ? label(on, clockText(on.at(-1)! + HOUR, tz)) : null, covered: onDate.length > 0, ...(on.length ? {bounds: [on[0]!, on.at(-1)! + HOUR] as const} : {})};
 }
 
 const usable = (run: ModelRun | undefined, now: Date): run is ModelRun => !!run && finite(run.issued) && now.getTime() - run.issued * 1000 <= RUN_MAX_MS && run.issued * 1000 - now.getTime() <= HOUR;
 
+/**
+ * The hours these timestamps span, ascending, with the ones missing between them. Listing one model's hours alone hid rough water when it
+ * skipped an hour another model had, and an hour in none was not counted as missing. A jump of over a week is a broken timestamp, not a gap.
+ */
+function everyHour(listed: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const time of [...new Set(listed)].sort((a, b) => a - b)) {
+    const last = out.at(-1);
+    if (last !== undefined && time - last <= 7 * 24 * HOUR) for (let t = last + HOUR; t < time; t += HOUR) out.push(t);
+    out.push(time);
+  }
+  return out;
+}
+
 /** The feed's hourly epochs (ms) and one FeedHour reader over its usable runs; runs with no issue time or over 36 h old read as missing. */
 export function feedReader(f: ConditionsForecast, now: Date): {times: number[]; read: (ms: number) => FeedHour; oldestMs: number | null} {
   const runs = Object.fromEntries(['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].map(id => [id, f.models[id]]).filter(([, run]) => usable(run as ModelRun | undefined, now)) as [string, ModelRun][]);
-  const clock = (runs.gfs_global ?? runs.ecmwf_ifs025)?.data as {hourly?: {time?: unknown}} | undefined;
-  const times = Array.isArray(clock?.hourly?.time) ? (clock!.hourly!.time as unknown[]).filter(finite).map(t => t * 1000) : [];
+  const listed = (data: unknown): number[] => { const times = (data as {hourly?: {time?: unknown}} | undefined)?.hourly?.time; return Array.isArray(times) ? times.filter(finite).map(t => t * 1000).filter(ms => Number.isFinite(new Date(ms).getTime())) : []; };
+  // Any wind model opens the list; then every model that read() scores adds its hours, so none can end the morning early for the others.
+  const windy = [runs.gfs_global, runs.ecmwf_ifs025].some(run => listed(run?.data).length > 0);
+  const times = windy ? everyHour(Object.values(runs).flatMap(run => listed(run.data))) : [];
   const issued = Object.values(runs).map(run => run.issued as number);
   const at = (id: string, key: string, unit: string, epoch: number) => {
     const run = runs[id];
@@ -288,7 +313,7 @@ export function profileVerdict(brief: Brief, now: Date, tz: string, lang: Langua
   const graded: readonly GradedHour[] = (p === 'shore' ? brief.shore?.hours : p === 'spear' ? brief.spear?.hours : brief.kayak?.hours) ?? [];
   const byMs = new Map(graded.map(h => [Date.parse(h.at), h]));
   const {hours, label, covered, bounds} = windowHours([...byMs.keys()].filter(Number.isFinite), brief.date, tz, brief.sunrise, brief.sunset, now);
-  const rows = hours.map(ms => ({ms, hour: byMs.get(ms)!, grade: GRADE[byMs.get(ms)!.verdict] ?? 'unknown' as DayVerdict}));
+  const rows = hours.map(ms => { const hour = byMs.get(ms); return {ms, hour: hour!, grade: GRADE[hour?.verdict ?? ''] ?? 'unknown' as DayVerdict}; });
   const rated = rows.filter(row => row.grade !== 'unknown');
   if (!rated.length) return {verdict: 'unknown', limit: c.unknown(rows.length ? 'noProfileWindow' : covered ? 'noDaylight' : 'noForecast'), held: null, window: label, windowBounds: bounds, score: null, basis: p, agreement: null};
   const worst = rated.reduce((a, b) => RANK[b.grade] > RANK[a.grade] ? b : a);

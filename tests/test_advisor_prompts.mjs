@@ -15,7 +15,7 @@ globalThis.DEPLOYMENT = json('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 
-const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE, PREVIEW_RULES} = await import('../server/advisor/prompts/system.ts');
+const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE, STOP_RULE, PREVIEW_RULES} = await import('../server/advisor/prompts/system.ts');
 const {EXAMPLES, examplesFor} = await import('../server/advisor/prompts/examples.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {statesRuleNumber} = await import('../server/advisor/engine.ts');
@@ -42,6 +42,15 @@ test('the prompt is stable per language (so caching works) and tells the model t
   assert.notEqual(systemPrompt('en'), systemPrompt('es'));
   for (const p of ['{{link:port:<port-id>}}', '{{link:species:<species-key>}}', '{{link:boat:<boat-slug>}}', '{{link:rules}}', '{{link:rules:<species-key>}}', '{{link:map:<port-id>}}', '{{link:home}}'])
     assert.ok(systemPrompt('en').includes(p), p);
+});
+
+test('AGE-6621: the opt-out rule comes before the format and evidence rules, and is gone where stop_texts is not offered', () => {
+  for (const language of ['en', 'es']) {
+    const full = systemPrompt(language), without = systemPrompt(language, {stop: false});
+    assert.ok(full.indexOf('OPT-OUT') > 0 && full.indexOf('OPT-OUT') < full.indexOf('\nFORMAT\n'));
+    assert.equal(without, full.replace(STOP_RULE, ''));
+    assert.ok(!without.includes('stop_texts'));
+  }
 });
 
 test('P2: only private preview swaps the text-link FUNNEL line for dated rules guidance', () => {

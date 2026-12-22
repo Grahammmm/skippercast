@@ -1,18 +1,18 @@
 --- a/app.js
 +++ b/app.js
-@@ -79,7 +79,7 @@
+@@ -81,7 +81,7 @@
  let watches={};
  let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
  const wide=matchMedia('(min-width:760px)');
 -let stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
 +let tapped, stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
- let switchedHabitat=false;
+ let switchedHabitat=false,coastLost=false;
  // The last unsuccessful manual check belongs to the open place, even
  // when Notifications redraws the screen at the next minute.
-@@ -166,14 +166,16 @@
- 
- // Start the planner alongside the directory and any linked forecast.
- const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js')]);
+@@ -172,14 +172,16 @@
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js'),
+   import('./outlook.js'),import('./highlights.js'),import('./source-links.js'),
+   import('./catalog/fishing-v1.js'),import('./catalog/fishing-score.js'),import('./catalog/seasons.js')]);
 -// A module that failed to download stays failed in this page. Reopen it
 -// (scripts/guest/slow-start.js). The files that did arrive are kept.
 +// The page's own guard (scripts/guest/open-guard.js) retries, then reloads once.
@@ -30,7 +30,7 @@
  });
  // A directory link can change the fragment while those imports are in
  // flight. Before the directory arrives, start() reads the latest URL.
-@@ -496,7 +498,7 @@
+@@ -502,7 +504,7 @@
      import('./picker.js').then(mod=>{
        picker=mod;
        if(page===generation)render(reset);
@@ -39,22 +39,32 @@
      return;
    }
    // A picker may finish loading after midnight. Keep the visitor’s
-@@ -592,10 +594,13 @@
+@@ -555,13 +557,14 @@
+       if(dialog.open)courseFailure=key;
+       else show(key);
+     };
+-    const unavailable=()=>{
++    const unavailable=error=>{
+       if(page!==generation)return;
+       stopMap?.();
+       stopMap=zoom=null;c.pick=marks=undefined;
+       element('spots').textContent='';
+       root.querySelector('#chart+.spot-pin')?.remove();
+       finish?.();
++      if(/import/i.test(error?.message))missing();
+       element('legend').textContent=tr('Map unavailable. Reconnect to open the overview.');
+       // Safari keeps a lost script lost until the page loads again.
+       const retry=root.querySelector('.map-actions>.link');
+@@ -618,6 +621,8 @@
            return;
          }
          if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
 +        // The button shows before the map can answer. Keep that tap, unless another followed.
 +        else if(tapped?.request===actionId)handle('pin:'+tapped.value);
        }
--    }).catch(()=>{
-+    }).catch(error=>{
-       if(page!==generation)return;
-       finish?.();
-+      if(/import/i.test(error?.message))missing();
-       element('legend').textContent=tr('Map unavailable. Reconnect to open the overview.');
-       if(incoming && !incoming.failed)warn('courseOffline');
-     });
-@@ -1104,7 +1109,7 @@
+     }).catch(unavailable);
+   }
+@@ -1183,7 +1188,7 @@
        return;
      case 'pin': {
        const pick=c.pick;
@@ -93,10 +103,10 @@
 +  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust<d.wind?null:d.gust,'kt')}
      ${measure('Rain',d.rain,'in')}${measure('Waves',d.feet,'ft')}</div>`;
  }
- 
+
 --- a/views.js
 +++ b/views.js
-@@ -103,7 +103,7 @@
+@@ -106,7 +106,7 @@
  }
  export function metrics(r) {
    return html`<div class="measures">

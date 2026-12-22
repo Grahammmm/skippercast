@@ -25,13 +25,18 @@
       },
       "guide": {
         "where": "The surf zone of open sandy beaches and pocket beaches. They also use bays and estuaries, in smaller numbers.",
-        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk.",
-        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods."
+        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and six for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two servings of surfperch for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
-        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -72,12 +77,15 @@
       "guide": {
         "where": "Shallow, wave-washed sand in Southern California, and sometimes shallow bays. The guide suggests casting near sand crab beds and learning to spot corbina feeding in the white water.",
         "when": "July to September. The guide suggests an incoming high tide, early in the morning or in the hour before dusk.",
-        "bait": null
+        "bait": null,
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving a week for everyone. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
-        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -116,11 +124,13 @@
       "guide": {
         "where": "Hard bottom such as rocky reefs, pipes and wrecks. They range north to Santa Cruz but are common only south of Point Conception.",
         "when": "They feed mainly at night. Spawning runs from April to September and peaks in June and July.",
-        "bait": "They eat crustaceans, squid, octopus and small fish."
+        "bait": "They eat crustaceans, squid, octopus and small fish.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving a week for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
-        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
+        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -170,7 +180,8 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -597,7 +608,8 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -647,7 +659,8 @@
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -686,12 +699,15 @@
       "guide": {
         "where": "Hard structure and kelp beds with crevices. They are most common from the intertidal zone to 20 feet. Young fish use tide pools.",
         "when": "CDFW names no best months. Open dates differ for shore and boat anglers, so start with the rules on this page. They spawn from January to March, most in January.",
-        "bait": null
+        "bait": null,
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/grass-rockfish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -740,7 +756,8 @@
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -790,7 +807,8 @@
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -831,14 +849,17 @@
       "guide": {
         "where": "Over rocky reefs and near steep slopes, in midwater as well as near the bottom. Young fish live near the surface.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from January through May.",
-        "bait": "Adults eat small fish such as anchovies, hake and lanternfish, plus small squid and shrimp-like animals."
+        "bait": "Adults eat small fish such as anchovies, hake and lanternfish, plus small squid and shrimp-like animals.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/yellowtail-rockfish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=213022&inline",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
         "https://www.fisheries.noaa.gov/species/yellowtail-rockfish",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -879,13 +900,16 @@
       "guide": {
         "where": "High rocky bottom, in midwater and near the bottom. They travel in schools.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page.",
-        "bait": "Adults eat small drifting crustaceans, and at times salps, small squid and anchovies."
+        "bait": "Adults eat small drifting crustaceans, and at times salps, small squid and anchovies.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/widow-rockfish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=213022&inline",
         "https://www.fisheries.noaa.gov/species/widow-rockfish",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -924,12 +948,15 @@
       "guide": {
         "where": "Rocky reefs and kelp forests, usually in shallow water.",
         "when": "CDFW names no best months, but says treefish feed at night. From a boat, the open dates for your area come first, so start with the rules on this page. They spawn in late winter.",
-        "bait": "They ambush crustaceans, mollusks and small fish near the bottom."
+        "bait": "They ambush crustaceans, mollusks and small fish near the bottom.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/treefish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -968,12 +995,15 @@
       "guide": {
         "where": "Rocky offshore reefs, so usually from a boat.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page.",
-        "bait": "They eat fish, krill, octopus and other small sea life."
+        "bait": "They eat fish, krill, octopus and other small sea life.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/starry-rockfish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1014,13 +1044,16 @@
       "guide": {
         "where": "Deep rocky reefs and canyons, so from a boat.",
         "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from March to September in Northern and Central California and from February through July in the south. In both areas most spawn in April.",
-        "bait": "They eat crustaceans and small fish."
+        "bait": "They eat crustaceans and small fish.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/greenspotted-rockfish/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1165,7 +1198,7 @@
         "where": "Muddy bottom near shore and in bays, often in cloudy water. It is mainly a shore fishery.",
         "when": "CDFW names no best months. They spawn from November to April, most in February and March.",
         "bait": "Small bottom animals, mainly amphipods, copepods and worms.",
-        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state tells everyone not to eat white croaker. In San Francisco Bay, it suggests no more than one serving a week for everyone. On open coast without its own local advice, it suggests no more than two servings a week for women aged 18 to 49 and children. Look up the advice for the place you fish."
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state tells everyone not to eat white croaker. In San Francisco Bay, it suggests no more than one serving a week for everyone. On open coast without its own local advice, it suggests no more than two servings a week for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/white-croaker/",
@@ -1173,14 +1206,15 @@
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
         "scientific": "Genyonemus lineatus",
         "size": "Up to 16 inches",
         "range": "Barkley Sound, British Columbia, to southern Baja California",
-        "depth": "Near shore; found to 420 feet"
+        "depth": "Most common from 10 to 426 feet; found to 781 feet"
       },
       "related": [
         "yellowfin-croaker",
@@ -1220,7 +1254,8 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1253,12 +1288,13 @@
         "bait": "They eat small crustaceans that swim in open water, small crabs and fish.",
         "how": "With hook and line, commonly from piers in Southern California.",
         "apart": null,
-        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings a week. Look up the advice for the place you fish."
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings a week. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/queenfish/false/",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1292,7 +1328,7 @@
       },
       "guide": {
         "where": "Open sandy beaches and pocket beaches, in the surf. They also use bays and estuaries, in smaller numbers. Females carrying young move into estuaries before they give birth.",
-        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group. It suggests an incoming high tide, early in the morning or in the hour before dusk. The state says stormy winter seas make them harder to fish for, so catches drop then.",
+        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group. It suggests an incoming high tide, early in the morning or in the hour before dusk. The state says stormy winter seas make them harder to fish for, so catches drop then. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
         "bait": "They eat mostly Pacific mole crabs (sand crabs), amphipods, skeleton shrimp and marine worms, and sometimes small fish. Anglers have reported them feeding on night smelt.",
         "how": "From the beach with hook and line. For light bait or grubs on a Carolina rig, the Central California guide suggests a 7- to 9-foot rod and casting near sand crab beds.",
         "apart": "Compare the back fin. On a redtail the longest spines stand well above the soft rays; on a calico surfperch the two are nearly equal. Barred surfperch have no red in the tail.",
@@ -1306,7 +1342,9 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1341,7 +1379,7 @@
       },
       "guide": {
         "where": "Shallow, sandy surf, rocky reefs and man-made structures. Beaches with some cobble and piers are where anglers take them.",
-        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group, not this fish alone. It suggests an incoming high tide, early in the morning or in the hour before dusk.",
+        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group, not this fish alone. It suggests an incoming high tide, early in the morning or in the hour before dusk. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
         "bait": "They eat small crustaceans, such as amphipods, sand crabs and shrimp.",
         "how": "With hook and line, from piers and beaches.",
         "apart": "Compare it with a redtail surfperch. A calico has a rounder body, spots as well as broken bars, and back-fin spines about as long as the soft rays. A redtail has much longer spines and usually has bars without spots.",
@@ -1354,7 +1392,9 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1388,7 +1428,7 @@
       },
       "guide": {
         "where": "Sandy beaches, rocks and piers in bays and close to shore. They appear to move into bays such as Humboldt Bay in summer.",
-        "when": "The state beach guides list October to June as the main surfperch months in Central California and September to May in Southern California. They cover surfperch as a group, not this fish alone. Walleye surfperch school most of the year and pair off to mate from October to December.",
+        "when": "The state beach guides list October to June as the main surfperch months in Central California and September to May in Southern California. They cover surfperch as a group, not this fish alone. Walleye surfperch school most of the year and pair off to mate from October to December. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
         "bait": "They eat mainly small crustaceans.",
         "how": "With hook and line, from piers and beaches. Fish caught in Northern California tend to be larger than those in the south.",
         "apart": "Silver surfperch look similar. Check the pelvic fins, the pair under the belly: walleye surfperch have black tips there and silver surfperch do not. Silver surfperch also usually have a pinkish tail.",
@@ -1402,7 +1442,9 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1436,7 +1478,7 @@
       },
       "guide": {
         "where": "Kelp forest, rocky reef, pier pilings and other structures, and sometimes open sand. They also use eelgrass in estuaries. Sea Grant describes them as a shallow-water fish, often found in the surf.",
-        "when": "Our sources give no best months for this fish. The state beach guides cover surfperch as a group, and list October to June in Central California and September to May in Southern California.",
+        "when": "Our sources give no best months for this fish. The state beach guides cover surfperch as a group, and list October to June in Central California and September to May in Southern California. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
         "bait": "Adults eat marine worms, crustaceans, snails and other mollusks.",
         "how": "With hook and line from piers, jetties, rocky shores, boats and kayaks. Divers also take them with spears.",
         "apart": "The name misleads: color runs from silvery or tan to orange-brown, to match the bottom. Look for the colored lips and the patch of large scales below the pectoral fin.",
@@ -1452,7 +1494,9 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1485,7 +1529,7 @@
       },
       "guide": {
         "where": "Shallow kelp, rocky reef, bays and estuaries. State life history tables put them mainly in water less than 55 feet deep.",
-        "when": "Our sources give no best months for this fish. The Central California beach guide lists October to June for surfperch as a group.",
+        "when": "Our sources give no best months for this fish. The Central California beach guide lists October to June for surfperch as a group. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
         "bait": "They eat brittle stars, fish eggs, bryozoans, clams and other bivalves, snails and sea urchins.",
         "how": "With hook and line.",
         "apart": "Look at the stripes. A striped seaperch has orange and blue stripes along its body and blue spots on its head. Rainbow surfperch are both barred and striped, with a dark spot on the anal fin and on the soft part of the back fin.",
@@ -1499,7 +1543,9 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1548,7 +1594,8 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1594,7 +1641,8 @@
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=151205",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1639,7 +1687,8 @@
         "https://www.fisheries.noaa.gov/species/pacific-skipjack-tuna",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1735,7 +1784,8 @@
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1781,7 +1831,8 @@
         "https://caseagrant.ucsd.edu/seafood-profiles/sablefish-black-cod",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1829,7 +1880,8 @@
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -1876,7 +1928,8 @@
         "https://www.aquariumofpacific.org/onlinelearningcenter/species/bat_ray",
         "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
         "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
-        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf"
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
