@@ -496,7 +496,7 @@ jobs:
       # Some Python is only started by Node tests, directly or in a shell script. Those tests run on this Python too.
       - name: Node tests that start Python
         if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
-        run: node --test $(grep -lE "python3?['\"]|'bash'" tests/test_*.mjs)
+        run: node --test $(grep -lE "python3?['\"]|bash'" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
         if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
