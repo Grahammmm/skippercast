@@ -35,7 +35,8 @@ Method, per area (the region config's port ``region``) and season:
    expected share is near zero, from reading as a huge ratio);
    ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
 5. **Depth limits.** A trip on a day when only one side of the legal depth line was open is evidence for that
-   side only (``depth``). Bands are made per port and open side, so trips under different limits never mix,
+   side only, and only when every species of the group it landed could be taken there; any other trip that day is
+   evidence only for water north of the limits (``depth``). Bands are made per port and open side, so trips under different limits never mix,
    and a block counts for a band only when some unprotected water in it was open to those trips.
 6. **Order.** ``survey_rank`` is the only order the map gives: the share of the season's shown blocks with a
    smaller survey samples x catch per angler (ties count half). It is the one ranking that was tested, as
@@ -105,7 +106,7 @@ class Trip:
     reach_nm: float
     anglers: int
     fish: int
-    side: str | None = None    # the side of the depth line that was open (``depth.SIDES``); None: no limit
+    side: str | None = None    # where its catch was open (``depth.SIDES`` or ``depth.OUTSIDE``); None: no limit
 
 
 @dataclass(frozen=True)
@@ -135,7 +136,7 @@ class Block:
     samples: int
     protected: float = 0.0     # share of the block inside mapped protected areas
     protected_areas: tuple[str, ...] = ()
-    sides: tuple[tuple[str, float], ...] = ()  # share of the block open under each one-sided depth limit
+    sides: tuple[tuple[str, float], ...] = ()  # share of the block open to trips of each ``Trip.side``
 
     def open_share(self, side: str | None) -> float:
         """The share neither protected nor on the closed side; asking for a side nobody measured raises."""
@@ -226,6 +227,7 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
             continue
         found = row.get("match") or {}
         fish = group_fish(row.get("catches") or (), group)
+        labels = [str(c["species"]) for c in row.get("catches") or () if group_fish([c], group) > 0]
         reach = trip_range(row.get("trip_type"), ranges)
         season = _season(str(row.get("date")), seasons)
         # An unknown owner is never counted as a distinct owner (it could be any of the others): the trip
@@ -240,7 +242,7 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
             continue
         trips.append(Trip(len(trips), str(found["vessel_id"]), str(found["operator_id"]),
                           port, season, reach, int(row["anglers"]), fish,
-                          rules.open_side(Date.fromisoformat(str(row["date"])), area_ports[port], reach) if rules else None))
+                          rules.open_side(Date.fromisoformat(str(row["date"])), area_ports[port], reach, labels) if rules else None))
     return trips, skipped
 
 
@@ -457,14 +459,17 @@ def protected_share(block: Block, areas: Iterable[Area]) -> tuple[float, tuple[s
 
 def side_shares(block: Block, areas: Iterable[Area], line: depth.Line) -> tuple[tuple[str, float], ...]:
     """The share of the block open under each one-sided limit: outside every area and on that side of the line.
-    North of the limits' own latitude both sides are open."""
+    North of the limits' own latitude both sides are open; ``OUTSIDE`` is the share there."""
+    from .depth import OUTSIDE
+
     holders, box = _holders(block, areas), _box(block)
     split = line.near(*box) or box[1] < line.south_of < box[3]
     points = _points(block) if holders or split else [(block.center[1], block.center[0])]
     free = [p for p in points if not (holders and holders(*p))]
     shore = [y >= line.south_of or line.shoreward(x, y) for x, y in free]
     sea = [y >= line.south_of or not line.shoreward(x, y) for x, y in free]
-    return ("shoreward", sum(shore) / len(points)), ("seaward", sum(sea) / len(points))
+    north = sum(y >= line.south_of for _, y in free)
+    return ("shoreward", sum(shore) / len(points)), ("seaward", sum(sea) / len(points)), (OUTSIDE, north / len(points))
 
 
 def screen_blocks(blocks: Iterable[Block], areas: Sequence[Area]) -> tuple[list[Block], int]:

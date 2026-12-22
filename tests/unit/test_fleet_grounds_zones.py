@@ -53,7 +53,7 @@ def area(name, *rings):
 
 FAR_AREA = area("Far Reserve", square(-130.0, 40.0, -129.0, 41.0))
 CRFS_URL, AREAS_URL, LINE_URL = (f"https://example.test/{name}/0" for name in ("crfs", "areas", "line"))
-SHORE_LIMIT = {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward"}
+SHORE_LIMIT = {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward", "open_species": "all"}
 
 
 def depth_rules(folder, *limits):
