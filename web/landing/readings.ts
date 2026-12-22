@@ -79,12 +79,18 @@ export function ageText(ms: number): string {
 export const feedPath = (url: string | undefined, region = DEFAULT_REGION): string =>
   url?.startsWith(RAW + 'conditions/') ? '/feeds/' + url.slice(RAW.length) : `/feeds/conditions/regions/${region}/latest.json`;
 
-/** The newest observation row with `key` in `unit`, and its time. */
+/** The least and most each reading can be, in the feed's units. Past these the feed is broken, and the reading is missing: the limits
+ *  the app's own brief and guest pages use (200 kt wind, 250 kt gusts, 125 ft seas, 60 s, -3 to 45 °C water, 30 ft tides). */
+const RANGE: Readonly<Record<string, readonly [number, number]>> = {WSPD: [0, 200 / KT_PER_MS], GST: [0, 250 / KT_PER_MS], SwH: [0, 125 / FT_PER_M], SwP: [1, 60], WTMP: [-3, 45]};
+const possible = (key: string, n: unknown): n is number => finite(n) && n >= (RANGE[key]?.[0] ?? -Infinity) && n <= (RANGE[key]?.[1] ?? Infinity);
+const MOST_TIDE_FT = 30;
+
+/** The newest observation row with a possible `key` in `unit`, and its time. */
 function newest(source: Source | undefined, key: string, unit: string): {row: Row; at: number} | null {
   const units = source?.data?.units ?? {};
   if (units[key] !== unit) return null;
   const observations = source?.data?.observations;
-  const rows = (Array.isArray(observations) ? observations : []).filter(r => r && (unit === '-' ? typeof r[key] === 'string' : finite(r[key]))).map(row => ({row, at: time(row.time)}));
+  const rows = (Array.isArray(observations) ? observations : []).filter(r => r && (unit === '-' ? typeof r[key] === 'string' : possible(key, r[key]))).map(row => ({row, at: time(row.time)}));
   return rows.filter(r => Number.isFinite(r.at)).sort((a, b) => b.at - a.at)[0] ?? null;
 }
 
@@ -122,10 +128,11 @@ export function buoyReadings(feed: unknown, region: RegionStations = {}, now = D
 
   const wind = newest(src('offshore'), 'WSPD', 'm/s');
   const speed = WIND_SPEED[u.wind], roundWind = (ms: number) => Math.round(ms * KT_PER_MS * speed.factor);
-  const gust = wind && finite(wind.row.GST) ? roundWind(wind.row.GST) : null;
+  // A gust below its own wind is not a reading.
+  const gust = wind && possible('GST', wind.row.GST) && wind.row.GST >= (wind.row.WSPD as number) ? roundWind(wind.row.GST) : null;
   const windFrom = wind && finite(wind.row.WDIR) ? compass(wind.row.WDIR as number) : null;
   const swell = newest(src('diablo-spectrum'), 'SwH', 'm');
-  const period = swell && finite(swell.row.SwP) ? `${Math.round(swell.row.SwP as number)} s` : null;
+  const period = swell && possible('SwP', swell.row.SwP) ? `${Math.round(swell.row.SwP as number)} s` : null;
   const none = t('landing.reading.none', lang);
   const water = newest(src('diablo'), 'WTMP', 'degC');
   const waterReading = (c: number) => {
@@ -161,7 +168,7 @@ export function tideReading(response: unknown, station: string, stationName?: st
   const data = (response as {data?: unknown})?.data;
   const rows = (Array.isArray(data) ? data as {t?: unknown; v?: unknown}[] : [])
     .map(r => ({at: coopsTime(r?.t), v: typeof r?.v === 'string' && r.v.trim() ? Number(r.v) : NaN}))
-    .filter(r => Number.isFinite(r.at) && Number.isFinite(r.v)).sort((a, b) => a.at - b.at);
+    .filter(r => Number.isFinite(r.at) && Math.abs(r.v) <= MOST_TIDE_FT).sort((a, b) => a.at - b.at);
   const last = rows.at(-1), first = rows[0];
   const trend = last && first && last.at - first.at >= 30 * 60000 ? (last.v - first.v > 0.05 ? 'rising' : last.v - first.v < -0.05 ? 'falling' : 'slack') : undefined;
   return {
