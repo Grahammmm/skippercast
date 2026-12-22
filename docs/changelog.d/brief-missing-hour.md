@@ -1,0 +1,1 @@
+- The day brief and the hour-by-hour table no longer skip an hour that one weather model leaves out. Rough water in that hour counts, and an hour with no forecast is said to be missing.

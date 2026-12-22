@@ -109,11 +109,26 @@ export function windowHours(candidates: readonly number[], date: string, tz: str
 
 const usable = (run: ModelRun | undefined, now: Date): run is ModelRun => !!run && finite(run.issued) && now.getTime() - run.issued * 1000 <= RUN_MAX_MS && run.issued * 1000 - now.getTime() <= HOUR;
 
+/**
+ * The hours these timestamps span, ascending, with the ones missing between them. Listing the wind model's hours alone hid rough water when it
+ * skipped an hour the wave model had, and an hour in neither was not counted as missing. A jump of over a week is a broken timestamp, not a gap.
+ */
+function everyHour(listed: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const time of [...new Set(listed)].sort((a, b) => a - b)) {
+    const last = out.at(-1);
+    if (last !== undefined && time - last <= 7 * 24 * HOUR) for (let t = last + HOUR; t < time; t += HOUR) out.push(t);
+    out.push(time);
+  }
+  return out;
+}
+
 /** The feed's hourly epochs (ms) and one FeedHour reader over its usable runs; runs with no issue time or over 36 h old read as missing. */
 export function feedReader(f: ConditionsForecast, now: Date): {times: number[]; read: (ms: number) => FeedHour; oldestMs: number | null} {
   const runs = Object.fromEntries(['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].map(id => [id, f.models[id]]).filter(([, run]) => usable(run as ModelRun | undefined, now)) as [string, ModelRun][]);
   const clock = (runs.gfs_global ?? runs.ecmwf_ifs025)?.data as {hourly?: {time?: unknown}} | undefined;
-  const times = Array.isArray(clock?.hourly?.time) ? (clock!.hourly!.time as unknown[]).filter(finite).map(t => t * 1000) : [];
+  const listed = (data: unknown): number[] => { const times = (data as typeof clock)?.hourly?.time; return Array.isArray(times) ? times.filter(finite).map(t => t * 1000).filter(ms => Number.isFinite(new Date(ms).getTime())) : []; };
+  const base = listed(clock), times = base.length ? everyHour([...base, ...listed(runs.ncep_gfswave016?.data)]) : [];
   const issued = Object.values(runs).map(run => run.issued as number);
   const at = (id: string, key: string, unit: string, epoch: number) => {
     const run = runs[id];

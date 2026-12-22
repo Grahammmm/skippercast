@@ -147,6 +147,11 @@ test('verdict source outside agreement additions is unchanged', async () => {
     [/alertSentence\(brief\.alerts, [^\n]*, limit\);/g, 'c.alert(alert.event, limit);']]) {
     assert.ok(added.test(source), String(added)); source = source.replace(added, before);
   }
+  // AGE-3645: only the list of hours changed: an hour the wind model skips is read from the wave model or counted as missing.
+  for (const [added, before] of [[/\/\*\*\n \* The hours these timestamps span[\s\S]*?\n\}\n\n/g, ''],
+    [/  const listed = [^\n]*\n  const base = [^\n]*\n/g, "  const times = Array.isArray(clock?.hourly?.time) ? (clock!.hourly!.time as unknown[]).filter(finite).map(t => t * 1000) : [];\n"]]) {
+    assert.ok(added.test(source), String(added)); source = source.replace(added, () => before);
+  }
   const stripped = source.replace(/, agreement: (?:staleAgreement \? null : agreement|null)/g, '').split('\n').filter(line => !/agreement|Agreement/.test(line)).join('\n');
   assert.equal(createHash('sha256').update(stripped).digest('hex'), 'f7e95b3fec90ff2f6e603f5e33305536270e12ebf48ef9e18c6005301147a196');
 });

@@ -313,3 +313,27 @@ test('SC1222-05 profile reason numbers convert, wording and decisions kept; unkn
   assert.equal(profileVerdict(day(['sea state uncertain (5 kt, 9 ft)']), NOW, TZ, 'en', U('kmh', 'm')).limit, 'Sea state uncertain (5 kt, 9 ft) at 8 am.');
   assert.equal(profileVerdict(b, NOW, TZ, 'en', U('kmh', 'm')).verdict, profileVerdict(b, NOW, TZ).verdict);
 });
+
+// ---- an hour one model's list lacks ----
+
+test('an hour the wind model skips still counts in the brief and the hourly table, and an hour in neither model is said to be missing', async () => {
+  const {hourlyTable} = await import('../web/hourly-table.ts');
+  const ten = hourAt(10), rough = {at: t => t === ten ? {wave_height: 12, wam: 12, wind_wave_height: 11} : {}};
+  const edit = (f, ids, change) => { for (const id of ids) { const h = f.models[id].data.hourly, n = h.time.indexOf(ten); for (const k of Object.keys(h)) h[k] = change(h[k], n); } return f; };
+  const cut = (values, n) => values.filter((_, i) => i !== n), models = ['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'];
+  const say = f => boatVerdict(brief(), f, NOW, TZ);
+  assert.equal(say(forecast(rough)).verdict, 'rough');
+  for (const [name, change] of [['missing', cut], ['repeated', (v, n) => [...v.slice(0, n + 1), ...v.slice(n)]], ['reversed', v => v.toReversed()], ['the list ends there', (v, n) => v.slice(0, n)]]) {
+    const f = edit(forecast(rough), ['gfs_global'], change), seen = say(f);
+    assert.deepEqual([seen.verdict, seen.window], ['rough', '8 am–noon'], name); assert.match(seen.limit, /10 am/, name);
+    const {rows} = hourlyTable(f, null, DATE, TZ, NOW);
+    assert.deepEqual([rows.length, rows[10].seas], [24, 12], name);
+  }
+  const gap = edit(forecast(), models, cut), held = say(gap);
+  assert.deepEqual([held.verdict, held.window], ['marginal', '8 am–noon']); assert.match(held.held, /1 of 4 hours/);
+  const row = hourlyTable(gap, null, DATE, TZ, NOW).rows[10];
+  assert.deepEqual([row.seas, row.wind, row.score], [null, null, null]);
+  // One broken timestamp invents no hours; with no wind model at all the brief is as before.
+  assert.equal(feedReader(edit(forecast(), ['ncep_gfswave016'], v => [...v, 9e11]), NOW).times.length <= TIMES.length + 1, true);
+  assert.deepEqual(feedReader(forecast({drop: ['gfs_global', 'ecmwf_ifs025']}), NOW).times, []);
+});
