@@ -329,7 +329,8 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
       }
       case 'forget': {
         // The confirmation goes out first: the send needs the number, which the delete removes (02 § forget me).
-        sends += await sendText(env, deps, contact, message.id, index, t(action.language, 'forget_done'));
+        // None to a stopped contact: STOP means no outbound of any kind, and Twilio would refuse it (21610).
+        if (contact.status === 'active') sends += await sendText(env, deps, contact, message.id, index, t(action.language, 'forget_done'));
         const removed = await forgetContact(db, env.ADVISOR_MEDIA, contact.id, new Date(clock(deps)));
         advisorLog('info', 'advisor_forget', {...removed});
         break;

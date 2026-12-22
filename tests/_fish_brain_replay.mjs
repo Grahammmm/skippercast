@@ -1,7 +1,8 @@
 // Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the dated Fish Brain replay the tests pin. The served catalog files
 // (catalog/advisor/fish-brain-{day,week,surf,beach-alerts,tides}.json) move to a later day with each morning re-freeze;
 // these copies keep the frozen 10 December 2026 day (issue 2026-12-08T19:37Z) that the outcome tests were written
-// against. pinReplay() makes the served modules (spot card, week, routes) read this copy for the rest of the test file.
+// against. pinReplay() makes the served modules (spot card, week, routes) read this copy, at a fixed clock,
+// for the rest of the test file.
 import {readFileSync} from 'node:fs';
 import {BOOK_PAGES, GROUNDFISH_PAGE, MPA_PAGES, RULES_PAGE} from '../server/advisor/fish-brain-rules-watch.ts';
 
@@ -12,9 +13,15 @@ export const replayFile = name => JSON.parse(readFileSync(new URL(`${REPLAY_DIR}
 export const replay1210 = () => ({day: replayFile('day'), week: replayFile('week'), surf: replayFile('surf'),
   beach_alerts: replayFile('beach-alerts'), tides: replayFile('tides')});
 
+/** The clock the replayed routes are served at. The tests approve the rule rows until 2026-12-31, so on the real clock the
+ *  Fish Brain route tests failed from Jan 1, 2027 Pacific, whatever the code did (AGE-915). */
+export const REPLAY_SERVED_AT = Date.parse('2026-12-21T20:00:00Z');
+
 export async function pinReplay() {
   const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
   useReplay(replay1210());
+  // The routes' module loads only where the test file has set the region globals; the others pass their own clock.
+  if (globalThis.REGIONS && globalThis.DEPLOYMENT) (await import('../server/advisor/fish-brain.ts')).fishBrainDeps.now = () => REPLAY_SERVED_AT;
 }
 
 /** Wave 2 rw: a day or week frozen from a test's own feeds (which carry no rules-inseason source, so it freezes the

@@ -438,6 +438,10 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
   if (contact.status === 'stopped') {
+    // Erasing needs no START (AGE-6621). Nothing may be sent to ask "are you sure?", so FORGET ME itself erases, and so does
+    // the DELETE we asked for before the STOP. The consumer sends no confirmation to a stopped contact.
+    if (message.channel !== 'instagram_comment' && (command === 'forget' || (command === 'delete' && await forgetAsked(db, contact.id, message.id, now, true))))
+      return done([{type: 'forget', language: contact.language === 'es' ? 'es' : 'en'}], 'forget');
     // No outbound of any kind until START (02 § STOP).
     if (command !== 'start') return done([], 'stopped');
   }
@@ -655,6 +659,14 @@ interface CommandContext {
   say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
 }
 
+/** Whether the last message before this one was a FORGET ME we answered within a day; `pastStop` looks past STOP and what was ignored after it. */
+async function forgetAsked(db: D1Database, contactId: string, messageId: string, now: number, pastStop = false): Promise<boolean> {
+  const last = await db.prepare(`SELECT intent FROM advisor_messages WHERE contact_id=? AND direction='in' AND id<>? AND created_at>=?
+    ${pastStop ? "AND COALESCE(intent,'') NOT IN ('stop','stopped')" : ''} ORDER BY created_at DESC, id DESC LIMIT 1`)
+    .bind(contactId, messageId, new Date(now - FORGET_WINDOW_MS).toISOString()).first<{intent: string | null}>();
+  return last?.intent === 'forget.ask';
+}
+
 /** Stage 1 (04 table). Returns null for a word that is only a command in context ("delete" without a pending "forget me", "yes" when active). */
 async function commandTurn(command: Command, c: CommandContext): Promise<EngineResult | null> {
   const {contact, settings, language, say} = c;
@@ -673,10 +685,7 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
     case 'forget':
       return {actions: [...c.languageUpdate, say('forget_ask')], intent: 'forget.ask'};
     case 'delete': {
-      const since = new Date(c.now - FORGET_WINDOW_MS).toISOString();
-      const last = await c.db.prepare("SELECT intent FROM advisor_messages WHERE contact_id=? AND direction='in' AND id<>? AND created_at>=? ORDER BY created_at DESC, id DESC LIMIT 1")
-        .bind(contact.id, c.message.id, since).first<{intent: string | null}>();
-      if (last?.intent !== 'forget.ask') return null;
+      if (!await forgetAsked(c.db, contact.id, c.message.id, c.now)) return null;
       return {actions: [{type: 'forget', language}], intent: 'forget'};
     }
     case 'export':
