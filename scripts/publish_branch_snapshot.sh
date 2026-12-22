@@ -6,8 +6,10 @@
 #       Make <dir> hold exactly what <branch> on origin holds now: a detached
 #       worktree of the published commit, or an empty repository when the branch
 #       does not exist yet. Re-running it after someone else published re-bases
-#       <dir> on their commit (and discards local changes). When HEAD matches
-#       origin, refuse local changes and leave the directory intact.
+#       <dir> on their commit (and discards local changes), but only in a <dir>
+#       that --load made here from this checkout; any other is refused intact.
+#       When HEAD matches origin, refuse local changes and leave the directory
+#       intact.
 #
 #   scripts/publish_branch_snapshot.sh <branch> <dir> <message>
 #       Commit everything in <dir> (git add -A: the directory IS the snapshot)
@@ -30,6 +32,29 @@ own_repo() {  # <dir> must be its own repository or worktree, never a folder ins
     echo "::error title=Feed branch::$1 is not a published-feed repository" >&2; return 1; }
 }
 
+# A reload wipes <dir>, so it needs proof that this checkout made it. --load writes one line, "<branch> <random id>
+# <real path>", in the git directory of <dir> and in this checkout's own. A folder of another checkout that was moved
+# or linked here brings its own line along, and that line is not in this checkout's list.
+made_note() { printf '%s/feed-staging\n' "$(git -C "$1" rev-parse --absolute-git-dir)"; }
+
+note_made() {  # <branch> <dir>
+  local line
+  line="$1 $(head -c 16 /dev/urandom | git hash-object --stdin) $(cd "$2" && pwd -P)"
+  printf '%s\n' "$line" >> "$(made_note .)"
+  printf '%s\n' "$line" > "$(made_note "$2")"
+}
+
+made_here() {  # <branch> <dir>
+  local line list
+  list=$(made_note .)
+  if [ ! -L "$2" ] && line=$(cat "$(made_note "$2")" 2>/dev/null) && [ "${line%% *}" = "$1" ] &&
+    [ "${line#* * }" = "$(cd "$2" && pwd -P)" ] && grep -qxF -- "$line" "$list" 2>/dev/null; then
+    return 0
+  fi
+  echo "::error title=Feed branch::$2 was not made by this checkout for $1; left as it is. Move it away before retrying" >&2
+  return 1
+}
+
 remote_head() {  # sha of origin's <branch>, or empty when it does not exist
   git ls-remote origin "refs/heads/$1" | cut -f1
 }
@@ -49,6 +74,7 @@ load() {
       return 0
     fi
     [ -n "$remote" ] || { echo "::error title=Feed branch::$branch vanished from origin; $dir still holds ${current:0:12}" >&2; return 1; }
+    made_here "$branch" "$dir"
     echo "::warning title=Feed branch::$branch moved on origin (${current:0:12} -> ${remote:0:12}); reloading $dir"
     git -C "$dir" fetch -q --depth=1 origin "refs/heads/$branch"
     git -C "$dir" checkout -q -f --detach FETCH_HEAD
@@ -69,6 +95,7 @@ load() {
     header=$(git config --get http.https://github.com/.extraheader || true)
     if [ -n "$header" ]; then git -C "$dir" config http.https://github.com/.extraheader "$header"; fi
   fi
+  note_made "$branch" "$dir"
 }
 
 publish() {
