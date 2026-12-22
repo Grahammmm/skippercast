@@ -1,0 +1,32 @@
+--- a/day.js
++++ b/day.js
+@@ -31,12 +31,27 @@
+ }
+ // Highs and lows alternate about every six hours. Where one tide of the day
+ // fades out they can be 17 hours apart, and one lost pair leaves at least 16.
+-// Nothing falls between 10 and 16, so a longer wait may be a lost pair.
++// Nothing falls between 10 and 16, so a longer wait may be a lost pair. A tide
++// that fades shrinks over days: its range to the power 2/3 changes evenly, so
++// carry the days around the gap to it. server/advisor/pages/tide-gap.ts has
++// the same rule.
++export function tideFades(turns,i) {
++  const a=turns[i-1],b=turns[i],wait=(b[0]-a[0])/3600,near=[];
++  if(a[1]===b[1] || wait<16 || wait>18)return false;
++  for(const side of [-1,1])for(let k=1,found=0;k<=3 && found<2;k++){
++    const day=side*k,from=a[0]+day*24.84*3600+5400,to=b[0]+day*24.84*3600-5400;
++    if(turns[0][0]>from || turns.at(-1)[0]<to)break;
++    const pair=turns.filter(([t])=>t>from && t<to);
++    if(pair.length===2){near.push([day,Math.abs(pair[0][2]-pair[1][2])**(2/3)]);found++;}
++  }
++  if(near.length<2 || !near.some(([,size])=>size<=.7**(2/3)))return false;
++  return near.reduce((sum,[x,size])=>sum+size*near.reduce((w,[z])=>z===x?w:w*z/(z-x),1),0)<=.3;
++}
+ export function tideHole(turns,from,to) {
+   const wait=12*3600;
+   return turns.length>0 && (turns[0][0]-from>wait || to-turns.at(-1)[0]>wait || turns.some(([t,kind],i)=>{
+     const prior=turns[i-1];
+-    return prior && t>from && prior[0]<to && (t-prior[0]>wait || kind===prior[1]);
++    return prior && t>from && prior[0]<to && (kind===prior[1] || t-prior[0]>wait && !tideFades(turns,i));
+   }));
+ }
+ export function firstWindow(t) {

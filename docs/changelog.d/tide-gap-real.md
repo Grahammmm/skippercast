@@ -1,0 +1,1 @@
+- The note that tide times may be missing no longer shows on most days when one tide really fades out, up to 18 days a year in the south.
