@@ -108,7 +108,7 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
   // Mid-sentence in English, only a place name keeps its capital: "striped bass", "California corbina", "China rockfish".
-  const spoken = language === 'en' && !/^(?:California|China|Pacific)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const spoken = language === 'en' && !/^(?:California|China|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
   const answers = (['where', 'when', 'bait', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>

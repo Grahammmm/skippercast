@@ -975,6 +975,227 @@
         "white-croaker",
         "spotted-bass"
       ]
+    },
+    "red-rock-crab": {
+      "names": {
+        "en": "Red rock crab",
+        "es": "Cangrejo rojo de roca"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for red rock crab in shallow water along the open coast and in bays, on rocky or reef-type bottom. CDFW says people take them by hand and with baited hoop nets from piers, jetties and boats. Trap rules change at Point Arguello, so check them first.",
+        "es": "Busca el cangrejo rojo de roca en aguas someras de la costa abierta y en bahías, sobre fondos rocosos o de arrecife. Según el CDFW se captura a mano y con aros con carnada desde muelles, escolleras y botes. Las reglas para trampas cambian en Point Arguello; revísalas primero."
+      },
+      "cues": {
+        "en": [
+          "black-tipped claws, which Dungeness crab do not have",
+          "five teeth between the eyes",
+          "red shell with blotches on top, much like brown rock crab"
+        ],
+        "es": [
+          "pinzas con puntas negras, que el cangrejo Dungeness no tiene",
+          "cinco dientes entre los ojos",
+          "caparazón rojo con manchas en la parte de arriba, muy parecido al del cangrejo café de roca"
+        ]
+      },
+      "guide": {
+        "where": "Shallow open coast and bays statewide, on rock and also on sand or mud.",
+        "when": "CDFW names no best months.",
+        "bait": "They hunt and scavenge. They crush snails, clams, barnacles and oysters, and CDFW suggests clams for bait.",
+        "eat": "Read the current state warnings before you eat any. On December 22, 2026, the state advised against eating the internal organs of rock crab from the Oregon border to the Mendocino and Sonoma county line, and around Santa Rosa Island and the northern Channel Islands. That can change."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/red,-yellow,-and-brown-rock-crab/true/",
+        "https://marinespecies.wildlife.ca.gov/red,-yellow,-and-brown-rock-crab/the-species/",
+        "https://cdfwmarine.wordpress.com/2015/11/18/creature-feature-red-rock-crab/",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Cancer productus",
+        "size": "Up to about 7.7 inches across the shell",
+        "range": "Alaska to San Diego",
+        "depth": "Low tide zone to at least 500 feet"
+      },
+      "related": [
+        "dungeness",
+        "sheep-crab",
+        "lobster",
+        "cabezon"
+      ]
+    },
+    "sheep-crab": {
+      "names": {
+        "en": "Sheep crab",
+        "es": "Cangrejo araña"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for sheep crab, also called spider crab, on rocky reefs from 20 to 500 feet down. They range from Point Reyes to Baja California. People take them by hand and in hoop nets. Males grow larger than females.",
+        "es": "Busca el cangrejo araña en arrecifes rocosos, de 20 a 500 pies de profundidad. Vive desde Point Reyes hasta Baja California. Se captura a mano y con aros. Los machos crecen más que las hembras."
+      },
+      "cues": {
+        "en": [],
+        "es": []
+      },
+      "guide": {
+        "where": "Rocky reefs and kelp beds, mainly in Southern California.",
+        "when": "CDFW names no best months. In spring, divers see piles of adult females ringed by adult males.",
+        "bait": "They scavenge on the bottom. They readily eat dead fish, crushed mussels and kelp."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/sheep-crab/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Loxorhynchus grandis",
+        "size": "Males to about 6.5 inches across the shell, females to about 4.5 inches",
+        "range": "Point Reyes to Baja California",
+        "depth": "20 to 500 feet"
+      },
+      "related": [
+        "red-rock-crab",
+        "lobster",
+        "dungeness",
+        "sheephead"
+      ]
+    },
+    "pismo-clam": {
+      "names": {
+        "en": "Pismo clam",
+        "es": "Almeja pismo"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for Pismo clams just under the sand on flat, open beaches with strong surf. CDFW places the heart of the population on the Central Coast near Pismo Beach and at various beaches from Santa Barbara to San Diego counties. Open months and sizes differ by county, so check CDFW before you dig.",
+        "es": "Busca la almeja pismo justo bajo la arena en playas planas y abiertas con oleaje fuerte. El CDFW sitúa el corazón de la población en la costa central, cerca de Pismo Beach, y en varias playas de los condados de Santa Bárbara a San Diego. Los meses abiertos y los tamaños cambian según el condado; consulta al CDFW antes de excavar."
+      },
+      "cues": {
+        "en": [
+          "shell with a triangular outline",
+          "strong, dark, raised hinge",
+          "gray, cream, purple or brown shell, at times with brown stripes"
+        ],
+        "es": [
+          "concha de contorno triangular",
+          "bisagra fuerte, oscura y elevada",
+          "concha gris, crema, morada o café, a veces con rayas cafés"
+        ]
+      },
+      "guide": {
+        "where": "Shallow sand on flat beaches with strong surf, usually about as deep as the clam is long. The known range in California now runs from Monterey Bay to San Diego, with the northern Channel Islands.",
+        "when": "CDFW names no best months for finding them. The months you may take them differ by county, so check CDFW first. Measure each clam right away. Rebury any that are too small at once, in the area where you dug them.",
+        "bait": "They filter food from the water, such as plankton and bits of dead plants and animals.",
+        "eat": "The state tests clams and other shellfish for natural toxins and posts warnings and closures. Read the current ones before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pismo-clam/true/",
+        "https://marinespecies.wildlife.ca.gov/pismo-clam/the-species/",
+        "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Clams",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Tivela stultorum",
+        "size": "Largest measured: 7.4 inches and 3.5 pounds",
+        "range": "In California, now Monterey Bay to San Diego and the northern Channel Islands",
+        "depth": "Intertidal zone to 80 feet; rare below 40 feet"
+      },
+      "related": [
+        "rock-scallop",
+        "barred-surfperch",
+        "california-corbina",
+        "halibut"
+      ]
+    },
+    "rock-scallop": {
+      "names": {
+        "en": "Rock scallop",
+        "es": "Callo de roca"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for rock scallops attached to offshore reefs, pier pilings and jetties, statewide. In Southern California divers take them on the outer coast. In Northern California some can be reached close to shore at low tide.",
+        "es": "Busca el callo de roca pegado a arrecifes mar adentro, pilotes de muelles y escolleras, en todo el estado. En el sur de California lo sacan buzos en la costa exterior. En el norte algunos se alcanzan cerca de la orilla con marea baja."
+      },
+      "cues": {
+        "en": [
+          "thick, heavy shell, rough on top; the bottom half often takes the shape of the rock",
+          "purple along the inside of the hinge",
+          "orange, green or gray fringe of tentacles"
+        ],
+        "es": [
+          "concha gruesa y pesada, áspera por arriba; la valva de abajo a menudo toma la forma de la roca",
+          "color morado por dentro de la bisagra",
+          "borde de tentáculos anaranjado, verde o gris"
+        ]
+      },
+      "guide": {
+        "where": "Hard surfaces: offshore reefs, concrete pier pilings and jetty rock.",
+        "when": "CDFW names no best months. In the north, low tide is when the shallow ones can be reached.",
+        "bait": "They filter plankton and bits of dead matter from the water.",
+        "eat": "The state tests scallops and other shellfish for natural toxins and posts warnings and closures. Read the current ones before you eat any. A state report says people usually eat only the large muscle, and describes one fatal shellfish poisoning, in 1980, of a diver who also ate the organs."
+      },
+      "sources": [
+        "https://cdfwmarine.wordpress.com/2024/05/01/creature-feature-giant-rock-scallop/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34336&inline",
+        "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Crassadoma gigantea",
+        "size": "To more than 8 inches across",
+        "range": "Sitka, Alaska, to Magdalena Bay, Baja California",
+        "depth": "Low tide zone to about 147 feet"
+      },
+      "related": [
+        "pismo-clam",
+        "purple-sea-urchin",
+        "lobster",
+        "sheephead"
+      ]
+    },
+    "purple-sea-urchin": {
+      "names": {
+        "en": "Purple sea urchin",
+        "es": "Erizo morado"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for purple sea urchins on rocky reefs and in kelp beds, mostly in shallow water. CDFW says they are the only sea urchin that is plentiful between the tides on the California coast. They are much smaller than red sea urchins.",
+        "es": "Busca el erizo morado en arrecifes rocosos y bosques de kelp, sobre todo en aguas someras. Según el CDFW es el único erizo abundante entre mareas en la costa de California. Es mucho más pequeño que el erizo rojo."
+      },
+      "cues": {
+        "en": [
+          "much smaller than a red sea urchin, and a different color"
+        ],
+        "es": [
+          "mucho más pequeño que el erizo rojo y de otro color"
+        ]
+      },
+      "guide": {
+        "where": "Rocky reefs and kelp beds statewide, including the islands, and between the tides.",
+        "when": "CDFW names no best months.",
+        "bait": "They graze on kelp."
+      },
+      "sources": [
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34393&inline",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Strongylocentrotus purpuratus",
+        "size": "Rarely over 4 inches across the body",
+        "range": "Alaska to Cedros Island, Baja California",
+        "depth": "Mostly shallow; found to 500 feet"
+      },
+      "related": [
+        "rock-scallop",
+        "sheephead",
+        "lobster",
+        "cabezon"
+      ]
     }
   },
   "aliases": {
@@ -996,6 +1217,8 @@
     "pacific-bluefin-tuna": "bluefin",
     "pacific-bonito": "bonito",
     "vermilion-rockfish": "vermilion",
-    "yellowfin-tuna": "yellowfin"
+    "yellowfin-tuna": "yellowfin",
+    "giant-rock-scallop": "rock-scallop",
+    "spider-crab": "sheep-crab"
   }
 }
