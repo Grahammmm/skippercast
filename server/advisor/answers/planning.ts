@@ -31,10 +31,10 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
+import {boatSeasonGap, closedOn, closedWindow, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
-import {closureWords, evidenceLapsed, expired, pickRule, speciesLabel} from './fishid.ts';
+import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 import {t} from '../strings.ts';
@@ -165,7 +165,8 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
  * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
  * expired dated row never reads as a plain closure. Such a day reads closed, never open: an expired closure-only row (no
  * bounds, no bag) would otherwise read as year-round (AGE-915). A day on which a row of the quoted level lapsed
- * (evidenceLapsed: "2026 only." in 2027) is stale too, so it is never a plain "open" (#4676).
+ * (evidenceLapsed: "2026 only." in 2027) is stale too, so it is never a plain "open" (#4676). A closure on another row that
+ * binds the fish (sharedClosure: the rockfish boat closure over a copper's own limit row) decides the day it covers.
  */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
@@ -174,8 +175,9 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => {
     const own = pickRule(rules, [d]) ?? row;
-    const closure = closureOn(rules, own, d), gone = expired(own, d);
-    return {own, stale: own.stale || gone || evidenceLapsed(rules, own, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : seasonOpen(own, d)};
+    const shared = sharedClosure(rules, own, [d]), shut = shared && closedOn(shared, d) ? shared : own;
+    const closure = closureOn(rules, shut, d), gone = shut === own && expired(own, d), open = seasonOpen(own, d);
+    return {own: shut, stale: own.stale || shut.stale || gone || lapsedWith(rules, own, shared, d), value: closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : open === false && boatSeasonGap(rules, own) ? 'limited' as const : open};
   });
   const values = days.map(d => d.value);
   const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
@@ -184,7 +186,7 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');
   const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
-  const closure = limited ? closureWords(closedWindow(limited)!, limited.species_label, language) : '';
+  const closure = limited ? closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language) : '';
   return {status, stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
 }
 

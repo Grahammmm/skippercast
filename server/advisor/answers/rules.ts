@@ -102,6 +102,43 @@ export function evidenceLapsed(rules: readonly Rule[], row: Rule, date: string):
   if (closedOn(row, date) && !expired(row, date)) return false;
   return rules.some(r => r.applies_as === row.applies_as && outOfEvidenceYear(r, date));
 }
+/**
+ * The recurring closure that binds a fish through another row than the one a reply quotes (AGE-915, duet-hermes #590). Copper,
+ * canary and vermilion have a limit row of their own with no dates, and their Jan 1 to Mar 31 boat closure is on the rockfish
+ * rows, so the limit row alone read "open all year" in January. A closure covering one of the days comes first; on other days
+ * one is returned only when the quoted row names no season itself, because "open all year" is wrong for a boat then too.
+ * Null when the quoted row names its own closed window, or is a no-take row.
+ */
+export function sharedClosure(rules: readonly Rule[], row: Rule, dates: readonly string[]): Rule | null {
+  if (closedWindow(row) || row.bag_limit === 0) return null;
+  const shut = rules.filter(r => r !== row && closedWindow(r) && (row.applies_as === 'species' || r.applies_as === 'group') && !dates.some(d => expired(r, d)));
+  // "Nearshore rockfish" in the south is not every rockfish: that row's notes list the fish it covers.
+  const partial = (r: Rule) => /\b(nearshore|shelf|slope)\b/i.test(r.species_label);
+  const binds = (r: Rule) => r.applies_as === row.applies_as || !partial(r) || new RegExp(`[ :,]${row.species_key}\\b(?!-)`, 'i').test(r.area_notes ?? '');
+  const own = shut.filter(binds), covers = own.find(r => dates.some(d => closedOn(r, d)));
+  return covers ?? (row.season_open === null && row.season_close === null ? own.find(r => !partial(r)) ?? null : null);
+}
+/**
+ * evidenceLapsed for a row read with its shared closure (or none). A current closure on the day is quoted as it stands; on
+ * other days the row is due for a double-check when the rows of either level lapsed, so an April 2027 copper never reads "open".
+ */
+export function lapsedWith(rules: readonly Rule[], row: Rule, shared: Rule | null, date: string): boolean {
+  if (shared && closedOn(shared, date)) return false;
+  return evidenceLapsed(rules, row, date) || (shared !== null && rules.some(r => r.applies_as === shared.applies_as && outOfEvidenceYear(r, date)));
+}
+/**
+ * The months a boat-only season row leaves out, when rows beside it give shore or dive anglers their own season (duet-hermes
+ * #590: sheephead, boats Mar 1 to Dec 31, shore and divers all year). Null for any other row. Such a day is closed from a
+ * boat, never simply closed. The end is given in a common year ("Feb 28").
+ */
+export function boatSeasonGap(rules: readonly Rule[], row: Rule): {from: string; to: string; boat: true} | null {
+  const md = /^\d{2}-\d{2}$/, open = row.season_open ?? '', close = row.season_close ?? '';
+  if (!md.test(open) || !md.test(close) || row.bag_limit === null || !/\bMode: boat\./.test(row.area_notes ?? '')) return null;
+  if (!rules.some(r => r.applies_as === row.applies_as && r.bag_limit !== null && /\bMode: (shore|pier|dive_spear)\b/.test(r.area_notes ?? ''))) return null;
+  const step = (d: string, by: number) => new Date(Date.parse(`2027-${d}T00:00:00Z`) + by * 864e5).toISOString().slice(5, 10);
+  const from = step(close, 1), to = step(open, -1);
+  return from === open ? null : {from, to, boat: true};
+}
 /** Point Sur as the regions' bounds draw it (monterey-point-sur starts there). */
 const POINT_SUR = 36.3;
 /**
@@ -117,6 +154,19 @@ function coversRegion(row: Pick<RuleRow, 'area_notes'>, region: string): boolean
 }
 
 /**
+ * True for a row whose words close part of its waters with no end date, between two latitudes the region reaches: the 2026
+ * Dungeness row, "Closed for domoic acid from Reading Rock (41°17.6' N) to Cape Mendocino (40°10' N) until CDFW lifts it".
+ * The row's season is not the answer there, so it reads as due for a double-check, never as open (duet-hermes #590).
+ */
+function openClosure(row: Pick<RuleRow, 'area_notes'>, region: string): boolean {
+  const said = /\bClosed for [^.]*?\((\d{2})°([\d.]+)' N\)[^.]*?\((\d{2})°([\d.]+)' N\) until CDFW lifts it/.exec(row.area_notes ?? '');
+  const bounds = said ? (regionConfig(region) as {bounds?: unknown} | null)?.bounds : null;
+  if (!said || !Array.isArray(bounds)) return false;
+  const lat = [Number(said[1]) + Number(said[2]) / 60, Number(said[3]) + Number(said[4]) / 60];
+  return Number(bounds[1]) < Math.max(...lat) && Number(bounds[3]) > Math.min(...lat);
+}
+
+/**
  * Active and review rows for a species in a region (and the jurisdiction's
  * '*' rows), never retired. A sub-species also gets its parent group's rows,
  * marked applies_as 'group'. Region-specific rows first.
@@ -127,7 +177,7 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   if (!keys.length) return [];
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
-  return rows.filter(row => coversRegion(row, args.region)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+  return rows.filter(row => coversRegion(row, args.region)).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
 /**
