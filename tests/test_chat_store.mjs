@@ -26,12 +26,14 @@ if (args[0] === 'deploy') {
   if (!state.lost) state.live = {id: 'new', message: args[args.indexOf('--message') + 1]};
 } else if (state.fail) { save(); console.error('secret-detail [code: ' + state.fail + ']'); process.exit(1); }
 else if (!state.live) { save(); console.error('This Worker does not exist on your account. [code: 10007]'); process.exit(1); }
-else if (command === 'deployments list') console.log(JSON.stringify([
+else if (state.garbled === args[0]) console.log('secret-detail, not JSON');
+else if (command === 'deployments list') console.log(JSON.stringify(state.split ? [
+  {created_on: '2026-12-02T00:00:00Z', versions: [{version_id: 'old', percentage: 50}, {version_id: state.live.id, percentage: 50}]}] : [
   {created_on: '2026-12-01T00:00:00Z', versions: [{version_id: 'old', percentage: 100}]},
   {created_on: '2026-12-02T00:00:00Z', versions: [{version_id: state.live.id, percentage: 100}]}]));
 else if (command === 'versions list') console.log(JSON.stringify([
   {id: 'old', annotations: {'workers/message': 'chat-store ${'0'.repeat(64)} run 1'}},
-  {id: state.live.id, annotations: {'workers/message': state.live.message}}]));
+  ...state.unlisted ? [] : [{id: state.live.id, annotations: {'workers/message': state.live.message}}]]));
 save();
 `;
 
@@ -84,9 +86,14 @@ test('an unchanged copy is left running', () => {
   assert.equal(deploys.length, 0);
 });
 
-test('nothing is deployed when the live version cannot be read or a file was edited', () => {
+test('nothing is deployed when the live version is unknown or a file was edited', () => {
+  const known = {live: {id: 'a', message: 'by hand'}}, unknown = /Cannot tell which Chat storage version is live/;
   for (const [state, options, reason] of [
     [{fail: 10000}, {}, /deployments list failed \(Cloudflare code 10000\)/],
+    [{...known, garbled: 'deployments'}, {}, /deployments list did not answer with JSON/],
+    [{...known, garbled: 'versions'}, {}, /versions list did not answer with JSON/],
+    [{...known, unlisted: true}, {}, unknown],
+    [{...known, split: true}, {}, unknown],
     [{}, {edit: dir => writeFileSync(join(dir, 'worker/chat-room.mjs'), '// edited\n')}, /chat-room\.mjs differs/],
     [{}, {edit: dir => writeFileSync(join(dir, 'store.json'), '{"workers_dev":true}')}, /store\.json differs/],
   ]) {
@@ -96,6 +103,13 @@ test('nothing is deployed when the live version cannot be read or a file was edi
     assert.doesNotMatch(out, /secret-detail/);
     assert.equal(deploys.length, 0);
   }
+});
+
+test('the site release never waits long for a Worker it does not use yet', () => {
+  const workflow = readFileSync(join(repo, '.github/workflows/deploy-cloudflare.yml'), 'utf8');
+  const step = workflow.split("- name: Release Chat's storage Worker\n")[1].split('\n      - name: ')[0];
+  assert.match(step, /^ {8}timeout-minutes: 3$/m);
+  assert.match(step, /^ {8}continue-on-error: true$/m);
 });
 
 test('a refused or unconfirmed release fails, and no credentials means no calls', () => {

@@ -321,8 +321,9 @@ jobs:
         run: python3 "$CONTROLLER/scripts/check_deploy_source.py" --production
       - name: Release Chat's storage Worker
         if: steps.recheck.outputs.hold == 'false'
-        # The site doesn't use this Worker yet, so a failure here must not stop the site's own
-        # release. Remove this line in the change that points the site at it.
+        # The site doesn't use this Worker yet, so a failure or a hang here must not stop the
+        # site's own release. Remove continue-on-error in the change that points the site at it.
+        timeout-minutes: 3
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
