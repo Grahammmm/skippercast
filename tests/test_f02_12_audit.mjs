@@ -48,11 +48,6 @@ async function replay(t, state, mode) {
   t.after(() => sql.close());
   let interrupted = false;
   const fixtureDb = {...db, prepare(query) {
-    // Stub the actor lookup; the actual boat authorization SQL still runs.
-    // No contact or account rows are inserted and no real transport is bound.
-    if (query === 'SELECT * FROM advisor_contacts WHERE id=?') {
-      return {bind(id) { return {first: async () => id === CONTACT.id ? CONTACT : null}; }};
-    }
     const statement = db.prepare(query);
     if (!/^INSERT INTO advisor_reports\(/.test(query)) return statement;
     const run = statement.run;
@@ -66,6 +61,9 @@ async function replay(t, state, mode) {
     };
     return statement;
   }};
+  // A synthetic actor: a reply is stored only for a contact that exists. No account row, and no real transport is bound.
+  sql.prepare(`INSERT INTO advisor_contacts(id,channel,status,web_session,last_seen_at,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?)`).run(CONTACT.id, CONTACT.channel, CONTACT.status, CONTACT.web_session, AT, AT, AT);
   sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,owner_contact_id,auto_publish,created_at,updated_at)
     VALUES(?,?,?,'fixture-port','fixture-region',?,1,?,?)`).run(BOAT.id, BOAT.slug, BOAT.name, CONTACT.id, AT, AT);
   sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,status,created_at)
