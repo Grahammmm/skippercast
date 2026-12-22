@@ -253,7 +253,7 @@ async function deliver(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow,
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
   // STOP, a block or "forget me" may have landed since this turn read the contact: a model turn takes seconds and turns
   // overlap (AGE-6621). A STOP is in the status as soon as it is stored (inbound.ts), and claim.ts asks again right before
-  // every provider call, so only a text already on its way can cross it. A status that cannot be read sends nothing. The
+  // every provider call, so only a text already on its way can cross it. A status that cannot be read sends nothing yet. The
   // turn that confirms the stop has 'stopped' in hand, so its one text still goes out.
   let current: string = contact.status;
   const left = async (): Promise<number> => {
@@ -311,7 +311,9 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
-  return recordResult(db, deps, id, result, until);
+  const sent = await recordResult(db, deps, id, result, until);
+  if (result.error === 'status-unread') throw Error('status-unread');   // nothing went out: the retried turn sends the 'failed' row
+  return sent;
 }
 
 /**

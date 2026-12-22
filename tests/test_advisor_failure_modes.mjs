@@ -367,7 +367,7 @@ dbTest('a STOP stored at any step of an older text, retry, held text or apology:
   }
 });
 
-dbTest('a text refused at its last look says why: the person opted out, or their status could not be read', async () => {
+dbTest('a text refused at its last look says why; when only their status could not be read, the retry sends it once', async () => {
   const look = /^SELECT status FROM advisor_contacts/;
   for (const [error, meanwhile] of [['stopped', l => l.post(l.params('STOP'))], ['status-unread', async l => { l.broken = look; }]]) for (const at of [0, 1]) {
     const l = line();
@@ -376,8 +376,11 @@ dbTest('a text refused at its last look says why: the person opted out, or their
     let looks = 0;
     // Before the first look (the contact has just been read), or between the first and the last.
     l.after = async query => { if (at ? look.test(query) && !looks++ : /^SELECT \* FROM advisor_contacts/.test(query)) { l.after = null; await meanwhile(l); } };
-    assert.equal(await l.run(id), 'ack');
+    assert.equal(await l.run(id), error === 'stopped' ? 'ack' : 'retry');
     assert.deepEqual([l.handset, l.out(id).map(r => [r.status, r.error])], [[], [['failed', error]]], `${error}, look ${at + 1}`);
+    l.broken = null;
+    for (const attempt of [2, 3]) await l.run(id, attempt);
+    assert.deepEqual(l.handset, error === 'stopped' ? [] : [t('en', 'help')], `${error}, look ${at + 1}: redelivered twice`);
   }
 });
 
