@@ -19,7 +19,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, releaseHeld, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
-  WARM_UP_TEXT, STILL_WORKING_TEXT, APOLOGY_TEXT, ERROR_NOTICE_MS} = await import('../server/advisor/consumer.ts');
+  WARM_UP_TEXT, STILL_WORKING_TEXT, APOLOGY_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const T0 = Date.parse('2026-10-03T15:00:00Z');
@@ -132,7 +132,7 @@ dbTest('a retry after a partial apply never resends a sent text; the outbound id
   assert.equal(sql.prepare('SELECT id FROM advisor_reviews').get().id, await reviewId('conversation', 'in1', 'low_confidence'));
 });
 
-dbTest('a failed send is retried on the next delivery; a row left sending by a crash becomes unknown', async () => {
+dbTest('a failed send is retried on the next delivery; a row left sending is never sent again, and is unknown once its sender\'s time is up', async () => {
   const {sql, db} = setup();
   const handler = async () => ({actions: [{type: 'send_text', text: 'a'}, {type: 'send_text', text: 'b'}], intent: 'stub'});
   const failing = channel([{providerId: null, status: 'failed', error: 'relay 502'}]);
@@ -141,11 +141,40 @@ dbTest('a failed send is retried on the next delivery; a row left sending by a c
   assert.equal(row(sql, a).status, 'failed'); assert.equal(row(sql, a).error, 'relay 502'); assert.equal(row(sql, a).sent_at, null);
   assert.equal(row(sql, b).status, 'sent');
   sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id='in1'").run();
-  sql.prepare("UPDATE advisor_messages SET status='sending' WHERE id=?").run(b);   // simulate a crash mid-send
+  sql.prepare("UPDATE advisor_messages SET status='sending',send_until=? WHERE id=?").run(new Date(T0).toISOString(), b);   // simulate a crash mid-send
   const ch = channel();
   await quiet(() => consumeAdvisor(batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}], 2), {...ON, DB: db}, {channel: ch, handler}));
   assert.deepEqual(ch.sent.map(m => m.text), ['a'], 'only the failed one is sent again');
-  assert.equal(row(sql, a).status, 'sent'); assert.equal(row(sql, b).status, 'unknown');
+  assert.equal(row(sql, a).status, 'sent'); assert.equal(row(sql, b).status, 'sending', 'its sender may be alive: only that sender or the cron changes the row');
+  for (const [at, status] of [[T0 + SEND_SKEW_MS, 'sending'], [T0 + SEND_SKEW_MS + 1, 'unknown']]) {
+    await quiet(() => releaseHeld({...ON, DB: db}, {channelFor: () => ch}, at));
+    assert.equal(row(sql, b).status, status);
+  }
+  assert.equal(ch.sent.length, 1, 'the cron sends nothing for it');
+});
+
+// AGE-6621: an error report frees the row while its sender is stalled, and a retry claims it once that sender's time is up.
+dbTest('a sender that comes back after its row was claimed again changes neither the new sender\'s row nor its claim', async () => {
+  const {sql, db} = setup(), id = await outboundId('in1', 0);
+  const handler = async () => ({actions: [{type: 'send_text', text: 'a'}], intent: 'stub'});
+  const stall = () => { let resume, reached; const entered = new Promise(r => { reached = r; }), held = new Promise(r => { resume = r; }); return {entered, resume, async send() { reached(); return held; }}; };
+  const deliver = (channel, now) => consumeAdvisor(batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]), {...ON, DB: db}, {channel, handler, now: () => now});
+  const later = T0 + SEND_MS + SEND_SKEW_MS + 1, first = stall(), second = stall();
+  await quiet(async () => {
+    const late = deliver(first, T0);
+    await first.entered;
+    sql.prepare("UPDATE advisor_messages SET status='failed' WHERE id=?").run(id);
+    const retry = deliver(second, later);
+    await second.entered;
+    const claimed = {...row(sql, id)};
+    assert.deepEqual([claimed.status, claimed.send_until], ['sending', new Date(later + SEND_MS).toISOString()]);
+    first.resume({providerId: null, status: 'failed', error: 'send-expired'});
+    await late;
+    assert.deepEqual({...row(sql, id)}, claimed);
+    second.resume({providerId: 'p-2', status: 'sent'});
+    await retry;
+  });
+  assert.deepEqual([row(sql, id).status, row(sql, id).provider_id, row(sql, id).send_until], ['sent', 'p-2', null]);
 });
 
 dbTest('contact_update writes only whitelisted fields; log goes through advisorLog', async () => {

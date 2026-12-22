@@ -1,0 +1,1 @@
+- Internal: the fleet AIS listener identifies itself as Open Waters requires, waits as long as a refusing server asks, names refusals in its heartbeat, and no longer reports a silent Open Waters feed as a planned pause.

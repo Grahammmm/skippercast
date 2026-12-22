@@ -29,7 +29,12 @@ import socket
 import struct
 from urllib.parse import urlsplit
 
-__all__ = ["ConnectionClosed", "HandshakeError", "ProtocolError", "WebSocket", "connect", "accept_key",
+from ... import __version__
+
+# Open Waters requires a name, a version and a contact URL (https://openwaters.io/api/ "User-Agent policy").
+USER_AGENT = f"SkipperCast/{__version__} (+https://skippercast.com/about; fleet AIS listener)"
+
+__all__ = ["USER_AGENT", "ConnectionClosed", "HandshakeError", "ProtocolError", "WebSocket", "connect", "accept_key",
            "encode_frame", "MAX_MESSAGE_BYTES"]
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -48,7 +53,12 @@ class ConnectionClosed(ConnectionError):
 
 
 class HandshakeError(ConnectionError):
-    """The server did not accept the WebSocket upgrade."""
+    """The server did not accept the WebSocket upgrade (``status`` is its HTTP status, ``retry_after`` the seconds it asked for)."""
+
+    def __init__(self, message: str = "", status: int | None = None, retry_after: float | None = None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
 
 
 class ProtocolError(ConnectionError):
@@ -225,7 +235,7 @@ async def connect(url: str, *, open_timeout: float = 15.0, max_size: int = MAX_M
             key = base64.b64encode(os.urandom(16)).decode("ascii")
             writer.write((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-                          f"User-Agent: SkipperCast fleet AIS listener\r\n{auth}\r\n").encode("ascii"))
+                          f"User-Agent: {USER_AGENT}\r\n{auth}\r\n").encode("ascii"))
             await writer.drain()
             await handshake_response(reader, key)
         except BaseException:
@@ -248,13 +258,18 @@ async def handshake_response(reader: asyncio.StreamReader, key: str) -> None:
         raise HandshakeError("handshake response headers are too long")
     lines = head.decode("latin-1").split("\r\n")
     status = lines[0].split(" ", 2)
-    if len(status) < 2 or status[1] != "101":
-        raise HandshakeError(f"upgrade refused: {lines[0][:80]}")
     headers = {}
     for line in lines[1:]:
         if ":" in line:
             name, value = line.split(":", 1)
             headers[name.strip().lower()] = value.strip()
+    if len(status) < 2 or status[1] != "101":
+        code = int(status[1]) if len(status) > 1 and len(status[1]) == 3 and status[1].isascii() and status[1].isdigit() else None
+        # Seconds only, of any length (float() turns the longest into inf, which the listener caps); an HTTP date is
+        # ignored and the usual backoff applies.
+        wait = headers.get("retry-after", "")
+        raise HandshakeError(f"upgrade refused: {lines[0][:80]}", code,
+                             float(wait) if wait.isascii() and wait.isdigit() else None)
     connection_tokens = {token.strip().lower() for token in headers.get("connection", "").split(",")}
     if headers.get("upgrade", "").lower() != "websocket" or "upgrade" not in connection_tokens:
         raise HandshakeError("response is not a WebSocket upgrade")

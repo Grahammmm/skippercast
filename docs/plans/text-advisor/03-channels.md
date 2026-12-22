@@ -94,13 +94,18 @@ export interface SendResult { providerId: string | null; status: 'sent' | 'faile
 export interface ChannelAdapter {
   name: 'bluebubbles' | 'twilio' | 'web';
   normalize(request: Request, env: Env): Promise<InboundMessage[] | 'ignore' | 'unauthorized'>;
-  send(message: OutboundMessage, env: Env): Promise<SendResult>;
+  send(message: OutboundMessage, env: Env, left?: () => number): Promise<SendResult>;   // left: ms this send still has (claim.ts)
   typing?(to: string, on: boolean, env: Env): Promise<void>;
   markRead?(to: string, env: Env): Promise<void>;   // BlueBubbles marks a chat read, so: the stored address
   health(env: Env): Promise<{ok: boolean; detail: string}>;
   capabilities: {media: boolean; maxMediaBytes: number; typing: boolean; read: boolean; segments: number | null};
 }
 ```
+
+`left` (AGE-6621) is the time the sender still has (01 § Idempotency). An adapter
+makes every provider call through `withinClaim(fetcher, left)`, which refuses a
+call once no time is left (`failed`, `send-expired`; the rest of a text already
+partly sent is `unknown`) and ends one still open at that moment.
 
 `channelFor(env, contact)` returns the adapter for outbound: `web` when the
 contact is web-only, otherwise the one named by `ADVISOR_CHANNEL`. Inbound
@@ -190,18 +195,23 @@ omitted in the text for brevity.
     `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>`
     (HTTP POST). A signature whose `AccountSid` parameter is not
     `TWILIO_ACCOUNT_SID` is also rejected.
-  - **STOP/HELP forwarding is not verified.** TA-C2 ran offline and could not
-    confirm against Twilio's current docs or console which of STOP and HELP
-    Twilio forwards to the webhook after its own auto-reply. The adapter does
-    not depend on it: every forwarded body, STOP and HELP included, is stored as
-    ordinary text and reaches the engine's STOP/START/HELP paths; `OptOutType`
-    is not read. The owner confirms the forwarding on the Twilio console (send
-    STOP and HELP to the number and check the advisor's inbound rows) during
-    the port runbook (step 5), and records the result here. 02 § STOP's
-    "still forwards the message" stays a claim until then. If the engine
-    confirms a forwarded STOP itself, Twilio refuses that send with 21610,
-    which only re-applies the stop; TA-E1 may skip the confirmation on Twilio
-    since Twilio has already replied.
+  - **STOP/HELP forwarding** (AGE-6621, from Twilio's docs read 2026-12-21:
+    help article 223134027 and the Advanced Opt-Out tutorial; not yet seen on a
+    real number, port runbook step 5).
+    - STOP words are always forwarded. By default Twilio knows `STOP`,
+      `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `REVOKE`, `OPTOUT` and `QUIT`,
+      as whole words, and replies itself. It knows no Spanish words.
+    - `HELP` and `INFO` are not forwarded by default. With Advanced Opt-Out on,
+      they are, after Twilio has replied.
+    - Only Advanced Opt-Out adds `OptOutType`. The adapter drops
+      `OptOutType=HELP`, so nobody gets the help text twice, and stores
+      `OptOutType=STOP` as `STOP`, so a keyword added in the console stops the
+      contact here too. `REVOKE` keeps its text: the engine stops the contact
+      and, for a boat's owner, withdraws the photo consent too (05).
+    - The engine leaves out its STOP confirmation only for the words Twilio
+      answers by default (`twilioConfirmsStop`). It confirms `ALTO`, `PARAR`
+      and "opt out" itself. If Twilio did block the person, that send is
+      refused with 21610, which only re-applies the stop.
   - **Media URLs**: `MediaUrl` is `${ADVISOR_PUBLIC_BASE}/media/<id>.jpg`
     (TA-C4's public route). A media key is mapped to its id from the derived
     key (`advisor/derived/<id>/public.jpg`) or else by `advisor_media.r2_key`.

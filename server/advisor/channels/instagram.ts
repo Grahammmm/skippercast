@@ -26,7 +26,8 @@ import {MetaError, igCommentReply, igSendMessage, metaConfig, OUTSIDE_WINDOW, IG
 import type {Fetcher, MetaConfig} from '../social/meta.ts';
 import {IG_SID} from '../contacts.ts';
 import type {Env} from '../../env.ts';
-import type {OutboundChannel, OutboundMessage, SendResult} from '../types.ts';
+import {SendExpired, withinClaim} from './claim.ts';
+import type {OutboundChannel, OutboundMessage, SendResult, TimeLeft} from '../types.ts';
 import type {ChannelAdapter} from './index.ts';
 
 export const DM_WINDOW_MS = 24 * 3600000;          // Meta: a reply within 24 h of the person's last message
@@ -57,6 +58,7 @@ export function isMetaMediaUrl(ref: string): boolean {
 
 /** The short failure code for a Meta error: the 24-hour window, the recipient gone, else HTTP class. */
 export function sendError(error: unknown): SendResult {
+  if (error instanceof SendExpired) return {providerId: null, status: 'failed', error: error.message};
   if (!(error instanceof MetaError)) return {providerId: null, status: 'failed', error: error instanceof TypeError ? 'invalid-message' : 'error'};
   if (error.code === OUTSIDE_WINDOW.code && error.subcode === OUTSIDE_WINDOW.subcode) return {providerId: null, status: 'failed', error: 'outside-window'};
   if (error.status === 0 || error.status >= 500) return {providerId: null, status: 'unknown', error: error.status ? `meta-${error.status}` : 'network'};
@@ -92,15 +94,16 @@ async function imageUrls(env: Env, keys: string[]): Promise<string[] | string> {
   return urls;
 }
 
-const config = (env: Env, options: InstagramOptions): MetaConfig | null => metaConfig(env, {attempts: 1, ...(options.fetcher ? {fetcher: options.fetcher} : {})});
+const config = (env: Env, options: InstagramOptions, left?: TimeLeft): MetaConfig | null =>
+  metaConfig(env, {attempts: 1, fetcher: withinClaim(options.fetcher ?? ((url, init) => fetch(url, init)), left)});
 
 /** The Instagram adapter. `fetcher` and `now` are injected by tests. */
 export function createInstagram(options: InstagramOptions = {}): ChannelAdapter {
   const now = options.now ?? Date.now;
   const doFetch: Fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
 
-  async function send(message: OutboundMessage, env: Env): Promise<SendResult> {
-    const cfg = config(env, options);
+  async function send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult> {
+    const cfg = config(env, options, left);
     if (!cfg || !env.DB) return {providerId: null, status: 'failed', error: 'not-configured'};
     if (!IG_SID.test(message.to)) return {providerId: null, status: 'failed', error: 'no-address'};
     const last = await lastDm(env.DB, message.to);
@@ -161,10 +164,10 @@ export function commentChannel(env: Env, comment: {providerId: string; receivedA
   let used = false;
   return {
     name: 'instagram',
-    async send(message: OutboundMessage): Promise<SendResult> {
+    async send(message: OutboundMessage, _env: Env, left?: TimeLeft): Promise<SendResult> {
       if (used) return {providerId: null, status: 'failed', error: 'one-reply'};
       used = true;
-      const cfg = config(env, options);
+      const cfg = config(env, options, left);
       if (!cfg) return {providerId: null, status: 'failed', error: 'not-configured'};
       const text = (message.text ?? '').trim();
       if (!text) return {providerId: null, status: 'failed', error: 'empty'};
