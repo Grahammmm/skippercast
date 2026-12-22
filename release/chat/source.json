@@ -1,0 +1,13 @@
+{
+  "commit": "a31ab75cf29428c2f2592ab0dc3fa5f58a7879c3",
+  "files": {
+    "store.json": "6ac1e2ee0742b4cbced84165e8fb4504465a741a3e2ce0224f7b3e0e0cea8fbb",
+    "worker/chat-budget.mjs": "5cd77cb8bada99e4825f05a420cf79631d3c92f29c7d820153d995d363e560aa",
+    "worker/chat-consent.mjs": "8e921cfbc1245457358e473ec8f146f2212df39ae1bd33435ca9454d3454fa8d",
+    "worker/chat-inbox.mjs": "6ae2dd1a67d296c68650a7514ae2967a84b19ea67a2cd91dc2f19750a85d8124",
+    "worker/chat-jpeg.mjs": "f4ef11959a4aab413dd75e9b9b6f6e30848c20ee488dc84679f23208905d8b2f",
+    "worker/chat-permission.mjs": "582699d43f3d7787c509eac39556f25bf2c9d80d79ab330d1ee600e25e295811",
+    "worker/chat-room.mjs": "68432a0d99356b26ceded73f90623652a5e2cb4bec05a305639bec6c939c4c48",
+    "worker/chat-store.mjs": "c1e8fcf7564a37fd6a620b899b6d5a6a820bc643469bee35a844b9632c4bee7e"
+  }
+}

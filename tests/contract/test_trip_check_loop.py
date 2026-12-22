@@ -404,6 +404,7 @@ class TokenScopeTests(unittest.TestCase):
             'deploy': [
                 'Require a smoke-test address before deploying',
                 'Read the commit production serves',
+                "Release Chat's storage Worker",
                 'Back up D1, migrate and deploy',
                 'Smoke-test and promote the uploaded Worker',
                 'Roll back after a failed smoke test',
