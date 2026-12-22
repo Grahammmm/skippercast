@@ -1,11 +1,11 @@
 import {build} from 'esbuild';
 import {existsSync} from 'node:fs';
-import {readdir,readFile,rm} from 'node:fs/promises';
+import {mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {headersFile} from '../server/security-headers.ts';
 import {buildClient,advisorAssetPaths} from './client-build.mjs';
 import {fileURLToPath} from 'node:url';
 import {readBuildRevision} from './build-revision.mjs';
-import {attachGuest} from '../release/rebuild-a/attach-guest.mjs';
+import {attachGuest,sha256} from '../release/rebuild-a/attach-guest.mjs';
 import {addChartNames} from './guest-chart-names.mjs';
 import {addGuestEditions} from './guest-editions.mjs';
 import {addGuestBrand} from './guest-brand.mjs';
@@ -23,6 +23,9 @@ const deployment=JSON.parse(await readFile('deployments/production.json','utf8')
 // S4-48: the checkout's commit, read once here (never by the Worker); separate from the client content hash.
 const buildRevision=readBuildRevision(fileURLToPath(new URL('..',import.meta.url)));
 const {buildId,shells,manifest}=await buildClient({root:'dist',out:'dist/client',headers:headersFile()});
+// What this build wrote, for attachGuest: it refuses a file that another build has put here in the meantime.
+const made={};
+for(const name of ['client/sw.js','client/precache.json'])made[name]=sha256(await readFile('dist/'+name));
 // FE-01 and FE-61: the site's shells (dist/landing.html at /, dist/app.html at /map;
 // server/routes/assets.ts); a build without them would answer / with a bare 404, so their
 // absence fails the build here.
@@ -38,9 +41,11 @@ for(const region of draftRegions){const asset=region.assets.regulations;if(asset
 // Like dist/client, dist/server contains generated output only. The handoff
 // requires a fresh tree and refuses to overwrite files from an earlier build.
 await rm('dist/server',{recursive:true,force:true});
-await build({entryPoints:['server/index.ts'],outfile:'dist/server/index.js',bundle:true,format:'esm',platform:'browser',target:'es2022',
+const {outputFiles:[worker]}=await build({entryPoints:['server/index.ts'],outfile:'dist/server/index.js',write:false,bundle:true,format:'esm',platform:'browser',target:'es2022',
   define:{REGIONS:JSON.stringify(regions),DEPLOYMENT:JSON.stringify(deployment),SHELLS:JSON.stringify(shells),BUILD_ID:JSON.stringify(buildId),ADVISOR_ASSETS:JSON.stringify(advisorAssets),NOT_FOUND_HTML:JSON.stringify(notFoundHtml),BUILD_REVISION:JSON.stringify(buildRevision)},sourcemap:false});
-await attachGuest('dist');
+made['server/index.js']=sha256(worker.contents);
+await mkdir('dist/server');await writeFile('dist/server/index.js',worker.contents);
+await attachGuest('dist',made);
 await addChartNames('dist');
 await addGuestEditions('dist');
 await addGuestBrand('dist');
