@@ -346,12 +346,12 @@ test('wherever the second caller stops, the first one deciding meanwhile never s
 
 test('an accepted push and its delivered event are written together', async t => {
   t.mock.timers.enable({apis: ['Date'], now: NOON});
-  await scenario({'sub-1': [201]}, async ({sql, env, eventId, event, receipt}) => {
+  await scenario({'sub-1': [201]}, async ({sql, env, eventId, event, receipt, finalAt}) => {
     addFinal(sql, eventId);
     const states = new Set();
-    const seen = watched(env, async () => { const r = await receipt('sub-1', 1); if (r?.status === 'accepted') states.add(event()); });
+    const seen = watched(env, async () => { const r = await receipt('sub-1', 1); if (r?.status === 'accepted') states.add(event() + ' ' + Boolean(finalAt())); });
     await checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
-    assert.deepEqual([...states], ['delivered'], 'no database call ever saw an accepted push on a pending event');
+    assert.deepEqual([...states], ['delivered true'], 'no database call saw an accepted push on a pending event or an open trip');
   });
 });
 
@@ -386,6 +386,105 @@ test('a push accepted long after its final was reported as missed does not undo 
     late.resolve(201);
     await stuck;
     assert.deepEqual([event(), missedCount(sql)], ['held', 1], 'the stored state stays the one the angler was told');
+  });
+});
+
+const MIDNIGHT = Date.parse('2026-11-12T08:00:00Z');   // 00:00 PST on the trip date
+const accepted = (sql, kind) => sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.status='accepted' AND e.kind=?").get(kind).n;
+
+test('a final about to be created just before midnight is dropped once a caller after midnight has reported it missed', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: MIDNIGHT});
+  let reports = 0, finals = 0;
+  // The evening caller stops ahead of each of its database calls in turn while the morning caller runs to its end.
+  for (let stop = 0; ; stop++) {
+    let stopped = false;
+    await scenario({'sub-1': [201, 201]}, async ({sql, env, pushes}) => {
+      const evening = watched(env, async k => {
+        if (k !== stop) return;
+        stopped = true;
+        await checkOwnerTrips(env, 'alice', MIDNIGHT + 1000, new Map());
+      });
+      await checkOwnerTrips({...env, DB: evening}, 'alice', MIDNIGHT - 1000, new Map());
+      await checkTrips(env);
+      assert.equal(accepted(sql, 'final') + accepted(sql, 'missed-final'), 1, `evening caller stopped before its database call ${stop}`);
+      assert.equal(pushes.length, 1);
+      assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind IN ('final','missed-final')").get().n, 1, 'only one of the two exists');
+      finals += accepted(sql, 'final'); reports += accepted(sql, 'missed-final');
+    });
+    if (!stopped) break;
+  }
+  assert.ok(finals > 0 && reports > 0, JSON.stringify({finals, reports}));
+});
+
+test('a final reported as missed is not pushed after the angler reads it in the app', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  await scenario({'sub-1': [503, 201, 201]}, async ({sql, env, eventId, pushes, event}) => {
+    addFinal(sql, eventId);
+    // B has read the pending final and its failed first attempt, and stops just before it claims the second.
+    let done = false;
+    await checkOwnerTrips(env, 'alice', EVENING, new Map());
+    assert.deepEqual([event(), pushes.length], ['pending', 1]);
+    const late = watched(env, async (_, query) => {
+      if (done || !query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) return;
+      done = true;
+      sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,status,created_at) VALUES('m','trip-1','alice','missed-final','x','delivered',?)").run(SAVED);
+      sql.prepare("UPDATE alert_events SET status='read' WHERE id=?").run(eventId);
+    });
+    await checkOwnerTrips({...env, DB: late}, 'alice', NOON, new Map());
+    assert.ok(done, 'B reached its claim');
+    assert.deepEqual([event(), pushes.length, accepted(sql, 'final')], ['read', 1, 0]);
+  });
+});
+
+test('a held final is not claimed, and one with an accepted push is not reported', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  await scenario({'sub-1': [503, 201]}, async ({sql, env, eventId, pushes}) => {
+    addFinal(sql, eventId);
+    await checkOwnerTrips(env, 'alice', EVENING, new Map());
+    let done = false;
+    const late = watched(env, async (_, query) => {
+      if (done || !query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) return;
+      done = true;
+      sql.prepare("UPDATE alert_events SET status='held' WHERE id=?").run(eventId);
+    });
+    await checkOwnerTrips({...env, DB: late}, 'alice', EVENING, new Map());
+    assert.ok(done);
+    assert.deepEqual([pushes.length, accepted(sql, 'final')], [1, 0]);
+  });
+  await scenario({'sub-1': []}, async ({sql, env, eventId, pushes}) => {
+    addFinal(sql, eventId);
+    sql.prepare("UPDATE alert_events SET status='held' WHERE id=?").run(eventId);
+    sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at) VALUES(?,?,?,?,?,?)').run('r', eventId, 'sub-1', 'accepted', 201, SAVED);
+    await checkTrips(env);
+    assert.deepEqual([missedCount(sql), pushes.length], [0, 0]);
+  });
+});
+
+test('a final read, or a trip deleted, just before the missed decision leaves nothing to report', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOON});
+  for (const [name, change] of [
+    ['read', (sql, id) => sql.prepare("UPDATE alert_events SET status='read' WHERE id=?").run(id)],
+    ['delivered on the trip only', sql => sql.prepare("UPDATE trips SET final_delivered_at='2026-11-12T19:00:00.000Z'").run()],
+    ['deleted', sql => sql.exec('DELETE FROM delivery_receipts; DELETE FROM alert_events; DELETE FROM trips')],
+  ]) await scenario({'sub-1': [503]}, async ({sql, env, eventId, pushes}) => {
+    addFinal(sql, eventId);
+    let changed = false;
+    const seen = watched(env, async (_, query) => { if (query === 'BATCH' && !changed) { changed = true; change(sql, eventId); } });
+    await checkOwnerTrips({...env, DB: seen}, 'alice', NOON, new Map());
+    assert.ok(changed, name);
+    assert.deepEqual([missedCount(sql), pushes.length], [0, 1], name);
+  });
+});
+
+test('a slower caller never clears or moves the time the final was delivered', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: EVENING});
+  const at = '2026-11-12T02:59:00.000Z';
+  await scenario({'sub-1': [201]}, async ({sql, env, finalAt}) => {
+    // An ordinary alert, sent before the evening slot, while another caller records the final.
+    const seen = watched(env, async (_, query) => { if (query.startsWith('UPDATE trips SET last_assessment')) sql.prepare('UPDATE trips SET final_delivered_at=?').run(at); });
+    await checkOwnerTrips({...env, DB: seen}, 'alice', Date.parse('2026-11-11T18:00:00Z'), new Map());
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind NOT IN ('final','missed-final')").get().n, 1);
+    assert.equal(finalAt(), at);
   });
 });
 
