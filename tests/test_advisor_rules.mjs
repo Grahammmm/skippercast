@@ -369,17 +369,19 @@ const {datedRules, DATED_RULES} = await import('../server/advisor/answers/dated-
 const {DATED_NOTE} = await import('../server/advisor/tools/get_rules.ts');
 const SHARK = DATED_RULES.find(e => e.id === 'white-shark-shore-gear-2026');
 const SEASON = DATED_RULES.find(e => e.id === 'central-groundfish-season-2026');
-/** The dated rules a Morro Bay lingcod/rockfish question gets on a day: the shark rule, plus the season from its say_from. */
-const morroDated = (date, status) => date >= SEASON.say_from ? [[status, SHARK.rule], [status, SEASON.rule]] : [[status, SHARK.rule]];
+/** The dated rules a Morro Bay lingcod/rockfish question gets on a day: the shark rule, plus the season from its say_from (to Dec 31, 2026). */
+const morroDated = (date, shark) => date >= SEASON.say_from ? [[shark, SHARK.rule], [date > '2026-12-31' ? 'check_cdfw' : 'in_force', SEASON.rule]] : [[shark, SHARK.rule]];
 
-test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point through 2026-12-31, then "check CDFW", never allowed', () => {
+test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point through 2027-03-31 (extended), then "check CDFW", never allowed', () => {
   assert.ok(SHARK, 'the catalog carries the shore-gear rule');
-  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2026-12-31', 'review']);
+  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2027-03-31', 'review']);
   assert.match(SHARK.source_url, /^https:\/\/fgc\.ca\.gov\//);
   const on = d => datedRules('morro-bay', d).map(r => [r.id, r.applies, r.status, r.review_required]);
   assert.deepEqual(on('2026-11-28'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]]);
-  assert.deepEqual(on('2026-12-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the last day is still in force');
-  assert.deepEqual(on('2027-01-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
+  // AGE-915: the extension took effect 2026-12-31, so New Year must not turn the ban into "may have ended".
+  for (const day of ['2026-12-31', '2027-01-01']) assert.deepEqual(on(day), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], `${day}: the extension holds`);
+  assert.deepEqual(on('2027-03-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the last day is still in force');
+  assert.deepEqual(on('2027-04-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
   assert.deepEqual(on('2026-07-02'), [], 'not yet in force');
   assert.deepEqual(on('2026-07-03').map(r => r[2]), ['in_force']);
   assert.deepEqual(datedRules('southern-california', '2026-11-28').map(r => r.applies), ['yes']);
@@ -387,13 +389,14 @@ test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point th
   for (const bad of ['2026-11-31', 'Saturday', '', null]) assert.deepEqual(datedRules('morro-bay', bad), [], `${bad}: not a real day`);
   assert.deepEqual(datedRules('atlantis', '2026-11-28'), [], 'unknown region');
   const r = datedRules('morro-bay', '2026-11-28')[0];
-  assert.equal(r.valid_through, '2026-12-31');
+  assert.equal(r.valid_through, '2027-03-31');
   assert.equal(r.rule, SHARK.rule, 'the approved wording passes through unchanged');
-  assert.match(r.extension, /pending/);
+  assert.match(r.extension, /^Extended from 2026-12-31/);
 });
 
 test('dated rules: the shore-gear rule keeps the approved wording of 14 CCR 28.65(c) (mean high tide line, man-made structures)', () => {
-  // Approved emergency regulatory language (nrm.dfg.ca.gov DocumentID=246749), section 28.65(c), read 2026-11-28.
+  // Approved emergency regulatory language (nrm.dfg.ca.gov DocumentID=246749), section 28.65(c), read 2026-11-28. The
+  // approved extension (DocumentID=249530, read 2026-12-22) keeps the same words.
   for (const words of [
     "South of Pigeon Point (San Mateo County, 37° 11' N. lat.)",
     'when angling from shore (including beaches, banks, piers, jetties, breakwaters, docks, and other man-made structures connected to the shore)',
@@ -505,8 +508,10 @@ dbTest('get_rules: dated rules for the trip day come before the table rows, with
   assert.ok(keys.indexOf('dated_rules') < keys.indexOf('rules'), 'a long result never cuts the dated rule off');
   assert.ok(today.result.note.includes(DATED_NOTE));
   assert.match(DATED_NOTE, /never say it is allowed now/);
-  const later = await tool.run({species_key: 'lingcod', date: '2027-01-09'}, ctx(db));
-  assert.deepEqual([later.result.day, later.result.dated_rules[0].status], ['2027-01-09', 'check_cdfw']);
+  for (const [date, status] of [['2027-01-09', 'in_force'], ['2027-04-09', 'check_cdfw']]) {
+    const later = await tool.run({species_key: 'lingcod', date}, ctx(db));
+    assert.deepEqual([later.result.day, later.result.dated_rules[0].status], [date, status]);
+  }
   assert.equal((await tool.run({species_key: 'lingcod', date: 'next Saturday'}, ctx(db))).result.day, '2026-10-04', 'not a YYYY-MM-DD day: today');
   const north = await tool.run({species_key: 'lingcod', region: 'crescent-city'}, ctx(db));
   assert.equal(north.result.dated_rules, undefined);
@@ -517,7 +522,7 @@ dbTest('get_rules: dated rules for the trip day come before the table rows, with
   assert.equal(today.result.rules_not_shown, undefined, 'a short table is sent whole');
 });
 
-dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with the 2027 note; a 2027 day gets check CDFW; the table rows still fit', async () => {
+dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with the 2027 note; a 2027 day gets check CDFW for the season; the table rows still fit', async () => {
   const {db} = seeded();
   const tool = TOOL_BY_NAME.get('get_rules');
   const dec = (await tool.run({species_key: 'rockfish', date: '2026-12-25'}, ctx(db))).result;
@@ -526,7 +531,7 @@ dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with 
   assert.ok(dec.rules.length > 0 && dec.rules_not_shown === undefined, 'the table rows are sent whole beside both dated rules');
   assert.ok(JSON.stringify(dec).length <= TOOL_RESULT_MAX - 100);
   const jan = (await tool.run({species_key: 'vermilion', date: '2027-01-02'}, ctx(db))).result;
-  assert.deepEqual(jan.dated_rules.map(r => r.status), ['check_cdfw', 'check_cdfw']);
+  assert.deepEqual(jan.dated_rules.map(r => r.status), ['in_force', 'check_cdfw'], 'the extended gear rule, and the season that ended');
   assert.ok(jan.rules.some(r => r.species_key === 'vermilion'), 'the vermilion row still reaches the model');
   assert.ok(jan.note.endsWith(DATED_NOTE) && /never a newer limit/.test(DATED_NOTE));
   const halibut = (await tool.run({species_key: 'halibut', date: '2026-12-25'}, ctx(db))).result;
@@ -542,7 +547,7 @@ function longRows(sql, count) {
       .run(`long${i}`, `Lingcod area ${i}`, LONG, LONG, LONG, 'active');
   }
 }
-for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
+for (const [count, date, status] of [[1, '2027-01-01', 'in_force'], [3, '2027-01-01', 'in_force'], [1, '2027-04-01', 'check_cdfw'], [3, '2027-04-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules reaches the model whole with ${count} long local row(s) + the table row on ${date}: dated rule, its guidance and whole rows`, async () => {
     const {sql, db} = seeded();
     longRows(sql, count);
@@ -559,7 +564,7 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-
     assert.deepEqual(seen, direct, 'the model sees the complete result');
     assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), morroDated(date, status), 'the dated rules with their wording');
     assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
-    if (status === 'check_cdfw') assert.ok(sent.includes('may have ended or been extended'));
+    if (date > '2026-12-31') assert.ok(sent.includes('may have ended or been extended'));
     const total = count + 1;   // the long local rows + the imported table row
     assert.equal(seen.rules.length + (seen.rules_not_shown ?? 0), total, 'every row is sent or counted');
     for (const r of seen.rules) assert.deepEqual([typeof r.bag_limit, r.source_url.startsWith('https://'), typeof r.stale], ['number', true, 'boolean'], 'whole rows only');
@@ -627,7 +632,7 @@ test('fitRules: never cuts the dated rules or the note; shorter row notes first,
 // #3889 RETURN 2: a long species description that matches no species is never echoed whole; the complete result,
 // the expiry guidance and the official link reach the model.
 const UNMATCHED = 'that weird spotted bottom fish my buddy caught off the jetty last week, kind of orange with long spines and big lips, '.repeat(40);
-for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-01-01'}, 'check_cdfw']]) {
+for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-04-01'}, 'check_cdfw']]) {
   dbTest(`get_rules reaches the model whole for an unmatched long species description (${label}): short echo, guidance and link`, async () => {
     const {sql, db} = seeded();
     longRows(sql, 5);   // rows for another species are in the table; none match the description
@@ -697,7 +702,7 @@ dbTest('get_rules: the notice is off by default and from every env; off, the mod
   assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Lingcod: 22 in, 2 fish, double-check the rules: https://skippercast.com/species/lingcod?s=txt#rules');
 });
 
-for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
+for (const [count, date, status] of [[1, '2027-01-01', 'in_force'], [1, '2027-04-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules with the notice on fits the engine limit with ${count} long row(s) + the table row on ${date}: notice, dated rule and guidance whole`, async () => {
     const {sql, db} = seeded();
     longRows(sql, count);
