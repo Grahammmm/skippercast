@@ -261,7 +261,7 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   const events=[{name:'Gale Watch',from:start,until:back,expires:back}];
   function render(hours,card=reef,alerts=[]){
     const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
-    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events:alerts}],points:{p:{windAt:now,seaAt:now,hours}}};
+    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events:alerts}],points:{p:{windAt:now,seaAt:now,hours,second:{windAt:now,seaAt:now,missing:[]}}}};
     const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:card.id==='reef-fish'?'rock':'soft',guide:{species:[card]},r:{start,card}};
     const route=orderDay({start,back,speed:12},ramp,[mark],tripHours(ctx))[0];
     ctx.itinerary={key:itineraryKey(ctx),shown:true,ramp,route,speed:12};
@@ -2088,7 +2088,7 @@ test('guest chart and its pins resolve the same cached depth reader without the 
   assert.match(name,/^depth\.[a-f0-9]{16}\.js$/);
   for(const id of ['spots','map']){
     const text=await read(join(root,file(id)));
-    assert.ok(text.includes("'./"+name+"'"),id);
+    assert.ok(text.replaceAll('"',"'").includes("'./"+name+"'"),id);
     assert.doesNotMatch(text,/data-hd-contours|\.\.\/tools\/|hdEnabled/);
   }
   assert.ok(edition.sw.includes("'/"+name+"'"));

@@ -37,7 +37,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
     const region = key.match(/^data\/([a-z-]+)\.json$/);
     if (region && !staticFiles.includes(key)) {
       // Light wind and small seas for twelve hours: [time, wind, gust, direction, seas, period, swell, swell period, visibility].
-      const point = {seaAt: start - 3600, windAt: start - 3600, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      const point = {seaAt: start - 3600, windAt: start - 3600, second: {seaAt: start - 3600, windAt: start - 3600, missing: []}, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: zones(), shore: bulletins ? [{zone: 'CAZ340', checked: start - 3600, events: []}] : [], tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
