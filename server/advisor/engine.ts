@@ -37,7 +37,7 @@ import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
 import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
-import {t, both} from './strings.ts';
+import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
 import {resolvePort} from './answers/resolve.ts';
@@ -271,6 +271,8 @@ export interface ModelTurn {
   text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget';
   /** TA-A2: the first get_conditions result with an advisory: its line (reply language) and events, for the advisory backstop. */
   advisory?: {line: string; events: string[]} | null;
+  /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
+  stop?: boolean;
 }
 
 /**
@@ -334,6 +336,9 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
         continue;
       }
       const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
+      // An opt-out ends the turn here, whatever else the model called or wrote and however often: a later call could fail and lose it.
+      const optOut = uses.find(use => use.name === 'stop_texts');
+      if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
       if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
       if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
       rounds++;
@@ -424,7 +429,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
 
   // Stage 0: the soft switch, blocked and stopped contacts.
   if (!settings.repliesEnabled) return done([], 'held');
-  const command = parseCommand(text);
+  // A row that already stopped them, by its words (inbound.ts) or by the model in an earlier try, is a STOP and is not read again.
+  const command = message.intent === 'stop' ? 'stop' : parseCommand(text);
   // A STOP from a blocked contact is not answered, but it must hold once an admin lifts the block (AGE-6621).
   if (contact.status === 'blocked') return done(command === 'stop' && message.channel !== 'instagram_comment' ? [{type: 'set_status', status: 'stopped'}] : [], 'blocked');
   // BF-advisor-beta: outside the pilot's regions or languages gets no advisor reply. The region is the
@@ -466,15 +472,17 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const detected = commandLanguage ?? detectLanguage(text);
   const language: Language = chooseLanguage(contact.language, detected, null).reply;
   const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
+  const sayNone = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, noAnswer(language, key, message.channel, vars));
   // Stage 1, STOP: decided without reading anything, so nothing can hold up or fail its confirmation (AGE-6621). It was saved
   // with the text; saving it again stops someone whose later START was handled first: when in doubt, no texts. No
   // other turn may text this person while our confirmation goes out (consumer.ts sendOnce). Twilio answers its own STOP words
   // on SMS and refuses our confirmation (21610), so it is skipped for those (03 § Twilio "As built"). It does not know ALTO
   // or PARAR unless the owner adds them, so we confirm them.
-  if (command === 'stop' && !comment) {
+  const stop = (extra: Partial<EngineResult> = {}): EngineResult => {
     const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(text);
-    return done([{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...revokePhotos(text)], 'stop');
-  }
+    return done([{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...revokePhotos(text)], 'stop', extra);
+  };
+  if (command === 'stop' && !comment) return stop();
   const rows = await history(db, contact.id, message.id, now);
   const previousIn = [...rows].reverse().find(r => r.direction === 'in');
   const isNew = !(await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? LIMIT 1').bind(contact.id, message.id).first());
@@ -500,7 +508,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const sent = await messagesToday(db, contact, now);
   if (sent > settings.dailyMessagesPerContact) {
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-    return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [say('capped', {target})] : [], 'capped');
+    return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
   }
   // Hardening (threat model § 9.3): on the web a new cookie is a new contact, so the message cap also holds per client address.
   const web = message.channel === 'web';
@@ -508,7 +516,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     const fromIp = await countToday(db, `advisor-msg-ip:${input.ipHash}`, now);
     if (fromIp > settings.dailyMessagesPerContact) {
       const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-      return done(fromIp === settings.dailyMessagesPerContact + 1 ? [say('capped', {target})] : [], 'capped');
+      return done(fromIp === settings.dailyMessagesPerContact + 1 ? [sayNone('capped', {target})] : [], 'capped');
     }
   }
 
@@ -549,12 +557,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (!env.ANTHROPIC_API_KEY) {
     // Not configured yet: the warm-up text alone, as before the engine (no model, no welcome).
     advisorLog('warn', 'advisor_model_not_configured', {});
-    return done([...languageUpdate, ...(comment ? [] : [say('warming_up')])], 'unconfigured');
+    return done([...languageUpdate, ...(comment ? [] : [sayNone('warming_up')])], 'unconfigured');
   }
   if (await countToday(db, `advisor-llm:${contact.id}`, now) > settings.dailyLlmPerContact) {
     const n = await countToday(db, `advisor-llm-capped:${contact.id}`, now);
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-    return done(n === 1 && !comment ? [say('capped', {target})] : [], 'capped');
+    return done(n === 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
   }
   // Hardening (threat model § 9.3): web chat turns have their own budget. Per client address (new cookies do not reset it),
   // and ADVISOR_GLOBAL_DAILY_LLM_WEB, carved out of the global cap: a web turn counts against both, so however busy the
@@ -563,16 +571,16 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     if (input.ipHash && await countToday(db, `advisor-llm-ip:${input.ipHash}`, now) > settings.dailyLlmPerIp) {
       const n = await countToday(db, `advisor-llm-ip-capped:${input.ipHash}`, now);
       const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-      return done(n === 1 ? [say('capped', {target})] : [], 'capped');
+      return done(n === 1 ? [sayNone('capped', {target})] : [], 'capped');
     }
     if (await countToday(db, 'global:advisor-llm-web', now) > settings.globalDailyLlmWeb) {
       advisorLog('warn', 'advisor_global_cap', {limit: settings.globalDailyLlmWeb, channel: 'web'});
-      return done([say('global_cap')], 'global_cap');
+      return done([sayNone('global_cap')], 'global_cap');
     }
   }
   if (await countToday(db, 'global:advisor-llm', now) > settings.globalDailyLlm) {
     advisorLog('warn', 'advisor_global_cap', {limit: settings.globalDailyLlm});
-    return done(comment ? [] : [say('global_cap')], 'global_cap');
+    return done(comment ? [] : [sayNone('global_cap')], 'global_cap');
   }
 
   // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview.
@@ -580,7 +588,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const tools = comment ? toolsForRole(contact, toolSettings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, toolSettings);
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const approach = tools.some(tool => tool.name === 'get_approach');
-  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {})}), cache_control: {type: 'ephemeral'}},
+  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {}), ...(tools.some(tool => tool.name === 'stop_texts') ? {} : {stop: false})}), cache_control: {type: 'ephemeral'}},
     {type: 'text', text: turnRules(contact) + (preview ? previewReference(text) : '')}];
   const brief = await briefs(db, contact, settings, language, isNew, now, message.created_at, approach);
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
@@ -598,6 +606,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     advisorLog(outcome === 'ok' ? 'info' : 'warn', 'advisor_model_turn', {intent: intentNow, outcome, model: usage.model, turns: usage.turns, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens});
   }
 
+  // The model read an opt-out: the same result as the word STOP, and nothing else this turn found or wrote.
+  if (turn.stop) return stop({usage, model: settings.model});
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
@@ -624,7 +634,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
   if (turn.outcome !== 'ok') {
     // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
-    if (!reply) reply = t(language, 'tool_loop');
+    if (!reply) reply = noAnswer(language, 'tool_loop', message.channel);
     actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'tool_loop' ? 'tool_loop' : 'model_timeout'});
   }
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
@@ -633,7 +643,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done(actions, intent, {usage, model: settings.model});
   }
   if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
-  if (!reply) reply = t(language, 'not_understood');
+  if (!reply) reply = noAnswer(language, 'not_understood', message.channel);
   if (!turn.usableRules) {
     const guarded = rulesGuard(reply, language);
     if (guarded.fired) {

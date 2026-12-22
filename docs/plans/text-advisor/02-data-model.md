@@ -519,10 +519,12 @@ takes to send the text again. The database's clock alone judges all of this.
 
 The text that stopped someone keeps `intent = 'stop'` while it waits: its turn owes
 the one confirmation, and fetches no photo sent with it.
+An opt-out only the model can read (`stop_texts`) is saved when it answers, and marks its text the same way, so a retry
+confirms it without asking the model again.
 
 The queue does not keep order, so a START (or a YES that counts as one) can be
 handled after a STOP that was sent later: `applyStart` reads the person's later
-texts and changes nothing when one of them is a STOP, handled or not. The other way
+texts and changes nothing when one of them is a STOP (by its words or its `intent`), handled or not. The other way
 round, a STOP handled after a later START still stops: when in doubt, no texts.
 A STOP from a blocked
 contact is not answered, and holds when the block is lifted.
