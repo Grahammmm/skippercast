@@ -29,11 +29,12 @@ LINEAR_M = 1e-4            # |second difference| of a linear resample: float32 r
 TIERS = ((8, 0.75), (16, 0.87))
 
 
-def linearity(z):
+def linearity(z, enough=(BLOCK - 2) ** 2 // 2, unjudged=0.0):
     """``z`` (NaN = no data, sides whole multiples of BLOCK) -> per block, the share of straight cells.
 
     A measured bottom bends at almost every cell. A linear resample is straight along both axes
-    except on the coarse grid's lines. A block less than half judged scores 0.
+    except on the coarse grid's lines. A block with fewer than ``enough`` judged cells (by default
+    half of it) scores ``unjudged``.
     """
     height, width = z.shape
     blocks = z.reshape(height // BLOCK, BLOCK, width // BLOCK, BLOCK).swapaxes(1, 2)
@@ -42,13 +43,13 @@ def linearity(z):
     judged = np.isfinite(along_x) & np.isfinite(along_y)
     linear = judged & (along_x <= LINEAR_M) & (along_y <= LINEAR_M)
     count = judged.sum(axis=(2, 3))
-    return np.where(count >= (BLOCK - 2) ** 2 // 2, linear.sum(axis=(2, 3)) / np.maximum(count, 1), 0.0)
+    return np.where(count >= enough, linear.sum(axis=(2, 3)) / np.maximum(count, 1), unjudged)
 
 
-def _straight(z, least):
-    """Cells of ``z`` (NaN = no data) in blocks at least ``least`` straight."""
+def _straight(z, least, **judging):
+    """Cells of ``z`` (NaN = no data) in blocks at least ``least`` straight (``judging``: see ``linearity``)."""
     pad = [(0, -size % BLOCK) for size in z.shape]
-    blocks = linearity(np.pad(z, pad, constant_values=np.nan)) >= least
+    blocks = linearity(np.pad(z, pad, constant_values=np.nan), **judging) >= least
     return blocks.repeat(BLOCK, 0).repeat(BLOCK, 1)[:z.shape[0], :z.shape[1]]
 
 
@@ -56,13 +57,15 @@ def _resolved(source, area, least):
     """The part of ``source`` in ``area`` (its CRS) as a grid in memory: 1 where it can stand in, else 0.
 
     A survey's own interpolated stretches resolve no more than the fill, so a cell stands in only
-    where it has data and its block, on the survey's grid, is less straight than ``least``.
-    Returns ``None`` when the two do not meet.
+    where it has data and its block, on the survey's grid, is less straight than ``least``. Blocks
+    are read whole, also where ``area`` ends inside one; a block with too few cells to judge does
+    not stand in. Returns ``None`` when the two do not meet.
     """
     wanted = from_bounds(*area, transform=source.transform)
     left, top = (max(0, int(at) // BLOCK * BLOCK) for at in (wanted.col_off, wanted.row_off))
-    width = min(source.width, int(np.ceil(wanted.col_off + wanted.width))) - left
-    height = min(source.height, int(np.ceil(wanted.row_off + wanted.height))) - top
+    right, bottom = (int(np.ceil(at / BLOCK)) * BLOCK for at in
+                     (wanted.col_off + wanted.width, wanted.row_off + wanted.height))
+    width, height = min(source.width, right) - left, min(source.height, bottom) - top
     if width <= 0 or height <= 0:
         return None
     memory = MemoryFile()
@@ -74,7 +77,8 @@ def _resolved(source, area, least):
                 size = min(CHUNK, width - col), min(CHUNK, height - row)
                 z = source.read(1, window=Window(left + col, top + row, *size), masked=True)
                 z = z.astype('float64').filled(np.nan)
-                out.write((np.isfinite(z) & ~_straight(z, least)).astype('uint8'), 1, window=Window(col, row, *size))
+                unresolved = _straight(z, least, enough=BLOCK, unjudged=1.0)
+                out.write((np.isfinite(z) & ~unresolved).astype('uint8'), 1, window=Window(col, row, *size))
     return memory
 
 

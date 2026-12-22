@@ -120,6 +120,24 @@ def test_a_survey_wider_than_the_tile_lands_in_place(tmp_path):
     assert count == SIDE * 256 and gone[:, :256].all() and not gone[:, 256:].any()
 
 
+@pytest.mark.parametrize('end', [10, 1])
+def test_a_tile_that_ends_inside_a_survey_block_judges_the_whole_block(tmp_path, end):
+    """The tile's right and bottom edges fall ``end`` cells into a block of an interpolated survey."""
+    source = write(tmp_path / 'coned.tif', resampled(30))
+    west_north = (500000.0 - end * 4, 3770000.0 + end * 4)
+    blue = (write(tmp_path / 'blue.tif', resampled(10, 256), res=4, west=west_north[0], north=west_north[1]), 4.0)
+
+    assert coarse_fill.drop_fill(source, [blue], tmp_path / 'out.tif') == 0
+
+
+def test_a_survey_with_too_few_cells_to_judge_replaces_nothing(tmp_path):
+    values = -55 + RNG.normal(0, 0.05, (SIDE // 4, SIDE // 4))
+    values[1::2] = NODATA  # every other line: no cell has both neighbours
+    blue = (write(tmp_path / 'blue.tif', values, res=4), 4.0)
+
+    assert coarse_fill.drop_fill(coned(tmp_path), [blue], tmp_path / 'out.tif') == 0
+
+
 def row(path, source_id, resolution, support=None):
     return {'id': f'{source_id}-{Path(path).stem}', 'source_id': source_id, 'path': str(path),
             'sha256': receipts.sha256_file(path), 'resolution_m': resolution, 'support_path': support}
