@@ -15,6 +15,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import shutil
 import sys
 import time
@@ -23,7 +24,7 @@ from skippercast.platform.contracts import REPO, atomic_json, load_region, read_
 from skippercast.runs import RunManifest
 from skippercast.pipeline.collect import begin_run, collect as daily
 from skippercast.pipeline.live import collect as live
-from skippercast.pipeline import rules_watch
+from skippercast.pipeline import cdfw_groundfish, rules_watch
 from skippercast.pipeline.regulation_review import coverage
 from skippercast.pipeline.sst_fronts import publish_region
 
@@ -124,6 +125,11 @@ def refresh_region(kind, region, output, previous_root, now, default, manifest=N
         active = {s for target in region['species'] for s in (['lingcod', 'rockfish'] if target == 'reef' else [target])}
         rules_health['species'] = {k: v for k, v in rules_health['species'].items() if k in active}
         rules_watch.carry(rules_health, previous_receipt(previous_root, ident), now)
+        groundfish = data['sources'].get(cdfw_groundfish.SOURCE_ID) or {}
+        if groundfish.get('status') == 'ok' and (groundfish.get('data') or {}).get('tables'):
+            rules_health['groundfish_tables'] = cdfw_groundfish.judge(
+                data['regulations'], groundfish['data']['tables'],
+                now.astimezone(ZoneInfo(data['regulations']['timezone'])).year)
     atomic_json(target/"latest.json",data,kind=kind+"-feed")  # validated before the region's first write
     atomic_json(target/"health.json",{"region_id":ident,"generated_at":data["generated_at"],**data["health"]})
     if kind=="daily":
