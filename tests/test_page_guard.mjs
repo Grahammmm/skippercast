@@ -142,8 +142,10 @@ const CHECKS = {
     try { const faults = blocks.flatMap(block => [JSON.parse(block)].flat()).flatMap(item => itemFaults(item, urls)); return [...faults, ...await faultsOf(web, path, urls)]; }
     catch (error) { return [`structured data does not parse: ${error.message}`]; }
   },
+  // The build writes a page's stylesheet as ./assets/..., which only works at the top level: below it the address must be absolute.
+  styles: ({page, path}) => path.lastIndexOf('/') === 0 ? [] : all(headOf(page), /<link rel="stylesheet"[^>]* href="([^"]*)"/g).filter(href => !href.startsWith('/')).map(href => `${href} is relative on a nested page`),
   links: ({web, page, path}) => {
-    // Stylesheets are left out: a source page names its Vite input, which the build replaces.
+    // Stylesheet files are not followed: a source page names its Vite input, which the build replaces.
     const body = page.text.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/g, '').replace(/<link rel="(?:stylesheet|preload|modulepreload)"[^>]*>/g, '');
     return faultsOf(web, path, all(body, /\s(?:href|src)="([^"]*)"/g));
   },
