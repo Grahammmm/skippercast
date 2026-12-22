@@ -1,0 +1,1 @@
+- The daily feed now reads a National Weather Service marine forecast sent close to midnight UTC (about 4 pm Pacific in winter) on the last day of a month. It used to refuse that bulletin and keep the older text.

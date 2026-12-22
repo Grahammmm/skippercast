@@ -278,7 +278,7 @@ async function generate(env: Env, settings: AdvisorSettings, inputs: DailyInputs
   try {
     const facts = {...inputs, conditions_sentence: {en: conditionsText(inputs.conditions, 'en'), es: conditionsText(inputs.conditions, 'es')},
       date_words: {en: dateWords(inputs.date, 'en'), es: dateWords(inputs.date, 'es')}};
-    const body = JSON.stringify({model: settings.model, max_tokens: DAILY_MAX_TOKENS, temperature: 0, tools: [DAILY_TOOL], tool_choice: {type: 'tool', name: DAILY_TOOL.name},
+    const body = JSON.stringify({model: settings.model, max_tokens: DAILY_MAX_TOKENS, tools: [DAILY_TOOL], tool_choice: {type: 'tool', name: DAILY_TOOL.name},
       messages: [{role: 'user', content: dailyPrompt(facts, link)}]});
     const response = await fetcher(API, {method: 'POST', signal: AbortSignal.timeout(DAILY_TIMEOUT_MS),
       headers: {'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'}, body});

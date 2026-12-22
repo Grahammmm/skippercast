@@ -1,0 +1,1 @@
+- The legacy map app loads the Reports view only when it is opened. If the view cannot load, the page says so and offers Try again.

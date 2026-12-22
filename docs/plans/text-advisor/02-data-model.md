@@ -123,6 +123,7 @@ Every inbound and outbound message on every channel.
 | `created_by` | text, nullable | null for the engine; `users.id` when an admin replied from the queue |
 | `created_at` | text | |
 | `sent_at` | text, nullable | |
+| `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. Nothing else does, whatever happens to `status` meanwhile |
 
 Indexes: `message_contact_time (contact_id, created_at)`, `message_status (status)`,
 unique `message_provider (channel, provider_id)`.
@@ -483,8 +484,17 @@ the job throws so the slot is released (the next tick retries) and the cron's
 
 **STOP** (FC-4): `status='stopped'`; no outbound of any kind; an inbound
 `START` reactivates. Twilio enforces STOP on SMS itself and still forwards the
-message, so the handler runs on both channels. (Forwarding is unverified as of
-TA-C2; see 03 § Twilio adapter, "As built".)
+message, so the handler runs on both channels (Twilio's docs, 2026-12-21; see
+03 § Twilio adapter, "As built"). As built (AGE-6621): the status is saved
+before the one confirmation goes out, and every send reads the status again, so
+an answer being written when someone opts out is not sent (its row is `failed`,
+error `stopped`). A text already on its way to the provider cannot be called
+back: our confirmation waits until every other sender is done or out of time
+(`send_until`, at most 50 s), so nothing follows the confirmation. Only the
+message and the contact are read before the stop is saved: no history, no boat
+and no photo download, which could stall or fail (a photo sent with STOP is not
+fetched). STOP is also saved while `ADVISOR_REPLIES_ENABLED` is off, and so is
+what a boat owner's REVOKE withdraws (05 § Consent).
 
 **"forget me"** (FC-4, `forgetContact` in `server/advisor/contacts.ts`): R2
 first (originals under `advisor/media/<contact_id>/`, each of its media's
@@ -521,7 +531,8 @@ counts as well. Only the command parser decides what is STOP: if a text arrives
 that it has not read, the erase undoes itself, reads again and retries. Any other
 text stored before the erase commits is erased with the rest, and one that
 arrives later is stored under the contact that is left, never under the erased
-id (`inbound.ts`). A web-only or
+id (`inbound.ts`). A reply still being written then is neither sent nor stored
+(`consumer.ts` `sendOnce`). A web-only or
 Instagram-only contact has no number we could text first, so its row is deleted.
 
 **"send me my data"**: writes the export to R2 and texts a signed link valid

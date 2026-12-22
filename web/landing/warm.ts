@@ -8,8 +8,11 @@
 // imports this file by type stripping.
 import {saveData} from './save-data.ts';
 
-/** At most this many files are warmed, so a damaged precache.json cannot flood the landing with requests. */
-export const WARM_MAX = 64;
+/**
+ * At most this many files are warmed, so a damaged precache.json cannot flood the landing with requests. The built list must
+ * fit (72 files when this was set): the rest are dropped without a word, last names first (tests/test_landing_warm_list.mjs).
+ */
+export const WARM_MAX = 96;
 const ASSET = /^\/assets\/[\w-]+(?:\.[\w-]+)+$/; // a real file name: no empty, `.` or `..` part, and an extension
 
 /** The distinct hashed same-origin paths in a precache.json's `warm` list, first seen first, at most WARM_MAX; anything else is ignored. */

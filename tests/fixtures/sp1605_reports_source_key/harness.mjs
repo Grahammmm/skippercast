@@ -29,7 +29,7 @@ export async function load() {
     bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent',
     jsx: 'automatic', jsxImportSource: 'preact', plugins: [
       {name: 'sp1605-offline-ui-host', setup(b) {
-        b.onResolve({filter: /App\.tsx$/}, args => args.importer.endsWith('/Reports.tsx') || args.importer.endsWith('/entry.ts')
+        b.onResolve({filter: /(App\.tsx|region-info\.ts)$/}, args => args.importer.endsWith('/Reports.tsx') || args.importer.endsWith('/entry.ts')
           ? {path: 'app-host', namespace: 'sp1605'} : undefined);
         b.onResolve({filter: /^preact\/hooks$/}, args => args.importer.endsWith('/Reports.tsx')
           ? {path: join(ROOT, 'tests/fixtures/sp1605_reports_source_key/effects.ts')} : undefined);

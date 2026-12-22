@@ -1,0 +1,1 @@
+- Habitat layers on the Central Coast maps are shown again. They had been held since December 20 because eCFR added a table-width attribute to the Vandenberg danger-zone section; the regulation's text and coordinates are unchanged.
