@@ -306,3 +306,29 @@ test('bar_get_conditions_both_branches: the hour is named in local time across t
   assert.deepEqual(out.days.map(d => d.comfort_held ?? null).map(s => s && s.replace(/^.*hazardous at /, '')), ['6 am', '6 am']);
   assert.deepEqual(out.days.map(d => d.comfort), ['bumpy', 'bumpy']);
 });
+
+test('an hour the GFS list skips is still read from the wave model, and an hour neither has is a gap', () => {
+  const rough = {by: onlyAt([at(DATE, 9)], {...HAZ, wave_height: 12, wam: 12, wind_wave_height: 11})};
+  const drop = (intel, model, hour) => {
+    for (const p of intel.forecast.models[model].data) if (p) {
+      const i = p.hourly.time.indexOf(at(DATE, hour));
+      for (const values of Object.values(p.hourly)) values.splice(i, 1);
+    }
+    return intel;
+  };
+  const own = options => structuredClone(feed(options)), day = intel => windowConditions(intel, REGION, 'central', DATE);
+  const separate = intel => { for (const m of Object.values(intel.forecast.models)) for (const p of m.data) if (p) p.hourly.time = [...p.hourly.time]; return intel; };
+  const gfsGap = drop(separate(own(rough)), 'gfs_global', 9);
+  assert.equal(check({intel: gfsGap}).hazardous_at, '2026-09-28T16:00:00.000Z');
+  assert.deepEqual([day(gfsGap).seas_ft, day(gfsGap).comfort], [[2, 12], 'rough']);
+  // Calm either side of an hour with no forecast at all: not judged, not Comfortable.
+  const all = separate(own());
+  assert.equal(day(all).comfort, 'comfortable');
+  for (const model of Object.keys(all.forecast.models)) drop(all, model, 9);
+  assert.equal(check({intel: all}).judged, false);
+  assert.deepEqual([day(all).comfort, day(all).comfort_held], ['bumpy', '1 of 9 hours have no forecast']);
+  // One broken timestamp far ahead invents no hours.
+  const far = separate(own());
+  far.forecast.models.gfs_global.data.at(-1).hourly.time.push(9e11);
+  assert.deepEqual(day(far), day(separate(own())));
+});
