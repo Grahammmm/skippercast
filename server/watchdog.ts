@@ -155,3 +155,15 @@ export async function watchdog(env: WatchdogEnv, now = Date.now(), feedRead: Pro
   console.log('Live feed watchdog', outcome);
   return outcome;
 }
+
+/**
+ * Start the hourly feed check (feed-freshness.yml) on the first cron of each hour; GitHub starts its own schedules
+ * hours late. A refused start throws, so the cron invocation fails visibly. Without a token nothing starts, as above.
+ */
+export async function startHourlyCheck(env: WatchdogEnv, scheduledTime?: number): Promise<'none' | 'no-token' | 'started'> {
+  if (!(new Date(scheduledTime ?? NaN).getUTCMinutes() < 15)) return 'none';
+  const status = await dispatchWorkflow(env, 'feed-freshness.yml');
+  if (!status) return 'no-token';
+  if (status !== 204) throw Error(`hourly feed check refused: ${status}`);
+  return 'started';
+}
