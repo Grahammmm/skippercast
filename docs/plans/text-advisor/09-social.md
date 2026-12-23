@@ -854,7 +854,7 @@ the admin calendar shows them so the owner can post something by hand.
   within the 24-hour window; every third reply ends with the "continue by
   text" line and the `text?s=igdm` link.
 - Comments: `comments` webhook → keyword match (`catalog/advisor/keywords.json`:
-  `RIG`, `REPORT`, `ID`, `BOATS` → a canned private reply with the matching
+  `RIG`, `REPORT`, `ID` → a canned private reply with the matching
   guide link and the text-us link); exactly one private reply per comment
   (Meta's limit), via `POST /<ig-user-id>/messages` with
   `recipient.comment_id`. Non-keyword comments that are questions get the
@@ -900,8 +900,7 @@ the admin calendar shows them so the owner can post something by hand.
   word, after `@mentions`, emoji and punctuation, folded to lower case without
   accents, is a keyword word (`catalog/advisor/keywords.json`: RIG rig, rigs,
   rigging, aparejo, aparejos, montaje; REPORT report, reports, reporte,
-  reportes, informe; ID id, identify, identificar, identifica, especie; BOATS
-  boats, boat, barcos, barco, lanchas, botes), or, with
+  reportes, informe; ID id, identify, identificar, identifica, especie), or, with
   `ADVISOR_INBOX_PUBLIC_REPLIES=true`, a question (`?` or `¿`, or a question
   word first) that is not a Stage 1 command. Everything else is never written,
   so a comment that needs nothing leaves no trace. Stored messages go through
@@ -933,17 +932,16 @@ the admin calendar shows them so the owner can post something by hand.
   retry counts the same), the last text gets a blank line and `igdm_continue`
   ("Easier by text? Keep going with us by text message:" and
   `{{link:text:igdm}}` = `/text?s=igdm`). Not on commands, guards or caps, and not
-  without `ADVISOR_NUMBER` (`/text` needs it). `links.ts` gained `text:<source>`,
-  `chat` (the web chat) and `boats:<port>` (the port page's boats section), and
+  without `ADVISOR_NUMBER` (`/text` needs it). `links.ts` gained `text:<source>`
+  and `chat` (the web chat), and
   `resolveLinks` a visit source argument.
 - **Keyword replies.** The engine's comment path (after Stage 0: replies on, not
   blocked or stopped) answers a keyword with one action `comment_reply` `private`:
-  the keyword's string (`comment_rig`, `comment_report`, `comment_id`,
-  `comment_boats`, en and es by the matched word's language) with `{guide}` and
+  the keyword's string (`comment_rig`, `comment_report`, `comment_id`, en and es by the matched word's language) with `{guide}` and
   `{text}` links, visit source `ig`: RIG the species page of a species named in
   the comment (else lingcod), REPORT the port page of a port named (else the
-  region default's first port), ID the web chat (`/chat.html`), BOATS the port
-  page's `#boats-title`; `{text}` is `/text?s=ig`. Intent `comment.keyword.<key>`.
+  region default's first port), ID the web chat (`/chat.html`). K-17 took out a fourth word,
+  BOATS: no public page has the list of boats its reply promised; `{text}` is `/text?s=ig`. Intent `comment.keyword.<key>`.
 - **One private reply per comment.** The consumer's `comment_reply` applier works
   only on the comment's own inbound row and sends through `commentChannel`
   (`POST /<ig-user-id>/messages` with `recipient={"comment_id": ...}`) under the

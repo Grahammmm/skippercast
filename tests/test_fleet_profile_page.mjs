@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes, WRITTEN_YES} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -47,6 +47,7 @@ function seedAdvisor(sql) {
   const report = (id, boatId, date, counts, verified, version = 1) => sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, boatId, 'morro-bay', 'morro-bay', date, 'full-day', 22, JSON.stringify(counts), 'count-text', 'published', verified, version, at, at, at);
   report('r1', 'b-sea', '2026-09-27', [{label: 'vermilion', species_key: 'rockfish', kept: 45, released: null}, {label: 'lingcod', species_key: 'lingcod', kept: 12, released: 2}], 1, 2);
+  for (const id of ['b-sea', 'b-gray']) sayYes(sql, id);
   report('r2', 'b-sea', '2026-09-20', [{label: 'lingcod', species_key: 'lingcod', kept: 8, released: null}], 1);
   sql.prepare(`INSERT INTO advisor_media(id,contact_id,boat_id,kind,mime,bytes,r2_key,sha256,exif_stripped,publish_state,credit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run('m-ok', 'c1', 'b-sea', 'image', 'image/jpeg', 100, 'advisor/media/c1/m-ok.jpg', 'x', 1, 'approved', 'Sea Example', at);
@@ -95,8 +96,8 @@ const fact = (sql, vesselId, field, value, {source = 'https://landing.example.co
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, vesselId, field, JSON.stringify(value), id.slice(-16), 'test', source, method, confidence, rights, at, at, at, superseded);
   return id;
 };
-const operator = (sql, id, consent, revoked = null) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_revoked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`)
-  .run(id, 'CA', id, `Operator ${id}`, consent, revoked, VESSEL_AT, VESSEL_AT);
+const operator = (sql, id, consent, revoked = null, yes = WRITTEN_YES) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_revoked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`)
+  .run(id, 'CA', id, `Operator ${id}`, consent, yes, revoked, VESSEL_AT, VESSEL_AT);
 const offering = (sql, id, vesselId, name, priceCents, sourceIds, extra = {}) => sql.prepare(`INSERT INTO fleet_offerings(id,vessel_id,name,trip_type,duration_h,price_cents,price_basis,currency,departs_local,status,source_fact_ids_json,valid_to,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, vesselId, name, extra.tripType ?? 'full-day', extra.hours ?? 10, priceCents, 'per-person', 'USD', extra.departs ?? '05:30',
   extra.status ?? 'active', JSON.stringify(sourceIds), extra.validTo ?? null, VESSEL_AT);
@@ -104,11 +105,9 @@ const PLACE = 'https://www.google.com/maps/place/?q=place_id:ChIJexampleexample'
 const SECRET = 'SECRETAISNAME';
 
 function seedFleet(sql) {
-  operator(sql, 'op-unknown', 'unknown');
   operator(sql, 'op-sharing', 'content-sharing');
-  operator(sql, 'op-revoked', 'partner', iso(NOW - DAY));
-  // Blue Example: the full registry profile; operator consent unknown, so noindex.
-  vessel(sql, 'v-blue', 'blue-example', 'Blue Example', {operator: 'op-unknown', passengers: 24, year: 1998});
+  // Blue Example: the full registry profile.
+  vessel(sql, 'v-blue', 'blue-example', 'Blue Example', {operator: 'op-sharing', passengers: 24, year: 1998});
   fact(sql, 'v-blue', 'vessel_class', 'inspected-party');
   fact(sql, 'v-blue', 'length_ft', 42, {rights: 'public-record', source: 'https://records.example.gov/vessel/1'});
   fact(sql, 'v-blue', 'passengers_max', 24, {confidence: 0.5});                         // below 0.6: hidden
@@ -132,16 +131,16 @@ function seedFleet(sql) {
   offering(sql, 'o-expired', 'v-blue', 'Expired trip', 6000, [price], {validTo: '2026-01-01'});
   sql.prepare(`INSERT INTO fleet_ais_watch(region,mmsi,vessel_id,match_method,confidence,status,ais_name,first_seen_at,last_seen_at,last_seen_source,positions_30d,updated_at)
       VALUES('CA','999123456','v-blue','admin',1,'watched',?,?,?,'aisstream',4321,?)`).run(SECRET, VESSEL_AT, VESSEL_AT, VESSEL_AT);
-  // Stale Example: Google numbers 40 days old, so no rating; consented operator, so indexable and in the sitemap.
+  // Stale Example: Google numbers 40 days old, so no rating.
   vessel(sql, 'v-stale', 'stale-example', 'Stale Example', {operator: 'op-sharing'});
   fact(sql, 'v-stale', 'reputation.google_rating', 4.2, {source: PLACE, method: 'api', rights: 'api-terms', at: iso(NOW - 40 * DAY)});
   fact(sql, 'v-stale', 'reputation.google_reviews', 50, {source: PLACE, method: 'api', rights: 'api-terms', at: iso(NOW - 40 * DAY)});
   fact(sql, 'v-stale', 'website', 'https://stale-example.example.com/');
-  // Nolink Example: a fresh rating without the Google place link has no attribution, so it is not shown; consent revoked.
-  vessel(sql, 'v-nolink', 'nolink-example', 'Nolink Example', {operator: 'op-revoked'});
+  // Nolink Example: a fresh rating without the Google place link has no attribution, so it is not shown.
+  vessel(sql, 'v-nolink', 'nolink-example', 'Nolink Example', {operator: 'op-sharing'});
   fact(sql, 'v-nolink', 'reputation.google_rating', 4.9, {source: 'https://ratings.example.com/x', method: 'api', rights: 'api-terms', at: iso(NOW - DAY)});
   // Every one of these must 404.
-  vessel(sql, 'v-hidden', 'hidden-example', 'Hidden Example', {profile: 'hidden'});
+  vessel(sql, 'v-hidden', 'hidden-example', 'Hidden Example', {profile: 'hidden', operator: 'op-sharing'});
   vessel(sql, 'v-excluded', 'excluded-example', 'Excluded Example', {status: 'excluded'});
   vessel(sql, 'v-inactive', 'inactive-example', 'Inactive Example', {status: 'inactive'});
   vessel(sql, 'v-sold', 'sold-example', 'Sold Example', {status: 'sold'});
@@ -171,14 +170,13 @@ dbTest('acceptance 1: with FLEET_ENABLED off a linked advisor boat is still byte
   } finally { sql.close(); }
 });
 
-dbTest('the registry profile: class, landing and port, length, offerings as listed, /go/ links, business phone, photo links, Google with attribution, dated sources; noindex without consent', async () => {
+dbTest('the registry profile: class, landing and port, length, offerings as listed, /go/ links, business phone, photo links, Google with attribution, dated sources', async () => {
   const {sql, db} = seedAll();
   try {
     const response = await get('/boats/blue-example', {...ADVISOR, ...FLEET, DB: db});
     assert.equal(response.status, 200);
     const page = await response.text(), text = visible(page);
     assert.match(page, /<title>Blue Example: charter fishing boat · SkipperCast<\/title>/);
-    assert.match(page, /<meta name="robots" content="noindex">/, 'registry-only and no operator consent: noindex');
     assert.match(text, /Blue Example Pier Example Landing, Morro Bay · Morro Bay fishing conditions/);
     assert.match(text, /About the boat Party boat 42 ft long Google : 4\.7 out of 5 · 128 reviews/);
     assert.match(page, /<a href="https:\/\/www\.google\.com\/maps\/place\/\?q=place_id:ChIJexampleexample" rel="noopener nofollow">Google<\/a>/);
@@ -247,6 +245,49 @@ dbTest('acceptance 2: hidden, excluded, inactive, sold and removal-requested ves
   } finally { sql.close(); }
 });
 
+// K-17: each row is a yes the admin form can record today, or none at all. Not one of them is a written yes to a page.
+const NO_YES = {
+  'no operator': null,
+  'nothing asked': ['unknown', null, null],
+  'said yes on the phone': ['content-sharing', null, JSON.stringify({scope: ['profile'], note: 'Said yes on the phone (synthetic).'})],
+  'a partner, nothing in writing': ['partner', null, JSON.stringify({scope: ['profile', 'photos', 'offerings'], note: 'Met at the dock (synthetic).'})],
+  'in writing, for photos only': ['content-sharing', null, JSON.stringify({scope: ['photos'], note: 'Signed form (synthetic).', written_on: '2026-09-01'})],
+  'in writing, then taken back': ['content-sharing', iso(NOW - DAY), WRITTEN_YES],
+  'declined': ['declined', null, WRITTEN_YES],
+  'a record that cannot be read': ['content-sharing', null, '{"scope":["profile"'],
+  'a day that is no day': ['content-sharing', null, JSON.stringify({scope: ['profile'], note: 'x', written_on: 'yes'})],
+};
+dbTest('no boat has a page before its owner said yes in writing: a registry boat and an advisor boat answer as an unknown boat does, and stay out of the sitemap', async () => {
+  const {sql, db} = seedAll(), env = {...ADVISOR, ...FLEET, DB: db};
+  try {
+    const boat = sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,consent_photos_at,fleet_vessel_id,created_at,updated_at) VALUES(?,?,?,'morro-bay','morro-bay',?,?,?,?,?)`);
+    // A yes to photos on social media is on record for each advisor boat, and is not a yes to a page.
+    const paths = ['/boats/adv-alone'];
+    boat.run('b-alone', 'adv-alone', 'Alone Example', 'verified', VESSEL_AT, null, VESSEL_AT, VESSEL_AT);
+    for (const [i, yes] of Object.values(NO_YES).entries()) {
+      if (yes) operator(sql, `op-${i}`, ...yes);
+      vessel(sql, `v-no-${i}`, `no-${i}-example`, `No ${i} Example`, {operator: yes ? `op-${i}` : null});
+      fact(sql, `v-no-${i}`, 'passengers_max', 24);
+      for (const status of ['verified', 'pending']) boat.run(`b-${status}-${i}`, `adv-${status}-${i}`, `Adv ${i} Example`, status, VESSEL_AT, `v-no-${i}`, VESSEL_AT, VESSEL_AT);
+      paths.push(`/boats/no-${i}-example`, `/boats/adv-verified-${i}`, `/boats/adv-pending-${i}`);
+    }
+    for (const q of ['', '?lang=es']) {
+      const unknown = await (await get('/boats/no-such-example' + q, env)).text();
+      for (const path of paths) {
+        const response = await get(path + q, env);
+        assert.equal(response.status, 404, path + q);
+        assert.equal((await response.text()).replaceAll(path, '/boats/no-such-example'), unknown, `${path + q} says no more than an unknown address`);
+      }
+    }
+    const map = await (await get('/sitemap-advisor.xml', env)).text();
+    for (const path of paths) assert.ok(!map.includes(path + '<'), path);
+    // The same boat, once the yes is written down.
+    sql.prepare("UPDATE fleet_operators SET consent_scope_json=? WHERE id='op-2'").run(WRITTEN_YES);
+    for (const path of ['/boats/no-2-example', '/boats/adv-verified-2']) assert.equal((await get(path, env)).status, 200, path);
+    assert.ok((await (await get('/sitemap-advisor.xml', env)).text()).includes('/boats/adv-verified-2<'));
+  } finally { sql.close(); }
+});
+
 dbTest('a linked advisor boat keeps its page and gains the registry cards, with /go/ built from the fleet vessel slug', async () => {
   const {sql, db} = seedAll();
   try {
@@ -261,9 +302,9 @@ dbTest('a linked advisor boat keeps its page and gains the registry cards, with 
     assert.match(visible(page), /About the boat Party boat/);
     // The registry vessel's own page exists but stays out of search: the advisor page is the main one.
     assert.match(await (await get('/boats/sea-example-charters', {...ADVISOR, ...FLEET, DB: db})).text(), /<meta name="robots" content="noindex">/);
-    // A hidden registry vessel adds nothing to the advisor page.
+    // A hidden registry vessel takes the advisor page with it: the yes was for a boat that is now out of public.
     sql.prepare("UPDATE fleet_vessels SET profile_status='hidden' WHERE id='v-sea'").run();
-    assert.equal(await (await get('/boats/sea-example', {...ADVISOR, ...FLEET, DB: db})).text(), before);
+    assert.equal((await get('/boats/sea-example', {...ADVISOR, ...FLEET, DB: db})).status, 404);
   } finally { sql.close(); }
 });
 
@@ -273,7 +314,7 @@ dbTest('the gate passes with either flag: with only FLEET_ENABLED registry pages
     const response = await get('/boats/stale-example', {...FLEET, DB: db});
     assert.equal(response.status, 200);
     const page = await response.text();
-    assert.ok(!page.includes('name="robots"'), "a consented operator's vessel is indexable");
+    assert.ok(!page.includes('name="robots"'), "a vessel whose owner said yes is indexable");
     for (const advisorOnly of ['adv-cta', 'advisor-chat', '/qr/text.svg', '/chat.html', 'chat.0123abcdef.js', '/ports/morro-bay'])
       assert.ok(!page.includes(advisorOnly), `${advisorOnly} is an advisor feature and stays dark`);
     assert.equal((await get('/boats/sea-example', {...FLEET, DB: db})).status, 404, 'advisor boats need the advisor on');
@@ -281,14 +322,14 @@ dbTest('the gate passes with either flag: with only FLEET_ENABLED registry pages
   } finally { sql.close(); }
 });
 
-dbTest('the sitemap lists registry profiles only with FLEET_ENABLED and operator consent, never linked, revoked, hidden or removed ones', async () => {
+dbTest('the sitemap lists registry profiles only with FLEET_ENABLED, never linked, hidden or removed ones', async () => {
   const {sql, db} = seedAll();
   try {
     const off = await (await get('/sitemap-advisor.xml', {...ADVISOR, DB: db})).text();
     assert.ok(off.includes('/boats/sea-example<') && !off.includes('stale-example'));
     const on = await (await get('/sitemap-advisor.xml', {...ADVISOR, ...FLEET, DB: db})).text();
-    assert.match(on, /\/boats\/stale-example<\/loc>\n {4}<lastmod>2026-09-18<\/lastmod>/, 'consented operator');
-    for (const out of ['blue-example', 'nolink-example', 'sea-example-charters', 'removed-example', 'hidden-example'])
+    assert.match(on, /\/boats\/stale-example<\/loc>\n {4}<lastmod>2026-09-18<\/lastmod>/, 'the owner said yes');
+    for (const out of ['sea-example-charters', 'removed-example', 'hidden-example'])
       assert.ok(!on.includes(`/boats/${out}<`), `${out} is not in the sitemap`);
   } finally { sql.close(); }
 });

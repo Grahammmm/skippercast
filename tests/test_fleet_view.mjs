@@ -11,7 +11,7 @@ import {signal} from '@preact/signals';
 import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import * as v1 from '../dist/fleet-activity.js';
-import {FILTERS, boatDirectory, directoryHref, filterChoices, readFilters, regionPorts} from '../web/fleet.ts';
+import {FILTERS, filterChoices, readFilters} from '../web/fleet.ts';
 import {FLEET_SOURCE, activityAccess, activityChoices, activityFilters, activityOn, createFleetActivity, hidePlanning, toggleActivity} from '../web/map/fleet.ts';
 import {markData} from '../web/map/marks.ts';
 import {readPalette} from '../web/map/palette.ts';
@@ -106,20 +106,6 @@ test('Accept 2: the admin\'s filters reach the map API exactly as v1 sends them;
   assert.equal(new URL(h.asked.at(-1), 'https://s.test').searchParams.get('season'), '2026');
 });
 
-test('the directory link shows only while the public port page answers, and sends no cookie', async () => {
-  const PORTS = [{id: 'port-san-luis', name: 'Port San Luis', region: 'morro-bay', status: 'active'}, {id: 'morro-bay', name: 'Morro Bay', region: 'morro-bay', status: 'active'},
-    {id: 'monterey', name: 'Monterey', region: 'monterey-point-sur', status: 'active'}, {id: 'cayucos', name: 'Cayucos', region: 'morro-bay', status: 'preview'}];
-  assert.deepEqual(regionPorts(PORTS, 'morro-bay', 'morro-bay').map(p => p.id), ['morro-bay', 'port-san-luis']);
-  assert.equal(directoryHref(PORTS[1]), '/ports/morro-bay#boats-title');
-  const seen = [];
-  const answer = status => async (url, init) => { seen.push([url, init]); return {ok: status === 200, status}; };
-  assert.deepEqual(await boatDirectory('morro-bay', null, answer(404), async () => PORTS), [], 'off: no link');
-  assert.deepEqual((await boatDirectory('morro-bay', 'morro-bay', answer(200), async () => PORTS)).map(p => p.id), ['morro-bay', 'port-san-luis']);
-  assert.deepEqual(seen.at(-1), ['/ports/morro-bay', {method: 'HEAD', credentials: 'omit', cache: 'no-store'}]);
-  assert.deepEqual(await boatDirectory(null, null, answer(200), async () => PORTS), []);
-  assert.deepEqual(await boatDirectory('morro-bay', null, answer(200), async () => { throw Error('offline'); }), []);
-});
-
 test('the view: one sentence for a visitor; the form, "inferred from movement" and boat names only for the admitted admin', async () => {
   const out = join(await testDirectory(test, 'fleet-view-'), 'view.mjs');
   await build({stdin: {resolveDir: ROOT.pathname, loader: 'ts', contents: `
@@ -142,7 +128,7 @@ test('the view: one sentence for a visitor; the form, "inferred from movement" a
   assert.match(visitor, /<div class="app-fleet"><h1 id="app-fleet-title">Fleet<\/h1>/);
   assert.match(text(visitor), /This map doesn['’&#39;]+t show charter reports or vessel tracks\./);
   assert.doesNotMatch(visitor, /type="checkbox"/);
-  assert.doesNotMatch(visitor, /<form|<select|Boats out of|admin|Sea /i, 'no form, no directory link while it is off, no boat');
+  assert.doesNotMatch(visitor, /<form|<select|<a |admin|Sea /i, 'no form, no link to a list of boats, no boat');
 
   m.activityAccess.value = true;
   m.activityChoices.value = CHOICES;
@@ -163,54 +149,4 @@ test('the view: one sentence for a visitor; the form, "inferred from movement" a
   assert.match(desktop, /class="ui-rail-item"/);
   m.activityAccess.value = false;
   m.activityChoices.value = null;
-});
-
-test('directory probes share only concurrent requests for the same page and fetcher', async () => {
-  const ports = async () => [
-    {id: 'alpha', region: 'one', status: 'active'},
-    {id: 'beta', region: 'one', status: 'active'},
-    {id: 'gamma', region: 'two', status: 'active'},
-  ];
-  const pending = [];
-  const fetcher = (url, init) => new Promise((resolve, reject) => pending.push({url, init, resolve, reject}));
-  const first = boatDirectory('one', null, fetcher, ports);
-  const duplicate = boatDirectory('one', null, fetcher, ports);
-  const saved = boatDirectory('one', 'beta', fetcher, ports);
-  const changedRegion = boatDirectory('two', null, fetcher, ports);
-  const independent = [];
-  const otherFetcher = async url => { independent.push(url); return {ok: false}; };
-  assert.deepEqual(await boatDirectory('one', null, otherFetcher, ports), []);
-  assert.deepEqual(independent, ['/ports/alpha'], 'another fetcher does not share a pending gate result');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(pending.map(p => p.url), ['/ports/alpha', '/ports/beta', '/ports/gamma']);
-  for (const p of pending) {
-    assert.deepEqual(p.init, {method: 'HEAD', credentials: 'omit', cache: 'no-store'});
-    p.resolve({ok: true});
-  }
-  assert.deepEqual((await first).map(p => p.id), ['alpha', 'beta']);
-  assert.deepEqual(await duplicate, await first);
-  assert.deepEqual((await saved).map(p => p.id), ['beta', 'alpha']);
-  assert.deepEqual((await changedRegion).map(p => p.id), ['gamma']);
-
-  const off = boatDirectory('one', null, fetcher, ports);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pending.length, 4, 'settled success is rechecked so switching off hides links');
-  pending[3].resolve({ok: false, status: 404});
-  assert.deepEqual(await off, []);
-  const retry = boatDirectory('one', null, fetcher, ports);
-  const retryDuplicate = boatDirectory('one', null, fetcher, ports);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pending.length, 5, '404 is not cached');
-  pending[4].reject(Error('offline'));
-  assert.deepEqual(await retry, []);
-  assert.deepEqual(await retryDuplicate, []);
-  const recovered = boatDirectory('one', null, fetcher, ports);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pending.length, 6, 'failed request is not cached');
-  pending[5].resolve({ok: true});
-  assert.equal((await recovered).length, 2);
-  const noPorts = async () => { throw Error('must not load for empty region'); };
-  assert.deepEqual(await boatDirectory(null, null, fetcher, noPorts), []);
-  assert.deepEqual(await boatDirectory('empty', null, fetcher, ports), []);
-  assert.equal(pending.length, 6);
 });

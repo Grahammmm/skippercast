@@ -1,1 +1,1 @@
-- The map, Reports and Sources no longer carry charter report areas or commercial vessel activity. The files behind them have left the site and the repository, and a check stops a named boat's trips from being published again.
+- The map, Reports and Sources no longer carry charter report areas or commercial vessel activity. The files behind them have left the site and the repository, and a check stops a named boat's trips from being published again. No boat gets a page of its own before its owner says yes in writing.

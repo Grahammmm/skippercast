@@ -104,6 +104,22 @@ export async function publicFleetVessel(db: D1Database, by: 'slug' | 'id', key: 
   return db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels WHERE ${by === 'slug' ? 'slug' : 'id'}=? AND ${publicVesselSql()}`).bind(key).first<FleetVesselRow>();
 }
 
+/**
+ * SQL condition on the operator `o`: the owner said yes in writing to a page for the boat, and has not taken it back (K-17). All of it
+ * must be on record: the status, `profile` in the scope, and `written_on`, the day of the written yes. The admin form
+ * (server/fleet/admin/operators.ts) keeps the scope and a free note, where a yes by phone looks the same, and has no place for
+ * `written_on`. Until it has one, no boat has a page.
+ */
+export const writtenYesSql = (o = 'o'): string => `${o}.consent_status IN ('content-sharing','partner') AND ${o}.consent_revoked_at IS NULL
+  AND CASE WHEN json_valid(${o}.consent_scope_json) THEN json_extract(${o}.consent_scope_json,'$.written_on') GLOB '20[0-9][0-9]-[01][0-9]-[0-3][0-9]'
+    AND EXISTS (SELECT 1 FROM json_each(${o}.consent_scope_json,'$.scope') WHERE value='profile') END`;
+
+/** True when the owner of a public registry vessel said yes in writing to its page. For an advisor boat, ask about the vessel it is linked to. */
+export async function writtenYes(db: D1Database, vesselId: string | null): Promise<boolean> {
+  return vesselId !== null && Boolean(await db.prepare(`SELECT 1 AS yes FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
+      WHERE v.id=? AND ${publicVesselSql('v')} AND ${writtenYesSql()}`).bind(vesselId).first());
+}
+
 export interface FleetOffering {name: string; tripType: string; hours: number | null; departs: string | null; priceCents: number | null;
   basis: string | null; currency: string; listedHost: string; listedOn: string}
 export interface FleetSource {host: string; date: string}
@@ -116,8 +132,6 @@ export interface FleetProfile {
   photos: {url: string; credit: string}[];
   google: {rating: number; count: number | null; placeUrl: string} | null;
   sources: FleetSource[];
-  /** The operator consented to content sharing (content-sharing or partner, not revoked): the page may be indexed. */
-  consented: boolean;
 }
 
 const MAX_FACTS = 500, MAX_OFFERINGS = 20, MAX_PHOTOS = 6;
@@ -131,7 +145,7 @@ const newestFirst = (a: FactRow, b: FactRow): number => a.retrieved_at < b.retri
 /** The registry profile of a public vessel at `now` (ms). */
 export async function fleetProfile(db: D1Database, vessel: FleetVesselRow, now: number): Promise<FleetProfile> {
   const today = new Date(now).toISOString().slice(0, 10);
-  const [facts, offerings, operator] = await Promise.all([
+  const [facts, offerings] = await Promise.all([
     db.prepare(`SELECT id,field,value_json,source_url,method,confidence,rights,retrieved_at,superseded_at FROM fleet_vessel_facts
         WHERE vessel_id=? AND superseded_at IS NULL ORDER BY retrieved_at DESC, id LIMIT ${MAX_FACTS}`).bind(vessel.id).all<FactRow>().then(r => r.results.filter(displayableFact)),
     db.prepare(`SELECT name,trip_type,duration_h,price_cents,price_basis,currency,departs_local,source_fact_ids_json FROM fleet_offerings
@@ -139,8 +153,6 @@ export async function fleetProfile(db: D1Database, vessel: FleetVesselRow, now: 
         ORDER BY price_cents IS NULL, price_cents, name LIMIT ${MAX_OFFERINGS}`).bind(vessel.id, today, today)
       .all<{name: string; trip_type: string; duration_h: number | null; price_cents: number | null; price_basis: string | null; currency: string;
         departs_local: string | null; source_fact_ids_json: string | null}>().then(r => r.results),
-    vessel.operator_id ? db.prepare('SELECT consent_status,consent_revoked_at FROM fleet_operators WHERE id=?').bind(vessel.operator_id)
-      .first<{consent_status: string; consent_revoked_at: string | null}>() : Promise.resolve(null),
   ]);
   const used = new Map<string, FactRow>();
   const use = (fact: FactRow | undefined): FactRow | undefined => { if (fact) used.set(fact.id, fact); return fact; };
@@ -203,6 +215,5 @@ export async function fleetProfile(db: D1Database, vessel: FleetVesselRow, now: 
     booking: Boolean(booking), website: Boolean(website), phone,
     offerings: listed, photos, google,
     sources: [...sources].map(([host, date]) => ({host, date})).sort((a, b) => a.host.localeCompare(b.host)),
-    consented: Boolean(operator && ['content-sharing', 'partner'].includes(operator.consent_status) && !operator.consent_revoked_at),
   };
 }

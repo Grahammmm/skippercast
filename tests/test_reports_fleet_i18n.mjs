@@ -247,23 +247,15 @@ test('fleet_public_es_and_admin_english: public controls and status follow the l
   globalThis.location = {href: 'https://s.test/map?region=morro-bay&view=fleet&layers=fleet'};
   state.configureStore({v2: true, storage: null});
   state.syncFromURL(location.href);
-  const PORTS = [{id: 'morro-bay', name: 'Morro Bay'}, {id: 'port-san-luis', name: 'Port San Luis'}];
   const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   try {
-    const view = (lang, ports = []) => { language.value = lang; return render(h(Public, {directory: ports})); };
+    const view = lang => { language.value = lang; return render(h(Public)); };
 
-    // One sentence, and nothing to switch on.
+    // One sentence, nothing to switch on and no link: no public page has a list of boats.
     const none = view('en');
-    assert.ok(/This map doesn.+t show charter reports or vessel tracks\./.test(text(none)) && !none.includes('checkbox'));
+    assert.ok(/This map doesn.+t show charter reports or vessel tracks\./.test(text(none)) && !/checkbox|<a /.test(none + view('es')));
     assert.ok(text(view('es')).includes('Este mapa no muestra reportes de chárteres ni recorridos de embarcaciones.'));
     same(none, view('en'), 'English after es');
-
-    // Directory: absent, then present; port names stay as published.
-    assert.ok(!view('es').includes('Directorio de barcos'));
-    const dir = view('es', PORTS), dirEn = view('en', PORTS);
-    assert.ok(dir.includes('Directorio de barcos') && dir.includes('Barcos que salen de Morro Bay') && dir.includes('Barcos que salen de Port San Luis'));
-    assert.ok(dirEn.includes('Boat directory') && dirEn.includes('Boats out of Morro Bay'));
-    assert.equal([...dir.matchAll(/href="([^"]*)"/g)].map(x => x[1]).join(), [...dirEn.matchAll(/href="([^"]*)"/g)].map(x => x[1]).join(), 'links do not change');
 
     // The page and the admin part.
     language.value = 'es';

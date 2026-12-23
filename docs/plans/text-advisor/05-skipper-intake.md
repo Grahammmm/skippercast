@@ -68,6 +68,10 @@ team will reach out.
 
 ## The boat page (SK-5)
 
+No boat has a page before its owner said yes in writing and that yes is on record
+(K-17; `writtenYes` in `server/advisor/pages/data.ts`). Until then the address answers
+as an unknown boat's does, and signing up by text is not a yes to a page.
+
 `GET /boats/<slug>` (08 § pages): name, landing, port, verified badge, the
 last 30 days of reports as a table (date, trip, anglers, counts kept/released,
 "edited" marker when `version > 1`), the last 12 approved or posted photos

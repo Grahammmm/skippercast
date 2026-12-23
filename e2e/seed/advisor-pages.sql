@@ -5,6 +5,14 @@ INSERT INTO advisor_boats(id,slug,name,landing,port,region,instagram,booking_url
   VALUES('e2e-boat','e2e-example','Sea Example','Virg''s Landing','morro-bay','morro-bay','seaexample.example','https://example.com/book','verified',datetime('now'),datetime('now'),datetime('now'));
 INSERT INTO advisor_boats(id,slug,name,landing,port,region,status,created_at,updated_at)
   VALUES('e2e-wolf','e2e-other-example','Other Example',NULL,'morro-bay','morro-bay','pending',datetime('now'),datetime('now'));
+-- Both boats' made-up owner said yes in writing to a page (server/advisor/pages/data.ts writtenYesSql); without it they have none.
+INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,created_at,updated_at)
+  VALUES('e2e-owner','CA','e2e-owner','Example Owner','content-sharing','{"scope":["profile"],"note":"Signed form (synthetic).","written_on":"2026-09-01"}',datetime('now'),datetime('now'));
+INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at)
+  VALUES('e2e-v1','CA','e2e-vessel-one','Sea Example','SEA EXAMPLE','e2e-owner','morro-bay','active','listed',datetime('now'),datetime('now'),datetime('now'),datetime('now')),
+        ('e2e-v2','CA','e2e-vessel-two','Other Example','OTHER EXAMPLE','e2e-owner','morro-bay','active','listed',datetime('now'),datetime('now'),datetime('now'),datetime('now'));
+UPDATE advisor_boats SET fleet_vessel_id='e2e-v1' WHERE id='e2e-boat';
+UPDATE advisor_boats SET fleet_vessel_id='e2e-v2' WHERE id='e2e-wolf';
 INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
   VALUES('e2e-r1','e2e-boat','morro-bay','morro-bay',date('now','-1 day'),'full-day',22,'[{"label":"vermilion","species_key":"rockfish","kept":45,"released":null},{"label":"lingcod","species_key":"lingcod","kept":12,"released":2}]','text','published',1,2,datetime('now'),datetime('now'),datetime('now'));
 INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)

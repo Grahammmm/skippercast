@@ -2636,8 +2636,6 @@
 "reportCatch.age.day":{"en":"{n}d ago"},
 "reportCatch.age.na":{"en":"time unavailable"},
 "fleet.public.none":{"en":"This map doesn't show charter reports or vessel tracks."},
-"fleet.public.directory":{"en":"Boat directory"},
-"fleet.public.boatsOut":{"en":"Boats out of {port}"},
 "account.kicker":{"en":"YOUR ACCOUNT"},
 "account.title":{"en":"Account"},
 "account.checking":{"en":"Checking your account…"},

@@ -441,10 +441,10 @@ test('saved daily feeds, daily brief and region coast reports holding catch rows
 // its copy; a page saved with it (an old /map) still asks for it.
 test('a boat or catch file saved before it was withheld is answered as not found, online and offline; the saved copy and other files stay',async()=>{
  const T='2026-11-27T12:00:00.000Z',files=[...WITHHELD_BOAT_ASSETS,...WITHHELD_CATCH_ASSETS].map(path=>'/'+path),pack='sc-pack-morro-bay-1';
- assert.equal(files.length,3);
+ assert.deepEqual(files,['/data/ais-evidence.json','/data/commercial-ais-effort.geojson','/data/commercial-ais-metadata.json','/commercial-ais.html','/commercial-ais','/data/charter-grounds.json','/data/daily-evidence.json']);
  const old=loadWorker();
  await keep(old,pack,'/__skippercast-pack.json',T,{schema_version:1,region_id:'morro-bay',saved_at:T});
- for(const name of ['sc-data',pack])for(const path of [...files,files[0]+'?v=1','/data/regulations.json','/data/commercial-ais-effort.geojson'])await keep(old,name,path,T,'Fixture Boat '+path);
+ for(const name of ['sc-data',pack])for(const path of [...files,files[0]+'?v=1','/data/regulations.json','/data/coasts.json'])await keep(old,name,path,T,'Fixture Boat '+path);
  const saved=async()=>Promise.all(['sc-data',pack].map(async name=>(await (await old.storage.open(name)).keys()).map(r=>r.url))),before=await saved();
  for(const [label,network] of [['offline',undefined],['online, a stale 200',()=>new Response('Fixture Boat')],['online, gone',()=>new Response('',{status:404})]]){
   const worker=loadWorker({network});worker.context.caches=old.storage;worker.storage=old.storage;
@@ -459,7 +459,7 @@ test('a boat or catch file saved before it was withheld is answered as not found
  assert.deepEqual(await saved(),before,'nothing saved is removed or added');
  // Controls: the unnamed files beside them still answer from the same pack, and a longer name is another file.
  const worker=loadWorker();worker.context.caches=old.storage;worker.storage=old.storage;
- for(const path of ['/data/regulations.json','/data/commercial-ais-effort.geojson']){const answer=await dispatch(worker,get(path));
+ for(const path of ['/data/regulations.json','/data/coasts.json']){const answer=await dispatch(worker,get(path));
   assert.equal(await answer.text(),'Fixture Boat '+path);assert.equal(answer.headers.get('X-SC-Offline'),T);}
  await assert.rejects(dispatch(worker,get(files[0]+'.bak')),/offline/);
 });

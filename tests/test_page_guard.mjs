@@ -12,7 +12,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes} from './_advisor_d1.mjs';
 import {advisorAssetPaths, hashPages} from '../scripts/client-build.mjs';
 import {PORT_ENTRY} from '../scripts/precache.mjs';
 import {PAGE_STYLESHEET} from '../vite.config.mjs';
@@ -105,6 +105,7 @@ function site(setup) {
   const {sql, db} = advisorDatabase(), seen = new Map(), at = '2026-09-01T00:00:00Z';
   for (const [id, status] of [['verified', 'verified'], ['pending', 'pending']])
     sql.prepare("INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,'morro-bay','morro-bay',?,?,?,?)").run(id, `example-${id}`, `Example ${id}`, status, at, at, at);
+  for (const id of ['verified', 'pending']) sayYes(sql, id);
   const env = {ASSETS, DB: db, ADVISOR_NUMBER: '+15555550100', ...SETUPS[setup]};
   async function load(start) {
     let path = start;

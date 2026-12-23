@@ -33,3 +33,20 @@ scripts/guest-boats/list.json	5a97f56ea7c9	Withheld boat profile, never built: t
 scripts/guest-boats/list.json	48f0c5c19b7f	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
 scripts/guest-boats/list.json	ed635e6564c4	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
 scripts/guest-boats/list.json	6505fafa9168	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+# Found by the shape of a record (a boat field beside a date, area, fare or count). Each name was read and is invented.
+tests/fixtures/fleet/psix/inspections.json	5adbdeb5376e	Invented inspection record; the name itself says PRETEND. Tests that a business name is not read as a vessel.
+tests/fixtures/sp1301_event_segment/request.json	56a9ee15bf5e	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	74d4386d6568	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	930aa646b328	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	9987aff0a93d	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	b653c75f2ea9	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1809_trips_future/scenarios.json	76401899aaab	Invented boats named Alpha and Beta, at an Example Landing, for the trip list test.
+tests/fixtures/sp1809_trips_future/scenarios.json	da76a834ac31	Invented boats named Alpha and Beta, at an Example Landing, for the trip list test.
+tests/test_brief_model.mjs	02fc91080937	Invented row. Its name only says that it is not from this port, which is what the test checks.
+tests/test_brief_model.mjs	8868b441836d	Invented row. Its name only says that it is not from this port, which is what the test checks.
+tests/test_private_api.mjs	8e9f19157e8a	A visitor's own small boat in a trip alert, invented for the test. Not a charter boat.
+tests/test_reports_calendar.mjs	01911e4660e5	Invented row. Its name says whether its date is a real calendar day, which is what the test checks.
+tests/test_reports_calendar.mjs	7c78d4abb996	Invented row. Its name says whether its date is a real calendar day, which is what the test checks.
+tests/test_sp1602_report_unknown_counts.mjs	5993ba70638e	The text DO NOT DISCLOSE in place of a name: the test checks that the page leaves it out.
+tests/unit/test_fleet_match.py	bc9f9e13489b	Invented short form of the made-up Sea Example, for the alias test.
+tests/unit/test_fleet_schedule_evidence.py	9178e6bbce79	Invented row called Another Boat, for a cancelled day in the schedule test.

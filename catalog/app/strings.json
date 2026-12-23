@@ -2652,8 +2652,6 @@
     "reportCatch.age.day": {"en": "{n}d ago", "es": "hace {n} d"},
     "reportCatch.age.na": {"en": "time unavailable", "es": "hora no disponible"},
     "fleet.public.none": {"en": "This map doesn't show charter reports or vessel tracks.", "es": "Este mapa no muestra reportes de chárteres ni recorridos de embarcaciones."},
-    "fleet.public.directory": {"en": "Boat directory", "es": "Directorio de barcos"},
-    "fleet.public.boatsOut": {"en": "Boats out of {port}", "es": "Barcos que salen de {port}"},
     "account.kicker": {"en": "YOUR ACCOUNT", "es": "TU CUENTA"},
     "account.title": {"en": "Account", "es": "Cuenta"},
     "account.checking": {"en": "Checking your account…", "es": "Comprobando tu cuenta…"},

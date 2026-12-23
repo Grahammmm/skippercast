@@ -53,9 +53,11 @@ export function withoutCatch(feed: ExternalJSON): ExternalJSON {
  *  the repository and Morro's daily evidence has lost its trip rows (K-17); the names stay here so neither is published again. */
 export const WITHHELD_CATCH_ASSETS: readonly string[] = HIDE_RESTRICTED_CATCH ? ['data/charter-grounds.json', 'data/daily-evidence.json'] : [];
 
-/** Static files that name boats (the AIS audit): not shipped until each owner approves in writing (AGE-5688). Apart from the flag
- *  above on purpose: serving catch rows again must not publish these. It has left the repository (K-17). */
-export const WITHHELD_BOAT_ASSETS: readonly string[] = ['data/ais-evidence.json'];
+/** Static files made from vessel tracking: the audit that named boats (AGE-5688), and the commercial vessel layer with its page (K-17).
+ *  Apart from the flag above on purpose: serving catch rows again must not publish these. They have left the repository. The last name
+ *  is the page's address without its ending, which the host also answers. */
+export const WITHHELD_BOAT_ASSETS: readonly string[] = ['data/ais-evidence.json', 'data/commercial-ais-effort.geojson', 'data/commercial-ais-metadata.json',
+  'commercial-ais.html', 'commercial-ais'];
 
 /** A coast report (forecasts, tides, alerts, catches) without its trip rows, their context or the landing-reports source row;
  *  every other part is kept, and a report that holds none of them is returned as it is. Throws for anything but a JSON object. */

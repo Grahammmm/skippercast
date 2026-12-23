@@ -354,7 +354,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // R8 t_febd442e (phone status column): only the phone .app-presentation top offset (layout only; the Reports catch sheet mounts no map stage); no catch paint, backing or threshold changes. Rebound from the final bytes.
   // AGE-3645 app.css adds only .map-entry and its descendants. The static entry in dist/app.html
   // is removed before mount in main.tsx and is absent from Reports and CatchCards.
-  "web/app/app.css": "33210bc6465529ec27687dd092f378a6e5a8be1ed30bb1a2bac849f1da06ffc1",
+  "web/app/app.css": "f75820ac7cf6e7430cb21047179a86cb5e5aad080ea09a3548202760064a061d",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -481,7 +481,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
   // K-17: only the app.css and Legend.tsx source pins and their notes change; no contrast rule, threshold or case does.
-  "scripts/check_contrast.mjs": "6394589b86ebf7ef8f58e120cfbf974be8a216b9549b33485893fdbaf2b463e6",
+  "scripts/check_contrast.mjs": "3ad6df5e1b724c157152eabccc295b614589887c25edd0dfc00fac67b9bea00e",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

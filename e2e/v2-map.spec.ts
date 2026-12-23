@@ -1105,9 +1105,10 @@ test('an admin gets the fleet activity layers under Charter fleet; a stop opens 
 test('the Fleet view: one sentence for a visitor; an admin\'s filters reach the map API', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
   const query = {region: 'morro-bay', presentation: 'chart', profile: 'boat', target: 'lingcod', view: 'fleet', layers: 'fleet'};
-  // The view asks once whether the port pages answer. Off: the sentence. On: the links to them. Said here, not left to the test server.
+  // The sentence stands with the port pages off and on: no public page has a list of boats, so the view neither links to one nor asks for it.
   let ports = 404;
-  await page.route('**/ports/**', route => route.fulfill({status: ports, contentType: 'text/html', body: ''}));
+  const portPages: string[] = [];
+  await page.route('**/ports/**', route => { portPages.push(route.request().url()); return route.fulfill({status: ports, contentType: 'text/html', body: ''}); });
   await v2.open('app', query);
   const view = page.locator('.app-fleet');
   const lift = async () => { if (narrow(page)) { await page.locator('.ui-sheet-handle').focus(); await page.keyboard.press('End'); } };
@@ -1120,8 +1121,9 @@ test('the Fleet view: one sentence for a visitor; an admin\'s filters reach the 
   ports = 200;
   await page.reload();
   await lift();
-  await expect(view.getByRole('link', {name: 'Boats out of Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay#boats-title');
-  await expect(view.getByRole('status')).toHaveCount(0);
+  await expect(view.getByRole('status')).toHaveText('This map doesn\'t show charter reports or vessel tracks.');
+  await expect(view.getByRole('link')).toHaveCount(0);
+  expect(portPages).toEqual([]);
 
   const asked: string[] = [];
   await page.route('**/api/session', route => route.fulfill({json: {signedIn: true, is_admin: true}}));

@@ -687,7 +687,8 @@ export const SURFACE_SOURCE_SHA256 = {
   // AGE-5688 replaces one brand icon color with the Cast Eye image radius.
   // No panel, legend or sheen paint changes, and cited CSS lines are unchanged.
   // K-17 drops only the charter-grounds and commercial-ais key swatches (and their comment); no panel, legend, text or sheen paint changes.
-  "appCss": "33210bc6465529ec27687dd092f378a6e5a8be1ed30bb1a2bac849f1da06ffc1",
+  // K-17: app.css drops the .app-fleet-links list rule and its name in the 44px link-target rule; the list is gone. No paint or backing changed.
+  "appCss": "f75820ac7cf6e7430cb21047179a86cb5e5aad080ea09a3548202760064a061d",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);

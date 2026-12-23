@@ -6,24 +6,37 @@
     python3 scripts/check_boat_records.py --ref origin/main     another revision, without a checkout
     python3 scripts/check_boat_records.py --report FILE         also write the report kept with a release
 
-How it knows a boat. Names already public in scripts/guest-boats/list.json are read from there. The few others are kept as
-fingerprints (OTHERS), so this file adds no readable list. A JSON row with a `boat` field and trip fields is caught whatever its name.
+How it knows a boat, in two ways:
+1. By the shape of a record, whatever the name: a field or a column for a boat's name (BOAT_FIELDS), or a name in a list of boats, beside
+   a date, area, fare or count. It reads JSON, tables (CSV, Markdown, HTML), SQL inserts, and `boat: '...'` in code and notes.
+2. By name, in running text too. Names already public in scripts/guest-boats/list.json are read from there. The few others are kept as
+   fingerprints (OTHERS), so this file adds no readable list.
 Output never prints a name: it gives the file, the line, the kind and a short code.
+
+A compressed file is opened and what is in it is read the same way (gzip, zip, bzip2, xz, tar, map tiles). One that can't be opened, or
+that unpacks to more than UNPACKED_MAX, is a finding itself.
 
 A boat's name alone, a landing's own name, a survey vessel in a chart's source line and a government record are not findings. A place
 that must stay goes in scripts/boat-records-allowed.tsv as path, code and reason. The code comes from the text itself, so an allowed
-line that changes, or that is gone, fails until someone looks again. Pictures are not read; only their file names are.
+line that changes, or that is gone, fails until someone looks again. Pictures and fonts are not read; only their file names are.
 """
 from __future__ import annotations
 
 import argparse
+import bz2
 import csv
+import gzip
 import hashlib
 import io
 import json
+import lzma
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
+import zlib
+from itertools import zip_longest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +46,15 @@ ALLOWED = 'scripts/boat-records-allowed.tsv'
 OTHERS = frozenset({
     '59a330c62c18acb8', '88e6afd433c24a56', '8efa6446cead67ea', 'bec27ec9faea6119', 'bf47db217b2fb488', 'cd59a34c5c6976d4',
 })
-PICTURES = ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.ico', '.pdf')
-BINARY = ('.woff2', '.woff', '.pbf', '.pmtiles', '.glb', '.bin', '.gz', '.zip', '.tif', '.tiff', '.npz', '.parquet', '.mp4', '.wasm')
+PICTURES = ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.ico', '.woff', '.woff2')
+UNPACKED_MAX = 256 * 1024 * 1024
+NESTED_MAX = 3
+# Compressed kinds Python's own library can't open, by their first bytes (whatever the file is called) and by their names.
+CLOSED = (b'\x28\xb5\x2f\xfd', b"7z\xbc\xaf\x27\x1c", b'Rar!', b'PAR1', b'%PDF')
+CLOSED_NAMES = ('.br', '.zst', '.7z', '.rar', '.parquet', '.pdf', '.lz4')
+PACKED_NAMES = ('.gz', '.tgz', '.zip', '.bz2', '.xz', '.tar', '.npz', '.pmtiles')
+NOTES = ('.md', '.txt', '.yml', '.yaml', '.toml', '.html')
+SHUT = 'compressed file that was not read'
 MONTH = r'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)'
 FISH = r'(?:rockfish|rockcod|lingcod|ling|vermilion|coppers?|halibut|tuna|bluefin|yellowtail|cabezon|bocaccio|salmon|crab|lobster|fish)'
 KINDS = {
@@ -53,9 +73,32 @@ TAG = re.compile(r'<[^<>]{0,400}>')
 REACH = 160
 # A name that fills its own quotes or table cell needs no other word to be read as a boat's.
 CELL = ('"', "'", '`', '>', '<', ',', '|')
-# Names tests make up. They hide only from the rule for rows with a `boat` field; a real name is always looked for.
-MADE_UP = re.compile(r'\b(?:Example|Fixture|Synthetic|Test)\b|^(?:Other|Twin Port) Boat$')
-TRIP_KEYS = frozenset({'anglers', 'catches', 'trip_type', 'fare', 'price', 'species_counts', 'trips'})
+
+# Names tests make up. They hide only from the rule about a record's shape; a name we know is always looked for.
+MADE_UP = re.compile(r'\b(?:Example|Fixture|Synthetic|Test)\b|^(?:Other|Twin Port) Boat$', re.I)
+# A survey or government vessel is a chart's source, not a charter boat.
+SURVEY = re.compile(r'^(?:R/?V|NOAA Ship|NOAAS|USNS|USCGC|USC&GS)\b')
+# What stands in a boat's field without being a name: a word for any boat, or the model of the boat a plan is drawn for.
+NO_NAME = re.compile(r"^(?:(?:an?|the|your|tu|el|la|un|una) )?(?:boat|vessel|ship|barco|lancha|other|unknown|none|n/a)s?$|^(?:19|20)\d\d |^reference ", re.I)
+# A template, a tag, a file or a checksum.
+NOT_TEXT = re.compile(r'[{}<>]|\.[a-z0-9]{2,5}$|^[0-9a-f]{16,}$')
+# Beside these, `boat` is one of the ways to fish.
+WAYS = frozenset({'kayak', 'shore', 'dive', 'spearfishing', 'pier', 'surf'})
+# A field's name, letters only and lower case: `boat_name`, `boatName` and "Boat name" are one field.
+BOAT_FIELDS = frozenset({'boat', 'boatname', 'vessel', 'vesselname', 'ship', 'shipname', 'charterboat', 'charterboatname', 'barco'})
+BOAT_LISTS = frozenset({'boats', 'boatnames', 'vessels', 'vesselnames', 'ships', 'charterboats', 'barcos'})
+# A field with something in it: `"anglers": 9`, `area: 'x'`, but not `"area": null` or `date: ''`.
+FILLED = r'''["'`]?\s*[:=]\s*(?!null\b|none\b|undefined\b|""|''|\[\]|\{\}|[\s,;|)}\]]|$)'''
+FIELD_KINDS = {kind: re.compile(rf'(?<![a-z])(?:{words}){FILLED}', re.I) for kind, words in {
+    'date': r'(?:\w+_)?date|day|when|depart(?:s|ed|ure)|(?:start|end)(?:ed)?_?at',
+    'area': r'(?:\w+_)?(?:area|grounds?|spot|location)|lat(?:itude)?|lon(?:gitude)?|lng|coordinates',
+    'fare': r'fares?|prices?(?:_\w+)?|cost|rates?',
+    'count': r'anglers|passengers|guests|counts?|total|fish|kept|released|catch(?:es)?|landed|load|trips|limits',
+}.items()}
+LITERAL = re.compile(r'''(?<![\w-])["'`]?(?:charter[_ ]?)?(?:boat|vessel|ship)(?:[_ ]?name)?["'`]?\s*[:=]\s*(["'`])(?P<name>[^"'`\n]{2,79})\1''', re.I)
+LINE = re.compile(r'''^[ \t>*-]*(?:charter )?(?:boat|vessel)(?:[_ ]name)?\**:\**[ \t]+(?P<name>[A-Z][^\n"'`{\[<|]{1,60})$''', re.I | re.M)
+INSERT = re.compile(r'\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?(\w+)["`]?\s*\(([^()]*)\)\s*VALUES\s*(?=\()', re.I)
+EDGE = re.compile(r'[{}]|\n\s*\n')
 
 
 def plain(name: str) -> str:
@@ -119,19 +162,64 @@ def in_text(text: str, names: Names):
             yield start, found, code(near)
 
 
-def in_json(value, names: Names, parent=None):
+# ---- A boat by the shape of its record, whatever its name ----
+
+def field(key) -> str:
+    return re.sub(r'[^a-z]', '', str(key).lower())
+
+
+def is_boat(value) -> bool:
+    """True for text that can be a boat's name in a field for one: not empty, not made up for a test, not a survey vessel."""
+    return (isinstance(value, str) and len(value) < 80 and bool(re.search(r'[^\W\d_]{2}', value))
+            and field(value) not in BOAT_FIELDS | BOAT_LISTS and not NOT_TEXT.search(value)
+            and not MADE_UP.search(value) and not SURVEY.match(value.strip()) and not NO_NAME.match(value.strip()))
+
+
+def in_code(value: str) -> bool:
+    """The same for a quoted text in code, where a lower-case word is an id."""
+    return is_boat(value) and value != value.lower()
+
+
+def record_kinds(text: str) -> list[str]:
+    """The kinds beside a boat in one record: by what the text says, and by what its fields are called."""
+    return [k for k in KINDS if KINDS[k].search(text) or FIELD_KINDS[k].search(text)]
+
+
+def boat_of(row: dict, in_list: bool) -> str | None:
+    """The boat a JSON row is about, by its fields alone."""
+    if WAYS & {field(k) for k in row}:
+        return None
+    for key, value in row.items():
+        if field(key) in BOAT_FIELDS:
+            value = value.get('name') if isinstance(value, dict) else value
+            if is_boat(value):
+                return value
+        elif field(key) in BOAT_LISTS and isinstance(value, list):
+            for item in value:
+                if is_boat(item):
+                    return item
+    return row['name'] if in_list and is_boat(row.get('name')) else None
+
+
+def in_json(value, names: Names, parent=None, in_list=False):
     """(name text, kinds, code) for each JSON row that names a boat beside something about its trips."""
     if isinstance(value, dict):
         named = [v for v in value.values() if isinstance(v, str) and len(v) < 80 and names.is_name(v)] + [k for k in value if names.is_name(k)]
-        row = isinstance(value.get('boat'), str) and value['boat'].strip() and not MADE_UP.search(value['boat']) and TRIP_KEYS & value.keys()
-        if named or row:
+        boat = None if named else boat_of(value, in_list)
+        if named or boat:
             rows = [value] + ([parent] if isinstance(parent, dict) and len(parent) < 25 else [])
             text = ' '.join(json.dumps(r, ensure_ascii=False)[:6000] for r in rows)
-            found = kinds(text)
+            found = kinds(text) if named else record_kinds(text.replace(json.dumps(boat, ensure_ascii=False), '""'))
             if found:
-                yield named[0] if named else value['boat'], found, code(json.dumps(value, ensure_ascii=False, sort_keys=True))
-        for child in value.values():
-            yield from in_json(child, names, value)
+                yield named[0] if named else boat, found, code(json.dumps(value, ensure_ascii=False, sort_keys=True))
+        for key, child in value.items():
+            listed = field(key) in BOAT_LISTS
+            if listed and isinstance(child, dict):
+                # Boats keyed by name.
+                for name, row in child.items():
+                    if isinstance(row, dict) and in_code(name) and not boat_of(row, True):
+                        yield from in_json({'boat': name, **row}, names)
+            yield from in_json(child, names, value, listed and isinstance(child, list))
     elif isinstance(value, list):
         if value and all(not isinstance(v, (dict, list)) for v in value):
             named = [v for v in value if isinstance(v, str) and names.is_name(v)]
@@ -139,18 +227,170 @@ def in_json(value, names: Names, parent=None):
             if found:
                 yield named[0], found, code(json.dumps(value, ensure_ascii=False))
         for child in value:
-            yield from in_json(child, names, parent)
+            yield from in_json(child, names, parent, in_list)
 
 
-def scan(path: str, data: bytes, names: Names):
-    """Findings of one file: (line, kinds, code), one per code."""
+def in_rows(rows):
+    """(offset, kinds, code) for each row of a table whose first row has a column for a boat's name. None in place of the cells ends the table."""
+    at, head = None, []
+    for offset, cells in rows:
+        if cells is None:
+            at, head = None, []
+        elif not head:
+            head, columns = cells, [field(c) for c in cells]
+            at = next((i for i, c in enumerate(columns) if c in BOAT_FIELDS and len(cells) > 1 and not WAYS & {*columns}), None)
+        elif at is not None and at < len(cells) and is_boat(cells[at]):
+            found = record_kinds(' | '.join(f'{h}: {c}' for i, (h, c) in enumerate(zip_longest(head, cells, fillvalue='')) if i != at))
+            if found:
+                yield offset, found, code(' | '.join(cells))
+
+
+def table_rows(text: str):
+    """(offset, cells) for the Markdown and HTML tables in a text."""
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        bar = line.strip()
+        if not bar.startswith('|'):
+            yield offset, None
+        elif not re.fullmatch(r'[|:\s-]+', bar):
+            yield offset, [re.sub(r'[*_`]', '', c).strip() for c in bar.strip('|').split('|')]
+        offset += len(line)
+    for table in re.finditer(r'<table\b.*?</table>', text, re.I | re.S):
+        yield table.start(), None
+        for row in re.finditer(r'<tr\b.*?(?=<tr\b|</table>)', table[0], re.I | re.S):
+            cells = re.split(r'<t[hd]\b[^>]*>', row[0], flags=re.I)[1:]
+            yield table.start() + row.start(), [TAG.sub(' ', c).strip() for c in cells]
+
+
+def insert_rows(text: str):
+    """(offset, cells) for SQL inserts that name their columns. `name` in a table of boats is a boat's name."""
+    for m in INSERT.finditer(text):
+        columns = [c.strip(' "`\r\n\t') for c in m[2].split(',')]
+        yield m.start(), None
+        yield m.start(), ['boat' if c.lower() == 'name' and re.search(r'boat|vessel', m[1], re.I) else c for c in columns]
+        cells, cell, depth, quoted = [], '', 0, False
+        for i in range(m.end(), min(len(text), m.end() + 50000)):
+            c = text[i]
+            if c == "'":
+                quoted = not quoted
+            elif not quoted and c == '(':
+                depth += 1
+                if depth == 1:
+                    cells, cell = [], ''
+                    continue
+            elif not quoted and c == ')':
+                depth -= 1
+                if depth == 0:
+                    yield i, [v.strip().strip("'") for v in [*cells, cell]]
+                    continue
+            elif not quoted and depth == 1 and c == ',':
+                cells.append(cell)
+                cell = ''
+                continue
+            elif not quoted and depth < 1 and c not in ', \t\r\n':
+                break
+            cell += c
+
+
+def in_records(text: str, notes: bool):
+    """(offset, kinds, code) for each record in a text that is about a boat by its shape: a table's row, an insert, a `boat:` field. `notes` is
+    True for a file people write, where a field needs no quotes."""
+    yield from in_rows(table_rows(text))
+    yield from in_rows(insert_rows(text))
+    for m in [*LITERAL.finditer(text), *(LINE.finditer(text) if notes else ())]:
+        # `"planner.float.boat": "..."` is the id of a text, not a field.
+        if not in_code(m['name']) or (text[m.start() - 1:m.start()] == '.' and re.match(r'[\w ]+["\'`]', m[0])):
+            continue
+        # The record is what stands in the same braces, or in the same paragraph.
+        left, right = max(0, m.start() - 2 * REACH), min(len(text), m.end() + 2 * REACH)
+        for cut in EDGE.finditer(text, left, m.start()):
+            left = cut.end()
+        stop = EDGE.search(text, m.end(), right)
+        near = text[left:stop.start() if stop else right]
+        found = record_kinds(near.replace(m['name'], ' '))
+        if found:
+            yield m.start(), found, code(near)
+
+
+# ---- Compressed files ----
+
+class Closed(Exception):
+    """A compressed file this script can't open, or won't because of its size."""
+
+
+def capped(stream) -> bytes:
+    data = stream.read(UNPACKED_MAX + 1)
+    if len(data) > UNPACKED_MAX:
+        raise Closed('too large')
+    return data
+
+
+def tiles(data: bytes):
+    """The metadata and the tiles of a PMTiles 3 archive. The header gives each an offset, a length and a kind of compression."""
+    for name, at, packed in (('metadata.json', 24, data[97]), ('tiles.mvt', 56, data[98])):
+        start, size = (int.from_bytes(data[i:i + 8], 'little') for i in (at, at + 8))
+        if packed not in (1, 2):
+            raise Closed('no reader')
+        part = data[start:start + size]
+        yield name, part if packed == 1 or not part else capped(gzip.GzipFile(fileobj=io.BytesIO(part)))
+
+
+def unpack(path: str, data: bytes) -> list[tuple[str, bytes]] | None:
+    """What is in a compressed file, as (name, bytes), or None for a file that isn't one. Raises Closed."""
+    low = path.lower()
+    inner = re.sub(r'\.(?:gz|bz2|xz)$', '', re.sub(r'\.tgz$', '.tar', path, flags=re.I), flags=re.I)
+    try:
+        if data.startswith(b'\x1f\x8b'):
+            return [(inner, capped(gzip.GzipFile(fileobj=io.BytesIO(data))))]
+        if data.startswith(b'BZh'):
+            return [(inner, capped(bz2.BZ2File(io.BytesIO(data))))]
+        if data.startswith(b'\xfd7zXZ\0'):
+            return [(inner, capped(lzma.LZMAFile(io.BytesIO(data))))]
+        if data[257:262] == b'ustar':
+            with tarfile.open(fileobj=io.BytesIO(data)) as box:
+                return [(m.name, capped(box.extractfile(m))) for m in box if m.isfile()]
+        if data.startswith((b'PK\3\4', b'PK\5\6')):
+            with zipfile.ZipFile(io.BytesIO(data)) as box:
+                if sum(m.file_size for m in box.infolist()) > UNPACKED_MAX:
+                    raise Closed('too large')
+                return [(m.filename, capped(box.open(m))) for m in box.infolist() if not m.is_dir()]
+        if data.startswith(b'PMTiles'):
+            return list(tiles(data))
+    except (OSError, EOFError, RuntimeError, IndexError, zlib.error, lzma.LZMAError, zipfile.BadZipFile, tarfile.TarError) as error:
+        raise Closed('damaged') from error
+    if data.startswith(CLOSED) or low.endswith(CLOSED_NAMES + PACKED_NAMES):
+        raise Closed('no reader')
+    return None
+
+
+def scan(path: str, data: bytes, names: Names, depth: int = 0):
+    """Findings of one file and of what is packed in it: (line, kinds, code), one per code. Inside a packed file the line is 0."""
     out: dict[str, tuple[int, list[str], str]] = {}
     label = re.sub(r'[-_./]+', ' ', path).title()
     if names.find(label) and KINDS['date'].search(path):
         out[code(path)] = (0, ['date'], code(path))
-    if path.lower().endswith(PICTURES + BINARY) or b'\0' in data[:4096]:
+    if path.lower().endswith(PICTURES):
         return list(out.values())
+    try:
+        inside = unpack(path, data)
+        if inside and depth == NESTED_MAX:
+            raise Closed('nested too deep')
+    except Closed:
+        return [*out.values(), (0, [SHUT], hashlib.sha256(data).hexdigest()[:12])]
+    if inside is not None:
+        for name, part in inside:
+            for _, found, mark in scan(name, part, names, depth + 1):
+                out.setdefault(mark, (0, found, mark))
+        return list(out.values())
+    if b'\0' in data[:4096]:
+        # Not text. The runs of letters in it still are: one to a line.
+        data = b'\n'.join(re.findall(rb'[\x20-\x7e\x80-\xf4]{4,}', data))
     text = data.decode('utf-8', 'replace')
+    if path.endswith(('.jsonl', '.ndjson')):
+        for n, line in enumerate(text.splitlines(), 1):
+            for _, found, mark in scan('line.json', line.encode(), names, depth):
+                out.setdefault(mark, (n, found, mark))
+        return list(out.values())
     if path.endswith(('.json', '.geojson', '.webmanifest')):
         try:
             value = json.loads(text)
@@ -166,13 +406,16 @@ def scan(path: str, data: bytes, names: Names):
                     out.setdefault(mark, (text.count('\n', 0, start) + 1, found, mark))
             return list(out.values())
     if path.endswith(('.csv', '.tsv')):
-        for n, cells in enumerate(csv.reader(io.StringIO(text), delimiter='\t' if path.endswith('.tsv') else ','), 1):
+        rows = list(enumerate(csv.reader(io.StringIO(text), delimiter='\t' if path.endswith('.tsv') else ','), 1))
+        for n, found, mark in in_rows(rows):
+            out.setdefault(mark, (n, found, mark))
+        for n, cells in rows:
             line = ' | '.join(cells)
             found = kinds(line) or (['count'] if any(c.strip().isdigit() for c in cells) else [])
             if found and any(names.is_name(c) for c in cells if len(c) < 80):
                 out.setdefault(code(line), (n, found, code(line)))
         return list(out.values())
-    for start, found, mark in in_text(text, names):
+    for start, found, mark in [*in_text(text, names), *in_records(text, path.lower().endswith(NOTES))]:
         out.setdefault(mark, (text.count('\n', 0, start) + 1, found, mark))
     return list(out.values())
 
@@ -235,10 +478,10 @@ def main(argv: list[str] | None = None) -> int:
                 if key in exempt:
                     used.add(key)
                 else:
-                    bad.append(f'{prefix}{path}:{line}: a named boat beside a {", ".join(found)} [{mark}]')
+                    bad.append(f'{prefix}{path}:{line}: a {SHUT if SHUT in found else "named boat beside a " + ", ".join(found)} [{mark}]')
     stale = [] if args.ref else [f'{ALLOWED}: {p} [{m}] matches nothing now; take the line out' for p, m in exempt if (p, m) not in used and (args.site or not p.startswith('site:'))]
     lines = [f'Boat record scan of {args.ref or "the working tree"} at {git("rev-parse", args.ref or "HEAD").decode().strip()}' + (f' and {args.site}' if args.site else ''),
-             f'Files read: {counts["repository"]} in the repository, {counts["site"]} in the built site. {counts["pictures"]} pictures: file names only.',
+             f'Files read: {counts["repository"]} in the repository, {counts["site"]} in the built site. {counts["pictures"]} pictures and fonts: file names only.',
              f'Findings: {len(bad)}. Allowed with a reason: {len(used)}. Allow-list lines that match nothing: {len(stale)}.', *bad, *stale]
     lines += [f'allowed {p} [{m}]: {exempt[(p, m)]}' for p, m in sorted(used)]
     print('\n'.join(lines))

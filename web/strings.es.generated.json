@@ -2636,8 +2636,6 @@
 "reportCatch.age.day":"hace {n} d",
 "reportCatch.age.na":"hora no disponible",
 "fleet.public.none":"Este mapa no muestra reportes de chárteres ni recorridos de embarcaciones.",
-"fleet.public.directory":"Directorio de barcos",
-"fleet.public.boatsOut":"Barcos que salen de {port}",
 "account.kicker":"TU CUENTA",
 "account.title":"Cuenta",
 "account.checking":"Comprobando tu cuenta…",
