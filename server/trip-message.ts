@@ -230,8 +230,8 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
     }
     case 'resumed':return [EN.again,trip+'.',...rest()];
     default:{
-      // The evening text has the change in its result.
-      const news=!unwatched&&said!==null&&(kind==='changed'||kind==='worse'||kind==='evening'&&full&&worse(said,s)||kind==='morning'&&(changed(said.assessment.call,call)||newNotices(said,s).length>0||restricted(s)&&!restricted(said)));
+      // The evening and the morning text have the change in their result: "No longer", "Worse than we said", "Now".
+      const news=!unwatched&&said!==null&&(kind==='changed'||kind==='worse'||kind==='evening'&&full&&worse(said,s)||kind==='morning'&&(full||call.result===null)&&(changed(said.assessment.call,call)||newNotices(said,s).length>0||restricted(s)&&!restricted(said)));
       return [...news?[EN.changed]:[],trip+'.',...rest()];
     }
   }
