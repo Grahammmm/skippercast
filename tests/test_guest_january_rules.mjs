@@ -58,9 +58,13 @@ test('boat rockfish pages say the 2027 winter closure and never "this December"'
 
 test('the groundfish season answers distinguish shore, divers and boat waters', () => {
   for (const fish of ['lingcod', 'rockfish', 'cabezon', 'kelp-greenling']) {
-    const words = text(`species/${fish}`);
-    assert.match(words, /from shore, diving or a boat\?/);
-    assert.match(words, /Shore anglers and spear divers are exempt from the seasonal closure/);
+    const season = answers(`species/${fish}`).find(([question]) => /from shore, diving or a boat\?/.test(question));
+    assert.ok(season, `${fish}: season answer`);
+    const [, words] = season;
+    assert.match(words, /Shore and spear fishing are open year-round where allowed/, fish);
+    assert.match(words, /Shore anglers can’t use watercraft to help catch, transport or hold fish/, fish);
+    assert.match(words, /During boat closures, divers can’t have fishing gear other than spearfishing gear aboard/, fish);
+
     assert.match(words, /April 1/);
     if (fish === 'cabezon' || fish === 'kelp-greenling') {
       assert.match(words, /closed in state waters January 1 through March 31, 2027/);
