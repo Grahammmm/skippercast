@@ -212,3 +212,30 @@ test('one trip that always fails does not keep the trips behind it from being ch
   assert.deepEqual(told(s, 'anna'), Array(11).fill(1)); assert.equal(s.pushes.length, 11);
   assert.deepEqual(s.dead.map(m => m.owners), [['anna']], 'the broken one ends in the dead-letter queue');
 });
+
+test('old messages that some phones missed never keep a new warning from going out', async t => {
+  const start = at('2027-02-10T09:00:00-08:00'), s = clock(t, start); s.trip('anna', '2027-02-12', 7, 13);
+  for (let i = 1; i < 5; i++) s.sql.prepare("INSERT INTO subscriptions SELECT id||?,owner,endpoint||?,p256dh,auth,created_at FROM subscriptions WHERE id='sub-anna'").run('-' + i, '-' + i);
+  await s.tick();
+  // Five told earlier today, each still due on four phones that answered 503.
+  const row = s.sql.prepare('SELECT * FROM alert_events').get(), keys = Object.keys(row), {DB} = s.env;
+  for (let i = 0; i < 5; i++) {
+    const id = String(i).repeat(64); s.sql.prepare(`INSERT INTO alert_events(${keys}) VALUES(${keys.map(() => '?')})`).run(...Object.values({...row, id}));
+    for (const [p, status, code] of [['', 'accepted', 201], ['-1', 'failed', 503], ['-2', 'failed', 503], ['-3', 'failed', 503], ['-4', 'failed', 503]]) {
+      const key = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id + ':sub-anna' + p)))].map(b => b.toString(16).padStart(2, '0')).join('');
+      s.sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at,http_status) VALUES(?,?,?,?,?,?)').run(key, id, 'sub-anna' + p, status, new Date(start).toISOString(), code);
+    }
+  }
+  s.runs.length = 0; s.alerts[MARINE] = [notice('Gale Warning', MARINE, start, start + 90 * HOUR)]; await s.tick(start + TICK);
+  assert.equal(s.said('anna').filter(e => /Gale Warning/.test(e.message) && e.status === 'delivered').length, 1, 'the new warning, at the first check');
+  assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs)); assert.ok(!s.logs.some(l => l.includes('Trip check failed')));
+  await s.run(start + 6 * TICK); assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs));
+  assert.equal(s.sql.prepare("SELECT COUNT(DISTINCT event_id||subscription_id) AS n FROM delivery_receipts WHERE status='accepted' AND length(event_id)=64 AND event_id GLOB '[01234][01234][01234][01234]*'").get().n, 25, 'and the old ones follow');
+});
+
+test('the rest of a full run that can\'t be sent on is not lost: the message comes again, and nobody is told twice', async t => {
+  const s = clock(t, at('2027-02-10T09:00:00-08:00')); s.trip('anna', '2027-02-12', 7, 13); more(s, 'anna', 11);
+  let down = true; const env = {...s.env, TRIP_QUEUE: {sendBatch: async list => { if (down) { down = false; throw Error('queue is down'); } return s.env.TRIP_QUEUE.sendBatch(list); }}};
+  useBucket(env); s.queued.push({owners: ['anna'], slot: 'x'}); await s.deliver(env);
+  assert.deepEqual(told(s, 'anna'), Array(12).fill(1)); assert.equal(s.pushes.length, 12); assert.equal(s.dead.length, 0);
+});

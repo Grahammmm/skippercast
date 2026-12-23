@@ -258,10 +258,9 @@ const DUE=`enabled=1 AND (date BETWEEN ? AND ? OR EXISTS (
 const utcDay=(t:number)=>new Date(t).toISOString().slice(0,10);
 const dueValues=(now:number)=>[utcDay(now-86400000),utcDay(now+WATCH_MS+86400000),retryCutoff(now)];
 
-async function retryVisibleAlerts(env:Env,trip:TripRow,now:number):Promise<void>{
-  const events=(await db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
+async function visibleRetries(env:Env,trip:TripRow,now:number):Promise<AlertEventRow[]>{
+  return (await db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
     .bind(trip.owner,trip.id,retryCutoff(now)).all<AlertEventRow>()).results;
-  for(const event of events)await deliver(env,event,now,true);
 }
 type SlotTrip=Pick<TripRow,'date'|'created_at'|'final_delivered_at'>;
 /** Saved before its date in the region zone, so a day-before final slot existed. An unparsable created_at counts as saved before. */
@@ -350,9 +349,14 @@ export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map
  * manual job and the queue together): the event id is stable for a given
  * decision and both the event and each delivery are claimed with INSERT OR IGNORE.
  */
-export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise<{outcome:TripOutcome;created:boolean}>{
+export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache,spare=()=>true):Promise<{outcome:TripOutcome;created:boolean}>{
+  // Read before the check, so a phone that fails in it waits for the next one. Sent after it, while the run has room: the news of now comes first.
+  const retries=regions[trip.region]?await visibleRetries(env,trip,now):[],result=await checkNow(env,trip,now,feeds);
+  for(const event of retries){if(!spare())break;await deliver(env,event,now,true);}
+  return result;
+}
+async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise<{outcome:TripOutcome;created:boolean}>{
   const region=regions[trip.region];if(!region)return {outcome:'skipped',created:false};
-  await retryVisibleAlerts(env,trip,now);
   const span=tripSpan(trip,region.timezone);
   if(!span||now<span.launch-WATCH_MS||now>span.end)return {outcome:'skipped',created:false};
   const today=dateInZone(now,region.timezone),tomorrow=plusDays(today,1);
@@ -432,8 +436,11 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:null};
 }
 
-/** Where to start, and `room`: does a trip of someone with that many phones still fit this run? `next`, set here, is the last trip done when one did not fit. */
-export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;next?:string}
+/**
+ * Where to start; `room`: does a trip of someone with that many phones still fit this run; `spare`: does one more message to them. `next`, set here, is
+ * the last trip done when one did not fit.
+ */
+export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:(phones:number)=>boolean;next?:string}
 /**
  * The due trips of one owner after `page.after` (the queue consumer's unit of work). A trip that fails does not keep the ones behind it from being
  * checked; its error is thrown at the end.
@@ -446,7 +453,7 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
   for(const trip of trips){
     if(page.room&&!page.room(trip.phones)){page.next=last;break;}
     last=trip.id;
-    try{results.push(await checkTrip(env,trip,now,feeds));done.push(trip);}catch(error){errors.push(error);}
+    try{results.push(await checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true));done.push(trip);}catch(error){errors.push(error);}
   }
   if(errors.length)throw errors[0];
   return tally(done,results);

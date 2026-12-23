@@ -76,10 +76,11 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
 
 /** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
-function counted(env: Env): {env: Env; room: (phones: number) => boolean} {
+function counted(env: Env): {env: Env; room: (phones: number) => boolean; spare: (phones: number) => boolean} {
   const DB = env.DB; let used = 0, begun = false;
   const counting = DB && {prepare: (query: string) => { used++; return DB.prepare(query); }, batch: (list: D1PreparedStatement[]) => { used -= list.length - 1; return DB.batch(list); }} as D1Database;
-  return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; }};
+  return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; },
+    spare: phones => used + 1 + PHONE_QUERIES * phones <= RUN_QUERIES};
 }
 
 const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
@@ -104,7 +105,7 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
     const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];
     for (const [i, owner] of list.entries()) {
       if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; continue; }
-      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room};
+      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room, spare: run.spare};
       try {
         const result = await checkOwnerTrips(run.env, owner, now, feeds, page);
         for (const key of ['checked', 'changes', 'delivered', 'held', 'in_app'] as const) out[key] += result[key];
@@ -121,8 +122,10 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
       try {
         await env.TRIP_QUEUE!.sendBatch([...onward, ...again.map(who => ({body: {...who, slot: slot!, tried: attempt}, contentType: 'json' as const, delaySeconds: waitSeconds(attempt)}))]);
       } catch (error) {
-        // Retrying the whole message would check the others twice. The next cron run queues these owners again.
-        console.error('Trip checks could not be queued again; the next cron run does it', {messages: onward.length + again.length, reason: reasonOf(error)});
+        console.error('Trip checks could not be queued again', {messages: onward.length + again.length, reason: reasonOf(error)});
+        // Trips nobody has looked at yet don't wait for the next quarter hour: the message comes again, and what was told is not told twice.
+        // Owners that only failed do wait: checking the others again would not help them.
+        if (onward.length) { message.retry({delaySeconds: waitSeconds(attempt)}); continue; }
       }
     }
     if (alone) message.retry({delaySeconds: waitSeconds(attempt)}); else message.ack();
