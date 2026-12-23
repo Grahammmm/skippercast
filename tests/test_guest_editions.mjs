@@ -1841,6 +1841,50 @@ test('a dive spot names every notice for its hours once, with the zones it cover
   assert.deepEqual([missing.lines, missing.caps], [[], ['Recheck marine bulletins before comparing.']]);
 });
 
+// The card of a restricted dive spot says so. The picture of that spot used to leave it out.
+test('the picture of a dive spot repeats that spot\'s own restriction, and no other picture has it', async t => {
+  const {shoreline} = await load('dive'), {project} = await load('map'), {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'san-pedro-orange-county', area = places.areas.find(a => a.region === region);
+  const [chart, habitat] = await Promise.all(['', '.habitat'].map(async kind => JSON.parse(await read(new URL('client' + scope + 'maps/' + region + kind + '.json', kit)))));
+  t.after(() => useSpanish(undefined));
+  const inside = (rings, x, y) => rings.reduce((odd, ring) => {
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2)
+      if (ring[i + 1] > y !== ring[j + 1] > y && x < (ring[j] - ring[i]) * (y - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) odd = !odd;
+    return odd;
+  }, false);
+  const day = '2026-12-24', slot = 10, start = windowStart(day, slot), now = start - 3600, noop = () => {}, pen = {save: noop, resetTransform: noop, restore: noop, isPointInPath: inside};
+  /** Open entry 1 of a port on the published chart, with its published closed areas unless `mask` is null, and read the picture of that card. */
+  const share = async (id, names = [], {mask = habitat.exclusions.rings, ...over} = {}) => {
+    const events = names.map(name => ({name, from: now, until: start + 36000, expires: start + 36000}));
+    const ctx = {places, place: places.ports.find(p => p.id === id), area, guide, day, slot, now, habitat, styleGuide, mode: 'Spearfishing', target: 'kelp-bass', view: 'map', heat: true,
+      pack: {id: region, saved: now, buoys: [], points: {}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone: 'CAZ552', checked: now, events}]}};
+    ctx.r = outlook(ctx);
+    const pins = shoreline(ctx, 'rock', chart.frame, project, pen, mask, chart.rings, Promise.resolve(null)), spot = await pins.card('1');
+    const shared = {...ctx, spot, closeUp: pins.picks.find(p => p.letter === '1'), ...over};
+    return {card: String(spot.content), ...copy(shared)};
+  };
+  const flood = ['Coastal Flood Advisory', 'Coastal Flood Warning'];
+  for (const words of [undefined, await load('spanish')]) {
+    useSpanish(words);
+    const mapped = tr('Mapped restriction · check limits'), missing = tr('Restrictions layer missing'), stop = tr('{0} · no dive recommendation.', hazard('Coastal Flood Warning'));
+    for (const [names, options, says] of [[[], {}, [mapped]], [flood, {}, [stop, mapped]], [[], {mask: null}, [missing]], [flood, {mask: null}, [stop, missing]]]) {
+      const picture = await share('newport-beach', names, options);
+      assert.deepEqual(picture.restricted, says);
+      // The same words, in the same order, as the card.
+      const at = says.map(text => picture.card.indexOf(text));
+      assert.ok(at.every((n, i) => n > (at[i - 1] ?? -1)), says.join());
+      for (const name of names) assert.ok(picture.message.includes(hazard(name)), name);
+    }
+    // Dana Point's entry is on the same chart, outside its restrictions. The day, the map and an open chart without a card name no spot.
+    for (const names of [[], flood]) assert.deepEqual((await share('dana-point', names)).restricted, []);
+    for (const over of [{view: 'trip'}, {view: 'port'}, {closeUp: undefined}]) assert.deepEqual((await share('newport-beach', flood, over)).restricted, []);
+  }
+  useSpanish(undefined);
+  // The target check and the dated crab guide stand beside it.
+  const crab = await share('newport-beach', [], {target: 'dungeness'});
+  assert.deepEqual([crab.restricted, crab.unfit, /health closure/.test(crab.guide)], [['Mapped restriction · check limits'], 'Choose another target for spearfishing.', true]);
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');
