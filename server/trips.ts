@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,alertMessage,dateInZone,finite,localHour,tripHours,windowInstants} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,overnight,alertMessage,dateInZone,finite,localHour,tripHours,windowInstants} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
@@ -312,7 +312,7 @@ export function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Reg
   // The hour rule knows what the old verdict doesn't: a hazardous entrance estimate, or a bar report that is out. Held is never "within".
   if(checked.status==='within limits'&&checked.call?.result===null)checked.status='unverified';
   // A trip the trip form saved, read by this version after a step back: a blank limit, or a return the next day. Never "within".
-  const beyond=[...[trip.wind_limit,trip.gust_limit,trip.sea_limit].every(limit=>finite(limit))?[]:['A limit is blank and was not judged'],...trip.overnight??trip.end_hour<=trip.start_hour?['Only the hours until midnight were checked']:[]];
+  const beyond=[...[trip.wind_limit,trip.gust_limit,trip.sea_limit].every(limit=>finite(limit))?[]:['A limit is blank and was not judged'],...trip.overnight??overnight(trip)?['Only the hours until midnight were checked']:[]];
   if(beyond.length){checked.issues.push(...beyond);if(checked.status==='within limits')checked.status='unverified';}
   const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from);
   const known=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
@@ -324,7 +324,7 @@ export function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Reg
 /** Once out, only the hours still ahead: a forecast built after midnight UTC no longer has the morning, and that is not a failed check. */
 export function hoursAhead(trip:TripRow,zone:string,now:number):TripRow&{from:number;overnight:boolean}{
   const hours=tripHours(trip),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
-  return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null,from:Math.floor(now/3600000)*3600,overnight:trip.end_hour<=trip.start_hour};
+  return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null,from:Math.floor(now/3600000)*3600,overnight:overnight(trip)};
 }
 const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.status==='unverified';
 /**
@@ -396,19 +396,22 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
   const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
-  const told=lastTold(previous);
+  const heard=lastTold(previous);
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
   const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   // Chop for some hours or for none is one and the same gap: a message about it that may have got out is tried again, not sent anew.
-  const whole=everyChop(assessment),open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
-  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!whole?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
+  // A number that is news by itself (over the limit, or half a foot from the last one said) still makes its own.
+  const chop=assessment.values.chop,was=previous?.values?.chop,whole=everyChop(assessment);
+  const told=whole||finite(chop)&&(finite(assessment.chop_limit)&&chop>assessment.chop_limit||finite(was)&&Math.abs(chop-was)>=.5);
+  const open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
+  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!told?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
-  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()],words=JSON.stringify(assessment);
+  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
-  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true,...(told?{before:told}:{})}),trip.id,id,values[5],message);
+  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true,...(heard?{before:heard}:{})}),trip.id,id,values[5],message);
   // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
   // is held (deliver() claims nothing for a held event) and the report is written. Otherwise neither happens, so the
   // angler never gets both, whichever caller comes first.
@@ -428,6 +431,8 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
     return {outcome:'delivered',created:false};
   }
+  // An older message about the same gap may be the one that goes out: then the trip keeps the chop number that message says, or the last one said before it, not the one of this check.
+  const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:saidChop(event.message)??was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
   const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:words):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
   const receipt=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();

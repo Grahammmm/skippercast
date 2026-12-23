@@ -282,7 +282,7 @@ test('after a step back, a trip with a blank limit or a return the next day is c
   // The trip form's version lets a limit be blank; its columns stay when its code is taken back.
   const blank = "ALTER TABLE trips ADD g real; UPDATE trips SET g=NULL; ALTER TABLE trips DROP COLUMN gust_limit; ALTER TABLE trips RENAME COLUMN g TO gust_limit";
   for (const [name, start, end, sql, words] of [['blank gust limit', 7, 13, blank, 'A limit is blank and was not judged'], ['overnight', 18, 5, '', 'Only the hours until midnight were checked'], ['neither', 7, 13, '', null]]) await t.test(name, async t => {
-    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end); if (sql) s.sql.exec(sql);
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end, {travel_mode: 'boat'}); if (sql) s.sql.exec(sql);
     await s.run(at('2027-02-11T19:00:00-08:00'));
     const said = s.said('alice'); assert.deepEqual(said.map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered']]);
     for (const {message} of said) {
@@ -302,7 +302,7 @@ test('the last hour of a trip still ahead is not taken for overnight, and an ove
     await s.run(at('2027-02-12T13:45:00-08:00')); assert.equal(s.said('alice').length, before, s.said('alice').at(-1).message);
   });
   await t.test('overnight, saved after launch', async t => {
-    const s = clock(t, at('2027-02-12T19:05:00-08:00')); s.trip('alice', '2027-02-12', 18, 5);
+    const s = clock(t, at('2027-02-12T19:05:00-08:00')); s.trip('alice', '2027-02-12', 18, 5, {travel_mode: 'boat'});
     await s.run(at('2027-02-12T19:45:00-08:00')); const said = s.said('alice'); assert.ok(said.length > 0);
     for (const {message} of said) { assert.doesNotMatch(message, /within limits|Within your/); assert.ok(message.includes('Only the hours until midnight were checked'), message); }
   });
@@ -321,6 +321,40 @@ test('a message about missing chop that may have got out is tried again, not sen
   assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]);
   // Told once: a third state of the same gap is no news.
   gone = [9, 10]; await s.run(s.now + 2 * TICK); assert.equal(s.said('alice').length, 2);
+});
+
+test('chop that goes over the limit while an older message about missing chop is still open is told by itself', async t => {
+  for (const [name, chop, own] of [['over the limit', 1.6, true], ['half a foot more, still inside', .95 + .1, true], ['about the same', .7, false]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.wind = () => 25; s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 1.2}); await s.tick();
+    let now = .5, gone = []; const get = s.env.FEEDS.get;
+    s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+      for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.time.map(e => gone.includes(new Date(e * 1000 - 8 * HOUR).getUTCHours()) ? null : now);
+      return v; }}; };
+    s.pushStatus = 503; gone = [9]; await s.run(s.now + 2 * TICK);
+    assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'pending']]);
+    s.pushStatus = 201; now = chop; await s.run(s.now + 4 * TICK);
+    const said = s.said('alice'); assert.equal(said.length, own ? 3 : 2);
+    assert.equal(said.at(-1).status, 'delivered'); assert.ok(said.at(-1).message.includes(`chop ${(own ? chop : .5).toFixed(1)} ft`), said.at(-1).message);
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, said.length, 'and once');
+  });
+});
+
+test('a chop reading that was never said is not what the next one is compared with', async t => {
+  for (const [name, next, own] of [['higher', 2, true], ['half a foot under the 0.9 ft that was said', .4, true], ['near the 0.9 ft that was said, half a foot over the one before', 1, false]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 2.6}); await s.tick();
+    let chop = .5, gone = []; const all = [7, 8, 9, 10, 11, 12, 13], get = s.env.FEEDS.get;
+    s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+      for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.time.map(e => gone.includes(new Date(e * 1000 - 8 * HOUR).getUTCHours()) ? null : chop);
+      return v; }}; };
+    // 0.5 ft was said. A message with 0.9 ft for some hours is still open when every reading goes missing; then it gets out.
+    s.pushStatus = 503; chop = .9; gone = [9]; await s.run(s.now + 2 * TICK);
+    s.pushStatus = 201; gone = all; await s.run(s.now + 4 * TICK);
+    assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]); assert.match(s.said('alice')[1].message, /chop 0\.9 ft/);
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, 2, 'the gap is told once');
+    chop = next; gone = [9]; await s.run(s.now + 2 * TICK);
+    assert.equal(s.said('alice').length, own ? 3 : 2); if (own) { assert.equal(s.said('alice')[2].kind, 'update'); assert.ok(s.said('alice')[2].message.includes(`chop ${next.toFixed(1)} ft`)); }
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, own ? 3 : 2);
+  });
 });
 
 test('a missed report that is read in the app is told: the next check does not start again', async t => {
