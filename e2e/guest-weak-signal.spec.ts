@@ -3,7 +3,7 @@
 // policy are the real ones.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveGuest} from './guest-edition.ts';
+import {guestEdition, serveBoatRouting, serveGuest} from './guest-edition.ts';
 
 const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
 /** Open the guest app at `search` and drop `id`.js while `lost` says so. Counts the page's loads, and the drops before each. */
@@ -82,5 +82,70 @@ test.describe('guest app on a weak signal', () => {
     await expect(page.getByText('Map unavailable')).toHaveCount(0);
     expect(seen.loads).toHaveLength(loads + 1);
     onlyLost(pageErrors);
+  });
+
+  // A phone short of memory can drop the chart's picture. The launch, R, stands beside the chart, after the navigation note.
+  // The button that edited the stops then says and is named "Try again", for a screen reader too.
+  for (const [lang, show, lost, again, edit, planner] of [
+    ['en', /^Show .+ on map$/, 'Map unavailable. Reconnect to open the overview.', 'Try again', 'Edit stop order', 'Plan a boat day'],
+    ['es', /^Ver .+ en el mapa$/, 'Mapa no disponible. Vuelve a conectarte para abrir la vista general.', 'Volver a intentar', 'Cambiar el orden de las paradas', 'Planea un día en lancha'],
+  ] as const) test(`a chart lost under a saved boat trip takes its launch marker along, names its retry, and the trip reopens (${lang})`, async ({page}) => {
+    const scope = await serveGuest(page, {warning: null});
+    await serveBoatRouting(page);
+    await page.goto(scope + `?place=morro-bay&lang=${lang}#seeDay:trip:Boat:2026-12-18:10:reef-fish`);
+    await page.locator('[data-do="dayPlan"]:visible').first().click();
+    await page.getByRole('dialog').getByRole('button', {name: show}).click();
+    await expect(page).toHaveURL(/plan=v1-/);
+    const saved = page.url(), chart = page.locator('#chart[data-tiles]'), legend = page.locator('#legend');
+    const retry = page.getByRole('button', {name: again, exact: true}), stops = page.getByRole('button', {name: new RegExp(`^${edit} [ABC]( → [ABC])*$`)});
+    const lose = () => chart.evaluate((canvas: HTMLCanvasElement) => { canvas.width = canvas.width; canvas.dataset.tiles = 'lost'; });
+    const note = page.locator('#ocean .nav-warning'), launch = page.locator('[data-do="pin:R"]');
+
+    // Open the address again, as a saved link does.
+    await page.goto('about:blank');
+    await page.goto(saved);
+    await expect(chart).toBeVisible();
+    await expect(stops).toBeVisible();
+    await expect(note).toBeVisible();
+    const order = await stops.innerText(), route = page.getByRole('button', {name: `${edit} ${order}`, exact: true});
+    await page.evaluate(() => {
+      document.querySelector('#key-panel')!.insertAdjacentHTML('beforeend', '<button class="spot-pin" data-do="pin:other" style="display:none">Other</button>');
+    });
+    await expect(launch).toBeVisible();
+
+    await lose();
+    await expect(legend).toHaveText(lost);
+    await expect(launch).toHaveCount(0);
+    await expect(page.locator('#spots .spot-pin')).toHaveCount(0);
+    await expect(note, 'the caution stays').toBeVisible();
+    await expect(page.locator('[data-do="pin:other"]'), 'a pin off the chart stays').toHaveCount(1);
+    expect(page.url(), 'the trip stays in the address').toBe(saved);
+
+    await expect(retry).toHaveText(again);
+    await expect(stops, 'no longer named for the stops').toHaveCount(0);
+
+    // The chart, its pins and the edit button come back: after the reload, and when the map is drawn again in the same page.
+    const reopened = async () => {
+      await expect(route).toHaveText(order);
+      await expect(retry).toHaveCount(0);
+      await expect(chart).toBeVisible();
+      await expect(launch).toBeVisible();
+      await expect(legend).not.toHaveText(lost);
+      await expect(note).toBeVisible();
+      await expect(page.locator('#spots .spot-pin').first()).toBeVisible();
+      expect(page.url()).toBe(saved);
+      await route.click();
+      await expect(page.getByRole('dialog', {name: planner})).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    };
+    await retry.click();
+    await reopened();
+    await lose();
+    await expect(retry).toBeVisible();
+    await expect(launch).toHaveCount(0);
+    await page.locator('.tabs [data-do="view:trip"]:visible').first().click();
+    await page.locator('.tabs [data-do="view:map"]:visible').first().click();
+    await reopened();
   });
 });
