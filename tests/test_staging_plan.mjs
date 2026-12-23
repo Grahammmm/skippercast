@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
 import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
-import {APPROVED, approve, clock, computing, counter, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
+import {APPROVED, approve, clock, computing, counter, entrance, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
 const COMMIT = 'a'.repeat(40), ID = '12345678-1234-1234-1234-123456789abc', ACCOUNT = 'b'.repeat(32);
@@ -213,6 +213,25 @@ test('the minutes with a 99th percentile over 10 ms are told, worst first', asyn
   assert.equal(lines[1], 'Minutes whose 99th percentile is over 10 ms: 2 (a slower call in another minute doesn\'t show). The highest (UTC): 12-23 08:02 9 calls, half under 4.0 ms, 99 of 100 under 110.9 ms; 12-23 07:46 3 calls, half under 4.0 ms, 99 of 100 under 12.0 ms');
   assert.equal((await told([minute('2026-12-23T08:05:00Z', 9000)])).split('\n').length, 2);
   assert.equal((await told(Array.from({length: 30}, (_, i) => minute(`2026-12-23T09:${10 + i}:00Z`, 20_000)))).split('; ').length, 12);
+});
+
+test('the entrance report is told as weather.gov has it, as staging stored it, and as the trip says it', async () => {
+  const report = JSON.stringify({at: Date.parse('2026-12-23T16:05:15Z'), status: 'Restricted', restrictions: 'Recreational:26'}), asked = [];
+  const row = {report, restriction: report, missing: 0, read_at: '2026-12-23T17:16:02.000Z', date: '2026-12-24', boat_length_ft: null, status: 'within limits', result: null, blocks: '["coast-guard"]', entrance: 'ENTRANCE: made-up line.', checked_at: '2026-12-23T08:15:00.000Z'};
+  const entry = (name, time, words = 'Recreational:26') => `<barstatus>\n<name>${name}</name><time>${time}</time><status>Restricted</status><restrictions>${words}</restrictions></barstatus>`;
+  const file = (...entries) => async url => { assert.equal(url, 'https://www.weather.gov/source/pqr/barcams/AllBars.xml'); return new Response(`<barXML>${entries.join('')}</barXML>`); };
+  const read = (fetcher, results = [row], now = '2026-12-23T17:20:00Z') => entrance((what, path, options) => { if (options?.method !== 'POST') return account({databases: [DATABASE]}).call(what, path, options); asked.push(options.body.sql); return [{results}]; }, fetcher, new Date(now));
+  const same = file(entry('Tillamook', '12/23/2026 09:00:00', 'Recreational:20'), entry('Morro Bay', '12/23/2026 08:05:15'));
+  assert.deepEqual((await read(same)).split('\n'), ['The entrance report at 2026-12-23T17:20:00.000Z', 'weather.gov: 12/23/2026 8:05:15, Restricted, Recreational:26',
+    'Staging, read 2026-12-23T17:16:02.000Z: 12/23/2026 8:05:15, Restricted, Recreational:26. In force: 12/23/2026 8:05:15, Restricted, Recreational:26',
+    'The same report: yes. Read in the same quarter hour: yes',
+    'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"], last changed 2026-12-23T08:15:00.000Z. ENTRANCE: made-up line.']);
+  for (const sql of asked) assert.match(sql, /^SELECT [^;]*$/);
+  assert.match(await read(same, [row], '2026-12-23T17:31:00Z'), /report: yes\. Read in the same quarter hour: no/);
+  for (const other of [file(entry('Morro Bay', '12/23/2026 09:05:15')), file(entry('Morro Bay', '12/23/2026 08:05:15', 'Recreational:30')), file(entry('Tillamook', '12/23/2026 08:05:15')), async () => new Response('', {status: 503}), async () => { throw Error('down'); }])
+    assert.match(await read(other), /The same report: no/);
+  assert.match(await read(same, [{...row, report: null, restriction: null, read_at: null}]), /Staging, read never: none\. In force: none\nThe same report: no\. Read in the same quarter hour: no/);
+  await assert.rejects(read(same, []), /made-up Morro Bay trip is not there/);
 });
 
 test('the clock test is read with one question, in the test account only', async () => {

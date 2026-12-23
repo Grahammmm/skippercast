@@ -44,7 +44,7 @@ def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
     assert 'env' not in job and 'permissions' not in job
     assert [step.get('uses', '').split('@')[0] for step in job['steps']] == ['actions/checkout', 'actions/setup-node', '']
     assert job['steps'][0] == STEPS[index('actions/checkout')] and job['steps'][1] == STEPS[index('actions/setup-node')]
-    assert job['steps'][2]['run'].splitlines() == ['node scripts/staging/account.mjs clock', 'node scripts/staging/account.mjs computing']
+    assert job['steps'][2]['run'].splitlines() == [f'node scripts/staging/account.mjs {c}' for c in ('clock', 'computing', 'entrance')]
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
     # Waiting behind a deploy, a read would take the place of the next one.
     assert WORKFLOW['concurrency'] == {'group': 'deploy-${{ github.ref_name }}', 'cancel-in-progress': False}

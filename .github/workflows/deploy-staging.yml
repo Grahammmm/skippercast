@@ -158,3 +158,4 @@ jobs:
         run: |
           node scripts/staging/account.mjs clock
           node scripts/staging/account.mjs computing
+          node scripts/staging/account.mjs entrance

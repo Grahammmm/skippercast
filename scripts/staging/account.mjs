@@ -5,6 +5,7 @@
 //   node scripts/staging/account.mjs prepare        prints the database id (and writes id= to GITHUB_OUTPUT)
 //   node scripts/staging/account.mjs computing      prints how long the Worker's calls compute
 //   node scripts/staging/account.mjs clock          prints how the clock test stands (staging_clock in seed.sql)
+//   node scripts/staging/account.mjs entrance       prints the Coast Guard's Morro Bay report beside what staging made of it
 //   node scripts/staging/account.mjs address        prints staging's address (hidden in a public job log)
 // Reads the account and token from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, which the workflow fills
 // from BP_TEST_*. Prints names only.
@@ -83,6 +84,27 @@ export async function clock(call) {
   if (!row) refuse('the clock test has no row');
   return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
 }
+const BARS = 'https://www.weather.gov/source/pqr/barcams/AllBars.xml', TRIP = 'staging-trip-1';
+const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.checked_at') AS checked_at FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
+/** The Coast Guard's Morro Bay report as weather.gov has it now, as staging stored it, and what staging's made-up trip there says. It only reads. */
+export async function entrance(call, fetcher = fetch, now = new Date()) {
+  const {database} = await inspect(call);
+  if (!database) refuse('there is no staging database yet');
+  const row = (await call('read the entrance report', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: ENTRANCE}}))?.[0]?.results?.[0];
+  if (!row) refuse('the made-up Morro Bay trip is not there');
+  const response = await fetcher(BARS, {redirect: 'error', signal: AbortSignal.timeout(20000), headers: {'User-Agent': 'SkipperCast-staging (+https://skippercast.com)'}}).catch(() => null);
+  const file = response?.ok ? await response.text() : '', entry = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).find(part => /<name>\s*Morro Bay\s*<\/name>/.test(part));
+  const of = tag => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(entry ?? '')?.[1].trim().slice(0, 300) || 'none';
+  const pacific = at => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'}).format(at).replace(',', '');
+  // One wording for both, so that they can be compared by eye and by the line below: no leading zeros in the date and hour.
+  const words = (time, status, restrictions) => `${time.replace(/(^|[/ ])0(?=\d)/g, '$1')}, ${status}, ${restrictions}`;
+  const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? words(pacific(r.at), r.status, r.restrictions ?? 'none') : 'none'; };
+  const theirs = entry ? words(of('time'), of('status'), of('restrictions')) : 'not read', ours = stored(row.report), quarter = at => Math.floor(at / 900000);
+  return [`The entrance report at ${now.toISOString()}`, `weather.gov: ${theirs}`,
+    `Staging, read ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${ours}. In force: ${stored(row.restriction)}`,
+    `The same report: ${entry && theirs === ours ? 'yes' : 'no'}. Read in the same quarter hour: ${quarter(Date.parse(row.read_at)) === quarter(now.getTime()) ? 'yes' : 'no'}`,
+    `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}, last changed ${row.checked_at ?? 'never'}. ${row.entrance ?? 'No entrance line'}`].join('\n');
+}
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);
 /** One sentence about this month's use of R2. Throws at half of anything free, and when the storage can't be read. */
@@ -137,13 +159,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (command === 'usage') console.log(await usage(call, count));
     else if (command === 'computing') console.log(await computing(...keys));
     else if (command === 'clock') console.log(await clock(call));
+    else if (command === 'entrance') console.log(await entrance(call));
     else if (command === 'prepare') output(`id=${await prepare(call)}`);
     else if (command === 'address') {
       const {subdomain} = await inspect(call);
       // The repository's job logs are public and staging's address isn't: GitHub hides it from here on.
       if (process.env.GITHUB_ACTIONS === 'true') console.log(`::add-mask::${subdomain}`);
       output(`site=https://${WORKER}.${subdomain}.workers.dev`);
-    } else refuse('use usage, computing, clock, prepare or address');
+    } else refuse('use usage, computing, clock, entrance, prepare or address');
   } catch (error) {
     // Anything but our own sentence could repeat a value, so only its kind is shown.
     console.error(`::error::${error instanceof Refused ? error.message : `Staging stopped: unexpected ${error.name}`}`);
