@@ -52,7 +52,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
     const region = key.match(/^data\/([a-z-]+)\.json$/);
     if (region && !staticFiles.includes(key)) {
       // Light wind and small seas for twelve hours: [time, wind, gust, direction, seas, period, swell, swell period, visibility].
-      const point = {seaAt: start - 3600, windAt: start - 3600, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      const point = {seaAt: start - 3600, windAt: start - 3600, second: {seaAt: start - 3600, windAt: start - 3600, missing: []}, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: zones(), shore: bulletins ? [{zone: 'CAZ340', checked: start - 3600, events: []}] : [], tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
@@ -63,7 +63,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
 }
 
 /**
- * The public feeds the boat planner routes with, for Morro Bay: GFS wind and GFS-Wave seas (/api/forecast) and WCOFS
+ * The public feeds the boat planner routes with, for Morro Bay: GFS wind, GFS-Wave seas and the same from ECMWF (/api/forecast) and WCOFS
  * surface current tiles, light and steady all day (values invented). Without this the planner gives a comparison only.
  */
 export async function serveBoatRouting(page: Page): Promise<void> {
@@ -75,7 +75,8 @@ export async function serveBoatRouting(page: Page): Promise<void> {
     hourly: {time, ...Object.fromEntries(fields.map(([name, , value]) => [name, time.map(() => value)]))}}]});
   await page.route(url => url.pathname === '/api/forecast', route => route.fulfill({json: {region_id: region, retrieved: saved * 1000, requested_points: [['north', 35.36, -120.95]], models: {
     gfs_global: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6], ['wind_direction_10m', '°', 90], ['visibility', 'm', 20000]]),
-    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]])}}}));
+    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]]),
+    ecmwf_ifs025: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6]]), ecmwf_wam: model([['wave_height', 'ft', 2]])}}}));
 
   const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], resolution_degrees = [0.04, 0.04];
   const frames = [0, 1, 2, 3, 4, 5].map(i => GUEST_START + i * 10800);
