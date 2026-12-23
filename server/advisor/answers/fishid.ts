@@ -191,6 +191,8 @@ export function closureWords(c: {from: string; to: string; boat: boolean}, scope
 
 /** The parts of a rule in words: size, bag, season, depth. Empty when the row states none. */
 export function ruleParts(r: RuleSummary, language: Language): string[] {
+  // Past its review only "no take" is said: a size or a date from it would be quoted unchecked.
+  if (r.stale && r.bag_limit === 0) return [t(language, 'rule_no_take')];
   const parts: string[] = [];
   const n = (v: number) => String(Number.isInteger(v) ? v : Math.round(v * 100) / 100);
   if (r.size_min_in !== null) parts.push(t(language, 'rule_size_min', {n: n(r.size_min_in)}));
@@ -220,7 +222,8 @@ const sameRule = (a: RuleSummary, b: RuleSummary): boolean => a.stale === b.stal
  * The rules sentences (06 § fish ID step 3): "Rules ({source}, checked {date}):
  * {size}, {bag}, {season}." then, for a medium ID whose look-alike has a
  * different rule, "If it's a {second}: ...", then "Double-check before you keep
- * it: {{link:rules:<key>}}". A stale row is never quoted with numbers. No row:
+ * it: {{link:rules:<key>}}". A stale row is never quoted with numbers, but "no take" is
+ * always said, for the look-alike too: a giant sea bass read only "due for review" from January 1 (AGE-915, duet-hermes #596). No row:
  * the CDFW line with the rules link.
  */
 export function rulesText(top: RuleSummary | null, topKey: string, second: {rule: RuleSummary; label: string} | null, language: Language): string {
@@ -229,7 +232,7 @@ export function rulesText(top: RuleSummary | null, topKey: string, second: {rule
   if (!top) out.push(t(language, 'fishid_rules_none', {link}));
   else {
     const head = {source: top.source_name, date: monthDay(top.checked, language)!};
-    if (top.stale) out.push(t(language, 'fishid_rules_stale', {...head, link}));
+    if (top.stale && top.bag_limit !== 0) out.push(t(language, 'fishid_rules_stale', {...head, link}));
     else {
       const parts = ruleParts(top, language);
       out.push(parts.length ? t(language, 'fishid_rules', {...head, parts: parts.join(', ')}) : t(language, 'fishid_rules_see', head));
@@ -237,11 +240,11 @@ export function rulesText(top: RuleSummary | null, topKey: string, second: {rule
   }
   if (second) {
     const parts = ruleParts(second.rule, language);
-    out.splice(top?.stale ? 0 : 1, 0, second.rule.stale || !parts.length
+    out.splice(top?.stale && top.bag_limit !== 0 ? 0 : 1, 0, second.rule.stale && second.rule.bag_limit !== 0 || !parts.length
       ? t(language, 'fishid_rules_second_stale', {a_second: withArticle(second.label, language)})
       : t(language, 'fishid_rules_second', {a_second: withArticle(second.label, language), parts: parts.join(', ')}));
   }
-  if (top && !top.stale) out.push(t(language, 'fishid_rules_link', {link}));
+  if (top && (!top.stale || top.bag_limit === 0)) out.push(t(language, 'fishid_rules_link', {link}));
   return out.join(' ');
 }
 
