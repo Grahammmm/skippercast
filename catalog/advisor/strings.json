@@ -454,6 +454,10 @@
       "en": "{scope}: closed from a boat {from} to {to}",
       "es": "{scope}: cerrada desde embarcación del {from} al {to}"
     },
+    "rule_cited": {
+      "en": "{part} ({source}, checked {date})",
+      "es": "{part} ({source}, revisadas {date})"
+    },
     "rule_season_opens": {
       "en": "opens {open}; closing date not listed",
       "es": "abre el {open}; fecha de cierre no indicada"
@@ -505,6 +509,10 @@
     "fishid_nice_shot": {
       "en": "Nice shot. Want me to ID a fish, or can we share this with credit?",
       "es": "Buena foto. ¿Quieres que identifique un pez, o la compartimos con crédito?"
+    },
+    "fishid_nice_shot_id": {
+      "en": "Nice shot. Want me to ID a fish? Reply ID.",
+      "es": "Buena foto. ¿Quieres que identifique un pez? Responde ID."
     },
     "fishid_choose_action": {
       "en": "Which would you like? Reply ID to identify a fish or SHARE to let us share the photo with credit.",
@@ -561,6 +569,18 @@
     "daily_conditions_none": {
       "en": "Today's forecast isn't in yet.",
       "es": "El pronóstico de hoy todavía no llega."
+    },
+    "daily_alerts_unchecked": {
+      "en": "I couldn't check NWS marine alerts just now, so look at the NWS marine forecast.",
+      "es": "No pude revisar las alertas marinas del NWS, así que consulta el pronóstico marino del NWS."
+    },
+    "daily_forecast_old": {
+      "en": "That forecast is getting old, so check a newer one before you go.",
+      "es": "Ese pronóstico ya es viejo, así que busca uno más nuevo antes de salir."
+    },
+    "daily_forecast_unread": {
+      "en": "I couldn't read the forecast just now, so any wind and seas here may be old.",
+      "es": "No pude leer el pronóstico, así que el viento y el mar de aquí pueden ser viejos."
     },
     "daily_seas": {
       "en": "seas {range} ft at {period} s",

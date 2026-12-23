@@ -1734,9 +1734,12 @@ test('old modules survive and every active import is in the same offline shell',
   assert.equal(new Set(edition.staticFiles).size, edition.staticFiles.length);
   assert.equal(edition.sw.match(/const regions = .*;/)[0], previous.sw.match(/const regions = .*;/)[0]);
   assert.notEqual(edition.sw.match(/const name = .*;/)[0], previous.sw.match(/const name = .*;/)[0]);
+  let withheld = 0;
   for (const entry of edition.staticFiles.filter(f => /\.[a-f0-9]{16}\.js$/.test(f))) {
     const body = await read(join(root,entry)), [id, hash] = entry.split('.');
-    assert.equal(hash, createHash('sha256').update(body).digest('hex').slice(0,16));
+    // An earlier Port module keeps its address, not the boats it named (AGE-5688). Every other file is as published.
+    if (id === 'highlights' && file(id) !== entry && body.includes('={}[')) withheld++;
+    else assert.equal(hash, createHash('sha256').update(body).digest('hex').slice(0,16));
     if (file(id) !== entry) continue;
     assert.ok(edition.sw.includes("'/" + entry + "'"), entry);
     for (const [, dep] of body.matchAll(/["']\.\/([\w./-]+\.js)["']/g)) {
@@ -1750,6 +1753,7 @@ test('old modules survive and every active import is in the same offline shell',
     }
     if (!['reads','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
+  assert.equal(withheld, 25);
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
 });
@@ -1884,8 +1888,7 @@ test('the actual guest keeps four styles, two redirects and the same departure t
     const place=places.ports.find(p=>p.id==='morro-bay');
     for(const mode of modes){
       const card=String(highlights({mode,place,guide,day:'2026-12-18',slot:10,target:'reef-fish'}));
-      for(const key of ['endeavor','near-morro-bay'])
-        assert.ok(card.includes('href="'+scope+'boats/'+key+'#from=morro-bay:'+mode+':2026-12-18:10:reef-fish"'));
+      assert.ok(card.includes('href="'+scope+'boats/near-morro-bay#from=morro-bay:'+mode+':2026-12-18:10:reef-fish"'));
     }
     // A saved Port link may open before its style forecast arrives.
     // Keep the warning visible, but wait for the right outlook.
@@ -1921,7 +1924,7 @@ test('the actual guest keeps four styles, two redirects and the same departure t
   }
 });
 
-test('the guest port labels the reporting year and links to its own boats without moving counts into a profile', async () => {
+test('the guest port labels the reporting year and links to its own charter guide without naming a boat', async () => {
   const {highlights} = await load('highlights');
   const [{ports},guide] = await Promise.all(['places','guide'].map(data));
   const port = id => String(highlights({place:ports.find(p=>p.id===id),guide}));
@@ -1929,13 +1932,11 @@ test('the guest port labels the reporting year and links to its own boats withou
   assert.ok(morro.includes('Full year ' + guide.history['morro-bay'].year));
   assert.match(morro,/fish kept on charters/);
   assert.doesNotMatch(morro,/What.s included|trips into Mexico/);
-  assert.ok(morro.includes('href="' + scope + 'boats/endeavor"'));
-  assert.ok(morro.includes('href="' + scope + 'boats/near-morro-bay"'));
-  const other = port('monterey');
-  assert.match(other,/Find local charters/);
-  assert.doesNotMatch(other,/boats\/endeavor|boats\/near-morro-bay|boats\/all/);
-  for(const {id} of ports)
-    assert.ok(port(id).includes('href="'+scope+'boats/near-'+id+'"'),id);
+  for(const {id} of ports){
+    const text=port(id);
+    assert.match(text,/Find local charters/);
+    assert.deepEqual([...text.matchAll(/boats\/[^"]*/g)].map(([link])=>link),['boats/near-'+id]);
+  }
 });
 
 test('a current alert rates poorly without triggering a watch and expiry removes the number', async () => {
