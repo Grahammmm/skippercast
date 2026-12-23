@@ -530,6 +530,20 @@ dbTest('danger that only the model sees: its 911 text goes out before the answer
     if (got.at(-1) !== 'ack') await l.dead(id);
     assert.deepEqual([...got, ...l.handset], wanted, String(results));
   }
+  // A STOP between two tries: that text is not tried again.
+  for (const status of [X, 503]) {
+    const l = line();
+    await l.known();
+    sees(l, 1);
+    l.twilio = async () => reply(status, {code: 20001, status});
+    const id = await l.text(TEXT);
+    assert.equal(await l.run(id), 'retry');
+    await l.text('STOP');
+    const tried = l.tries.length;
+    l.twilio = null;
+    assert.equal(await l.run(id, 2), 'ack');
+    assert.deepEqual([l.contact().status, l.tries.length], ['stopped', tried], String(status));
+  }
   // Two deliveries at once, of which only the first sees it. The second waits for that text, whatever becomes of it.
   for (const [status, count] of [[201, 1], [X, 1], [503, 1]]) {
     const l = line(), asked = gate(), go = gate();

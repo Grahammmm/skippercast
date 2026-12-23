@@ -1061,9 +1061,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   try {
     // The person has the 911 text by now, so the answer keeps only what it adds: the model is told to start with that text. An emptied
     // text keeps its place, so a retry finds the others under the same id.
-    // The model may see danger that the words miss (engine.ts). Another try of this message may not say so again, so its row counts too.
+    // The model may see danger that the words miss (engine.ts). Another try of this message may not say so again, so its row counts too,
+    // unless a STOP came in between: with 'stopped' in hand it would pass for the confirmation (deliver).
     const help = alarm ?? actions.flatMap(action => action?.type === 'send_text' && action.key === 'danger' ? [action.text] : [])[0]
-      ?? (await db.prepare('SELECT body FROM advisor_messages WHERE id=?').bind(await outboundId(id, 'danger')).first<{body: string | null}>())?.body;
+      ?? (contact.status === 'active' ? (await db.prepare('SELECT body FROM advisor_messages WHERE id=?').bind(await outboundId(id, 'danger')).first<{body: string | null}>())?.body : null);
     sends = help ? await sayDanger(env, deps, contact, id, help) : 0;
     sends += await applyActions(env, deps, contact, row, help ? actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action) : actions);
   }
