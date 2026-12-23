@@ -38,7 +38,8 @@ trips.get('/api/trips', async c => {
     events: ticked ? events : events.map(e => ({...e, message: untilTicked(e.message)})), ...(ticked ? {} : {terms_needed: TRIP_TERMS.version})});
 });
 /** A trip of one's own boat with a limit: the kind the free limits are about. */
-const OWN_BOAT = {travel_mode: 'boat', wind_limit: 1, gust_limit: null, sea_limit: null};
+/** Any trip that is judged, in a region that is watched: the app asks for no other (web/app/TripAlerts.tsx). */
+const OWN_BOAT = {region: 'morro-bay', travel_mode: 'boat', wind_limit: 1, gust_limit: null, sea_limit: null};
 const warnings = (stored: string | null): string | null => { try { return stored && JSON.stringify(warningsIn(JSON.parse(stored))); } catch { return null; } };
 /** Everything of a trip that goes, and the record that its watch was stopped. */
 async function removal(env: AppEnv['Bindings'], owner: string, id: string, now: number, when: Condition = ALWAYS): Promise<D1PreparedStatement[]> {

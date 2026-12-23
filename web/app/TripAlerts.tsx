@@ -37,7 +37,7 @@ import {
 } from '../alerts.ts';
 
 type SessionAnswer = {signedIn?: boolean; user?: {id?: string} | null; signIn?: unknown; publicKey?: string | null};
-type TripRegion = RegionAlerts & RulesRegion;
+type TripRegion = RegionAlerts & RulesRegion & {status?: string};
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 type TermsLine = keyof EmailCopy['terms'];
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
@@ -307,7 +307,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   // Only where the free limits count: what the next trip carries, and the trip whose offer shows. The server decides both.
   const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
   useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
-  const judged = draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
+  // Where the region isn't active yet a trip keeps the free alerts, and there is nothing to say (server/cover.ts).
+  const judged = region.status === 'active' && draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
   const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
   const carried = cover && carriedWords(cover, draft.date, lang, date => readableDate(date, lang, region.timezone));
   const nameOf = (id: string) => { const trip = trips?.trips.find(one => one.id === id); return trip ? `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}` : ''; };

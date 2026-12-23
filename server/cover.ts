@@ -5,6 +5,7 @@
 // saves at once one gets it. It is used up by the first check (begin), not by the save: a trip that goes before that leaves it free for the next one.
 import {numbersOnly} from '../web/trip-form.ts';
 import {dateInZone} from './alert-policy.ts';
+import {regionById,regions} from './config.ts';
 import {db} from './http.ts';
 import {plugs} from './trip-plugs.ts';
 import type {TripMember} from './trip-plugs.ts';
@@ -12,7 +13,7 @@ import type {Env} from './env.ts';
 import type {TripRow} from './types.ts';
 
 /**
- * `as before`: saved before the limits, or there are none. `free`: official warnings, entrance restrictions and "could not check", nothing else.
+ * `as before`: saved before the limits, or there are none, or its region isn't active yet: the paid watch isn't there, so a trip keeps the free alerts it always had. `free`: official warnings, entrance restrictions and "could not check", nothing else.
  * `unwatched`: saved while he had cover that has ended, and not his next trip. `numbers only`: kayak, shore, dive, charter, or no limit set, whoever saves it.
  */
 export type Cover='as before'|'member'|'exempt'|'first free trip'|'free'|'unwatched'|'numbers only';
@@ -22,6 +23,8 @@ export interface Person {
   /** The next trip he saves would be watched in full, free. */ mayHaveFirst:boolean;
   /** His trips ahead that carry warnings only, the next one first. */ ahead:string[]; /** He has an email address here. */ mail:boolean}
 
+/** The watch is for the regions whose own settings say `active`. */
+const watchedHere=(region:string)=>regionById(region)?.status==='active';
 const PACIFIC='America/Los_Angeles';
 /** Accounts from before January 1, 2027 have everything through December 31, 2027, Pacific. */
 export const EXEMPT_BEFORE=Date.parse('2027-01-01T00:00:00-08:00'),EXEMPT_UNTIL=Date.parse('2028-01-01T00:00:00-08:00');
@@ -48,7 +51,7 @@ const PLAIN=(t:string)=>`(COALESCE(${t}.travel_mode,'boat')<>'boat' OR ${t}.wind
 const MAY_HAVE_IT=`NOT EXISTS (SELECT 1 FROM free_trip f WHERE f.owner=? AND (EXISTS (SELECT 1 FROM trips h WHERE h.id=f.trip_id AND ${AHEAD('h')})
   OR f.began_at IS NOT NULL AND (f.given=1 OR NOT EXISTS (SELECT 1 FROM trip_remedy r WHERE r.owner=f.owner AND r.trip_id=f.trip_id AND r.remedy='free trip given again' AND r.done_at IS NULL))))`;
 /** A trip `t` of the owner bound that is ahead and carries warnings only. Bound: owner, from, minute. */
-const WARNINGS_ONLY=(t:string)=>`${t}.owner=? AND ${t}.created_at>=? AND ${AHEAD(t)} AND NOT ${PLAIN(t)} AND ${t}.id NOT IN (SELECT trip_id FROM free_trip WHERE owner=${t}.owner)`;
+const WARNINGS_ONLY=(t:string)=>`${t}.owner=? AND ${t}.created_at>=? AND ${t}.region IN (${Object.keys(regions).filter(id=>/^[a-z0-9-]+$/.test(id)&&watchedHere(id)).map(id=>`'${id}'`).join()}) AND ${AHEAD(t)} AND NOT ${PLAIN(t)} AND ${t}.id NOT IN (SELECT trip_id FROM free_trip WHERE owner=${t}.owner)`;
 
 /** What a plug-in point throws stays there: it can carry a number or an address, and errors are logged. */
 async function asked<T>(ask:()=>Promise<T>,what:string):Promise<T>{try{return await ask();}catch{throw Error(what);}}
@@ -63,10 +66,10 @@ export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
   return {paid,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
     ahead:(ahead!.results as {id:string}[]).map(r=>r.id),mail:Boolean(row.mail)};
 }
-type Asked=Pick<TripRow,'travel_mode'|'wind_limit'|'gust_limit'|'sea_limit'>;
+type Asked=Pick<TripRow,'region'|'travel_mode'|'wind_limit'|'gust_limit'|'sea_limit'>;
 /** What covers this trip now. */
 export function coverOf(person:Person,trip:TripRow):Cover{
-  if(!person.paid&&(person.from===null||trip.created_at<person.from))return 'as before';
+  if(!watchedHere(trip.region)||!person.paid&&(person.from===null||trip.created_at<person.from))return 'as before';
   if(numbersOnly(trip))return 'numbers only';
   if(person.paid)return 'member';
   if(person.exempt)return 'exempt';
@@ -74,7 +77,7 @@ export function coverOf(person:Person,trip:TripRow):Cover{
   return person.ahead.indexOf(trip.id)>0?'unwatched':'free';
 }
 /** What would cover a trip that he saves now. */
-export const coverOfNew=(person:Person,trip:Asked):Cover=>!person.paid&&person.from===null?'as before':numbersOnly(trip)?'numbers only':person.paid?'member':person.exempt?'exempt':person.mayHaveFirst?'first free trip':'free';
+export const coverOfNew=(person:Person,trip:Asked):Cover=>!watchedHere(trip.region)||!person.paid&&person.from===null?'as before':numbersOnly(trip)?'numbers only':person.paid?'member':person.exempt?'exempt':person.mayHaveFirst?'first free trip':'free';
 /** It carries warnings, restrictions and "could not check" at most. */
 export const warningsAtMost=(cover:Cover):boolean=>cover==='free'||cover==='unwatched';
 export const coverFor=async(env:Env,trip:TripRow,now:number):Promise<Cover>=>coverOf(await personOf(env,trip.owner,now),trip);

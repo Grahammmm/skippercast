@@ -442,6 +442,28 @@ test('an address for a port counts once its link was confirmed, and the same lin
   assert.match((await tap(path + '/remove')).text, /Your address is removed/); assert.deepEqual(news(s), []); assert.equal((await s.call(null, 'GET', path)).status, 404); assert.equal((await tap(path + '/confirm')).status, 404);
 });
 
+test('3. A port that isn\'t covered takes an email, never a trip watch.', async t => {
+  // The live Worker knows every region (scripts/build-worker.mjs); the clock of these tests only Morro Bay.
+  const {readFileSync} = await import('node:fs'), read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')), {ports} = read('../dist/data/home-ports.json'), others = ports.filter(p => p.status !== 'active'); assert.ok(others.length > 5);
+  for (const {region} of others) globalThis.REGIONS[region] ??= read(`../regions/${region}/region.json`);
+  t.after(() => { for (const {region} of others) delete globalThis.REGIONS[region]; });
+  const s = world(t, at(THU, 12), {offer: TERMS}), mails = letters(s); s.phone('pat'); s.person('pat'); s.person('old', '2026-10-01T00:00:00.000Z');
+  let paid = false;
+  plugs.memberOf = async () => paid ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0} : null;
+  for (const [i, port] of others.entries()) {
+    s.set(at(THU, 12) + i * 16 * MINUTE);
+    const elsewhere = {region: port.region, point: port.forecast_point, species: globalThis.REGIONS[port.region].species[0], launch_point: null}, owner = `skipper ${i}`; s.person(owner);
+    // Free, before and after his first trip, and as a member: the alerts it always had, twice over, no free trip used, no offer.
+    for (paid of [false, true]) { const r = await s.save(owner, SAT, elsewhere); saved(r); assert.deepEqual(r.json, {id: r.json.id, cover: 'as before'}, port.id); assert.equal((await s.call(owner, 'GET', `/offer?trip=${r.json.id}`)).status, 404); }
+    paid = false; assert.equal(s.first(owner), undefined); assert.deepEqual((await s.list(owner)).next_trip, {cover: 'first free trip', in_the_way: []}, 'and it is in nobody\'s way');
+    assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: port.id})).status, 202, port.id); s.sql.exec('DELETE FROM request_limits');
+  }
+  assert.equal(news(s).length, others.length); assert.equal(mails.length, others.length);
+  // Beside a warnings-only trip at Morro Bay it takes no place either.
+  s.set(at(THU, 23)); saved(await s.save('pat', FRI)); const south = ports.find(p => p.id === 'san-diego'), there = {region: south.region, point: south.forecast_point, species: globalThis.REGIONS[south.region].species[0], launch_point: null};
+  saved(await s.save('pat', SAT, there)); assert.equal((await s.save('pat', SUN, KNOWS)).json.cover, 'free'); saved(await s.save('pat', SUN, there)); assert.equal((await s.list('pat')).next_trip.in_the_way.length, 1);
+});
+
 test('an address nobody confirmed goes after seven days; one address gets three letters in 15 minutes', async t => {
   const s = world(t, at(THU, 12)), mails = letters(s);
   for (let i = 0; i < 5; i++) assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'})).status, 202, 'the answer tells nothing'); assert.equal(mails.length, 3);
