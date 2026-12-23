@@ -55,3 +55,13 @@ test('boat rockfish pages say the 2027 winter closure and never "this December"'
     assert.doesNotMatch(text(`species/${name.slice(0, -5)}`), /this (?:December|winter|year)/i, name);
   assert.match(text('species/vermilion'), /From January 1, 2027, the federal limit is two in every area beyond 3 nautical miles\. We have not confirmed a new state limit for 2027/);
 });
+
+// Duet #669. The CDFW file answered 404 on 2026-12-22. The new guide is the one CDFW's Fish-ID page links, and it says nothing of side lines.
+test('the cabezon and lingcod guides do not send people to the field guide CDFW removed', () => {
+  for (const page of ['cabezon', 'lingcod']) {
+    const html = readFileSync(new URL(`${edition}/species/${page}.html`, root), 'utf8');
+    assert.doesNotMatch(html, /filelib\.wildlife\.ca\.gov/, page);
+    assert.match(html, /recfin\.org\/[^"]+central-and-Southern-California\.pdf/, page);
+    assert.doesNotMatch(text(`species/${page}`), /five lines per side|branching tuft/, page);
+  }
+});

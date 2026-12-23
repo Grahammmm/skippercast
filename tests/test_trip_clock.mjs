@@ -258,22 +258,24 @@ test('a day-before message that goes out late, on the trip\'s own day, is follow
 });
 
 test('two checks at once and two phones: a phone never shows the old message after the new one', async t => {
-  const now = at('2027-02-11T18:00:00-08:00'), s = clock(t, now - TICK), {useBucket} = await import('../server/feeds.ts');
-  s.trip('alice', '2027-02-12', 7, 13); await s.tick();
-  s.sql.exec("INSERT INTO subscriptions SELECT id||'-2',owner,endpoint||'-2',p256dh,auth,created_at FROM subscriptions");
-  s.set(now); useBucket(s.env);
-  // The evening message has reached one phone when a warning comes out and a second check runs from start to end.
-  let claims = 0;
-  const DB = {batch: list => s.env.DB.batch(list), prepare: query => { const q = s.env.DB.prepare(query), {run} = q;
-    if (query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) q.run = async function () {
-      if (++claims === 2) { s.alerts[MARINE] = [notice('Gale Warning', MARINE, now, now + 24 * HOUR)]; await checkOwnerTrips(s.env, 'alice', now + 1000); }
-      return run.call(q);
-    }; return q; }};
-  await checkOwnerTrips({...s.env, DB}, 'alice', now);
-  assert.equal(claims, 2); assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered'], ['retraction', 'delivered']]);
-  const got = phone => s.sql.prepare("SELECT e.kind FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.subscription_id=? AND e.kind<>'initial' ORDER BY r.rowid").all(phone).map(r => r.kind);
-  assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']]);
-  await s.run(now + 4 * TICK); assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']], 'nor later');
+  for (const later of [1000, 0]) await t.test(later ? 'a second later' : 'in the same millisecond', async t => {
+    const now = at('2027-02-11T18:00:00-08:00'), s = clock(t, now - TICK), {useBucket} = await import('../server/feeds.ts');
+    s.trip('alice', '2027-02-12', 7, 13); await s.tick();
+    s.sql.exec("INSERT INTO subscriptions SELECT id||'-2',owner,endpoint||'-2',p256dh,auth,created_at FROM subscriptions");
+    s.set(now); useBucket(s.env);
+    // The evening message has reached one phone when a warning comes out and a second check runs from start to end.
+    let claims = 0;
+    const DB = {batch: list => s.env.DB.batch(list), prepare: query => { const q = s.env.DB.prepare(query), {run} = q;
+      if (query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) q.run = async function () {
+        if (++claims === 2) { s.alerts[MARINE] = [notice('Gale Warning', MARINE, now, now + 24 * HOUR)]; await checkOwnerTrips(s.env, 'alice', now + later); }
+        return run.call(q);
+      }; return q; }};
+    await checkOwnerTrips({...s.env, DB}, 'alice', now);
+    assert.equal(claims, 2); assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered'], ['retraction', 'delivered']]);
+    const got = phone => s.sql.prepare("SELECT e.kind FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.subscription_id=? AND e.kind<>'initial' ORDER BY r.rowid").all(phone).map(r => r.kind);
+    assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']]);
+    await s.run(now + 4 * TICK); assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']], 'nor later');
+  });
 });
 
 test('a missed report that is read in the app is told: the next check does not start again', async t => {

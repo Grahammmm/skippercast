@@ -18,7 +18,7 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** What was not looked at. */ notes?: string[]; /** Longest wave period of the trip, from 15 s. */ swell_period?: number;
   /** The hour rule: within, close or above, and from which hour. No text or status reads it yet. */ call?: TripCall;
   /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
-  /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]; /** The NWS alerts could not be read. */ alerts_unread?: true}
+  /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]; /** The NWS alerts could not be read. Only on a trip with a travel mode: an older one keeps its assessment as it was. */ alerts_unread?: true}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 // Making a formatter costs far more than using it, and its memory is freed late: one trip check made 114 of them, about 3 MB. One per time zone is kept.
 const perZone=(locale:string,parts:Intl.DateTimeFormatOptions)=>{
@@ -180,7 +180,7 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
       {hour:t=>hourWords(localHour(t,region.timezone)),hours:ts=>hourSpans(ts,region.timezone)});
   };
   // Only the four regulated harbours have a bar note; any other region keeps its old assessment shape.
-  const unread=Array.isArray(advisories)?{}:{alerts_unread:true as const};
+  const unread=!trip.travel_mode||Array.isArray(advisories)?{}:{alerts_unread:true as const};
   const early=(message:string):Assessment=>({...unread,status:plain?'numbers only':'unverified',legal:'unverified',issues:[message],values,checked_at:new Date(now).toISOString(),runs:{},...(notJudged.length?{not_judged:notJudged}:{}),...(bar.notes.length?{hazards:bar.notes}:{}),call:callOf([]),...(entrance?{entrance}:{})});
   if(point<0||intelligence?.region_id!==region.id)return early('Regional forecast unavailable');
   const expectedPoints=region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]);
@@ -248,8 +248,9 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
 }
 
 const CHOP_GAPS='Chop not reported for every hour';
-/** What an alert says was left open. Not the chop note: from run to run the wave model names a chop for more or for fewer hours. */
-export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...(a.notes??[]).filter(note=>note!==CHOP_GAPS)];
+/** What an alert says was left open. */
+export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...a.notes??[]];
+const everyChop=(a:Assessment):boolean=>finite(a.values?.chop)&&!a.notes?.includes(CHOP_GAPS);
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
   if(missed)return 'missed-final';
@@ -260,10 +261,13 @@ export function alertDecision(previous:Assessment|null,current:Assessment,{final
   if(previous.legal!==current.legal||JSON.stringify(previous.rules??[])!==JSON.stringify(current.rules??[]))return 'update';
   if(JSON.stringify(previous.hazards??[])!==JSON.stringify(current.hazards??[]))return 'update';
   // A gap that opens, or that is about other hours now, is news. One that closes is not: the last alert was only the more careful one.
-  const told=openPoints(previous);if(openPoints(current).some(point=>!told.includes(point)))return 'update';
+  const told=openPoints(previous);if(openPoints(current).some(point=>point!==CHOP_GAPS&&!told.includes(point)))return 'update';
+  // Chop is a gap that opens only when the last answer had it for every hour, on a trip that is held to a chop limit. The wave model often
+  // names chop for some hours or for none, and between those two nothing is news.
+  if(finite(current.chop_limit)&&everyChop(previous)&&!everyChop(current))return 'update';
   const limits:Record<keyof Values,number>={wind:2,gust:3,sea:.5,chop:.5};
   return (Object.keys(limits) as (keyof Values)[]).some(k=>{const a=previous.values?.[k],b=current.values[k];
-    // From run to run the wave model names a chop for more or for fewer hours. A chop number that comes or goes is no news by itself.
+    // A chop number that comes, or that goes when it was there for some hours only, is no news by itself (above).
     if(finite(a)!==finite(b))return k!=='chop';
     return finite(b)&&Math.abs(b-(a as number))>=limits[k];})?'update':null;
 }
