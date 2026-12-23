@@ -140,6 +140,13 @@ export function details(input){
   return {place:name,badge,fish,date,order,subject,detail,title,description};
 }
 
+// Most serious first, the order of packages/coast/src/alert-order.ts for the marine names listed below.
+const serious=['Storm Warning','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
+  'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Storm Watch','Gale Watch','Hazardous Seas Watch',
+  'Coastal Flood Watch','High Surf Watch'];
+// Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so it leads.
+const rank=name=>serious.indexOf(name);
+
 const recent=(at,now,h)=>Number.isFinite(at) && at<=now && now-at<=h*hour;
 const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
@@ -174,7 +181,7 @@ export function outlook(input,pack,now,verified=pack){
     }
   }
   if(alerts.length){
-    const names=[...new Set(alerts.sort((a,b)=>a.from-b.from).map(e=>e.name))];
+    const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
     if(es){
       const note=names.map(name=>localName(true,name)).join(' · ')+
         (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');

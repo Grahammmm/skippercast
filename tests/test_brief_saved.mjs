@@ -119,7 +119,37 @@ test('storage unavailable: no store, a throwing store and a full store change no
   assert.equal(m.showSavedBrief(ID), false);
 });
 
-const INFO = {id: ID, name: 'Monterey to Point Sur', center: [36.5, -121.95], timezone: 'America/Los_Angeles'};
+const INFO = {id: ID, name: 'Monterey to Point Sur', center: [36.5, -121.95], timezone: 'America/Los_Angeles', marineZones: ['PZZ565', 'PZZ576']};
+
+test('an entry saved before the marine zones were kept waits for region.json, then names the unchecked zone', async () => {
+  const first = await load(), store = memory();
+  first.enableSavedBrief(store);
+  first.regionInfo.value = INFO;
+  // The fresh feed checks PZZ565 alone and has nothing to report for it.
+  await first.loadDailyFeed(ID, async path => {
+    const answer = await feedServer()(path);
+    if (!String(path).startsWith('/feeds/data/')) return answer;
+    const feed = await answer.json(), check = Object.values(feed.sources).find(s => s?.kind === 'advisory');
+    for (const [key, s] of Object.entries(feed.sources)) if (s?.kind === 'advisory') delete feed.sources[key];
+    feed.sources['alerts-PZZ565'] = {...check, id: 'alerts-PZZ565', status: 'ok', checked_at: new Date().toISOString(), data: {alerts: []}};
+    return new Response(JSON.stringify(feed), {status: 200});
+  });
+  const old = JSON.parse(store.m.get(first.SAVED_BRIEF_KEY));
+  delete old.region_info.marineZones;                      // as the version before this one wrote it
+  const run = {hourly_units: {time: 'unixtime'}, hourly: {time: []}};
+  old.forecast = {at: old.daily.at, data: {region: ID, retrieved: old.daily.at, point: null, models: {gfs_global: {meta: {}, data: [run]}}}};
+  store.setItem(first.SAVED_BRIEF_KEY, JSON.stringify(old));
+  const m = await load();
+  m.enableSavedBrief(store);
+  assert.equal(m.showSavedBrief(ID), true);
+  assert.equal(m.savedRegion.value, null);
+  assert.equal(m.currentBrief(new Date()), null, 'no brief is built while the zones are unknown');
+  assert.notEqual(m.verdictPresentation(new Date()).state, 'saved', 'nor is a saved verdict');
+  m.regionInfo.value = INFO; m.noteRegionInfo(ID);
+  const brief = m.currentBrief(new Date());
+  assert.ok(brief.missing.includes('Current marine alert check unavailable'));
+  assert.ok(brief.gaps.some(g => g.text.includes('PZZ576')));
+});
 
 test('fresh page, region.json never read: the saved brief renders from the saved region metadata', async () => {
   const first = await load(), store = memory();
@@ -127,7 +157,7 @@ test('fresh page, region.json never read: the saved brief renders from the saved
   first.regionInfo.value = INFO;          // the first visit had read region.json
   await first.loadDailyFeed(ID, feedServer());
   const saved = JSON.parse(store.m.get(first.SAVED_BRIEF_KEY));
-  assert.deepEqual(saved.region_info, {name: INFO.name, center: INFO.center, timezone: INFO.timezone}, 'only name, centre and zone are kept');
+  assert.deepEqual(saved.region_info, {name: INFO.name, center: INFO.center, timezone: INFO.timezone, marineZones: INFO.marineZones}, 'only name, centre, time zone and marine zones are kept');
   const m = await load();                  // a fresh page: regionInfo is null and region.json is stalled or failed
   m.enableSavedBrief(store);
   assert.equal(m.regionInfo.value, null);

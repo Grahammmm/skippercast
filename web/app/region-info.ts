@@ -22,6 +22,8 @@ export interface RegionInfo {
   /** The aerial base the region's package offers (region.json `basemap.aerial`, FE-23); absent where none is. */
   readonly aerial?: AerialBase;
   readonly tide?: TideRegion;
+  /** The NWS marine zones the region's daily feed checks for alerts (region.json `marine_zones`): one that is not in the feed was not checked. */
+  readonly marineZones?: readonly string[];
   /** The targets the region names as outside its researched list (region.json `map.unavailable_targets`, CI6-02): id → reason. */
   readonly unavailableTargets?: Readonly<Record<string, string>>;
   /** The Chart side files the region publishes (region.json `chart_files`, RF0835-2); absent where it names none. */
@@ -34,6 +36,7 @@ export interface RegionInfo {
 }
 export type RegionStatus = 'active' | 'preview';
 const regionStatus = (s: unknown): RegionStatus | null => s === 'active' || s === 'preview' ? s : null;
+const zoneIds = (zones: unknown): string[] => zones && typeof zones === 'object' ? [...new Set(Object.values(zones).filter((z): z is string => typeof z === 'string' && /^[A-Z]{3}\d{3}$/.test(z)))] : [];
 export const regionInfo = signal<RegionInfo | null>(null);
 export {DEFAULT_ZONE};
 export const currentRegionInfo = (): RegionInfo | null => {
@@ -59,7 +62,7 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
   return (id: string, retry = false): Promise<RegionInfo | typeof REGION_MISSING | null> => admission.read(`${retry ? 'retry' : 'cached'}:${id}`, async signal => {
     const response = await fetchFn(`regions/${encodeURIComponent(id)}/region.json`, {signal, ...(retry ? {cache: 'reload' as const} : {})});
     if (!response.ok) { void response.body?.cancel().catch(() => {}); return response.status === 404 ? REGION_MISSING : null; }
-    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: unknown; chart_files?: unknown; contour_reference?: unknown; status?: unknown}
+    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: unknown; chart_files?: unknown; contour_reference?: unknown; status?: unknown; marine_zones?: unknown}
       & Omit<RulesRegion, 'id' | 'assets'>;
     if (!json || typeof json !== 'object' || Array.isArray(json) || json.id !== id) return null;
     const center = json.map?.center;
@@ -72,7 +75,7 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
     const reference = contourReferenceOf(json.contour_reference, chartFiles);
     return {id, name: json.name, center: [center[0], center[1]], timezone,
       ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {}, ...reference ? {reference} : {},
-      localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {},
+      localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {}, marineZones: zoneIds(json.marine_zones),
       ...Object.keys(unavailable).length ? {unavailableTargets: unavailable} : {},
       ...typeof json.jurisdiction_id === 'string' ? {rules: {id, timezone: json.timezone, species: json.species, jurisdiction_id: json.jurisdiction_id,
         regulatory_authority_hosts: json.regulatory_authority_hosts, assets: json.assets as RulesRegion['assets']}} : {}};
