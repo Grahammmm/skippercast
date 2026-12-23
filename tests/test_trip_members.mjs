@@ -292,6 +292,12 @@ test('a missed message brings one free trip again, whatever else is missed; an e
   });
 });
 
+test('on the water only the hours ahead count: a forecast that no longer has the ones behind is no failed check', async t => {
+  const s = world(t, pacific(DAY, 12)); s.member('pat', {morning_hour: 10}, [14, 20]);
+  await s.run(pacific(DAY, 21)); // the feed starts anew at 5 pm Pacific, midnight UTC
+  assert.deepEqual(s.short(), ['Sat 12:00 first push+email']);
+});
+
 test('a free first trip beside another trip: the plan goes by the trip, and the other one gets warnings only', async t => {
   const s = world(t, pacific(THU, 12), {pat: {plan: trip => trip.id === 'trip-pat' ? 'first free trip' : 'free'}}); s.member('pat'); s.sql.exec('DELETE FROM subscriptions'); s.member('pat', {id: 'trip-2'}); await s.tick();
   const body = id => s.sent.find(m => m.way === 'email' && m.ref === s.rows().find(r => r.trip_id === id).id).body;
