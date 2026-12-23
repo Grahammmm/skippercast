@@ -104,6 +104,42 @@ function lacksWarning(old,next){
 }
 `);
 
+  // A page compares its own early reply with the last accepted copy.
+  at('    const saved = await checked(path,await cache.match(scoped(path)));\n    // Surveys belong',
+    `    const saved = await checked(path,await cache.match(scoped(path)));
+    if(req.headers?.has('X-SC-Accepted'))return saved || Response.error();
+    // Surveys belong`);
+
+  // One at a time under the first lock, however long that takes. The page compares and draws under the second,
+  // for three seconds at most (settle in app.js). A phone can suspend it right then: go on without that one after five.
+  at("  return worker.navigator.locks ? worker.navigator.locks.request('forecast:'+scoped(path),run) : queued(path,run);\n", `  const {locks}=worker.navigator;
+  if(!locks)return queued(path,run);
+  let held=false;
+  return locks.request('accept:'+scoped(path),()=>
+    locks.request('forecast:'+scoped(path),{signal:AbortSignal.timeout(5000)},()=>{held=true;return run();})
+      .catch(error=>{if(held)throw error;return run();}));
+`);
+
+  // An open page may show a copy without a new warning. Tell every page once the warning is stored.
+  at('  return locked(path,replace);\n}\n', `  return locked(path,async()=>{
+    const last=await cache.match(scoped(path)),answer=await replace();
+    if(answer.ok)await tell(last,answer).catch(()=>{}); // The answer itself still stands.
+    return answer;
+  });
+}
+async function tell(last,answer){
+  const update=await answer.clone().json(),old=await last?.clone().json().catch(()=>null);
+  if(!lacksWarning(old||{},update))return;
+  const live=!answer.headers.has('X-SC-Saved');
+  for(const page of await worker.clients.matchAll())page.postMessage({region:update.id,update,live});
+}
+`);
+  at('await cache.put(scoped(path),rewrite(kept,last));\n', `{
+      const next=rewrite(kept,last);
+      try { await cache.put(scoped(path),next.clone()); } finally { await tell(last,fallback(next)); }
+    }
+`);
+
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
 
