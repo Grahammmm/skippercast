@@ -5106,7 +5106,7 @@
    "update_cadence": "model cycles (GFS 6-hourly, ECMWF 12-hourly); app limit 18 h",
    "cadence_label": "MEASURED",
    "refresh": [
-    "scripts/publish_forecasts.sh at the start of each live cycle (forecast-tiles.yml is the manual rebuild)",
+    "scripts/publish_forecasts.sh at the start of each live cycle (FORCE=1 rebuilds every model)",
     "daily-data.yml (04:17 PT; scripts/refresh_regions.py daily -> pipeline/collect.py)",
     "intelligence step of the live loop when older than 55 min (refresh_regions.py intelligence)"
    ]
@@ -5144,7 +5144,7 @@
    "update_cadence": "3-hourly valid times, read every live cycle; feed limit 3 h",
    "cadence_label": "MEASURED",
    "refresh": [
-    "live-conditions.yml (scripts/live_loop.py -> scripts/live_cycle.sh every 30 min) (python -m skippercast.pipeline.cdip_nearshore)"
+    "skippercast.feed_host (scripts/live_cycle.sh every 30 min on our own computers) (python -m skippercast.pipeline.cdip_nearshore)"
    ]
   },
   {
@@ -5162,7 +5162,7 @@
    "update_cadence": "GFS 6-hourly, ECMWF 12-hourly; app limit 18 h (36 h in intelligence)",
    "cadence_label": "MEASURED",
    "refresh": [
-    "scripts/publish_forecasts.sh at the start of each live cycle (forecast-tiles.yml is the manual rebuild)",
+    "scripts/publish_forecasts.sh at the start of each live cycle (FORCE=1 rebuilds every model)",
     "daily-data.yml (04:17 PT; scripts/refresh_regions.py daily -> pipeline/collect.py)",
     "intelligence step of the live loop when older than 55 min (refresh_regions.py intelligence)"
    ]
@@ -5201,7 +5201,7 @@
    "cadence_label": "MEASURED",
    "refresh": [
     "daily-data.yml (04:17 PT; scripts/refresh_regions.py daily -> pipeline/collect.py)",
-    "live-conditions.yml (scripts/live_loop.py -> scripts/live_cycle.sh every 30 min) (coast_report)"
+    "skippercast.feed_host (scripts/live_cycle.sh every 30 min on our own computers) (coast_report)"
    ]
   },
   {
@@ -5237,7 +5237,7 @@
    "update_cadence": "about every 5 min; client gate 90 min",
    "cadence_label": "MEASURED",
    "refresh": [
-    "live-conditions.yml (scripts/live_loop.py -> scripts/live_cycle.sh every 30 min) (goes_frames)"
+    "skippercast.feed_host (scripts/live_cycle.sh every 30 min on our own computers) (goes_frames)"
    ]
   },
   {

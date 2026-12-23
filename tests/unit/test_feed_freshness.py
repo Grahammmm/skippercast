@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.check_feed_freshness import (DEFAULT_PUBLIC_BASE, DEGRADED, FEED, FORECASTS, HEALTH, PARTIAL, RAW, STALE, age_limit_hours,
+from scripts.check_feed_freshness import (DEFAULT_PUBLIC_BASE, DEGRADED, FORECASTS, HEALTH, PARTIAL, RAW, STALE, age_limit_hours,
                                          degraded_sources, failing_kinds, main, public_url, published_regions, run, run_all,
                                          source_verdict, verdict, write_report)
 
@@ -41,9 +41,9 @@ class FeedFreshnessTests(unittest.TestCase):
 class PublicRouteTests(unittest.TestCase):
     PUBLIC = "https://site.example/feeds/conditions/latest.json"
 
-    def site(self, public, github):
+    def site(self, public):
         def fetch(url):
-            item = public if url == self.PUBLIC else github if url == FEED else None
+            item = public if url == self.PUBLIC else None  # nothing else is asked, least of all a branch
             if isinstance(item, Exception) or item is None:
                 raise item or AssertionError(url)
             return item
@@ -57,27 +57,18 @@ class PublicRouteTests(unittest.TestCase):
             self.assertEqual(public_url(), self.PUBLIC)
         self.assertEqual(public_url("https://other.example"), "https://other.example/feeds/conditions/latest.json")
 
-    def test_stale_public_route_fails_even_when_github_is_fresh(self):
-        ok, message = run(self.PUBLIC, FEED, NOW, LIMIT, self.site({"completed_at": "2026-09-26T21:53:46Z"},
-                                                                  {"published_at": "2026-09-27T19:37:00Z"}))
+    def test_stale_public_route_fails(self):
+        ok, message = run(self.PUBLIC, NOW, LIMIT, self.site({"completed_at": "2026-09-26T21:53:46Z"}))
         self.assertFalse(ok)
-        public_line, github_line = message.splitlines()
-        self.assertIn("Public conditions feed", public_line)
-        self.assertIn("stale", public_line)
-        self.assertIn("GitHub conditions branch is fresh: published 0.4 h ago", github_line)
+        self.assertRegex(message, "^Public conditions feed .* is stale")
 
     def test_unreachable_public_route_fails(self):
-        ok, message = run(self.PUBLIC, FEED, NOW, LIMIT, self.site(OSError("503"), {"completed_at": "2026-09-27T19:37:00Z"}))
+        ok, message = run(self.PUBLIC, NOW, LIMIT, self.site(OSError("503")))
         self.assertFalse(ok)
         self.assertIn("could not be fetched", message)
 
-    def test_fresh_public_route_passes_and_reports_stale_github(self):
-        ok, message = run(self.PUBLIC, FEED, NOW, LIMIT, self.site({"published_at": "2026-09-27T19:37:00Z"},
-                                                                  {"completed_at": "2026-09-26T21:53:46Z"}))
-        self.assertTrue(ok)
-        self.assertIn("fresh", message.splitlines()[0])
-        self.assertIn("GitHub conditions branch is stale", message.splitlines()[1])
-        self.assertIn("(secondary signal)", message)
+    def test_fresh_public_route_passes(self):
+        self.assertTrue(run(self.PUBLIC, NOW, LIMIT, self.site({"published_at": "2026-09-27T19:37:00Z"}))[0])
 
 
 def source(ident, kind, status, sample_at=None, retrieved_at=None, checked_at="2026-09-27T19:37:00Z"):
@@ -261,11 +252,14 @@ class RunAllTests(unittest.TestCase):
 
     def test_unreachable_public_route_reads_sources_from_github_copy(self):
         (lp, lg), (dp, dg) = self.urls("conditions"), self.urls("data")
-        live = feed_of(source("diablo", "observation", "retained", "2026-09-27T04:00:00Z"))
-        data = feed_of(published="2026-09-27T05:00:00Z")
-        status, message = self.run_all({lp: OSError("503"), lg: live, dp: data, dg: data})
+        live, data = feed_of(), feed_of(source("diablo", "observation", "retained", "2026-09-27T04:00:00Z"))
+        status, message = self.run_all({lp: live, dp: OSError("503"), dg: data})
         self.assertEqual(status, STALE | DEGRADED)
-        self.assertIn("Live conditions feed (GitHub copy)", message)
+        self.assertIn("(GitHub copy)", message)
+        # The live feed has no branch any more: an old copy there is not looked at.
+        status, message = self.run_all({lp: OSError("503"), lg: live, dp: live, dg: live})
+        self.assertEqual(status, STALE)
+        self.assertNotIn("GitHub conditions", message)
 
     def test_region_feeds_are_checked_per_region(self):
         fresh = feed_of(source("diablo", "observation", "ok", RECENT))
@@ -296,20 +290,20 @@ class RunAllTests(unittest.TestCase):
         self.assertIn("not an active region; reported, does not fail", message)
         self.assertEqual(self.run_all(feeds, [("big-sur-coast", True)])[0], STALE)
 
-    def test_unreadable_region_route_reads_sources_from_github_copy(self):
+    def test_unreadable_region_route_is_reported_and_no_branch_is_read(self):
         fresh, data = feed_of(), feed_of(published="2026-09-27T05:00:00Z")
         feeds = self.feeds(fresh, data)
         public, github = self.region_urls("big-sur-coast")
         feeds.update({public: OSError("503"), github: feed_of(source("alerts", "advisory", "failed"))})
         status, message = self.run_all(feeds, [("big-sur-coast", False)])
         self.assertEqual(status, PARTIAL)
-        self.assertEqual(self.run_all(feeds, [("big-sur-coast", True)])[0], STALE | DEGRADED)
+        self.assertEqual(self.run_all(feeds, [("big-sur-coast", True)])[0], STALE)
         self.assertIn("big-sur-coast could not be fetched", message)
-        self.assertIn("Live regional feed big-sur-coast (GitHub copy): every advisory source", message)
+        self.assertNotIn("every advisory source", message)
 
     def test_live_only_checks_only_the_live_age(self):
         live = feed_of(source("diablo", "observation", "retained", "2026-09-27T04:00:00Z"), published="2026-09-27T19:40:00Z")
-        site = self.site({f"{self.BASE}/feeds/conditions/latest.json": live, FEED: live})
+        site = self.site({f"{self.BASE}/feeds/conditions/latest.json": live})
         with self.assertRaises(SystemExit) as exited:
             main(["--public-base", self.BASE, "--live-only", "--max-age-hours", "1.25"], site, NOW)
         self.assertEqual(exited.exception.code, 0)
@@ -428,7 +422,7 @@ class InvalidScheduleTests(unittest.TestCase):
         self.assertEqual(self.run_all(feeds, [("big-sur-coast", True)], events=events)[0], STALE)
         self.assertEqual([e["limit_hours"] for e in events], [4])
 
-    def test_bad_schedule_on_unreadable_region_route_uses_github_copy_and_catalog_limit(self):
+    def test_unreadable_region_route_uses_the_catalog_limit(self):
         feeds = self.feeds(feed_of(), feed_of(published="2026-09-27T05:00:00Z"))
         public, github = self.region_urls("big-sur-coast")
         feeds.update({public: OSError("503"), github: self.daily("2026-09-27T12:00:00Z", "1e300")})

@@ -8,10 +8,11 @@
 
 | Secret | Stored in | Used by | Grants |
 | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | `deploy-cloudflare.yml`, `live-conditions.yml`, `daily-data.yml`, `forecast-tiles.yml`, `seafloor.yml` (via `scripts/cloudflare_deploy.sh`, `scripts/publish_r2.py`, `src/skippercast/seafloor/publish.py`) | Workers, D1 and R2 edit on the account; its id and SHA-256 are also the R2 S3 key pair |
+| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | `deploy-cloudflare.yml`, `daily-data.yml`, `seafloor.yml` (via `scripts/cloudflare_deploy.sh`, `scripts/publish_r2.py`, `src/skippercast/seafloor/publish.py`) | Workers, D1 and R2 edit on the account; its id and SHA-256 are also the R2 S3 key pair |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret | same | Not a credential; an identifier |
 | `ANTHROPIC_API_KEY` | GitHub Actions secret → Worker secret (uploaded by `cloudflare_deploy.sh`) | `server/boat-lookup.ts` via `/api/boat/lookup` | Spends Anthropic credit |
 | `WATCHDOG_GITHUB_TOKEN` | GitHub Actions secret → Worker secret `GITHUB_TOKEN` | `server/watchdog.ts` | Fine-grained token: Actions read and write on this repository only |
+| `FEED_HOST_KEY_<NAME>` | Worker secret, and `FEED_HOST_KEY` in the settings file of that computer | `server/feed-host-auth.ts`, `src/skippercast/feed_host.py` | One for each computer that builds the live feeds: it can report, and make a release live while it holds the lease. Change both places; until they agree the computer counts as silent and the other one builds |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` | `secrets/vapid.json` in the private backup bucket (`cloudflare_deploy.sh` generates it on the first deploy and reads it back on every later one), or GitHub Actions secrets of the same names, which take precedence → Worker secrets | `server/trips.ts` `deliver()`; `/api/session` returns the public key | Signs Web Push messages to subscribed devices |
 | `EXTRA_ORIGINS` | GitHub Actions variable → Worker secret | `server/http.ts` `requireOrigin` (origins from `server/middleware/context.ts`) | Not a credential; adds allowed origins |
 

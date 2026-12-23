@@ -6,7 +6,7 @@
 
 ## Which path is running
 
-- **`ENABLE_QUEUES` unset or not `true`** (the default): the GitHub `notify` job runs `scripts/trip_check_loop.py`, which calls `POST /api/jobs/check` once per new publication. Its step summary shows the totals.
+- **`ENABLE_QUEUES` unset or not `true`** (the default): trips are checked only when somebody starts the workflow *Saved-trip check by hand* (`live-conditions.yml`), which calls `POST /api/jobs/check` once.
 - **`ENABLE_QUEUES=true`**: the Worker cron (`server/trip-queue.ts`) reads the Coast Guard's bar report and queues the owners with due trips to `skippercast-trip-checks` every 15 minutes, a few to a message, whether or not a new forecast came; the consumer checks them. See [Cloudflare: trip-check queue](../../cloudflare.md#trip-check-queue).
 
 ## Detect (queue path)

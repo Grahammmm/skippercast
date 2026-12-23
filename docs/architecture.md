@@ -43,14 +43,14 @@ flowchart LR
       regions["regions/, catalog/,<br/>jurisdictions/, configs/"]
       deploy["deployments/production.json"]
     end
-    subgraph jobs["GitHub Actions jobs (Python)"]
-      live["live-conditions.yml<br/>every 30 min"]
+    subgraph jobs["Jobs (Python)"]
+      live["our own computers<br/>every 30 min"]
       daily["daily-data.yml<br/>04:17 Pacific"]
       seafloorjob["seafloor.yml<br/>daily"]
       fresh["feed-freshness.yml<br/>hourly"]
     end
     subgraph stores["Published feeds"]
-      branches[("GitHub branches<br/>conditions, data, forecasts")]
+      branches[("GitHub branch<br/>data")]
       r2[("R2 skippercast-feeds<br/>same keys + tiles/seafloor")]
     end
     subgraph edge["Worker (server/)"]
@@ -88,7 +88,7 @@ flowchart LR
 | Regional configuration | `regions/<id>/region.json` (22 packages: 1 active, 15 preview, 6 draft; `regions/CA` and `regions/OR` hold only `fleet.json` and are not counted), `catalog/`, `jurisdictions/`, `configs/` | Binds provider-independent data needs to reviewed sources, species, ports, forecast points, marine zones and rules for each coast | [Platform](platform.md), [add a coastline](regions.md), [data contracts](data-contracts.md) |
 | Region compiler | `src/skippercast/platform/` | Validates contracts and survey qualifications; writes `dist/regions/index.json` and each region's `region.json`, `coverage.json`, `manifest.json`; CI fails if the output drifts from its sources | [Region pipeline](region-pipeline.md) |
 | Evidence pipeline | `src/skippercast/pipeline/`, `scripts/refresh_regions.py` | Collects buoys, weather, alerts, tides, satellite and radar ocean data, dated reports and regulations per region; keeps `ok/stale/missing/failed/retained` distinct; records a receipt per request; hash-bound regulation review | [Live conditions](live-conditions.md), [bite evidence](bite-evidence.md), [regulations](regulations.md), [dynamic habitat](dynamic-species-method.md), [verification](forecast-verification-quality.md) |
-| Forecast tile builder | `src/skippercast/forecast/`, `scripts/publish_forecasts.sh` | Builds wind and wave tiles from NOAA GFS / GFS-Wave and ECMWF IFS / WAM open data with byte-range GRIB reads; publishes the `forecasts` branch as a single commit and mirrors to R2 | [Forecast data](forecast-data.md) |
+| Forecast tile builder | `src/skippercast/forecast/`, `scripts/publish_forecasts.sh` | Builds wind and wave tiles from NOAA GFS / GFS-Wave and ECMWF IFS / WAM open data with byte-range GRIB reads; publishes the `forecasts` feed to R2 | [Forecast data](forecast-data.md) |
 | Forecast service | `server/model-api.js` | Answers Open-Meteo-style queries (`/api/om/v1/forecast`, `/marine`) from those tiles; also used by the Python jobs through `scripts/model_api.mjs` | [API reference](engineering/api-reference.md) |
 | Seafloor pipeline | `src/skippercast/seafloor/`, `.github/workflows/seafloor.yml` | Original-survey ingestion, terrain and substrate grading, legal screening, regional PMTiles archives published to R2 with a checksum manifest and expiry, verified by HTTP Range read-back | [Seafloor](seafloor.md) |
 | Dated habitat atlas | `atlas/avila-point-estero-2026-09-20/`, `src/skippercast/atlas/` | The September 2026 Morro Bay–Avila research atlas and its GPX/notes exporter | [Atlas methodology](atlas-methodology.md) |
@@ -102,27 +102,27 @@ flowchart LR
 | Private records | `db/schema.ts`, `drizzle/`, D1 binding `DB` (public feeds and assets are in R2, binding `FEEDS`) | Accounts, saved trips, alert events and delivery receipts, push subscriptions, comfort feedback, rate-limit counters; owner-scoped; 90/365-day retention | [Production operations](production-operations.md) |
 | Trip alerts | Saved-trip alerts in the account menu (`web/app/TripAlerts.tsx`, `web/alerts.ts`); `server/alert-policy.ts`, `server/trips.ts` (`checkTrips`, `deliver`), `scripts/check_saved_trips.py` | After each live cycle the job calls `POST /api/jobs/check` with a GitHub OIDC token (`server/job-auth.ts`); the Worker assesses due trips and sends Web Push with idempotent receipts | [Regional intelligence](regional-intelligence.md) |
 | AI boat lookup | `server/boat-lookup.ts` | Signed-in only; asks an Anthropic model with web search for a named boat's specifications; the person confirms them | [Boat profile](boat-profile.md) |
-| Watchdog | `server/watchdog.ts` | Cloudflare cron every 15 minutes: if `conditions/latest.json` is over 45 minutes old and no live run is active, dispatch one | [Cloudflare](cloudflare.md) |
+| Watchdog | `server/watchdog.ts`, `server/feed-lease.ts` | Cloudflare cron every 15 minutes: the age of `conditions/latest.json`, its degraded sources, and which of our computers builds the live feeds | [Forecast computers](operations/runbooks/forecast-computers.md) |
 | Agent skills | `skills/` | Instructions for agents adding regions, discovering and ingesting data, and recent-discussion research | — |
 
 ## Hosting today
 
 - **skippercast.com runs on SkipperCast's own Cloudflare account** (`wrangler.jsonc`, `.github/workflows/deploy-cloudflare.yml`) with D1, R2 and the 15-minute cron watchdog; the workers.dev address is the always-on staging copy. `IDENTITY_PROVIDER=skippercast` ties private routes to passkey accounts; any other value keeps them closed. See [Cloudflare](cloudflare.md).
-- **Feeds are published twice**: to GitHub branches (history, the public copy) and to R2 (what the Cloudflare Worker serves, with no GitHub fallback since SC2184-13). The guide's direction is R2 as the system of record (P0-04, P2-05).
+- **Feeds are served from R2 only.** The daily feed is also kept on the GitHub branch `data`.
 
 ## Scheduled jobs
 
 | Workflow | When | What it publishes |
 | --- | --- | --- |
-| `live-conditions.yml` | Every 30 minutes (:07, :37) inside a ~5.5-hour self-chaining run; restarted by the watchdog and the freshness check | `conditions` branch + R2: live observations, intelligence (models, ensembles, currents, verification), habitat dynamics; forecast tiles to `forecasts`; then private trip checks |
+| `live-conditions.yml` | By hand | Nothing; one check of the saved trips |
+| `skippercast.feed_host` (our own computers, not a workflow) | Every 30 minutes (:07, :37) | R2: live observations, intelligence (models, ensembles, currents, verification), habitat dynamics; forecast tiles |
 | `daily-data.yml` | 04:17 America/Los_Angeles, and when the published feed is over 4.5 hours old | `data` branch + R2: dated reports, regulations and their review state, recent discussions, survey discovery |
-| `feed-freshness.yml` | Hourly at :52 | Opens or closes the `feed-stale` issue; restarts the live loop after 75 minutes; asks for a daily refresh after 4.5 hours; opens or updates one `rules-card-blank` issue while any species in any of the six Stage 1 regions (`morro-bay`, `cambria-san-simeon`, `south-big-sur-san-simeon`, `big-sur-coast`, `monterey-point-sur`, `point-arguello-conception`) has no season status or any region's probe fails; closes it only when every species in all six has a season status |
+| `feed-freshness.yml` | Hourly at :52 | Opens or closes the `feed-stale` issue; asks for a daily refresh after 4.5 hours; opens or updates one `rules-card-blank` issue while any species in any of the six Stage 1 regions (`morro-bay`, `cambria-san-simeon`, `south-big-sur-san-simeon`, `big-sur-coast`, `monterey-point-sur`, `point-arguello-conception`) has no season status or any region's probe fails; closes it only when every species in all six has a season status |
 | `seafloor.yml` | Daily 10:23 UTC, on seafloor source changes, or manually | R2 `tiles/seafloor/`; proposes a ledger PR |
 | `buoy-history.yml` | Full run on the 3rd of each month at 09:23 UTC; recent run Mondays at 10:41 UTC | Morro Bay NDBC buoy history (`regions/morro-bay/history.json`) to the `data` branch, mirrored to R2. The recent run skips until a full backfill has published the first history |
 | `e2e-timing.yml` | Daily 10:23 UTC | Advisory phone timing journey, run three times; the timing does not gate the job. Writes a job summary and uploads the `e2e-timing-json` artifact (kept 15 days) |
 | `ops-report.yml` | Daily 15:23 UTC | Job summary only, no artifact or feed: the last 24 hours of Worker Analytics Engine data (requests and latency, LLM use, queues, cron runs, funnel and client errors). Skips until analytics is enabled and its read token is set |
 | `fleet-ais.yml`, `fleet-health.yml`, `fleet-osint.yml`, `fleet-registry.yml` | AIS processor hourly at :17 and :47 UTC; health hourly at :41 UTC; OSINT Sundays 10:17 UTC; registry Mondays 09:47 UTC | AIS processor: derived trips, segments, events and aggregates sent to the Worker's fleet job routes (raw positions stay on the runner). Health: opens, updates and closes the one `fleet-ais-stale` issue. OSINT and registry: research and ingest validated profiles into the fleet registry through the same routes, with counts in the job summary. Each job runs only when the repository's fleet switch is on (AIS, OSINT and registry also need the data runner; OSINT and registry run from `main` only). No fleet feed branch |
-| `forecast-tiles.yml` | Manual | Forces a forecast tile rebuild |
 | `regional-legal-review.yml` | Mondays (Pacific), or on rule-source changes | Legal review packets for the Northern, Mendocino and San Francisco rules, as workflow artifacts |
 | `draft-region-rehearsal.yml` | On draft-region changes, or manually | Rehearsal evidence as workflow artifacts; not product feeds |
 | `draft-region-health.yml` | Daily (Pacific) or manual; ops report, not a code check | Draft region legal and source health in the job summary and artifacts; fails for legal or source review without turning `main` red |
