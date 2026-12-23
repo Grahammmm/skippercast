@@ -20,8 +20,10 @@ and imports confirmed files. A refused profile makes the step ``partial``.
 (``fleet.profile``), ``coverage-status`` the regions' charter identity
 coverage (``fleet.coverage``), ``confirm add|withdraw|list`` the private
 operator-confirmed identity ledger (``fleet.confirm``), ``report`` writes
-the fleet report (``fleet.report``) and ``review decide`` posts reviewer-approved
-agent decisions on registry reviews (``fleet.review``).
+the fleet report (``fleet.report``), ``review decide`` posts reviewer-approved
+agent decisions on registry reviews (``fleet.review``) and ``erase`` clears erased
+boats from the box (``fleet.erase``). Every step needs the do-not-collect list
+(``fleet.do_not_collect``) and keeps nothing about a boat on it.
 """
 from __future__ import annotations
 
@@ -32,7 +34,7 @@ import sys
 from typing import Any, Callable, Mapping
 
 from .. import validate
-from . import agent, confirm, coverage, enrich, profile, refresh
+from . import agent, confirm, coverage, do_not_collect, enrich, profile, refresh
 from . import report as fleet_report
 from .adapters import RunContext
 from .config import FleetConfigError, load_region
@@ -103,9 +105,11 @@ def run_step(step: str, region_id: str, sink_kind: str = "staging", run_id: str 
              steps: tuple[str, ...] | None = None, options: Mapping[str, Mapping[str, Any]] | None = None,
              **sink_options) -> Run:
     region = load_region(region_id)
+    do_not_collect.load(region.id)   # no list, no collecting
     run = Run(region.id, run_id)
     sink = open_sink(sink_kind, region, run, **sink_options)
     net = FleetSession.for_region(region, cache=run.http_cache)
+    do_not_collect.guard(net.session.cache, region.id)
     ctx = RunContext(region=region, net=net, run_dir=run.dir, clock=now)
     try:
         execute(run, ctx, sink, (steps or PIPELINE) if step == "run" else (step,), options)
@@ -122,13 +126,16 @@ def main(argv=None) -> int:
         return coverage.main(argv[1:])
     if argv and argv[0] == "confirm":
         return confirm.main(argv[1:])
+    if argv and argv[0] == "erase":
+        from . import erase
+        return erase.main(argv[1:])
     if argv and argv[0] == "report":
         return fleet_report.main(argv[1:])
     if argv and argv[0] == "review":
         from . import review   # imports the AIS Worker client only when used
         return review.main(argv[1:])
     parser = argparse.ArgumentParser(prog="python -m skippercast.fleet", description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=[*STEPS, "run", "validate-profile", "coverage-status", "confirm", "report", "review"])
+    parser.add_argument("step", choices=[*STEPS, "run", "validate-profile", "coverage-status", "confirm", "erase", "report", "review"])
     parser.add_argument("--region", required=True, help="fleet region id, e.g. CA")
     parser.add_argument("--sink", choices=["staging", "worker"], default="staging")
     parser.add_argument("--run-id", help="resume this run (default: a new run)")

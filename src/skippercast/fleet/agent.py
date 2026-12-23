@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import ops
+from .do_not_collect import screen
 from .ingest import load_snapshot
 
 __all__ = ["BATCH_SIZE", "KNOWN", "MANIFEST_VERSION", "MODES", "REFRESH_FOCUS", "TARGET_FIELDS", "manifests",
@@ -119,7 +120,7 @@ def plan_agent(ctx, sink, mode: str = "full", load=load_snapshot, batch_size: in
     snapshot = load(sink, ctx.region.id)
     now = ctx.clock()
     stale_days = int(ctx.region.thresholds["refresh"]["osint_stale_days"])
-    chosen = select(snapshot.vessels, now, stale_days, mode)
+    chosen = select(screen(ctx.region.id, snapshot.vessels), now, stale_days, mode)
     docs = manifests(ctx.region.id, ctx.run_dir.name, ctx.run_dir, now, chosen, batch_size)
     folder = ctx.run_dir / "manifests"
     folder.mkdir(exist_ok=True)

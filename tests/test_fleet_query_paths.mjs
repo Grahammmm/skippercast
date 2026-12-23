@@ -21,6 +21,8 @@ const CLASS = Object.freeze({
   'server/advisor/pages/data.ts': ['public', '/boats/<slug> profile: vessel via publicVesselSql, operator consent only'],
   'server/advisor/pages/sitemap.ts': ['public', 'sitemap.xml lists public vessel slugs'],
   'server/fleet/go.ts': ['public', '/go/<slug> outbound link redirect'],
+  'server/fleet/erase.ts': ['job', 'erases one boat from every table: read by the admin, the cron and the receipts of the box, never by a public page; no contact columns'],
+  'server/fleet/do-not-collect.ts': ['job', 'whether the registry has a vessel id already, before a job teaches the list that id; no other column'],
   'server/fleet/activity.ts': ['job', 'AIS activity ingest: matches known vessel ids'],
   'server/fleet/ids.ts': ['job', 'registry id derivation'],
   'server/fleet/jobs.ts': ['job', 'jobs runner snapshot export (outreach preparation)'],

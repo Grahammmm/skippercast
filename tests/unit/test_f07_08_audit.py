@@ -35,7 +35,7 @@ def test_existing_place_ids_are_reserved_across_resolved_snapshot(tmp_path, owne
     transport.details.return_value = {"id": reserved}
     binding = SimpleNamespace(id="google-places", adapter="google-places", params={}, rights="api-terms")
     ports = {"port-a": SimpleNamespace(name="Port A", point=(0.0, 0.0))}
-    region = SimpleNamespace(name="Test Region", sources=[binding], enabled_sources=lambda: [binding],
+    region = SimpleNamespace(id="CA", name="Test Region", sources=[binding], enabled_sources=lambda: [binding],
                              binding={binding.id: binding}.__getitem__, port=ports.__getitem__)
     ctx = RunContext(region=region, net=None, run_dir=tmp_path, clock=lambda: "2026-01-01T00:00:00Z")
     adapter = GooglePlaces(transport=transport, environ={})

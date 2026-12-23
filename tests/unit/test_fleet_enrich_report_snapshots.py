@@ -75,7 +75,7 @@ class ReportSnapshotTests(unittest.TestCase):
 
     def run_step(self, specs, adapters, vessels=(VESSEL,)):
         sources = tuple(_binding(i, a) for i, a in specs)
-        region = SimpleNamespace(sources=sources, enabled_sources=lambda: sources,
+        region = SimpleNamespace(id="CA", sources=sources, enabled_sources=lambda: sources,
                                  binding=lambda ident: next(b for b in sources if b.id == ident))
         ctx = RunContext(region=region, net=None, run_dir=self.tmp, clock=lambda: NOW)
         counts = enrich.enrich_code(ctx, None, vessels=list(vessels), adapters=adapters)

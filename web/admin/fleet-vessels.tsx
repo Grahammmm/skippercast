@@ -6,7 +6,7 @@
 // with its pin and winning fact, every fact with its source link, method, confidence
 // and history, then offerings, aliases, changes, AIS watch, trips, linked advisor
 // boats and open reviews. Saving a field posts an admin fact that pins it
-// (server/fleet/admin/vessels.ts); Unpin releases it. The name stays with the
+// (server/fleet/admin/vessels.ts); Unpin releases it. Erasing a boat: ./fleet-erase.tsx. The name stays with the
 // resolver, which owns name normalisation (design § 7). Strings: ./fleet-copy.ts.
 import {useEffect, useState} from 'preact/hooks';
 import type {ComponentChildren} from 'preact';
@@ -17,6 +17,7 @@ import {ApiError, MAP_CONSENTS, PROFILE_STATUSES, VESSEL_CLASSES, VESSEL_STATUSE
 import type {FleetFact, FleetFieldValue, FleetPin, FleetVesselDetail, FleetVesselEdit, FleetVesselQuery, FleetVesselRow} from './api.ts';
 import {fleetHref, fleetVesselHref} from './route.ts';
 import {JsonValue, Pair, RegionFilter} from './fleet-review.tsx';
+import {EraseBoat, Erasures} from './fleet-erase.tsx';
 import {claimLine} from '../fleet.ts';
 
 const errorText = (e: unknown): string => (e instanceof ApiError && e.status !== 500 ? e.message : ADMIN_COPY.decisionFailed);
@@ -95,6 +96,7 @@ export function FleetVessels({region}: {region: string}) {
         </div>
       )}
       {next && state === 'ready' ? <button type="button" class="admin-button" onClick={() => void load(next)}>{ADMIN_COPY.more}</button> : null}
+      <Erasures />
     </section>
   );
 }
@@ -160,7 +162,7 @@ export function FleetVesselView({id}: {id: string}) {
       {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
         : state === 'missing' ? <p class="admin-error" role="alert">{COPY.vesselMissing}</p>
         : state === 'failed' || !detail ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
-        : <VesselDetail detail={detail} onEdit={edit} />}
+        : <><VesselDetail detail={detail} onEdit={edit} /><EraseBoat detail={detail} onChange={() => { getFleetVessel(id).then(setDetail).catch(() => setState('failed')); }} /></>}
     </section>
   );
 }

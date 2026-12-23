@@ -1,0 +1,291 @@
+{
+ "keys": {
+  "56c177d3c887800c697544c609f9c1b25bedbb02aca8a0f00ad60734a9b2f7b2": [
+   "vessel",
+   "subject-example-01"
+  ],
+  "7c369460b5b33eca12d3eaed61587d49a3899d7ee42928c84cdcd2aecfa584f2": [
+   "doc",
+   "subject-example-01"
+  ],
+  "c8f9851b530550af09815a425ce90e63ff20cd6973a9d4ecc3a0a306b70243f3": [
+   "reg",
+   "subject-example-01"
+  ],
+  "714537bac924300125b69209b53f69a2047a0e81117fba2092aec0114ba4e07e": [
+   "hin",
+   "subject-example-01"
+  ],
+  "c98a78c078a6ad1ad7586871738c2ce8fe0a11e6912dded6d67c72f752148337": [
+   "mmsi",
+   "subject-example-01"
+  ],
+  "468fb6688e90b555d68f0716e847cfdacc8c6a54f6f1d225e77bf73594b23576": [
+   "cs",
+   "subject-example-01"
+  ],
+  "2af416515680cfb538a27c999a8338b63694c505e16e37d7529b7e6e0aa41da4": [
+   "name",
+   "subject-example-01"
+  ],
+  "2f17864e05cb5cc76a3b54fbd57ad8e95599f6fe1b99fab8bbf7c8c979eacde4": [
+   "operator",
+   "subject-example-01"
+  ],
+  "d53877aa9acb83050096a667918685380716273017ec6bf03fed98782849c45d": [
+   "name",
+   "subject-example-02"
+  ],
+  "2a84cc8b07ea1879401e83007e07f2d3c017a7befb98ea37ac1bb99541f27220": [
+   "mmsi",
+   "subject-example-02"
+  ]
+ },
+ "hashes": [
+  [
+   "name",
+   "F/V Sea Example",
+   "2af416515680cfb538a27c999a8338b63694c505e16e37d7529b7e6e0aa41da4"
+  ],
+  [
+   "name",
+   "Night Heron III",
+   "d53877aa9acb83050096a667918685380716273017ec6bf03fed98782849c45d"
+  ],
+  [
+   "reg",
+   "CF 1234 ZZ",
+   "c8f9851b530550af09815a425ce90e63ff20cd6973a9d4ecc3a0a306b70243f3"
+  ],
+  [
+   "cs",
+   "wzz9901",
+   "468fb6688e90b555d68f0716e847cfdacc8c6a54f6f1d225e77bf73594b23576"
+  ],
+  [
+   "mmsi",
+   "366999001",
+   "c98a78c078a6ad1ad7586871738c2ce8fe0a11e6912dded6d67c72f752148337"
+  ]
+ ],
+ "cases": [
+  {
+   "why": "its document number under a new name and a new radio number",
+   "who": {
+    "doc": "9900001",
+    "mmsi": "366999555",
+    "names": [
+     "Quiet Harbor"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "its state registration, written with spaces",
+   "who": {
+    "reg": "CF 1234 ZZ",
+    "names": [
+     "Quiet Harbor"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "its hull id",
+   "who": {
+    "hin": "ZZZ00001A123"
+   },
+   "refused": true
+  },
+  {
+   "why": "its radio number alone",
+   "who": {
+    "mmsi": "366999001"
+   },
+   "refused": true
+  },
+  {
+   "why": "its call sign alone",
+   "who": {
+    "cs": "WZZ9901"
+   },
+   "refused": true
+  },
+  {
+   "why": "its registry id alone",
+   "who": {
+    "vessel": "0123456789abcdef0123456789abcdef"
+   },
+   "refused": true
+  },
+  {
+   "why": "its name alone",
+   "who": {
+    "names": [
+     "The Sea Example"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "its name with a report site's suffix",
+   "who": {
+    "names": [
+     "Sea Example (SH)"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "the second boat with that suffix",
+   "who": {
+    "names": [
+     "Sea Example II (SH)"
+    ]
+   },
+   "refused": false
+  },
+  {
+   "why": "its name with a new radio number only",
+   "who": {
+    "mmsi": "366999777",
+    "names": [
+     "SEA EXAMPLE"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "the same name with another document number: another boat",
+   "who": {
+    "doc": "9900777",
+    "names": [
+     "Sea Example"
+    ]
+   },
+   "refused": false
+  },
+  {
+   "why": "a listed boat without a document number: a number on the row proves nothing",
+   "who": {
+    "doc": "9900777",
+    "names": [
+     "Night Heron III"
+    ]
+   },
+   "refused": true
+  },
+  {
+   "why": "the second boat of the same operator",
+   "who": {
+    "doc": "9900002",
+    "mmsi": "366999002",
+    "names": [
+     "Sea Example II"
+    ]
+   },
+   "refused": false
+  },
+  {
+   "why": "a longer name",
+   "who": {
+    "names": [
+     "New Sea Example"
+    ]
+   },
+   "refused": false
+  },
+  {
+   "why": "nothing known",
+   "who": {
+    "names": [
+     null
+    ]
+   },
+   "refused": false
+  }
+ ],
+ "mentions": [
+  {
+   "why": "a radio number as a number",
+   "value": {
+    "mmsi": 366999001
+   },
+   "listed": true
+  },
+  {
+   "why": "a radio number as text, deep inside",
+   "value": {
+    "a": [
+     {
+      "b": "366999001"
+     }
+    ]
+   },
+   "listed": true
+  },
+  {
+   "why": "a page address",
+   "value": [
+    "https://example.com/boats/sea-example.php"
+   ],
+   "listed": true
+  },
+  {
+   "why": "the other boat's page address",
+   "value": [
+    "https://example.com/boats/sea-example-ii.php"
+   ],
+   "listed": false
+  },
+  {
+   "why": "a slug as a field name",
+   "value": {
+    "sea-example": {
+     "length_ft": 40
+    }
+   },
+   "listed": true
+  },
+  {
+   "why": "the registry id",
+   "value": "0123456789abcdef0123456789abcdef",
+   "listed": true
+  },
+  {
+   "why": "the operator's own name",
+   "value": "Sea Example Sportfishing",
+   "listed": false
+  },
+  {
+   "why": "its name inside a sentence",
+   "value": {
+    "note": "Fished aboard Sea Example yesterday"
+   },
+   "listed": true
+  },
+  {
+   "why": "its name in capitals and its call sign, in a text of another boat",
+   "value": "SEA EXAMPLE, WZZ9901 and Sea Example II were out",
+   "listed": true
+  },
+  {
+   "why": "an address inside a text",
+   "value": "see https://example.com/boats/sea-example.php, it is new",
+   "listed": true
+  },
+  {
+   "why": "only the second boat in a sentence",
+   "value": "Yesterday Sea Example II left at six in the morning",
+   "listed": false
+  },
+  {
+   "why": "a time in milliseconds",
+   "value": {
+    "ts": 1790000000000,
+    "n": 12
+   },
+   "listed": false
+  }
+ ]
+}

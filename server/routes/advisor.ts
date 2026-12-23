@@ -15,7 +15,7 @@ import {statusCallback as twilioStatusCallback, TWIML_EMPTY} from '../advisor/ch
 import type {ChannelAdapter} from '../advisor/channels/index.ts';
 import {advisorLog} from '../advisor/log.ts';
 // TA-C4: shared inbound path, media intake, upload links and media serving.
-import {storeInbound, dispatchInbound, storeUpload} from '../advisor/inbound.ts';
+import {storeInbound, dispatchInbound, storeUpload, alarmUnstored} from '../advisor/inbound.ts';
 import {deriveKeys} from '../advisor/contacts.ts';
 import {ingestMedia, verifyUploadToken, readUploadToken, derivedKey, derivedKeys, derivedVideoKey, MAX_MEDIA_BYTES, LEGACY_LINK_GONE_MS} from '../advisor/media.ts';
 import {firstFile} from '../advisor/multipart.ts';
@@ -71,6 +71,7 @@ import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts'
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
 import {boatPage, BOAT_MAX_AGE} from '../advisor/pages/boat.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
+import {barredPosts} from '../fleet/erase.ts';
 import type {PageLanguage} from '../../web/advisor/copy.ts';
 
 export const advisorPublic = new Hono<AppEnv>();
@@ -121,13 +122,13 @@ async function inboundWebhook(c: Context<AppEnv>, adapter: ChannelAdapter, token
   // Errors are answered here, not by the shared onError: its log line carries the
   // request path, and this path carries the webhook token.
   try {
-    if (!env.DB) throw Error('storage unavailable');
     const result = await adapter.normalize(c.req.raw, env);
     if (result === 'unauthorized') { advisorLog('warn', 'advisor_webhook_unauthorized', {channel: adapter.name, count: 1}); return json({error: 'Unauthorized'}, 401); }
-    if (result === 'ignore') return accepted();
+    if (result === 'ignore') { if (!env.DB) throw Error('storage unavailable'); return accepted(); }
     let duplicates = 0;
-    for (const message of result) {
-      const id = await storeInbound(env, message);
+    for (const [n, message] of result.entries()) {
+      // AGE-7726: with the database down nothing can be stored or answered but the 911 text. The 503 makes the provider send the message again.
+      const id = await storeInbound(env, message).catch(async error => { for (const m of result.slice(n)) await alarmUnstored(env, m); throw error; });
       if (!id) { duplicates++; continue; }
       await dispatch(c, id);
     }
@@ -427,7 +428,7 @@ advisorPublic.get('/media/post/:post/:name', async c => {
   const media = publicMedia(c, env.ADVISOR_MEDIA);
   if (!media) return degradedUnavailable();
   const post = await env.DB.prepare('SELECT status FROM advisor_posts WHERE id=?').bind(id).first<{status: string}>();
-  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status)) return NOT_FOUND();
+  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await barredPosts(env.DB)).includes(id)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
   const object = key ? await media.get(key) : null;
   if (!object) return NOT_FOUND();

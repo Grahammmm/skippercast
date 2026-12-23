@@ -176,6 +176,20 @@
       "when": 1797898832061,
       "tag": "0024_advisor_send_until",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797983821839,
+      "tag": "0025_fleet_erase",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798017869055,
+      "tag": "0026_fleet_erase_confirmed",
+      "breakpoints": true
     }
   ]
 }

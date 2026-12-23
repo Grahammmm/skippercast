@@ -81,6 +81,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from ..config import FleetConfigError, load_region
+from ..do_not_collect import screen
 from ..sinks import worker_base
 from .classify import FISHING_KINDS, classifier_version, classify_trip
 from .events import iso_utc
@@ -407,7 +408,7 @@ def sync(region, worker, root: Path | None = None, now_ms: int | None = None) ->
     """Fetch the labels, copy labelled trips' raw positions to ``validation/`` and drop copies without a label."""
     root = Path(root) if root is not None else ais_root(region.id)
     now = round(time.time() * 1000) if now_ms is None else now_ms
-    rows = fetch_labels(worker, region.id)
+    rows = screen(region.id, fetch_labels(worker, region.id))
     trips = [LabelledTrip.from_row(r) for r in rows]
     directory = validation_dir(root)
     directory.mkdir(parents=True, exist_ok=True)

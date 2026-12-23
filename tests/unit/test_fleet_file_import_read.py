@@ -178,7 +178,7 @@ class QuotingTests(_Base):
         self.path.write_bytes(f'Vessel Name,FG Number\n"{SECRET}"junk,FG1\n'.encode())
         site = SimpleNamespace(id="operator-site", adapter="operator-site", enabled=True)
         sources = (site, self.binding)
-        region = SimpleNamespace(sources=sources, enabled_sources=lambda: sources,
+        region = SimpleNamespace(id="CA", sources=sources, enabled_sources=lambda: sources,
                                  binding=lambda ident: next(b for b in sources if b.id == ident))
         ctx = RunContext(region=region, net=None, run_dir=self.fleet_run.dir, clock=lambda: NOW)
         counts = enrich.enrich_code(ctx, None, vessels=[{"vessel_id": "v-1", "name": "Sea Example"}],
@@ -222,7 +222,7 @@ class EnrichStepTests(_Base):
         self.path.symlink_to(target)
         site = SimpleNamespace(id="operator-site", adapter="operator-site", enabled=True)
         sources = (site, self.binding)
-        region = SimpleNamespace(sources=sources, enabled_sources=lambda: sources,
+        region = SimpleNamespace(id="CA", sources=sources, enabled_sources=lambda: sources,
                                  binding=lambda ident: next(b for b in sources if b.id == ident))
         ctx = RunContext(region=region, net=None, run_dir=self.fleet_run.dir, clock=lambda: NOW)
         counts = enrich.enrich_code(ctx, None, vessels=[{"vessel_id": "v-1", "name": "Sea Example"}],

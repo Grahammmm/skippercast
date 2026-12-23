@@ -3,6 +3,9 @@
 ``fleet-ais.yml`` runs it every 30 minutes on the data runner, next to the
 listener's raw store. A scheduled run, in order:
 
+0. **do-not-collect** (``fleet.erase``): fetch the list of erased boats, clear them
+   from the box while an erase is open, and post its receipts. Without the list the
+   run stops: nothing is derived, stored or sent.
 1. **heartbeat**: hourly counters for the last hours (``fleet_ais_hours``:
    rows stored per UTC hour, watched rows, distinct MMSIs, longest silence,
    and the listener's reconnects and drops since the previous run) and the
@@ -81,6 +84,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from ... import __version__
+from .. import do_not_collect
 from ..config import FleetConfigError, load_region
 from ..sinks import worker_base
 from . import aggregate
@@ -122,7 +126,7 @@ class WorkerError(RuntimeError):
     pass
 
 
-_JOB_ENDPOINTS = frozenset({"activity", "heartbeat", "labels", "snapshot", "watch"})
+_JOB_ENDPOINTS = frozenset({"activity", "do-not-collect", "erasures", "heartbeat", "labels", "snapshot", "watch"})
 
 
 def _label_refusal(error: HTTPError) -> str:
@@ -207,7 +211,8 @@ class Worker:
         return self.request("GET", path, params=params)
 
     def post(self, path: str, body: Mapping) -> dict:
-        return self.request("POST", path, body=body)
+        """Send ``body`` without any boat on the do-not-collect list."""
+        return self.request("POST", path, body=do_not_collect.screen_body(path, body))
 
 
 # ---------------------------------------------------------------- state
@@ -491,6 +496,12 @@ def registry_refs(vessels: Iterable[Mapping]) -> dict[int, VesselRef]:
     return {m: ref for m, ref in found.items() if ref is not None}
 
 
+def collectable(region_id: str, targets: Mapping[int, VesselRef]) -> dict[int, VesselRef]:
+    """``targets`` without a boat on the do-not-collect list."""
+    listed = do_not_collect.load(region_id)
+    return {m: ref for m, ref in targets.items() if not listed.refuses(mmsi=str(m), vessel=ref.vessel_id)}
+
+
 def registry_targets(worker: Worker, region_id: str) -> dict[int, VesselRef]:
     """Registry vessels with an MMSI; an MMSI on two vessels is left out."""
     return registry_refs(_registry_vessels(worker, region_id))
@@ -504,7 +515,7 @@ def historical_targets(worker: Worker, region_id: str) -> dict[int, VesselRef]:
     if module is not None:
         for mmsi, ref in module.historical_targets(worker, region_id, vessels).items():
             targets.setdefault(mmsi, ref)   # the registry remains authoritative
-    return targets
+    return collectable(region_id, targets)
 
 
 def push_heartbeat(ctx: Context) -> dict:
@@ -724,6 +735,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
         if window is None and "match" in table:
             for mmsi, ref in (table["match"](ctx) or {}).items():
                 targets.setdefault(mmsi, ref)   # AIS never overrides the registry's MMSI (CF-46 acceptance 3)
+        targets = collectable(region.id, targets)
         if mmsis is not None:
             wanted = set(mmsis)
             if window is not None and wanted - targets.keys():
@@ -781,9 +793,13 @@ def main(argv=None) -> int:
             zone = ZoneInfo(region.timezone)
             window = tuple(round(datetime.combine(d, dtime(0), zone).timestamp() * 1000)
                            for d in (args.start, args.end + timedelta(days=1)))
-        counts = run(region, Worker(worker_base()), source=args.source, window=window, mmsis=args.mmsi,
-                     allow_prune=args.allow_prune)
-    except (FleetConfigError, WorkerError, ValueError) as error:
+        worker = Worker(worker_base())
+        from ..erase import run as erase_run   # lazy: it reads this module
+        erased = erase_run(args.region, worker)   # the do-not-collect list first, and what an erase asks of this box
+        counts = run(region, worker, source=args.source, window=window, mmsis=args.mmsi, allow_prune=args.allow_prune)
+        if erased:
+            counts["erase"] = erased
+    except (FleetConfigError, WorkerError, ValueError) as error:   # no do-not-collect list is a ValueError
         print(f"fleet ais process: {error}", file=sys.stderr)
         return 2
     print(json.dumps(counts, sort_keys=True))

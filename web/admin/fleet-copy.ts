@@ -141,3 +141,47 @@ export const FLEET_COPY = {
   opened: 'Opened',
   noneRecorded: 'None recorded.',
 } as const;
+
+/** Erase a boat, or hide it under a legal demand (./fleet-erase.tsx). */
+export const ERASE_COPY = {
+  heading: 'Erase this boat',
+  erase: (name: string): string => `Erase ${name}…`,
+  will: (name: string, rows: number): string => `This erases ${name}: ${rows} database rows, and everything below. It can’t be undone.`,
+  sameBoat: (name: string): string => `The second record of the same boat, ${name}`,
+  operatorToo: 'Its operator, who has no other boat here',
+  lookAlike: (name: string, region: string): string => `Stays: ${name} (${region}) looks alike but is another record. Check it first.`,
+  numbers: 'Which of these are only this boat’s?',
+  numbersHelp: 'A radio, a call sign, a registration or a name can pass to another boat, and our programs can’t know that. Tick what you are sure of. What you leave open stays stored, is not shown and is not collected again. You can confirm it later under “Erased boats”.',
+  number: (n: {kind: string; value: string; rows: number; seen: string[]}, since: string): string => `${({mmsi: 'Radio number', cs: 'Call sign', reg: 'Registration', name: 'Name'} as Record<string, string>)[n.kind] ?? n.kind} ${n.value}: ${n.rows} ${n.rows === 1 ? 'row' : 'rows'}${since ? ` since ${since}` : ''}, ${n.seen.length ? `also seen with ${n.seen.join(', ')}` : 'no other boat or name seen with it'}`,
+  otherBoat: 'Another boat here has it too, so it can’t be confirmed.',
+  onlyThis: 'Only this boat’s',
+  copies: 'Backups keep a copy for up to 90 days, and click statistics keep its page address for up to 92 days. If a backup is restored, the boat is erased again before any page shows it. Its name also goes out of saved chats; a new chat that names it is kept for up to 180 days. Our programs won’t collect the boat again.',
+  typeName: (name: string): string => `Type ${name} to confirm`,
+  eraseForGood: 'Erase for good',
+  cancel: 'Cancel',
+  demand: 'We got a legal demand: hide only',
+  demandReason: 'Which demand, and from when',
+  demandHelp: 'This hides the boat and keeps every record. It can’t be erased until you release the demand.',
+  hideOnly: 'Hide and keep the records',
+  held: (when: string): string => `Under a legal demand since ${when}. Hidden, not erased.`,
+  release: 'Release the demand',
+  ownerText: 'Text for the owner. Send it yourself; nothing is sent from here.',
+  listHeading: 'Erased boats',
+  line: (at: string, rows: number, finished: string): string => `${at}: ${rows} database rows, ${finished ? `finished ${finished}` : 'not finished'}`,
+  done: (at: string, removed: number): string => `cleared ${at} (${removed})`,
+  due: (at: string, late: boolean): string => (late ? `late, was due ${at}` : `due ${at}`),
+  lawyer: 'waits for the lawyer. Those records stay as they are. Release the demand on that boat, and this finishes by itself.',
+  willWait: (n: number): string => `${n} ${n === 1 ? 'record' : 'records'} of a boat under a legal demand ${n === 1 ? 'names' : 'name'} this boat too. They stay, and the erase stays open until the lawyer is done.`,
+  undecided: (n: number): string => `${n} ${n === 1 ? 'place needs' : 'places need'} a person: it can be another boat’s, or a program can’t read it. The list is in erase-by-hand.json in that region’s folder on our own computer. Look at each one before you sign.`,
+  removed: (what: string): string => `How many removed: ${what}`,
+  barred: 'Posts that name it are not published',
+  confirmStore: 'Mark as cleared',
+};
+
+/** What the list says of one store of an erase: cleared, due, which regions or posts are left, or whom it waits for. */
+export const storeState = (s: {who: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; radios?: string[]; texts?: string[]; regions?: string[]; undecided?: number}, when: (at: string) => string): string => {
+  if (s.done_at) return ERASE_COPY.done(when(s.done_at), s.removed ?? 0);
+  if (s.who === 'lawyer') return ERASE_COPY.lawyer + (s.posts?.length ? `. ${ERASE_COPY.barred} (${s.posts.join(', ')})` : '');
+  const left = s.posts ?? s.radios ?? s.texts ?? s.regions;
+  return ERASE_COPY.due(when(s.due_at), s.overdue) + (left ? ` (${left.join(', ')})` : '') + (s.undecided ? `. ${ERASE_COPY.undecided(s.undecided)}` : '');
+};

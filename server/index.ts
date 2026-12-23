@@ -5,8 +5,9 @@ import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
+import {eraseCron, restoredGuard} from './fleet/erase.ts';
 import {recordCron, recordQueueBatch} from './analytics.ts';
-import {consumeAdvisor, consumeAdvisorDeadLetters, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
+import {alarmUnchecked, consumeAdvisor, consumeAdvisorDeadLetters, leaveUnchecked, resumeUnchecked, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
 import {advisorCron} from './advisor/cron.ts';
 import {channelFor} from './advisor/channels/index.ts';
 import {engineHandler} from './advisor/engine.ts';
@@ -27,16 +28,19 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   useBucket(env);
   const started = Date.now(), feed = liveFeed();
   const failed = (part: string) => (error: unknown) => { console.error(`Cron ${part} failed`, {reason: String((error as Error)?.message).slice(0, 200)}); return null; };
+  const erase = await eraseCron(env, started).then(() => true).catch(failed('fleet erase'));   // server/fleet/erase.ts: first, so no post or text names an erased boat after a restore
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
     scheduleTripChecks(env, started, feed).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
-    advisorCron(env, started).catch(() => 'error' as const),
+    // It may post or text about a restored boat. Without the bucket there is no check to fail.
+    erase || !env.ADVISOR_MEDIA ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
-  ]).then(([dog, prune, trips, advisor, hourly]) => {
+    resumeUnchecked(env, {channelFor, handler: engineHandler}, !!erase, started).catch(failed('waiting texts')),
+  ]).then(([dog, prune, trips, advisor, hourly, texts]) => {
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly) {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !texts || !erase) {
       throw Error('cron run failed');
     }
   });
@@ -49,9 +53,22 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
 async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env: Env): Promise<void> {
   useBucket(env);
   const started = Date.now();
+  // The queue delivers it again, and a text says why it waits: when the queue gives up it is kept, and answered later (consumer.ts
+  // resumeUnchecked). The 911 text goes out before that: it names no boat. Not for dead letters: those are never delivered again, and what they
+  // send (one apology) names no boat.
+  const dead = batch.queue === ADVISOR_DLQ_NAME || batch.queue === TRIP_DLQ;
+  if (!dead && await restoredGuard(env, '/api/advisor', started)) {
+    if (batch.queue === ADVISOR_QUEUE_NAME) {
+      const ids = batch.messages.map(m => (m.body as AdvisorMessage | undefined)?.message_id);
+      await alarmUnchecked(env, {channelFor}, ids);
+      await leaveUnchecked(env, ids);
+    }
+    throw Error('the do-not-collect list cannot be checked');
+  }
   if (batch.queue === ADVISOR_DLQ_NAME) {
-    const dead = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
-    recordQueueBatch(env, batch.queue, 'dead', {messages: batch.messages.length, checked: dead.failed, delivered: dead.apologies}, Date.now() - started);
+    const r = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
+    if (!await restoredGuard(env, '/api/advisor', started)) await resumeUnchecked(env, {channelFor, handler: engineHandler}, true, started).catch(error => { console.error('Waiting texts failed', {reason: String((error as Error)?.message).slice(0, 200)}); });   // the cron tries again
+    recordQueueBatch(env, batch.queue, 'dead', {messages: batch.messages.length, checked: r.failed, delivered: r.apologies}, Date.now() - started);
     return;
   }
   if (batch.queue === ADVISOR_QUEUE_NAME) {

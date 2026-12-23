@@ -382,7 +382,7 @@ dbTest('GET /media/post/<id>/<name> serves a rendered graphic of an approved (or
   const {readsToday, resetMeter} = await import('../server/cost-ceiling.ts');
   resetMeter();
   const cover = await call('/media/post/p1/roundup.jpg', s.env);
-  assert.equal(readsToday(), 1, 'a public graphic read counts under the cost ceiling');
+  assert.equal(readsToday(), 2, 'a public graphic read counts under the cost ceiling, and so does the look at the list of erased boats (AGE-7726)');
   resetMeter();
   assert.deepEqual([cover.status, cover.headers.get('Content-Type'), cover.headers.get('X-Robots-Tag'), await cover.text()], [200, 'image/jpeg', 'noindex', 'advisor/posts/p1/roundup.jpg']);
   assert.equal((await call('/media/post/p1/roundup-1.jpg', s.env)).status, 200);

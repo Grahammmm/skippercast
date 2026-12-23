@@ -34,6 +34,7 @@ from skippercast.fleet.adapters.landing_pages import (
     _Page, fleet_entries, local_date, local_time, offering_name_norm, parse_html,
 )  # noqa: E402
 from skippercast.fleet.adapters.teck_reports import teck_client  # noqa: E402
+from skippercast.fleet import do_not_collect  # noqa: E402
 
 PARSER_VERSION = "fleet-schedule-evidence-v1"
 AIS_IDENTITY_PARSER_VERSION = "fleet-ais-identity-evidence-v2"
@@ -292,7 +293,7 @@ def init_sources(conn: sqlite3.Connection, region: FleetRegion) -> None:
 
 
 def refresh_index(conn: sqlite3.Connection, region: FleetRegion, binding, page_session: CachedPageSession,
-                  run_dir: Path, now: str) -> tuple[int, int]:
+                  run_dir: Path, now: str, listed: do_not_collect.DoNotCollect) -> tuple[int, int]:
     landing = next((x for x in region.landings if x.id == binding.params.get("landing")), None)
     ctx = SimpleNamespace(region=region, net=page_session, run_dir=run_dir, clock=lambda: now)
     page = _Page(binding, ctx, landing)
@@ -313,6 +314,7 @@ def refresh_index(conn: sqlite3.Connection, region: FleetRegion, binding, page_s
                              (now, binding.id))
             return 0, 0
         raise
+    cards = [c for c in cards if not listed.refuses(names=[c["name"]]) and not listed.mentions(c["link"])]
     page_sha = hashlib.sha256(page_session.last_body.get(final_url, b"")).hexdigest()
     with conn:
         conn.execute("UPDATE source_pages SET listed_currently=0 WHERE source_id=?", (binding.id,))
@@ -678,6 +680,7 @@ def store_ais_identity_evidence(conn: sqlite3.Connection, trip_id: str, revision
 
 def assess_ais(conn: sqlite3.Connection, state_path: Path, fleet_var: Path, region: FleetRegion,
                now: datetime) -> tuple[int, int]:
+    listed = do_not_collect.load(region.id, fleet_var)
     today = now.astimezone(ZoneInfo(region.timezone)).date()
     cutoff = stamp(now - timedelta(hours=12))
     latest = conn.execute("""SELECT o.* FROM schedule_current c JOIN schedule_observations o
@@ -695,6 +698,7 @@ def assess_ais(conn: sqlite3.Connection, state_path: Path, fleet_var: Path, regi
         look = timedelta(hours=AIS_STATIC_LOOKAROUND_HOURS)
         candidates, source_status = read_static_candidates(state_path, trip["boat_name"], start-look, end+look)
         evidences = []
+        candidates = [c for c in candidates if not listed.refuses(mmsi=str(c["mmsi"]))]
         for candidate in candidates:
             candidate["reception"] = raw_window_summary(fleet_var, region.id, candidate["mmsi"], start, end,
                                                          day_start, day_end)
@@ -759,6 +763,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "skipped-locked", "pages_reviewed": 0}
+        listed = do_not_collect.load(region.id, fleet_var)   # no list, no collecting
         old_alarm = signal.signal(signal.SIGALRM, lambda _signum, _frame: (_ for _ in ()).throw(TimeoutError("collector deadline reached")))
         try:
             signal.setitimer(signal.ITIMER_REAL, deadline_seconds)
@@ -792,7 +797,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                     continue
                 index_attempts += 1
                 try:
-                    indexes, _ = refresh_index(conn, region, binding, pages, db_path.parent, stamp(now))
+                    indexes, _ = refresh_index(conn, region, binding, pages, db_path.parent, stamp(now), listed)
                     index_count += indexes
                 except (OSError, ValueError, TimeoutError) as error:
                     with conn:
@@ -805,7 +810,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                 if pages.pages_reviewed >= max_pages or monotonic_time.monotonic() >= deadline:
                     break
                 binding = by_id.get(row["source_id"])
-                if binding is None:
+                if binding is None or listed.refuses(names=[row["boat_name"]]):
                     continue
                 landing = next((x for x in region.landings if x.id == binding.params.get("landing")), None)
                 ctx_page = SimpleNamespace(region=region, net=pages, run_dir=db_path.parent, clock=lambda: stamp())
@@ -845,7 +850,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                     if explicit:
                         projection["schedule_status"] = explicit
                         projection["cancellation_evidence"] = explicit if explicit == "explicitly-cancelled" else None
-                        projection["substitute_vessel"] = substitute
+                        projection["substitute_vessel"] = None if listed.refuses(names=[substitute]) else substitute
                         projection["content_sha256"] = digest(canonical({key: value for key, value in projection.items()
                                                                           if key != "retrieved_at"}))
                     changed, _revision = record_observation(conn, projection)

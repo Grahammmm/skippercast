@@ -9,6 +9,7 @@
 //                                       changes, AIS watch rows, recent trips, linked advisor boats, open reviews
 //   POST /api/admin/fleet/vessels/:id   {fields?: {<column>: value|null}, unpin?: [<column>], removal_requested?: true}
 //   POST /api/admin/fleet/vessels/:id/link-advisor   {boat_id, unlink?: true}
+//   .../:id/erase and .../:id/legal-demand           fleet/erase.ts
 //
 // An edit is an admin fact and a pin (design § 5, § 7): for each column it writes a
 // fleet_vessel_facts row with source_id 'admin', source_url 'admin:<users.id>', method
@@ -25,6 +26,8 @@ import type {JsonValue} from '../ids.ts';
 import {checkVesselColumn} from '../registry.ts';
 import {pinnedNames} from '../jobs.ts';
 import {tripActivityClaims} from '../activity.ts';
+import {loadList} from '../do-not-collect.ts';
+import {comesBackHidden, holdOf} from '../erase.ts';
 import type {AdminOutcome} from '../../advisor/admin/skippers.ts';
 import {validId} from '../../advisor/admin/skippers.ts';
 
@@ -233,7 +236,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
     changes: changes.results.map(({before_json, after_json, ...c}) => ({...c, before: parse(before_json), after: parse(after_json)})),
     watch: watch.results,
     trips: trips.results.map(trip => ({...trip, claims: claims.get(trip.id) ?? []})),
-    advisor_boats: boats.results, open_reviews: reviews.results, operator,
+    advisor_boats: boats.results, open_reviews: reviews.results, operator, legal_demand: await holdOf(db, id),
   };
 }
 
@@ -265,6 +268,15 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   if (!readablePins(vessel.pinned_json)) return {status: 'conflict', error: 'pinned_json is unreadable; repair it before editing'};
   const problem = await checkReferences(db, vessel, edit.cols);
   if (problem) return {status: 'invalid', error: problem};
+  // A boat under a legal demand stays hidden and keeps its operator's notes (erase.ts).
+  if ((removal || edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await holdOf(db, id))
+    return {status: 'conflict', error: 'this boat is under a legal demand: it stays hidden and nothing about it is deleted'};
+  if ((edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await comesBackHidden(db, id))
+    return {status: 'conflict', error: 'this boat was erased and came back with an old copy of the database: it stays hidden until it can be erased again'};
+  // An import by hand obeys the do-not-collect list too: no other row may become an erased boat.
+  const c = edit.cols as Record<string, string | null>;
+  if (Object.keys(c).length && await (await loadList(db)).refuses({doc: c.uscg_doc, reg: c.state_reg, hin: c.hull_id, mmsi: c.mmsi, cs: c.call_sign, names: [c.name]}))
+    return {status: 'invalid', error: 'that name or number belongs to a boat whose owner had it erased'};
 
   const statements: D1PreparedStatement[] = [];
   if (Object.keys(edit.cols).length) statements.push(...(await editStatements(db, id, edit.cols, edit.values, by, now)).statements);

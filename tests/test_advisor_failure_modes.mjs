@@ -16,14 +16,17 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, resumeUnchecked, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
 const {engineHandler} = await import('../server/advisor/engine.ts');
+const {channelFor} = await import('../server/advisor/channels/index.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {noAnswer, t} = await import('../server/advisor/strings.ts');
 const {emergency} = await import('../server/advisor/safety.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
+const {advisorPublic} = await import('../server/routes/advisor.ts');
+const {SHOWS_NONE, TAKES_IN} = await import('../server/fleet/erase.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const KEY = Buffer.alloc(32, 7).toString('base64'), TOKEN = 'tok_' + 'a'.repeat(40);
@@ -1617,4 +1620,223 @@ dbTest('photo consent that could not be saved is not confirmed; the retry saves 
   assert.equal(l.boat().consent_message_id, yes);
   assert.equal(l.handset.length, 1);
   assert.match(l.handset[0], /^Thanks\. Your photos can go on the SkipperCast feed/);
+});
+
+// ---- private storage down: the list of erased boats cannot be checked (AGE-7726, server/fleet/erase.ts) --------------
+
+/**
+ * A known texter while the copy of the do-not-collect list cannot be read. The model would name a boat. Here the real queue
+ * entry and the real inline turn run, so Twilio and the model are reached through the global fetch, which `t` replaces.
+ */
+async function storageDown(t, vars = {}) {
+  const l = line({FLEET_ENABLED: 'true', ...vars});
+  await l.known();
+  l.model = async () => answer('Sea Example is going out.');
+  l.env.ADVISOR_MEDIA = {...fakeBucket(), async get() { if (l.down) throw Error('storage down'); return null; }};
+  l.down = true;
+  l.asked = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).startsWith('https://api.anthropic.com/')) { l.asked++; return l.model(init); }
+    if (l.ticking && !String(url).startsWith('https://api.twilio.com/')) return reply(200, {completed_at: iso(Date.now()), published_at: iso(Date.now()), run_id: '1'});   // the other parts of the cron
+    assert.ok(String(url).startsWith('https://api.twilio.com/'), `unexpected request to ${url}`);
+    l.handset.push(new URLSearchParams(init.body).get('Body'));
+    return reply(201, {sid: sid(8000 + l.handset.length), status: 'queued', error_code: null});
+  });
+  l.deliver = (id, queue = ADVISOR_QUEUE_NAME) => {
+    const seen = [];
+    return quiet(() => worker.queue({queue, messages: [{id, timestamp: new Date(), body: {message_id: id}, attempts: 1, ack() { seen.push('ack'); }, retry() { seen.push('retry'); }}], ackAll() { seen.push('ack'); }, retryAll() { seen.push('retry'); }}, l.env)).then(() => seen);
+  };
+  l.cron = async () => { l.ticking = true; try { await quiet(() => worker.scheduled({cron: '*/15 * * * *'}, l.env, {waitUntil() {}})); } finally { l.ticking = false; } };
+  return l;
+}
+const UNCHECKED = /do-not-collect list cannot be checked/;
+
+dbTest('storage down: a text is taken and queued but not answered, the queue run throws, and the same text is answered once storage is back', async t => {
+  const l = await storageDown(t);
+  assert.equal((await l.post(l.params(QUESTION))).status, 200);
+  const [id] = l.queue;
+  assert.equal(l.queue.length, 1); assert.equal(l.row(id).status, 'queued'); assert.equal(l.row(id).body, QUESTION);
+  await assert.rejects(l.deliver(id), UNCHECKED);
+  assert.deepEqual([l.handset, l.asked, l.row(id).status], [[], 0, 'queued'], 'nothing sent, no model asked, still waiting');
+  l.down = false;
+  assert.deepEqual(await l.deliver(id), ['ack']);
+  assert.deepEqual([l.handset, l.row(id).status], [['Sea Example is going out.'], 'done']);
+});
+
+// AGE-7726, the fifth review: the 911 text names no boat, so it waits for no check, no storage and no database.
+const SINKING = 'we are sinking off the harbor', HURT = 'my buddy cant breathe', HELP = "If you're in immediate danger, call 911 now. On the water, call the Coast Guard on VHF channel 16. I can't contact rescuers or send help.";
+dbTest('a 911 text never waits: storage down, database down, or both', async t => {
+  // Storage down: the queue run cannot check the list. The 911 text goes out, once, and the answer follows when storage is back.
+  const l = await storageDown(t);
+  assert.equal((await l.post(l.params(HURT))).status, 200); const [id] = l.queue;
+  await assert.rejects(l.deliver(id), UNCHECKED); await assert.rejects(l.deliver(id), UNCHECKED);
+  assert.deepEqual([l.handset, l.asked, l.row(id).status], [[HELP], 0, 'queued'], 'at once, and once; the answer waits');
+  await assert.rejects(l.cron(), /cron run failed/); assert.deepEqual(l.handset, [HELP]);
+  l.down = false; await l.cron(); for (const m of l.queue.slice(1)) await l.deliver(m);
+  assert.deepEqual([l.handset, l.row(id).status], [[HELP, 'Sea Example is going out.'], 'done']);
+  // Without a queue the turn runs in the webhook.
+  l.down = true; l.sql.exec('DELETE FROM fleet_do_not_collect'); const queue = l.env.ADVISOR_QUEUE; delete l.env.ADVISOR_QUEUE;
+  await l.post(l.params(SINKING)); assert.deepEqual(l.handset.slice(2), [HELP]); l.env.ADVISOR_QUEUE = queue;
+  t.mock.restoreAll();
+
+  // The provider refuses it while storage is down: the next cron tries again, also when the queue has given up.
+  const r = await storageDown(t), send = globalThis.fetch; let refuse = true;
+  t.mock.method(globalThis, 'fetch', async (url, init) => refuse && String(url).startsWith('https://api.twilio.com/') ? reply(400, {code: 20001}) : send(url, init));
+  await r.post(r.params(SINKING)); await assert.rejects(r.deliver(r.queue[0]), UNCHECKED); assert.deepEqual(r.handset, []);
+  refuse = false; await assert.rejects(r.cron(), /cron run failed/); await assert.rejects(r.cron(), /cron run failed/); assert.deepEqual([r.handset, r.asked], [[HELP], 0]);
+  t.mock.restoreAll();
+
+  // Database down, with storage up and with both down: nothing can be stored, so the provider is told to come back, and the 911 text goes out.
+  for (const down of [false, true]) {
+    const b = await storageDown(t), db = b.env.DB; b.down = down;
+    const dead = () => { throw Error('database down'); }; b.env.DB = {prepare: dead, batch: dead, exec: dead};
+    for (let n = 0; down && n < 10; n++) b.params('');   // other message ids than in the first round: this Worker remembers those
+    const params = b.params(SINKING); assert.equal((await quiet(() => b.post(params))).status, 503); assert.equal((await quiet(() => b.post(params))).status, 503, 'the provider comes again');
+    assert.deepEqual([b.handset, b.asked], [[HELP], 0], `storage ${down ? 'down' : 'up'}`);
+    for (const calm of [QUESTION, 'STOP']) assert.equal((await quiet(() => b.post(b.params(calm)))).status, 503); assert.equal(b.handset.length, 1, 'nothing else goes out');
+    // The web chat's answer is the response itself.
+    const chat = text => quiet(() => worker.fetch(new Request('https://skippercast.com/api/advisor/web/message', {method: 'POST', body: JSON.stringify({text}), headers: {Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}}), b.env, {waitUntil() {}}));
+    const said = await chat(SINKING); assert.deepEqual([said.status, (await said.json()).replies.map(x => x.text)], [200, [HELP]]); assert.equal((await chat(QUESTION)).status, 503);
+    b.env.DB = undefined; assert.equal((await quiet(() => b.post(b.params(SINKING)))).status, 503); assert.deepEqual(b.handset, [HELP, HELP]);
+    b.env.ADVISOR_REPLIES_ENABLED = 'false'; await quiet(() => b.post(b.params(SINKING))); assert.equal(b.handset.length, 2, 'replies are switched off');
+    b.env.DB = db; t.mock.restoreAll();
+  }
+});
+
+// Twilio confirms STOP itself; it doesn't know ALTO, so that confirmation is ours (03 § Twilio "As built").
+dbTest('storage down: an opt-out counts at once, and ours is confirmed once when storage is back', async t => {
+  for (const [word, confirmations] of [['STOP', 0], ['ALTO', 1]]) {
+    const l = await storageDown(t);
+    assert.equal((await l.post(l.params(word))).status, 200);
+    assert.equal(l.contact().status, 'stopped', word); assert.deepEqual(l.handset, []);
+    await assert.rejects(l.deliver(l.queue[0]), UNCHECKED);
+    l.down = false;
+    await l.deliver(l.queue[0]); await l.deliver(l.queue[0]);
+    assert.equal(l.handset.length, confirmations, word); assert.deepEqual([l.contact().status, l.row(l.queue[0]).status], ['stopped', 'done']);
+    t.mock.restoreAll();
+  }
+});
+
+// The dead-letter queue delivers once (max_retries 0). A text that only waited for this check is kept and answered when storage is back.
+dbTest('review 8: storage down longer than the retries: the text waits, and is answered once when storage is back', async t => {
+  assert.equal(ADVISOR_QUEUES.consumers.find(c => c.queue === ADVISOR_DLQ_NAME).max_retries, 0);
+  const l = await storageDown(t);
+  await l.post(l.params(QUESTION));
+  const [id] = l.queue;
+  for (let n = 0; n < MAX_ATTEMPTS; n++) await assert.rejects(l.deliver(id), UNCHECKED);
+  assert.deepEqual(await l.deliver(id, ADVISOR_DLQ_NAME), ['ack']);
+  await assert.rejects(l.cron(), /cron run failed/);
+  assert.deepEqual([l.row(id).status, l.row(id).body, l.handset, l.asked, l.queue.length], ['queued', QUESTION, [], 0, 1], 'not failed, no apology, still waiting');
+  l.down = false;
+  await l.cron(); await l.cron();
+  assert.deepEqual(l.queue, [id, id], 'queued again, once');
+  await l.deliver(id); await l.deliver(id); await l.cron();
+  assert.deepEqual([l.handset, l.row(id).status, l.row(id).error, l.queue.length], [['Sea Example is going out.'], 'done', null, 2]);
+
+  // Storage is back when the dead letter comes: no wait for the cron.
+  await l.post(l.params(QUESTION)); const next = l.queue.at(-1); l.down = true; l.sql.exec('DELETE FROM fleet_do_not_collect');
+  l.env.DB = {...l.env.DB};   // another isolate, which has not checked the list yet
+  await assert.rejects(l.deliver(next), UNCHECKED); l.down = false;
+  await l.deliver(next, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(next).status, l.queue.at(-1), l.queue.length], ['queued', next, 4]);
+});
+
+dbTest('second review, 6: a text that waited more than an hour is not lost: one apology, it goes on waiting, and is answered once when storage is back', async t => {
+  const l = await storageDown(t), age = (id, minutes) => l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(Date.now() - minutes * MINUTE), id), sorry = noAnswer('en', 'apology', 'sms');
+  await l.post(l.params(QUESTION)); await l.post(l.params(QUESTION));
+  const [old, fresh] = l.queue;
+  for (const id of [old, fresh]) await assert.rejects(l.deliver(id), UNCHECKED);
+  age(old, 61); age(fresh, 58);
+  await assert.rejects(l.cron(), /cron run failed/); await assert.rejects(l.cron(), /cron run failed/);
+  assert.deepEqual([l.row(old).status, l.row(fresh).status, l.handset, l.asked], ['queued', 'queued', [sorry], 0], 'the apology closes nothing');
+  await l.deliver(old, ADVISOR_DLQ_NAME); assert.equal(l.row(old).status, 'queued', 'a dead letter after the apology closes nothing either');
+  await assert.rejects(l.deliver(old), UNCHECKED); await l.deliver(old, ADVISOR_DLQ_NAME); age(old, 60 * 9);
+  l.sql.exec('UPDATE advisor_contacts SET last_error_notice_at=NULL'); await assert.rejects(l.cron(), /cron run failed/);
+  assert.deepEqual([l.row(old).status, l.handset], ['queued', [sorry]], 'nine hours later: no second apology for the same text');
+  l.down = false; await l.cron(); await l.cron();
+  assert.deepEqual(l.queue, [old, fresh, old, fresh]); for (const id of [old, fresh, old, fresh]) await l.deliver(id);
+  assert.deepEqual([l.row(old).status, l.row(old).body, l.row(old).error, l.row(fresh).status], ['done', QUESTION, null, 'done']); assert.deepEqual(l.handset, [sorry, 'Sea Example is going out.', 'Sea Example is going out.'], 'each text has its one answer');
+  // A turn that failed by itself is a dead letter like any other.
+  await l.post(l.params(QUESTION)); const own = l.queue.at(-1); await l.deliver(own, ADVISOR_DLQ_NAME); assert.equal(l.row(own).status, 'failed');
+});
+
+dbTest('second review, 6: a stop between any two steps leaves the waiting text where the next run finds it', async t => {
+  for (const down of [true, false]) for (let at = 0; ; at++) {
+    const l = await storageDown(t); await l.post(l.params(QUESTION)); const [id] = l.queue; await assert.rejects(l.deliver(id), UNCHECKED);
+    l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(Date.now() - 61 * MINUTE), id);
+    l.down = down;
+    // The Worker stops for good at write number `at` of this run: nothing after it is written either.
+    const db = l.env.DB, queue = l.env.ADVISOR_QUEUE; let n = 0, hit = false; const write = async go => { if (n++ < at) return go(); hit = true; throw Error('stopped'); };
+    const wrap = s => ({plain: s, bind(...a) { s.bind(...a); return this; }, first: () => s.first(), all: () => s.all(), run: () => write(() => s.run())});
+    const stops = {...l.env, DB: {prepare: q => wrap(db.prepare(q)), batch: q => write(() => db.batch(q.map(x => x.plain)))}, ...(queue ? {ADVISOR_QUEUE: {send: m => write(() => queue.send(m))}} : {})};
+    await quiet(() => resumeUnchecked(stops, {channelFor, handler: engineHandler}, !down).catch(() => {}));
+    assert.ok(['queued', 'processing'].includes(l.row(id).status), `write ${at}: not closed`); assert.ok(/^list-unchecked/.test(l.row(id).error ?? '') || l.queue.length > 1, `write ${at}: noted, or in the queue again`);
+    l.down = false; await l.cron(); for (const m of l.queue.slice(1)) await l.deliver(m);
+    assert.equal(l.row(id).status, 'done', `write ${at}`); assert.equal(l.handset.filter(x => x === 'Sea Example is going out.').length, 1, `write ${at}: one answer`); assert.ok(l.handset.length <= 2, `write ${at}: one apology at most`);
+    t.mock.restoreAll();
+    if (!hit) { assert.ok(at >= 3, `${at} writes`); break; }
+  }
+});
+
+dbTest('third review, 5: only the note of this very try is cleared: a newer failure keeps its own, and no dead letter closes the text', async t => {
+  /** The queue delivers at once: between the send and the write after it, the turn has run. */
+  const l = await storageDown(t); await l.post(l.params(QUESTION)); const [id] = l.queue, {send} = l.env.ADVISOR_QUEUE; await assert.rejects(l.deliver(id), UNCHECKED);
+  const again = () => quiet(() => resumeUnchecked(l.env, {channelFor, handler: engineHandler}, true));
+  l.env.ADVISOR_QUEUE = {async send(m) { await send(m); for (let n = 0; n < MAX_ATTEMPTS; n++) await assert.rejects(l.deliver(id), UNCHECKED); }};
+  await again();
+  assert.deepEqual([l.row(id).status, l.row(id).error], ['queued', 'list-unchecked'], 'the newer note stands');
+  await l.deliver(id, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(id).status, l.handset], ['queued', []], 'so its dead letter closes nothing');
+
+  // An older copy of the text dies while the new one is still in the queue.
+  l.env.ADVISOR_QUEUE = {send}; await again(); assert.ok(!/^list-unchecked/.test(l.row(id).error)); const copies = l.queue.length;
+  await l.deliver(id, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(id).status, l.handset, l.queue.length], ['queued', [], copies], 'nor does that one');
+  await again(); assert.equal(l.queue.length, copies + 1);
+
+  // The check fails again just as an older copy is about to be closed.
+  l.sql.prepare('UPDATE advisor_messages SET error=NULL WHERE id=?').run(id); const db = l.env.DB, note = () => l.sql.prepare("UPDATE advisor_messages SET error='list-unchecked' WHERE id=?").run(id);
+  l.env.DB = {...db, prepare(q) { if (/SET status='failed'/.test(q)) note(); return db.prepare(q); }};
+  await l.deliver(id, ADVISOR_DLQ_NAME); l.env.DB = db; assert.deepEqual([l.row(id).status, l.handset], ['queued', []]);
+
+  // Two runs at once: each has a note of its own, and the first does not clear the second's.
+  let second = null; l.env.ADVISOR_QUEUE = {async send(m) { await send(m); if (!second) { second = 'running'; await again(); second = l.row(id).error; l.sql.prepare("UPDATE advisor_messages SET error='list-unchecked:another-try' WHERE id=?").run(id); } }};
+  await again(); assert.equal(l.row(id).error, 'list-unchecked:another-try'); assert.equal(second, 'list-requeued');
+  l.env.ADVISOR_QUEUE = {send}; l.down = false; await l.cron(); for (const m of l.queue) await l.deliver(m);
+  assert.deepEqual([l.row(id).status, l.row(id).error, l.handset], ['done', null, ['Sea Example is going out.']], 'one answer, whatever happened before');
+});
+
+dbTest('review 8: an opt-out counts at once and through the whole outage', async t => {
+  const l = await storageDown(t);
+  await l.post(l.params('ALTO')); const [id] = l.queue;
+  assert.equal(l.contact().status, 'stopped');
+  await assert.rejects(l.deliver(id), UNCHECKED); await l.deliver(id, ADVISOR_DLQ_NAME); assert.deepEqual([l.contact().status, l.handset], ['stopped', []]);
+  l.down = false; await l.cron(); await l.deliver(id); assert.deepEqual([l.contact().status, l.handset.length, l.row(id).status], ['stopped', 1, 'done'], 'and is confirmed once');
+});
+
+dbTest('review 9: the advisor\'s scheduled work does not run while the list cannot be checked, and the cron run is a failure', async t => {
+  const l = await storageDown(t), slots = () => l.sql.prepare("SELECT COUNT(*) n FROM job_state WHERE key LIKE 'advisor.slot.%'").get().n;
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-05T19:00:00Z')});   // noon in Morro Bay: the daily slots are due
+  await assert.rejects(l.cron(), /cron run failed/); assert.equal(slots(), 0);
+  l.down = false; await l.cron(); assert.ok(slots() > 0, 'the same run with storage up does run them');
+});
+
+// Without the queue's check the turn makes its own (server/advisor/inbound.ts dispatchInbound).
+dbTest('review 8: the queue refuses a text: the turn in the webhook answers, but with storage down the text waits for the cron', async t => {
+  for (const down of [false, true]) {
+    const l = await storageDown(t);
+    l.down = down;
+    l.env.ADVISOR_QUEUE = {async send() { throw Error('queue down'); }};
+    assert.equal((await l.post(l.params(QUESTION))).status, 200);
+    assert.deepEqual([l.handset, l.asked], down ? [[], 0] : [['Sea Example is going out.'], 1]);
+    if (down) { delete l.env.ADVISOR_QUEUE; l.down = false; await l.cron(); await l.cron(); assert.deepEqual([l.handset, l.asked], [['Sea Example is going out.'], 1], 'without a queue the cron runs the turn'); }
+    t.mock.restoreAll();
+  }
+});
+
+dbTest('storage down: only the webhooks and the health answer are let through; every other advisor route, a boat page and the admin answer 503', async t => {
+  const routes = advisorPublic.routes.filter(r => r.path.startsWith('/api/advisor/') && !r.path.endsWith('*')).map(r => [r.method, r.path.replace(/:\w+/g, 'x')]);
+  const passed = routes.filter(([, path]) => TAKES_IN.test(path)).map(r => r.join(' ')).sort();
+  assert.deepEqual(passed, ['GET /api/advisor/inbound/meta', 'POST /api/advisor/inbound/bluebubbles/x', 'POST /api/advisor/inbound/meta', 'POST /api/advisor/inbound/twilio-status/x', 'POST /api/advisor/inbound/twilio/x']);
+  const l = await storageDown(t), held = [...routes.filter(([, path]) => !TAKES_IN.test(path) && !SHOWS_NONE.test(path)), ['GET', '/boats/sea-example'], ['GET', '/api/admin/fleet/vessels'], ['GET', '/api/advisor/inbound/new'], ['POST', '/api/advisor/inbound/twilio/x/y']];
+  assert.ok(held.some(([, path]) => path === '/api/advisor/web/message') && held.length > 12);
+  for (const [method, path] of held) assert.equal((await quiet(() => worker.fetch(new Request(`https://skippercast.com${path}`, {method}), l.env))).status, 503, `${method} ${path}`);
+  const health = await quiet(() => worker.fetch(new Request('https://skippercast.com/api/advisor/health'), l.env)); assert.equal(health.status, 200); assert.deepEqual(Object.keys(await health.json()), ['enabled', 'channel', 'providers', 'relay'], 'it shows no boat');
 });
