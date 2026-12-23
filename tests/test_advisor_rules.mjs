@@ -241,6 +241,7 @@ dbTest('lingcod, cabezon and greenlings read the boat season by their own key in
 
 // AGE-3341: rows came back by label and only the first six were read, so "Descending device requirement" reached the model and the
 // rockfish bag limit did not; a zero-limit yelloweye arrived with no limit at all, and nothing said how many rows were missing.
+const {silentOn} = await import('../server/advisor/score/legal.ts');
 dbTest('get_rules sends every rule that decides the trip day, for every fish and area in the real tables, and counts the rest', async t => {
   const now = Date.parse('2026-12-21T20:00:00Z');
   const {db, sql} = seeded(now);
@@ -254,7 +255,8 @@ dbTest('get_rules sends every rule that decides the trip day, for every fish and
   const within = (r, day) => { const d = r.season_open?.length === 10 ? day : day.slice(5); return Boolean(r.season_open && r.season_close) && d >= r.season_open && d <= r.season_close; };
   const name = r => [r.species_label ?? r.label, r.source_name, r.season_open ?? '', (r.area_notes ?? '').slice(0, 60)].join('|');
   for (const region of ['morro-bay', 'southern-california', 'crescent-city']) for (const key of keys) for (const day of ['2026-12-22', '2027-01-15', '2027-07-15']) {
-    const all = rulesForDay(await lookupGateRules(db, {region, speciesKey: key, now}), day).rules;
+    // A season that is not the one in force on the day (silentOn) is not a rule for that day.
+    const all = rulesForDay((await lookupGateRules(db, {region, speciesKey: key, now})).filter(r => !silentOn(r, day)), day).rules;
     const result = await ask(region, key, day), sent = new Set(result.rules.map(name));
     const decides = all.filter(r => !expired(r, day) && (r.bag_limit !== null || closedOn(r, day) || within(r, day)));
     assert.deepEqual(decides.filter(r => !sent.has(name(r))).map(name), [], `${key} ${region} ${day}`);
