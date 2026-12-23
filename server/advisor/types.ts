@@ -98,7 +98,7 @@ export type ReviewKind = 'media' | 'report' | 'post' | 'skipper' | 'conversation
  * applier in the consumer.
  */
 export type Action =
-  | {type: 'send_text'; text: string; chunkIndex?: number; key?: 'danger'}   // chunkIndex: position after splitForChannel (TA-C1); key 'danger': the 911 text, once per message (engine.ts alarmFor)
+  | {type: 'send_text'; text: string; chunkIndex?: number; key?: 'danger'}   // chunkIndex: position after splitForChannel (TA-C1); key 'danger': the 911 text, once per message and before the answer (consumer.ts sayDanger)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
   | {type: 'contact_update'; fields: ContactFields}
   | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string; acknowledge?: Language}
@@ -225,6 +225,7 @@ export interface ConsumerDeps {
   sleep?: (ms: number) => Promise<void>; // the gap between split chunks; default setTimeout
   handler?: Handler;                // default: warmUpHandler; server/index.ts, inbound.ts and the web route pass engineHandler (TA-E1)
   turnTimeoutMs?: number;           // hard stop per message; default 45 s (01 § request flow)
+  redelivers?: boolean;             // whether a queue tries a failed message again; default true, runInline false
   // TA-C4: media download before the handler (server/advisor/media.ts).
   fetchMediaByRef?: (ref: string, channel: string, env: Env) => Promise<Response>; // default: the receiving adapter's fetchMediaByRef
   mediaRetries?: number;            // extra queue attempts after a failed download; default 2, runInline 0

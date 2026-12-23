@@ -85,6 +85,8 @@ EXTRA_HOSTS = frozenset({
     # Daily and live collectors (pipeline/collect.py, live.py, ocean.py, wave_ensemble.py)
     "api.weather.gov", "api.tidesandcurrents.noaa.gov", "www.ndbc.noaa.gov",
     "services2.arcgis.com", "www.socalfishreports.com", "www.ecfr.gov",
+    # Fishing-rules triage: one search of published federal groundfish rules a day (scripts/rules_triage.py)
+    "www.federalregister.gov",
     "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov", "aa.usno.navy.mil", "tgftp.nws.noaa.gov", "thredds.cdip.ucsd.edu",
     "waterservices.usgs.gov", "www.ncei.noaa.gov", "erddap.sccoos.org", "ifcb.caloos.org",
     # SkipperCast's own published forecast tiles and API (forecast/local.py)

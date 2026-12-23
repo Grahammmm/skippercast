@@ -56,7 +56,7 @@ One row per person (phone number) or web visitor.
 | `messages_today` | integer | rolling counter reset by date in `messages_day` |
 | `messages_day` | text, nullable | `YYYY-MM-DD` (America/Los_Angeles) the counter belongs to |
 | `last_seen_at` | text | |
-| `last_error_notice_at` | text, nullable | throttles the "something went wrong" text |
+| `last_error_notice_at` | text, nullable | not written since AGE-6621: the apology rows themselves say what they cover (01 § Idempotency) |
 | `created_at` | text | |
 | `updated_at` | text | |
 
@@ -115,15 +115,15 @@ Every inbound and outbound message on every channel.
 | `provider_id` | text, nullable | BlueBubbles message guid, Twilio MessageSid, IG message id; unique with `channel` |
 | `body` | text, nullable | the text; stored in full, max 4,000 chars; nulled by retention |
 | `media_json` | text, nullable | inbound: array of `advisor_media.id`; outbound: array of the R2 keys it attaches (so a `held` row can be sent later, TA-C1) |
-| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …) |
-| `status` | text | in: `queued`, `processing`, `done`, `held` (`ADVISOR_REPLIES_ENABLED=false`), `dropped`, `failed`; out: `sending`, `sent`, `failed`, `held`, `unknown`, `dropped` (a refused 911 text whose apology, which names 911 too, went in its place) |
+| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …); outbound: `apology` on the "something went wrong" text, else null |
+| `status` | text | in: `queued`, `processing`, `done`, `held` (`ADVISOR_REPLIES_ENABLED=false`), `dropped`, `failed`; out: `sending`, `sent`, `failed`, `held`, `unknown`, `dropped` (a refused 911 text whose apology, which names 911 too, went in its place, or an apology that another one covers) |
 | `error` | text, nullable | short reason, no payloads |
 | `in_reply_to` | text, nullable | for outbound: the inbound message id |
 | `tokens_in`, `tokens_out` | integer, nullable | summed model usage for this turn (also goes to analytics) |
 | `created_by` | text, nullable | null for the engine; `users.id` when an admin replied from the queue |
 | `created_at` | text | |
 | `sent_at` | text, nullable | outbound: when it was sent; while `send_until` is set, when it was last marked as being handed to the provider (AGE-6621). The cron clears the mark of a sender that died |
-| `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. The apology that goes in place of a refused 911 text claims that text's row meanwhile, without sending it. Nothing else clears it, whatever happens to `status` meanwhile |
+| `send_until` | text, nullable | added in `0024_advisor_send_until` (AGE-6621): outbound only, the claim of the worker sending this row. It may call the provider until then; it clears the column when it is done. A text that goes ahead of a refused 911 text (the apology, "Still working") claims that text's row meanwhile, without sending it. Nothing else clears it, whatever happens to `status` meanwhile |
 
 Indexes: `message_contact_time (contact_id, created_at)`, `message_status (status)`,
 unique `message_provider (channel, provider_id)`.

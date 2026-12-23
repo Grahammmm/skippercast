@@ -9,7 +9,7 @@ import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import type {Page} from '@playwright/test';
+import {expect, type Page} from '@playwright/test';
 import {draftBoats} from '../scripts/guest-boats.mjs';
 
 const dist = join(import.meta.dirname, '..', 'dist');
@@ -22,6 +22,21 @@ export interface GuestEdition {scope: string; staticFiles: string[]; directory: 
 export async function guestEdition(): Promise<GuestEdition & {html: string}> {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   return JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
+}
+
+// Local development serves the old homepage at /. Check the built site's
+// redirect for the actual copied URL before following it in the fixture.
+// A redirect with no fragment keeps the one from the original link.
+export async function sharedGuestURL(link: URL): Promise<string> {
+  const edition = await guestEdition();
+  expect(link.pathname).toBe('/');
+  const {frontDoor} = await import(pathToFileURL(join(dist, 'server/worker/front-door.mjs')).href);
+  const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, edition, 'candidate');
+  const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
+  expect(redirect.status).toBe(302);
+  const target = redirect.headers.get('Location');
+  expect(target).toBe(edition.scope + link.search);
+  return new URL(target + link.hash, link.origin).href;
 }
 
 /** The 33 boats whose profiles are withheld until each owner approves in writing (AGE-5688). */
