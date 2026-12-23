@@ -221,12 +221,12 @@ export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> &
   // An unreadable start counts as in effect. Two zones can carry one notice: the earlier start stands for both.
   for (const a of brief.alerts) if (beachAlert(a.event)) starts.set(a.event, Math.min(starts.get(a.event) ?? Infinity, hazardStartMs(a) || -Infinity));
   const named = [...starts].map(([event, from]) => (from > nowMs ? c.alertFrom(event, (local(from, tz).date === brief.date ? c.clock : c.dayClock)(from, tz)) : c.alert(event, '')).trim());
-  const ended = new Map<string, {end: number; now: boolean}>();
+  const ended = new Map<string, {from: number; end: number}>();
   for (const a of brief.over ?? []) if (!starts.has(a.event)) {
     const had = ended.get(a.event);
-    ended.set(a.event, {end: Math.max(had?.end ?? -Infinity, hazardEndMs(a)), now: !!had?.now || !(hazardStartMs(a) > nowMs) && hazardEndMs(a) > nowMs});
+    ended.set(a.event, {from: Math.min(had?.from ?? Infinity, hazardStartMs(a) || -Infinity), end: Math.max(had?.end ?? -Infinity, hazardEndMs(a))});
   }
-  return [...[...ended].map(([event, {end, now}]) => c.alertNow(event, end, tz, now).trim()), ...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
+  return [...[...ended].map(([event, {from, end}]) => (from > nowMs ? c.alertSpan(event, from, end, tz) : c.alertNow(event, end, tz)).trim()), ...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
 }
 
 /** The boat verdict from the comfort score over the regional forecast, for `boat`'s factors (the reference boat by default). */

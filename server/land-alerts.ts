@@ -35,23 +35,23 @@ export async function landAlerts(region: string, request: (r: Request) => Promis
   return [...rows.values()].some(row => row.checked !== null || row.events.length) ? [...rows.values()] : null;
 }
 
-/** Each region's newest reading in this Worker instance: its place in the order the reads began, and when that was. */
-const newest = new Map<string, {order: number; began: number; zones: LandZone[]}>();
+/** Each region's newest read in this Worker instance: its place in the order the reads began, when that was, and its zones (null: it failed). */
+const newest = new Map<string, {order: number; began: number; zones: LandZone[] | null}>();
 let order = 0;
 
 /** A reading young enough to answer with: a minute, or half that with a zone unchecked. */
 export function heldLand(region: string): LandZone[] | null {
   const held = newest.get(region), age = held ? Date.now() - held.began : NaN;
-  return held && age >= 0 && age < (held.zones.every(z => z.checked !== null) ? 60_000 : 30_000) ? held.zones : null;
+  return held?.zones && age >= 0 && age < (held.zones.every(z => z.checked !== null) ? 60_000 : 30_000) ? held.zones : null;
 }
 
 /**
- * Read the zones now. Two reads can overlap: the one that began later stands for both, so a slow all-clear never
- * replaces a newer warning. The shared edge cache cannot promise that order, so these answers are never put there.
+ * Read the zones now. Two reads can overlap: the one that began later stands for both, also when it failed, so a slow
+ * all-clear never replaces a newer warning or a newer missing check. The shared edge cache cannot promise that order, so these answers are never put there.
  */
 export async function readLand(region: string): Promise<LandZone[] | null> {
   const mine = ++order, began = Date.now(), zones = await landAlerts(region), held = newest.get(region);
   if (held && held.order > mine) return held.zones;
-  if (zones) newest.set(region, {order: mine, began, zones});
+  newest.set(region, {order: mine, began, zones});
   return zones;
 }

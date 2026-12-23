@@ -145,7 +145,9 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     /** An alert that has not started: "Gale Warning from 8 pm." */
     alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
     /** A notice in force now, with the day and hour it ends: "High Surf Advisory in effect now, until Wed 3 am." */
-    alertNow: (event: string, end: number, tz: string, now = true): string => say(now ? 'alertNow' : 'alertUntil', {event, end: dayClock(end, tz)}),
+    alertNow: (event: string, end: number, tz: string): string => say('alertNow', {event, end: dayClock(end, tz)}),
+    /** One that is still to come and ends before the hour asked about: "High Surf Advisory from Wed 5 am until Wed 9 am." */
+    alertSpan: (event: string, start: number, end: number, tz: string): string => say('alertUntil', {event, start: dayClock(start, tz), end: dayClock(end, tz)}),
     /** A clock with its weekday, for an hour on another day than the brief's: "Tue 9 pm". */
     dayClock,
     noAlertCheck: (): string => say('noAlertCheck'),

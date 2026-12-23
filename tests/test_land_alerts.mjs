@@ -137,7 +137,7 @@ test('a notice that ends after sunrise is over for a later hour, and the hours i
       const {brief, verdict} = regional(profile, land, {at}), when = `${profile} ${new Date(at).toISOString()}: ${verdict.limit}`;
       assert.ok(verdict.limit.startsWith(`${HSA} in effect now, until Wed 9 am. `), when);
       const later = regional(profile, {zones: [{...zones[0], events: [{...zones[0].events[0], from: hour(13) / 1000}]}], failed: false}, {at}).verdict;
-      assert.ok(later.limit.startsWith(`${HSA} until Wed 9 am. `), `${when} | ${later.limit}`);
+      assert.ok(later.limit.startsWith(`${HSA} from Wed 5 am until Wed 9 am. `), `${when} | ${later.limit}`);
       assert.equal(verdict.verdict, 'comfortable', when);
       assert.equal(verdict.windowBounds[0], end, when);
       assert.deepEqual(brief.alerts.map(a => a.event), [], when);
@@ -206,6 +206,21 @@ test('a failed, missing, partial or old land check says it was not checked and n
   }
 });
 
+test('with a zone unchecked, a known notice that lasts longer stays beside a new one of the same name', () => {
+  const end = Date.parse('2026-12-23T17:00:00Z'), noon = Date.parse('2026-12-23T20:00:00Z'), evening = '2026-12-24T03:00:00.000Z';
+  const read = {...clear.zones[0], checked: NOW / 1000 - 60, events: [{name: HSA, from: NOW / 1000 - 3600, until: end / 1000, expires: end / 1000}]};
+  const missed = {...read, zone: 'CAZ346', checked: null, events: []}, known = [row(HSA, evening)];
+  for (const profile of BEACH) {
+    const {verdict} = morro(profile, {zones: [read, missed], failed: false}, {at: noon, alerts: known});
+    assert.ok(verdict.limit.startsWith(`${HSA} in effect. `), `${profile}: ${verdict.limit}`);
+    // Shorter than the new one, or with every zone read, the copy goes.
+    for (const [zones, alerts] of [[[read, missed], [row(HSA, '2026-12-23T05:00:00.000Z')]], [[read, {...missed, checked: read.checked}], known]]) {
+      const other = morro(profile, {zones, failed: false}, {at: noon, alerts}).verdict.limit;
+      assert.ok(other.startsWith(`${HSA} in effect now, until Wed 9 am. `), `${profile}: ${other}`);
+    }
+  }
+});
+
 test('Boat reads the same with any land reading or none', () => {
   for (const at of [NOW.getTime(), Date.parse('2026-12-23T17:00:00Z')]) for (const land of [cruzLand, null, {...clear, failed: true}]) {
     assert.deepEqual(regional('boat', land, {at, alerts: [craft]}), regional('boat', undefined, {at, alerts: [craft]}));
@@ -262,6 +277,14 @@ test('/api/land-alerts: a slow older all-clear never replaces a newer warning, a
     assert.ok(names(await (await older).json()).includes(HSA), 'the older request answers with the newer reading'); await Promise.all(pending);
     const kept = await get('morro-bay');
     assert.equal(waiting.length, 2, 'no third read'); assert.ok(names(await kept.json()).includes(HSA)); assert.equal(stored.size, 0);
+
+    // The newer read fails: the older all-clear is not an answer any more, for either request.
+    ahead += 120_000; waiting.length = 0;
+    const slow = get('morro-bay'); await until(1);
+    const lost = get('morro-bay'); await until(2);
+    waiting[1](new Response('', {status: 503})); assert.equal((await lost).status, 503);
+    waiting[0](nws(false)); assert.equal((await slow).status, 503, 'the check that began last is missing');
+    const again = get('morro-bay'); await until(3); waiting[2](nws(true)); assert.ok(names(await (await again).json()).includes(HSA), 'and it is read again at once');
 
     let first = true, reads = 0;
     globalThis.fetch = async () => { reads++; if (first) { first = false; return new Response('', {status: 503}); } return nws(false); };

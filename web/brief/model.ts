@@ -13,6 +13,7 @@
 //
 // Erasable syntax only: Node tests import this file by type stripping.
 import {beachAlert} from '../../packages/coast/src/alert-order.ts';
+import {hazardEndMs} from '../../packages/coast/src/alert-window.ts';
 import {buildDaily, dateKey, LAND_ALERT_SOURCE, type DailyBrief} from '../../packages/coast/src/daily.ts';
 import type {ComfortLimits} from '../../packages/coast/src/limits.ts';
 import {periodSecondsText} from '../../packages/coast/src/period-display.ts';
@@ -238,6 +239,7 @@ export type LandReading = {zones: readonly {zone: string; checked: number | null
  * K-23: the report for a trip from the beach, with the surf, beach and coastal flood notices of the region's land zones.
  * A complete reading replaces the report's own copies, which carry the bulletin's expiry and not the hazard's end.
  * Without a complete reading what is known stays and the check is marked failed: a missing one never reads as no notice.
+ * Then a notice of the same name takes the place of a copy only when it lasts at least as long: another zone's may go on.
  */
 export function withLandAlerts(report: Report, land: LandReading | null | undefined, profile: Profile): Report {
   if (profile === 'boat') return report;
@@ -245,7 +247,7 @@ export function withLandAlerts(report: Report, land: LandReading | null | undefi
   const complete = !land?.failed && checks.length > 0 && checks.every(finite);
   const notices: Alert[] = zones.flatMap(z => z.events.filter(e => beachAlert(e.name)).map(e => ({id: `${z.zone}-${e.name}-${e.from}`, event: e.name, headline: e.name, description: '',
     effective: iso(e.from), expires: iso(e.until), url: `https://forecast.weather.gov/MapClick.php?zoneid=${z.zone}`})));
-  const own = report.alerts.filter(a => !beachAlert(a.event) || (!complete && !notices.some(n => n.event === a.event)));
+  const own = report.alerts.filter(a => !beachAlert(a.event) || (!complete && !notices.some(n => n.event === a.event && hazardEndMs(n) >= hazardEndMs(a))));
   return {...report, alerts: [...notices, ...own], sources: [...report.sources, {id: LAND_ALERT_SOURCE, label: 'NWS beach and coastal land zones', url: 'https://www.weather.gov/', kind: 'forecast',
     outcome: complete ? 'ok' : 'error', fetchedAt: complete ? iso(Math.min(...checks as number[])) : new Date(0).toISOString()}]};
 }
