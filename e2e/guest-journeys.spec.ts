@@ -16,7 +16,7 @@
 //   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
 import {test, expect} from './fixtures.ts';
-import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
+import {GUEST_START, guestEdition, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
 import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
@@ -24,6 +24,21 @@ const DAY = '2026-12-18';
 
 test.describe('guest AAA journeys', () => {
   let scope = '';
+
+  // Local development serves the old homepage at /. Check the built site's
+  // redirect for the actual copied URL before following it in the fixture.
+  // A redirect with no fragment keeps the one from the original link.
+  const sharedGuestURL = async (link: URL) => {
+    expect(link.pathname).toBe('/');
+    const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
+    const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, await guestEdition(), 'candidate');
+    const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
+    expect(redirect.status).toBe(302);
+    const target = redirect.headers.get('Location');
+    expect(target).toBe(scope + link.search);
+    return new URL(target + link.hash, link.origin).href;
+  };
+
   test.beforeEach(async ({page}, info) => {
     const size = SIZES[info.project.name];
     test.skip(!size, 'Phone and desktop widths only');
@@ -195,7 +210,12 @@ test.describe('guest AAA journeys', () => {
     await expect(sheet).toContainText('Anyone with the link can see these choices.');
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect(sheet.getByText('Link copied')).toBeVisible();
-    other = await friend((await handed())[0]!.url!);
+    const tripLink = new URL((await handed())[0]!.url!);
+    expect(tripLink.origin).toBe(new URL(page.url()).origin);
+    expect(tripLink.searchParams.get('place')).toBe('port-san-luis');
+    expect(tripLink.searchParams.get('card')).toBe(`Charter.${DAY}.10.dungeness`);
+    expect(tripLink.hash).toBe('#seeDay:trip:' + outing);
+    other = await friend(await sharedGuestURL(tripLink));
     await expect(other).toHaveURL(new RegExp('place=port-san-luis.*#seeDay:trip:' + outing + '$'));
     await expect(other.getByRole('heading', {level: 1, name: 'Ask the landing'})).toBeVisible();
     await expect(other.getByText(/^Dec 18 · Charter · /)).toBeVisible();
@@ -422,7 +442,12 @@ test.describe('guest AAA journeys', () => {
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('plan=v1-');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    const open = async () => { await page.goto('about:blank'); await page.goto(link.pathname + link.search + link.hash); };
+    expect(link.origin).toBe(new URL(page.url()).origin);
+    expect(link.hash).toBe(`#seeDay:map:Boat:${DAY}:10:reef-fish`);
+    const open = async () => {
+      await page.goto('about:blank');
+      await page.goto(await sharedGuestURL(link));
+    };
     const recheck = page.getByRole('dialog', {name: 'Recheck the stops'});
     const main = page.getByRole('main'), route = main.getByText(order, {exact: true});
 
