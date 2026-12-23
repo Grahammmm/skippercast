@@ -1,0 +1,57 @@
+name: Public record of evening calls
+
+# K-16: each evening the call for four boats, each afternoon what the buoys read (docs/public-record.md).
+# Saves each file on the branch public-record, which keeps its history, and publishes a copy as
+# data/public-record/. The branch public-record-seen marks what was read back from GitHub. Off until the repository variable PUBLIC_RECORD_FROM holds the first morning, as
+# 2027-01-22: its call is written the evening before. Empty the variable to stop.
+# Times are Pacific, so nothing moves when the clocks change. GitHub starts schedules late, so the
+# hourly freshness check also starts this run (feed-freshness.yml). A run with nothing due only checks the copy.
+on:
+  schedule:
+    - cron: "5,35 18-20 * * *"
+      timezone: America/Los_Angeles
+    - cron: "17 15 * * *"
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: public-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    if: github.ref == 'refs/heads/main' && vars.PUBLIC_RECORD_FROM != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write  # pushes the public-record, public-record-seen and data branches
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The call comes from the site's own hour rule and forecast sampler, which run on Node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # Stops here, with nothing published, when a saved call is missing or was changed.
+      - name: Write what is due and save it
+        id: save
+        env:
+          FROM: ${{ vars.PUBLIC_RECORD_FROM }}
+        run: node scripts/publish_public_record.mjs save --from "$FROM"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.save.outputs.calls != '0'
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-publish.txt
+      - name: Install the R2 publisher
+        if: steps.save.outputs.calls != '0'
+        run: python -m pip install -r requirements-publish.txt
+      # On every run, not only after a change: the site reads R2, and a copy that failed is made good by the next run.
+      - name: Copy it to the data branch and R2
+        if: steps.save.outputs.calls != '0'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.R2_PUBLISH_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/publish_public_record.mjs copy

@@ -200,6 +200,49 @@ official bar report.
 
 The Boat brief's entrance current line (SC-TIDAL-1, `packages/coast/src/entrance-current.ts`) reads the same `barHours` estimate for the hour and adds flood, ebb or slack from the tide predictions (slack is a 30-minute window either side of each predicted high or low) and a second opinion from the NOAA WCOFS forecast point's surface current: a flow of at least 0.5 kn within 45 degrees of the entrance's seaward bearing reads the hour as an ebb when the tide says otherwise, and the band becomes the worse of the two. The hour is read again at the tide phase of the instant itself, with the hour's wind (`BarHour.wind`) for the wind-against-ebb rule, and is also read as an ebb near slack and when the WCOFS sample cannot be read at an entrance that has a seaward bearing, so an aging forecast never makes the band calmer. Old or missing tide or swell holds the band at Unknown (which ranks above Caution); a hazardous hour stays hazardous, in words too.
 
+## The hour rule
+
+`server/trip-call.ts` says from which hour a trip nears or passes its own limits.
+`assessTrip` returns it as `call`; no status, text or alert reads it yet. Each
+hour from launch to trip end, the higher of the two models, is compared with the
+limits:
+
+- **Near hour:** the first with wind or gusts more than the limit minus 3 kn, or
+  seas or chop over the limit.
+- **Passing hour:** the first with any of them over the limit.
+
+| Near hour | Passing hour | Result |
+| --- | --- | --- |
+| none | none | `within` all trip |
+| 4 h or more after launch | none, later or the same | `within-until` the near hour |
+| under 4 h after launch | none | `close` from the near hour |
+| under 4 h after launch | later | `close-then-above` |
+| under 4 h after launch | the same | `above` |
+
+The four hours are real hours, also on the days the clocks change. A blank limit
+is not judged.
+
+Any one of these takes every result but `above` away: an NWS advisory, watch or
+warning on any part of the trip; a Coast Guard restriction that applies to the
+boat; our own entrance estimate reading hazardous; an hour or an alert feed that
+could not be checked. A trip that gets numbers only (no wind, gust or sea limit)
+has no result at all.
+The entrance counts for trips from Morro Bay. Until a Coast Guard report has been
+read for one, it is held as a restriction would hold it. With an unchecked hour
+and another over a limit the result is `above`, and the unchecked hour is named.
+A blocked trip names its near hour, never the passing hour alone: of the 43 trips
+in the replay below that near a limit early and pass one from 7 am on, the buoy
+was over before the passing hour in 15 and before the near hour in 2.
+
+The results stand best to worst in the table. `gotWorse` is a step down, a near
+or passing hour that comes an hour or more earlier, a passing hour where there
+was none, or a result that is now blocked. `changed` adds a step up, and a result
+that can be given again.
+
+`tests/test_trip_call_replay.mjs` replays the rule on 120 mornings of 2026 for
+four boats and holds its counts; its data and their sources are in
+[tests/fixtures/hour-rule](../tests/fixtures/hour-rule/README.md).
+
 ## Model agreement
 
 The Boat brief shows two separate outputs: the worst-hour comfort score and
