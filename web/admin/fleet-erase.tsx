@@ -48,6 +48,7 @@ export function EraseBoat({detail, onChange}: {detail: FleetVesselDetail; onChan
             {preview.same_boat.map(b => <li key={b.id}>{COPY.sameBoat(b.name)}</li>)}
             {preview.operator_too ? <li>{COPY.operatorToo}</li> : null}
             {preview.outside.map(o => <li key={o.store}>{o.what}</li>)}
+            {preview.waits_for_lawyer ? <li>{COPY.willWait(preview.waits_for_lawyer)}</li> : null}
             {preview.look_alikes.map(b => <li key={b.id}>{COPY.lookAlike(b.name, b.region)}</li>)}
           </ul>
           <p class="admin-hint">{COPY.copies}</p>
@@ -96,8 +97,8 @@ export function Erasures() {
           <ul>
             {r.stores.map(s => (
               <li key={s.store}>
-                {s.what}: {s.done_at ? COPY.done(when(s.done_at), s.removed ?? 0) : COPY.due(when(s.due_at), s.overdue)}{s.posts ? ` (${s.posts.join(', ')})` : ''}{' '}
-                {!s.done_at && s.who === 'person' ? <Receipt id={r.id} store={s.store} what={s.what} busy={busy} onDone={removed => run(async () => { await postEraseReceipt(r.id, s.store, removed); await load(); })} /> : null}
+                {s.what}: {s.done_at ? COPY.done(when(s.done_at), s.removed ?? 0) : s.who === 'lawyer' ? COPY.lawyer : COPY.due(when(s.due_at), s.overdue)}{s.regions ? ` (${s.regions.join(', ')})` : ''}{s.undecided ? ` ${COPY.undecided(s.undecided)}` : ''}{s.posts ? ` (${s.posts.join(', ')})` : ''}{' '}
+                {!s.done_at && (s.who === 'person' || s.undecided) ? <Receipt id={r.id} store={s.store} what={s.what} busy={busy} onDone={removed => run(async () => { await postEraseReceipt(r.id, s.store, removed); await load(); })} /> : null}
               </li>
             ))}
           </ul>

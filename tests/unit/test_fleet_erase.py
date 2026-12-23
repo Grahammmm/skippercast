@@ -44,12 +44,13 @@ WORDS = [A["id"], A["doc"], str(A["mmsi"]), A["cs"], "Sea Example\"", "Sea Examp
 class FakeWorker:
     """The Worker's list, open jobs and receipts; records every call."""
 
-    def __init__(self, keys=KEYS, stores=()):
+    def __init__(self, keys=KEYS, stores=(), regions=("CA",)):
+        self.regions = list(regions)
         self.keys, self.stores, self.calls, self.receipts = {k: list(v) for k, v in keys.items()}, list(stores), [], []
 
     def get(self, path, **params):
         self.calls.append(("GET", path))
-        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT} for s in self.stores]}
+        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT, "regions": self.regions} for s in self.stores]}
 
     def post(self, path, body):
         self.calls.append(("POST", path))
@@ -259,7 +260,7 @@ def test_a_missing_archive_disk_is_not_a_clean_archive(box, tmp_path):
 
 
 def test_a_static_report_gives_away_a_number_the_list_lacks(box, tmp_path):
-    AisStore(box / "CA" / "ais").write([], [fix({"mmsi": NEW_MMSI})], [static(A, NEW_MMSI)])
+    AisStore(box / "CA" / "ais").write([], [fix({"mmsi": NEW_MMSI})], [static(A, NEW_MMSI, call_sign=A["cs"])])
     erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
     assert holding(tmp_path, [str(NEW_MMSI)]) == []
 

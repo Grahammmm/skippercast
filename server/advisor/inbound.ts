@@ -3,7 +3,7 @@
 // provider webhooks and the upload link (TA-C4 moved it here from
 // server/routes/advisor.ts so both use one path).
 import {deriveKeys, findOrCreateContact, stopWrites} from './contacts.ts';
-import {runInline, MAX_BODY} from './consumer.ts';
+import {leaveUnchecked, runInline, MAX_BODY} from './consumer.ts';
 import {channelFor} from './channels/index.ts';
 import {HANDOFF_LIVE, NOTE_STOP_WAITS, STOP_WAITED, stopWaitKey} from './channels/claim.ts';
 import {engineHandler} from './engine.ts';
@@ -15,7 +15,7 @@ import {parseCommand, parseSourceMarker} from './intents.ts';
 import {revokePhotos} from './intake/skippers.ts';
 import {restoredGuard} from '../fleet/erase.ts';
 import type {Env} from '../env.ts';
-import type {AdvisorContactRow, Handler} from './types.ts';
+import type {AdvisorContactRow} from './types.ts';
 
 // AGE-6621: how often an opt-out that waits for a text being handed to the provider tries again. The wait is four seconds at
 // most (channels/claim.ts); Twilio gives the webhook 15, its retries included (docs/operations/runbooks/advisor-port-to-twilio.md, step 5).
@@ -132,9 +132,8 @@ export async function dispatchInbound(env: Env, id: string, waitUntil?: (promise
     catch (error) { advisorLog('error', 'advisor_enqueue_failed', {reason: String((error as Error)?.message).slice(0, 200)}); }
   }
   // TA-E1: the engine handles the inline turn, as it does the queued one. AGE-7726: a webhook passes without the do-not-collect check
-  // (fleet/erase.ts TAKES_IN), so the turn makes it here. When it fails the turn fails: the person gets the apology, never a boat's name.
-  const unchecked: Handler = async () => { throw Error('the do-not-collect list cannot be checked'); };
-  const run = restoredGuard(env, '/api/advisor').then(refused => runInline(env, id, {channelFor, handler: refused ? unchecked : engineHandler})).catch(error => { advisorLog('error', 'advisor_inline_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
+  // (fleet/erase.ts TAKES_IN), so the turn makes it here. When it fails the text waits, and the cron gives it its turn (consumer.ts resumeUnchecked).
+  const run = restoredGuard(env, '/api/advisor').then(async refused => { if (refused) await leaveUnchecked(env, [id]); else await runInline(env, id, {channelFor, handler: engineHandler}); }).catch(error => { advisorLog('error', 'advisor_inline_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
   if (waitUntil) waitUntil(run); else await run;
 }
 

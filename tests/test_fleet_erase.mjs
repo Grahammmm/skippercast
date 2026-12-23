@@ -99,7 +99,7 @@ const traces = sql => Object.entries(dump(sql)).flatMap(([t, rows]) => rows.filt
   const text = r.toLowerCase().replaceAll('sea example ii', '').replaceAll('sea-example-ii', '').replaceAll('seaexample2', '').replaceAll('sea example sportfishing', '').replaceAll('sea-example-sportfishing', '');
   return WORDS.some(w => text.includes(w.toLowerCase()));
 }).map(r => `${t}: ${r}`));
-const receipts = (id, extra = {}) => ({receipts: Object.entries(OUTSIDE).filter(([, s]) => s.who === 'box').map(([store]) => ({erasure_id: id, store, removed: 2, remaining: 0, ...extra}))});
+const receipts = (id, extra = {}) => ({receipts: Object.entries(OUTSIDE).filter(([, s]) => s.who === 'box').map(([store]) => ({erasure_id: id, store, region: 'CA', removed: 2, remaining: 0, ...extra}))});
 
 let saved;
 test.before(() => { saved = fleetJobs.verify; fleetJobs.verify = async token => token === 'good' && {repository: 'Grahammmm/skippercast', jti: 'j', workflow_ref: 'x'}; });

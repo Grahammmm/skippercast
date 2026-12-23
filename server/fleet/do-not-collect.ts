@@ -4,7 +4,7 @@
 // a copy of the list before they store or send anything (src/skippercast/fleet/do_not_collect.py,
 // kept equal by tests/fixtures/fleet/do-not-collect/cases.json).
 //
-//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject]}, open: [{erasure_id, store, due_at}]}
+//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject]}, open: [{erasure_id, store, due_at, regions?}]}
 //   POST /api/fleet/jobs/do-not-collect   {keys}: adds keys the caller holds and the list lacks (a new number seen
 //                                         beside a listed document number; the whole copy after a database restore)
 //
@@ -156,9 +156,9 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
 type Result = {status: number; body: Record<string, unknown>};
 /** GET: the whole list and the erasures still waiting for a store the box or a person has to clear. */
 export async function listForJobs(db: D1Database): Promise<Result> {
-  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
-    .all<{erasure_id: string; store: string; due_at: string}>()]);
-  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results}};
+  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.regions') END AS regions FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
+    .all<{erasure_id: string; store: string; due_at: string; regions: string | null}>()]);
+  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results.map(({regions, ...job}) => ({...job, ...(regions ? {regions: JSON.parse(regions) as string[]} : {})}))}};
 }
 
 /** POST: keys to add. Nothing is ever taken off the list here. */

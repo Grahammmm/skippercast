@@ -5,7 +5,7 @@
 //   POST /api/admin/fleet/vessels/:id/legal-demand {reason} hides the boat and erases nothing; {release: true} ends the demand
 //   GET  /api/admin/fleet/erasures                 the audit lines with each store's deadline and receipt, and the text for the owner
 //   POST /api/admin/fleet/erasures/:id/receipt     {store, removed} for a store a person clears
-//   POST /api/fleet/jobs/erasures                  {receipts: [{erasure_id, store, removed, remaining}]} from the box
+//   POST /api/fleet/jobs/erasures                  {receipts: [{erasure_id, store, region, removed, remaining, undecided?}]} from the box
 //
 // In the database an erase is one D1 batch, so it is complete or it did not happen. The batch adds the boat to
 // the do-not-collect list, deletes or blanks every row about it (RULES below names every table), writes the
@@ -16,18 +16,23 @@
 // The other stores follow (OUTSIDE). settle() clears the ones the Worker reaches, at once and from the 15-minute
 // cron; the box clears its files and posts receipts; a person records the rest. An erase is finished only when
 // every receipt is in and a last look at the tables finds nothing: a write that was already under way when the
-// batch ran is caught there.
+// batch ran is caught there. A box job names the regions the boat can be in and is done when each of them has sent its
+// receipt. What a program cannot decide there (a namesake, or not?) is counted, and a person signs for that store.
+//
+// Rows of another boat that is under a legal demand are never changed (HELD_ROWS). If one of them holds the erased boat,
+// the job 'held-records' stays open and waits for the lawyer: settle() clears those rows once the demand is released.
 //
 // A database restored from before an erase holds the boat again and lacks its list entries. A copy of the list is
 // kept in private storage, and restoredGuard() compares the two before any page or route that can show a boat
-// answers: what the database lacks is put back and the boat is erased again first, or the request fails closed.
+// answers: the boat is erased again first and only then is what the database lacks put back, or the request fails closed.
+// So a list that is whole means that the erase after the restore was finished.
 // Without the bucket (ENABLE_ADVISOR off) there is no such copy: the list-copy job stays open and no erase finishes.
 import {body, json} from '../http.ts';
 import {randomId} from '../advisor/ids.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 import {pagesVersionWrite} from '../advisor/intake/reports.ts';
 import type {Env} from '../env.ts';
-import {addKeys, listKey, loadList, normal, KINDS} from './do-not-collect.ts';
+import {addKeys, DoNotCollect, listKey, loadList, normal, KINDS} from './do-not-collect.ts';
 import type {Keys, Kind} from './do-not-collect.ts';
 
 type Sql = string | number | null;
@@ -49,17 +54,19 @@ export const RULES: Readonly<Record<string, string>> = {
   fleet_segments: 'of its trips', fleet_events: 'of its trips', fleet_segment_labels: 'of its trips; its name goes out of the text of any other', fleet_trip_reports: 'of its trips and its own reports',
   fleet_aggregates: 'every cell of the seasons it was seen in; the processor builds them again without it',
   fleet_operators: 'the operator when this was its only boat, else a score that names the boat is blanked',
-  fleet_outreach: 'every note of its operator, as a removal request already did; its name goes out of a note on another operator', fleet_runs: 'run details that name it are blanked; the run stays',
+  fleet_outreach: 'notes only about it, and every note of an operator with no other boat; its name goes out of any other note, which stays', fleet_runs: 'run details that name it are blanked; the run stays',
   fleet_legal_holds: 'a demand that was released', advisor_boats: 'the linked advisor boat', advisor_crew: 'its crew', advisor_contacts: 'the link from its people to the boat is blanked; the person and their chat stay, and go with "forget me"', advisor_reports: 'its reports; its name goes out of the notes of any other',
   advisor_report_edits: 'of its reports', advisor_media: 'its photos', advisor_posts: 'its posts; its name goes out of a post about several boats, which is not published any more', advisor_post_stats: 'of its posts', advisor_reviews: 'reviews of any of these; its name goes out of the note of any other',
   advisor_review_events: 'of those reviews', advisor_daily_answers: "saved answers for its port, which may name it", job_state: "advisor keys that carry the id of its advisor boat, photos or posts, or name it",
   advisor_messages: "other people's chats: its name goes out of the text, the chat stays",
   // Kept, with the reason.
   fleet_ais_hours: 'kept: message counts per hour, no boat', fleet_do_not_collect: 'kept: how the boat is recognised, as hashes',
-  fleet_erasures: 'kept: when, who and how many rows, never which boat', fleet_erasure_jobs: 'kept: stores and receipts, never which boat',
+  fleet_erasures: 'kept: when, who and how many rows, never which boat', fleet_erasure_jobs: 'kept: stores and receipts, never which boat, except while a record under a legal demand still holds it',
 };
 
-type Who = 'worker' | 'clock' | 'box' | 'person';
+type Who = 'worker' | 'clock' | 'box' | 'person' | 'lawyer';
+/** Every region a fleet collector runs for: a regions/<id>/fleet.json each (tests/test_fleet_erase.mjs compares). */
+export const FLEET_REGIONS: readonly string[] = ['CA', 'OR'];
 /** The stores outside these tables, who clears each, and by when. */
 export const OUTSIDE: Readonly<Record<string, {who: Who; hours: number; what: string}>> = {
   photos: {who: 'worker', hours: 1, what: 'photos of the boat, pictures made for posts that name it, and data exports of its people, in private storage'},
@@ -73,6 +80,7 @@ export const OUTSIDE: Readonly<Record<string, {who: Who; hours: number; what: st
   'box-papers': {who: 'person', hours: 24, what: 'pictures and PDFs in the research folder on our own computer, which a program cannot search'},
   'feed-history': {who: 'person', hours: 24, what: 'older daily feed files that name the boat: on the data branch, and every old version in feed storage'},
   'social-posts': {who: 'person', hours: 24, what: 'posts about the boat on our Instagram and Facebook pages'},
+  'held-records': {who: 'lawyer', hours: 24, what: 'records of another boat that is under a legal demand and that name this one'},
 };
 /** Copies nobody can edit, which go after a fixed time. */
 export const FIXED_TIME = [
@@ -95,6 +103,26 @@ const or = (...cs: Cond[]): Cond => ({sql: `(${cs.map(c => c.sql).join(' OR ')})
 const and = (...cs: Cond[]): Cond => ({sql: cs.map(c => c.sql).join(' AND '), args: cs.flatMap(c => c.args)});
 const within = (col: string, table: string, c: Cond, pick = 'id'): Cond => ({sql: `${col} IN (SELECT ${pick} FROM ${table} WHERE ${c.sql})`, args: c.args});
 
+/** The boats under a legal demand now, read inside the statement, so a demand that comes in meanwhile counts too. */
+const HELD_BOATS = 'SELECT vessel_id FROM fleet_legal_holds WHERE released_at IS NULL';
+const heldTexting = `SELECT id FROM advisor_boats WHERE fleet_vessel_id IN (${HELD_BOATS})`, heldOperators = `SELECT operator_id FROM fleet_vessels WHERE operator_id IS NOT NULL AND id IN (${HELD_BOATS})`;
+const heldOf = (table: string, column = 'boat_id', boats = heldTexting): string => `SELECT id FROM ${table} WHERE ${column} IN (${boats})`;
+const byBoat = `vessel_id IN (${HELD_BOATS})`, byTexting = `boat_id IN (${heldTexting})`, byTrip = `trip_id IN (${heldOf('fleet_trips', 'vessel_id', HELD_BOATS)})`;
+const byReview = `ref_id IN (${heldTexting} UNION ${heldOf('advisor_reports')} UNION ${heldOf('advisor_media')} UNION ${heldOf('advisor_posts')})`;
+/** Which rows belong to a boat under a legal demand. The erase of another boat leaves them exactly as they are. */
+const HELD_ROWS: Readonly<Record<string, string>> = {
+  fleet_vessel_facts: byBoat, fleet_aliases: byBoat, fleet_link_clicks: byBoat, fleet_changes: byBoat, fleet_ais_watch: byBoat, fleet_trips: byBoat, fleet_offerings: byBoat, fleet_departures: byBoat, fleet_events: byBoat,
+  fleet_segments: byTrip, fleet_segment_labels: byTrip, fleet_trip_reports: `(${byTrip} OR (report_kind='advisor' AND report_ref IN (${heldOf('advisor_reports')})))`,
+  fleet_reviews: `subject_id IN (${HELD_BOATS} UNION ${heldTexting})`, fleet_outreach: `operator_id IN (${heldOperators})`, fleet_operators: `id IN (${heldOperators})`,
+  advisor_reports: byTexting, advisor_media: byTexting, advisor_posts: byTexting, advisor_crew: byTexting, advisor_report_edits: `report_id IN (${heldOf('advisor_reports')})`, advisor_post_stats: `post_id IN (${heldOf('advisor_posts')})`,
+  advisor_reviews: byReview, advisor_review_events: `review_id IN (SELECT id FROM advisor_reviews WHERE ${byReview})`,
+  advisor_messages: `contact_id IN (SELECT id FROM advisor_contacts WHERE ${byTexting} UNION SELECT contact_id FROM advisor_crew WHERE ${byTexting} UNION SELECT owner_contact_id FROM advisor_boats WHERE owner_contact_id IS NOT NULL AND fleet_vessel_id IN (${HELD_BOATS}))`,
+  job_state: `EXISTS (SELECT 1 FROM (${heldTexting} UNION ${heldOf('advisor_media')} UNION ${heldOf('advisor_posts')}) h WHERE instr(job_state.key,h.id)>0)`,
+};
+/** The rows of a step that may change, and those that belong to a boat under a legal demand. */
+const free = ({table, where}: Step): Cond => HELD_ROWS[table] ? {sql: `(${where.sql}) AND NOT coalesce((${HELD_ROWS[table]}),0)`, args: where.args} : {sql: `(${where.sql})`, args: where.args};
+const kept = ({table, where}: Step): Cond | null => HELD_ROWS[table] ? {sql: `(${where.sql}) AND coalesce((${HELD_ROWS[table]}),0)`, args: where.args} : null;
+
 interface Boat {id: string; region: string; slug: string; name: string; name_norm: string; operator_id: string | null; uscg_doc: string | null; state_reg: string | null; hull_id: string | null; call_sign: string | null; mmsi: string | null}
 const BOAT = 'id,region,slug,name,name_norm,operator_id,uscg_doc,state_reg,hull_id,call_sign,mmsi';
 
@@ -115,18 +143,29 @@ const parse = (text: string | null): unknown => { if (text === null) return null
 /** The values in a stored JSON or free text, one a line; field names are left out, so a boat called "Class" is not found in every review. */
 const values = (v: unknown): string => v === null || typeof v !== 'object' ? String(v ?? '') : Object.entries(v).map(([k, x]) => `${/^[a-z_]+$|^\d+$/.test(k) ? '' : k}\n${values(x)}`).join('\n');
 
-interface Plan {boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
+/** What finds the boat in the tables. The job 'held-records' keeps it, and only while a record under a legal demand holds the boat. */
+interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; regions: string[]}
+interface Plan {who: Identity; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
 
 /** Everything the batch will do for this boat, read from the tables as they are now. Null when the boat is not there. */
-async function plan(db: D1Database, id: string): Promise<Plan | null> {
+async function plan(db: D1Database, id: string, list?: DoNotCollect): Promise<Plan | null> {
   const [first] = HEX32.test(id) ? await all<Boat>(db, `SELECT ${BOAT} FROM fleet_vessels WHERE id=?`, id) : [];
   if (!first) return null;
   const boats = await all<Boat>(db, `SELECT ${BOAT} FROM fleet_vessels WHERE id=? OR uscg_doc=? OR state_reg=? OR hull_id=? ORDER BY id<>?,id`, id, first.uscg_doc, first.state_reg, first.hull_id, id);
   const V = boats.map(b => b.id), vessel = (col = 'vessel_id') => IN(col, V);
   const aliases = await all<{alias: string; alias_norm: string}>(db, `SELECT alias,alias_norm FROM fleet_aliases WHERE ${vessel().sql}`, J(V));
   const radio = await all<{m: string}>(db, `SELECT mmsi AS m FROM fleet_ais_watch WHERE ${vessel().sql} AND status='watched' UNION SELECT mmsi FROM fleet_trips WHERE ${vessel().sql}`, J(V), J(V));
-  const advisor = await all<{id: string; slug: string; name: string; port: string; instagram: string | null}>(db, `SELECT id,slug,name,port,instagram FROM advisor_boats WHERE ${vessel('fleet_vessel_id').sql}`, J(V));
-  const M = [...new Set([...boats.map(b => b.mmsi), ...radio.map(r => r.m)].filter((m): m is string => !!m))], B = advisor.map(b => b.id);
+  const advisor = await all<Identity['advisor'][number]>(db, `SELECT id,slug,name,port,instagram FROM advisor_boats WHERE ${vessel('fleet_vessel_id').sql}`, J(V));
+  const mmsis = [...new Set([...boats.map(b => b.mmsi), ...radio.map(r => r.m)].filter((m): m is string => !!m))];
+  // The regions whose collectors can have files about it. One we don't know means every region.
+  const seen = [...boats.map(b => b.region), ...(await all<{region: string}>(db, `SELECT region FROM fleet_ais_watch WHERE ${or(vessel(), IN('mmsi', mmsis)).sql} UNION SELECT region FROM fleet_trips WHERE ${or(vessel(), IN('mmsi', mmsis)).sql}`, J(V), J(mmsis), J(V), J(mmsis))).map(r => r.region)];
+  const regions = seen.every(r => FLEET_REGIONS.includes(r)) ? [...new Set(seen)].sort() : [...FLEET_REGIONS];
+  return build(db, {boats, aliases, advisor, mmsis, regions}, list ?? await loadList(db));
+}
+
+/** The plan for a boat found before. After the batch its own rows are gone, and this finds what others' rows still say about it. */
+async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise<Plan> {
+  const {boats, aliases, advisor, mmsis: M} = who, V = boats.map(b => b.id), B = advisor.map(b => b.id), id = V[0]!, vessel = (col = 'vessel_id') => IN(col, V);
   const O = [...new Set(boats.map(b => b.operator_id).filter((o): o is string => !!o))];
   const others = await all<{id: string; name: string; name_norm: string; slug: string; operator_id: string | null; mmsi: string | null; call_sign: string | null; region: string; held: number}>(db,
     `SELECT id,name,name_norm,slug,operator_id,mmsi,call_sign,region,EXISTS(SELECT 1 FROM fleet_legal_holds h WHERE h.vessel_id=fleet_vessels.id AND h.released_at IS NULL) AS held FROM fleet_vessels WHERE NOT ${vessel('id').sql}`, J(V));
@@ -138,7 +177,8 @@ async function plan(db: D1Database, id: string): Promise<Plan | null> {
   const numbers = [...V, ...M, ...B, ...boats.flatMap(b => [b.uscg_doc, b.state_reg, b.hull_id, b.call_sign])].filter((v): v is string => !!v);
   const names = [...boats.flatMap(b => [b.name, b.name_norm, b.slug]), ...aliases.flatMap(a => [a.alias, a.alias_norm]), ...advisor.flatMap(a => [a.name, a.slug])];
   const spelled = (ns: readonly string[]): string[] => [...numbers, ...advisor.map(a => a.instagram?.replace(/^@/, '') ?? ''), ...ns, ...ns.map(n => J(n).slice(1, -1))], words = spelled(names);
-  const longer = [...others.flatMap(v => [v.name, v.slug, v.name_norm]), ...(await all<{alias: string; alias_norm: string}>(db, `SELECT alias,alias_norm FROM fleet_aliases WHERE NOT ${vessel().sql}`, J(V))).flatMap(a => [a.alias, a.alias_norm]),
+  const olds = await all<{vessel_id: string; alias: string; alias_norm: string}>(db, `SELECT vessel_id,alias,alias_norm FROM fleet_aliases WHERE NOT ${vessel().sql}`, J(V));
+  const longer = [...others.flatMap(v => [v.name, v.slug, v.name_norm]), ...olds.flatMap(a => [a.alias, a.alias_norm]),
     ...(await all<{id: string; name: string; slug: string}>(db, 'SELECT id,name,slug FROM fleet_operators')).filter(o => !lone.includes(o.id)).flatMap(o => [o.name, o.slug])];
   const named = finder(words, longer), norms = new Set(names.map(n => normal('name', n)).filter(Boolean));
   // A boat with the same name says that name for itself: in its rows only the other names and the numbers count.
@@ -156,19 +196,25 @@ async function plan(db: D1Database, id: string): Promise<Plan | null> {
   const loose = (await all<{mmsi: string; n: string | null; c: string | null}>(db, 'SELECT mmsi,ais_name AS n,ais_call_sign AS c FROM fleet_ais_watch WHERE vessel_id IS NULL'))
     .filter(r => (r.n && norms.has(normal('name', r.n))) || (r.c && calls.has(normal('cs', r.c)))).map(r => r.mmsi);
 
+  // Notes on its operator: one that is only about this boat goes. One that names another boat of his, or no boat at all, stays while he has another boat.
+  const siblings = others.filter(v => v.operator_id && O.includes(v.operator_id)), sibling = finder([...siblings.flatMap(v => [v.name, v.slug]), ...olds.filter(a => siblings.some(v => v.id === a.vessel_id)).map(a => a.alias)], names);
+  const only = (await all<{id: string; body: string}>(db, `SELECT id,body FROM fleet_outreach WHERE ${IN('operator_id', O).sql}`, J(O))).filter(n => named.has(n.body) && !sibling.has(n.body)).map(n => n.id);
+  const ofNotes = or(IN('operator_id', lone), IN('id', only));
+
   const trip = or(vessel(), IN('mmsi', M)), ofTrip = within('trip_id', 'fleet_trips', trip), ofBoat = IN('boat_id', B);
   const ofReport = within('report_id', 'advisor_reports', ofBoat), ofPost = within('post_id', 'advisor_posts', ofBoat);
   const ofReview = or(IN('ref_id', B), within('ref_id', 'advisor_reports', ofBoat), within('ref_id', 'advisor_media', ofBoat), within('ref_id', 'advisor_posts', ofBoat));
   const media = B.length ? await all<{id: string; r2_key: string}>(db, `SELECT id,r2_key FROM advisor_media WHERE ${ofBoat.sql}`, ...ofBoat.args) : [];
   // A daily post or roundup names several boats and belongs to none: the post stays without this one, and its picture goes.
-  type Post = {id: string; boat_id: string | null; ig_media_id: string | null; fb_post_id: string | null; fb_story_id: string | null};
+  type Post = {id: string; boat_id: string | null; ig_media_id: string | null; fb_post_id: string | null; fb_story_id: string | null; held: number};
   const about = await naming('advisor_posts', 'NULL', ['caption', 'collaborators_json', 'user_tags_json']);
-  const posts = await all<Post>(db, `SELECT id,boat_id,ig_media_id,fb_post_id,fb_story_id FROM advisor_posts WHERE ${or(ofBoat, IN('id', about)).sql}`, ...ofBoat.args, J(about));
-  const shared = posts.filter(p => !p.boat_id || !B.includes(p.boat_id)).map(p => p.id);
+  const found = await all<Post>(db, `SELECT id,boat_id,ig_media_id,fb_post_id,fb_story_id,coalesce((${HELD_ROWS.advisor_posts}),0) AS held FROM advisor_posts WHERE ${or(ofBoat, IN('id', about)).sql}`, ...ofBoat.args, J(about));
+  const posts = found.filter(p => !p.held);   // the picture of a post under a legal demand stays too
+  const shared = found.filter(p => !p.boat_id || !B.includes(p.boat_id)).map(p => p.id);
   const notes = await naming("(SELECT key AS id,value FROM job_state WHERE key LIKE 'advisor.%')", 'NULL', ['value']);
   // What people wrote about somebody else: only the name goes.
   const texts: Step[] = [];
-  for (const [table, column, own] of [['advisor_messages', 'body', null], ['fleet_outreach', 'body', IN('operator_id', O)], ['advisor_posts', 'caption', ofBoat], ['advisor_reports', 'notes', ofBoat], ['advisor_reviews', 'note', ofReview],
+  for (const [table, column, own] of [['advisor_messages', 'body', null], ['fleet_outreach', 'body', ofNotes], ['advisor_posts', 'caption', ofBoat], ['advisor_reports', 'notes', ofBoat], ['advisor_reviews', 'note', ofReview],
     ['fleet_offerings', 'name', vessel()], ['fleet_departures', 'load_text', or(vessel(), within('offering_id', 'fleet_offerings', vessel()))], ['fleet_segment_labels', 'basis', ofTrip]] as const) {
     const rows = await all<{id: string; t: string}>(db, `SELECT id,${column} AS t FROM ${table} WHERE ${own ? `NOT coalesce((${own.sql}),0) AND ` : ''}EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(${column}),w.value)>0)`, ...own?.args ?? [], needles(words));
     const changed = rows.map(r => [r.id, named.without(r.t)] as const).filter(([, t], i) => t !== rows[i]!.t);
@@ -186,7 +232,7 @@ async function plan(db: D1Database, id: string): Promise<Plan | null> {
     {table: 'fleet_vessel_facts', where: or(vessel(), IN('id', facts))}, {table: 'fleet_aliases', where: or(vessel(), and(IN('alias_norm', [...norms]), {sql: 'vessel_id NOT IN (SELECT value FROM json_each(?))', args: [J([...sameName.keys()])]}))}, {table: 'fleet_link_clicks', where: vessel()},
     {table: 'fleet_changes', where: or(vessel(), IN('id', changes))}, {table: 'fleet_reviews', where: or(IN('subject_id', [...V, ...B]), IN('id', reviews))},
     {table: 'fleet_runs', where: IN('id', runs), set: 'counts_json=NULL,error=NULL'},
-    {table: 'fleet_outreach', where: IN('operator_id', O)}, {table: 'fleet_legal_holds', where: vessel()},
+    {table: 'fleet_outreach', where: ofNotes}, {table: 'fleet_legal_holds', where: vessel()},
     {table: 'advisor_review_events', where: within('review_id', 'advisor_reviews', ofReview)}, {table: 'advisor_reviews', where: ofReview}, {table: 'advisor_report_edits', where: ofReport},
     {table: 'advisor_post_stats', where: ofPost}, {table: 'advisor_posts', where: ofBoat}, {table: 'advisor_media', where: ofBoat}, {table: 'advisor_reports', where: ofBoat}, {table: 'advisor_crew', where: ofBoat},
     {table: 'advisor_daily_answers', where: {sql: 'substr(key,1,instr(key,\':\')-1) IN (SELECT value FROM json_each(?))', args: [J(advisor.map(a => a.port))]}},
@@ -203,17 +249,27 @@ async function plan(db: D1Database, id: string): Promise<Plan | null> {
   // The list entries. An id already listed (a restored database) keeps its subject.
   const entries: [Kind, string | null][] = [...boats.flatMap((b): [Kind, string | null][] => [['vessel', b.id], ['doc', b.uscg_doc], ['reg', b.state_reg], ['hin', b.hull_id], ['cs', b.call_sign]]),
     ...M.map((m): [Kind, string] => ['mmsi', m]), ...names.map((n): [Kind, string] => ['name', n.replace(/^[a-z0-9]+(-[a-z0-9]+)+$/, s => s.replace(/-/g, ' '))]), ...lone.map((o): [Kind, string] => ['operator', o])];
-  const list = await loadList(db), subject = await list.subjectOf('vessel', id) ?? randomId(), keys: Keys = {};
+  const subject = await list.subjectOf('vessel', id) ?? randomId(), keys: Keys = {};
   for (const [kind, value] of entries) if (value && normal(kind, value)) keys[await listKey(kind, value)] = [kind, subject];
 
   const people = B.length ? await all<{c: string}>(db, `SELECT owner_contact_id AS c FROM advisor_boats WHERE ${IN('id', B).sql} AND owner_contact_id IS NOT NULL UNION SELECT contact_id FROM advisor_crew WHERE ${ofBoat.sql}
     UNION SELECT id FROM advisor_contacts WHERE ${ofBoat.sql}`, J(B), ...ofBoat.args, ...ofBoat.args) : [];
   const held = (await all(db, `SELECT 1 AS x FROM fleet_legal_holds WHERE ${vessel().sql} AND released_at IS NULL`, J(V))).length > 0 || others.some(v => v.held && v.operator_id && O.includes(v.operator_id));
-  return {boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p),
+  return {who, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p),
     lookAlikes: [...unlinked.filter(b => norms.has(normal('name', b.name))), ...others.filter(v => sameName.has(v.id) || (v.mmsi && M.includes(v.mmsi)) || (v.call_sign && boats.some(b => b.call_sign === v.call_sign))).map(({id: other, name, region}) => ({id: other, name, region}))]};
 }
 
 const HELD = 'This boat, or another boat of its operator, is under a legal demand. It can be hidden, not erased, until the demand is released.';
+
+const due = (store: string, at: number): string => new Date(at + OUTSIDE[store]!.hours * HOUR).toISOString();
+const change = ({table, set}: Step): string => set ? `UPDATE ${table} SET ${set}` : `DELETE FROM ${table}`;
+const storageJobs = (p: Plan): Record<string, unknown> => ({...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {})});
+/** How many records under a legal demand hold the boat. */
+async function heldRecords(db: D1Database, p: Plan): Promise<number> {
+  let n = 0;
+  for (const step of p.steps) { const stays = kept(step); if (stays) n += (await all<{n: number}>(db, `SELECT COUNT(*) AS n FROM ${step.table} WHERE ${stays.sql}`, ...stays.args))[0]!.n; }
+  return n;
+}
 
 /** The batch (header). Returns the erasure id, or null when it did nothing: the boat had gone, or a legal demand came first. */
 async function commit(db: D1Database, p: Plan, by: string, now: string): Promise<string | null> {
@@ -223,14 +279,17 @@ async function commit(db: D1Database, p: Plan, by: string, now: string): Promise
       OR h.vessel_id IN (SELECT v.id FROM fleet_vessels v WHERE v.operator_id IN (SELECT operator_id FROM fleet_vessels WHERE id IN (SELECT value FROM json_each(?))))))`).bind(id, now, by, p.boats[0]!.id, V, V)];
   for (const [key, [kind, subject]] of Object.entries(p.keys))
     statements.push(db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject) SELECT ?,?,? WHERE ${mine} ON CONFLICT(key) DO NOTHING`).bind(key, kind, subject, id));
-  const jobs: Record<string, unknown> = {'page-cache': null, 'box-ais': null, 'box-archive': null, 'box-registry': null, 'box-private-map': null, 'box-schedules': null, 'box-papers': null, 'feed-history': null, 'list-copy': null,
-    ...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {})};
+  const box = {regions: p.who.regions, undecided: {}};
+  const jobs: Record<string, unknown> = {'page-cache': null, 'box-ais': box, 'box-archive': box, 'box-registry': box, 'box-private-map': box, 'box-schedules': box, 'box-papers': null, 'feed-history': null, 'list-copy': null, ...storageJobs(p)};
   for (const [store, detail] of Object.entries(jobs))
     statements.push(db.prepare(`INSERT INTO fleet_erasure_jobs(erasure_id,store,due_at,detail_json) SELECT ?,?,?,? WHERE ${mine}`)
-      .bind(id, store, new Date(at + OUTSIDE[store]!.hours * HOUR).toISOString(), detail === null ? null : J(detail), id));
-  for (const {table, where, set, args} of p.steps) {
-    statements.push(db.prepare(`UPDATE fleet_erasures SET rows_n=rows_n+(SELECT COUNT(*) FROM ${table} WHERE ${where.sql}) WHERE id=?`).bind(...where.args, id));
-    statements.push(db.prepare(`${set ? `UPDATE ${table} SET ${set}` : `DELETE FROM ${table}`} WHERE (${where.sql}) AND ${mine}`).bind(...args ?? [], ...where.args, id));
+      .bind(id, store, due(store, at), detail === null ? null : J(detail), id));
+  for (const step of p.steps) {
+    const may = free(step), stays = kept(step);
+    if (stays) statements.push(db.prepare(`INSERT INTO fleet_erasure_jobs(erasure_id,store,due_at,detail_json) SELECT ?,'held-records',?,? WHERE ${mine} AND EXISTS (SELECT 1 FROM ${step.table} WHERE ${stays.sql}) ON CONFLICT DO NOTHING`)
+      .bind(id, due('held-records', at), J(p.who), id, ...stays.args));
+    statements.push(db.prepare(`UPDATE fleet_erasures SET rows_n=rows_n+(SELECT COUNT(*) FROM ${step.table} WHERE ${may.sql}) WHERE id=?`).bind(...may.args, id));
+    statements.push(db.prepare(`${change(step)} WHERE ${may.sql} AND ${mine}`).bind(...step.args ?? [], ...may.args, id));
   }
   statements.push(pagesVersionWrite(db, at, mine, [id]));   // public pages are saved under this version: none made before now is served again
   const [first] = await db.batch(statements);
@@ -243,13 +302,14 @@ export async function previewErase(db: D1Database, id: string): Promise<Record<s
   const p = await plan(db, id);
   if (!p) return null;
   const rows: Record<string, number> = {};
-  for (const {table, where} of p.steps.filter(s => s.table !== 'fleet_operators')) {
-    const n = (await all<{n: number}>(db, `SELECT COUNT(*) AS n FROM ${table} WHERE ${where.sql}`, ...where.args))[0]!.n;
-    if (n) rows[table] = (rows[table] ?? 0) + n;
+  for (const step of p.steps.filter(s => s.table !== 'fleet_operators')) {
+    const may = free(step), n = (await all<{n: number}>(db, `SELECT COUNT(*) AS n FROM ${step.table} WHERE ${may.sql}`, ...may.args))[0]!.n;
+    if (n) rows[step.table] = (rows[step.table] ?? 0) + n;
   }
-  const outside = Object.entries(OUTSIDE).filter(([s]) => (s !== 'photos' || p.photos.prefixes.length) && (s !== 'social-posts' || p.posts.length)).map(([store, {who, hours, what}]) => ({store, who, hours, what}));
+  const held = await heldRecords(db, p);
+  const outside = Object.entries(OUTSIDE).filter(([s]) => s !== 'held-records' && (s !== 'photos' || p.photos.prefixes.length) && (s !== 'social-posts' || p.posts.length)).map(([store, {who, hours, what}]) => ({store, who, hours, what}));
   return {name: p.boats[0]!.name, same_boat: p.boats.slice(1).map(b => ({id: b.id, name: b.name})), look_alikes: p.lookAlikes, operator_too: p.lone, rows, total: Object.values(rows).reduce((a, b) => a + b, 0),
-    outside, fixed_time: FIXED_TIME, legal_demand: p.held, cannot_be_undone: true};
+    outside, fixed_time: FIXED_TIME, legal_demand: p.held, waits_for_lawyer: held, cannot_be_undone: true};
 }
 
 /** POST .../erase: the second ask names the boat. */
@@ -298,14 +358,22 @@ export const holdOf = (db: D1Database, id: string): Promise<{reason: string; hel
 // ---- receipts --------------------------------------------------------------------------
 interface Job {erasure_id: string; store: string; due_at: string; done_at: string | null; removed_n: number | null; detail_json: string | null}
 export interface Erasure {id: string; requested_at: string; requested_by: string; rows: number; finished_at: string | null; owner_text: string | null;
-  stores: {store: string; who: Who; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]}[]}
+  stores: {store: string; who: Who; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; regions?: string[]; undecided?: number}[]}
+type BoxDetail = {regions: string[]; undecided: Record<string, number>};
+
+/** What a box store still waits for: the regions with no receipt, and how many places there a program could not decide. */
+function boxState(j: Job): {regions?: string[]; undecided?: number} {
+  if (j.done_at || !j.detail_json || OUTSIDE[j.store]?.who !== 'box') return {};
+  const {regions, undecided} = JSON.parse(j.detail_json) as BoxDetail, n = Object.values(undecided).reduce((a, b) => a + b, 0);
+  return {regions, ...(n ? {undecided: n} : {})};
+}
 
 /** GET /api/admin/fleet/erasures: newest first. The text for the owner is there only when the erase is finished. */
 export async function listErasures(db: D1Database, now: string): Promise<{erasures: Erasure[]}> {
   const rows = await all<{id: string; requested_at: string; requested_by: string; rows_n: number; finished_at: string | null}>(db, 'SELECT * FROM fleet_erasures ORDER BY requested_at DESC,id LIMIT 100');
   const jobs = await all<Job>(db, `SELECT * FROM fleet_erasure_jobs WHERE ${IN('erasure_id', []).sql} ORDER BY store`, J(rows.map(r => r.id)));
   return {erasures: rows.map(({rows_n, ...r}) => ({...r, rows: rows_n, owner_text: r.finished_at ? OWNER_TEXT.erased : null, stores: jobs.filter(j => j.erasure_id === r.id).map(j => ({
-    store: j.store, who: OUTSIDE[j.store]?.who ?? 'person', what: OUTSIDE[j.store]?.what ?? j.store, due_at: j.due_at, done_at: j.done_at, removed: j.removed_n, overdue: !j.done_at && j.due_at < now,
+    store: j.store, who: OUTSIDE[j.store]?.who ?? 'person', what: OUTSIDE[j.store]?.what ?? j.store, due_at: j.due_at, done_at: j.done_at, removed: j.removed_n, overdue: !j.done_at && j.due_at < now && OUTSIDE[j.store]?.who !== 'lawyer', ...boxState(j),
     ...(j.store === 'social-posts' && j.detail_json ? {posts: (JSON.parse(j.detail_json) as {posts: string[]}).posts} : {})}))}))};
 }
 
@@ -313,18 +381,39 @@ const receipt = (db: D1Database, erasure: string, store: string, removed: number
   db.prepare('UPDATE fleet_erasure_jobs SET done_at=?,removed_n=?,detail_json=NULL WHERE erasure_id=? AND store=? AND done_at IS NULL').bind(now, removed, erasure, store);
 const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1e12;
 
+/**
+ * The box's receipt for one region of a store: the region is done, or it has places only a person can decide and stays open with
+ * their number. The store is done with its last region. A region the job does not name changes nothing.
+ */
+function regionReceipt(db: D1Database, erasure: string, store: string, region: string, removed: number, undecided: number, now: string): D1PreparedStatement[] {
+  const open = "erasure_id=? AND store=? AND done_at IS NULL", named = "EXISTS (SELECT 1 FROM json_each(detail_json,'$.regions') WHERE value=?)";
+  return [undecided
+    ? db.prepare(`UPDATE fleet_erasure_jobs SET removed_n=coalesce(removed_n,0)+?,detail_json=json_set(detail_json,'$.undecided.'||?,?) WHERE ${open} AND ${named}`).bind(removed, region, undecided, erasure, store, region)
+    : db.prepare(`UPDATE fleet_erasure_jobs SET removed_n=coalesce(removed_n,0)+?,detail_json=json_remove(json_set(detail_json,'$.regions',json((SELECT json_group_array(value) FROM json_each(detail_json,'$.regions') WHERE value<>?))),'$.undecided.'||?) WHERE ${open} AND ${named}`)
+      .bind(removed, region, region, erasure, store, region),
+  db.prepare(`UPDATE fleet_erasure_jobs SET done_at=?,detail_json=NULL WHERE ${open} AND json_array_length(detail_json,'$.regions')=0`).bind(now, erasure, store)];
+}
+/** A person signs for a box store: only when every region that is left waits for exactly that. */
+const decided = (db: D1Database, erasure: string, store: string, removed: number, now: string): D1PreparedStatement => db.prepare(`UPDATE fleet_erasure_jobs SET done_at=?,removed_n=coalesce(removed_n,0)+?,detail_json=NULL
+  WHERE erasure_id=? AND store=? AND done_at IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(detail_json,'$.regions') r WHERE json_extract(fleet_erasure_jobs.detail_json,'$.undecided.'||r.value) IS NULL)`).bind(now, removed, erasure, store);
+
 /** Record receipts from `who`. A store that still holds something, or that somebody else clears, gives no receipt. */
 async function record(env: Env, given: unknown, who: Who, now: string): Promise<{done: number} | {error: string}> {
   const db = env.DB!;
   if (!Array.isArray(given) || !given.length || given.length > 500) return {error: 'receipts must be a list of 1 to 500'};
-  const statements: D1PreparedStatement[] = [];
+  const statements: D1PreparedStatement[] = [], own: number[] = [];
   for (const [i, raw] of given.entries()) {
     const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, store = typeof r.store === 'string' ? OUTSIDE[r.store] : undefined;
-    if (typeof r.erasure_id !== 'string' || !store || store.who !== who || !count(r.removed)) return {error: `receipts[${i}]: invalid`};
+    if (typeof r.erasure_id !== 'string' || !store || (store.who !== who && !(who === 'person' && store.who === 'box')) || !count(r.removed)) return {error: `receipts[${i}]: invalid`};
     if (r.remaining !== 0) return {error: `receipts[${i}]: the store still holds the boat`};
-    statements.push(receipt(db, r.erasure_id, r.store as string, r.removed, now));
+    own.push(statements.length);
+    if (who === 'box') {
+      if (typeof r.region !== 'string' || !/^[A-Z]{2}$/.test(r.region) || !(r.undecided === undefined || count(r.undecided))) return {error: `receipts[${i}]: a region, and a count of what it could not decide`};
+      statements.push(...regionReceipt(db, r.erasure_id, r.store as string, r.region, r.removed, (r.undecided as number | undefined) ?? 0, now));
+    }
+    else statements.push((store.who === 'box' ? decided : receipt)(db, r.erasure_id, r.store as string, r.removed, now));
   }
-  const done = (await db.batch(statements)).reduce((n, r) => n + Number(r.meta.changes ?? 0), 0);
+  const results = await db.batch(statements), done = own.reduce((n, i) => n + Number(results[i]!.meta.changes ?? 0), 0);
   await settle(env, now);
   return {done};
 }
@@ -344,31 +433,41 @@ export async function personReceipt(env: Env, id: string, input: Record<string, 
 export const LIST_COPY = 'fleet/do-not-collect.json';   // in the private bucket, never served
 type Bucket = Pick<R2Bucket, 'get' | 'put' | 'list' | 'delete'>;
 
-async function readCopy(bucket: Bucket): Promise<Keys> {
+async function readCopy(bucket: Bucket): Promise<{keys: Keys; etag: string | null}> {
   const object = await bucket.get(LIST_COPY);
-  if (!object) return {};
+  if (!object) return {keys: {}, etag: null};
   const value = await object.json() as {keys?: Keys};
   if (!value || typeof value.keys !== 'object' || !value.keys || Object.values(value.keys).some(v => !Array.isArray(v) || !KINDS.includes(v[0]))) throw Error('the copy of the do-not-collect list is unreadable');
-  return value.keys;
+  return {keys: value.keys, etag: object.httpEtag};
 }
 
-/** Write the database's list over the copy, keeping every key the copy already had. */
+const COPY_TRIES = 20;
+/**
+ * Add the database's list to the copy, keeping every key the copy already had. It is written only over the version that was read,
+ * so two erases at once cannot lose each other's keys: the later one reads again. Returns only when the copy holds the whole list.
+ */
 async function writeCopy(db: D1Database, bucket: Bucket): Promise<void> {
-  const keys = {...await readCopy(bucket), ...Object.fromEntries((await loadList(db)).keys)};
-  await bucket.put(LIST_COPY, J({schema_version: 1, keys}), {httpMetadata: {contentType: 'application/json'}});
+  for (let n = 0; n < COPY_TRIES; n++) {
+    const {keys, etag} = await readCopy(bucket), mine = Object.fromEntries((await loadList(db)).keys);
+    if (etag !== null && Object.keys(mine).every(key => Object.hasOwn(keys, key))) return;
+    if (await bucket.put(LIST_COPY, J({schema_version: 1, keys: {...keys, ...mine}}), {httpMetadata: {contentType: 'application/json'}, onlyIf: new Headers(etag === null ? {'If-None-Match': '*'} : {'If-Match': etag})}) !== null) return;
+  }
+  throw Error('the copy of the do-not-collect list kept changing');
 }
 
 /**
  * Erase again whatever the tables hold of a listed boat: the boat itself after a restore, or rows a request that was
  * already running wrote after the batch. Returns how many boats and stray rows went, and how many wait for a lawyer.
+ * `list` is the list to go by when the database's own is not whole.
  */
-export async function sweep(env: Env, now: string): Promise<{boats: number; strays: number; held: number}> {
-  const db = env.DB!, list = await loadList(db), out = {boats: 0, strays: 0, held: 0};
+export async function sweep(env: Env, now: string, list?: DoNotCollect): Promise<{boats: number; strays: number; held: number}> {
+  const db = env.DB!, out = {boats: 0, strays: 0, held: 0};
+  list ??= await loadList(db);
   if (list.empty) return out;
   for (const b of await all<Boat>(db, `SELECT ${BOAT} FROM fleet_vessels`)) {
     const hit = await list.refuses({vessel: b.id, doc: b.uscg_doc, reg: b.state_reg, hin: b.hull_id});
     if (!hit) continue;
-    const p = await plan(db, b.id);
+    const p = await plan(db, b.id, list);
     if (!p) continue;   // went with an earlier row of the same boat
     if (p.held) { out.held++; continue; }
     if (await commit(db, p, 'restore-check', now)) out.boats++;
@@ -381,10 +480,10 @@ export async function sweep(env: Env, now: string): Promise<{boats: number; stra
       for (const r of await db.batch([...batch, db.prepare(`DELETE FROM ${table} WHERE vessel_id=?`).bind(v)])) out.strays += Number(r.meta.changes ?? 0);
     }
   }
-  for (const {m} of await all<{m: string}>(db, 'SELECT DISTINCT mmsi AS m FROM fleet_ais_watch')) if (await list.subjectOf('mmsi', m)) out.strays += Number((await db.prepare('DELETE FROM fleet_ais_watch WHERE mmsi=?').bind(m).run()).meta.changes ?? 0);
+  for (const {m} of await all<{m: string}>(db, `SELECT DISTINCT mmsi AS m FROM fleet_ais_watch WHERE NOT coalesce((${byBoat}),0)`)) if (await list.subjectOf('mmsi', m)) out.strays += Number((await db.prepare(`DELETE FROM fleet_ais_watch WHERE mmsi=? AND NOT coalesce((${byBoat}),0)`).bind(m).run()).meta.changes ?? 0);
   // A review of a boat that has the same name says that name for its own boat.
   for (const r of await all<{id: string; s: string | null; n: string | null; c: string | null; p: string | null}>(db, `SELECT r.id,r.subject_id AS s,v.name AS n,r.candidate_json AS c,r.proposal_json AS p
-      FROM fleet_reviews r LEFT JOIN fleet_vessels v ON v.id=r.subject_id WHERE r.status='open'`))
+      FROM fleet_reviews r LEFT JOIN fleet_vessels v ON v.id=r.subject_id WHERE r.status='open' AND NOT coalesce((r.${HELD_ROWS.fleet_reviews}),0)`))
     if (await list.subjectOf('vessel', r.s) || (!await list.subjectOf('name', r.n) && await list.mentions([parse(r.c), parse(r.p)]))) out.strays += Number((await db.prepare('DELETE FROM fleet_reviews WHERE id=?').bind(r.id).run()).meta.changes ?? 0);
   return out;
 }
@@ -410,22 +509,32 @@ export async function settle(env: Env, now: string): Promise<{open: number; over
       }
       await receipt(db, job.erasure_id, job.store, removed, now).run();
     }
+    if (job.store === 'held-records') {   // what is no longer under a demand is cleared now; the rest goes on waiting for the lawyer
+      const p = await build(db, JSON.parse(job.detail_json!) as Identity, await loadList(db));
+      const results = await db.batch([...p.steps.map(step => { const may = free(step); return db.prepare(`${change(step)} WHERE ${may.sql}`).bind(...step.args ?? [], ...may.args); }),
+        ...Object.entries(storageJobs(p)).map(([store, detail]) => db.prepare(`INSERT INTO fleet_erasure_jobs(erasure_id,store,due_at,detail_json) VALUES(?,?,?,?)
+          ON CONFLICT(erasure_id,store) DO UPDATE SET due_at=excluded.due_at,done_at=NULL,detail_json=excluded.detail_json WHERE done_at IS NOT NULL`).bind(job.erasure_id, store, due(store, Date.parse(now)), J(detail)))]);
+      if (!await heldRecords(db, p)) await receipt(db, job.erasure_id, job.store, results.slice(0, p.steps.length).reduce((n, r) => n + Number(r.meta.changes ?? 0), 0), now).run();
+    }
   }
   const finished = await db.prepare(`UPDATE fleet_erasures SET finished_at=? WHERE finished_at IS NULL AND NOT EXISTS (SELECT 1 FROM fleet_erasure_jobs j WHERE j.erasure_id=fleet_erasures.id AND j.done_at IS NULL)`).bind(now).run();
-  const left = await all<{due_at: string}>(db, 'SELECT due_at FROM fleet_erasure_jobs WHERE done_at IS NULL'), overdue = left.filter(j => j.due_at < now).length;
+  const left = await all<{store: string; due_at: string}>(db, 'SELECT store,due_at FROM fleet_erasure_jobs WHERE done_at IS NULL'), overdue = left.filter(j => j.due_at < now && OUTSIDE[j.store]?.who !== 'lawyer').length;
   if (overdue) console.error('Fleet erase overdue', {stores: overdue});   // counts only
   return {open: left.length, overdue, finished: Number(finished.meta.changes ?? 0)};
 }
 
-/** Put back what the database lacks from the copy, and erase those boats again. Returns the keys that were missing. */
+/**
+ * Erase again the boats the database lacks from the copy, then put their keys back. Returns the keys that were missing. The keys go in
+ * last: until the sweep has succeeded the list is not whole, so a failure or a stop halfway leaves the next request or cron the same work.
+ */
 export async function reapply(env: Env, now: string): Promise<number> {
   const bucket = env.ADVISOR_MEDIA as Bucket | undefined;
   if (!env.DB || !bucket) return 0;
-  const list = await loadList(env.DB), copy = await readCopy(bucket), missing = Object.entries(copy).filter(([key]) => !list.keys.has(key));
+  const list = await loadList(env.DB), copy = (await readCopy(bucket)).keys, missing = Object.entries(copy).filter(([key]) => !list.keys.has(key));
   if ([...list.keys.keys()].some(key => !Object.hasOwn(copy, key))) await writeCopy(env.DB, bucket);   // a number a collector reported since
   if (!missing.length) return 0;
+  await sweep(env, now, new DoNotCollect([...list.keys, ...missing]));
   for (let i = 0; i < missing.length; i += 100) await env.DB.batch(addKeys(env.DB, Object.fromEntries(missing.slice(i, i + 100))));
-  await sweep(env, now);
   return missing.length;
 }
 
@@ -439,6 +548,8 @@ const SHOWS = /^\/(?:boats|ports|species|media|go|api\/(?:fleet|admin|advisor))(
  * the person checks the list itself (queue in server/index.ts, dispatchInbound), so no text or STOP is refused while storage is down.
  */
 export const TAKES_IN = /^\/api\/advisor\/inbound\/(?:(?:bluebubbles|twilio|twilio-status)\/[^/]+|meta)$/;
+/** Let through: it says which parts are switched on, never a boat, and the launch check reads it. */
+export const SHOWS_NONE = /^\/api\/advisor\/health$/;
 /**
  * Before anything that can show a boat answers: the list is whole, or it is made whole first (header). The whole comparison runs once a
  * minute per isolate, and at once when the number of entries is not the one it left: a restore in place shows on the next request.
@@ -446,7 +557,7 @@ export const TAKES_IN = /^\/api\/advisor\/inbound\/(?:(?:bluebubbles|twilio|twil
  */
 export async function restoredGuard(env: Env, path: string, at = Date.now()): Promise<Response | null> {
   const db = env.DB, last = db && checked.get(db);
-  if (!db || !env.ADVISOR_MEDIA || !SHOWS.test(path) || TAKES_IN.test(path)) return null;
+  if (!db || !env.ADVISOR_MEDIA || !SHOWS.test(path) || TAKES_IN.test(path) || SHOWS_NONE.test(path)) return null;
   try {
     if (last && at - last.at < GUARD_MS && await countKeys(db) === last.keys) return null;
     await reapply(env, new Date(at).toISOString());

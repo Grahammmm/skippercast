@@ -12,6 +12,9 @@ tell stores nothing. The half-hourly ``fleet-ais`` job (``ais process``) fetches
 The rule: a listed vessel id, document number, state registration, hull id, MMSI or call sign refuses a row. A
 listed name refuses it too, unless the row carries a document number or hull id and the listed boat has one on
 the list as well: then it is another boat with the same name.
+
+An erase goes by the same rule but may delete nothing on a guess (``whose``, ``found``): a listed name beside a number the
+list does not have is a namesake, or the boat under a new number, and that is for a person to say.
 """
 from __future__ import annotations
 
@@ -41,9 +44,17 @@ _CODE, _URL = re.compile(r"[A-Za-z0-9 .-]{3,24}"), re.compile(r"https?://\S+")
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _NUMERAL = re.compile(r"(?:[ivx]+|\d+|jr)", re.I)
 # A row's fields that say which boat it is, by kind (registry ops, candidates' keys, snapshots, statics).
-_FIELDS = {"doc": ("uscg_doc", "official_number"), "reg": ("state_reg",), "hin": ("hull_id",), "mmsi": ("mmsi",), "cs": ("call_sign", "ais_call_sign"),
+_FIELDS = {"doc": ("uscg_doc", "official_number", "official_no"), "reg": ("state_reg",), "hin": ("hull_id", "hin"), "mmsi": ("mmsi",), "cs": ("call_sign", "ais_call_sign", "callsign"),
            "vessel": ("vessel_id",)}
 _NAMES = ("name", "name_norm", "boat", "boat_name", "vessel_name", "ais_name", "substitute_vessel")
+# Words beside a name that are not part of it ("aboard the Sea Example"), words that say a boat follows, and words that make it a firm's name.
+_BESIDE = frozenset("a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday".split())
+_BOAT = frozenset("aboard boat captain capt fv mv v vessel".split())
+_FIRM = frozenset("adventures charter charters fishing inc landing llc sportfishers sportfishing".split())
+
+
+NAMES = frozenset(_NAMES)
+NUMBERS = frozenset(f for fields in _FIELDS.values() for f in fields)
 
 
 class DoNotCollectError(ValueError):
@@ -67,11 +78,19 @@ def key(kind: str, value: str) -> str:
     return hashlib.sha256(f"do-not-collect|{kind}|{_normal(kind, value)}".encode()).hexdigest()
 
 
+def chunks(page: str) -> set[str]:
+    """The texts and links of a page."""
+    parts = {c.strip(" #*-\t") for c in re.split(r"[<>\"\n\r|]+|(?<=[\s=])'|'(?=[\s/>])", page)}
+    return {"https://x" + c if c.startswith("/") else c for c in parts if c}
+
+
 class DoNotCollect:
     def __init__(self, keys: Mapping[str, Iterable[str]] = {}):
         self.keys = {k: tuple(v) for k, v in keys.items()}
         self.learned: dict[str, tuple[str, str]] = {}
         self._kinds: dict[str, set[str]] = {}
+        self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
+        self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         for kind, subject in self.keys.values():
             self._kinds.setdefault(subject, set()).add(kind)
 
@@ -101,12 +120,105 @@ class DoNotCollect:
         """``refuses`` for a dict with the usual field names; a candidate's ``keys`` and ``facts`` count too."""
         if not self.keys:
             return False
+        who, names = self._identity(row)
+        return self.refuses(names=names, **who)
+
+    @staticmethod
+    def _identity(row: Mapping[str, Any], fields: tuple[str, ...] = _NAMES) -> tuple[dict[str, str | None], list[str]]:
+        """What a row says about which boat it is: its values by kind, and its names."""
         facts = [row, *(f for f in row.get("facts") or () if isinstance(f, Mapping))]   # a fact row says one field of a vessel
         flat = {**{f["field"]: f.get("value") for f in facts if isinstance(f.get("field"), str)}, **row, **dict(row.get("keys") or {})}
-        who = {kind: next((str(flat[f]) for f in fields if flat.get(f) not in (None, "")), None) for kind, fields in _FIELDS.items()}
+        who = {kind: next((str(flat[f]) for f in known if flat.get(f) not in (None, "")), None) for kind, known in _FIELDS.items()}
         if row.get("op") == "vessel.upsert" or _HEX32.fullmatch(str(row.get("id") or "")):
             who["vessel"] = who["vessel"] or row.get("id")
-        return self.refuses(names=[flat[f] for f in _NAMES if isinstance(flat.get(f), str)], **who)
+        return who, [flat[f] for f in fields if isinstance(flat.get(f), str) and flat[f].strip()]
+
+    def whose(self, row: Mapping[str, Any]) -> str | None:
+        """Whose row this is when an erase looks at it.
+
+        "listed": it has a listed number, or a listed name and no number at all. "other": it is another boat's (``refuses`` keeps
+        it, or its radio is matched to one). "ask": a listed name beside a number the list lacks. None: it says no boat."""
+        who, names = self._identity(row, _NAMES[:-1])   # a substitute boat is only mentioned
+        if any(self._subject(k, who.get(k)) for k in STRONG):
+            self.refuses(names=names, **who)   # what stands beside a listed document number is learned
+            return "listed"
+        subjects, numbers = [s for n in names if (s := self._subject("name", n))], any(who.get(k) for k in STRONG)
+        if not subjects:
+            return "other" if numbers or names else None
+        if str(who.get("mmsi") or "").isdigit() and int(who["mmsi"]) in self.watched or any(
+                who.get(k) and all(k in self._kinds.get(s, ()) for s in subjects) for k in PERMANENT):
+            return "other"
+        return "ask" if numbers else "listed"
+
+    def names_of(self, row: Mapping[str, Any]) -> frozenset[str]:
+        return frozenset(_normal("name", n) for n in self._identity(row)[1])
+
+    def whole(self, value: Any) -> str | None:
+        """"number" or "name" when the whole value is a listed one, or is the address of a listed boat's page ("page")."""
+        text = str(value).strip()
+        if not self.keys or value is None or isinstance(value, (bool, float)) or not text:
+            return None
+        if isinstance(value, int):
+            return "number" if re.fullmatch(r"\d{9}", text) and self._subject("mmsi", text) else None
+        if _URL.fullmatch(text):
+            return "page" if self._page(text) else None
+        if _HEX32.fullmatch(text):
+            return "number" if self._subject("vessel", text) else None
+        if len(text) > 120:
+            return None
+        if self._subject("operator", text) or _CODE.fullmatch(text) and any(c.isdigit() for c in text) and any(self._subject(k, text) for k in STRONG[:3] + STRONG[4:]):
+            return "number"
+        return "name" if self._subject("name", text.replace("-", " ") if _SLUG.fullmatch(text) else text) else None
+
+    def found(self, text: str) -> list[tuple[int, int, bool]]:
+        """Every place where whole words of a text of any length are a listed name, number or page: start, end, and whether that is certain.
+
+        Not certain: the words can be part of a longer name ("New Sea Example", "Sea Example Too"), or are one word, which can be a common
+        one. "Sea Example II" and "Sea Example Sportfishing" are another boat and a firm, and are not found."""
+        if not self.keys:
+            return []
+        pages = [m for m in _URL.finditer(text) if self._page(m.group().rstrip(").,;'\""))]
+        out = [(m.start(), m.end(), True) for m in pages]
+        words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(p.start() <= m.start() < p.end() for p in pages)]
+        cased = any(c.islower() for c in text) and any(c.isupper() for c in text)
+
+        def gap(i: int) -> str:
+            """What stands before word i, when that can hold one name together: blanks, or one hyphen ("sea-example-ii"); else ''."""
+            between = text[words[i - 1][2]:words[i][1]] if 0 < i < len(words) else ""
+            return between if re.fullmatch(r"[ \t]+|[-_]", between) else ""
+
+        def joins(word: str, between: str) -> bool:
+            if not between or word[0].isdigit():
+                return False
+            return between in "-_" or word.lower() not in _BESIDE | _BOAT and (word[0].isupper() or not cased)
+        i = 0
+        while i < len(words):
+            step = 1
+            for n in range(min(5, len(words) - i), 0, -1):
+                start, end = words[i][1], words[i + n - 1][2]
+                phrase = re.sub(r"['’]s$", "", " ".join(w for w, _, _ in words[i:i + n]))   # "the Sea Example's crew"
+                plain = _plain(phrase)
+                if n <= 3 and len(plain) >= 6 and any(c.isdigit() for c in plain) and any(
+                        self._subject(k, phrase) for k in ("doc", "reg", "hin", "cs", *(("mmsi", "vessel") if n == 1 else ()))):
+                    out.append((start, end, True))
+                elif self._subject("name", phrase):
+                    ahead, behind = gap(i), gap(i + n)
+                    before, after = words[i - 1][0] if ahead else "", words[i + n][0] if behind else ""
+                    last = not gap(i + n + 1)
+                    numeral = bool(_NUMERAL.fullmatch(after)) and not (after.isdigit() and len(after) > 1)
+                    if numeral and (last or len(after) > 1) or after.lower() in _FIRM and (behind in "-_" or after[0].isupper() or not cased):
+                        step = n + 1
+                        break
+                    alone = n == 1 and before.lower() not in _BOAT and text.strip() != phrase
+                    if alone and cased and phrase[0].islower():
+                        break   # a common word
+                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind))))
+                else:
+                    continue
+                step = n
+                break
+            i += step
+        return sorted(out)
 
     def mentions(self, value: Any) -> bool:
         """True when a value holds a listed id, number or name, a listed boat's page address, or prose that names it."""
@@ -120,9 +232,7 @@ class DoNotCollect:
         if isinstance(value, int):
             return bool(re.fullmatch(r"\d{9}", text) and self._subject("mmsi", text))
         if _URL.fullmatch(text):
-            parts = urlsplit(text)
-            return any(self._subject("name", re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(p))))
-                       for p in re.split(r"[/?&=#]", f"{parts.path}?{parts.query}") if p)
+            return self._page(text)
         if _HEX32.fullmatch(text):
             return bool(self._subject("vessel", text))
         if len(text) <= 120:
@@ -130,7 +240,12 @@ class DoNotCollect:
                 return True
             if self._subject("name", text.replace("-", " ") if _SLUG.fullmatch(text) else text) or self._subject("operator", text):
                 return True
-        return self._prose(text)
+        return self._prose(text) or any(sure for _, _, sure in self.found(text))
+
+    def _page(self, url: str) -> bool:
+        parts = urlsplit(url)
+        return any(self._subject("name", re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(p))))
+                   for p in re.split(r"[/?&=#]", f"{parts.path}?{parts.query}") if p)
 
     def _prose(self, text: str) -> bool:
         """A name inside a sentence. A short label is not prose: "Example II" and "Example Sportfishing" are not "Example"."""
@@ -178,8 +293,7 @@ class DoNotCollect:
         """True when a fetched page or a text file names a listed boat, in its text or in a link."""
         if not self.keys or b"\0" in body[:1000]:
             return False
-        chunks = {c.strip(" #*-\t") for c in re.split(r"[<>\"\n\r|]+|(?<=[\s=])'|'(?=[\s/>])", body.decode("utf-8", "replace"))}
-        return any(self.mentions("https://x" + c if c.startswith("/") else c) for c in chunks if c)
+        return any(map(self.mentions, chunks(body.decode("utf-8", "replace"))))
 
 
 # ---------------------------------------------------------------- the file

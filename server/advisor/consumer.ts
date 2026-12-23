@@ -1073,10 +1073,45 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
   return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
 }
 
+/** AGE-7726: the error on a stored text whose turn could not start because the list of erased boats could not be checked (fleet/erase.ts). */
+export const UNCHECKED = 'list-unchecked';
+/** Such a text is answered when the check works again, but not when it is older than this: then its sender gets the apology. */
+export const UNCHECKED_MAX_MS = 60 * 60000;
+
+/** Note that these stored texts wait for the check. Their status stays; the next turn that starts clears the note. */
+export async function leaveUnchecked(env: Env, ids: readonly unknown[]): Promise<void> {
+  await env.DB!.prepare("UPDATE advisor_messages SET error=? WHERE direction='in' AND status IN ('queued','processing') AND id IN (SELECT value FROM json_each(?))")
+    .bind(UNCHECKED, JSON.stringify(ids.filter(id => typeof id === 'string' && ID.test(id)))).run();
+}
+
+/**
+ * The texts that wait for the check: from the cron, and after a dead letter. With `works` each goes to the queue again (or gets its
+ * turn here when there is no queue) and loses its note after that, so a stop in between sends it twice, never not at all; the turn
+ * itself answers once. One older than an hour goes the way of a dead letter, also while the check still fails: the apology names no boat.
+ */
+export async function resumeUnchecked(env: Env, deps: ConsumerDeps, works: boolean, now: number = clock(deps)): Promise<{again: number; late: number}> {
+  const out = {again: 0, late: 0};
+  if (!env.DB || !env.ADVISOR_MEDIA) return out;   // without the bucket there is no check
+  const db = env.DB, noted = "direction='in' AND status IN ('queued','processing') AND error=?";
+  const rows = (await db.prepare(`SELECT id,created_at FROM advisor_messages WHERE ${noted} ORDER BY created_at,id LIMIT 100`).bind(UNCHECKED).all<{id: string; created_at: string}>()).results;
+  const late = rows.filter(r => Date.parse(r.created_at) < now - UNCHECKED_MAX_MS), clear = (id: string, error: string | null) => db.prepare(`UPDATE advisor_messages SET error=? WHERE id=? AND ${noted}`).bind(error, id, UNCHECKED).run();
+  for (const {id} of late) await clear(id, 'list-unchecked-late');
+  if (late.length) await consumeAdvisorDeadLetters({queue: ADVISOR_DLQ_NAME, messages: late.map(({id}) => ({body: {message_id: id}})), ackAll() {}} as unknown as MessageBatch<AdvisorMessage>, env, deps);
+  out.late = late.length;
+  for (const {id} of works ? rows.filter(r => !late.includes(r)) : []) {
+    if (env.ADVISOR_QUEUE) await env.ADVISOR_QUEUE.send({message_id: id}); else await runInline(env, id, deps);
+    await clear(id, null);
+    out.again++;
+  }
+  if (rows.length) advisorLog('info', 'advisor_unchecked', {waiting: rows.length, ...out});
+  return out;
+}
+
 /**
  * Dead-letter consumer: a message lands here after max_retries failed turns.
  * Every message is acknowledged; its inbound row is marked failed and the
  * contact gets the apology (throttled hourly), but not for a STOP. Counts are logged, never ids.
+ * One that only waits for the do-not-collect check stays as it is (resumeUnchecked).
  */
 export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessage>, env: Env, deps: ConsumerDeps = {}): Promise<{dead: number; failed: number; apologies: number}> {
   let failed = 0, apologies = 0;
@@ -1085,7 +1120,7 @@ export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessa
       const id = message.body?.message_id;
       if (typeof id !== 'string' || !ID.test(id)) continue;
       const row = await inbound(env.DB, id);
-      if (!row || !['queued', 'processing'].includes(row.status)) continue;
+      if (!row || !['queued', 'processing'].includes(row.status) || row.error === UNCHECKED) continue;
       await finishRevoke(env, deps, row);
       if (!await setStatus(env.DB, id, 'failed', ['queued', 'processing'], row.error ?? 'dead-letter')) continue;
       failed++;

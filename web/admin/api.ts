@@ -306,9 +306,9 @@ export const editFleetVessel = (id: string, edit: FleetVesselEdit): Promise<Flee
 
 // Erase a boat, or hide it under a legal demand (server/fleet/erase.ts).
 export interface ErasePreview {name: string; total: number; rows: Record<string, number>; operator_too: boolean; same_boat: {id: string; name: string}[];
-  look_alikes: {id: string; name: string; region: string}[]; outside: {store: string; who: string; hours: number; what: string}[]}
+  look_alikes: {id: string; name: string; region: string}[]; waits_for_lawyer: number; outside: {store: string; who: string; hours: number; what: string}[]}
 export interface FleetErasure {id: string; requested_at: string; rows: number; finished_at: string | null; owner_text: string | null;
-  stores: {store: string; who: string; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]}[]}
+  stores: {store: string; who: string; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; regions?: string[]; undecided?: number}[]}
 export const getErasePreview = (id: string): Promise<ErasePreview> => getFleet(`vessels/${encodeURIComponent(id)}/erase`);
 export const eraseFleetVessel = (id: string, name: string): Promise<FleetErasure> => postFleet(`vessels/${encodeURIComponent(id)}/erase`, {confirm_name: name, cannot_be_undone: true});
 export const setLegalDemand = (id: string, change: {reason: string} | {release: true}): Promise<{owner_text?: string}> => postFleet(`vessels/${encodeURIComponent(id)}/legal-demand`, change);

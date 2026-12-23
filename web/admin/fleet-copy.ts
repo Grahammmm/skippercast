@@ -165,6 +165,9 @@ export const ERASE_COPY = {
   line: (at: string, rows: number, finished: string): string => `${at}: ${rows} database rows, ${finished ? `finished ${finished}` : 'not finished'}`,
   done: (at: string, removed: number): string => `cleared ${at} (${removed})`,
   due: (at: string, late: boolean): string => (late ? `late, was due ${at}` : `due ${at}`),
+  lawyer: 'waits for the lawyer. Those records stay as they are. Release the demand on that boat, and this finishes by itself.',
+  willWait: (n: number): string => `${n} ${n === 1 ? 'record' : 'records'} of a boat under a legal demand ${n === 1 ? 'names' : 'name'} this boat too. They stay, and the erase stays open until the lawyer is done.`,
+  undecided: (n: number): string => `${n} ${n === 1 ? 'place needs' : 'places need'} a person: it could be another boat with the same name. The list is in erase-by-hand.json in that region’s folder on our own computer. Look at each one before you sign.`,
   removed: (what: string): string => `How many removed: ${what}`,
   confirmStore: 'Mark as cleared',
 };
