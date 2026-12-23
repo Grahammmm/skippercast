@@ -218,9 +218,10 @@ test('the clock test counts against the 288 quarter hours known beforehand', {sk
   const add = (n, late = 20) => sql.prepare("INSERT OR REPLACE INTO staging_checks VALUES('staging-clock',?,?)").run(slot(n), new Date(first + n * 900000 + late * 1000 + 5).toISOString());
   for (let n = 1; n < 287; n++) if (n !== 100) add(n);
   // Before the watch, after the start and somebody else's: none of them counts.
+  // The timer's claim (K-03's scheduleTripChecks) is shown, and is no check: it stands also when the queue refused.
   sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES('trip_checks.slot',?,'x')").run(slot(287));
   add(-1); add(288); sql.prepare("INSERT INTO staging_checks VALUES('staging-person-1',?,?)").run(slot(0), slot(0));
-  assert.deepEqual(stands(), {over: 288, checked: 285, first_missing: text(first), starts: text(first), last_queued: slot(287)});
+  assert.deepEqual(stands(), {over: 288, checked: 285, first_missing: text(first), starts: text(first), last_claimed: slot(287)});
   // Checked a quarter hour late is not checked in time.
   for (const late of [900, 90000, -1]) { add(0, late); assert.equal(stands().checked, 285, String(late)); }
   add(0, 899); assert.deepEqual([stands().checked, stands().first_missing], [286, text(first + 100 * 900000)]);
