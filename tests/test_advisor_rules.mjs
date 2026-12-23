@@ -631,7 +631,11 @@ test('dated rules: the Central boat closure holds through 2027-03-31, then check
   for (const words of ['closed Jan 1-Mar 31', 'open Apr 1-Dec 31, any depth']) assert.ok(SEASON.rule.includes(words), words);
   assert.match(SEASON.extension, /FR 2026-24262\) starts 2027-01-01/);
   assert.match(SEASON.extension, /No state 2027 depth or limit reviewed yet: check CDFW before April 1\.$/);
-  assert.match(SEASON.rule, /From Jan 1, 2027 cabezon and kelp greenling are also open beyond 3 nautical miles all year \(10 a day each\); within 3 miles they stay under this closure\./);
+  assert.match(SEASON.rule, /federal rule also opens cabezon and kelp greenling beyond 3 nautical miles, but California's matching rule is not confirmed: check CDFW before keeping one\./);
+  // The state's combined limit stands until its rule changes: never a separate limit for each fish.
+  assert.match(SEASON.rule, /California now limits rockfish, cabezon and greenlings to 10 combined\./);
+  assert.doesNotMatch(SEASON.rule, /\beach\b/);
+  for (const sp of ['cabezon', 'kelp-greenling']) assert.equal(datedRules('morro-bay', '2027-01-02', undefined, sp)[1].rule, SEASON.rule);
   assert.doesNotMatch(SEASON.extension, /\d+ (fish|in\b|inches|fathoms|ft)/, 'no 2027 number');
   const on = (d, sp) => datedRules('morro-bay', d, undefined, sp).map(r => [r.id, r.applies, r.status]);
   const shark = ['white-shark-shore-gear-2026', 'yes', 'in_force'];

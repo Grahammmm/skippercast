@@ -41,7 +41,7 @@
     {
       "id": "central-groundfish-season-2026",
       "title": "Central groundfish boat season",
-      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. From Jan 1, 2027 cabezon and kelp greenling are also open beyond 3 nautical miles all year (10 a day each); within 3 miles they stay under this closure. Open all year from shore (no boat or watercraft may help take, carry or keep fish) and to spearfishing per 28.90 (in a boat closure only spear gear aboard). Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
+      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. From Jan 1, 2027 the federal rule also opens cabezon and kelp greenling beyond 3 nautical miles, but California's matching rule is not confirmed: check CDFW before keeping one. California now limits rockfish, cabezon and greenlings to 10 combined. Open all year from shore (no boat or watercraft may help take, carry or keep fish) and to spearfishing per 28.90 (in a boat closure only spear gear aboard). Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
       "excluded": {
         "species": ["yelloweye", "cowcod", "quillback", "bronzespotted"],
         "rule": "Yelloweye, cowcod, quillback, bronzespotted rockfish: limit zero in the Central Area (Pigeon Point to Point Conception), never open in any season, from a boat, shore or diving."
