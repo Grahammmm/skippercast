@@ -78,6 +78,28 @@ def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp
     assert [c['quote_on_page'] for c in proposal['changes']] == [True, False]
 
 
+def test_a_federal_rule_published_after_the_first_run_is_saved_once_for_a_person(tmp_path):
+    def rows(*numbers):
+        return {'results': [{'document_number': n, 'title': 'Groundfish inseason', 'action': 'Final rule.',
+                             'effective_on': '2027-01-01',
+                             'html_url': f'https://www.federalregister.gov/documents/{n}'} for n in numbers]}
+
+    def day(answer):
+        return triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                      reader=lambda prompt: pytest.fail('a federal notice is never read by a model'),
+                      notices=lambda now: answer)
+
+    assert day(rows('2026-1'))['federal_notices'] == []  # already published when the watch began
+    [folder] = day(rows('2026-2', '2026-1'))['federal_notices']
+    assert json.loads((Path(folder) / 'proposal.json').read_text())['unread'] is True
+    assert json.loads((Path(folder) / 'meta.json').read_text())['url'].endswith('/2026-2')
+    assert day(rows('2026-2', '2026-1'))['federal_notices'] == []
+    for broken in (None, {'results': []}, rows('../x')):
+        result = day(broken)
+        assert result['federal_notices'] == [] and result['problems'][0].startswith('federal register: not read')
+    assert json.loads((tmp_path / 'federal-register.json').read_text()) == ['2026-1', '2026-2']
+
+
 def test_a_run_reports_the_drafts_it_was_asked_to_open(tmp_path):
     official, asked = Official(NEW), []
 
