@@ -217,21 +217,22 @@ test('the minutes with a 99th percentile over 10 ms are told, worst first', asyn
 
 test('the entrance report is shown as weather.gov has it, as staging stored it, and as the trip used it', async () => {
   const report = JSON.stringify({at: Date.parse('2026-12-23T16:05:15Z'), status: 'Restricted', restrictions: 'Recreational:26'}), older = JSON.stringify({at: Date.parse('2026-12-23T00:55:15Z'), status: 'Unmanned', restrictions: null}), asked = [];
-  const row = {report, restriction: report, used: older, missing: 0, read_at: '2026-12-23T17:16:02.000Z', date: '2026-12-24', boat_length_ft: null, status: 'within limits', result: null, blocks: '["coast-guard"]', entrance: 'ENTRANCE: made-up line.', checked_at: '2026-12-23T08:15:00.000Z'};
+  const row = {report, restriction: report, used: older, missing: 0, read_at: '2026-12-23T17:16:02.000Z', date: '2026-12-24', boat_length_ft: null, status: 'within limits', result: null, blocks: '["coast-guard"]', entrance: 'ENTRANCE: made-up line.', checked_at: '2026-12-23T08:15:00.000Z', counted: '2026-12-23T17:15:00.000Z, ended 2026-12-23T17:15:09.000Z'};
   const file = `<barXML><barstatus><name>Tillamook</name><time>1</time></barstatus><barstatus>\n<name>Morro Bay</name>\n<time>12/23/2026 08:05:15</time><status>Restricted</status><restrictions>Rec &amp; UPV:26</restrictions></barstatus><barstatus><name>Morro Bay</name><time>12/22/2026 16:55:15</time></barstatus></barXML>`;
   const read = (fetcher, results = [row]) => entrance((what, path, options) => { if (options?.method !== 'POST') return account({databases: [DATABASE]}).call(what, path, options); asked.push(options.body.sql); return [{results}]; }, fetcher, () => new Date('2026-12-23T17:20:00Z'));
   const good = async url => { assert.equal(url, 'https://www.weather.gov/source/pqr/barcams/AllBars.xml'); return new Response(file); };
   assert.deepEqual((await read(good)).replaceAll('\u202f', ' ').split('\n'), ['The entrance report, to compare by eye',
     'weather.gov, read 2026-12-23T17:20:00.000Z: time "12/23/2026 08:05:15", status "Restricted", restrictions "Rec &amp; UPV:26"',
     'weather.gov, read 2026-12-23T17:20:00.000Z: time "12/22/2026 16:55:15", status null, restrictions null',
-    'Staging, refresh begun 2026-12-23T17:16:02.000Z: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
+    'Staging, read by the timer of 2026-12-23T17:16:02.000Z: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
     'Staging, in force: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
+    'The last counted check, queued after the file was read: 2026-12-23T17:15:00.000Z, ended 2026-12-23T17:15:09.000Z',
     'The trip\'s stored assessment of 2026-12-23T08:15:00.000Z used: time "12/22/26, 4:55:15 PM PST", status "Unmanned", restrictions null',
     'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"]. ENTRANCE: made-up line.']);
   for (const sql of asked) assert.match(sql, /^SELECT [^;]*$/);
   for (const other of [async () => new Response('', {status: 503}), async () => { throw Error('down'); }]) assert.match(await read(other), /\nweather\.gov: could not be read at 2026-12-23T17:20:00\.000Z\n/);
   assert.match(await read(async () => new Response('<barXML></barXML>')), /\nweather\.gov, read 2026-12-23T17:20:00\.000Z: no entry of ours\n/);
-  assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null}]), /refresh begun never: none\n.*in force: none\n.* used: none\n/);
+  assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null, counted: null}]), /timer of never: none\n.*in force: none\n.*file was read: none\n.* used: none\n/);
   await assert.rejects(read(good, []), /made-up Morro Bay trip is not there/);
 });
 

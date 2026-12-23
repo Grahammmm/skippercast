@@ -85,7 +85,7 @@ export async function clock(call) {
   return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
 }
 const BARS = 'https://www.weather.gov/source/pqr/barcams/AllBars.xml', TRIP = 'staging-trip-1';
-const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.entrance.report') AS used,json_extract(t.last_assessment,'$.checked_at') AS checked_at FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
+const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.entrance.report') AS used,json_extract(t.last_assessment,'$.checked_at') AS checked_at,(SELECT slot||', ended '||at FROM staging_checks WHERE owner='staging-clock' ORDER BY slot DESC LIMIT 1) AS counted FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
 /** The Coast Guard's Morro Bay report as weather.gov has it now, as staging stored it, and what staging's made-up trip there says. It only reads. */
 export async function entrance(call, fetcher = fetch, clock = () => new Date()) {
   const {database} = await inspect(call);
@@ -101,7 +101,9 @@ export async function entrance(call, fetcher = fetch, clock = () => new Date()) 
   const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? `time ${JSON.stringify(pacific(r.at))}, status ${JSON.stringify(r.status)}, restrictions ${JSON.stringify(r.restrictions)}` : 'none'; };
   return ['The entrance report, to compare by eye',
     ...entries.length ? entries.map(part => `weather.gov, read ${now.toISOString()}: ${shown(part)}`) : [file === null ? `weather.gov: could not be read at ${now.toISOString()}` : `weather.gov, read ${now.toISOString()}: no entry of ours`],
-    `Staging, refresh begun ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${stored(row.report)}`, `Staging, in force: ${stored(row.restriction)}`,
+    `Staging, read by the timer of ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${stored(row.report)}`, `Staging, in force: ${stored(row.restriction)}`,
+    // The Worker reads the file before it queues the checks of that quarter hour (server/trip-queue.ts).
+    `The last counted check, queued after the file was read: ${row.counted ?? 'none'}`,
     `The trip's stored assessment of ${row.checked_at ?? 'never'} used: ${stored(row.used)}`,
     `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. ${row.entrance ?? 'No entrance line'}`].join('\n');
 }
