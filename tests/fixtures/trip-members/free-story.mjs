@@ -1,6 +1,6 @@
 // One made-up week of the free alerts, for people who are no members: what each of them got, to the byte. free-alerts.json holds the same week as the code
 // before members had a schedule told it (commit 289bf801158); tests/test_trip_members.mjs tells it again and compares.
-// To record: node --test tests/fixtures/trip-members/record-free-alerts.mjs
+// Only when the free alerts are meant to change: write the `got` of freeStory to that file, JSON.stringify(got, null, 1) and a line end.
 import {bars, clock, HOUR, notice, TICK} from '../../helpers/trip-clock.mjs';
 
 const {app} = await import('../../../server/app.ts');
