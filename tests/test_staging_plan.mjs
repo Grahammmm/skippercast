@@ -226,13 +226,13 @@ test('the entrance report is shown as weather.gov has it, as staging stored it, 
     'weather.gov, read 2026-12-23T17:20:00.000Z: time "12/22/2026 16:55:15", status null, restrictions null',
     'Staging, read by the timer of 2026-12-23T17:16:02.000Z: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
     'Staging, in force: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
-    'The last counted check, queued after the file was read: 2026-12-23T17:15:00.000Z, ended 2026-12-23T17:15:09.000Z',
+    'The latest recorded check, queued after its timer tried to read the file: 2026-12-23T17:15:00.000Z, ended 2026-12-23T17:15:09.000Z',
     'The trip\'s stored assessment of 2026-12-23T08:15:00.000Z used: time "12/22/26, 4:55:15 PM PST", status "Unmanned", restrictions null',
     'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"]. ENTRANCE: made-up line.']);
   for (const sql of asked) assert.match(sql, /^SELECT [^;]*$/);
   for (const other of [async () => new Response('', {status: 503}), async () => { throw Error('down'); }]) assert.match(await read(other), /\nweather\.gov: could not be read at 2026-12-23T17:20:00\.000Z\n/);
   assert.match(await read(async () => new Response('<barXML></barXML>')), /\nweather\.gov, read 2026-12-23T17:20:00\.000Z: no entry of ours\n/);
-  assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null, counted: null}]), /timer of never: none\n.*in force: none\n.*file was read: none\n.* used: none\n/);
+  assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null, counted: null}]), /timer of never: none\n.*in force: none\n.*read the file: none\n.* used: none\n/);
   await assert.rejects(read(good, []), /made-up Morro Bay trip is not there/);
 });
 

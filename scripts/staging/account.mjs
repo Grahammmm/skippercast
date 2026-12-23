@@ -102,8 +102,9 @@ export async function entrance(call, fetcher = fetch, clock = () => new Date()) 
   return ['The entrance report, to compare by eye',
     ...entries.length ? entries.map(part => `weather.gov, read ${now.toISOString()}: ${shown(part)}`) : [file === null ? `weather.gov: could not be read at ${now.toISOString()}` : `weather.gov, read ${now.toISOString()}: no entry of ours`],
     `Staging, read by the timer of ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${stored(row.report)}`, `Staging, in force: ${stored(row.restriction)}`,
-    // The Worker reads the file before it queues the checks of that quarter hour (server/trip-queue.ts).
-    `The last counted check, queued after the file was read: ${row.counted ?? 'none'}`,
+    // The Worker tries to read the file before it queues the checks of that quarter hour (server/trip-queue.ts). A read that
+    // failed leaves the older timer's time above, so the read was in a quarter hour when that time and this check's slot and end are.
+    `The latest recorded check, queued after its timer tried to read the file: ${row.counted ?? 'none'}`,
     `The trip's stored assessment of ${row.checked_at ?? 'never'} used: ${stored(row.used)}`,
     `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. ${row.entrance ?? 'No entrance line'}`].join('\n');
 }
