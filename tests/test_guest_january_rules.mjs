@@ -60,6 +60,8 @@ test('boat rockfish pages say the 2027 winter closure and never "this December"'
 // Groundfish as above; sheephead: 14 CCR 28.26(a), closed to boats January 1 through the last day in February. Both read on 2026-12-22.
 const answers = page => [...readFileSync(new URL(`${edition}/${page}.html`, root), 'utf8').matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)]
   .map(([, question, answer]) => [question, answer].map(part => part.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()));
+// The federal rule for 2027 (91 FR 76986) opens cabezon and kelp greenling to boats all year, and on December 23 California had not yet
+// confirmed it would match. So the port answers send people to the state rule for those two instead of calling them closed or open.
 test('port answers about boat rockfish, lingcod and sheephead give the January closure', () => {
   const ports = readdirSync(new URL(`${edition}/ports/`, root)).filter(name => name.endsWith('.html')).map(name => name.slice(0, -5));
   const found = ports.flatMap(port => answers(`ports/${port}`).map(([question, answer]) => ({port, question, answer})))
@@ -67,8 +69,9 @@ test('port answers about boat rockfish, lingcod and sheephead give the January c
   assert.deepEqual(found.map(({port}) => port), ['crescent-city', 'dana-point', 'monterey', 'morro-bay', 'morro-bay', 'noyo-harbor', 'noyo-harbor', 'pillar-point', 'port-san-luis', 'ventura']);
   for (const {port, question, answer} of found) {
     assert.match(answer, port === 'dana-point' ? /can’t keep sheephead from January 1 through the last day of February/
-      : /From January 1 through March 31, 2027, boat anglers can’t keep any rockfish, cabezon, greenling or lingcod/, question);
+      : /From January 1 through March 31, 2027, boat anglers can’t keep any rockfish or lingcod\./, question);
     assert.doesNotMatch(answer, /this December/, question);
+    if (/cabezon|greenling/i.test(answer)) assert.match(answer, /Check the state rule for cabezon and greenling first/, question);
   }
 });
 
@@ -93,4 +96,23 @@ test('the cabezon and lingcod guides do not send people to the field guide CDFW 
     assert.match(html, /recfin\.org\/[^"]+central-and-Southern-California\.pdf/, page);
     assert.doesNotMatch(text(`species/${page}`), /five lines per side|branching tuft/, page);
   }
+});
+
+// Duet #669, page check. Six of these answers ran past the 60-word limit and no guide had a description. An icon or a dot is not a word.
+test('the ten port guides and the Dungeness guide keep answers to 60 words and carry a description', () => {
+  for (const page of [...['bodega-bay', 'crescent-city', 'dana-point', 'monterey', 'morro-bay', 'noyo-harbor', 'pillar-point', 'port-san-luis', 'shelter-cove', 'ventura'].map(port => `ports/${port}`), 'species/dungeness']) {
+    const html = readFileSync(new URL(`${edition}/${page}.html`, root), 'utf8');
+    for (const [, question, answer] of html.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)) {
+      const words = answer.replace(/<p class="cite">[\s\S]*|<small>[\s\S]*/, '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word));
+      assert.ok(words.length <= 60, `${page}: ${words.length} words under "${question.replace(/<[^>]*>/g, '').trim()}"`);
+    }
+    const found = [...html.matchAll(/<meta name="description" content="([^"]*)">/g)];
+    assert.equal(found.length, 1, page);
+    assert.ok(found[0][1].length >= 50 && found[0][1].length <= 160, page);
+  }
+});
+
+// Duet #669 fact-check. Current 50 CFR 660.360 and CDFW's summary disagree about December 2026 between Point Arena and Pigeon Point.
+test('the Pillar Point guide makes no December depth claim while the official pages disagree', () => {
+  assert.doesNotMatch(text('ports/pillar-point'), /50-fathom/);
 });
