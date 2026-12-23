@@ -1,12 +1,12 @@
 // Erase a boat when its owner asks, or hide it under a legal demand (server/fleet/erase.ts; design § 5 Retention).
 // EraseBoat sits on a vessel's page and asks twice: the first button shows the boat's name and what will go, the
-// second needs that name typed. Erasures lists each erase by date, never by boat, with every store's deadline and
+// second needs that name typed. Between them a person ticks the numbers and names that are only this boat's; one left open can be confirmed later in Erasures. Erasures lists each erase by date, never by boat, with every store's deadline and
 // receipt, and the text for the owner once it is finished. Nothing is sent from here. Strings: ./fleet-copy.ts.
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ERASE_COPY as COPY, storeState} from './fleet-copy.ts';
-import {ApiError, eraseFleetVessel, getErasePreview, getFleetErasures, postEraseReceipt, setLegalDemand, when} from './api.ts';
-import type {ErasePreview, FleetErasure, FleetVesselDetail} from './api.ts';
+import {ApiError, confirmEraseNumber, eraseFleetVessel, getErasePreview, getFleetErasures, postEraseReceipt, setLegalDemand, when} from './api.ts';
+import type {EraseNumber, ErasePreview, FleetErasure, FleetVesselDetail} from './api.ts';
 import {fleetHref} from './route.ts';
 
 const errorText = (e: unknown): string => (e instanceof ApiError && e.status !== 500 ? e.message : ADMIN_COPY.decisionFailed);
@@ -26,6 +26,7 @@ export function EraseBoat({detail, onChange}: {detail: FleetVesselDetail; onChan
   const {id, name, region} = detail.vessel;
   const [preview, setPreview] = useState<ErasePreview | null>(null);
   const [typed, setTyped] = useState('');
+  const [only, setOnly] = useState<string[]>([]);
   const [reason, setReason] = useState<string | null>(null);
   const [ownerText, setOwnerText] = useState('');
   const {busy, error, run} = useAction();
@@ -42,7 +43,7 @@ export function EraseBoat({detail, onChange}: {detail: FleetVesselDetail; onChan
             onClick={() => void run(async () => { await setLegalDemand(id, {release: true}); onChange(); })}>{COPY.release}</button></div>
         </>
       ) : preview ? (
-        <form class="admin-editor" onSubmit={e => { e.preventDefault(); void run(async () => { await eraseFleetVessel(id, typed); location.hash = fleetHref('fleet-vessels', region); }); }}>
+        <form class="admin-editor" onSubmit={e => { e.preventDefault(); void run(async () => { await eraseFleetVessel(id, typed, only); location.hash = fleetHref('fleet-vessels', region); }); }}>
           <p><strong>{COPY.will(preview.name, preview.total)}</strong></p>
           <ul>
             {preview.same_boat.map(b => <li key={b.id}>{COPY.sameBoat(b.name)}</li>)}
@@ -51,11 +52,18 @@ export function EraseBoat({detail, onChange}: {detail: FleetVesselDetail; onChan
             {preview.waits_for_lawyer ? <li>{COPY.willWait(preview.waits_for_lawyer)}</li> : null}
             {preview.look_alikes.map(b => <li key={b.id}>{COPY.lookAlike(b.name, b.region)}</li>)}
           </ul>
+          <fieldset>
+            <legend>{COPY.numbers}</legend>
+            <p class="admin-hint">{COPY.numbersHelp}</p>
+            {preview.numbers.map(n => (
+              <label key={n.key}><input type="checkbox" checked={only.includes(n.key)} disabled={n.other_boat} onChange={e => { const on = (e.currentTarget as HTMLInputElement).checked; setOnly(had => on ? [...had, n.key] : had.filter(k => k !== n.key)); }} />{' '}<NumberLine n={n} /></label>
+            ))}
+          </fieldset>
           <p class="admin-hint">{COPY.copies}</p>
           <label>{COPY.typeName(preview.name)}{' '}<input type="text" autocomplete="off" value={typed} onInput={e => setTyped((e.currentTarget as HTMLInputElement).value)} /></label>
           <div class="admin-actions">
             <button type="submit" class="admin-button is-danger" disabled={busy || typed !== preview.name}>{COPY.eraseForGood}</button>
-            <button type="button" class="admin-button" onClick={() => { setPreview(null); setTyped(''); }}>{COPY.cancel}</button>
+            <button type="button" class="admin-button" onClick={() => { setPreview(null); setTyped(''); setOnly([]); }}>{COPY.cancel}</button>
           </div>
         </form>
       ) : reason !== null ? (
@@ -78,6 +86,11 @@ export function EraseBoat({detail, onChange}: {detail: FleetVesselDetail; onChan
   );
 }
 
+/** What the database knows of a number or name, so that a person can say whether it is only this boat's. */
+function NumberLine({n}: {n: EraseNumber}) {
+  return <>{COPY.number(n, n.since ? when(n.since) : '')}{n.other_boat ? ` ${COPY.otherBoat}` : ''}</>;
+}
+
 function OwnerText({text}: {text: string}) {
   return <><p class="admin-hint">{COPY.ownerText}</p><blockquote>{text}</blockquote></>;
 }
@@ -98,6 +111,7 @@ export function Erasures() {
             {r.stores.map(s => (
               <li key={s.store}>
                 {s.what}: {storeState(s, when)}{' '}
+                {s.numbers?.length ? <ul>{s.numbers.map(n => <li key={n.key}><NumberLine n={n} />{' '}{n.other_boat ? null : <button type="button" class="admin-button is-small" disabled={busy} onClick={() => void run(async () => { await confirmEraseNumber(r.id, n.key); await load(); })}>{COPY.onlyThis}</button>}</li>)}</ul> : null}
                 {!s.done_at && (s.who === 'person' || s.undecided) ? <Receipt id={r.id} store={s.store} what={s.what} busy={busy} onDone={removed => run(async () => { await postEraseReceipt(r.id, s.store, removed); await load(); })} /> : null}
               </li>
             ))}

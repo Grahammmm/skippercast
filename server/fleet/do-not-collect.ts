@@ -4,9 +4,12 @@
 // a copy of the list before they store or send anything (src/skippercast/fleet/do_not_collect.py,
 // kept equal by tests/fixtures/fleet/do-not-collect/cases.json).
 //
-//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject]}, open: [{erasure_id, store, due_at, regions?}]}
+//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject, confirmed]}, open: [{erasure_id, store, due_at, regions?}]}
 //   POST /api/fleet/jobs/do-not-collect   {keys}: adds keys the caller holds and the list lacks (a new number seen
 //                                         beside a listed document number; the whole copy after a database restore)
+//
+// `confirmed`: a person has said that this number or name is only this boat's (erase.ts). An entry without it, as in an old copy of the
+// list, is not confirmed, and a job cannot confirm one. Whether a row is refused does not depend on it; what an erase may delete does (`whose`).
 //
 // The list holds hashes only. A nine-digit number can be found from its hash by trying them all, so
 // the list is private like the registry: job identities and admins only, never a public file.
@@ -22,11 +25,11 @@ import type {Env} from '../env.ts';
 
 export const KINDS = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs', 'name', 'operator'] as const;
 export type Kind = typeof KINDS[number];
-export type Keys = Record<string, [Kind, string]>;
+export type Keys = Record<string, [Kind, string, boolean?]>;
 const STRONG: readonly Kind[] = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs'];
 const DOCUMENTED: readonly Kind[] = ['doc', 'reg', 'hin'];
 const PERMANENT: readonly Kind[] = ['doc', 'hin'];
-const OWN: readonly Kind[] = ['vessel', ...PERMANENT], NONE: ReadonlySet<string> = new Set();   // OWN: what stays with a boat for good
+export const OWN: readonly Kind[] = ['vessel', ...PERMANENT], NONE: ReadonlySet<string> = new Set();   // OWN: what stays with a boat for good
 const KEY = /^[0-9a-f]{64}$/, SUBJECT = /^[A-Za-z0-9_-]{16,64}$/;
 export const MAX_KEYS = 5000;
 
@@ -44,9 +47,9 @@ type Row = Record<string, unknown>;
 const text = (v: unknown): string | null => typeof v === 'string' && v !== '' ? v : null;
 
 export class DoNotCollect {
-  readonly keys: ReadonlyMap<string, readonly [Kind, string]>;
+  readonly keys: ReadonlyMap<string, readonly [Kind, string, boolean?]>;
   readonly #kinds = new Map<string, Set<Kind>>();   // subject -> the kinds the list has for it
-  constructor(keys: Iterable<readonly [string, readonly [Kind, string]]>) {
+  constructor(keys: Iterable<readonly [string, readonly [Kind, string, boolean?]]>) {
     this.keys = new Map(keys);
     for (const [kind, subject] of this.keys.values()) this.#kinds.set(subject, (this.#kinds.get(subject) ?? new Set()).add(kind));
   }
@@ -56,6 +59,12 @@ export class DoNotCollect {
     if (!value || !normal(kind, value)) return null;
     const hit = this.keys.get(await listKey(kind, value));
     return hit && hit[0] === kind ? hit[1] : null;
+  }
+
+  /** Whether a listed number or name proves a thing to be the boat's: its id, document or hull number does, any other only when a person confirmed it. */
+  async proves(kind: Kind, value: string): Promise<boolean> {
+    const hit = normal(kind, value) ? this.keys.get(await listKey(kind, value)) : undefined;
+    return hit?.[0] === kind && (OWN.includes(kind) || kind === 'operator' || hit[2] === true);
   }
 
   /** The listed boat this may be; null when it may be collected. Nothing is deleted for this answer (`whose`). */
@@ -78,14 +87,14 @@ export class DoNotCollect {
    * THE ONE PLACE that says what proves a thing to be a listed boat's own. Everything in the Worker that deletes or teaches the list asks here
    * (do_not_collect.py `whose` is the same for the files on our computer). "listed", so it may go, is only:
    *   1. the boat's vessel id, document or hull number, when no second one of that kind stands beside it: these stay with a boat for good;
-   *   2. its radio number, call sign or state registration, which can pass to another boat, when nothing says another boat beside it: not the
-   *      row (an id, document, hull number or registration that the list lacks, or another name), and not the registry (`shared`, the signs it
-   *      also gives to another boat or another name);
-   *   3. its name in a field of its own with no number at all, when no other boat has that name (`shared`).
-   * Everything else that says the boat is a "doubt": it stays as it is, and a person looks at it. Null: it says nothing of the boat, or it is
-   * a namesake with an id, document or hull number of its own.
+   *   2. its radio number, call sign or state registration, or its name with no number at all, that a person confirmed to be only this boat's
+   *      (`proves`), when nothing says another boat beside it: not the row (an id, document, hull number or registration that the list lacks,
+   *      or another name), and not the registry (`shared`, the signs it also gives to another boat or another name).
+   * "open": only the person's word is missing. It stays, and the number is on his list. Everything else that says the boat is a "doubt": it stays
+   * too, and he looks at it. Texts and fields nobody knows are not searched for another boat: that is what his word is for. Null: it says
+   * nothing of the boat, or it is a namesake with an id, document or hull number of its own.
    */
-  async whose(who: Identity, shared: ReadonlySet<string> = NONE): Promise<'listed' | 'doubt' | null> {
+  async whose(who: Identity, shared: ReadonlySet<string> = NONE): Promise<'listed' | 'open' | 'doubt' | null> {
     if (this.empty) return null;
     const names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), said = [...STRONG.map(k => [k, who[k as 'doc'] ?? ''] as const), ...who.more ?? []].filter(([k, v]) => normal(k, v));
     const hits: (typeof said)[number][] = [], strangers = new Set<Kind>(), given = said.map(([k]) => k);
@@ -94,8 +103,10 @@ export class DoNotCollect {
     const named = (await Promise.all(names.map(n => this.subjectOf('name', n)))).filter((s): s is string => !!s);
     if (!hits.length && (!named.length || OWN.some(k => given.includes(k) && named.every(s => this.#kinds.get(s)!.has(k))))) return null;
     const another = named.length < names.length || [...strangers].some(k => (hits.length ? [...OWN, 'reg'] : STRONG).includes(k));
-    const signs = hits.length ? hits.map(([k, v]) => sign(k, v)) : names.map(n => sign('name', n));
-    return another || signs.some(s => shared.has(s)) ? 'doubt' : 'listed';
+    const signs = hits.length ? hits : names.map(n => ['name', n] as const);
+    if (another || signs.some(([k, v]) => shared.has(sign(k, v)))) return 'doubt';
+    for (const [k, v] of signs) if (await this.proves(k, v)) return 'listed';
+    return 'open';
   }
 
   /** Whether a JSON value says a listed boat for certain: in a text of any length (found), in a number or in a key. */
@@ -110,10 +121,9 @@ export class DoNotCollect {
   }
 
   /** Whether a name in its comparison form is listed, and whose it is. */
-  async #named(plain: string): Promise<string | null> {
-    if (!plain) return null;
-    const hit = this.keys.get(await hashed(plain));
-    return hit?.[0] === 'name' ? hit[1] : null;
+  async #named(plain: string): Promise<readonly [Kind, string, boolean?] | null> {
+    const hit = plain ? this.keys.get(await hashed(plain)) : undefined;
+    return hit?.[0] === 'name' ? hit : null;
   }
 
   /**
@@ -126,10 +136,10 @@ export class DoNotCollect {
     const out: Spot[] = [], pages: [number, number][] = [];
     if (this.empty) return out;
     const whole = text.trim();
-    if (whole.length <= 120 && !/\s/.test(whole) && await this.subjectOf('operator', whole)) return [{word: whole, subject: (await this.subjectOf('operator', whole))!, number: true, sure: true}];
+    if (whole.length <= 120 && !/\s/.test(whole) && await this.subjectOf('operator', whole)) return [{word: whole, subject: (await this.subjectOf('operator', whole))!, number: true, sure: true, proof: true}];
     for (const link of text.matchAll(/https?:\/\/(?:(?!https?:\/\/)[^\s<>"'|])+/g)) for (const part of [...link[0].replace(/[).,;]+$/, '').matchAll(/[^/?&=#]+/g)].slice(2)) {
-      const word = part[0].replace(/\.\w{2,5}$/, ''), subject = await this.subjectOf('name', decode(word).replace(/[-_+]/g, ' '));
-      if (subject) { out.push({word, subject, number: false, sure: true}); pages.push([link.index + part.index, link.index + part.index + part[0].length]); }
+      const word = part[0].replace(/\.\w{2,5}$/, ''), name = decode(word).replace(/[-_+]/g, ' '), subject = await this.subjectOf('name', name);
+      if (subject) { out.push({word, subject, number: false, sure: true, proof: await this.proves('name', name)}); pages.push([link.index + part.index, link.index + part.index + part[0].length]); }
     }
     const words = [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(m => ({w: m[0], from: m.index, to: m.index + m[0].length})).filter(m => !pages.some(([a, b]) => a <= m.from && m.from < b));
     const cased = /\p{Ll}/u.test(text) && /\p{Lu}/u.test(text);
@@ -141,30 +151,31 @@ export class DoNotCollect {
       for (let n = names.length; n > 0; n--) {
         const phrase = words.slice(i, i + n).map(x => x.w).join(' ').replace(/['’]s$/, ''), bare = plain(phrase);
         if (n <= 3 && bare.length >= 6 && /\d/.test(bare)) {
-          let subject: string | null = null;
-          for (const kind of ['doc', 'reg', 'hin', 'cs', ...(n === 1 ? ['mmsi', 'vessel'] as const : [])] as Kind[]) subject ??= await this.subjectOf(kind, phrase);
-          if (subject) { out.push({word: text.slice(words[i]!.from, words[i + n - 1]!.to).replace(/['’]s$/, ''), subject, number: true, sure: true}); step = n; break; }
+          let subject: string | null = null, proof = false;
+          for (const kind of ['doc', 'reg', 'hin', 'cs', ...(n === 1 ? ['mmsi', 'vessel'] as const : [])] as Kind[]) { subject ??= await this.subjectOf(kind, phrase); proof ||= await this.proves(kind, phrase); }
+          if (subject) { out.push({word: text.slice(words[i]!.from, words[i + n - 1]!.to).replace(/['’]s$/, ''), subject, number: true, sure: true, proof}); step = n; break; }
         }
-        const subject = await this.#named(names[n - 1]!);
-        if (!subject) continue;
+        const hit = await this.#named(names[n - 1]!);
+        if (!hit) continue;
+        const subject = hit[1], proof = hit[2] === true;
         const ahead = gap(i), behind = gap(i + n), before = ahead ? words[i - 1]!.w : '', after = behind ? words[i + n]!.w : '';
         const near = beside({before, ahead, after, behind, last: !gap(i + n + 1), cased});
         if (near.other) {
-          out.push({word: text.slice(words[i]!.from, words[i + n]!.to), subject, number: false, sure: false, other: true}); step = n + 1; break;
+          out.push({word: text.slice(words[i]!.from, words[i + n]!.to), subject, number: false, sure: false, proof, other: true}); step = n + 1; break;
         }
         const said = before.toLowerCase() === 'the' && gap(i - 1) ? words[i - 2]!.w : before;   // "aboard the Halibut"
         const alone = n === 1 && !BOAT.has(said.toLowerCase()) && whole !== phrase;
         if (alone && cased && /^\p{Ll}/u.test(phrase)) break;   // a common word
         const [a, b] = [near.before ? i - 1 : i, near.after ? i + n : i + n - 1], sure = !alone && a === i && b === i + n - 1;
-        out.push({word: text.slice(words[a]!.from, words[b]!.to).replace(/['’]s$/, ''), subject, number: false, sure});   // not certain: with the word beside it
+        out.push({word: text.slice(words[a]!.from, words[b]!.to).replace(/['’]s$/, ''), subject, number: false, sure, proof});   // not certain: with the word beside it
         step = n; break;
       }
     }
     return out;
   }
 }
-/** A listed boat in a text. `other`: a longer name that is another boat's or a firm's for certain. */
-export interface Spot {word: string; subject: string; number: boolean; sure: boolean; other?: boolean}
+/** A listed boat in a text. `sure`: the words are its name or number for certain. `proof`: and that proves something (`proves`). `other`: a longer name that is another boat's or a firm's for certain. */
+export interface Spot {word: string; subject: string; number: boolean; sure: boolean; proof: boolean; other?: boolean}
 // Words beside a name that are not part of it, words that say a boat follows, and words that make it a firm's name (do_not_collect.py has the same).
 const BESIDE = new Set('a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday'.split(' '));
 const BOAT = new Set('aboard boat captain capt fv mv v vessel'.split(' ')), FIRM = new Set('adventures charter charters fishing inc landing llc sportfishers sportfishing'.split(' '));
@@ -202,8 +213,8 @@ async function hashed(name: string): Promise<string> {
 const decode = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 
 export async function loadList(db: D1Database): Promise<DoNotCollect> {
-  const rows = (await db.prepare('SELECT key,kind,subject FROM fleet_do_not_collect').bind().all<{key: string; kind: Kind; subject: string}>()).results;
-  return new DoNotCollect(rows.map(r => [r.key, [r.kind, r.subject]] as const));
+  const rows = (await db.prepare('SELECT key,kind,subject,confirmed FROM fleet_do_not_collect').bind().all<{key: string; kind: Kind; subject: string; confirmed: number}>()).results;
+  return new DoNotCollect(rows.map(r => [r.key, [r.kind, r.subject, r.confirmed === 1]] as const));
 }
 
 const identityOf = (op: Row): Identity => ({vessel: text(op.id), doc: text(op.uscg_doc), reg: text(op.state_reg), hin: text(op.hull_id), mmsi: text(op.mmsi), cs: text(op.call_sign),
@@ -220,8 +231,10 @@ async function learned(list: DoNotCollect, op: Row, subject: string): Promise<Ke
   return out;
 }
 
-export const addKeys = (db: D1Database, keys: Keys): D1PreparedStatement[] => Object.entries(keys).map(([key, [kind, subject]]) =>
-  db.prepare('INSERT INTO fleet_do_not_collect(key,kind,subject) VALUES(?,?,?) ON CONFLICT(key) DO NOTHING').bind(key, kind, subject));
+/** What happens to a key the list has already: it keeps its subject, and a confirmation is added, never taken away. */
+export const KEEPS = 'ON CONFLICT(key) DO UPDATE SET confirmed=1 WHERE excluded.confirmed=1 AND confirmed=0';
+export const addKeys = (db: D1Database, keys: Keys): D1PreparedStatement[] => Object.entries(keys).map(([key, [kind, subject, confirmed]]) =>
+  db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,?,?,?) ${KEEPS}`).bind(key, kind, subject, Number(confirmed === true)));
 
 export interface Screened {ops: unknown[]; index: number[]; refused: number}
 /**
@@ -241,7 +254,7 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
     if (!hit) continue;
     if (text(op.id)) gone.add(op.id as string);
     // What is learned here is erased later, so only its document or hull number teaches the list its other numbers and names, and a row in doubt
-    // teaches nothing. A registration or a name alone gives the id, which later batches name only, and only of a boat the registry does not have.
+    // teaches nothing. A confirmed registration or name alone gives the id, which later batches name only, and only of a boat the registry does not have.
     const who = {...identityOf(op), vessel: null};
     if (await list.whose(who) !== 'listed') continue;
     if (await list.subjectOf('doc', who.doc) || await list.subjectOf('hin', who.hin)) Object.assign(learn, await learned(list, op, hit.subject));

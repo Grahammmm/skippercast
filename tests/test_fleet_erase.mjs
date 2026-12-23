@@ -18,10 +18,10 @@ globalThis.SHELLS = {'/': '/index.0123456789.html', '/admin.html': '/admin.01234
 globalThis.BUILD_ID = 'build-test';
 const {default: deployed} = await import('../server/index.ts');
 const {fleetJobs} = await import('../server/routes/fleet.ts');
-const {RULES, OUTSIDE, OWNER_TEXT, LIST_COPY, SWEEPING, FLEET_REGIONS, listErasures, previewErase, settle, sweep, eraseVessel, legalDemand, restoredGuard, eraseCron, barredPosts} = await import('../server/fleet/erase.ts');
+const {RULES, OUTSIDE, OWNER_TEXT, LIST_COPY, SWEEPING, FLEET_REGIONS, confirmNumber, listErasures, previewErase, settle, sweep, eraseVessel, legalDemand, restoredGuard, eraseCron, barredPosts} = await import('../server/fleet/erase.ts');
 const {DoNotCollect, listKey, sign} = await import('../server/fleet/do-not-collect.ts');
 const {reviewId} = await import('../server/fleet/ids.ts');
-const {storeState} = await import('../web/admin/fleet-copy.ts');
+const {ERASE_COPY, storeState} = await import('../web/admin/fleet-copy.ts');
 const worker = withSessions(deployed);
 const skip = sqliteUnavailable ?? false;
 
@@ -97,8 +97,11 @@ const call = async (e, method, path, payload) => {
   return {status: response.status, body};
 };
 const quiet = async run => { const error = console.error; console.error = () => {}; try { return await run(); } finally { console.error = error; } };
-const CONFIRM = {confirm_name: A.name, cannot_be_undone: true};
-const erase = (e, b = A, at = NOW) => eraseVessel(e, b.id, {confirm_name: b.name, cannot_be_undone: true}, ADMIN, at);
+/** Every number and name of the boat that a person can confirm, as the preview shows them. */
+const all = async (db, b = A) => ((await previewErase(db, b.id))?.numbers ?? []).filter(n => !n.other_boat).map(n => n.key);
+const CONFIRM = async (db, b = A) => ({confirm_name: b.name, cannot_be_undone: true, only_this_boats: await all(db, b)});
+/** The erase in which he confirms all of them, or only those in `only`. */
+const erase = async (e, b = A, at = NOW, only) => eraseVessel(e, b.id, {...await CONFIRM(e.DB, b), ...(only ? {only_this_boats: only} : {})}, ADMIN, at);
 const tables = sql => sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name);
 const dump = sql => Object.fromEntries(tables(sql).filter(t => !['request_limits', 'sessions'].includes(t)).map(t => [t, sql.prepare(`SELECT * FROM ${t}`).all().map(r => JSON.stringify(r))]));
 /** Rows that say it is boat A: any id, number, name or link of it, but not "Sea Example II" or "Sea Example Sportfishing". */
@@ -130,7 +133,7 @@ test('an erase leaves nothing about the boat in any table, and every row of the 
 
   for (const bad of [{}, {confirm_name: A.name}, {confirm_name: 'sea example', cannot_be_undone: true}]) assert.equal((await call(env(db, bucket), 'POST', `/api/admin/fleet/vessels/${A.id}/erase`, bad)).status, 400);
   assert.deepEqual(dump(sql).fleet_vessels, before.fleet_vessels);
-  const done = await call(env(db, bucket), 'POST', `/api/admin/fleet/vessels/${A.id}/erase`, CONFIRM);
+  const done = await call(env(db, bucket), 'POST', `/api/admin/fleet/vessels/${A.id}/erase`, await CONFIRM(db));
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual(traces(sql), []);
 
@@ -156,10 +159,9 @@ test('what was written about another boat or about nobody loses the name and kee
   const {sql, db, bucket} = setup(), get = (table, id, column) => sql.prepare(`SELECT ${column} AS v FROM ${table} WHERE id=?`).get(id)?.v, seen = {first_seen_at: T0, last_seen_at: T0};
   const said = `Beside ${A.name.toUpperCase()} and ${B.name}`, left = `Beside [erased boat] and ${B.name}`;
   sql.prepare('UPDATE advisor_boats SET instagram=? WHERE id=?').run('@sea_example_fish', A.boat);
-  // Another boat's change log, facts and old names, and a radio nobody was matched to.
+  // Another boat's change log and facts, and a radio nobody was matched to.
   insert(sql, 'fleet_changes', {id: 'change-names-it', vessel_id: B.id, kind: 'operator-changed', before_json: JSON.stringify({with: A.name}), after_json: JSON.stringify('no'), detected_at: T0});
   insert(sql, 'fleet_changes', {id: 'change-by-number', vessel_id: B.id, kind: 'mmsi-changed', before_json: JSON.stringify(A.mmsi), after_json: JSON.stringify(B.mmsi), detected_at: T0});
-  insert(sql, 'fleet_aliases', {vessel_id: B.id, alias_norm: A.norm, alias: A.name, kind: 'former-name', ...seen});
   for (const [mmsi, ais_name, ais_call_sign] of [['366999070', A.name.toUpperCase(), null], ['366999071', null, A.cs], ['366999072', 'OTHER', null]])
     insert(sql, 'fleet_ais_watch', {region: 'CA', mmsi, vessel_id: null, match_method: 'ais-static-name', confidence: 0.5, status: 'candidate', ais_name, ais_call_sign, ...seen, updated_at: T0});
   // Its facts and reviews: an address, a list, a radio number where a number belongs, what somebody decided. And a review of nobody, whose candidate is the boat.
@@ -180,17 +182,16 @@ test('what was written about another boat or about nobody loses the name and kee
     insert(sql, 'advisor_posts', {id, kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: said, collaborators_json: JSON.stringify(['sea_example_fish']), targets_json: '[]', status, ig_media_id: ig, created_by: 'engine', created_at: T0, updated_at: T0});
     insert(sql, 'job_state', {key: 'advisor.graphic.' + id, value: JSON.stringify({lines: ['12 lingcod']}), updated_at: T0}); bucket.store.set(`advisor/posts/${id}/daily.jpg`, 'x');
   }
-  insert(sql, 'job_state', {key: 'advisor.flow.contact-9', value: JSON.stringify({boat: A.name}), updated_at: T0});   // the other boat had that name once, so it can be about that one
+  insert(sql, 'job_state', {key: 'advisor.flow.contact-9', value: JSON.stringify({boat: A.name}), updated_at: T0});
   insert(sql, 'job_state', {key: 'advisor.caption.media-a', value: '"A calm day"', updated_at: T0});
   insert(sql, 'job_state', {key: 'advisor.flow.contact-8', value: JSON.stringify({boat: B.name}), updated_at: T0});
 
   const out = await erase(env(db, bucket));
   assert.equal(out.status, 'ok'); assert.ok(!JSON.stringify(dump(sql)).includes('sea_example_fish'));
-  assert.deepEqual(traces(sql).map(r => [r.slice(0, 13), r.includes('366999070') || r.includes(B.id)]), [['fleet_aliases', true], ['fleet_ais_wat', true]], "only the other boat's old name and the radio, which a person has to look at");
-  assert.deepEqual(out.value.stores.find(s => s.store === 'unsure-rows').texts, [`fleet_aliases ${B.id}`]);
+  assert.deepEqual(traces(sql).map(r => [r.slice(0, 13), r.includes('366999070') || r.includes(B.id)]), [['fleet_ais_wat', true]], 'only the radio, which a person has to look at');
   for (const [table, id, column] of TEXTS) assert.equal(get(table, id, column), left, `${table}.${column}`);
   assert.equal(get('advisor_messages', 'message-1', 'body'), 'Is [erased boat] going out?'); assert.equal(get('advisor_messages', 'message-3', 'body'), 'What is biting?');
-  assert.deepEqual(sql.prepare('SELECT alias FROM fleet_aliases ORDER BY alias').all().map(r => r.alias), [B.alias, A.name]); // Rows of another boat stay, without the name.
+  assert.deepEqual(sql.prepare('SELECT alias FROM fleet_aliases ORDER BY alias').all().map(r => r.alias), [B.alias]); // Rows of another boat stay, without the name.
   assert.deepEqual(['change-names-it', 'change-by-number'].map(id => [get('fleet_changes', id, 'before_json'), get('fleet_changes', id, 'after_json')]), [['{"with":"[erased boat]"}', '"no"'], ['"[erased boat]"', JSON.stringify(B.mmsi)]]);
   assert.deepEqual([get('fleet_vessel_facts', id32('f-list'), 'value_json'), get('fleet_vessel_facts', id32('f-list'), 'source_url'), get('fleet_vessel_facts', id32('f-number'), 'value_json')], [`[null,"${B.name}"]`, 'https://example.com/[erased boat].html', 'null'], 'no words where a number belongs');
   assert.deepEqual([JSON.parse(get('fleet_reviews', id32('r-of-b'), 'candidate_json')), JSON.parse(get('fleet_reviews', id32('r-of-b'), 'decision_json'))], [{name: B.name, near: '[erased boat]'}, {note: left, keep: 2}]);
@@ -201,7 +202,7 @@ test('what was written about another boat or about nobody loses the name and kee
   assert.deepEqual(['daily-1', 'daily-2'].map(id => [get('advisor_posts', id, 'status'), get('advisor_posts', id, 'caption'), get('advisor_posts', id, 'collaborators_json')]), [['rejected', left, null], ['posted', left, null]]);
   assert.deepEqual(out.value.stores.find(s => s.store === 'social-posts').posts.sort(), ['ig-a', 'ig-daily-2'], 'a person takes the live post down');
   assert.deepEqual([...bucket.store.keys()].filter(k => k.startsWith('advisor/posts/')), ['advisor/posts/daily-1/daily.jpg', 'advisor/posts/daily-2/daily.jpg'], 'a post about several boats keeps its pictures'); assert.deepEqual(out.value.stores.find(s => s.store === 'shared-posts').texts, ['daily-1', 'daily-2']);
-  assert.deepEqual(sql.prepare("SELECT key FROM job_state WHERE key LIKE 'advisor.%' ORDER BY key").all().map(r => r.key), ['advisor.boat-note.' + B.boat, 'advisor.flow.contact-8', 'advisor.flow.contact-9', 'advisor.graphic.daily-1', 'advisor.graphic.daily-2', 'advisor.pages.version']);
+  assert.deepEqual(sql.prepare("SELECT key FROM job_state WHERE key LIKE 'advisor.%' ORDER BY key").all().map(r => r.key), ['advisor.boat-note.' + B.boat, 'advisor.flow.contact-8', 'advisor.graphic.daily-1', 'advisor.graphic.daily-2', 'advisor.pages.version']);
 
   // Capitals with accents, which the database's own lower() leaves alone.
   const accents = setup(); accents.sql.prepare('UPDATE fleet_vessels SET name=? WHERE id=?').run('Ñandú Ejemplo', A.id);
@@ -295,11 +296,11 @@ test('a legal demand hides and erases nothing; the button is refused until it is
   assert.equal(sql.prepare('SELECT status FROM advisor_boats WHERE id=?').get(A.boat).status, 'rejected');
   assert.equal((await call(e, 'GET', `/boats/${A.slug}`)).status, 404);
   assert.equal((await call(e, 'GET', path)).body.legal_demand.reason, 'Letter of October 4');
-  for (const [url, body] of [[path + '/erase', CONFIRM], [`/api/admin/fleet/vessels/${B.id}/erase`, {confirm_name: B.name, cannot_be_undone: true}], [path, {removal_requested: true}], [path, {fields: {profile_status: 'listed'}}]])
+  for (const [url, body] of [[path + '/erase', await CONFIRM(db)], [`/api/admin/fleet/vessels/${B.id}/erase`, {confirm_name: B.name, cannot_be_undone: true}], [path, {removal_requested: true}], [path, {fields: {profile_status: 'listed'}}]])
     { const no = await call(e, 'POST', url, body); assert.equal(no.status, 409, url); if (url.endsWith('/erase')) assert.match(no.body.error, /under a legal demand.*until the demand is released/, 'the admin is told why'); }
   assert.deepEqual(dump(sql), after); assert.equal(sql.prepare('SELECT COUNT(*) n FROM fleet_do_not_collect').get().n, 0, 'the box must not clear a held boat');
   assert.equal((await call(e, 'POST', path + '/legal-demand', {release: true})).status, 200);
-  assert.equal((await call(e, 'POST', path + '/erase', CONFIRM)).status, 200); assert.deepEqual(traces(sql), []);
+  assert.equal((await call(e, 'POST', path + '/erase', await CONFIRM(db))).status, 200); assert.deepEqual(traces(sql), []);
 
   // The demand arrives between reading the boat and erasing it.
   const race = setup(), rows = dump(race.sql).fleet_trips;
@@ -452,7 +453,6 @@ test('review 6: nothing of another boat under a legal demand changes; the erase 
     insert(sql, 'fleet_changes', {id: 'held-change', vessel_id: B.id, kind: 'operator-changed', before_json: JSON.stringify(said), after_json: 'null', detected_at: T0});
     insert(sql, 'fleet_vessel_facts', {id: id32('held-fact'), vessel_id: B.id, field: 'note', value_json: JSON.stringify(said), value_key: 'x', source_id: 'osint', source_url: 'https://example.com/', method: 'page', confidence: 1, rights: 'facts-only', retrieved_at: T0, first_seen_at: T0, last_seen_at: T0});
     insert(sql, 'fleet_reviews', {id: id32('held-review'), region: 'CA', kind: 'merge', subject_id: B.id, candidate_json: JSON.stringify({name: A.name}), opened_at: T0});
-    insert(sql, 'fleet_aliases', {vessel_id: B.id, alias_norm: A.norm, alias: A.name, kind: 'former-name', first_seen_at: T0, last_seen_at: T0});
     insert(sql, 'fleet_outreach', {id: 'held-note', operator_id: 'operator-held-0001', kind: 'note', body: said, created_by: ADMIN, created_at: T0});
     insert(sql, 'advisor_messages', {id: 'held-message', contact_id: 'contact-b', direction: 'in', channel: 'web', status: 'done', body: said, created_at: T0});
     for (const [table, id, column] of [['advisor_reports', 'report-b', 'notes'], ['advisor_posts', 'post-b', 'caption'], ['advisor_reviews', 'areview-b', 'note'], ['fleet_segment_labels', 'label-b', 'basis']]) sql.prepare(`UPDATE ${table} SET ${column}=? WHERE id=?`).run(said, id);
@@ -478,7 +478,7 @@ test('review 6: nothing of another boat under a legal demand changes; the erase 
     assert.match(storeState(open[0], at => at), /^waits for the lawyer/, 'what the admin reads'); assert.ok(!JSON.stringify(await state(LATER)).includes(A.name), 'the screen names no boat');
 
     await hold(db, true); await settle(e, MUCH_LATER); await settle(e, MUCH_LATER); sql.exec("DELETE FROM fleet_ais_watch WHERE mmsi='366999070'");
-    assert.deepEqual(traces(sql).filter(r => !r.startsWith('fleet_aliases')), []); assert.ok(bucket.store.has('advisor/posts/post-b/x.jpg'), 'the picture of the other boat\'s post stays'); assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(B.id));
+    assert.deepEqual(traces(sql), []); assert.ok(bucket.store.has('advisor/posts/post-b/x.jpg'), 'the picture of the other boat\'s post stays'); assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(B.id));
     assert.deepEqual((await state(MUCH_LATER)).stores.find(s => s.store === 'shared-posts').texts, ['post-b'], 'the post has changed now, and he looks at it once more');
     for (const store of ['social-posts', 'shared-posts']) if ((await state(MUCH_LATER)).stores.some(s => s.store === store && !s.done_at)) await call(e, 'POST', `/api/admin/fleet/erasures/${id}/receipt`, {store, removed: 1});
     assert.ok((await state(MUCH_LATER)).finished_at);
@@ -732,7 +732,8 @@ test('fourth review, 1: a radio number that passed to another boat takes none of
   const before = its(sql), out = await erase(e);
   assert.deepEqual(its(sql), before, 'every row of the other boat is as it was, and the row that says nothing stays too');
   const doubts = [`fleet_ais_watch OR ${A.mmsi}`, `fleet_ais_watch WA ${A.mmsi}`, `fleet_trips: 1 of boat ${B.id} with radio ${A.mmsi}`, `fleet_vessel_facts: ${A.mmsi} of boat ${B.id}`]; assert.deepEqual(await line(db, 'unsure-rows'), doubts);
-  assert.match(storeState(out.value.stores.find(s => s.store === 'unsure-rows'), at => at), new RegExp(`fleet_trips: 1 of boat ${B.id} with radio ${A.mmsi}`)); assert.deepEqual(await line(db, 'unsure-texts'), ['advisor_messages message-n']);
+  assert.match(storeState(out.value.stores.find(s => s.store === 'unsure-rows'), at => at), new RegExp(`fleet_trips: 1 of boat ${B.id} with radio ${A.mmsi}`)); const [open] = out.value.stores.find(s => s.store === 'open-numbers').numbers;
+  assert.deepEqual([open.key, open.other_boat, open.seen, out.value.stores.find(s => s.store === 'open-numbers').numbers.length], [`mmsi ${A.mmsi}`, true, [B.name], 1], 'he cannot confirm it');
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM fleet_do_not_collect WHERE key=?').get(await listKey('mmsi', A.mmsi)).n, 0, 'the number of another boat is not refused from now on');
   assert.ok(!sql.prepare('SELECT 1 FROM fleet_trips WHERE vessel_id=?').get(A.id));
   // The next runs know the other boat by that number, and no cron takes it for the erased one.
@@ -752,12 +753,12 @@ test('fourth review, 1: a radio number that passed to another boat takes none of
 });
 
 test('fourth review, 1: a radio of no boat goes by what its row says, the same in the erase and in the sweep', {skip}, async () => {
-  // Nothing says another boat: they go. The fifth review, 2: another name beside the number, or beside the call sign, in any row: all of them stay.
+  // Nothing says another boat: they go. The fifth review, 2: another name beside the number, or beside the call sign, in any row: all of them stay. A text is not a row: there his word counts.
   const bare = [['CA', '366999080', {ais_call_sign: A.cs}], ['WA', A.mmsi, {ais_name: A.name.toUpperCase()}], ['XA', A.mmsi, {}]], others = [['CA', '366999081', {ais_call_sign: A.cs, ais_name: 'OTHER'}], ['OR', A.mmsi, {ais_name: 'OTHER'}]];
   for (const rows of [bare, [...bare, ...others]]) {
     const left = rows.length > 3 ? rows.map(r => `${r[0]} ${r[1]}`).sort() : [], fillIn = sql => { for (const [region, mmsi, more] of rows) radio(sql, region, mmsi, more); };
     const {sql, db, bucket} = setup(); fillIn(sql); insert(sql, 'advisor_messages', {id: 'm-who', contact_id: 'c', direction: 'in', channel: 'web', status: 'done', body: `Who has ${A.mmsi} now?`, created_at: T0}); await erase(env(db, bucket));
-    assert.equal(sql.prepare("SELECT body b FROM advisor_messages WHERE id='m-who'").get().b, left.length ? `Who has ${A.mmsi} now?` : 'Who has [erased boat] now?'); assert.deepEqual(await line(db, 'unsure-texts'), left.length ? ['advisor_messages m-who'] : null);
+    assert.equal(sql.prepare("SELECT body b FROM advisor_messages WHERE id='m-who'").get().b, 'Who has [erased boat] now?');
     assert.deepEqual(heard(sql), [...left, `CA ${B.mmsi}`].sort()); assert.deepEqual(await line(db, 'unsure-rows'), left.length ? left.map(r => `fleet_ais_watch ${r}`) : null);
     sql.exec("DELETE FROM fleet_ais_watch WHERE region<>'CA' OR mmsi LIKE '36699908%'"); fillIn(sql); await eraseCron(env(db, bucket), Date.parse(NOW)); assert.deepEqual(heard(sql), [...left, `CA ${B.mmsi}`].sort(), 'the cron');
   }
@@ -819,12 +820,16 @@ test('fourth review, siblings: rows, notes, reviews and saved values of others s
 
 // ---- the fifth independent review (AGE-7726): what proves a thing to be the boat's own is written down once (DoNotCollect.whose) ----------
 test('fifth review: what counts as proof, and what is a doubt', async () => {
-  const keys = await Promise.all([['vessel', A.id], ['doc', A.doc], ['reg', A.reg], ['mmsi', A.mmsi], ['cs', A.cs], ['name', A.name]].map(async ([k, v]) => [await listKey(k, v), [k, 'one-boat']])), full = new DoNotCollect(keys), bare = new DoNotCollect(keys.filter(([, [k]]) => k !== 'doc'));
+  const keys = await Promise.all([['vessel', A.id], ['doc', A.doc], ['reg', A.reg], ['mmsi', A.mmsi], ['cs', A.cs], ['name', A.name]].map(async ([k, v]) => [await listKey(k, v), [k, 'one-boat', !['vessel', 'doc'].includes(k)]])), full = new DoNotCollect(keys), bare = new DoNotCollect(keys.filter(([, [k]]) => k !== 'doc'));
   const other = '9900777', shared = new Set([sign('mmsi', A.mmsi), sign('name', A.name)]);
   for (const [who, is, set] of [[{vessel: A.id, names: ['Other']}, 'listed'], [{doc: A.doc, mmsi: '366999777'}, 'listed'], [{mmsi: A.mmsi}, 'listed'], [{cs: A.cs, mmsi: '366999777'}, 'listed'], [{reg: A.reg, names: [A.name]}, 'listed'], [{names: [A.name]}, 'listed'],
     [{mmsi: A.mmsi, vessel: B.id}, 'doubt'], [{mmsi: A.mmsi, doc: other}, 'doubt'], [{cs: A.cs, hin: B.hin}, 'doubt'], [{reg: A.reg, doc: other, names: [A.name]}, 'doubt'], [{mmsi: A.mmsi, reg: B.reg}, 'doubt'], [{mmsi: A.mmsi, names: ['Other']}, 'doubt'], [{mmsi: A.mmsi, names: [A.name, 'Other']}, 'doubt'],
     [{names: [A.name], mmsi: '366999777'}, 'doubt'], [{mmsi: A.mmsi, names: [A.name]}, 'doubt', shared], [{mmsi: A.mmsi, cs: A.cs}, 'doubt', shared], [{names: [A.name]}, 'doubt', shared], [{doc: A.doc, mmsi: A.mmsi}, 'listed', shared], [{names: ['Other'], mmsi: '366999777'}, null], [{names: [A.name], doc: other}, null]])
     assert.equal(await full.whose(who, set), is, JSON.stringify(who));
+  // The seventh review: without his word a number that can pass, or a name, proves nothing. An old copy of the list has no word on it.
+  const open = new DoNotCollect(keys.map(([key, [k, s]]) => [key, [k, s]]));
+  for (const [who, is, set] of [[{mmsi: A.mmsi}, 'open'], [{cs: A.cs}, 'open'], [{reg: A.reg, names: [A.name]}, 'open'], [{names: [A.name]}, 'open'], [{doc: A.doc, mmsi: A.mmsi}, 'listed'], [{vessel: A.id}, 'listed'], [{mmsi: A.mmsi, doc: other}, 'doubt'], [{mmsi: A.mmsi}, 'doubt', shared]]) assert.equal(await open.whose(who, set), is, JSON.stringify(who));
+  for (const who of [{mmsi: A.mmsi}, {cs: A.cs}, {reg: A.reg}, {names: [A.name]}]) assert.ok(await open.refuses(who), 'and it is refused all the same');
   // An erased boat without a document or hull number of its own proves no more than one that has them.
   for (const who of [{reg: A.reg, doc: other, names: [A.name]}, {reg: A.reg, hin: B.hin}, {mmsi: A.mmsi, doc: other}, {names: [A.name], doc: other}]) assert.equal(await bare.whose(who), 'doubt', JSON.stringify(who));
 });
@@ -878,8 +883,8 @@ test('fifth review, sibling: a name that another boat has too proves nothing by 
   const {sql, db, bucket} = setup(), get = (table, id, column, key = 'id') => sql.prepare(`SELECT ${column} AS v FROM ${table} WHERE ${key}=?`).get(id)?.v; boat(sql, id32('n'), A.name, {slug: 'sea-example-4', uscg_doc: '9900777', operator_id: OP});
   insert(sql, 'fleet_reviews', {id: 'r-its', region: 'CA', kind: 'merge', subject_id: null, candidate_json: JSON.stringify({name: A.name}), opened_at: T0});
   insert(sql, 'job_state', {key: 'advisor.flow.c1', value: JSON.stringify({boat: A.name, step: 2}), updated_at: T0}); insert(sql, 'job_state', {key: 'advisor.flow.c2', value: JSON.stringify({boat: A.boat, step: 2}), updated_at: T0});
-  await erase(env(db, bucket)); assert.equal(get('fleet_reviews', 'r-its', 'candidate_json'), JSON.stringify({name: A.name})); assert.deepEqual(await line(db, 'unsure-texts'), ['fleet_reviews r-its']);
-  assert.deepEqual([get('job_state', 'advisor.flow.c1', 'value', 'key'), get('job_state', 'advisor.flow.c2', 'value', 'key')], ['{"boat":"[erased boat]","step":2}', undefined]); assert.equal(get('fleet_outreach', 'out-1', 'body'), 'Spoke about [erased boat]', 'a note that can be about the operator\'s other boat of that name');
+  const [open] = (await erase(env(db, bucket))).value.stores.find(s => s.store === 'open-numbers').numbers; assert.deepEqual([open.key, open.other_boat], [`name ${A.norm}`, true], 'nobody can confirm it');
+  assert.deepEqual([get('fleet_reviews', 'r-its', 'candidate_json'), get('job_state', 'advisor.flow.c1', 'value', 'key'), get('job_state', 'advisor.flow.c2', 'value', 'key'), get('fleet_outreach', 'out-1', 'body')], [JSON.stringify({name: A.name}), JSON.stringify({boat: A.name, step: 2}), undefined, `Spoke about ${A.name}`], 'its own id proves one of them');
 });
 
 // ---- the sixth independent review (AGE-7726): the one place is asked with everything that is known -------------------------------------
@@ -949,6 +954,102 @@ test('sixth review, siblings: a boat that only texts, a registration, a radio or
   for (const id of Object.keys(SAYS)) assert.deepEqual(has(id), [true, true, true, true], id);
   assert.deepEqual(has('alone'), [false, false, false, false]); assert.deepEqual([bucket.store.has('advisor/posts/p-tagged/a.jpg'), bucket.store.has('advisor/posts/p-own/a.jpg')], [true, false]);
   assert.deepEqual(await line(db, 'shared-posts'), [...Object.keys(SAYS).map(id => 'p-' + id), 'p-tagged'].sort());
+});
+
+// ---- the seventh independent review (AGE-7726): a person confirms the numbers and names that can be another boat's --------------------------
+/** What proves the boat: its ids, document and hull number, and what hangs on them. Not its radio, call sign, registration or names. */
+const PROVED = [A.id, A.doc, A.hin, A.boat, A.trip], OPEN = [`cs ${A.cs}`, `mmsi ${A.mmsi}`, 'name OLDLANTERN', `name ${A.norm}`, `reg ${A.reg}`];
+const open = async db => (await listErasures(db, NOW)).erasures.flatMap(e => e.stores).find(s => s.store === 'open-numbers' && !s.done_at)?.numbers ?? [];
+const weak = sql => { const get = (table, id, column) => sql.prepare(`SELECT ${column} AS v FROM ${table} WHERE id=?`).get(id)?.v; return {message: get('advisor_messages', 'message-1', 'body'), note: get('fleet_outreach', 'out-1', 'body'), run: get('fleet_runs', 'run-1:ingest', 'error'), score: get('fleet_operators', OP, 'lead_score_json')}; };
+
+test('seventh review, 1: with nothing confirmed the boat loses only what its id, document or hull number proves, is shown nowhere, and each number is named until he confirms it', {skip}, async () => {
+  const {sql, db, bucket} = setup(), e = env(db, bucket), C = id32('c'), before = weak(sql), shown = async slug => (await call(e, 'GET', `/boats/${slug}`)).status;
+  boat(sql, C, A.name, {slug: 'sea-example-3', state_reg: A.reg, profile_status: 'listed'}); radio(sql, 'WA', A.mmsi); radio(sql, 'CA', '366999080', {ais_call_sign: A.cs});
+  insert(sql, 'advisor_posts', {id: 'daily-1', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `${A.name} did well`, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
+  assert.equal(await shown('sea-example-3'), 200);
+  const out = await erase(e, A, NOW, []), id = out.value.id; assert.equal(out.status, 'ok');
+  for (const [table, rows] of Object.entries(dump(sql))) if (table !== 'fleet_erasure_jobs') assert.deepEqual(rows.filter(r => PROVED.some(w => r.includes(w))), [], table);
+  assert.deepEqual(weak(sql), before, 'a name alone takes nothing out of a text'); assert.deepEqual(heard(sql), [`CA ${B.mmsi}`, 'CA 366999080', `WA ${A.mmsi}`].sort());
+  assert.deepEqual([await shown(A.slug), await shown('sea-example-3')], [404, 404], 'nor is a second record with its registration shown'); assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(C)); assert.deepEqual(await barredPosts(db), ['daily-1']);
+  assert.deepEqual((await open(db)).map(n => n.key).sort(), OPEN); assert.deepEqual(await line(db, 'unsure-rows'), null, 'nothing is in doubt but the numbers themselves');
+  const job = (path, body) => call(e, 'POST', '/api/fleet/jobs/' + path, body), seen = {first_seen_at: NOW, last_seen_at: NOW};
+  assert.equal((await job('watch', {region: 'CA', run_id: 'r', rows: [[A.mmsi, null, null], ['366999777', A.name, null], ['366999778', null, A.cs]].map(([mmsi, ais_name, ais_call_sign]) => ({mmsi, vessel_id: null, match_method: 'ais-static-name', confidence: 0.5, status: 'candidate', ais_name, ais_call_sign, ...seen}))})).body.refused, 3, 'nobody collects it again');
+  // Everything else is signed for. The erase waits for the numbers, at every cron.
+  const sign = async () => { await call(e, 'POST', '/api/fleet/jobs/erasures', receipts(id)); await call(e, 'POST', '/api/fleet/jobs/erasures', receipts(id, {region: 'OR'})); for (const s of ['box-papers', 'feed-history', 'social-posts', 'shared-posts', 'unmatched-radios']) await call(e, 'POST', `/api/admin/fleet/erasures/${id}/receipt`, {store: s, removed: 0}); await eraseCron(e, Date.parse(LATER)); };
+  const state = async () => (await listErasures(db, LATER)).erasures.find(x => x.id === id), left = async () => (await state()).stores.filter(s => !s.done_at).map(s => s.store);
+  await sign(); assert.deepEqual([await left(), (await state()).finished_at], [['open-numbers'], null]); assert.deepEqual(weak(sql), before);
+
+  // He confirms them one by one on the erase's own page. Each time the deletion starts for that one, here and on our computer.
+  const confirm = key => call(e, 'POST', `/api/admin/fleet/erasures/${id}/confirm`, {only_this_boats: key});
+  for (const bad of [{}, {only_this_boats: 5}, {only_this_boats: OPEN[1], store: 'x'}]) assert.equal((await call(e, 'POST', `/api/admin/fleet/erasures/${id}/confirm`, bad)).status, 400); assert.equal((await confirm(`mmsi ${B.mmsi}`)).status, 409);
+  assert.equal((await confirm(`mmsi ${A.mmsi}`)).status, 200); assert.deepEqual(heard(sql), [`CA ${B.mmsi}`, 'CA 366999080']); assert.deepEqual(await left(), ['box-ais', 'box-archive', 'box-private-map', 'box-registry', 'box-schedules', 'feed-history', 'open-numbers'], 'all of our computer is looked through again');
+  assert.equal((await confirm(`mmsi ${A.mmsi}`)).status, 409, 'said once'); assert.deepEqual(weak(sql), before);
+  await confirm(`cs ${A.cs}`); assert.deepEqual(heard(sql), [`CA ${B.mmsi}`]);
+  await confirm(`name ${A.norm}`); assert.deepEqual(weak(sql), {message: 'Is [erased boat] going out?', note: undefined, run: 'slug: [erased boat] already taken', score: '{"why":[{"boat":"[erased boat]"}]}'}); assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(C));
+  await confirm(`reg ${A.reg}`); assert.ok(!sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(C), 'the second record goes with the registration'); await confirm('name OLDLANTERN');
+  assert.deepEqual(traces(sql), []); await sign(); assert.ok((await state()).finished_at); assert.equal((await state()).owner_text, OWNER_TEXT.erased);
+  // Or he signs that what is stored under them may stay. Then the text for the owner says that something is kept.
+  const other = setup(), o = env(other.db, other.bucket), its = (await erase(o, A, NOW, [])).value.id; await call(o, 'POST', '/api/fleet/jobs/erasures', receipts(its));
+  for (const s of ['box-papers', 'feed-history', 'social-posts', 'open-numbers']) assert.equal((await call(o, 'POST', `/api/admin/fleet/erasures/${its}/receipt`, {store: s, removed: 0})).status, 200); await eraseCron(o, Date.parse(LATER));
+  const [signed] = (await listErasures(other.db, LATER)).erasures; assert.ok(signed.finished_at); assert.equal(signed.owner_text, OWNER_TEXT.erased + OWNER_TEXT.left); assert.equal((await call(o, 'POST', `/api/admin/fleet/erasures/${its}/confirm`, {only_this_boats: OPEN[0]})).status, 409);
+  assert.ok(!JSON.stringify(dump(other.sql).fleet_erasure_jobs).includes(A.name), 'with his signature the line forgets the boat');
+});
+
+test('seventh review, 2: the preview says what the database knows of each number; nothing is confirmed by itself, and one that another boat has cannot be', {skip}, async () => {
+  const {sql, db, bucket} = setup(), e = env(db, bucket), path = `/api/admin/fleet/vessels/${A.id}/erase`, base = {confirm_name: A.name, cannot_be_undone: true};
+  radio(sql, 'WA', A.mmsi, {ais_name: 'QUIET HARBOR', first_seen_at: '2025-03-01T00:00:00.000Z'}); sql.prepare('UPDATE fleet_vessels SET call_sign=? WHERE id=?').run(A.cs, B.id);
+  const {numbers} = (await call(e, 'GET', path)).body, of = key => numbers.find(n => n.key === key), untouched = dump(sql);
+  assert.deepEqual(numbers.map(n => n.key).sort(), OPEN); assert.ok(numbers.every(n => !n.confirmed));
+  // Its own row, a fact, two radios and a trip; the other name; the oldest day.
+  assert.deepEqual(of(`mmsi ${A.mmsi}`), {key: `mmsi ${A.mmsi}`, kind: 'mmsi', value: A.mmsi, rows: 5, seen: ['QUIET HARBOR'], since: '2025-03-01T00:00:00.000Z', other_boat: false, confirmed: false});
+  assert.deepEqual([of(`cs ${A.cs}`).other_boat, of(`cs ${A.cs}`).seen], [true, [B.name]]); assert.ok(of(`name ${A.norm}`).rows >= 6, 'the texts count too');
+  assert.match(ERASE_COPY.number(of(`mmsi ${A.mmsi}`), 'March 1'), /^Radio number 366999001: 5 rows since March 1, also seen with QUIET HARBOR$/);
+  for (const [only, status] of [[[`cs ${A.cs}`], 409], [[`mmsi ${B.mmsi}`], 400], ['all', 400]]) assert.equal((await call(e, 'POST', path, {...base, only_this_boats: only})).status, status);
+  assert.deepEqual(dump(sql), untouched);
+  assert.equal((await call(e, 'POST', path, base)).status, 200); assert.deepEqual((await open(db)).map(n => n.key).sort(), OPEN, 'a form without the answer confirms nothing');
+  // It was free, and another boat has it by the time he confirms it.
+  const id = (await listErasures(db, NOW)).erasures[0].id, late = key => call(e, 'POST', `/api/admin/fleet/erasures/${id}/confirm`, {only_this_boats: key});
+  sql.prepare('UPDATE fleet_vessels SET state_reg=? WHERE id=?').run(A.reg, B.id); for (const key of [`reg ${A.reg}`, `cs ${A.cs}`]) assert.equal((await late(key)).status, 409, key);
+});
+
+test('seventh review, 3: his word travels with the list and its copy; an old copy has none, and no job can give it', {skip}, async () => {
+  const {sql, db, bucket} = setup(), e = env(db, bucket), only = [`mmsi ${A.mmsi}`], K = await listKey('mmsi', A.mmsi), N = await listKey('name', A.name), page = '/boats/x';
+  await erase(e, A, NOW, only); const {keys} = (await call(e, 'GET', '/api/fleet/jobs/do-not-collect')).body, copy = () => JSON.parse(bucket.store.get(LIST_COPY)).keys;
+  assert.deepEqual([keys[K][2], keys[N][2], copy()[K][2], copy()[N][2]], [true, false, true, false]);
+  assert.equal((await call(e, 'POST', '/api/fleet/jobs/do-not-collect', {keys: {[N]: ['name', keys[N][1], true]}})).status, 400); await call(e, 'POST', '/api/fleet/jobs/do-not-collect', {keys: {[N]: ['name', keys[N][1]]}});
+  assert.equal(sql.prepare('SELECT confirmed c FROM fleet_do_not_collect WHERE key=?').get(N).c, 0);
+  /** An old database without the list, and a copy of the list. */
+  const restore = async store => { const old = setup(); radio(old.sql, 'WA', A.mmsi); assert.equal(await restoredGuard(env(old.db, store), page), null); return old; };
+  const one = await restore(bucket); assert.deepEqual([heard(one.sql), weak(one.sql).message], [[`CA ${B.mmsi}`], `Is ${A.name} going out?`], 'what he had confirmed goes again, the rest waits'); assert.deepEqual((await open(one.db)).map(n => n.key).sort(), OPEN.filter(k => k !== only[0]));
+  const plain = fakeBucket([]); plain.store.set(LIST_COPY, JSON.stringify({schema_version: 1, keys: Object.fromEntries(Object.entries(copy()).map(([k, v]) => [k, v.slice(0, 2)]))}));
+  const two = await restore(plain); assert.deepEqual(heard(two.sql), [`CA ${B.mmsi}`, `WA ${A.mmsi}`]); assert.deepEqual((await open(two.db)).map(n => n.key).sort(), OPEN); assert.ok(!two.sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(A.id));
+  // The database goes back to just before he confirmed the name: the copy knows it.
+  sql.prepare('UPDATE fleet_do_not_collect SET confirmed=0').run(); assert.equal(await restoredGuard(e, page), null); assert.equal(sql.prepare('SELECT confirmed c FROM fleet_do_not_collect WHERE key=?').get(K).c, 1);
+});
+
+test('seventh review, 4: a confirmed number leaves a row that says another boat; a text is not searched for one', {skip}, async () => {
+  const {sql, db, bucket} = setup(); radio(sql, 'WA', '366999080', {ais_call_sign: A.cs, ais_name: 'QUIET HARBOR'});
+  insert(sql, 'fleet_reviews', {id: 'r-other', region: 'CA', kind: 'merge', subject_id: null, candidate_json: JSON.stringify({name: 'Quiet Harbor', keys: {mmsi: A.mmsi, uscg_doc: '9900555'}}), opened_at: T0});
+  insert(sql, 'advisor_messages', {id: 'm-says', contact_id: 'c', direction: 'in', channel: 'web', status: 'done', body: `Quiet Harbor, radio ${A.mmsi}`, created_at: T0});
+  const candidate = () => sql.prepare("SELECT candidate_json c FROM fleet_reviews WHERE id='r-other'").get()?.c, was = candidate(); await erase(env(db, bucket));
+  assert.ok(heard(sql).includes('WA 366999080')); assert.equal(candidate(), was); assert.deepEqual([await line(db, 'unsure-rows'), await line(db, 'unsure-texts')], [['fleet_ais_watch WA 366999080'], ['fleet_reviews r-other']]);
+  assert.equal(sql.prepare("SELECT body b FROM advisor_messages WHERE id='m-says'").get().b, 'Quiet Harbor, radio [erased boat]', 'the text itself stays');
+});
+
+test('seventh review, 2: a name that he confirms later leaves the records of a boat under a legal demand, and waits for the lawyer', {skip}, async () => {
+  const {sql, db, bucket} = setup({both: false}), e = env(db, bucket), note = () => sql.prepare("SELECT before_json b FROM fleet_changes WHERE id='c-held'").get().b; fill(sql, B); sql.prepare('UPDATE fleet_vessels SET operator_id=NULL WHERE id=?').run(B.id);
+  insert(sql, 'fleet_changes', {id: 'c-held', vessel_id: B.id, kind: 'renamed', before_json: JSON.stringify(`Beside ${A.name}`), after_json: 'null', detected_at: T0}); await legalDemand(db, B.id, {reason: 'Letter'}, ADMIN, NOW);
+  const id = (await erase(e, A, NOW, [])).value.id, stores = async () => (await listErasures(db, NOW)).erasures[0].stores.filter(s => !s.done_at).map(s => s.store); assert.ok(!(await stores()).includes('held-records'));
+  assert.equal((await call(e, 'POST', `/api/admin/fleet/erasures/${id}/confirm`, {only_this_boats: `name ${A.norm}`})).status, 200); assert.ok((await stores()).includes('held-records')); assert.equal(note(), `"Beside ${A.name}"`);
+  await legalDemand(db, B.id, {release: true}, ADMIN, NOW); await eraseCron(e, Date.parse(NOW)); assert.equal(note(), '"Beside [erased boat]"');
+});
+
+test('seventh review, 5: a photo that belongs to no boat, or that is not there, makes its post a shared one', {skip}, async () => {
+  const {sql, db, bucket} = setup(); sql.exec("INSERT INTO advisor_media SELECT 'media-none',contact_id,NULL,kind,mime,bytes,'k',sha256,created_at FROM (SELECT * FROM advisor_media WHERE id='media-a')".replace('INSERT INTO advisor_media SELECT', 'INSERT INTO advisor_media(id,contact_id,boat_id,kind,mime,bytes,r2_key,sha256,created_at) SELECT'));
+  const post = (id, photos, drawn) => { insert(sql, 'advisor_posts', {id, kind: 'photo', region: 'morro-bay', boat_id: A.boat, media_json: JSON.stringify(photos), caption: 'Calm', targets_json: '[]', created_by: 'x', created_at: T0, updated_at: T0}); if (drawn) insert(sql, 'job_state', {key: 'advisor.graphic.' + id, value: JSON.stringify({media_ids: drawn}), updated_at: T0}); bucket.store.set(`advisor/posts/${id}/a.jpg`, 'x'); };
+  post('p-own', ['media-a'], ['media-a']); post('p-none', ['media-a', 'media-none']); post('p-drawn', ['media-a'], ['media-none']); post('p-lost', ['media-gone']);
+  await erase(env(db, bucket)); assert.deepEqual(await line(db, 'shared-posts'), ['p-drawn', 'p-lost', 'p-none']);
+  assert.deepEqual([...bucket.store.keys()].filter(k => k.startsWith('advisor/posts/')).sort(), ['p-drawn', 'p-lost', 'p-none'].map(id => `advisor/posts/${id}/a.jpg`));
 });
 
 test('the Worker and the Python collectors decide alike', {skip}, async () => {

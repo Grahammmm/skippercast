@@ -37,7 +37,9 @@ A = {"id": id32("CA:uscg:9900001"), "slug": "sea-example", "name": "Sea Example"
 B = {"id": id32("CA:uscg:9900002"), "slug": "sea-example-ii", "name": "Sea Example II", "norm": "SEAEXAMPLE2", "doc": "9900002", "mmsi": 366999002, "cs": "WZZ9902"}
 NEW_MMSI = 366999555
 SUBJECT = "subject-example-01"
-KEYS = {dnc.key(k, v): (k, SUBJECT) for k, v in {"vessel": A["id"], "doc": A["doc"], "mmsi": str(A["mmsi"]), "cs": A["cs"], "name": A["name"]}.items()}
+# The list after an erase in which a person confirmed every number and name; OPEN_KEYS: he confirmed none, or the copy is an old one.
+KEYS = {dnc.key(k, v): (k, SUBJECT, True) for k, v in {"vessel": A["id"], "doc": A["doc"], "mmsi": str(A["mmsi"]), "cs": A["cs"], "name": A["name"]}.items()}
+OPEN_KEYS = {k: v[:2] for k, v in KEYS.items()}
 WORDS = [A["id"], A["doc"], str(A["mmsi"]), A["cs"], "Sea Example\"", "Sea Example<", "SEA EXAMPLE\"", "sea-example\"", "sea-example.", "sea-example-sh", "Sea Example (", "SEAEXAMPLE\""]
 
 
@@ -107,7 +109,7 @@ def fill(var: Path, tmp: Path) -> None:
         state.db.execute("INSERT INTO cells VALUES(?,?,?)", (f"cell{n}", "2026", "x"))
     state.close()
     write_json(ais / "validation" / "labels.json", {"region": "CA", "trips": [{"id": id32(b["slug"]), "vessel_id": b["id"], "mmsi": str(b["mmsi"])} for b in (A, B)]})
-    write_json(ais / "validation" / "report.json", {"trips": 2})
+    write_report(ais / "validation")
     for b in (A, B):
         validate._copy(ais / "validation" / f"{id32(b['slug'])}.sqlite", [fix(b)])
     for b in (A, B):
@@ -198,6 +200,7 @@ def test_every_store_on_the_box_is_cleared_and_the_other_boat_stays(box, tmp_pat
             assert path in after and any(w in after[path] for w in (str(B["mmsi"]), B["id"], "t-" + B["slug"], B["doc"])), path
     ais = box / "CA" / "ais"
     assert len(list(AisStore(ais).read_positions(0, T0 * 2))) == 3
+    assert not list((ais / "validation").glob("report.*"))
     assert [p.stem for p in (ais / "sheets").iterdir()] == [sheet(B)["trip_id"]] and not list((box / "CA" / "grounds" / "zones").iterdir()), "built from the boat too"
     state = State(ais / "state.sqlite")
     assert state.aggregate_rebuilds() == {"2026": "grid"}, "the season's cells are counted again without it"
@@ -270,17 +273,20 @@ def test_a_missing_archive_disk_is_not_a_clean_archive(box, tmp_path):
 
 
 def test_a_static_report_gives_away_a_number_the_list_lacks(box, tmp_path):
+    """Nobody has confirmed the new number, so what is stored under it alone is for a person."""
     AisStore(box / "CA" / "ais").write([], [fix({"mmsi": NEW_MMSI})], [static(A, NEW_MMSI, call_sign=A["cs"])])
     erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
-    assert holding(tmp_path, [str(NEW_MMSI)]) == []
+    ais = AisStore(box / "CA" / "ais")
+    assert not list(ais.read_statics(0, T0 * 2)) and len(list(ais.read_positions(0, T0 * 2, table="discovery"))) == 1 and by_hand(box) == {("box-ais", "2026-10-05.sqlite"): 1}
 
 
 def test_the_two_copies_of_the_list_make_each_other_whole(box):
     dnc.add("CA", KEYS)
     worker = FakeWorker(keys={})   # the database was restored from before the erase
     erase.run("CA", worker, settle=0)
-    assert {k: tuple(v) for k, v in worker.keys.items()} == KEYS
-    extra = {dnc.key("mmsi", str(NEW_MMSI)): ("mmsi", SUBJECT)}
+    assert {k: tuple(v) for k, v in worker.keys.items()} == OPEN_KEYS, "this computer cannot say that a number is confirmed"
+    assert not any(v[2] for v in dnc.load("CA").keys.values())
+    extra = {dnc.key("mmsi", str(NEW_MMSI)): ("mmsi", SUBJECT, True)}
     erase.run("CA", FakeWorker(keys={**KEYS, **extra}), settle=0)
     assert dnc.load("CA").keys == {**KEYS, **extra}
 
@@ -365,7 +371,7 @@ def test_review_4_a_name_alone_deletes_no_row_and_no_radio_with_another_number(b
 
 
 def test_review_4_an_operator_erased_with_his_boat_goes_and_a_substitute_is_only_a_mention(box):
-    keys = {**KEYS, dnc.key("operator", OP): ("operator", SUBJECT)}
+    keys = {**KEYS, dnc.key("operator", OP): ("operator", SUBJECT, True)}
     ops = [{"op": "operator.upsert", "id": OP, "name": "Sea Example Sportfishing", "phone": "555-0100"}, {"operator_id": OP, "name": "Office"},
            {"op": "vessel.upsert", "id": B["id"], "name": B["name"], "operator_id": OP}, {"boat_name": B["name"], "substitute_vessel": A["name"], "date": "2026-10-04"}]
     path = box / "CA" / "runs" / "r1" / "ops.jsonl"
@@ -413,7 +419,7 @@ def test_review_7_short_texts_are_found_by_whole_words_and_a_doubt_is_for_a_pers
 
 
 def test_review_7_a_one_word_name_can_be_a_fish(box):
-    keys = {dnc.key(k, v): (k, SUBJECT) for k, v in (("name", "Halibut"), ("doc", A["doc"]), ("vessel", A["id"]))}
+    keys = {dnc.key(k, v): (k, SUBJECT, True) for k, v in (("name", "Halibut"), ("doc", A["doc"]), ("vessel", A["id"]))}
     rows = [{"boat": "Halibut", "count": 3}, {"boat": B["name"], "fish": {"halibut": 2}, "best": "Halibut", "note": "nice halibut today"}, {"boat": B["name"], "note": "tied up beside F/V Halibut today"}]
     path = box / "CA" / "reports" / "counts.json"
     write_json(path, rows)
@@ -424,7 +430,7 @@ def test_review_7_a_one_word_name_can_be_a_fish(box):
 
 
 def test_third_review_4_a_one_word_name_behind_aboard_the_is_the_boat():
-    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT)})
+    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT, True)})
     assert [[sure for *_, sure in listed.found(t)] for t in ("We went aboard the Halibut", "Halibut is slow. Ask Pat", "Any halibut today?")] == [[True], [False], []]
 
 
@@ -488,7 +494,7 @@ def test_second_review_1_a_database_named_after_the_boat(box):
 @pytest.mark.parametrize("name", ["Sea Example of the Far North", "Sea Example of the Far North Bay II", " ".join("ABCDEFGHJKLMNOPQRSTU"), " ".join(["Example"] * 15)])
 def test_second_review_7_a_long_name_is_found_inside_a_sentence(box, name):
     assert len(name.split()) >= 6 and len(name) <= dnc.MAX_NAME
-    keys = {dnc.key(k, v): (k, SUBJECT) for k, v in (("name", name), ("doc", A["doc"]), ("vessel", A["id"]))}
+    keys = {dnc.key(k, v): (k, SUBJECT, True) for k, v in (("name", name), ("doc", A["doc"]), ("vessel", A["id"]))}
     folder = box / "CA" / "reports"
     folder.mkdir()
     (folder / "note.txt").write_text(f"We met the {name} at noon and went home\n", encoding="utf-8")
@@ -503,7 +509,7 @@ def test_second_review_7_a_long_name_is_found_inside_a_sentence(box, name):
 
 
 def test_second_review_7_a_short_name_after_the_is_found_as_before():
-    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT)})
+    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT, True)})
     assert listed._prose("we went out aboard the Halibut today") and not listed._prose("we went out for some halibut today")
 
 
@@ -681,9 +687,9 @@ def test_fourth_review_2_only_a_worksheet_of_the_boat_goes(box):
                  (id32("no departure") + ".json", {"trip_id": sheet(A)["trip_id"], "minutes": [[AT, 5]]})])
     for name, doc in docs.items():
         write_json(folder / name, doc)
-    left = {k: v for k, v in docs.items() if k not in (named(A)[0], named({"mmsi": NEW_MMSI})[0])}
+    left = {k: v for k, v in docs.items() if k != named(A)[0]}   # nobody has confirmed the new radio
     left["batch.json"] = {"trips": [sheet(B), sheet(unknown)]}
-    asked = {named(unknown)[0]: 1, "batch.json": 1, "both.json": 1, id32("no departure") + ".json": 1}
+    asked = {named(unknown)[0]: 1, named({"mmsi": NEW_MMSI})[0]: 1, "batch.json": 1, "both.json": 1, id32("no departure") + ".json": 1}
     for _ in range(2):
         done = erase.run("CA", worker, settle=0)["stores"]["box-ais"]
         assert {p.name: json.loads(p.read_text()) for p in folder.iterdir()} == left
@@ -806,7 +812,7 @@ def test_fifth_review_a_name_that_a_namesake_has_too_proves_nothing_by_itself(bo
 
 
 def test_fifth_review_what_counts_as_proof_and_what_is_a_doubt():
-    listed, number = dnc.DoNotCollect({**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT)}), {"mmsi": str(A["mmsi"])}
+    listed, number = dnc.DoNotCollect({**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT, True)}), {"mmsi": str(A["mmsi"])}
     listed.watched = frozenset({NAMESAKE["mmsi"]})
     shared = {dnc.sign("mmsi", A["mmsi"]), dnc.sign("name", A["name"])}
     for row, whose, also in [({"vessel_id": A["id"], "name": "Other"}, "listed", ()), ({"uscg_doc": A["doc"], "mmsi": "366999777"}, "listed", ()), (number, "listed", ()), ({**number, "name": "Full day"}, "listed", ()),
@@ -818,6 +824,15 @@ def test_fifth_review_what_counts_as_proof_and_what_is_a_doubt():
         listed.shared = set(also)
         listed.learned.clear()
         assert listed.whose(row) == whose, row
+
+
+def write_report(checks, edit=lambda doc: doc, text=lambda md: md):
+    """The classifier's report as the program writes it, measured over two trips; ``edit`` and ``text`` change it."""
+    doc = validate.report(load_region("CA"), checks / "none")
+    doc["coverage"].update(ports={"morro-bay": 2}, modes={"transit": 2}, months={"2026-10": 2}, labelled_share=[0.5, 1.0])
+    doc["labels"] = {"admin": 2}
+    write_json(checks / "report.json", edit(doc))
+    (checks / "report.md").write_text(text(validate.markdown(doc)), encoding="utf-8")
 
 
 def test_fourth_review_cached_pages_and_results_of_others_stay(box):
@@ -834,7 +849,7 @@ def test_fourth_review_cached_pages_and_results_of_others_stay(box):
     write_json(zones / "zones-y.json", {"zones": [{"mmsi": B["mmsi"]}]})
     write_json(zones / "notes.json", {"remark": "call Pat"})
     write_json(checks / "labels.json", {"trips": [{"vessel_id": A["id"], "mmsi": str(A["mmsi"])}]})
-    write_json(checks / "report.json", {"trips": 2, "by_port": {"morro-bay": {"precision": 0.812345678}}})
+    write_report(checks)
     (checks / "report.md").write_text(f"trip {id32('of another boat')}: 0.8\n", encoding="utf-8")
     for _ in range(2):
         erase.run("CA", Unsigned(stores=["box-ais", "box-private-map", "box-registry"]), settle=0)
@@ -846,7 +861,7 @@ def test_fourth_review_cached_pages_and_results_of_others_stay(box):
 
 
 def test_fourth_review_a_registration_that_passed_teaches_the_list_nothing():
-    keys = {**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT)}
+    keys = {**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT, True)}
     for who, names, learned in (({"reg": "CF1234ZZ", "doc": B["doc"], "mmsi": str(B["mmsi"])}, [B["name"]], False), ({"reg": "CF1234ZZ", "mmsi": str(B["mmsi"])}, [B["name"]], False),
                                 ({"reg": "CF1234ZZ", "mmsi": str(NEW_MMSI)}, [A["name"]], False), ({"doc": A["doc"], "mmsi": str(NEW_MMSI)}, ["Quiet Harbor"], True)):
         listed = dnc.DoNotCollect(keys)
@@ -920,13 +935,12 @@ def test_sixth_review_4_the_research_run_deletes_no_page_and_asks_with_the_files
     ({"keys": {"mmsi": NUMBER}, "name": A["name"], "facts": [{"field": "name", "value": "Other Boat"}]}, "mixed"),
     ({"keys": json.dumps({"mmsi": NUMBER}), "facts": json.dumps([{"field": "hull_id", "value": "ZZZ00002B123"}])}, "mixed"),   # as a table has them
     ({"mmsi": [NUMBER], "uscg_doc": [B["doc"]]}, "mixed"),
-    ({"boat": A["name"], "radio": str(B["mmsi"])}, "ask"),   # a number in a field nobody knows
-    ({"mmsi": NUMBER, "second radio": B["mmsi"]}, "ask"),
+    ({"boat": A["name"], "radio": str(B["mmsi"])}, "listed"),   # a number in a field nobody knows: his word counts (the seventh review)
     ({"boat": A["name"], "keys": {"uscg_doc": A["doc"]}, "facts": [{"field": "mmsi", "value": NUMBER}]}, "listed"),
     ({"boat": A["name"], "count": 366, "day": "2026-10-04"}, "listed"),
 ])
 def test_sixth_review_sibling_a_record_is_judged_by_every_value_it_holds(row, whose):
-    assert dnc.DoNotCollect({**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT)}).whose(row) == whose
+    assert dnc.DoNotCollect({**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT, True)}).whose(row) == whose
 
 
 @pytest.mark.parametrize("name, doc", [
@@ -951,10 +965,9 @@ def test_sixth_review_sibling_what_stands_in_a_record_under_a_number_or_damaged_
     assert [r["near"] for r in json.loads(path.read_text())] == [near] and by_hand(box)
 
 
-@pytest.mark.parametrize("path", [f"inputs/{B['doc']}.json", f"reports/{B['mmsi']}.json", f"runs/r1/profiles/{B['id']}.json"])
-def test_sixth_review_sibling_a_file_named_after_another_boat_stays(box, path):
-    """Nothing in it but the name, which a namesake has too."""
-    doc = {"name": A["name"], "length_ft": 50}
+def test_sixth_review_sibling_a_file_named_after_another_document_number_stays(box):
+    """Nothing in it but the name: the look through all files reads the number as the record's own."""
+    path, doc = f"inputs/{B['doc']}.json", {"name": A["name"], "length_ft": 50}
     write_json(box / "CA" / path, doc)
     erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
     assert json.loads((box / "CA" / path).read_text()) == doc and by_hand(box) == {("box-registry", Path(path).name): 1}
@@ -985,6 +998,101 @@ def test_sixth_review_sibling_a_copy_of_the_feeds_is_judged_by_what_the_region_k
     listed = dnc.DoNotCollect(KEYS)
     erase.look_through(erase._region_files(tmp_path / "elsewhere" / "CA"), listed)
     assert listed.blind and listed.whose({"boat": A["name"]}) == "ask"
+
+
+# ---------------------------------------------------------------- the seventh independent review (AGE-7726): a person confirms the weak numbers
+
+def test_seventh_review_1_what_nobody_confirmed_stays_and_goes_when_he_confirms_it(box, tmp_path):
+    fill(box, tmp_path)
+    worker, before = Unsigned(keys=OPEN_KEYS, stores=erase.STORES), {w for w in WORDS if holding(tmp_path, [w])}
+    for _ in range(2):
+        done = erase.run("CA", worker, settle=0)["stores"]
+        assert holding(tmp_path, [A["id"], A["doc"]]) == [], "its id and document number prove what they stand in"
+        assert {w for w in before if holding(tmp_path, [w])} >= {str(A["mmsi"]), "Sea Example<", "sea-example-sh"} and len(list(AisStore(box / "CA" / "ais").read_positions(0, T0 * 2))) == 6
+        assert all(r["remaining"] == 0 and r["undecided"] for r in done.values()) and worker.stores == list(erase.STORES), "each store waits for a person"
+        assert {"2026-10-05.sqlite", "watch.json", "batch-001.md", "page.body", "boat-pages.json", f"{sheet(A)['trip_id']}.json"} <= {name for _, name in by_hand(box)}
+    with pytest.raises(confirm.ConfirmError):   # and nobody collects it again
+        confirm.add("CA", "worker", B["id"], str(A["mmsi"]), confirm.METHODS[0], "2026-10-01", "ref", lambda: {B["id"]: str(A["mmsi"])})
+    AisStore(box / "CA" / "ais").write([fix(A, 7)], [], [static(A)])
+    assert len(list(AisStore(box / "CA" / "ais").read_positions(0, T0 * 2))) == 6
+    # He confirms them on the erase's own page: the list says so, and the same stores are cleared.
+    worker.keys = {k: list(v) for k, v in KEYS.items()}
+    erase.run("CA", worker, settle=0)
+    assert holding(tmp_path) == []
+
+
+def test_seventh_review_1_each_number_counts_for_itself(box):
+    path, rows = box / "CA" / "inputs" / "rows.json", [{"mmsi": NUMBER, "count": 1}, {"call_sign": A["cs"], "count": 2}, {"boat": A["name"], "count": 3}, {"boat": A["name"], "uscg_doc": A["doc"]}]
+    note, near = path.with_name("note.txt"), path.with_name("theirs.json")   # in another boat's row the value or the key that is the name
+    for kind, left in (("mmsi", rows[1:3]), ("cs", [rows[0], rows[2]]), ("name", rows[:2])):
+        write_json(path, rows)
+        write_json(near, [{"boat": B["name"], "uscg_doc": B["doc"], "near": A["name"], "counts": {A["name"]: 3}}])
+        note.write_text(f"{A['name']}, radio {NUMBER}, call {A['cs']}\n", encoding="utf-8")
+        erase.run("CA", FakeWorker(keys={k: v if v[0] == kind else v[:2] for k, v in KEYS.items()}, stores=["box-registry"]), settle=0)
+        assert json.loads(path.read_text()) == left and by_hand(box)[("box-registry", "rows.json")] == 2, kind
+        assert json.loads(near.read_text()) == [{"boat": B["name"], "uscg_doc": B["doc"], **({} if kind == "name" else {"near": A["name"], "counts": {A["name"]: 3}})}] or kind == "name" and A["name"] not in near.read_text().replace(B["name"], "")
+        assert note.read_text() == f"{A['name']}, radio {NUMBER}, call {A['cs']}\n".replace({"mmsi": NUMBER, "cs": A["cs"], "name": A["name"]}[kind], erase.GONE)
+        (box / "CA" / erase.BY_HAND).unlink()
+
+
+def test_seventh_review_3_only_the_workers_list_says_what_is_confirmed(box):
+    path, number = box / "CA" / "do-not-collect.json", dnc.key("mmsi", NUMBER)
+    dnc.add("CA", KEYS)
+    assert json.loads(path.read_text())["keys"][number] == ["mmsi", SUBJECT, True] and dnc.load("CA").confirmed("mmsi", NUMBER)
+    worker = FakeWorker(keys=OPEN_KEYS)   # he has confirmed nothing there: a list on this computer that says more is not believed
+    erase.run("CA", worker, settle=0)
+    assert not dnc.load("CA").confirmed("mmsi", NUMBER) and dnc.load("CA").refuses(mmsi=NUMBER)
+    del worker.keys[number]   # nor when the Worker has lost the number: it gets it back without his word
+    dnc.add("CA", KEYS)
+    erase.run("CA", worker, settle=0)
+    assert worker.keys[number] == ["mmsi", SUBJECT] and not dnc.load("CA").confirmed("mmsi", NUMBER)
+    path.write_text(json.dumps({"schema_version": 1, "keys": {k: list(v) for k, v in OPEN_KEYS.items()}}), encoding="utf-8")   # an old copy
+    assert dnc.load("CA").whose({"mmsi": NUMBER}) == "ask" and dnc.load("CA").whose({"uscg_doc": A["doc"]}) == "listed"
+    for bad in ("yes", 1, None):
+        path.write_text(json.dumps({"schema_version": 1, "keys": {number: ["mmsi", SUBJECT, bad]}}), encoding="utf-8")
+        with pytest.raises(dnc.DoNotCollectError):
+            dnc.load("CA")
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_seventh_review_4_a_row_that_says_another_boat_stays_and_a_text_is_not_searched_for_one(box, confirmed):
+    """Findings 1 to 3: a sentence in a note, a field nobody knows and the name of a file say another boat. For those his word counts."""
+    ais, folder = AisStore(box / "CA" / "ais"), box / "CA" / "inputs"
+    ais.write([fix(A)], [], [])
+    (box / "CA" / "reports").mkdir()
+    (box / "CA" / "reports" / "note.txt").write_text(f"Other Boat, radio {NUMBER}\n", encoding="utf-8")
+    write_json(folder / "rows.json", [{"mmsi": NUMBER, "skipper_vessel": "Other Boat"}])
+    write_json(folder / "other-boat.json", [{"mmsi": NUMBER, "length_ft": 50}])
+    erase.run("CA", FakeWorker(keys=KEYS if confirmed else OPEN_KEYS, stores=["box-ais", "box-registry"]), settle=0)
+    assert len(list(ais.read_positions(0, T0 * 2))) == (0 if confirmed else 1)
+    assert [len(json.loads((folder / name).read_text())) for name in ("rows.json", "other-boat.json")] == ([0, 0] if confirmed else [1, 1])
+    assert {name for _, name in by_hand(box)} == ({"note.txt"} if confirmed else {"note.txt", "rows.json", "other-boat.json", "2026-10-05.sqlite"})
+    # A row that itself says another boat stays all the same, and with it whatever is stored under the number alone.
+    ais.write([fix(A, 3)], [], []) if not confirmed else None
+    rows = [{"mmsi": NUMBER, "boat": "Other Boat"}, {"mmsi": NUMBER, "count": 3}]
+    write_json(folder / "rows.json", rows)
+    erase.run("CA", FakeWorker(keys=KEYS if confirmed else OPEN_KEYS, stores=["box-registry"]), settle=0)
+    assert json.loads((folder / "rows.json").read_text()) == rows and by_hand(box)[("box-registry", "rows.json")] == 2
+
+
+@pytest.mark.parametrize("edit, text, left", [
+    (lambda doc: doc, lambda md: md, set()),
+    (lambda doc: doc, lambda md: "Other Boat: 0.8\n", {"report.md"}),   # the finding
+    (lambda doc: doc, lambda md: md + "Other Boat was slow\n", {"report.md"}),
+    (lambda doc: {**doc, "note": 3}, lambda md: md, {"report.md", "report.json"}),
+    (lambda doc: {**doc, "labels": {"Other Boat": 2}}, lambda md: md, {"report.md", "report.json"}),
+    (lambda doc: {**doc, "split": "Other Boat"}, lambda md: md, {"report.md", "report.json"}),
+    (lambda doc: {"trips": 2}, lambda md: md, {"report.md", "report.json"}),
+])
+def test_seventh_review_6_only_a_report_exactly_as_the_program_writes_it_goes(box, edit, text, left):
+    checks = box / "CA" / "ais" / "validation"
+    write_json(checks / "labels.json", {"trips": [{"vessel_id": A["id"], "mmsi": NUMBER}]})
+    write_report(checks, edit, text)
+    before = {p.name: p.read_text() for p in checks.glob("report.*")}
+    for _ in range(2):
+        erase.run("CA", Unsigned(stores=["box-ais"]), settle=0)
+        assert {p.name: p.read_text() for p in checks.glob("report.*")} == {k: v for k, v in before.items() if k in left}
+        assert {name for _, name in by_hand(box)} == left
 
 
 # ---------------------------------------------------------------- each collector is fed the boat again

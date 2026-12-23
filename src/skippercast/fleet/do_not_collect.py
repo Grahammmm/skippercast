@@ -13,8 +13,9 @@ The rule: a listed vessel id, document number, state registration, hull id, MMSI
 listed name refuses it too, unless the row carries a document number or hull id and the listed boat has one on
 the list as well: then it is another boat with the same name.
 
-An erase goes by the same rule but may delete nothing on a guess (``whose``, ``found``): a listed name beside a number the
-list does not have is a namesake, or the boat under a new number, and that is for a person to say.
+An erase goes by the same list but may delete nothing on a guess (``whose``). An entry is ``[kind, subject, confirmed]``: ``confirmed`` says that a
+person knows this radio number, call sign, registration or name to be only this boat's. Without it, as in an old copy of the list, it deletes
+nothing. Only the Worker's list can say so; whether a row is refused does not depend on it.
 """
 from __future__ import annotations
 
@@ -53,8 +54,6 @@ _NUMERAL = re.compile(r"(?:[ivx]+|\d+|jr)", re.I)
 _FIELDS = {"doc": ("uscg_doc", "official_number", "official_no"), "reg": ("state_reg",), "hin": ("hull_id", "hin"), "mmsi": ("mmsi",), "cs": ("call_sign", "ais_call_sign", "callsign"),
            "vessel": ("vessel_id",)}
 _NAMES = ("name", "name_norm", "boat", "boat_name", "vessel_name", "ais_name", "substitute_vessel")
-# A radio number or a hull number, wherever it stands.
-_NUMBER = re.compile(r"[2-7]\d{8}|(?=.*\d)[A-Z]{3}[A-Z0-9]{9}")
 # Words beside a name that are not part of it ("aboard the Sea Example"), words that say a boat follows, and words that make it a firm's name.
 _BESIDE = frozenset("a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday".split())
 _BOAT = frozenset("aboard boat captain capt fv mv v vessel".split())
@@ -103,6 +102,14 @@ def _unslug(part: str) -> str:
     return re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(part)))
 
 
+def _said(text: str) -> list[str]:
+    """The names that a whole value can be: the parts of an address, a site's name for a boat as words, or the text itself."""
+    if _URL.fullmatch(text):
+        parts = urlsplit(text)
+        return [_unslug(p) for p in re.split(r"[/?&=#]", f"{parts.path}?{parts.query}") if p]
+    return [text.replace("-", " ") if _SLUG.fullmatch(text) else text]
+
+
 _norm = lru_cache(maxsize=200_000)(name_norm)   # the words of a page come again and again
 
 
@@ -138,22 +145,31 @@ def _firsts(who: Mapping[str, list[str]]) -> dict[str, str | None]:
     return {kind: next(iter(values), None) for kind, values in who.items()}
 
 
+Entry = tuple[str, str, bool]
+
+
+def _entry(value: Iterable[Any]) -> Entry:
+    """An entry of the list. An old one has no third value: nobody has confirmed it."""
+    kind, subject, *confirmed = value
+    return kind, subject, confirmed == [True]
+
+
 class DoNotCollect:
     def __init__(self, keys: Mapping[str, Iterable[str]] = {}):
-        self.keys = {k: tuple(v) for k, v in keys.items()}
-        self.learned: dict[str, tuple[str, str]] = {}
+        self.keys = {k: _entry(v) for k, v in keys.items()}
+        self.learned: dict[str, Entry] = {}   # never confirmed
         self._kinds: dict[str, set[str]] = {}
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
         self.shared: set[tuple[str, str]] = set()   # for an erase: numbers and names (``sign``) that a record in the files looked at gives to another boat
         self.radios: set[str] = set()   # for an erase: every radio number in those files
-        self.gives: list[Mapping[str, Any]] = []   # for an erase: records that say the boat beside a radio number the list lacks
+        self.gives: set[str] = set()   # for an erase: radio numbers in records that say the boat
         self.clean: set[tuple[Path, int, int]] = set()   # for an erase: texts of this run in which nothing was found
         self.blind = False   # for an erase: a file could not be read, so nobody knows what it gives to another boat
         self.unread: set[Path] = set()   # for an erase: those files
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
         self.noting: Callable[[Path], None] | None = None   # for an erase: puts such a file on the person's list before it changes
-        for kind, subject in self.keys.values():
+        for kind, subject, _ in self.keys.values():
             self._kinds.setdefault(subject, set()).add(kind)
 
     def __bool__(self) -> bool:
@@ -165,10 +181,20 @@ class DoNotCollect:
         found = self.keys.get(key(kind, str(value))) or self.learned.get(key(kind, str(value)))
         return found[1] if found and found[0] == kind else None
 
-    def _is_name(self, plain: str) -> bool:
-        """``_subject`` for a name that is in its comparison form already."""
+    def _name(self, plain: str) -> Entry | None:
+        """The entry of a name that is in its comparison form already."""
         digest = hashlib.sha256(f"do-not-collect|name|{plain}".encode()).hexdigest() if plain and self.keys else ""
-        return (self.keys.get(digest) or self.learned.get(digest) or ("",))[0] == "name"
+        found = self.keys.get(digest) or self.learned.get(digest)
+        return found if found and found[0] == "name" else None
+
+    def confirmed(self, kind: str, value: Any) -> bool:
+        """Whether a person said that this listed number or name is only this boat's."""
+        return bool(self._subject(kind, value)) and self.keys.get(key(kind, str(value)), ("", "", False))[2]
+
+    def _sure(self, signs: Iterable[tuple[str, Any]]) -> bool:
+        """Whether a person confirmed one of these listed numbers or names, and every file can be read and gives none of them to another boat."""
+        signs = list(signs)
+        return not self.blind and any(self.confirmed(*s) for s in signs) and not any(sign(*s) in self.shared for s in signs)
 
     def refuses(self, *, names: Iterable[str | None] = (), **who: Any) -> bool:
         """True when a row about this boat may not be kept. ``who`` holds values by kind (``doc``, ``mmsi``, ...)."""
@@ -176,7 +202,7 @@ class DoNotCollect:
         if subject:   # a new number or name beside a listed document or hull number is that boat's too; beside a registration it can be another's
             for kind, value in [*((k, who.get(k)) for k in STRONG), *(("name", n) for n in names)]:
                 if value and _normal(kind, str(value)) and key(kind, str(value)) not in self.keys:
-                    self.learned[key(kind, str(value))] = (kind, subject)
+                    self.learned[key(kind, str(value))] = (kind, subject, False)
             return True
         if any(self._subject(k, who.get(k)) for k in STRONG):
             return True
@@ -225,14 +251,13 @@ class DoNotCollect:
 
         1. the boat's vessel id, document or hull number, when no second one of that kind stands beside it: these stay with a boat for good
            (or the id of an operator who had no other boat);
-        2. its radio number, call sign or state registration, which can pass to another boat, when nothing says another boat beside it: not
-           the record (``_another``), and none of the files looked at (``shared``, what a record gives to another boat or another name);
-        3. its name and no number at all, when no file looked at has another boat of that name (``shared``).
+        2. its radio number, call sign or state registration, or its name and no number at all, that a person confirmed to be only this boat's
+           (``confirmed``), when nothing says another boat beside it: not the record (``_another``), and none of the files looked at (``shared``,
+           what a record gives to another boat or another name).
 
-        For 2 and 3 a radio or hull number in a field nobody knows is a doubt too.
-
-        Everything else that says the boat is a doubt: it stays as it is, and a person looks at it. "mixed": another boat's id, number or name
-        stands beside the listed number. "ask": any other doubt. "other": it is another boat's, or a namesake's. None: it says no boat."""
+        Everything else that says the boat stays as it is, and a person looks at it. "mixed": another boat's id, number or name stands beside the
+        listed number. "ask": nobody has confirmed it, or any other doubt. "other": it is another boat's, or a namesake's. None: it says no boat.
+        Texts, fields nobody knows and the names of files are not searched for another boat: that is what his word is for."""
         who, names = self._identity(row, _NAMES[:-1])   # a substitute boat is only mentioned
         if row.get("subject_id") and not row.get("vessel_id"):   # a review says its boat that way
             who["vessel"] = [str(row["subject_id"])]
@@ -240,9 +265,8 @@ class DoNotCollect:
             if proved:
                 self.refuses(names=names, **_firsts(who))   # what stands beside a listed document or hull number is learned
             return "listed" if proved else "mixed"
-        stray = any(f not in NUMBERS and isinstance(v, (str, int)) and _NUMBER.fullmatch(str(v).strip()) and not self.whole(v) for f, v in row.items())
         if hits := [(k, v) for k in PASSING for v in who[k] if self._subject(k, v)]:
-            return "mixed" if self._another(who, names) else "ask" if self.blind or stray or any(sign(k, v) in self.shared for k, v in hits) else "listed"
+            return "mixed" if self._another(who, names) else "listed" if self._sure(hits) else "ask"
         subjects, numbers = [s for n in names if (s := self._subject("name", n))], any(who.values())
         if not numbers and self._subject("operator", row.get("id")):
             return "listed"
@@ -252,7 +276,8 @@ class DoNotCollect:
             return "other" if numbers or names else None
         if any(map(self.is_watched, who["mmsi"])) or any(who[k] and all(k in self._kinds.get(s, ()) for s in subjects) for k in PERMANENT):
             return "other"
-        return "ask" if numbers or stray or self.blind or any(n and not is_trip(n) and (not self._subject("name", n) or sign("name", n) in self.shared) for n in names) else "listed"
+        names = [n for n in names if not is_trip(n)]
+        return "listed" if not numbers and len(subjects) == len(names) and self._sure(("name", n) for n in names) else "ask"
 
     def note(self, row: Mapping[str, Any]) -> None:
         """Before an erase judges anything: what this record says about numbers and names that can pass to another boat."""
@@ -260,24 +285,30 @@ class DoNotCollect:
         if row.get("subject_id") and not who["vessel"]:
             who["vessel"] = [str(row["subject_id"])]
         self.radios.update(who["mmsi"])
-        if self._proved(who):
+        if proved := self._proved(who):
             self.refuses(names=names, **_firsts(who))
         elif self._another(who, names):
             self.shared |= {sign(k, v) for k in PASSING for v in who[k]}
             if any(who[k] for k in (*OWN, "reg")) or any(map(self.is_watched, who["mmsi"])):   # a namesake
                 self.shared |= {sign("name", n) for n in names if self._subject("name", n)}
-        if any(self._subject(k, v) for k in STRONG for v in who[k]):
-            self.gives += [{**row, "mmsi": m} for m in who["mmsi"] if not self._subject("mmsi", m)]
+            return
+        if proved or any(self._subject(k, v) for k in PASSING for v in who[k]):
+            self.gives |= set(who["mmsi"])
 
     def radio(self, mmsi: Any) -> str:
-        """Whose a radio number is, with nothing beside it. One the list lacks is the boat's when a record that is the boat's own gives it."""
-        if self._subject("mmsi", mmsi) or sign("mmsi", mmsi) in {sign("mmsi", r["mmsi"]) for r in self.gives if self.whose(r) == "listed"}:
-            return "ask" if self.blind or sign("mmsi", mmsi) in self.shared or self.is_watched(mmsi) else "listed"
+        """Whose a radio number is, with nothing beside it. One the list lacks, in a record that says the boat, is for a person to decide."""
+        if self._subject("mmsi", mmsi) or str(mmsi) in self.gives:
+            return "listed" if self._sure([("mmsi", mmsi)]) and not self.is_watched(mmsi) else "ask"
         return "other"
 
-    def is_shared(self, number: Any) -> bool:
-        """True for a listed number that another boat has too, as far as the files looked at say, or may have while one of them cannot be read."""
-        return any((self.blind or sign(k, number) in self.shared) and self._subject(k, number) for k in PASSING)
+    def proves_nothing(self, value: Any) -> bool:
+        """True for a listed number or name (``whole``) by which nothing may go: nobody has confirmed it, or a file says, or can say, that another boat
+        has the number too."""
+        text = str(value).strip()
+        if any(self._subject(k, text) for k in (*OWN, "operator")):
+            return False
+        hits = [(k, text) for k in PASSING if self._subject(k, text)]
+        return not (self._sure(hits) if hits else any(self.confirmed("name", n) for n in _said(text)))
 
     def names_of(self, row: Mapping[str, Any]) -> frozenset[str]:
         return frozenset(_normal("name", n) for n in self._identity(row, _NAMES[:-1])[1])
@@ -290,24 +321,25 @@ class DoNotCollect:
         if isinstance(value, int):
             return "number" if re.fullmatch(r"\d{9}", text) and self._subject("mmsi", text) else None
         if _URL.fullmatch(text):
-            return "page" if self._page(text) else None
+            return "page" if any(self._subject("name", n) for n in _said(text)) else None
         if _HEX32.fullmatch(text):
             return "number" if self._subject("vessel", text) else None
         if len(text) > 120:
             return None
         if self._subject("operator", text) or _CODE.fullmatch(text) and any(c.isdigit() for c in text) and any(self._subject(k, text) for k in STRONG[:3] + STRONG[4:]):
             return "number"
-        return "name" if self._subject("name", text.replace("-", " ") if _SLUG.fullmatch(text) else text) else None
+        return "name" if any(self._subject("name", n) for n in _said(text)) else None
 
-    def found(self, text: str) -> list[tuple[int, int, bool]]:
+    def found(self, text: str, proof: bool = False) -> list[tuple[int, int, bool]]:
         """Every place where whole words of a text of any length are a listed name, number or page: start, end, and whether that is certain.
 
         Not certain: the words can be part of a longer name ("New Sea Example", "Sea Example Too"), or are one word, which can be a common
-        one. "Sea Example II" and "Sea Example Sportfishing" are another boat and a firm, and are not found."""
+        one. "Sea Example II" and "Sea Example Sportfishing" are another boat and a firm, and are not found. ``proof``: for an erase, one that
+        proves nothing is not certain either."""
         if not self.keys:
             return []
         # In an address only the part that is the name: the rest can say another boat.
-        out = [(m.start() + p.start(), m.start() + p.end(), True) for m in _LINK.finditer(text) for p in list(_PART.finditer(m.group().rstrip(").,;")))[2:]
+        out = [(m.start() + p.start(), m.start() + p.end(), not proof or self.confirmed("name", _unslug(p.group()))) for m in _LINK.finditer(text) for p in list(_PART.finditer(m.group().rstrip(").,;")))[2:]
                if self._subject("name", _unslug(p.group()))]
         pages = list(out)
         words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(a <= m.start() < b for a, b, _ in pages)]
@@ -326,15 +358,16 @@ class DoNotCollect:
         while i < len(words):
             step, names = 1, _phrases(spoken, i) if words[i][0].lower() != "the" else []   # "the" is not part of a name
             for n in range(len(names), 0, -1):
-                if n > 3 and not self._is_name(names[n - 1]):
+                named = self._name(names[n - 1])
+                if n > 3 and not named:
                     continue
                 start, end = words[i][1], words[i + n - 1][2]
                 phrase = re.sub(r"['’]s$", "", " ".join(w for w, _, _ in words[i:i + n]))   # "the Sea Example's crew"
                 plain = _plain(phrase)
                 if n <= 3 and len(plain) >= 6 and any(c.isdigit() for c in plain) and any(
                         self._subject(k, phrase) for k in ("doc", "reg", "hin", "cs", *(("mmsi", "vessel") if n == 1 else ()))):
-                    out.append((start, end, not self.is_shared(phrase)))
-                elif self._is_name(names[n - 1]):
+                    out.append((start, end, not (proof and self.proves_nothing(phrase))))
+                elif named:
                     ahead, behind = gap(i), gap(i + n)
                     before, after = words[i - 1][0] if ahead else "", words[i + n][0] if behind else ""
                     last = not gap(i + n + 1)
@@ -346,7 +379,7 @@ class DoNotCollect:
                     alone = n == 1 and said.lower() not in _BOAT and text.strip() != phrase
                     if alone and cased and phrase[0].islower():
                         break   # a common word
-                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind))))
+                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind) or proof and not named[2])))
                 else:
                     continue
                 step = n
@@ -356,30 +389,11 @@ class DoNotCollect:
 
     def mentions(self, value: Any) -> bool:
         """True when a value holds a listed id, number or name, a listed boat's page address, or prose that names it."""
-        if not self.keys or value is None or isinstance(value, (bool, float)):
-            return False
         if isinstance(value, Mapping):
             return any(self.mentions(k) or self.mentions(v) for k, v in value.items())
         if isinstance(value, (list, tuple)):
             return any(map(self.mentions, value))
-        text = str(value).strip()
-        if isinstance(value, int):
-            return bool(re.fullmatch(r"\d{9}", text) and self._subject("mmsi", text))
-        if _URL.fullmatch(text):
-            return self._page(text)
-        if _HEX32.fullmatch(text):
-            return bool(self._subject("vessel", text))
-        if len(text) <= 120:
-            if _CODE.fullmatch(text) and any(c.isdigit() for c in text) and any(self._subject(k, text) for k in STRONG[:3] + STRONG[4:]):
-                return True
-            if self._subject("name", text.replace("-", " ") if _SLUG.fullmatch(text) else text) or self._subject("operator", text):
-                return True
-        return self._prose(text) or any(sure for _, _, sure in self.found(text))
-
-    def _page(self, url: str) -> bool:
-        parts = urlsplit(url)
-        return any(self._subject("name", _unslug(p))
-                   for p in re.split(r"[/?&=#]", f"{parts.path}?{parts.query}") if p)
+        return bool(self.whole(value)) or isinstance(value, str) and not _URL.fullmatch(value.strip()) and (self._prose(value) or any(sure for _, _, sure in self.found(value)))
 
     def _prose(self, text: str) -> bool:
         """A name inside a sentence. A short label is not prose: "Example II" and "Example Sportfishing" are not "Example"."""
@@ -388,7 +402,7 @@ class DoNotCollect:
             return False
         for i in range(len(words)):
             for n, name in enumerate(_phrases(words, i), 1):
-                if self._is_name(name) and not (n == 1 and len(words[i]) < 8) and not _NUMERAL.fullmatch("".join(words[i + n:i + n + 1])):
+                if self._name(name) and not (n == 1 and len(words[i]) < 8) and not _NUMERAL.fullmatch("".join(words[i + n:i + n + 1])):
                     return True
         return any(self._subject(k, w) for w in words if len(w) >= 7 and any(c.isdigit() for c in w) for k in ("mmsi", "doc", "reg", "hin", "cs", "vessel"))
 
@@ -434,12 +448,12 @@ def list_path(region: str, var: Path | None = None) -> Path:
     return Path(override).expanduser() if override else Path(var if var is not None else fleet_var()) / region / "do-not-collect.json"
 
 
-def _parse(doc: Any) -> dict[str, tuple[str, str]]:
+def _parse(doc: Any) -> dict[str, Entry]:
     keys = doc.get("keys") if isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION else None
-    if not isinstance(keys, dict) or not all(re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(v, (list, tuple)) and len(v) == 2 and v[0] in KINDS
-                                             and isinstance(v[1], str) and v[1] for k, v in keys.items()):
+    if not isinstance(keys, dict) or not all(re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(v, (list, tuple)) and len(v) in (2, 3) and v[0] in KINDS
+                                             and isinstance(v[1], str) and v[1] and all(isinstance(x, bool) for x in v[2:]) for k, v in keys.items()):
         raise DoNotCollectError("the do-not-collect list is unreadable: nothing is collected until it is fetched again")
-    return {k: (v[0], v[1]) for k, v in keys.items()}
+    return {k: _entry(v) for k, v in keys.items()}
 
 
 def load(region: str, var: Path | None = None) -> DoNotCollect:
@@ -488,13 +502,13 @@ def _locked(path: Path) -> Iterator[None]:
         yield
 
 
-def add(region: str, keys: Mapping[str, Iterable[str]], var: Path | None = None) -> dict[str, tuple[str, str]]:
-    """Add keys to the box's copy (0600), which only ever grows; the whole copy."""
+def add(region: str, keys: Mapping[str, Iterable[Any]], var: Path | None = None) -> dict[str, Entry]:
+    """Add keys to the box's copy (0600), which only ever grows; the whole copy. Whether a key is confirmed is what was said last."""
     from .ingest import _atomic_output
     path = list_path(region, var)
     with _locked(path):
         mine = _parse(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else {}
-        merged = {**mine, **{k: tuple(v) for k, v in keys.items()}}
+        merged = {**mine, **{k: _entry(v) for k, v in keys.items()}}
         if merged != mine or not path.is_file():
             with _atomic_output(path, lambda fd: os.fdopen(fd, "w", encoding="utf-8")) as handle:
                 json.dump({"schema_version": SCHEMA_VERSION, "keys": {k: list(v) for k, v in sorted(merged.items())}}, handle)
@@ -580,10 +594,12 @@ def guard(cache: Any, region: str) -> Any:
 def sync(region: str, worker: Any, var: Path | None = None) -> tuple[DoNotCollect, list[dict]]:
     """Join the Worker's list and the box's copy, both ways; the list and the open erase jobs.
 
-    Keys are only ever added: after a restore the database has fewer than the box, and the box's are the right ones."""
+    Keys are only ever added: after a restore the database has fewer than the box, and the box's are the right ones. Which are confirmed only the
+    Worker's list says, so what it lacks is not."""
     reply = worker.get("do-not-collect")
     theirs = _parse(reply)
-    keys = add(region, theirs, var)
-    if missing := {k: list(v) for k, v in keys.items() if k not in theirs}:
+    missing = {k: list(v[:2]) for k, v in add(region, theirs, var).items() if k not in theirs}
+    keys = add(region, missing, var)
+    if missing:
         worker.post("do-not-collect", {"keys": missing})
     return DoNotCollect(keys), list(reply.get("open") or [])

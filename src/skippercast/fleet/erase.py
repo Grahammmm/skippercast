@@ -13,8 +13,10 @@ The box never learns a name: a boat is found by hashing what the files hold and 
 Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job (``box-papers``).
 
 **What goes.** What proves a record to be the boat's own is written down once, in ``DoNotCollect.whose``, and everything here that deletes asks
-there. Before the first file is judged all files of the region are read once (``look_through``): what any of them gives to another boat, or to
-another name, proves nothing in the others. A JSON record, a table row or a CSV row goes when its own fields prove it and no record of another boat stands in it, at any depth (``_another``, the one check for every kind of
+there: its id, document or hull number, or a radio number, call sign, registration or bare name that a person confirmed when he had the boat erased.
+What he left open deletes nothing: it stays, and its file is on his list. Before the first file is judged all files of the region are read once
+(``look_through``): what any of them gives to another boat, or to another name, proves nothing in the others. A JSON record, a table row or a CSV row
+goes when its own fields prove it and no record of another boat stands in it, at any depth (``_another``, the one check for every kind of
 file). In another boat's row only the name goes. In a text (a note, a log, a page) only the name and the numbers go, wherever they stand:
 no line, no section and no file. In doubt, too, only they go, and the rest is for a person.
 
@@ -25,7 +27,7 @@ record, when only the boat's records were in it, or when it is a result without 
 
 **A person's list** is ``<FLEET_VAR>/<region>/erase-by-hand.json`` (0600), with the path of each file, how many places it has, and the lines of
 a text that lost the name (``[erased boat]`` stands there now). A file is on it from before it changes until somebody has signed for its store
-in the admin. Also on it, and left as they are: a listed name beside a number the list lacks (a namesake, or the boat under a new number?), a
+in the admin. Also on it, and left as they are: a number or name nobody has confirmed, a listed name beside a number the list lacks (a namesake, or the boat under a new number?), a
 name that may be part of a longer one or a common word, a worksheet whose radio nobody knows, a file no program can search, and a file whose own name says the boat. Such a file
 goes only when nothing but this boat's records was in it. They are counted in the receipt, which then clears nothing. The radio listener puts
 numbers there too (``ais/store.py``) and deletes nothing itself: they stay until the registry has matched them to a boat.
@@ -78,7 +80,6 @@ _PAPERS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
 _BOATS = re.compile(r"(?<![\w.])(?:\d{9}|[0-9a-f]{32})(?!\w)")   # a radio number or an id: the results below hold neither
 # Records inside a boat's record that have a name and are no boat.
 _THINGS = frozenset("offerings offering captains captain crew operator owner port ports landing landings species region source sources method".split())
-_NUMBER = re.compile(r"\d{6,7}|\d{9}|[A-Z]{3}[A-Z0-9]{9}|[0-9a-f]{32}")   # an official number, a radio number, a hull id, a registry id
 
 
 # ---------------------------------------------------------------- the rule
@@ -96,7 +97,7 @@ class _Look:
 
     def text(self, text: str, own: frozenset[str] = frozenset()) -> tuple[str, bool]:
         """A text without the boat, and whether it names it for certain. ``own``: names the row's own boat has too."""
-        spots = [s for s in self.listed.found(text) if do_not_collect.name_norm(text[s[0]:s[1]]) not in own]
+        spots = [s for s in self.listed.found(text, proof=True) if do_not_collect.name_norm(text[s[0]:s[1]]) not in own]
         self.asked += sum(not sure for *_, sure in spots)
         for start, end, sure in reversed(spots):
             if sure:
@@ -117,13 +118,10 @@ class _Look:
         whole = self.listed.whole(value)
         if whole == "number" and str(value).strip() in own:
             return value   # this boat has that number now
-        if whole == "number" and self.listed.is_shared(value):
-            self.asked += 1   # another boat has that number too
-            return value
         if whole == "name" and do_not_collect.name_norm(_spaced(value)) in own:
             return value
-        if whole == "name" and len(re.findall(r"[^\W_]+", str(value))) == 1:
-            self.asked += 1   # one word can be a fish or a place
+        if whole and (self.listed.proves_nothing(value) or whole == "name" and len(re.findall(r"[^\W_]+", str(value))) == 1):
+            self.asked += 1   # nobody has confirmed it, another boat has that number too, or one word that can be a fish or a place
             return value
         if whole:
             return _DROP
@@ -157,7 +155,7 @@ class _Look:
         for k, v in row.items():
             key = self.listed.whole(k)
             if key and do_not_collect.name_norm(_spaced(k)) not in own:
-                about = "ask" if self.listed.is_shared(k) else "listed" if key != "name" else self.listed.whose({**(v if isinstance(v, Mapping) else {}), "name": _spaced(k)})
+                about = self.listed.whose({**(v if isinstance(v, Mapping) else {}), "name": _spaced(k)}) if key == "name" else "ask" if self.listed.proves_nothing(k) else "listed"
                 if about in ("listed", "mixed") and (key != "name" or len(re.findall(r"[^\W_]+", str(k))) > 1):
                     self.gone += 1
                     if about == "mixed" or _another(v, self.listed) or _prose(v):   # more than a value of the boat
@@ -330,11 +328,6 @@ def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
     kept = [head] if head else []
     for row in rows:
         fields = _cells(head, row)
-        if listed.whose(fields) is None and any(_NUMBER.fullmatch(c.strip()) and not listed.whole(c) for c in row) and any(
-                listed.whole(c) == "name" or listed.found(c) for c in row) and not any(listed.whole(c) == "number" for c in row):
-            look.asked += 1   # a number in a column we don't know
-            kept.append(row)
-            continue
         new = look.scrub(fields)
         if new is _DROP:
             look.gone += 1
@@ -441,9 +434,8 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
             return " OR ".join([*(_json_in(c[1]) for c in info if (c[2] or "").upper() in ("TEXT", "")), *(f"{_q(c[1])} IS NOT NULL" for c in info if c[1] in fields)]) or "0"
         for table, info in tables.items():
             for (v,) in db.execute(f'SELECT DISTINCT mmsi FROM "{table}" WHERE mmsi IS NOT NULL').fetchall() if any(c[1] == "mmsi" for c in info) else ():
-                if listed.whole(str(v)):
-                    look.asked += listed.radio(v) == "ask"   # nothing says whose the bare rows are
-                    radios |= {v} if listed.radio(v) == "listed" else set()
+                look.asked += (whose := listed.radio(v)) == "ask"   # nothing says whose the bare rows are
+                radios |= {v} if whose == "listed" else set()
         for table, info in tables.items():
             seen = set()
             for column, kind in ((c[1], (c[2] or "").upper()) for c in info):
@@ -532,12 +524,6 @@ def scrub_file(path: Path, listed: DoNotCollect, dry: bool) -> int:
     """One file by its kind. A file nobody can read is an error or a person's job, never a clean file."""
     if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock":
         return 0
-    if not listed.blind and listed.whose(_from_name(path)) == "other":   # its name is another boat's number: only an id proves anything in it
-        listed.blind = True
-        try:
-            return scrub_file(path, listed, dry)
-        finally:
-            listed.blind = False
     if path.suffix in (".sqlite", ".sqlite3", ".db"):
         return scrub_sqlite(path, listed, dry)
     if path.suffix in (".json", ".jsonl", ".geojson"):
@@ -580,11 +566,11 @@ def clear_files(paths: Iterable[Path], listed: DoNotCollect, dry: bool) -> int:
 
 
 def _results(files: Iterable[Path], listed: DoNotCollect) -> None:
-    """Delete results that were counted with the boat's rows and hold no boat: no radio number, no id and no record of one. Any other stays, for a person."""
+    """Delete maps that were counted with the boat's rows and hold no boat: no radio number, no id and no record of one. Any other stays, for a person."""
     for path in files:
         try:
             text = path.read_text(encoding="utf-8")
-            if not _BOATS.search(text) and (path.suffix == ".md" or not _another(json.loads(text), listed, names=False)):
+            if not _BOATS.search(text) and not _another(json.loads(text), listed, names=False):
                 path.unlink()
                 continue
         except FileNotFoundError:
@@ -592,6 +578,37 @@ def _results(files: Iterable[Path], listed: DoNotCollect) -> None:
         except ValueError:   # not what the program writes
             pass
         _changing(path, listed, int(path not in listed.changed))
+
+
+def _reports(checks: Path, region: str, listed: DoNotCollect) -> None:
+    """Delete the classifier's report, which was measured over the boat's trips too, when it is exactly what the program writes. Any other stays, for a person."""
+    from .ais.validate import REPORT_JSON, REPORT_MD, markdown, report
+    from .config import load_region
+    known, doc, ours = load_region(region), None, False
+    try:
+        doc = json.loads((checks / REPORT_JSON).read_text(encoding="utf-8"))
+        ours = _formed(doc, report(known, checks / "no labels here"), {p.id for p in known.ports})
+    except (FileNotFoundError, ValueError):
+        pass
+    for path, exact in ((checks / REPORT_MD, lambda text: text == markdown(doc)), (checks / REPORT_JSON, lambda text: not _BOATS.search(text))):   # the text first: only the other says whether it is ours
+        if path.is_file():
+            if ours and exact(path.read_text(encoding="utf-8", errors="replace")):
+                path.unlink()
+            else:
+                _changing(path, listed, int(path not in listed.changed))
+
+
+_WORD = re.compile(r"in-port|transit|drift-anchor|troll-slow|troll-pelagic|uncertain|none|unknown|agent|agent-approved|admin|all|holdout|tune|met|not met|insufficient|\d{4}-\d{2}|[cs]\d+-[0-9a-f]{16}|\d{4}-\d{2}-\d{2}T[\d:.]+Z")
+
+
+def _formed(value: Any, form: Any, ports: set[str]) -> bool:
+    """Whether a value has the form of a report without any trip: the same fields at every depth, and no word that the program does not write itself."""
+    if isinstance(form, Mapping):
+        return isinstance(value, Mapping) and (value.keys() == form.keys() and all(_formed(v, form[k], ports) for k, v in value.items()) if form else all(
+            (k in ports or _WORD.fullmatch(k)) and type(v) is int for k, v in value.items()))
+    if isinstance(form, list):
+        return isinstance(value, list) and all(type(v) in (int, float) for v in value)
+    return value == form or isinstance(value, str) and isinstance(form, str) and bool(_WORD.fullmatch(value)) or not isinstance(form, str) and (value is None or isinstance(value, (bool, int, float)))
 
 
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
@@ -659,7 +676,7 @@ def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}, under
 def look_through(paths: Iterable[Path], listed: DoNotCollect) -> None:
     """Read all files of an erase once before the first one is judged: a number or a name that any of them gives to another boat proves nothing in
     the others (``DoNotCollect.shared``). A file that cannot be read, or not all of it, can say so too, so until it can no such number or name is a proof."""
-    listed.shared, listed.radios, listed.gives, listed.unread = set(), set(), [], set()
+    listed.shared, listed.radios, listed.gives, listed.unread = set(), set(), set(), set()
     for path in paths:
         if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock" or path.name in ("do-not-collect.json", BY_HAND):
             continue
@@ -694,7 +711,7 @@ def _ais(root: Path, listed: DoNotCollect, dry: bool) -> int:
         if (ais / "state.sqlite").is_file():
             _rebuild(ais / "state.sqlite", root.name)
         if checks.is_dir() and _all(checks.glob("*.json"), listed, True):
-            _results((checks / "report.json", checks / "report.md"), listed)   # measured over the boat's trips too
+            _reports(checks, root.name, listed)
     known = (ais / "raw", ais / "open-waters", ais / "backfill")
     own = {ais / "state.sqlite", ais / "watch.json"}
     gone = _all_sheets((p for p in _files(ais) if p not in own and not any(f in p.parents for f in (*known, checks))), listed, dry)

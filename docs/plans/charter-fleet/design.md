@@ -471,13 +471,19 @@ says what was read. One that somebody edits meanwhile is read again, three times
 messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. **Another boat's
 rows are never deleted.** What proves a thing to be the boat's own is written down in one place for each side, `DoNotCollect.whose` in
 `server/fleet/do-not-collect.ts` and in `src/skippercast/fleet/do_not_collect.py`, and everything that deletes asks there: (1) the boat's id, document
-or hull number, when no second one of that kind stands beside it; (2) its radio number, call sign or state registration, which can pass to another boat, only when nothing in the row, the registry or
-any file looked at says another boat, another name or another permanent number beside it; (3) its name with no number at all, only when no other boat
-has that name. The question is asked with everything a record holds: its own fields, its keys and every one of its facts. Everything else is a
-doubt: it stays, and a person looks. A radio whose match with the boat was rejected, or that was only a guess and sends another name, loses the
+or hull number, when no second one of that kind stands beside it; (2) its radio number, call sign or state registration, or its name with no number at all,
+**that a person confirmed for this erase**, when nothing in the row, the registry or any file looked at says another boat beside it. No program can know
+that such a number never was another boat's. So the form in which the admin types the boat's name shows each one with what the database knows of it: how many
+rows, every other name or boat seen with it, since when. He ticks those that are only this boat's (`only_this_boats`); nothing is ticked beforehand,
+and one that the database gives to another boat too cannot be. What he leaves open deletes nothing: its rows and the texts that say it stay, no page shows
+them, nobody collects them again, and the line "numbers nobody has confirmed yet" keeps the erase open. He can confirm one there later
+(`POST /api/admin/fleet/erasures/:id/confirm`): then the deletion starts for it, in the database and on the box. Or he signs that the rest may stay, and
+the text for the owner says so. A confirmed number still leaves a row that says another boat. Texts, fields nobody knows and the names of files
+are not searched for another boat: that is what his word is for. The question is asked with everything a record holds: its own fields, its keys and
+every one of its facts. A radio whose match with the boat was rejected, or that was only a guess and sends another name, loses the
 boat's id and stays. A row
 with another boat's id stays as it is; the line "records of another boat, or perhaps of one" names it for a person. The graphic and pictures of a
-post go only when the post is the boat's alone: no other boat in its words, no account beside it that is not its own, no photo of another boat. A
+post go only when the post is the boat's alone: no other boat in its words, no account beside it that is not its own, and every photo is known to be of this boat. A
 roundup, a post whose graphic was drawn with a photo of the boat, or another boat's post keeps them, and is neither published nor shown until a person has
 signed for the line "posts that also show another boat" (`barredPosts`). Such a number does not go
 on the do-not-collect list, so the other boat is still collected; what the box holds under it stays too. A longer name that no boat has ("New
@@ -498,7 +504,7 @@ fails for a new table with a boat, MMSI or operator column until `RULES` says wh
 
 A job for the box names the regions the boat can be in (its own, and any where its radio was heard; all of them when the region is not
 known). A run signs for its own region only, and the store is done with the last one. In JSON, CSV and SQLite files a record goes when its own
-fields say the boat (`DoNotCollect.whose`: a listed number, or a listed name with no number beside it) and no record of another boat stands
+fields prove the boat (`DoNotCollect.whose`) and no record of another boat stands
 in it, at any depth (`erase.py` `_another`, one check for all three; a nested record with only a name is one, unless it is a trip, a person
 or a place); in another boat's row only the name goes. All files of the region are read once before the first is judged (`look_through`). A radio
 number that any of them has beside another boat's id, number or name is no proof in any other: its bare rows stay, in every store, and so do those of a
@@ -506,7 +512,7 @@ trip with such a row. While a file cannot be read, no such number and no name al
 damaged part (a JSON line, an open quote or a short row in a CSV, a cut-off JSON value inside a record), is such a file; the person's list names it
 as `unreadable`. A labelling worksheet goes when its trip id is made from the boat's radio number; one that
 no known radio makes is for a person. A cached page loses the name, and the collectors fetch it again. Results counted with the boat's rows (the
-private map, the classifier's report) go only when no boat stands in them. In a text (a note, a log, a
+private map) go only when no boat stands in them, and the classifier's report only when it has exactly the form the program writes. In a text (a note, a log, a
 page) only the name and the numbers go, wherever they stand: no line, no section and no file. In doubt it is the same, and a person sees
 what is left. `<FLEET_VAR>/<REGION>/erase-by-hand.json` lists those files with the lines that lost the name, before they change and until
 somebody has signed for the store in the admin. A listed name beside a number the list lacks, a name that can be part of a longer one or a
@@ -515,7 +521,8 @@ are on that list too; all of it is counted in the receipt, and the store stays o
 (`run_osint.py`), which only takes the boat out of its own profiles and summaries: only an erase reads all files of the region. The listener stops
 writing a number that sends the listed call sign, or the name while it sends it, and puts the number on the same list, where it stays until the registry has matched it to a boat.
 
-**Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks
+**Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names, and for each whether a person confirmed it (`confirmed`; an old copy
+without it means no, and only the Worker's list can say yes). Whether something is refused does not depend on that. The Worker checks
 it on every job write, and every fleet collector checks the box's copy before it stores or sends anything and stops
 without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 `tests/fixtures/fleet/do-not-collect/cases.json`). The daily job on GitHub has no copy: it keeps no landing report
@@ -1130,7 +1137,7 @@ are chunked under D1's statement and bound-parameter limits.
 (admin facts, pin, `status`, `profile_status`),
 `POST /api/admin/fleet/vessels/:id/link-advisor`;
 `GET|POST /api/admin/fleet/vessels/:id/erase`, `POST /api/admin/fleet/vessels/:id/legal-demand`,
-`GET /api/admin/fleet/erasures`, `POST /api/admin/fleet/erasures/:id/receipt` (section 5, Retention);
+`GET /api/admin/fleet/erasures`, `POST /api/admin/fleet/erasures/:id/receipt`, `POST /api/admin/fleet/erasures/:id/confirm` (section 5, Retention);
 `GET /api/admin/fleet/operators`, `POST /api/admin/fleet/operators/:id`,
 `GET|POST /api/admin/fleet/operators/:id/outreach`,
 `POST /api/admin/fleet/outreach/:id` (approve, discard, log as sent by owner);
