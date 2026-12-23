@@ -9,16 +9,26 @@
  let switchedHabitat=false,coastLost=false;
  // The last unsuccessful manual check belongs to the open place, even
  // when Notifications redraws the screen at the next minute.
-@@ -618,6 +618,8 @@
-           return;
-         }
-         if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
-+        // The button shows before the map can answer. Keep that tap, unless another followed.
-+        else if(tapped?.request===actionId)handle('pin:'+tapped.value);
-       }
-     }).catch(unavailable);
+@@ -597,6 +597,9 @@
+           if(!missing)note?.remove();
+           else if(!note)legend.firstElementChild?.insertAdjacentHTML('beforeend','<small data-no-depth>'+tr('Depth unavailable')+'</small>');
+         }));
++        // The button shows before the map can answer. Keep that tap, even over a shared
++        // point, unless another followed or a notice about this link is open.
++        if(tapped?.request===actionId && !dialog.open)return handle('pin:'+tapped.value);
+         if(framed?.page===page){
+           const {request,frame}=framed;
+           framed=undefined;
+@@ -819,7 +822,7 @@
+     c.sharing??=await import('./sharing.js').catch(()=>undefined);
+     if(url.href!==location.href)return;
    }
-@@ -1183,7 +1185,7 @@
+-  courseFailure=incoming=c.itinerary=framed=undefined;
++  courseFailure=incoming=c.itinerary=framed=tapped=undefined;
+   const guidePath=url.pathname.match(/\/ports\/([a-z-]+)$/)?.[1];
+   const explicit=guidePath || url.searchParams.get('place');
+   const id=explicit ?? (history.state?.initialPlace ?? profile.place);
+@@ -1183,7 +1186,7 @@
        return;
      case 'pin': {
        const pick=c.pick;

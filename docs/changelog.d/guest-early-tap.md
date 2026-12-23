@@ -1,1 +1,1 @@
-- An early tap on "Find a spot" is kept and opens the list once the map is ready. It was lost.
+- An early tap on "Find a spot" is kept and opens the list once the map is ready, also on a shared map link. It was lost.
