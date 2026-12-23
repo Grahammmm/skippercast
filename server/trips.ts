@@ -158,13 +158,12 @@ const openSince=()=>new Date(Date.now()-IN_FLIGHT_MS).toISOString();
 const FINAL_OPEN="EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.enabled=1 AND t.final_delivered_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=t.id AND m.kind='missed-final'))";
 /** SQL: the event whose id and time are bound may be pushed. A final reported as missed may not, even once the angler has read it. */
 /** Two checks can overlap while one of them still goes from phone to phone. The newer event goes to every phone, so an older one must not follow it there. */
-const NEWEST=(of='')=>`NOT EXISTS (SELECT 1 FROM alert_events o JOIN alert_events n ON n.trip_id=o.trip_id AND n.id<>o.id AND (n.created_at>o.created_at OR (n.created_at=o.created_at AND n.rowid>o.rowid))${of} WHERE o.id=?)`;
-const LATEST=NEWEST(" AND n.status<>'held'");
+const LATEST="NOT EXISTS (SELECT 1 FROM alert_events o JOIN alert_events n ON n.trip_id=o.trip_id AND n.id<>o.id AND (n.created_at>o.created_at OR (n.created_at=o.created_at AND n.rowid>o.rowid)) AND n.status<>'held' WHERE o.id=?)";
 const CLAIMABLE="EXISTS (SELECT 1 FROM alert_events e WHERE e.id=? AND e.created_at=? AND e.status<>'held' AND (e.kind='stopped' OR EXISTS (SELECT 1 FROM trips t WHERE t.id=e.trip_id AND t.enabled=1)) AND NOT (e.kind='final' AND EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=e.trip_id AND m.kind='missed-final')))";
 /** SQL: no push of the event whose id is bound was accepted, whatever its row says yet. */
 const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=? AND status='accepted')";
-// A late success never turns a held event back: its trip has been reported as missed.
-const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND created_at=? AND status NOT IN ('read','held','delivered')";
+// A late success never turns a held day-before message back: its trip has been reported as missed. Any other that was given up did arrive (as in lateEvent).
+const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND created_at=? AND status NOT IN ('read','delivered') AND NOT (status='held' AND kind IN ('final','missed-final'))";
 /** SQL: the words stored with a day-before message have reached someone. */
 const TOLD_IF=(also='')=>`last_assessment=CASE WHEN json_valid(last_assessment)${also} THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END`;
 export const TOLD=TOLD_IF();
@@ -172,18 +171,24 @@ export const TOLD=TOLD_IF();
 const FINAL_TOLD=TOLD_IF(" AND NOT EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=trips.id AND m.kind='missed-final')");
 /** SQL: the event whose id and time are bound is still at that attempt. */
 const THIS_ATTEMPT='EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=?)';
-/** What a message says of the trip, and the trip's last_assessment when it was made. */
-interface Said {words:string;was:string|null}
+/** What a message says of the trip, the check that sends it (the words' checked_at), and the trip's last_assessment before that. */
+interface Said {words:string;sent:string;was:string|null}
+/**
+ * Of the messages that arrived, the one sent last stands on his phone. When an answer comes decides nothing. The words of each are kept with the time of the
+ * check that sent it (checked_at), so a message that is sent again takes its place anew. SQL: the trip has no words that went out after the time bound second;
+ * the first value is last_assessment as the message found it: if it is still that, nothing came in between.
+ */
+const LAST_SENT="(last_assessment IS ? OR CASE WHEN json_valid(last_assessment) THEN COALESCE(json_extract(last_assessment,'$.arrived.checked_at'),json_extract(last_assessment,'$.checked_at'),'')<=? ELSE 1 END)";
 /**
  * The event delivered, what it said (the next check compares with that) and, for a final or its missed report, that it is out: written together, so a check that stops halfway can't say it twice.
- * Two answers can come too late for that. A newer message has told the trip something since: its words stay the last ones. Or this event was opened
- * again: that attempt stays open and is sent, whatever became of this one, but these words are on his phone, so they are kept beside the last ones (`arrived`).
+ * Two answers can come too late for that. A message sent later has arrived: its words stay (LAST_SENT). Or this event was opened again: that attempt
+ * stays open and is sent, whatever became of this one, but these words are on his phone, so they are kept beside the last ones (`arrived`).
  */
 function recordDelivered(env:Env,event:AlertEventRow,now:number,said:Said|null){
   const at=new Date().toISOString(),written=[db(env).prepare(DELIVERED).bind(at,event.id,event.created_at),lateEvent(db(env),event,'delivered',at)];
   if(event.kind==='final'||event.kind==='missed-final')written.push(db(env).prepare("UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?),"+(event.kind==='final'?FINAL_TOLD:TOLD)+' WHERE id=?').bind(new Date(now).toISOString(),event.trip_id));
-  if(said)written.push(db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND '+THIS_ATTEMPT+' AND (last_assessment IS ? OR '+NEWEST()+')').bind(said.words,event.trip_id,event.id,event.created_at,said.was,event.id),
-    db(env).prepare("UPDATE trips SET last_assessment=json_set(last_assessment,'$.arrived',json(?)) WHERE id=? AND last_assessment IS ? AND json_valid(last_assessment) AND NOT "+THIS_ATTEMPT).bind(said.words,event.trip_id,said.was,event.id,event.created_at));
+  if(said)written.push(db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND '+THIS_ATTEMPT+' AND '+LAST_SENT).bind(said.words,event.trip_id,event.id,event.created_at,said.was,said.sent),
+    db(env).prepare("UPDATE trips SET last_assessment=json_set(CASE WHEN json_valid(last_assessment) THEN last_assessment ELSE '{}' END,'$.arrived',json(?)) WHERE id=? AND NOT "+THIS_ATTEMPT+' AND '+LAST_SENT).bind(said.words,event.trip_id,event.id,event.created_at,said.was,said.sent));
   return written;
 }
 /** News that is still true and reached nobody is sent again from this long after the last time. */
@@ -332,7 +337,7 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
   return {launch:times[0]!*1000+(hours.depart===hours.start?minutes('depart'):0),end:times.at(-1)!*1000+(hours.ret===hours.end?minutes('return_by'):0)};
 }
 /** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. */
-export type Checked=Assessment&{unsent?:boolean;/** The words of an attempt whose yes came after it was opened again: also on his phone. */ arrived?:Checked};
+export type Checked=Assessment&{unsent?:boolean;/** The words of an attempt whose yes came after it was opened again, if none sent later has arrived. Alone in here: nothing else has. */ arrived?:Checked};
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
 /** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
 export function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number,seen?:SeenHour[]):Checked{
@@ -439,7 +444,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   const arrived=previous?.arrived;
-  if(said&&previous?.unsent)previous=null;
+  if(said&&previous?.unsent||arrived&&!previous!.status)previous=null;
   const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,arrived??previous,now);
   // First against what did arrive: that may have to be taken back. If nothing is new to that, the message that is still open is sent as if it had not.
   let kind=arrived?news(arrived,assessment,{final,missed,said,out}):null;
@@ -477,7 +482,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   }
   // An older message about the same gap may be the one that goes out: then the trip keeps the chop number that message says, or the last one said before it, not the one of this check.
   const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:saidChop(event.message)??was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
-  const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:{words,was:trip.last_assessment}):'none';
+  const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:{words,sent:assessment.checked_at,was:trip.last_assessment}):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
   const receipt=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();
   // Removed in the app, with its trip, while this ran.

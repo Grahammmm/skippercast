@@ -110,9 +110,18 @@ export const lateReceipt=(d:D1Database,receipt:string,event:{id:string;trip_id:s
 export const lateEvent=(d:D1Database,event:{id:string;trip_id:string;created_at:string},status:'delivered'|'read',at:string):Statement=>
   d.prepare("UPDATE kept_records SET body=json_set(body,'$.status',?,'$.delivered_at',COALESCE(json_extract(body,'$.delivered_at'),?)) WHERE trip_id=? AND source='alert_events' AND json_extract(body,'$.id')=? AND json_extract(body,'$.created_at')=? AND (json_extract(body,'$.status') NOT IN ('read','delivered') AND NOT (json_extract(body,'$.status')='held' AND json_extract(body,'$.kind')='final') OR ?='read') AND NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=?)")
     .bind(status,at,event.trip_id,event.id,event.created_at,status,event.id,event.created_at);
-/** The attempts of a trip in his list that did arrive, though their yes came after they were tried again: newest first. `went_out`: when the try that arrived was sent. */
-export const lateTold=async(d:D1Database,owner:string,trip:string)=>(await d.prepare("SELECT json_extract(body,'$.kind') AS kind,json_extract(body,'$.message') AS message,json_extract(body,'$.created_at') AS made,COALESCE((SELECT MIN(json_extract(r.body,'$.attempt_at')) FROM kept_records r WHERE r.trip_id=k.trip_id AND r.source='delivery_receipts' AND json_extract(r.body,'$.event_id')=json_extract(k.body,'$.id') AND json_extract(r.body,'$.status')='accepted' AND json_extract(r.body,'$.attempt_at')>=json_extract(k.body,'$.created_at')),json_extract(body,'$.created_at')) AS went_out FROM kept_records k WHERE account=? AND trip_id=? AND source='alert_events' AND json_extract(body,'$.kind')<>'stopped' AND json_extract(body,'$.status') IN ('delivered','read') ORDER BY made DESC,rowid DESC")
-  .bind(owner,trip).all<{kind:string;message:string;made:string;went_out:string}>()).results;
+/** SQL: when the push that brought this message was sent: the first one with a yes, and not one after he had it, which only says that there is news. */
+const SENT=(receipts:string,at:string,until:string)=>`(SELECT MIN(${at}) FROM ${receipts} AND ${at}<=${until})`;
+const IN=(t:string,name:string)=>`json_extract(${t}.body,'$.${name}')`;
+/**
+ * The messages of a trip in his list that reached him, also an attempt whose yes came after it was tried again. The one that was sent last comes first: that
+ * one stands on his phone, whenever its answer came. `went_out`: when it was sent, or was put in the app if nobody was pushed.
+ */
+export const toldMessages=async(d:D1Database,owner:string,trip:string)=>(await d.prepare(`SELECT kind,message,created_at AS made,COALESCE(${SENT("delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted'",'r.attempt_at','e.delivered_at')},CASE WHEN status='delivered' THEN delivered_at END,created_at) AS went_out,1 AS open,rowid AS n`
+  +" FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app')"
+  +` UNION ALL SELECT ${IN('k','kind')},${IN('k','message')},${IN('k','created_at')},COALESCE(${SENT(`kept_records r WHERE r.trip_id=k.trip_id AND r.source='delivery_receipts' AND ${IN('r','event_id')}=${IN('k','id')} AND ${IN('r','status')}='accepted' AND ${IN('r','attempt_at')}>=${IN('k','created_at')}`,IN('r','attempt_at'),IN('k','delivered_at'))},${IN('k','created_at')}),0,rowid`
+  +` FROM kept_records k WHERE account=? AND trip_id=? AND source='alert_events' AND ${IN('k','kind')}<>'stopped' AND ${IN('k','status')} IN ('delivered','read') ORDER BY went_out DESC,made DESC,open DESC,n DESC`)
+  .bind(owner,trip,owner,trip).all<{kind:string;message:string;made:string;went_out:string}>()).results;
 const dropRecords=(d:D1Database,owner:string,trip:string|null):Statement[]=>[...TRIP_RECORDS].reverse().map(r=>
   d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.owner}=?${trip===null?'':` AND ${r.trip}=?`})`).bind(owner,...trip===null?[]:[trip]));
 

@@ -370,7 +370,10 @@ test('a late answer belongs to its own attempt: it goes into the kept copy and c
     await late(status);
     assert.deepEqual(old().map(r => [r.status, r.http_status]), [[WORD[status], status], ['failed', 400]].slice(0, phones)); assert.equal(s.pushes.length, pushes, 'the old words go to nobody any more');
     assert.deepEqual([words(first.created_at).status, Boolean(words(first.created_at).delivered_at)], status === 201 ? ['delivered', true] : ['held', false]);
-    assert.deepEqual(now(), before, 'the open attempt, and what the trip knows');
+    const known = now();
+    // He had been told nothing before. The trip then knows only what has arrived, and the app shows no assessment yet.
+    if (status === 201 && ['before', 'after'].includes(order)) { const [trip] = known[0], {arrived, ...rest} = JSON.parse(trip.last_assessment); assert.deepEqual([arrived.checked_at, rest], [first.created_at, {}]); assert.equal((await p.call('GET', '/api/trips')).data.trips[0].last_assessment, null); trip.last_assessment = null; }
+    assert.deepEqual(known, before, 'the open attempt, and what the trip knows');
     if (order === 'before') { s.pushStatus = 201; await anew(201); assert.equal(s.pushes.length, pushes + phones - 1, 'the new words go to every phone'); const [event] = s.rows('alert_events'); assert.deepEqual([event.status, event.created_at], ['delivered', second.created_at]); assert.equal(s.count('delivery_receipts')[0], phones); assert.ok(s.rows('trips')[0].last_assessment); }
     if (order === 'after') { s.pushStatus = 201; await s.tick(s.now + QUARTER); assert.equal(s.pushes.length, pushes + phones, 'and it is tried again as before'); assert.equal(s.rows('alert_events')[0].status, 'delivered'); }
     if (order === 'trip' || order === 'account') {
@@ -422,6 +425,28 @@ test('the trip page says when the try that arrived went out, not when its messag
   const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent; const sentAt = s.now; s.pushStatus = 400; await s.tick(s.now + QUARTER); await s.tick(s.now + QUARTER);
   old.answer(201); await done; const trip = s.sql.prepare('SELECT * FROM trips').get(), {told} = await pageData(s.env, trip, regionById(trip.region), s.now);
   assert.equal(told.within, true); assert.ok(sentAt - made >= QUARTER / 2); assert.ok(Math.abs(told.at - sentAt) < QUARTER / 2, new Date(told.at).toISOString());
+});
+
+test('the trip page: a message he read in the app went out when it was put there, not with the push that later said there is news', async t => {
+  const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts');
+  const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); s.pushStatus = 503; await s.tick(s.now + QUARTER); const [event] = s.rows('alert_events');
+  s.set(s.now + 60000); assert.equal((await p.call('POST', '/api/events/ack', {id: event.id, created_at: event.created_at})).status, 200);
+  s.pushStatus = 201; await s.tick(s.now + QUARTER); assert.deepEqual(s.rows('delivery_receipts').map(r => r.status), ['failed', 'accepted']);
+  const trip = s.sql.prepare('SELECT * FROM trips').get(); assert.equal((await pageData(s.env, trip, regionById(trip.region), s.now)).told.at, Date.parse(event.created_at));
+});
+
+test('the trip page: a call that was taken back stays taken back when another message comes after that', async t => {
+  const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts');
+  const s = world(t); await s.watched('pat'); for (const wind of [20, 25]) { s.wind = () => wind; await s.tick(s.now + QUARTER); }
+  assert.deepEqual(s.rows('alert_events').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['retraction', 'delivered'], ['update', 'delivered']]);
+  const trip = s.sql.prepare('SELECT * FROM trips').get(); assert.equal((await pageData(s.env, trip, regionById(trip.region), s.now)).withdrawn, true);
+});
+
+test('the trip page keeps an entrance restriction that an attempt told him whose yes came late, while no report can be read', async t => {
+  const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts'), RESTRICTED = 'Coast Guard entrance restriction';
+  const s = world(t); s.bar = null; await s.watched('pat'); const trip = s.sql.prepare('SELECT * FROM trips').get(), stored = JSON.parse(trip.last_assessment);
+  const kept = async last => (await pageData(s.env, {...trip, last_assessment: JSON.stringify(last)}, regionById(trip.region), s.now)).now.assessment.issues.includes(RESTRICTED);
+  assert.deepEqual([await kept(stored), await kept({...stored, arrived: {...stored, issues: [RESTRICTED]}}), await kept({...stored, issues: [RESTRICTED], arrived: stored})], [false, true, false]);
 });
 
 test('a late answer of an older message does not say that its words were the last ones', async t => {

@@ -20,7 +20,7 @@ export const RETIRED_AREA = "This trip's area is no longer offered; its plan can
 // Rows store the planner fields as JSON text; clients get them parsed.
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
 // What is kept for the trip's page stays there, and so does what an earlier attempt at a message said (`arrived`, server/trips.ts).
-const shownAssessment = (text: string | null) => { if (!text?.includes('"arrived"')) return text; const {arrived: _arrived, ...assessment} = (parse(text) ?? {}) as Record<string, unknown>; return JSON.stringify(assessment); };
+const shownAssessment = (text: string | null) => { if (!text?.includes('"arrived"')) return text; const {arrived: _arrived, ...assessment} = (parse(text) ?? {}) as Record<string, unknown>; return Object.keys(assessment).length ? JSON.stringify(assessment) : null; };
 export const publicTrip = ({page_kept: _kept, terms_version: _terms, ...row}: TripRow) => ({...row, last_assessment: shownAssessment(row.last_assessment), targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
 // Both ways to save a trip ask for the terms first.
 trips.on(['POST', 'PATCH'], '/api/trips', requireTerms);
