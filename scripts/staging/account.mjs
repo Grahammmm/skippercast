@@ -94,21 +94,16 @@ export async function entrance(call, fetcher = fetch, clock = () => new Date()) 
   if (!row) refuse('the made-up Morro Bay trip is not there');
   const response = await fetcher(BARS, {redirect: 'error', signal: AbortSignal.timeout(20000), headers: {'User-Agent': 'SkipperCast-staging (+https://skippercast.com)'}}).catch(() => null);
   const file = response?.ok ? await response.text() : '', now = clock();
-  // The same reading as server/bar-report.ts, which isn't on this branch: the newest entry whose name begins with ours.
-  const plain = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const of = (part, tag) => plain(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(part)?.[1] ?? '');
-  const pacific = at => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'}).format(at).replace(',', '');
-  // One wording for both, so that they can be compared by eye and by the line below: no leading zeros in the date and hour.
-  const words = (time, status, restrictions) => `${time.replace(/(^|[/ ])0(?=\d)/g, '$1')}, ${status}, ${restrictions || 'none'}`;
-  const order = time => { const m = /^(\d+)\/(\d+)\/(\d{4}) (\d+):(\d+):(\d+)$/.exec(time); return m ? Date.UTC(m[3], m[1] - 1, m[2], m[4], m[5], m[6]) : NaN; }, latest = order(pacific(now.getTime() + 3600000));
-  const entry = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).filter(part => /^morro bay\b/i.test(of(part, 'name')) && of(part, 'status') && order(of(part, 'time')) <= latest)
-    .sort((a, b) => order(of(b, 'time')) - order(of(a, 'time')))[0];
-  const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? words(pacific(r.at), r.status, r.restrictions) : 'none'; };
-  const theirs = entry ? words(of(entry, 'time'), of(entry, 'status'), of(entry, 'restrictions')) : 'not read', ours = stored(row.report), used = stored(row.used), quarter = at => Math.floor(at / 900000);
-  return [`The entrance report at ${now.toISOString()}`, `weather.gov: ${theirs}`,
-    `Staging, read ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${ours}. In force: ${stored(row.restriction)}`,
-    `The same report in all three: ${entry && theirs === ours && theirs === used ? 'yes' : 'no'}. Read in the same quarter hour: ${quarter(Date.parse(row.read_at)) === quarter(now.getTime()) ? 'yes' : 'no'}`,
-    `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. Stored assessment of ${row.checked_at ?? 'never'}, from the report ${used}. ${row.entrance ?? 'No entrance line'}`].join('\n');
+  // Shown as written, every entry of ours: server/bar-report.ts decides what counts, and a second reading here could only differ from it.
+  const entries = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).filter(part => /<name>\s*morro bay/i.test(part));
+  const shown = part => ['time', 'status', 'restrictions'].map(tag => `${tag} ${JSON.stringify(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(part)?.[1].slice(0, 300) ?? null)}`).join(', ');
+  const pacific = at => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', dateStyle: 'short', timeStyle: 'long'}).format(at);
+  const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? `time ${JSON.stringify(pacific(r.at))}, status ${JSON.stringify(r.status)}, restrictions ${JSON.stringify(r.restrictions)}` : 'none'; };
+  return ['The entrance report, to compare by eye',
+    ...entries.length ? entries.map(part => `weather.gov, read ${now.toISOString()}: ${shown(part)}`) : [`weather.gov, read ${now.toISOString()}: no entry of ours`],
+    `Staging, refresh begun ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${stored(row.report)}`, `Staging, in force: ${stored(row.restriction)}`,
+    `The trip's stored assessment of ${row.checked_at ?? 'never'} used: ${stored(row.used)}`,
+    `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. ${row.entrance ?? 'No entrance line'}`].join('\n');
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);

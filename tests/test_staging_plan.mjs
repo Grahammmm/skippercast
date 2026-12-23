@@ -215,28 +215,23 @@ test('the minutes with a 99th percentile over 10 ms are told, worst first', asyn
   assert.equal((await told(Array.from({length: 30}, (_, i) => minute(`2026-12-23T09:${10 + i}:00Z`, 20_000)))).split('; ').length, 12);
 });
 
-test('the entrance report is told as weather.gov has it, as staging stored it, and as the trip says it', async () => {
-  const report = JSON.stringify({at: Date.parse('2026-12-23T16:05:15Z'), status: 'Restricted', restrictions: 'Recreational:26'}), asked = [];
-  const row = {report, restriction: report, used: report, missing: 0, read_at: '2026-12-23T17:16:02.000Z', date: '2026-12-24', boat_length_ft: null, status: 'within limits', result: null, blocks: '["coast-guard"]', entrance: 'ENTRANCE: made-up line.', checked_at: '2026-12-23T08:15:00.000Z'};
-  const entry = (name, time, words = 'Recreational:26') => `<barstatus>\n<name>${name}</name><time>${time}</time><status>Restricted</status><restrictions>${words}</restrictions></barstatus>`;
-  const file = (...entries) => async url => { assert.equal(url, 'https://www.weather.gov/source/pqr/barcams/AllBars.xml'); return new Response(`<barXML>${entries.join('')}</barXML>`); };
-  const read = (fetcher, results = [row], now = '2026-12-23T17:20:00Z') => entrance((what, path, options) => { if (options?.method !== 'POST') return account({databases: [DATABASE]}).call(what, path, options); asked.push(options.body.sql); return [{results}]; }, fetcher, () => new Date(now));
-  const same = file(entry('Tillamook', '12/23/2026 09:00:00', 'Recreational:20'), entry('Morro Bay', '12/23/2026 08:05:15'));
-  assert.deepEqual((await read(same)).split('\n'), ['The entrance report at 2026-12-23T17:20:00.000Z', 'weather.gov: 12/23/2026 8:05:15, Restricted, Recreational:26',
-    'Staging, read 2026-12-23T17:16:02.000Z: 12/23/2026 8:05:15, Restricted, Recreational:26. In force: 12/23/2026 8:05:15, Restricted, Recreational:26',
-    'The same report in all three: yes. Read in the same quarter hour: yes',
-    'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"]. Stored assessment of 2026-12-23T08:15:00.000Z, from the report 12/23/2026 8:05:15, Restricted, Recreational:26. ENTRANCE: made-up line.']);
+test('the entrance report is shown as weather.gov has it, as staging stored it, and as the trip used it', async () => {
+  const report = JSON.stringify({at: Date.parse('2026-12-23T16:05:15Z'), status: 'Restricted', restrictions: 'Recreational:26'}), older = JSON.stringify({at: Date.parse('2026-12-23T00:55:15Z'), status: 'Unmanned', restrictions: null}), asked = [];
+  const row = {report, restriction: report, used: older, missing: 0, read_at: '2026-12-23T17:16:02.000Z', date: '2026-12-24', boat_length_ft: null, status: 'within limits', result: null, blocks: '["coast-guard"]', entrance: 'ENTRANCE: made-up line.', checked_at: '2026-12-23T08:15:00.000Z'};
+  const file = `<barXML><barstatus><name>Tillamook</name><time>1</time></barstatus><barstatus>\n<name>Morro Bay</name>\n<time>12/23/2026 08:05:15</time><status>Restricted</status><restrictions>Rec &amp; UPV:26</restrictions></barstatus><barstatus><name>Morro Bay</name><time>12/22/2026 16:55:15</time></barstatus></barXML>`;
+  const read = (fetcher, results = [row]) => entrance((what, path, options) => { if (options?.method !== 'POST') return account({databases: [DATABASE]}).call(what, path, options); asked.push(options.body.sql); return [{results}]; }, fetcher, () => new Date('2026-12-23T17:20:00Z'));
+  const good = async url => { assert.equal(url, 'https://www.weather.gov/source/pqr/barcams/AllBars.xml'); return new Response(file); };
+  assert.deepEqual((await read(good)).replaceAll('\u202f', ' ').split('\n'), ['The entrance report, to compare by eye',
+    'weather.gov, read 2026-12-23T17:20:00.000Z: time "12/23/2026 08:05:15", status "Restricted", restrictions "Rec &amp; UPV:26"',
+    'weather.gov, read 2026-12-23T17:20:00.000Z: time "12/22/2026 16:55:15", status null, restrictions null',
+    'Staging, refresh begun 2026-12-23T17:16:02.000Z: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
+    'Staging, in force: time "12/23/26, 8:05:15 AM PST", status "Restricted", restrictions "Recreational:26"',
+    'The trip\'s stored assessment of 2026-12-23T08:15:00.000Z used: time "12/22/26, 4:55:15 PM PST", status "Unmanned", restrictions null',
+    'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"]. ENTRANCE: made-up line.']);
   for (const sql of asked) assert.match(sql, /^SELECT [^;]*$/);
-  assert.match(await read(same, [row], '2026-12-23T17:31:00Z'), /all three: yes\. Read in the same quarter hour: no/);
-  // Read as the Worker reads it: entities, spaces, a longer name, and the newest of two entries that isn't from the future.
-  const odd = JSON.stringify({at: Date.parse('2026-12-23T16:05:15Z'), status: 'Restricted', restrictions: 'Rec & UPV: 26 FT'});
-  assert.match(await read(file(entry('Morro Bay', '12/22/2026 16:55:15'), entry('Morro Bay Entrance', '12/23/2026 08:05:15', ' Rec &amp; UPV:\n 26 FT '), entry('Morro Bay', '12/24/2026 08:05:15'), entry('Morro Bay', 'soon')), [{...row, report: odd, used: odd}]), /all three: yes/);
-  // The trip's stored assessment is from an older report.
-  assert.match(await read(same, [{...row, used: JSON.stringify({...JSON.parse(report), at: Date.parse('2026-12-23T00:55:15Z')})}]), /all three: no\..*\n.*from the report 12\/22\/2026 16:55:15/);
-  for (const other of [file(entry('Morro Bay', '12/23/2026 09:05:15')), file(entry('Morro Bay', '12/23/2026 08:05:15', 'Recreational:30')), file(entry('Tillamook', '12/23/2026 08:05:15')), async () => new Response('', {status: 503}), async () => { throw Error('down'); }])
-    assert.match(await read(other), /The same report in all three: no/);
-  assert.match(await read(same, [{...row, report: null, restriction: null, read_at: null}]), /Staging, read never: none\. In force: none\nThe same report in all three: no\. Read in the same quarter hour: no/);
-  await assert.rejects(read(same, []), /made-up Morro Bay trip is not there/);
+  for (const other of [async () => new Response('', {status: 503}), async () => { throw Error('down'); }]) assert.match(await read(other), /: no entry of ours\n/);
+  assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null}]), /refresh begun never: none\n.*in force: none\n.* used: none\n/);
+  await assert.rejects(read(good, []), /made-up Morro Bay trip is not there/);
 });
 
 test('the clock test is read with one question, in the test account only', async () => {
