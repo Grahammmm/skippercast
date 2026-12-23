@@ -85,25 +85,30 @@ export async function clock(call) {
   return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
 }
 const BARS = 'https://www.weather.gov/source/pqr/barcams/AllBars.xml', TRIP = 'staging-trip-1';
-const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.checked_at') AS checked_at FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
+const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.entrance.report') AS used,json_extract(t.last_assessment,'$.checked_at') AS checked_at FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
 /** The Coast Guard's Morro Bay report as weather.gov has it now, as staging stored it, and what staging's made-up trip there says. It only reads. */
-export async function entrance(call, fetcher = fetch, now = new Date()) {
+export async function entrance(call, fetcher = fetch, clock = () => new Date()) {
   const {database} = await inspect(call);
   if (!database) refuse('there is no staging database yet');
   const row = (await call('read the entrance report', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: ENTRANCE}}))?.[0]?.results?.[0];
   if (!row) refuse('the made-up Morro Bay trip is not there');
   const response = await fetcher(BARS, {redirect: 'error', signal: AbortSignal.timeout(20000), headers: {'User-Agent': 'SkipperCast-staging (+https://skippercast.com)'}}).catch(() => null);
-  const file = response?.ok ? await response.text() : '', entry = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).find(part => /<name>\s*Morro Bay\s*<\/name>/.test(part));
-  const of = tag => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(entry ?? '')?.[1].trim().slice(0, 300) || 'none';
+  const file = response?.ok ? await response.text() : '', now = clock();
+  // The same reading as server/bar-report.ts, which isn't on this branch: the newest entry whose name begins with ours.
+  const plain = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const of = (part, tag) => plain(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(part)?.[1] ?? '');
   const pacific = at => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'}).format(at).replace(',', '');
   // One wording for both, so that they can be compared by eye and by the line below: no leading zeros in the date and hour.
-  const words = (time, status, restrictions) => `${time.replace(/(^|[/ ])0(?=\d)/g, '$1')}, ${status}, ${restrictions}`;
-  const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? words(pacific(r.at), r.status, r.restrictions ?? 'none') : 'none'; };
-  const theirs = entry ? words(of('time'), of('status'), of('restrictions')) : 'not read', ours = stored(row.report), quarter = at => Math.floor(at / 900000);
+  const words = (time, status, restrictions) => `${time.replace(/(^|[/ ])0(?=\d)/g, '$1')}, ${status}, ${restrictions || 'none'}`;
+  const order = time => { const m = /^(\d+)\/(\d+)\/(\d{4}) (\d+):(\d+):(\d+)$/.exec(time); return m ? Date.UTC(m[3], m[1] - 1, m[2], m[4], m[5], m[6]) : NaN; }, latest = order(pacific(now.getTime() + 3600000));
+  const entry = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).filter(part => /^morro bay\b/i.test(of(part, 'name')) && of(part, 'status') && order(of(part, 'time')) <= latest)
+    .sort((a, b) => order(of(b, 'time')) - order(of(a, 'time')))[0];
+  const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? words(pacific(r.at), r.status, r.restrictions) : 'none'; };
+  const theirs = entry ? words(of(entry, 'time'), of(entry, 'status'), of(entry, 'restrictions')) : 'not read', ours = stored(row.report), used = stored(row.used), quarter = at => Math.floor(at / 900000);
   return [`The entrance report at ${now.toISOString()}`, `weather.gov: ${theirs}`,
     `Staging, read ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${ours}. In force: ${stored(row.restriction)}`,
-    `The same report: ${entry && theirs === ours ? 'yes' : 'no'}. Read in the same quarter hour: ${quarter(Date.parse(row.read_at)) === quarter(now.getTime()) ? 'yes' : 'no'}`,
-    `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}, last changed ${row.checked_at ?? 'never'}. ${row.entrance ?? 'No entrance line'}`].join('\n');
+    `The same report in all three: ${entry && theirs === ours && theirs === used ? 'yes' : 'no'}. Read in the same quarter hour: ${quarter(Date.parse(row.read_at)) === quarter(now.getTime()) ? 'yes' : 'no'}`,
+    `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. Stored assessment of ${row.checked_at ?? 'never'}, from the report ${used}. ${row.entrance ?? 'No entrance line'}`].join('\n');
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);
