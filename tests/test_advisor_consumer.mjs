@@ -234,7 +234,6 @@ dbTest('dead letters: acked, inbound failed, one apology for all that came befor
   assert.equal(row(sql, 'in1').status, 'failed'); assert.equal(row(sql, 'in2').status, 'failed');
   assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY]);
   assert.equal(ch.sent[0].id, await outboundId('in1', 'error'));
-  assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, new Date(T0).toISOString());
   // Sent before that apology and handled after it: no second one. Sent after it, a minute later: it gets its own (AGE-6621).
   for (const [id, sent, expected] of [['in3', T0 - 1000, 1], ['in4', T0 + 60000, 2]]) {
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES(?,'c1','in','imessage',?,'x','processing',?)`).run(id, id, new Date(sent).toISOString());
@@ -286,6 +285,13 @@ dbTest('runInline processes one message without a queue; a failure goes straight
   const other = setup(), ch2 = channel();
   const failed = (await quiet(() => runInline({...ON, DB: other.db}, 'in1', {channel: ch2, handler: async () => { throw Error('boom'); }}))).value;
   assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY]);
+  // In the web chat each request shows its own: nothing later would (AGE-6621). By text the first covers a message sent before it.
+  for (const [name, count] of [['web', 2], ['bluebubbles', 1]]) {
+    const {sql: two, db: twoDb} = setup(), ch3 = {...channel(), name};
+    two.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in2','c1','in','imessage','g2','again','queued',?)`).run(new Date(T0).toISOString());
+    for (const id of ['in1', 'in2']) await quiet(() => runInline({...ON, DB: twoDb}, id, {channel: ch3, now: () => T0, handler: async () => { throw Error('boom'); }}));
+    assert.equal(ch3.sent.length, count, name);
+  }
 });
 
 dbTest('without a channel (before TA-C1) a send is recorded failed, the turn still completes', async () => {
@@ -334,7 +340,7 @@ dbTest('P2: dead letters send no apology by text during the private preview; the
     const {value} = await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: 'in1'}]), {...env, DB: db}, {channel: ch, now: () => T0}));
     assert.equal(row(sql, 'in1').status, 'failed');
     assert.equal(value.apologies, apologies); assert.equal(ch.sent.length, apologies);
-    assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, apologies ? new Date(T0).toISOString() : null, 'the claim is not spent');
+    assert.equal(outbound(sql).length, apologies, 'and none waits');
   }
 });
 
