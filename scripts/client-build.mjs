@@ -33,7 +33,7 @@ import {PORT_ENTRY, writePrecache} from './precache.mjs';
 import {generate as generateStrings} from './build_landing_strings.mjs';
 import {publicPageTags} from '../packages/coast/src/public-page.ts';
 import {GLYPH_VERSION} from '../web/map/style.ts';
-import {WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
+import {WITHHELD_BOAT_ASSETS, WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
 
 export const STABLE = new Set(['sw.js']);
 export const MANIFEST = '.vite/manifest.json';
@@ -102,8 +102,8 @@ async function keepStatic(src, from) {
   }
   if (PRIVATE_OUTPUT.test(posix)) return false;
   if (BUNDLED_ADVISOR_SOURCES.has(rel)) return false;
-  // Internal-only charter catch rows (server/catch-boundary.ts): the files stay in the repository, not on the site.
-  if (WITHHELD_CATCH_ASSETS.includes(rel)) return false;
+  // Internal-only charter catch rows and boat names (server/catch-boundary.ts): the files stay in the repository, not on the site.
+  if (WITHHELD_CATCH_ASSETS.includes(rel) || WITHHELD_BOAT_ASSETS.includes(rel)) return false;
   // A link can expose a whole private directory without naming a raw artifact.
   if ((await lstat(from)).isSymbolicLink()) throw Error(`refusing to publish ${rel}: symbolic link`);
   // SCA-091: don't ship stale local copies left by an older checkout or generator.
