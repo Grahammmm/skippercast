@@ -211,8 +211,8 @@ test('rules coverage pins scope and never counts unrelated gear or stale rows as
   };
   const good = run([q, {...q, id: 'B', port: 'san-diego', tool_plan: [step('rockfish', 'southern-california')]},
     {...q, id: 'C', tool_plan: [step('license')]}, {...q, id: 'D', coverage_note: 'Needs a boundary check.'},
-    {...q, id: 'E', as_of: '2026-12-22T18:00:00Z', tool_plan: [step('white-shark', 'morro-bay', '2026-12-23')], dated_rule_ids: ['white-shark-shore-gear-2026'],
-      citation: {source_any: ['California Fish and Game Commission'], date_any: ['2026-12-22']}},
+    {...q, id: 'E', as_of: '2026-12-23T18:00:00Z', tool_plan: [step('white-shark', 'morro-bay', '2026-12-23')], dated_rule_ids: ['white-shark-shore-gear-2026'],
+      citation: {source_any: ['California Fish and Game Commission'], date_any: ['2026-12-23']}},
     {...q, id: 'F', as_of: '2026-12-07T18:00:00Z', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}},
     {...q, id: 'G', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}},
     {...q, id: 'H', as_of: '2026-12-06T18:00:00Z', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}}]);
