@@ -53,6 +53,12 @@ def body(url, digest, notes):
         'fails until then.'])
 
 
+def described(message):
+    """The pull request text a branch's own commit carries: its message without the subject and the trailers."""
+    lines = message.split('\n')[1:]
+    return '\n'.join(line for line in lines if not line.startswith(('Co-Authored-By:', 'Signed-off-by:'))).strip()
+
+
 def draft(root, digest, url, idents, page, run=run):
     """The pull request for this page version, opened now if it had none; None when there is nothing to edit."""
     branch = f'claude/age-7408-tables-{digest[:12]}'
@@ -60,25 +66,29 @@ def draft(root, digest, url, idents, page, run=run):
                                '--json', 'url']))
     if existing:
         return existing[0]['url']
-    pushed = run(['git', '-C', root, 'ls-remote', '--heads', 'origin', branch]).strip()
-    with tempfile.TemporaryDirectory() as folder:
-        tree = Path(folder) / 'tree'
-        run(['git', '-C', root, 'worktree', 'add', '--detach', tree, 'origin/main'])
-        try:
-            files, notes = proposal(tree, idents, page)
-            if not files:
-                return None
-            if not pushed:
+    if run(['git', '-C', root, 'ls-remote', '--heads', 'origin', branch]).strip():
+        # A run stopped after the push. The pull request describes that branch, whatever main says by now.
+        run(['git', '-C', root, 'fetch', '-q', 'origin', branch])
+        said = described(run(['git', '-C', root, 'log', '-1', '--format=%B', 'FETCH_HEAD']))
+    else:
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder) / 'tree'
+            run(['git', '-C', root, 'worktree', 'add', '--detach', tree, 'origin/main'])
+            try:
+                files, notes = proposal(tree, idents, page)
+                if not files:
+                    return None
                 for name, text in files.items():
                     (tree / name).write_text(text)
+                said = body(url, digest, notes)
                 run(['git', '-C', tree, 'add', '--', *files])
-                run(['git', '-C', tree, '-c', 'user.name=Claude', 'commit', '-q', '-s', '-m', TITLE, '-m',
-                     f'Source: {url}\n\nCo-Authored-By: Claude <noreply@anthropic.com>'])
+                run(['git', '-C', tree, '-c', 'user.name=Claude', 'commit', '-q', '-s', '-m', TITLE, '-m', said,
+                     '-m', 'Co-Authored-By: Claude <noreply@anthropic.com>'])
                 run(['git', '-C', tree, 'push', '-q', 'origin', f'HEAD:refs/heads/{branch}'])
-        finally:
-            run(['git', '-C', root, 'worktree', 'remove', tree])
+            finally:
+                run(['git', '-C', root, 'worktree', 'remove', tree])
     return run(['gh', 'pr', 'create', '--repo', GITHUB, '--draft', '--head', branch, '--base', 'main',
-                '--title', TITLE, '--body', body(url, digest, notes)]).strip()
+                '--title', TITLE, '--body', said]).strip()
 
 
 def draft_all(root, archive, documents, open_one=draft):

@@ -259,12 +259,22 @@ def command_reader(command):
     return read
 
 
-def read_bundles(archive, reader, documents):
-    """One reading for each bundle that has no proposal yet and whose change is still current."""
+def _draftable(folder):
+    """True when the draft step will offer this change: every table was read and some season dates differ. A bag or size
+    difference alone edits nothing there, so it still goes to the reader."""
+    meta = folder / 'meta.json'
+    results = (json.loads(meta.read_text()).get('groundfish_tables') or {}).values() if meta.is_file() else []
+    return (bool(results) and all(r['state'] in ('matches', 'differs') for r in results)
+            and any(d['field'] == 'windows' for r in results for d in r.get('differences', [])))
+
+
+def read_bundles(archive, reader, documents, drafting=False):
+    """One reading for each bundle that has no proposal yet, whose change is still current and, when ``drafting``,
+    that the table parser cannot turn into a draft pull request itself."""
     calls, proposals, problems = 0, [], []
     current = {d[:16] for row in documents.values() for d in row['changed']}
     for folder in sorted((archive / 'proposals').glob('*')):
-        if folder.name not in current or (folder / 'proposal.json').exists():
+        if folder.name not in current or (folder / 'proposal.json').exists() or (drafting and _draftable(folder)):
             continue
         latest = folder / 'new.txt'
         if not latest.is_file():  # a scan or a file with no text: nothing a text reader could say
@@ -341,7 +351,7 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts):
             bundles.append(str(folder))
     calls, proposals = 0, []
     if reader:
-        calls, proposals, failed = read_bundles(archive, reader, documents)
+        calls, proposals, failed = read_bundles(archive, reader, documents, drafting=drafts is not None)
         problems += failed
     opened = []
     if drafts:

@@ -1,9 +1,14 @@
 """A changed official table becomes one draft pull request with the exact diff, against a real local remote."""
+from datetime import datetime, timezone
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from scripts.rules_draft_pr import draft, draft_all, run
+from scripts.rules_triage import triage
 from skippercast.pipeline import cdfw_groundfish as tables
 from skippercast.pipeline.regulation_review import jurisdiction_files
 from tests._support import ROOT
@@ -120,3 +125,62 @@ def test_only_current_differing_bundles_are_offered_and_a_failure_is_reported(tm
     opened, problems = draft_all(tmp_path, tmp_path, documents, open_one=open_one)
     assert offered == ['a', 'c'] and opened == ['https://example.invalid/pull/9']
     assert problems == ['cccccccccccccccc: draft pull request failed (CalledProcessError)']
+
+
+def test_a_retry_after_main_moved_describes_the_branch_it_opens(tmp_path, monkeypatch):
+    judge = tables.judge
+    monkeypatch.setattr(tables, 'judge', lambda registry, found, year=None: judge(registry, found, 2026))
+    clone, registry_path = checkout(tmp_path, stale_registry())
+    github = GitHub(fail_create=1)
+    with pytest.raises(subprocess.CalledProcessError):
+        draft(clone, DIGEST, URL, [JURISDICTION], page(), run=github)
+    # Main now carries the reviewed rules, so a fresh proposal would have nothing to say.
+    fixed = jurisdiction_files(JURISDICTION, ROOT)[1]
+    (clone / registry_path).write_text(json.dumps(fixed, indent=2, ensure_ascii=False) + '\n')
+    git('-C', clone, '-c', 'user.name=t', 'commit', '-q', '-am', 'main moves on')
+    git('-C', clone, 'push', '-q', 'origin', 'HEAD:main')
+    assert draft(clone, DIGEST, URL, [JURISDICTION], page(), run=github) == 'https://example.invalid/pull/1'
+    said = github.pulls[f'claude/age-7408-tables-{DIGEST[:12]}']['body']
+    assert URL in said and f'{JURISDICTION} rockfish windows' in said and DIGEST in said
+    assert 'Signed-off-by' not in said and 'Co-Authored-By' not in said
+
+
+@pytest.mark.parametrize('case, drafting, asked', [
+    ('season', True, 0),    # the parser offers it: no model call
+    ('season', False, 1),   # nobody would offer it, so it is read
+    ('wording', True, 1),   # a table the parser cannot map is read
+    ('bag', True, 1),       # mapped, but the draft step edits no bag: still read
+])
+def test_the_model_is_asked_only_about_what_no_draft_will_offer(tmp_path, monkeypatch, case, drafting, asked):
+    judge = tables.judge
+    monkeypatch.setattr(tables, 'judge', lambda registry, found, year=None: judge(registry, found, 2026))
+    jurisdiction, registry, _ = jurisdiction_files(JURISDICTION, ROOT)
+    if case == 'season':
+        registry = stale_registry()
+    body = {'season': page(), 'wording': page(rcg='Ten rockfish, see the new chart'),
+            'bag': page(bag='1 fish per person')}[case]
+    registry = {**registry, 'reviewed_regions': [{'id': 'morro-bay'}],
+                'sources': {tables.SOURCE_ID: registry['sources'][tables.SOURCE_ID]}}
+    digest, now = hashlib.sha256(body.encode()).hexdigest(), datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+
+    def receipt(region, when):
+        return {'checked_at': now.isoformat(), 'rules_watch': {'state': 'changed-needs-review'},
+                'checks': {tables.SOURCE_ID: {'status': 'changed', 'content_sha256': digest}}, 'species': {}, 'areas': {}}
+
+    def fetch(watch, source_id, folder, when):
+        (folder / (source_id + '.html')).write_text(body)
+        (folder / (source_id + '.txt')).write_text(body)
+        return digest
+    calls, offered = [], []
+
+    def reader(prompt):
+        calls.append(prompt)
+        return '{"rule_change": false, "why": "wording only", "changes": [], "test": ""}'
+
+    def drafts(archive, documents):
+        offered.append(True)
+        return [], []
+    result = triage([(JURISDICTION, jurisdiction, registry)], tmp_path, now, receipt, fetch, pause=lambda seconds: None,
+                    reader=reader, drafts=drafts if drafting else None)
+    assert (len(calls), result['model_calls'], bool(offered)) == (asked, asked, drafting)
+
