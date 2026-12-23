@@ -290,9 +290,17 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   add('18', 'CHANGELOG line and a release tag', 'manual', '', 'tag the launch commit with the next free version (docs/operations/release-process.md)');
 
   // 19. The pages replies link to (PUBLIC_PAGES_ENABLED, or the advisor fully public).
-  const closed = [];
-  for (const path of LINKED_PAGES) { const page = await get(fetcher, base, path); if (page.status !== 200) closed.push(`${path} ${page.status || page.error}`); }
+  const closed = [], button = [];
+  for (const path of LINKED_PAGES) {
+    const page = await get(fetcher, base, path);
+    if (page.status !== 200) closed.push(`${path} ${page.status || page.error}`);
+    else if (/href="sms:[^>]*data-advisor-cta/.test(page.text ?? '')) button.push(path);
+  }
   add('19', 'Pages that text replies link to are public', closed.length ? 'fail' : 'pass', closed.length ? closed.join(', ') : LINKED_PAGES.join(', '));
+  // While replies are off the pages hide the number, so nobody texts one that does not answer.
+  if (!closed.length && stage === 'dark') add('19', 'Those pages hide the number until replies are on', button.length ? 'fail' : 'pass', button.length ? `shown on ${button.join(', ')}` : 'hidden');
+  else if (!closed.length) add('19', 'Those pages show the "Text SkipperCast" button', button.length === LINKED_PAGES.length ? 'pass' : 'fail',
+    button.length === LINKED_PAGES.length ? 'found' : `no sms: button on ${LINKED_PAGES.filter(p => !button.includes(p)).join(', ')}`);
   return out;
 }
 

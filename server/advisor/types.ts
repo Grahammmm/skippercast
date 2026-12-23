@@ -98,7 +98,7 @@ export type ReviewKind = 'media' | 'report' | 'post' | 'skipper' | 'conversation
  * applier in the consumer.
  */
 export type Action =
-  | {type: 'send_text'; text: string; chunkIndex?: number}        // chunkIndex: position after splitForChannel (TA-C1)
+  | {type: 'send_text'; text: string; chunkIndex?: number; key?: 'danger'}   // chunkIndex: position after splitForChannel (TA-C1); key 'danger': the 911 text, once per message (engine.ts alarmFor)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
   | {type: 'contact_update'; fields: ContactFields}
   | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string; acknowledge?: Language}

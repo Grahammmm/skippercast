@@ -61,7 +61,8 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {claimedAction, emergency, emergencyDuringReview, previewReference, protectiveAction} from './safety.ts';
+import {claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction} from './safety.ts';
+import {mayBeDanger} from './danger.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
@@ -85,8 +86,10 @@ export const LIST_INTENTS: ReadonlySet<string> = new Set(['trips']);
 export const COMMENT_TOOLS: ReadonlySet<string> = new Set(['get_port_report', 'get_conditions', 'get_rules', 'get_species', 'get_strategy', 'get_trips']);
 /** TA-S6: every third Instagram DM reply ends with the "continue by text" line (09 § Inbox). */
 export const TEXT_NUDGE_EVERY = 3;
-/** Replies that never carry it: commands, guards and caps. */
-const NO_NUDGE: ReadonlySet<string> = new Set(['stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
+/** How many messages past the daily cap still get safety advice, so it cannot be used to run up texts (AGE-6621). */
+const SAFETY_PAST_CAP = 10;
+/** Replies that never carry it: safety advice, commands, guards and caps. */
+const NO_NUDGE: ReadonlySet<string> = new Set(['safety', 'stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
 
 /** TA-S6: a contact known only by its Instagram id (a DM or a comment), with no number to text. */
 export const isInstagramOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_session' | 'ig_sid'>): boolean => !contact.phone_enc && !contact.web_session && Boolean(contact.ig_sid);
@@ -141,11 +144,24 @@ function textAction(settings: AdvisorSettings, text: string): Action {
  */
 export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number): Promise<number> {
   const today = localClock(now, DEFAULT_TZ).date;
-  const since = new Date(now - 27 * 3600000).toISOString();
-  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, since).all<{created_at: string}>()).results;
-  const n = rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === today).length;
+  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, sinceDay(now)).all<{created_at: string}>()).results;
+  const n = onDay(rows, today);
   await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(n, today, contact.id).run();
   return n;
+}
+
+const sinceDay = (now: number): string => new Date(now - 27 * 3600000).toISOString();
+const onDay = (rows: readonly {created_at: string}[], day: string): number => rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === day).length;
+
+/**
+ * Whether a message still gets safety advice: by its own place among the messages of the day it was sent (AGE-6621). So neither
+ * the texts that came after it nor the time it is handled change the answer.
+ */
+async function safetyAllowed(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, message: Pick<AdvisorMessageRow, 'id' | 'created_at'>, settings: AdvisorSettings): Promise<boolean> {
+  const sent = Date.parse(message.created_at);
+  const rows = (await db.prepare(`SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=?
+    AND (created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) LIMIT 2000`).bind(contact.id, sinceDay(sent), message.id).all<{created_at: string}>()).results;
+  return onDay(rows, localClock(sent, DEFAULT_TZ).date) <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP;
 }
 
 /** One use of a day counter in request_limits (UTC day, the routes/boat.ts idiom). Returns the new count. */
@@ -163,7 +179,7 @@ interface HistoryRow {id: string; direction: 'in' | 'out'; body: string | null; 
 /** The contact's earlier messages: the last 12 or the last 48 hours, whichever is fewer, oldest first. */
 export async function history(db: D1Database, contactId: string, messageId: string, now: number): Promise<HistoryRow[]> {
   const since = new Date(now - HISTORY_MS).toISOString();
-  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status='failed') ORDER BY created_at DESC, id DESC LIMIT ?")
+  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status IN ('failed','dropped')) ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(contactId, messageId, since, HISTORY_TURNS).all<HistoryRow>()).results;
   return rows.reverse();
 }
@@ -422,6 +438,25 @@ async function textNudge(input: EngineInput, result: EngineResult): Promise<Engi
   return {...result, actions};
 }
 
+/** BF-advisor-beta: whether the pilot leaves this person out, by region or by the language the reply would use. */
+function outsideBeta(env: Env, contact: AdvisorContactRow, settings: AdvisorSettings, reply: Language): boolean {
+  const scope = betaScope(env);
+  return Boolean(scope.regions || scope.langs) && !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
+}
+
+/**
+ * The 911 text for a message that may mean danger, else null (AGE-6621). The consumer sends it before it fetches a photo or
+ * starts the turn, so no download, cap, pending question or failing model holds it up. The turn then goes on as usual: a wrong
+ * guess costs one text, not the answer.
+ */
+export async function alarmFor({env, contact, message}: Pick<EngineInput, 'env' | 'contact' | 'message'>): Promise<string | null> {
+  const text = String(message.body ?? '').trim();
+  if (contact.status !== 'active' || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
+  const settings = advisorSettings(env), language = chooseLanguage(contact.language, detectLanguage(text), null).reply;
+  if (outsideBeta(env, contact, settings, language) || !await safetyAllowed(env.DB!, contact, message, settings)) return null;
+  return emergencyFor(text, language);
+}
+
 async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const {env, contact, message, now, signal} = input;
   const deps = input.deps ?? {};
@@ -439,12 +474,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (contact.status === 'blocked') return done(command === 'stop' && message.channel !== 'instagram_comment' ? [{type: 'set_status', status: 'stopped'}] : [], 'blocked');
   // BF-advisor-beta: outside the pilot's regions or languages gets no advisor reply. The region is the
   // home port's (null when that port is unknown) else ADVISOR_REGION_DEFAULT; the language is the one the reply would use.
-  const scope = betaScope(env);
-  let outsideScope = false;
-  if (scope.regions || scope.langs) {
-    const reply = chooseLanguage(contact.language, (command && spanishCommand(text) ? 'es' : null) ?? detectLanguage(text), null).reply;
-    outsideScope = !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
-  }
+  const outsideScope = outsideBeta(env, contact, settings, chooseLanguage(contact.language, (command && spanishCommand(text) ? 'es' : null) ?? detectLanguage(text), null).reply);
   // Opt-out and privacy controls are not pilot features. Keep their confirmations and
   // actions reachable, but never interpret public comments as contact commands.
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
@@ -489,7 +519,8 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (command === 'stop' && !comment) return stop();
   const rows = await history(db, contact.id, message.id, now);
   const previousIn = [...rows].reverse().find(r => r.direction === 'in');
-  const isNew = !(await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? LIMIT 1').bind(contact.id, message.id).first());
+  // Our own replies to this message do not count: the 911 text may be stored already, and a retry must still welcome them.
+  const isNew = !(await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? AND COALESCE(in_reply_to,'')<>? LIMIT 1").bind(contact.id, message.id, message.id).first());
   const {store} = chooseLanguage(contact.language, detected, previousIn ? detectLanguage(previousIn.body ?? '') : null);
   const languageUpdate: Action[] = store ? [{type: 'contact_update', fields: {language: store}}] : [];
   // The first reply to a brand-new phone contact says who we are, rates and HELP/STOP (the 10DLC promise), once.
@@ -508,8 +539,15 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // DELETE without a pending FORGET ME is not a command; do not fall through to chat outside the pilot.
   if (outsideScope) return done([], 'out_of_scope');
 
-  // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
+  // Someone in trouble (AGE-6621), on every channel but a public comment: the clear cases (safety.ts) end here with fixed advice
+  // and no model call. It comes before the caps, and before an intake flow can take a short distress message for a name or photo
+  // credit. A new texter still gets the welcome, after it: the next message is no longer the first.
   const sent = await messagesToday(db, contact, now);
+  const guidance = comment ? null : protectiveAction(text, language);
+  // The 911 text has gone out already (alarmFor), under this key: nobody gets it twice.
+  if (guidance && await safetyAllowed(db, contact, message, settings)) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
+
+  // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
   if (sent > settings.dailyMessagesPerContact) {
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
     return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
@@ -530,11 +568,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([...welcomeFirst(), ...languageUpdate, textAction(settings, link)], 'upload_link');
   }
 
-  // Private preview: after commands and caps, before a pending intake flow
-  // can mistake a short distress message for a name or photo credit.
   const preview = web && webInviteOn(env);
-  const guidance = preview && protectiveAction(text, language);
-  if (guidance) return done([textAction(settings, guidance), ...languageUpdate], 'safety');
 
   // Stage 2: deterministic flows (not for a public comment, TA-S6).
   const flow: FlowContext = {env, contact, message, now, deps, signal, settings, language, text, media, db, carry: []};

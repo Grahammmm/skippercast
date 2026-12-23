@@ -1,0 +1,27 @@
+--- a/outlook.js
++++ b/outlook.js
+@@ -71,12 +71,23 @@
+     (has(4,6)?0:v.seaPoints)+(has(4,6) && row[5] && row[7]?0:v.longSwellPoints))+(has(8)?0:v.visibilityPoints[0]);
+ }
+ 
++// The rows hold the higher of the NOAA and ECMWF models. Without an ECMWF
++// value, a day that only ECMWF calls rough reads as calm. A run past 18
++// hours still counts: its values are in the rows, so it can only lower a score.
++function alone(point,t,now){
++  const second=point?.second;
++  return !!point && (!Array.isArray(second?.missing) || second.missing.includes(t) ||
++    ![second.windAt,second.seaAt].every(at=>recent(at,now,36)));
++}
++
+ // Keep the V1 inputs and hard caps. Scale the weather deduction to the
+ // opportunity so rough days still differ by season, tide and light.
+ /** @param {((h:ReturnType<typeof factors>)=>ReturnType<typeof factors>) | null} [adjust] */
+ export function fishingHour(input,state,t,adjust=null) {
+   const raw=factors(input,state,t),styled=adjust?adjust(raw):raw;
+-  const h=styled===raw?{...raw,cost:Math.min(v.penaltyMax,raw.cost+unread(input,state,t,raw))}:styled;
++  const lone=!raw.partial && alone(state.point,t,input.now);
++  const h=styled===raw?{...raw,...lone?{partial:true,cap:Math.min(raw.cap,v.unknownCap)}:{},
++    cost:Math.min(v.penaltyMax,raw.cost+unread(input,state,t,raw)+(lone?v.missingPoints:0))}:styled;
+   const potential=bound(h.base+h.tide+h.light+h.reports,10);
+   const deduction=Math.min(h.cost,Math.max(0,potential-1)*.8);
+   const score=round(Math.min(h.cap,Math.max(1,potential-deduction)));

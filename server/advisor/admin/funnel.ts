@@ -142,13 +142,13 @@ async function d1Part(db: D1Database, days: FunnelDays, now: number): Promise<Om
   if (rest) top.push({intent: 'other', count: rest});
   const inbound = intents.reduce((s, r) => s + num(r.n), 0);
 
-  // SCA-214: confirmed replies are the 'sent' rows only; failed rows are neither, the rest are reported as unconfirmed.
+  // SCA-214: confirmed replies are the 'sent' rows only; failed and dropped rows are neither, the rest are reported as unconfirmed.
   const outByStatus = (await db.prepare(`SELECT status, COUNT(*) AS n, COUNT(DISTINCT contact_id) AS contacts FROM advisor_messages WHERE direction='out' AND created_at>=? GROUP BY status`)
     .bind(since).all<{status: string; n: number; contacts: number}>()).results;
   const out = outByStatus.find(r => r.status === 'sent');
   const unconfirmed = {held: 0, sending: 0, unknown: 0, other: 0, pending: 0};
   for (const r of outByStatus) {
-    if (r.status === 'sent' || r.status === 'failed') continue;
+    if (r.status === 'sent' || r.status === 'failed' || r.status === 'dropped') continue;
     const key: 'held' | 'sending' | 'unknown' | 'other' = r.status === 'held' || r.status === 'sending' || r.status === 'unknown' ? r.status : 'other';
     unconfirmed[key] += num(r.n); unconfirmed.pending += num(r.n);
   }

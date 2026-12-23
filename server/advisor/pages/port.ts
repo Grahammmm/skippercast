@@ -255,7 +255,7 @@ ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
 ${plan?.run}
 ${scores.ratings}
-<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}${i === 5 && seasLine ? html`<br>${seasLine}` : ''}</dd></div>`)}</dl>
+<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}${i === 1 && weather.tideHole ? html`<br>${copy.tideHole}` : ''}${i === 5 && seasLine ? html`<br>${seasLine}` : ''}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
 <div class="adv-card adv-trip">
 <div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
@@ -287,7 +287,7 @@ ${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames
 ${stations?.nearshore_buoy ? html`<p>${copy.portFactNames[3]} · <a href="${ndbcStationURL(stations.nearshore_buoy)}">NOAA ${stations.nearshore_buoy} · ${stations.nearshore_buoy_name}</a>
 · ${water ? stamp(water.at) : copy.readingMissing}</p>` : ''}
 ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePredictionURL(stations.tide)}">NOAA ${stations.tide} · ${stations.tide_name}</a>
-· ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}</p>` : ''}
+· ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}${weather.tideHole ? html` ${copy.tideHole}` : ''}</p>` : ''}
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}

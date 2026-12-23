@@ -14,7 +14,7 @@ import {project} from '../release/rebuild-a/server/tools/feeds.mjs';
 import {decodeCard, outlook as cardOutlook} from '../release/rebuild-a/server/worker/card-info.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory} = original;
-let dist, root, edition, guide, day, views, styleGuide;
+let dist, root, edition, guide, day, views, styleGuide, why;
 const load = id => import(pathToFileURL(join(root, edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js')))));
 before(async () => {
   dist = await mkdtemp(join(tmpdir(), 'guest-higher-'));
@@ -27,7 +27,7 @@ before(async () => {
   await addChartNames(dist);
   await addGuestEditions(dist);
   edition = (await import(pathToFileURL(entry))).default;
-  [day, views, styleGuide] = await Promise.all(['day', 'views', 'conditions'].map(load));
+  [day, views, styleGuide, why] = await Promise.all(['day', 'views', 'conditions', 'reasons'].map(load));
   guide = JSON.parse(await readFile(new URL('client' + scope + 'data/guide.json', kit), 'utf8'));
   guide.species = (await load('places')).tripCatalog(guide.species);
 });
@@ -219,6 +219,27 @@ test('an old ECMWF run can make a day rougher but cannot vouch for a calm one', 
   assert.match(about, /higher of the NOAA and ECMWF readings each hour/);
   assert.match(about, /based on data and products of the European Centre/);
   assert.doesNotMatch(about, /one model family/);
+});
+
+test('a Fishing score read from one model is limited data, and an older run that still counts is not', () => {
+  const age = hours => ({ecmwf_ifs025: hours, ecmwf_wam: hours});
+  for (const mode of ['Boat', 'Charter']) {
+    const fishing = (second, edit, old) => visit(feed(second, edit, old), mode).r.fishing, calm = fishing(CALM), rough = fishing(ROUGH);
+    assert.deepEqual([calm.partial, calm.cap, rough.partial, rough.score < calm.score], [false, 10, false, true], mode);
+    const kept = visit(feed(ROUGH), mode), {windAt, seaAt, hours} = kept.pack.points[place.point];
+    kept.pack.points[place.point] = {windAt, seaAt, hours}; // a download from before both models were read
+    const lost = {
+      'no ECMWF at all': fishing(ROUGH, m => { delete m.ecmwf_ifs025; delete m.ecmwf_wam; }), 'no ECMWF waves': fishing(ROUGH, m => { m.ecmwf_wam = {error: 'HTTP 503'}; }),
+      'one hour without its wind': fishing(ROUGH, m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, null)), 'one hour without its seas': fishing(ROUGH, m => at(m, 'ecmwf_wam', 'wave_height', 2, null)),
+      'a run that ends too soon': fishing(ROUGH, m => { m.ecmwf_wam.meta.data_end_time = start; }), 'a run over 36 hours old': fishing(ROUGH, undefined, age(37)), 'an old download': day.outlook(kept).fishing,
+    };
+    // Without the rough reading the page cannot know the day is rough. It says so, and stays below the day both models call calm.
+    for (const [name, got] of Object.entries(lost)) assert.deepEqual([got.partial, got.cap, got.score < calm.score], [true, 4, true], `${mode}, ${name}: ${got.score} against ${calm.score}`);
+    // The sentence under the score names it, on a calm day too.
+    for (const second of [CALM, ROUGH]) assert.match(why.fishingWhy(visit(feed(second, m => { delete m.ecmwf_ifs025; delete m.ecmwf_wam; }), mode).r, {mode}), /missing/i, mode);
+    // ECMWF runs twice a day and comes about 8 hours late, so 18 to 21 hours is a normal age.
+    for (const hours of [18, 19, 21, 36]) assert.deepEqual([fishing(CALM, undefined, age(hours)), fishing(ROUGH, undefined, age(hours))], [calm, rough], `${mode}, run ${hours} h old`);
+  }
 });
 
 test('the backup readings keep the higher model where both have the hour', () => {

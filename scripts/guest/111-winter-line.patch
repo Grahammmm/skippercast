@@ -1,0 +1,24 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -370,6 +370,8 @@
+   "Check the date, gear and exact fishing spot. Rules can change away from port.": "Revisa la fecha, el equipo y el lugar exacto donde vas a pescar. Las reglas pueden cambiar al alejarte del puerto.",
+   "Check by species and area": "Consultar por especie y zona",
+   "Check {0} and area": "Consultar {0} y la zona",
++  "Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.": "Cerrado para la pesca desde embarcación del 1 de enero al 31 de marzo: rocote y bacalao largo. Consulta al CDFW sobre cabezón y greenling.",
++  "CDFW groundfish seasons": "Temporadas de peces de fondo del CDFW",
+   "Saved notices are limited. Verify openings and protected areas with CDFW.": "Los avisos guardados son limitados. Confirma las aperturas y las áreas protegidas con el CDFW.",
+   "An older notice may have expired.": "Es posible que un aviso anterior haya vencido.",
+   "Check Central Area groundfish restrictions.": "Revisa las restricciones para peces de fondo en la zona central.",
+--- a/views.js
++++ b/views.js
+@@ -124,7 +124,9 @@
+   const phase=windowPhase(r,now);
+   return text==='Window started'?tr(phase):[phase,text].filter(Boolean).map(value=>tr(value)).join(' · ');
+ }
+-const closed='Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.';
++// From 2027 federal waters are open all year for cabezon and kelp greenling: 50 CFR 660.360(c)(3)(iii)
++// and (iv), 91 FR 76986. Within 3 miles the state decides, so the line sends people to CDFW.
++const closed='Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.';
+ // Readings, not the limits they passed, under a rated Boat headline.
+ function readings(r,mode) {
+   const m=r.metrics,rough=r.reason===tr('Wind, gusts or seas exceed the reference boat limits.');

@@ -1,9 +1,31 @@
+import {DISTRESS} from './danger.ts';
 import type {Language} from './types.ts';
 
+// Channel 16 is the Coast Guard's distress channel: https://www.navcen.uscg.gov/us-vhf-channel-information
 export const emergency = {
-  en: "If you're in immediate danger, call 911 now. I can't contact rescuers or send help.",
-  es: 'Si estás en peligro inmediato, llama al 911 ahora. No puedo llamar a rescatistas ni enviar ayuda.',
+  en: "If you're in immediate danger, call 911 now. On the water, call the Coast Guard on VHF channel 16. I can't contact rescuers or send help.",
+  es: 'Si hay peligro inmediato, llama al 911 ahora. En el mar, llama a la Guardia Costera por el canal 16 de VHF. No puedo contactar a rescatistas ni enviar ayuda.',
 };
+
+// The rip-current steps are for a swimmer off a beach. By a boat, rocks or a pier it takes 911 and the Coast Guard.
+const NOT_OFF_A_BEACH = /\b(?:boats?|skiff|vessel|ship|yacht|kayak\w*|canoe|panga|dinghy|paddle ?board\w*|deck|crew|aboard|rocks?|jetty|pier|bote|barco|lancha|cubierta|muelle|rocas?)\b/i;
+// Carried out to sea. "Pulled out my kayak" is not.
+const CARRIED_OUT = /\b(?:swept|pulled|dragged|carried) (?:out|away|offshore)\b(?! (?:my|our|the|an?|his|her|some)\b)/i;
+// In a rip current, or asking how to get out of one. "Rip Tide caught 40 rockfish", a lure stuck in the rip rap and a swimbait are fishing.
+const RIP = /\b(?:rip (?:current|tide)s?|riptides?|corriente de resaca|la resaca me)\b/i;
+const IN_RIP = /\b(?:(?:caught|trapped|stuck) (?:in|by)\b(?! \d)|(?:pulled|dragged|swept|sucked) (?:me|him|her|us|them|out|away|under|offshore)\b|swim(?:ming|s|mer)?\b(?! ?bait)|escape|get out|dive under|tired|drowning|rescue|nadar|salir|rescatar|ahogando)\b|\b(?:atrap(?!amos|aron|an)|arrastr)/i;
+const CAUGHT_IN_RIP = /\b(?:caught|trapped|stuck|swimming|pulled|dragged|drowning) (?:in|by|into) (?:a|the) rip\b(?![- ]?rap)/i;
+// A question about a day to come is a forecast question, not a storm overhead.
+const PLANNING = /\b(?:forecast|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|chance of|will there|any storms|pronóstico|mañana|fin de semana|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b|\bhabrá/i;
+// These words get the Spanish text even when the stored language is English.
+const SPANISH = /\b(?:socorro|auxilio|hundimos|hundiendo|ahogando|resaca|tormenta|rayos|al (?:agua|mar))\b/i;
+
+const FIXED = Object.values(emergency).map(text => new RegExp(`\\s*["“]?${text.replace(/[.]/g, '\\.').replace(/'/g, "['’]").replace(/ /g, '\\s+')}["”]?\\s*`, 'gi'));
+/** What a reply says besides the fixed 911 text, for a person who has that text already. */
+export const besidesEmergency = (reply: string): string => FIXED.reduce((rest, fixed) => rest.replace(fixed, ' '), reply).trim();
+
+/** The 911 text, in Spanish for a Spanish call for help whatever language is stored. */
+export const emergencyFor = (text: string, language: Language): string => emergency[language === 'es' || SPANISH.test(text) ? 'es' : 'en'];
 
 // A mistaken review request must not replace first aid with a receipt or
 // make it wait for a database write. Validate the whole sequence of instructions:
@@ -23,21 +45,21 @@ export function emergencyDuringReview(reply: string, language: Language): string
 // https://www.weather.gov/tae/ripcurrentawareness (helping from shore)
 // https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing
 export function protectiveAction(text: string, language: Language): string | null {
-  const es = language === 'es';
-  const distress = emergency[language];
-  // Vessel distress overrides shelter advice. Don't match tackle like a sinking fly line.
-  if (/\b(?:mayday|(?:boat|skiff|vessel|kayak|canoe)(?: is|['’]s)? sinking|we(?:['’]re| are) sinking|taking on water|overboard|socorro|nos hundimos|nos estamos hundiendo)\b/i.test(text)) return distress;
-  const swept = /\b(?:swept|pulled|dragged) (?:out|away|offshore)\b/i.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
-  if (swept || (/\b(?:rips?|corriente de resaca)\b/i.test(text)
-      && /\b(?:swim|escape|caught|under|dive|tired|swept|pulled|dragged|trapped|stuck|drowning|rescue|nadar|atrapad[oa]|salir|ahogando|rescatar)\b/i.test(text))) {
+  const es = language === 'es' || SPANISH.test(text);
+  const distress = emergencyFor(text, language);
+  // Distress overrides shelter and swimming advice.
+  if (DISTRESS.test(text)) return distress;
+  const swept = CARRIED_OUT.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
+  if (swept || (RIP.test(text) && IN_RIP.test(text)) || CAUGHT_IN_RIP.test(text)) {
+    if (NOT_OFF_A_BEACH.test(text)) return distress;
     // Don't assume the person asking is the swimmer.
     return es
       ? 'Si te atrapa la corriente de resaca, relájate y flota. No luches: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo. Desde la orilla: avisa al socorrista o, si no hay, llama al 911. No entres al agua. Lanza algo que flote (NWS). No puedo enviar ayuda.'
       : "If you're caught in a rip, relax and float. Don't fight it: it pulls you away from shore, not under. If able, swim parallel to shore until free, then angle back. Otherwise face shore, wave and shout for help. From shore: alert a lifeguard or, if none, call 911. Don't go in. Throw something that floats (NWS). I can't send help.";
   }
   // Keep swimmer/bystander instructions for a rip, but never suggest a cabin in an emergency.
-  if (/\b(?:drowning|need rescue|send help|call (?:911|the coast guard)|llama al 911)\b/i.test(text)) return distress;
-  if (/\b(?:storms?|thunderstorms?|lightning|tormenta|rayos)\b/i.test(text) && /\b(?:cabin|skiff|cabina|camarote|lancha)\b/i.test(text)) {
+  if (/\b(?:drowning|ahogando|need rescue|send help|call (?:911|the coast guard)|llama al 911)\b/i.test(text)) return distress;
+  if (/\b(?:storms?|thunderstorms?|lightning|tormenta|rayos)\b/i.test(text) && /\b(?:cabin|skiff|cabina|camarote|lancha)\b/i.test(text) && !PLANNING.test(text)) {
     if (/\b(?:sinking|capsiz(?:ed|ing)|hunde|hundiendo|volcando)\b/i.test(text)) return distress;
     const shelter = es
       ? 'Si te sorprende una tormenta a bordo, quédate dentro de la cabina sin tocar metal ni aparatos eléctricos. Sin cabina, mantente lo más bajo posible. Busca refugio seguro si puedes (NWS).'
