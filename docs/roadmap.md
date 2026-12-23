@@ -93,7 +93,7 @@ The shared saved-copy notice uses the selected language's locale for its timesta
 **Behind the scenes**
 
 - A Text Advisor that is built and stays off until the owner launches it (`server/advisor/gate.ts`, [plan](plans/text-advisor/README.md)).
-- Scheduled data jobs that publish live conditions and forecast tiles every 30 minutes and daily evidence each day, with a watchdog and a freshness check that restart or report a stalled feed (`.github/workflows/live-conditions.yml`, `.github/workflows/daily-data.yml`, `.github/workflows/feed-freshness.yml`, `server/watchdog.ts`).
+- Scheduled data jobs that publish live conditions and forecast tiles every 30 minutes and daily evidence each day, with a watchdog and a freshness check that report a stalled feed and a second computer that takes over (`src/skippercast/feed_host.py`, `.github/workflows/daily-data.yml`, `.github/workflows/feed-freshness.yml`, `server/feed-lease.ts`).
 
 The evidence limits in [web-app.md](web-app.md#evidence-limits) still apply: bottom scores rank mapped habitat, not catch probability, and forecasts are regional model values.
 

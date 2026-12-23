@@ -24,7 +24,7 @@ python -m pip install -e ".[survey,ocean,publish,test]"
 SKIPPERCAST_REQUIRE_GIS=1 python -m pytest          # local suite including GIS; host archives remain opt-in
 python -m pytest tests/unit                         # one layer
 python -m pytest -m claims                          # every claims pin
-python scripts/run_core_tests.py --scope live       # the live-conditions gate
+python scripts/run_core_tests.py --scope live       # the code of the live build
 ```
 
 The root `conftest.py` turns bytecode writing off (`sys.dont_write_bytecode`, and `PYTHONDONTWRITEBYTECODE=1` for subprocesses) so a test run leaves no `__pycache__` in the checkout.

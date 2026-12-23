@@ -58,7 +58,7 @@ export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=...   # the token being in
 1. Cloudflare dashboard → **My Profile → API Tokens → Create Token** → template **Edit Cloudflare Workers**; add **Account · D1 · Edit** and **Account · Workers R2 Storage · Edit**; restrict to the SkipperCast account ([Cloudflare setup](../../cloudflare.md)).
 2. Check it: `curl -fsS -H "Authorization: Bearer <new token>" https://api.cloudflare.com/client/v4/user/tokens/verify` → `"status":"active"`.
 3. Install: `gh secret set CLOUDFLARE_API_TOKEN`.
-4. Verify every consumer: `gh workflow run deploy-cloudflare.yml --ref main` (deploy) and `gh workflow run live-conditions.yml --ref main` (R2 publish); both must be green and the live run must log `R2 skippercast-feeds/conditions: ... uploaded`.
+4. Verify every consumer: `gh workflow run deploy-cloudflare.yml --ref main` (deploy) and `gh workflow run daily-data.yml --ref main` (R2 publish); both must be green. The computers that build the live feeds have their own token in their settings file: after a change, restart them and look for `R2 skippercast-feeds/conditions: snapshot ... is live` in their log ([how](forecast-computers.md#detect)).
 5. Revoke the old token in the dashboard (**API Tokens → ... → Delete**).
 
 Until step 3, R2 publication fails; on `main` that is a warning and GitHub branches stay current, but the site keeps serving the older R2 copy (it never reads feeds from GitHub; see [R2 outage](r2-outage.md) for catching up R2).
