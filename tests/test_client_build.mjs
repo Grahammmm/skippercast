@@ -413,6 +413,21 @@ test('the real site builds and passes the client check (static data directories 
   assert.ok(published.ports.every(p => p.stations.every(s => saved.includes('buoy ' + s.id))));
   assert.doesNotMatch(saved, /SKILL_RECORD|Loading the published|role="status"/);
   if (!published.scores.some(s => s.enough)) assert.doesNotMatch(saved, /<strong>\d+%/);
+  // AGE-5688: outside the guest app, no built page or llms.txt names a boat or links its operator, trip or audit without the
+  // owner's written approval. The names come from the repository's own lists; a finding reports the file and list row only.
+  const boats = JSON.parse(await readFile(new URL('../scripts/guest-boats/list.json', import.meta.url), 'utf8'));
+  const audit = JSON.parse(await readFile(join(DIST, 'data/ais-evidence.json'), 'utf8')), leads = audit.other_name_leads_reviewed;
+  const title = name => name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\bIi\b/, 'II');
+  const words = [...boats.map(b => b.name), ...leads.map(l => title(l.name))].map(name => new RegExp(`\\b${name.replace(/[.]/g, '\\.')}\\b`));
+  const pages = [...boats.map(b => b.boatSource), ...leads.map(l => l.source_url), ...audit.fleet_name_screen.reference_pages, 'data/ais-evidence.json', 'wonews.com'];
+  const found = text => [...words.flatMap((word, i) => word.test(text) ? [`name ${i}`] : []), ...pages.flatMap((page, i) => text.includes(page) ? [`link ${i}`] : [])];
+  assert.ok(boats.length === 33 && leads.length === 3);
+  const files = (await readdir(out)).filter(name => /\.(?:html|txt)$/.test(name)), named = [];
+  for (const page of ['sources', 'species-research', 'commercial-ais']) assert.ok(files.includes(`${page}.${buildId}.html`), page);
+  assert.ok(files.includes('llms.txt'));
+  for (const name of files) for (const hit of found(await readFile(join(out, name), 'utf8'))) named.push(`${name}: ${hit}`);
+  assert.deepEqual(named, []);
+  for (const [i, boat] of boats.entries()) assert.ok(found(`<p>The ${boat.name} went out.</p>`).includes(`name ${i}`), `the check sees list row ${i}`);
   // R4-SC-08: the real glyphs ship under GLYPH_VERSION (kept a year) and unversioned (unchanged); a pack stores the versioned ones.
   const glyphs = ['0-255', '8192-8447'].map(range => `/basemap/glyphs/v/${GLYPH_VERSION}/dm-sans-medium/${range}.pbf`);
   assert.deepEqual(precache.v2.static, glyphs);
