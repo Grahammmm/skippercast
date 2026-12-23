@@ -206,11 +206,11 @@ test('the computing time is told in milliseconds, and a key that may not read it
   assert.equal(await told(null, null), 'Computing: this key may not read the calls\nThe timer: this key may not read its runs');
 });
 
-test('the slowest minutes are told, worst first, and only those with a call over 10 ms', async () => {
+test('the minutes with a 99th percentile over 10 ms are told, worst first', async () => {
   const minute = (at, p99, requests = 3) => ({sum: {requests}, quantiles: {cpuTimeP50: 4000, cpuTimeP99: p99}, dimensions: {datetimeMinute: at}});
   const told = rows => computing(ACCOUNT, 'made-up-token', async (url, {body}) => Response.json({data: {viewer: {accounts: [JSON.parse(body).query.includes('datetimeMinute}') ? {workersInvocationsAdaptive: rows} : {workersInvocationsAdaptive: [], workersInvocationsScheduled: []}]}}}));
   const lines = (await told([minute('2026-12-23T07:46:00Z', 12_000), minute('2026-12-23T08:02:00Z', 110_900, 9), minute('2026-12-23T08:05:00Z', 10_000)])).split('\n');
-  assert.equal(lines[1], 'Minutes with a call over 10 ms: 2. The slowest (UTC): 12-23 08:02 9 calls, half under 4.0 ms, longest about 110.9 ms; 12-23 07:46 3 calls, half under 4.0 ms, longest about 12.0 ms');
+  assert.equal(lines[1], 'Minutes whose 99th percentile is over 10 ms: 2 (a slower call in another minute doesn\'t show). The highest (UTC): 12-23 08:02 9 calls, half under 4.0 ms, 99 of 100 under 110.9 ms; 12-23 07:46 3 calls, half under 4.0 ms, 99 of 100 under 12.0 ms');
   assert.equal((await told([minute('2026-12-23T08:05:00Z', 9000)])).split('\n').length, 2);
   assert.equal((await told(Array.from({length: 30}, (_, i) => minute(`2026-12-23T09:${10 + i}:00Z`, 20_000)))).split('; ').length, 12);
 });
