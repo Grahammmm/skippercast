@@ -292,6 +292,13 @@ test('a missed message brings one free trip again, whatever else is missed; an e
   });
 });
 
+test('a free first trip beside another trip: the plan goes by the trip, and the other one gets warnings only', async t => {
+  const s = world(t, pacific(THU, 12), {pat: {plan: trip => trip.id === 'trip-pat' ? 'first free trip' : 'free'}}); s.member('pat'); s.sql.exec('DELETE FROM subscriptions'); s.member('pat', {id: 'trip-2'}); await s.tick();
+  const body = id => s.sent.find(m => m.way === 'email' && m.ref === s.rows().find(r => r.trip_id === id).id).body;
+  assert.match(body('trip-pat'), /WITHIN your limits all trip/); assert.doesNotMatch(body('trip-2'), /WITHIN/); assert.match(body('trip-2'), /We aren't checking your limits/);
+  windy(s, pacific(DAY, 9)); await s.tick(s.now + HOUR); assert.deepEqual(s.rows().slice(2).map(r => [r.trip_id, r.kind]), [['trip-pat', 'worse']]);
+});
+
 test('saved after 6 pm the evening before: the result by push and email within 15 minutes, and nothing was missed', async t => {
   const s = world(t, pacific(FRI, 20, 45)); s.set(pacific(FRI, 20, 50)); s.member('pat');
   await s.tick(pacific(FRI, 21)); assert.deepEqual(s.short(), ['Fri 21:00 first push+email']);

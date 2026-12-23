@@ -190,6 +190,8 @@ UNION ALL SELECT 'bar_reports' AS table_name, COUNT(*) AS row_count FROM bar_rep
 UNION ALL SELECT 'subscriptions' AS table_name, COUNT(*) AS row_count FROM subscriptions
 UNION ALL SELECT 'alert_events' AS table_name, COUNT(*) AS row_count FROM alert_events
 UNION ALL SELECT 'delivery_receipts' AS table_name, COUNT(*) AS row_count FROM delivery_receipts
+UNION ALL SELECT 'trip_message' AS table_name, COUNT(*) AS row_count FROM trip_message
+UNION ALL SELECT 'trip_remedy' AS table_name, COUNT(*) AS row_count FROM trip_remedy
 UNION ALL SELECT 'comfort_feedback' AS table_name, COUNT(*) AS row_count FROM comfort_feedback
 UNION ALL SELECT 'request_limits' AS table_name, COUNT(*) AS row_count FROM request_limits
 UNION ALL SELECT 'users' AS table_name, COUNT(*) AS row_count FROM users
@@ -296,6 +298,8 @@ DROP TABLE IF EXISTS fleet_ais_hours;
 DROP TABLE IF EXISTS fleet_runs;
 DROP TABLE IF EXISTS fleet_reviews;
 DROP TABLE IF EXISTS delivery_receipts;
+DROP TABLE IF EXISTS trip_message;
+DROP TABLE IF EXISTS trip_remedy;
 DROP TABLE IF EXISTS alert_events;
 DROP TABLE IF EXISTS subscriptions;
 DROP TABLE IF EXISTS trips;
