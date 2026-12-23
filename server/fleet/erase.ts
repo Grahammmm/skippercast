@@ -48,7 +48,8 @@ import {body, json} from '../http.ts';
 import {degradedUnavailable, recordReads} from '../cost-ceiling.ts';
 import {randomId} from '../advisor/ids.ts';
 import {clearClosed} from './page-requests.ts';
-import {closedNames, mayNameSql} from './display.ts';
+import {closedBoats} from './closed.ts';
+import {mayNameSql} from './display.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 import {PAGES_VERSION_KEY, pagesVersionWrite} from '../advisor/intake/reports.ts';
 import {GRAPHIC_PREFIX} from '../advisor/media.ts';
@@ -753,8 +754,8 @@ export async function closedPosts(db: D1Database, only: string | null = null): P
   const posts = await all<{id: string; region: string; at: string; words: string; shows: number}>(db, `SELECT p.id,p.region,p.created_at AS at,p.caption||' '||coalesce((SELECT value FROM job_state WHERE key='advisor.graphic.'||p.id),'') AS words,
     EXISTS (SELECT 1 FROM advisor_boats b WHERE NOT ${mayNameSql()} AND (b.id=p.boat_id OR b.id IN (SELECT m.boat_id FROM json_each(CASE WHEN json_valid(p.media_json) THEN p.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value))) AS shows
     FROM advisor_posts p WHERE CASE WHEN ?1 IS NULL THEN p.status NOT IN ('posted','rejected') ELSE p.id=?1 END`, only);
-  const named = await closedNames(db);
-  return [...new Set([...await barredPosts(db), ...posts.filter(p => p.shows || named(p.words, p.at, {region: p.region})).map(p => p.id)])];
+  const closed = await closedBoats(db);
+  return [...new Set([...await barredPosts(db), ...posts.filter(p => p.shows || closed.named(p.words, p.at, {region: p.region})).map(p => p.id)])];
 }
 /** Why a post stays as it is and does not go out. */
 export const BARRED = 'this post may show a boat that was erased, hidden or removed: it is not published before somebody has looked at it (Fleet, the boat and the list of erased boats)';

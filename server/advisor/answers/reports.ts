@@ -24,7 +24,7 @@ import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
 import {publishedReports} from '../data/records.ts';
-import {closedNames} from '../../fleet/display.ts';
+import {closedBoats} from '../../fleet/closed.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
@@ -128,10 +128,10 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
     const portFeed = {...daily, reports: (daily.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};
     const targets = [...new Set(region.species.filter(s => s !== 'dungeness'))];
     const ev = targets.map(target => ({target, ...reportEvidence(portFeed, target, now, null, region.timezone)}));
-    const seen = new Map<string, LandingReport>();
+    const seen = new Map<string, LandingReport>(), closed = await closedBoats(db);   // K-26: what such a boat caught counts, its name is not told
     for (const e of ev) for (const r of e.reports) if (r.id && !seen.has(r.id)) seen.set(r.id, r);
     landing = {available: true, ...(!isFreshDailyFeed(daily, now) ? {stale: true} : {}),
-      reports: [...seen.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id))).slice(0, 6)
+      reports: [...seen.values()].filter(r => !closed.is(String(r.boat ?? ''), port)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id))).slice(0, 6)
         .map(r => ({id: String(r.id), date: String(r.date), boat: String(r.boat ?? ''), catches: (r.catches ?? []).filter(c => (c.count ?? 0) > 0).slice(0, 6)
           .map(c => ({label: String((c as {label?: string}).label ?? c.species ?? ''), count: c.count ?? 0}))})),
       activity: ev.filter(e => e.reports.length).map(e => ({target: e.target, species: targetSpecies(e.target), confidence: e.confidence, trips: e.reports.length, boats: e.boats, days: e.days}))};
@@ -370,7 +370,7 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
 /** The saved answer; none when it names a boat of its port that was hidden or removed since. */
 async function savedAnswer(db: D1Database, port: string, date: string): Promise<{text_en: string; text_es: string; inputs_hash: string; generated_at: string} | null> {
   const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(`${port}:${date}`).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
-  return row && !(await closedNames(db))(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
+  return row && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
 }
 
 /** The ports whose answers the 05:30 slot pre-generates: every catalog/home-ports.json port of a region with status 'active'. */

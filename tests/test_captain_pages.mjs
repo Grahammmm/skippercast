@@ -432,7 +432,7 @@ const STATES = {
   'it went to an owner who said yes for his own boats': s => { other(s); s.sql.prepare('UPDATE fleet_vessels SET operator_id=? WHERE id=?').run(OTHER, A.id); },
   'only another owner\'s paper names it': s => { other(s); s.sql.prepare('UPDATE fleet_vessels SET page_yes_operator_id=? WHERE id=?').run(OTHER, A.id); },
   'no owner': run('UPDATE fleet_vessels SET operator_id=NULL'), 'its owner is gone from the list': run('DELETE FROM fleet_operators'),
-  'hidden': run("UPDATE fleet_vessels SET profile_status='hidden'"), 'sold': run("UPDATE fleet_vessels SET status='sold'"), 'out of service': run("UPDATE fleet_vessels SET status='inactive'"),
+  'not reviewed yet': run("UPDATE fleet_vessels SET profile_status='hidden'"), 'hidden by hand': s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}}), 'sold': run("UPDATE fleet_vessels SET status='sold'"), 'out of service': run("UPDATE fleet_vessels SET status='inactive'"),
   'removed by a tap': s => s.fix({kind: 'remove'}), 'removed by the admin': s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}, removal_requested: true}),
   'a legal demand': s => legalDemand(s.db, A.id, {reason: 'Letter (synthetic)'}, ADMIN, new Date(NOW).toISOString()),
   'erased': async s => { const p = await previewErase(s.db, A.id), r = await eraseVessel(s.env, A.id, {confirm_name: A.name, cannot_be_undone: true, only_this_boats: p.numbers.filter(k => !k.other_boat).map(k => k.key)}, ADMIN, new Date(NOW).toISOString()); assert.equal(r.status, 'ok', JSON.stringify(r)); },
@@ -458,8 +458,8 @@ dbTest('his yes to photos by text shows pictures without a page, until the boat 
     const s = setup(t); everywhere(s); s.sql.prepare('UPDATE advisor_boats SET consent_photos_at=?').run(T0); await bring(s);
     const now = await places(s); assert.deepEqual(Object.keys(now).filter(k => now[k]), expected);
   });
-  for (const state of ['it covers something else', 'nothing on record', 'by phone', 'the paper names no boat', 'no owner']) await check(state, STATES[state], PICTURES);
-  for (const state of ['he said no', 'taken back', 'hidden', 'sold', 'out of service', 'removed by a tap', 'removed by the admin', 'a legal demand', 'erased']) await check(state, STATES[state], []);
+  for (const state of ['it covers something else', 'nothing on record', 'by phone', 'the paper names no boat', 'no owner', 'not reviewed yet']) await check(state, STATES[state], PICTURES);
+  for (const state of ['he said no', 'taken back', 'hidden by hand', 'sold', 'out of service', 'removed by a tap', 'removed by the admin', 'a legal demand', 'erased']) await check(state, STATES[state], []);
   await check('the yes to photos taken back', async s => { await STATES['nothing on record'](s); s.sql.prepare('UPDATE advisor_boats SET consent_revoked_at=?').run(T0); }, []);
 });
 
@@ -482,8 +482,8 @@ dbTest('a boat that is hidden or removed is not named in answers or in the daily
     }, {reports: named, trips: named, counted: named, post: named});
   });
   await check('it has a page', () => {}, true);
-  for (const state of ['he said no', 'taken back', 'nothing on record', 'no owner']) await check(state, STATES[state], true);
-  for (const state of ['hidden', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
+  for (const state of ['he said no', 'taken back', 'nothing on record', 'no owner', 'not reviewed yet']) await check(state, STATES[state], true);
+  for (const state of ['hidden by hand', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
 });
 
 dbTest('a post and a saved answer from before a boat was hidden or removed do not go out with its name', async t => {
@@ -505,9 +505,8 @@ dbTest('a post and a saved answer from before a boat was hidden or removed do no
     answer(T0);
     if (!out) { answer(later); assert.ok(await storedDaily(s.db, 'morro-bay', NOW), 'one made after it was hidden stands'); }
   });
-  await check('it has a page', () => {}, true); await check('he said no', STATES['he said no'], true);
-  for (const state of ['removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
-  await check('hidden by hand', s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}}), false);
+  await check('it has a page', () => {}, true); await check('he said no', STATES['he said no'], true); await check('not reviewed yet', STATES['not reviewed yet'], true);
+  for (const state of ['hidden by hand', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
 });
 
 dbTest('a closed boat is found by its name in capitals, with accents, and in the words of the picture; a part of a word is no name', async t => {
@@ -521,6 +520,29 @@ dbTest('a closed boat is found by its name in capitals, with accents, and in the
   assert.deepEqual((await closedPosts(s.db)).filter(id => ['capitals', 'plain', 'picture', 'part'].includes(id)).sort(), ['capitals', 'picture', 'plain']);
   assert.deepEqual([(await closedPosts(s.db, 'picture')).includes('picture'), (await closedPosts(s.db, 'part')).includes('part')], [true, false]);
   answer('ÑANDÚ: 3 lingcod.'); assert.equal(await storedDaily(s.db, 'morro-bay', NOW), null); answer('Ñandúes: 3 lingcod.'); assert.deepEqual(Object.keys(await storedDaily(s.db, 'morro-bay', NOW)), ['text_en', 'text_es']);
+});
+
+dbTest('a landing\'s own report does not name a boat that is hidden by hand or removed, also one that never texted us; what was caught still counts', async t => {
+  const {dailyInputs, storedDaily} = await import('../server/advisor/answers/reports.ts'), feed = JSON.parse(readFileSync(new URL('./fixtures/feeds/daily-latest.json', import.meta.url), 'utf8')), feeds = async url => { if (/latest\.json$/.test(url)) return {...feed, generated_at: '2026-09-28T11:17:00Z'}; throw Error('no feed'); };
+  const NAME = 'Example Star', STAR = {...A, id: 'c'.repeat(32), slug: 'example-star', name: NAME, name_norm: 'EXAMPLESTAR'}, day = '2026-09-28';
+  const check = (state, bring, named) => t.test(state, async t => {
+    const s = setup(t); everywhere(s); boat(s.sql, STAR); s.sql.prepare("UPDATE fleet_vessels SET name=?,name_norm='EXAMPLESTAR',port_id='morro-bay',mmsi=NULL WHERE id=?").run(NAME, STAR.id);
+    const all = async () => { const contact = s.sql.prepare("SELECT * FROM advisor_contacts WHERE id='owner-1'").get(), ctx = {env: s.env, db: s.db, contact, message: {id: 'in-1'}, deps: {feeds}, language: 'en', settings: advisorSettings(s.env), now: NOW};
+      const tool = (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, ctx)).result, inputs = await dailyInputs(s.env, 'morro-bay', day, {feeds}, NOW);
+      return {tool, inputs, names: [JSON.stringify(tool).includes(NAME), JSON.stringify(inputs).includes(NAME)]}; };
+    const before = await all(); assert.deepEqual(before.names, [true, true], 'the feed names it');
+    s.sql.prepare("INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,'x','h',?)").run(`morro-bay:${day}`, `The landing reports ${NAME}.`, T0);
+    await bring(s); const after = await all();
+    assert.deepEqual(after.names, [named, named]); assert.deepEqual([after.inputs.landing.activity, after.tool.landing.recent_activity], [before.inputs.landing.activity, before.tool.landing.recent_activity]);
+    assert.equal(Boolean(await storedDaily(s.db, 'morro-bay', NOW)), named, 'the saved answer');
+  });
+  const hide = s => s.admin('POST', `vessels/${STAR.id}`, {fields: {profile_status: 'hidden'}}), again = "UPDATE fleet_vessels SET profile_status='hidden' WHERE id=?";
+  await check('not reviewed yet', s => { s.sql.prepare(again).run(STAR.id); }, true); await check('hidden by hand', hide, false);
+  await check('its removal asked for', s => { s.sql.prepare('UPDATE fleet_vessels SET removal_requested_at=?,updated_at=? WHERE id=?').run(T0, T0, STAR.id); }, false);
+  await check('hidden by hand in another port', async s => { await hide(s); s.sql.prepare("UPDATE fleet_vessels SET port_id='avila' WHERE id=?").run(STAR.id); }, true);
+  await check('a second record of it is listed', async s => { await hide(s); s.sql.prepare("UPDATE fleet_vessels SET name=?,name_norm='EXAMPLESTAR' WHERE id=?").run(NAME, A.id); }, true);
+  await check('under a name that the landing uses', async s => { s.sql.prepare("UPDATE fleet_vessels SET name='Other Example',name_norm='OTHEREXAMPLE' WHERE id=?").run(STAR.id);
+    insert(s.sql, 'fleet_aliases', {vessel_id: STAR.id, alias: NAME, alias_norm: 'EXAMPLESTAR', kind: 'report-name', source_url: 'https://example.com/', first_seen_at: T0, last_seen_at: T0}); await hide(s); }, false);
 });
 
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {

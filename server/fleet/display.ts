@@ -74,24 +74,11 @@ export const textingPageSql = (b = 'b'): string => `(${b}.status='verified' AND 
 
 /**
  * SQL: the texting boat `b` may be named in answers and posts. Its skipper texts us his reports for that, so it needs no page; but a boat that
- * we hid, or that somebody asked us to remove, is named nowhere.
+ * we hid, or that somebody asked us to remove, is named nowhere. Each boat starts as 'hidden' until somebody has looked at it: that says nothing
+ * against it. One that an admin hid by hand has a pin on the column (admin/vessels.ts editStatements).
  */
-const CLOSED = "(v.profile_status='hidden' OR v.removal_requested_at IS NOT NULL)";
+export const CLOSED = "(v.removal_requested_at IS NOT NULL OR v.profile_status='hidden' AND CASE WHEN json_valid(v.pinned_json) THEN json_type(v.pinned_json,'$.profile_status') IS NOT NULL ELSE 1 END)";
 export const mayNameSql = (b = 'b'): string => `NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND ${CLOSED})`;
-/** Only the words of a text, without accents, capitals or signs. */
-const plainWords = (text: string): string => ` ${text.replace(/\\[nrt]/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-/**
- * Asks whether words that were saved at `at` for a port or region name a boat of it that was hidden or removed since. Words made after that
- * don't count: they were made without it, and a boat can be called like a fish.
- */
-export async function closedNames(db: D1Database): Promise<(words: string, at: string, place: {port?: string; region?: string}) => boolean> {
-  const boats = (await db.prepare(`SELECT b.name,b.port,b.region,v.updated_at AS at FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id WHERE ${CLOSED}`).all<{name: string; port: string; region: string; at: string}>()).results
-    .map(b => ({...b, name: plainWords(b.name), at: Date.parse(b.at)}));
-  return (words, at, {port, region}) => {
-    const near = boats.filter(b => (port === undefined || b.port === port) && (region === undefined || b.region === region) && b.name.trim() && !(b.at < Date.parse(at))), text = near.length ? plainWords(words) : '';
-    return near.some(b => text.includes(b.name));
-  };
-}
 
 /**
  * SQL: a picture of the texting boat with this id is not served. A boat that stands in the registry has its pictures shown while it has a page, or while
@@ -100,7 +87,7 @@ export async function closedNames(db: D1Database): Promise<(words: string, at: s
  * as those of no boat do.
  */
 export const pictureClosedSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b WHERE b.id=${boatId} AND b.fleet_vessel_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM fleet_vessels v LEFT JOIN fleet_operators p ON p.id=v.operator_id WHERE v.id=b.fleet_vessel_id AND b.consent_revoked_at IS NULL AND (${hasPageSql()} OR ${publicVesselSql('v')}
+  AND NOT EXISTS (SELECT 1 FROM fleet_vessels v LEFT JOIN fleet_operators p ON p.id=v.operator_id WHERE v.id=b.fleet_vessel_id AND b.consent_revoked_at IS NULL AND (${hasPageSql()} OR v.status='active' AND NOT ${CLOSED}
     AND b.consent_photos_at IS NOT NULL AND p.consent_revoked_at IS NULL AND COALESCE(p.consent_status,'')<>'declined')))`;
 
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */

@@ -21,6 +21,7 @@ const CLASS = Object.freeze({
   'server/fleet/published.ts': ['public', '/boats/<slug> profile, its form and the texts that link to it: the boat with a page now'],
   'server/advisor/pages/sitemap.ts': ['public', 'sitemap.xml lists public vessel slugs'],
   'server/fleet/display.ts': ['job', 'the display rules themselves: who has a page, whose yes was taken back; no contact columns'],
+  'server/fleet/closed.ts': ['job', 'names of boats that were hidden by hand or removed, on purpose without the filter: callers only get a yes or no to words they have; no contact columns'],
   'server/fleet/page-requests.ts': ['admin', 'the admin list of "fix or remove", the draft of a boat, and the write that takes a page down'],
   'server/fleet/go.ts': ['public', '/go/<slug> outbound link redirect'],
   'server/fleet/erase.ts': ['job', 'erases one boat from every table: read by the admin, the cron and the receipts of the box, never by a public page; no contact columns'],
