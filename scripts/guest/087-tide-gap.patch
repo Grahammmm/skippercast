@@ -17,7 +17,7 @@
  }
  
  const link=(p,mode='',day='',slot=0,target='')=>'#coast:'+p.id+(mode?':'+mode:'')+(day?':'+day+':'+slot+(target?':'+target:''):'');
-@@ -329,7 +330,7 @@
+@@ -332,7 +333,7 @@
        html`<p>${tr('Incomplete sea readings for this window. Check the')} ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
      ${limited && style?.buoy && !offline && html`<p>${tr('Buoy')} ${style.buoy.station} · ${decimal(style.buoy.fahrenheit)} ${tr('°F on')} ${tr('{0} at {1} PT',shortDay(style.buoy.time),clock(style.buoy.time))}.</p>`}
      ${sun && html`<p>${tr('Sunrise')} ${clock(sun[0])} ${tr('· Sunset')} ${clock(sun[1])}</p>`}
@@ -66,7 +66,7 @@
  
 --- a/views.js
 +++ b/views.js
-@@ -214,6 +214,7 @@
+@@ -220,6 +220,7 @@
      <div class="section-line"><h2>${tr('Tide turns')}</h2>${icon('tide')}</div>
      ${r.turns.length && ref ? html`<p class="caption">${tr('Reference station')} · ${ref.name} · ${ref.station}<br>${tr('Local timing may differ.')}</p>
        <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${tr(kind==='H'?'High':'Low')}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>

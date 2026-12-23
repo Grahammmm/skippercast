@@ -1,0 +1,288 @@
+// AGE-5688: each score says why it is what it is, from its own readings. Comfort comes first, and the rules sit behind "How scores work".
+import test, {after, before} from 'node:test';
+import assert from 'node:assert/strict';
+import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {extname, join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {addChartNames} from '../scripts/guest-chart-names.mjs';
+import {addGuestEditions} from '../scripts/guest-editions.mjs';
+import original from '../release/rebuild-a/server/edition.mjs';
+
+const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = original;
+let dist, root, edition, places, guide, day, why, views, ui, spanish, styleGuide;
+const files = id => edition.staticFiles.filter(f => f.startsWith(id + '.') && f.endsWith('.js'));
+const open = name => import(pathToFileURL(join(root, name)));
+const load = id => open(files(id).at(-1));
+const named = (app, id) => app.match(new RegExp(`\\b${id}\\.[0-9a-f]{16}\\.js`))?.[0];
+/** The app served before the one that first loads the reasons, and that one. Later editions may follow. */
+async function around() {
+  const apps = await Promise.all(files('app').map(f => readFile(join(root, f), 'utf8'))), first = apps.findIndex(app => named(app, 'reasons'));
+  return [apps[first - 1], apps[first]];
+}
+before(async () => {
+  dist = await mkdtemp(join(tmpdir(), 'guest-why-'));
+  root = join(dist, 'client', scope);
+  await mkdir(join(dist, 'server'));
+  await cp(new URL('server/edition.mjs', kit), join(dist, 'server/edition.mjs'));
+  await cp(new URL('client' + scope, kit), root, {recursive: true,
+    filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/style.css') || path.endsWith('/how-we-score.html')});
+  await addChartNames(dist);
+  await addGuestEditions(dist);
+  edition = (await import(pathToFileURL(join(dist, 'server/edition.mjs')))).default;
+  [day, why, views, ui, spanish, styleGuide] = await Promise.all(['day', 'reasons', 'views', 'ui', 'spanish', 'conditions'].map(load));
+  [places, guide] = await Promise.all(['places', 'guide'].map(async id => JSON.parse(await readFile(new URL('client' + scope + 'data/' + id + '.json', kit), 'utf8'))));
+  guide.species = (await load('places')).tripCatalog(guide.species, true);
+});
+after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+const HOUR = 3600, DATE = '2026-12-23', text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+/** One row: [time, wind, gust, wind direction, seas, sea period, swell, swell period, visibility], as the forecast file holds it. */
+const row = (v = {}) => { const {wind = 4, gust = 6, from = 45, seas = 2, period = 9, swell = 1, swellPeriod = 9, vis = 20000} = v; return [wind, gust, from, seas, period, swell, swellPeriod, vis]; };
+/** Boat trip from Morro Bay, 7 to 10 am PT, read by the app's own caller. `hours` gives the three rows, `models` 'both' or 'NOAA'. */
+function trip(hours = [{}, {}, {}], {models = 'both', waves = 300, alerts = [], mode = 'Boat', target = 'reef-fish', checked, change = () => {}, ...extra} = {}) {
+  const place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
+  const start = day.windowStart(DATE, 7), now = extra.now ?? start - 14 * HOUR, rows = hours.map((v, i) => v && [start + i * HOUR, ...row(v)]).filter(Boolean);
+  const point = {windAt: now - HOUR, seaAt: now - HOUR, hours: rows, waveFrom: waves === null ? undefined : rows.map(r => [r[0], waves]), coast: rows.map(r => [r[0], r[1], r[2], 0]),
+    second: models === 'both' ? {windAt: now - HOUR, seaAt: now - HOUR, missing: [], coast: []} : {windAt: null, seaAt: null, missing: rows.map(r => r[0]), coast: rows.map(r => r[0])}};
+  const events = alerts.map(name => ({name, from: start - HOUR, until: start + 9 * HOUR, expires: start + 9 * HOUR})), at = checked === undefined ? now - 60 : checked;
+  const pack = {id: place.region, saved: now, points: {[place.point]: point}, buoys: [], tides: {}, zones: area.zones.map((zone, i) => ({zone, checked: at, events: i ? [] : events})), shore: [{zone: 'CAZ340', name: 'Coast', checked: at, events: []}]};
+  change(pack, point);
+  const ctx = {places, place, area, guide, day: DATE, slot: 7, offline: false, pack, view: 'trip', mode, target, rule: null, why, ...mode === 'Boat' ? {} : {styleGuide}, ...extra, now};
+  return {...ctx, r: day.outlook(ctx)};
+}
+const comfort = ctx => why.comfortWhy(ctx.r, ctx), fishing = ctx => why.fishingWhy(ctx.r, ctx);
+const all = v => [v, v, v], rough = [{wind: 9, gust: 14, from: 310, seas: 6.1, period: 12}, {wind: 10, gust: 16, from: 310, seas: 6.6, period: 12}, {wind: 11, gust: 18, from: 310, seas: 6.4, period: 11}];
+
+test('the reported morning: comfort 2 and fishing 1.6 now say why, with the rules one tap away', async () => {
+  const ctx = trip(rough), {r} = ctx;
+  assert.deepEqual([r.comfortScore, r.fishing.score], [2, 1.6]);
+  const said = 'At 8 am, NOAA forecasts waves from the northwest every 12 seconds. With seas of 6.6 ft and gusts of 18 kt, the ride should feel rough.';
+  assert.equal(comfort(ctx), said);
+  assert.equal(fishing(ctx), 'For reef fish in December, the starting score is 3.7, plus 0.2 for morning light, minus 2.3 for seas and wind.');
+  // Before: both sheets led with limits, and named no reading at all.
+  const earlier = await open(named((await around())[0], 'views')), was = text(earlier.panel('comfort', {...ctx, why: undefined}));
+  assert.match(was, /Wind, gusts or seas exceed the reference boat limits\./);
+  assert.doesNotMatch(was, /6\.6 ft|northwest|18 kt/);
+  for (const key of ['comfort', 'scores']) {
+    const html = String(views.panel(key, ctx)), [top, rest] = html.split('<details class="spot-score" >');
+    const shown = text(top), below = text(rest);
+    assert.ok(shown.indexOf('Comfort 2/10') < shown.indexOf(said) && shown.indexOf(said) < shown.indexOf('Fishing outlook 1.6/10'), 'comfort, its reason, then fishing');
+    assert.doesNotMatch(shown, /our reference boat scores|We average three hourly scores|A current marine alert scores 1/);
+    assert.equal(html.match(/<details/g).length, 1, 'one disclosure, closed');
+    assert.match(below, /^How scores work/);
+    // Every sentence and number the sheet had is still there to read. Only its headings moved.
+    for (const part of was.replace('Reading the scores Comfort 2/10 Dec 23 · 7 am – 10 am PT', '').replace('Fishing outlook 1.6/10', '|').split('|')) assert.ok(below.includes(part.trim()), part);
+  }
+  // The line under the headline names the readings too.
+  assert.match(text(views.trip(ctx)), /Above comfort limits Seas peak at 6\.6 ft and gusts at 18 kt\. Expect it to feel rough\./);
+  // Without the file with the reasons the sheet opens on the rules, as it did.
+  const plain = String(views.panel('comfort', {...ctx, why: undefined}));
+  assert.match(plain, /<details class="spot-score" open>/);
+  assert.doesNotMatch(plain, /data-why/);
+});
+
+test('each thing that can set comfort is named, alone and together', () => {
+  const cases = [
+    ['seas', 2, all({seas: 5}), {}, 'At 7 am, NOAA forecasts waves from the northwest every 9 seconds. With seas of 5 ft, the ride should feel rough.'],
+    ['swell over a quiet sea', 2, all({seas: 3, swell: 4.5, swellPeriod: 13}), {}, 'With swell of 4.5 ft every 13 seconds, the ride should feel rough.'],
+    ['gusts', 2, all({wind: 9, gust: 19, from: 225}), {}, 'At 7 am, NOAA forecasts wind from the southwest. With gusts of 19 kt, the ride should feel rough.'],
+    ['wind', 2, all({wind: 12, gust: 14, from: 0}), {}, 'At 7 am, NOAA forecasts wind from the north. With wind of 12 kt, the ride should feel rough.'],
+    ['long swell', 2, all({seas: 3, swell: 3, swellPeriod: 17}), {}, 'With swell of 3 ft every 17 seconds, the ride should feel rough.'],
+    ['long seas', 2, all({seas: 3, period: 16}), {}, 'At 7 am, NOAA forecasts waves from the northwest every 16 seconds. With seas of 3 ft, waves that far apart can make a small boat ride feel rough.'],
+    ['fog on quiet water', 2, all({vis: 900}), {}, 'With visibility down to 0.6 mi, heading out by boat is not recommended.'],
+    ['everything', 2, [{}, {wind: 20, gust: 28, seas: 9, period: 11, swell: 7, vis: 900}, {}], {}, 'At 8 am, NOAA forecasts waves from the northwest every 11 seconds. With seas of 9 ft, gusts of 28 kt and visibility down to 0.6 mi, the ride should feel rough.'],
+    ['a little', 5, all({seas: 3}), {}, 'At 7 am, NOAA forecasts waves from the northwest every 9 seconds. With seas of 3 ft, the ride should feel a little bumpy.'],
+    ['a little of both', 5, all({seas: 3, wind: 8, gust: 12}), {}, 'At 7 am, NOAA forecasts waves from the northwest every 9 seconds. With seas of 3 ft and gusts of 12 kt, the ride should feel choppy.'],
+    ['a calm day', 10, all({}), {}, 'Seas peak at 2 ft and gusts at 6 kt. It should feel calm at this forecast point.'],
+    ['an alert on calm water', 1, all({}), {alerts: ['Gale Warning']}, 'The Gale Warning makes this a poor time to head out by boat.'],
+    ['two alerts and rough water', 1, all({seas: 7}), {alerts: ['Small Craft Advisory', 'Gale Warning']}, 'The Gale Warning and Small Craft Advisory make this a poor time to head out by boat. Seas of 7 ft will feel rough too.'],
+  ];
+  for (const [name, score, hours, options, said] of cases) {
+    const ctx = trip(hours, options);
+    assert.deepEqual([ctx.r.comfortScore, comfort(ctx)], [score, said], name);
+    assert.ok(said.split(' ').length <= 36 && said.split(/\. /).length <= 2, name + ' is brief');
+  }
+  // A calm or bumpy trip keeps its reminder in the sheet, not only behind the disclosure.
+  assert.match(text(String(views.panel('comfort', trip())).split('<details')[0]), /Check warnings, harbor entrance and return route\./);
+});
+
+test('a height is never joined to a period or direction from another model or hour', () => {
+  // The rows hold the higher of two models. Their period and direction are NOAA's.
+  assert.equal(comfort(trip(all({seas: 5}), {models: 'NOAA'})), 'With seas of 5 ft from the northwest every 9 seconds, the ride should feel rough.');
+  assert.match(comfort(trip(all({seas: 5}))), /^At 7 am, NOAA forecasts waves from the northwest every 9 seconds\. With seas of 5 ft,/);
+  assert.equal(comfort(trip(all({wind: 9, gust: 19, from: 225}), {models: 'NOAA'})), 'With gusts of 19 kt from the southwest, the ride should feel rough.');
+  // The highest seas, not the longest period or the first hour, choose the hour.
+  const mixed = trip([{seas: 3, period: 18}, {seas: 5, period: 8}, {seas: 4.5, period: 14}], {waves: null, change: (_, p) => { p.waveFrom = p.hours.map((h, i) => [h[0], [180, 270, 0][i]]); }});
+  assert.equal(comfort(mixed), 'At 8 am, NOAA forecasts waves from the west every 8 seconds. With seas of 5 ft, the ride should feel rough.');
+  // A direction that is absent, for another hour or out of range is left out. The period still stands.
+  for (const change of [(_, p) => { p.waveFrom = undefined; }, (_, p) => { p.waveFrom = p.waveFrom.map(([t, d]) => [t + 6 * HOUR, d]); }, (_, p) => { p.waveFrom = p.waveFrom.map(([t]) => [t, null]); }])
+    assert.equal(comfort(trip(all({seas: 5}), {change})), 'At 7 am, NOAA forecasts waves every 9 seconds. With seas of 5 ft, the ride should feel rough.');
+  // The swell's height and period come from one model and hour. The direction in the file is for all waves, so it is not the swell's.
+  assert.doesNotMatch(comfort(trip(all({seas: 3, swell: 4.5}))), /from the/);
+  for (const [bearing, name] of [[0, 'north'], [22, 'north'], [23, 'northeast'], [90, 'east'], [135, 'southeast'], [180, 'south'], [225, 'southwest'], [270, 'west'], [315, 'northwest'], [338, 'north'], [360, 'north']])
+    assert.ok(comfort(trip(all({seas: 5}), {waves: bearing})).includes('from the ' + name + ' every'), String(bearing));
+});
+
+test('a missing reading, check or forecast never sounds calm', () => {
+  const calmWords = /\bcalm\b|comfortable/, denied = /don’t count on calm|doesn’t mean calm water/g;
+  const cases = {
+    'one model only': [trip(all({}), {models: 'NOAA'}), 5, /^Some hours or readings are missing\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 5\/10, so don’t count on calm\.$/],
+    'no gust': [trip([{}, {gust: null}, {}]), 5, /^Some hours or readings are missing\./],
+    'alerts not checked': [trip(all({}), {checked: null}), 3, /^Marine alerts need a fresh check\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 3\/10/],
+    'a missing hour': [trip([{}, null, {}]), null, /^No comfort score doesn’t mean calm water\. Some hours or readings are missing\.$/],
+    'no seas': [trip(all({seas: null, period: null})), null, /^No comfort score doesn’t mean calm water\. Some hours/],
+    'no forecast': [trip(all({}), {pack: null}), null, /^No comfort score doesn’t mean calm water\. A fresh wind and wave forecast is needed\.$/],
+    offline: [trip(all({}), {offline: true}), null, /^No comfort score doesn’t mean calm water\. This saved copy can’t check for new marine alerts\.$/],
+    'a rough hour beside a missing one': [trip([{seas: 8}, null, {}]), null, /^Some hours or readings are missing\. With seas of 8 ft, the ride should feel rough\.$/],
+    'rough and offline': [trip(all({seas: 8}), {offline: true}), null, /^This saved copy can’t check for new marine alerts\. With seas of 8 ft, the ride should feel rough\.$/],
+    'bumpy with a gap': [trip(all({seas: 3, swellPeriod: null})), 4, /^At 7 am, NOAA forecasts waves .* With seas of 3 ft, the ride should feel at least a little bumpy\.$/],
+    'under way': [trip(all({}), {now: day.windowStart(DATE, 7) + 1800}), 5, /^This window has started\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 5\/10/],
+  };
+  for (const [name, [ctx, score, said]] of Object.entries(cases)) {
+    assert.equal(ctx.r.comfortScore ?? ctx.r.estimate?.score ?? null, score, name);
+    assert.match(comfort(ctx), said, name);
+    const page = [comfort(ctx), fishing(ctx), views.trip(ctx), String(views.panel('comfort', ctx)).split('<details')[0]].map(text).join(' ').replace(denied, '');
+    assert.doesNotMatch(page, calmWords, name);
+    assert.doesNotMatch(page, /undefined|NaN|\{\d\}/, name);
+  }
+});
+
+test('a missed shore warning check and an old watch keep the instructions in two sentences', () => {
+  const shore = trip(all({}), {mode: 'Shore', target: 'surfperch', change: pack => { pack.shore[0].checked = null; }});
+  assert.equal(comfort(shore), 'No comfort score · Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.');
+  const watch = trip(all({wind: 16, gust: 22, seas: 4.1, period: 17, vis: 300}), {models: 'NOAA', alerts: ['Gale Watch']});
+  assert.match(comfort(watch), /Gale Watch.+poor time.+Visibility down to 0\.2 mi\./);
+  assert.ok(comfort(watch).split(/\s+/).length <= 35);
+});
+
+test('when rounded points would explain a different number, name the drivers without adding them up', () => {
+  const ctx = trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]);
+  const {score, base, tide, light, deduction} = ctx.r.fishing;
+  assert.equal(score, 3.4);
+  assert.equal(Math.round((base + tide + light - deduction) * 10), 35);
+  assert.equal(fishing(ctx), 'For reef fish in December, the outlook improves with morning light but drops with seas and wind.');
+});
+
+test('fishing names the limit that decides it, or what these hours take away', () => {
+  const said = (hours, options) => fishing(trip(hours, options));
+  assert.equal(said(all({}), {alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) limits fishing to 1/10.');
+  assert.equal(said(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).includes('limits fishing to'), trip(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).r.fishing.score === 3);
+  assert.equal(said(all({}), {pack: null}), 'Without a forecast, only the season, tides and light count toward this score.');
+  assert.match(said(all({seas: 6})), /, minus [\d.]+ for seas\.$/);
+  assert.match(said(all({wind: 14, gust: 16})), /, minus [\d.]+ for wind\.$/);
+  assert.match(said(all({vis: 900})), /, minus [\d.]+ for low visibility\.$/);
+  assert.match(said(all({seas: null, period: null})), /, minus [\d.]+ for missing or old readings\.$/);
+  assert.doesNotMatch(said(all({})), /minus/, 'a quiet day takes nothing away');
+  // A season with no points still scores 1, and too little data says so.
+  const none = trip(all({}), {target: 'dungeness', change: () => {}});
+  assert.match(fishing({...none, r: {...none.r, fishing: {...none.r.fishing, base: 0, light: 0, tide: 0, score: 1}}}), /^For Dungeness crab in December, the starting score is 0, with a minimum score of 1\.$/);
+  assert.match(said(all({}), {target: 'bluefin'}), /^With little seasonal data for bluefin tuna, the starting score is 3\.5/);
+  // A limit that is not what holds the score down is not named as its reason.
+  const low = trip(all({seas: 9, wind: 25, gust: 32}), {alerts: ['Small Craft Advisory']});
+  assert.ok(low.r.fishing.cap === 3 && low.r.fishing.score < 3);
+  assert.match(fishing(low), /minus [\d.]+ for seas and wind\.$/);
+  for (const mode of ['Boat', 'Charter']) for (const target of ['reef-fish', 'halibut', 'lingcod', 'dungeness']) {
+    const ctx = trip(rough, {mode, target}), f = ctx.r.fishing;
+    const projected = Math.round(f.base * 10) + Math.round((f.tide + f.light) * 10) - Math.round(f.deduction * 10);
+    if (projected !== Math.round(f.score * 10)) {
+      const effect = f.light > 0 ? 'improves with morning light but drops' : 'drops';
+      assert.ok(fishing(ctx).endsWith('the outlook ' + effect + ' with seas and wind.'), fishing(ctx));
+      continue;
+    }
+    // The numbers in the sentence are the factors of this score, and add up to it.
+    const [, base, plus = 0, minus = 0] = fishing(ctx).match(/starting score is ([\d.]+)(?:, plus ([\d.]+) for [^,]+)?(?:, minus ([\d.]+) for .+)?\.$/);
+    assert.equal(Math.round((+base + +plus - minus) * 10), Math.round(f.score * 10), fishing(ctx));
+    assert.equal(+(fishing(ctx).match(/minus ([\d.]+)/)?.[1] ?? 0), f.deduction, mode + ' ' + target);
+    assert.equal(+(fishing(ctx).match(/plus ([\d.]+)/)?.[1] ?? 0), Math.round((f.tide + f.light) * 10) / 10);
+  }
+});
+
+test('the named limits are the ones that set the score, on and beside every threshold', () => {
+  const range = {seas: [2, 2.5, 2.6, 3, 3.1, 4, 4.1, 5, 5.1], gust: [6, 11, 11.1, 15, 15.1, 22, 22.1], wind: [4, 7, 7.1, 10, 10.1, 15, 15.1], swell: [1, 2.5, 2.6, 3.1, 4, 4.1, 5.1], swellPeriod: [9, 14.9, 15], period: [9, 14.9, 15], vis: [2999, 3000]};
+  const feel = {Boat: {2: /feel rough\.$|not recommended\.$/, 5: /a little bumpy\.$|choppy\.$/, 10: /should feel calm/}, Charter: {3: /feel rough\.$/, 6: /a little bumpy\.$|choppy\.$/, 9: /should feel calm/}};
+  let seen = 0;
+  for (const mode of ['Boat', 'Charter']) for (const [a, first] of Object.entries(range)) for (const [b, second] of Object.entries(range)) if (a < b) for (const x of first) for (const y of second) {
+    const v = {[a]: x, [b]: y};
+    v.gust = Math.max(v.gust ?? 6, v.wind ?? 4);
+    const ctx = trip(all(v), {mode}), score = ctx.r.comfortScore;
+    assert.match(comfort(ctx), feel[mode][score], `${mode} ${JSON.stringify(v)} ${score}`);
+    seen++;
+  }
+  assert.equal(seen, 1194, 'every pair of readings, for both boats');
+});
+
+const iso = t => new Date(t * 1000).toISOString();
+test('shore, dive and charter reasons use their own readings and limits', async t => {
+  const start = day.windowStart(DATE, 7), now = start - 14 * HOUR, place = places.ports.find(p => p.id === 'morro-bay');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({schema_version: 1, source_id: 'cdip-mop', region_id: place.region, generated_at: iso(now), sources: [{id: 'cdip-SL345', issuedAt: iso(now), kind: 'forecast', outcome: 'ok'}],
+    nearshore: [{id: 'SL345', name: 'Morro Rock', lat: 35.36503, lon: -120.87659, sourceId: 'cdip-SL345', issuedAt: iso(now), fetchedAt: iso(now),
+      hours: Array.from({length: 8}, (_, i) => ({at: iso(start - start % 10800 + (i - 2) * 10800), waveFt: i === 2 ? 4 : 2, periodS: i === 3 ? 15 : 9, directionDeg: 230, qualityFlag: 1, secondaryFlag: 0}))}]}));
+  assert.equal(comfort(trip(all({}), {mode: 'Shore', target: 'surfperch'})), 'Missing wave readings hold this to 5/10, so don’t count on calm.');
+  await new Promise(done => styleGuide.load(place, 'Shore', now, done));
+  const shore = trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'});
+  // The highest wave and the longest gap come from different hours, so each is its own "up to".
+  assert.equal(comfort(shore), 'Wind of 12 kt and waves up to 4 ft, up to 15 seconds apart. Expect it to feel uncomfortable.');
+  assert.match(fishing(shore), /minus [\d.]+ for waves and wind\.$/);
+  const dive = options => comfort(trip(all({}), {mode: 'Spearfishing', target: 'halibut', ...options}));
+  assert.equal(dive({alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) sets this to 1/10. Check the Gale Warning and watch the entry with your buddy.');
+  assert.match(dive({}), /^Waves up to 4 ft, up to 15 seconds apart\. Expect it to feel uncomfortable\.$/);
+  const charter = (hours, options) => comfort(trip(hours, {mode: 'Charter', ...options}));
+  assert.equal(charter(all({seas: 5, gust: 16})), 'At 7 am, NOAA forecasts waves from the northwest every 9 seconds. With seas of 5 ft and gusts of 16 kt, the ride should feel choppy.');
+  assert.equal(charter(all({}), {alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) sets this to 1/10. Ask your captain about the Gale Warning before traveling.');
+  // A sheet for each style: its own reason, and its own rules below.
+  for (const [mode, rule] of [['Shore', /Start at 10, with a minimum of 1/], ['Spearfishing', /Dive comfort rates the surface only/], ['Charter', /Your captain decides whether to sail/]]) {
+    const [top, below] = String(views.panel('comfort', trip(all({}), {mode, target: 'halibut'}))).split('<details');
+    assert.equal(top.match(/<p data-why>/g).length, 2, mode);
+    assert.doesNotMatch(text(top), rule);
+    assert.match(text(below), rule);
+  }
+});
+
+test('the same reasons explain a spot, a port highlight and a boat plan over the limits', async () => {
+  const [{spotInfo, options}, {groupScore}, {spotlight, leaders}] = await Promise.all(['spot-info', 'spots', 'highlights'].map(load));
+  const ctx = {...trip(rough), mapGroup: 'rock'}, rating = {context: ctx, ...groupScore(ctx, ['reef-fish'])};
+  const spot = {letter: 'A', name: 'Reef · 3 mi NW', origin: 'Morro Bay', rating, sample: 60, run: 15, rank: 2, score: rating.score, best: null};
+  assert.ok(text(spotInfo(ctx, spot)).includes(fishing(ctx)));
+  assert.doesNotMatch(text(spotInfo({...ctx, why: undefined}, spot)), /starting score/);
+  const list = text(options(ctx, {picks: [{...spot, distance: 5000}], name: () => 'Reef'}, [0, 0, 1, 1]));
+  assert.match(list, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
+  const id = leaders(ctx)[0].id, sheet = text(spotlight(ctx, id));
+  assert.match(sheet, /Fishing outlook 1\.6\/10 For rockfish in December, the outlook improves with morning light but drops with seas and wind\./);
+  assert.match(sheet, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
+  // The boat day reads each hour on its own.
+  const {tripHours} = await load('itinerary'), hour = tripHours(ctx)({...ctx.place, rating: null}, ctx.r.start + HOUR);
+  assert.equal(hour.over, true);
+  assert.equal(why.hourWhy({...hour.reading, at: hour.at}), 'At 8 am, expect seas of 6.6 ft and gusts of 16 kt.');
+});
+
+test('every reason has its Spanish, and says the same', () => {
+  const missed = new Set(), copy = new Proxy(spanish.copy, {getOwnPropertyDescriptor(words, key) {
+    if (!Object.hasOwn(words, key)) missed.add(key);
+    return Object.getOwnPropertyDescriptor(words, key);
+  }});
+  const samples = [trip(rough), trip(all({})), trip(all({seas: 3})), trip(all({seas: 3, wind: 8, gust: 12})), trip(all({vis: 900})), trip(all({seas: 3, period: 16})), trip(all({}), {models: 'NOAA'}), trip(all({}), {checked: null}),
+    trip([{}, null, {}]), trip(all({wind: 9, gust: 19})), trip(all({seas: 9}), {alerts: ['Gale Warning']}), trip(rough, {mode: 'Charter'}), trip(all({}), {mode: 'Charter', alerts: ['Gale Warning']}), trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'})];
+  try {
+    ui.useSpanish({copy, hazards: spanish.hazards});
+    samples.push(trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]));
+    const read = samples.map(ctx => { const es = {...ctx, r: day.outlook(ctx)}; missed.clear(); return [comfort(es), fishing(es), [...missed]]; });
+    assert.equal(read.at(-1)[1], 'Para peces de arrecife en diciembre, el pronóstico mejora con la luz de la mañana pero empeora con oleaje y viento.');
+    assert.equal(read[0][0], 'A las 8:00, la NOAA prevé olas del noroeste cada 12 segundos. Con oleaje de 6.6 ft y ráfagas de 18 kt, el viaje se sentirá agitado.');
+    assert.equal(read[0][1], 'Para peces de arrecife en diciembre, la puntuación inicial es 3.7, más 0.2 por la luz de la mañana, menos 2.3 por oleaje y viento.');
+    for (const [a, b, gaps] of read) {
+      // A finished Spanish sentence can pass through the catalog again. An English key cannot.
+      assert.deepEqual(gaps.filter(key => /\b(the|of|is|for|from|not|this|and|every)\b/i.test(key)), []);
+      assert.doesNotMatch(a + ' ' + b, /\b(the|of|and|for|from|seas|wind|gusts|waves|expect|month)\b/i, a + ' ' + b);
+    }
+  } finally { ui.useSpanish(undefined); }
+});
+
+test('the scoring files are the ones served before, and a rating is the same with or without its reasons', async () => {
+  // This edition adds words only. The modules that score a trip keep the address, and so the bytes, of the edition before it.
+  const [was, now] = await around();
+  for (const id of ['day', 'outlook']) { assert.ok(named(was, id), id); assert.equal(named(now, id), named(was, id)); }
+  const ctx = trip(rough), before = JSON.stringify(ctx.r);
+  comfort(ctx); fishing(ctx); why.tripLine(ctx.r, ctx); views.panel('comfort', ctx);
+  assert.equal(JSON.stringify(ctx.r), before);
+});

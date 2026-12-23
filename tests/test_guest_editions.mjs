@@ -1790,7 +1790,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
       continue;
     }
-    if (!['reads','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(withheld, 25);
   assert.equal(edition.staticFiles.includes('member.js'), false);
@@ -2142,9 +2142,12 @@ test('the guest loads local conditions on demand and keeps the Port season desti
     const page=String(trip(full));
     const buttons=[...page.matchAll(/class="score" data-do="([^"]+)"/g)];
     assert.equal(buttons.length,2);
-    const first=i=>String(panel(buttons[i][1],full)).split('<h3')[1].split('</h3>')[0];
-    assert.match(first(1),mode==='Shore'?/Shore comfort/:/Dive comfort/);
-    assert.match(first(0),/Fishing outlook/);
+    // Either score opens the same sheet: comfort first, then fishing.
+    const heads=i=>[...String(panel(buttons[i][1],full)).split('<details')[0].matchAll(/<h3[^>]*>(.*?)<\/h3>/gs)].map(m=>m[1]);
+    for(const i of [0,1]){
+      assert.match(heads(i)[0],mode==='Shore'?/Shore comfort/:/Dive comfort/);
+      assert.match(heads(i)[1],/Fishing outlook/);
+    }
     assert.equal((page.match(/id="tripSeason" tabindex="-1"/g)||[]).length,1);
     assert.doesNotMatch(page,/What’s been caught/);
     if(mode==='Spearfishing'){
