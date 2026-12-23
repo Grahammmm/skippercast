@@ -424,6 +424,18 @@ test('a run that dies before it has read its call back: the next look before 6 a
   }
 });
 
+test('a call that somebody adds after its morning reads late; without the branch that marks what was seen, scored mornings stand', async t => {
+  const world = {now: pacificHour('2027-01-22', 7), rows: buoys('2027-01-22')}, {go, origin, meddle} = job(t, world), json = name => JSON.parse(git(origin, 'show', 'public-record:' + name));
+  await go(); world.now = evening('2027-01-23'); await go(); world.now = pacificHour('2027-01-23', 15); world.rows = buoys('2027-01-23'); await go();
+  const counts = () => { const s = json('summary.json'); return [s.days.late, s.days.scored, s.within.calls]; };
+  assert.deepEqual(counts(), [1, 1, 4]);
+  meddle('public-record', dir => writeFileSync(join(dir, 'calls/2027-01-22.json'), readFileSync(join(dir, 'calls/2027-01-23.json'), 'utf8').replaceAll('2027-01-23', '2027-01-22')));
+  await go();
+  assert.deepEqual([json('late/2027-01-22.json').date, counts()], ['2027-01-22', [1, 1, 4]]);
+  git(origin, 'update-ref', '-d', 'refs/heads/public-record-seen'); await go();
+  assert.deepEqual([counts(), git(origin, 'rev-parse', 'public-record-seen')], [[1, 1, 4], git(origin, 'rev-parse', 'public-record')]);
+});
+
 test('a record that is set back before its copy was made stops the run', async t => {
   const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, files, heads} = job(t, world);
   await go(); const old = git(origin, 'rev-parse', 'public-record');

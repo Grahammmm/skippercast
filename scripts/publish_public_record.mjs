@@ -70,9 +70,11 @@ export async function save({root = '.', from, now = () => Date.now() / 1000, sh 
   while (failed < 4) {
     const {head, seen} = load(root, git), read = now();
     check(root, git, head, seen);
-    const saved = head ? dayFiles(git, head) : new Map(), before = seen ? dayFiles(git, seen) : new Map();
-    // Found only now that its morning has begun. A call with an outcome was judged before, so losing the branch SEEN can't touch it.
-    const unseen = [...saved.keys()].map(path => DAY_FILE.exec(path)).filter(m => m[1] === 'calls' && !before.has(m[0]) && read >= morningHours(m[2])[0] && !['outcomes', 'late'].some(kind => saved.has(`${kind}/${m[2]}.json`))).map(m => m[2]);
+    const saved = head ? dayFiles(git, head) : new Map();
+    // Without the branch SEEN, a call with an outcome was judged before and stands.
+    const before = seen ? dayFiles(git, seen) : new Set([...saved.keys()].filter(path => path.startsWith('outcomes/')).map(path => path.replace('outcomes/', 'calls/')));
+    // Found only now that its morning has begun: taken late by GitHub, or added by somebody afterwards.
+    const unseen = [...saved.keys()].map(path => DAY_FILE.exec(path)).filter(m => m[1] === 'calls' && !before.has(m[0]) && read >= morningHours(m[2])[0] && !saved.has(`late/${m[2]}.json`)).map(m => m[2]);
     if (head && head !== seen && !unseen.length && !await push(head, SEEN)) continue;
     await run({archive: resolve(root, RECORD), from, unseen, now, log, ...sources});
     git('add', '-A', '.');
