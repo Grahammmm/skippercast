@@ -11,6 +11,7 @@ import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import {bySeriousness} from '../packages/coast/src/alert-order.ts';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {project} from '../release/rebuild-a/server/tools/feeds.mjs';
+import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 import {decodeCard, outlook as cardOutlook} from '../release/rebuild-a/server/worker/card-info.mjs';
 import {ramps} from '../release/rebuild-a/server/worker/card-data.mjs';
 
@@ -58,7 +59,7 @@ function feed(second = CALM, edit = () => {}, age = {}, home = place) {
 const at = (models, id, field, hour, value) => { const {hourly} = models[id].data[0]; hourly[field][hourly.time.indexOf(start + hour * HOUR)] = value; };
 const around = home => directory.areas.find(a => a.region === home.region);
 const packOf = (forecast, home = place) => ({...project(around(home), [home, around(home)], forecast, null, now), zones: around(home).zones.map(zone => ({zone, checked: now, events: []})),
-  shore: [{zone: 'CAZ349', name: 'Santa Barbara coast', checked: now, events: []}]});
+  shore: landZones.get(home.region).map(zone => ({zone, name: 'Coast ' + zone, checked: now, events: []}))});
 function visit(forecast, mode = 'Boat', alerts = [], extra = {}, home = place) {
   const pack = {...packOf(forecast, home), ...extra};
   if (alerts.length) pack.zones[0].events = alerts;

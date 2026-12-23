@@ -78,7 +78,7 @@ async function early(query){
   // meantime. Stop sharing it then, even if the new one cannot be stored.
   at('async function acceptForecast(cache,path,response) {', 'async function acceptForecast(cache,path,response,own) {');
   at('const accepted=await acceptForecast(cache,path,response);\n      return accepted.ok', 'const accepted=await acceptForecast(cache,path,response,pending);\n      return accepted.ok');
-  before('    if(saved){\n      const next=await response.clone().json()', '    if(downloads.get(path)!==own)downloads.delete(path);\n');
+  before('    { // The first copy too', '    if(downloads.get(path)!==own)downloads.delete(path);\n');
   before('    if(bulletins(kept)!==bulletins(held))await cache.put(', '    if(bulletins(kept)!==bulletins(held))downloads.delete(path);\n');
 
   // A full phone can refuse a new forecast. Then answer from memory, and remove the saved copy if it lacks
