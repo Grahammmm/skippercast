@@ -142,3 +142,66 @@ test('preview apply stops on provider failure without printing raw diagnostics',
       message.test(error.message) && !error.message.includes('opaque'));
   }
 });
+
+test('a gap between two reviewed windows is a closure, so the imported season ends before it (duet-hermes #601)', () => {
+  const season = (...windows) => { const [row] = importer.rowsForFile(file('california-southern', {sheephead: {...species('Sheephead', '2 per person'), windows}})); return [row.season_open, row.season_close]; };
+  const w = (start, end) => ({start, end});
+  assert.deepEqual(season(w('2026-03-01', '2026-12-31'), w('2027-03-01', '2027-03-31')), ['2026-03-01', '2026-12-31']);
+  assert.deepEqual(season(w('2026-11-07', '2027-01-01'), w('2027-01-02', '2027-06-30')), ['2026-11-07', '2027-06-30'], 'windows that follow on are one season');
+  assert.deepEqual(season(w('2026-03-01', '2026-12-31')), ['2026-03-01', '2026-12-31']);
+  assert.deepEqual(season(), [null, null]);
+});
+
+test('a gap between reviewed windows gives each season its own row, and one row speaks per date (duet-hermes #601)', async () => {
+  const {silentOn} = await import('../server/advisor/score/legal.ts');
+  const w = (start, end, restriction) => ({start, end, restriction});
+  const windows = [w('2026-03-01', '2026-06-30'), w('2026-08-01', '2026-12-31'), w('2027-03-01', '2027-03-31', 'Only seaward of the line.')];
+  const rows = importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern', {sheephead: {...species('Sheephead', '2 per person'), windows}})]);
+  assert.deepEqual(rows.map(r => [r.season_open, r.season_close]), windows.map(x => [x.start, x.end]));
+  assert.match(rows[2].area_notes, /Only seaward of the line\./);
+  assert.equal(new Set(rows.map(r => r.id)).size, 3);
+  for (const [day, open] of [['2026-07-15', '2026-03-01'], ['2026-08-01', '2026-08-01'], ['2027-02-28', '2026-08-01'], ['2027-04-01', '2027-03-01']])
+    assert.deepEqual(rows.filter(r => !silentOn(r, day)).map(r => r.season_open), [open], day);
+});
+
+test('a later season that moves or is withdrawn is retired on reimport, and comes back if it returns (duet-hermes #601)', {skip: sqliteUnavailable ?? false}, t => {
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const w = (start, end) => ({start, end});
+  const feed = (...windows) => importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern',
+    {sheephead: {...species('Sheephead', '2 per person'), windows}, halibut: species('Halibut', '5 fish')})]);
+  const run = rows => sql.exec(importer.rulesSql(rows));
+  const stored = () => sql.prepare("SELECT season_open, status FROM advisor_rules WHERE species_key='sheephead' ORDER BY season_open").all().map(r => [r.season_open, r.status]);
+  const first = w('2026-03-01', '2026-12-31'), march = w('2027-03-01', '2027-03-31'), april = w('2027-04-01', '2027-04-30');
+  run(feed(first, march));
+  sql.prepare("UPDATE advisor_rules SET status='active'").run();
+  run(feed(first, march));
+  assert.deepEqual(stored(), [['2026-03-01', 'active'], ['2027-03-01', 'active']], 'an unchanged feed changes nothing');
+  run(feed(first, april));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'retired'], ['2027-04-01', 'review']], 'the start moved');
+  run(feed(first));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'retired'], ['2027-04-01', 'retired']], 'the later season is gone');
+  run(feed(first, march));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'review'], ['2027-04-01', 'retired']], 'and back, for a person to approve');
+  // A person's retirement stays, a fish missing from a feed keeps its rows, and other origins are left alone.
+  sql.prepare("UPDATE advisor_rules SET status='retired', updated_by='an-admin' WHERE season_open='2027-03-01'").run();
+  run(feed(first, march));
+  assert.deepEqual(stored()[1], ['2027-03-01', 'retired']);
+  sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='sheephead'").run();
+  run(importer.importRows(NOW, [file('california-southern', {halibut: species('Halibut', '5 fish')})]));
+  assert.deepEqual(stored().map(r => r[1]), ['active', 'active', 'active']);
+  sql.prepare("UPDATE advisor_rules SET import_origin='by-hand' WHERE season_open='2027-04-01'").run();
+  run(feed(first));
+  assert.deepEqual(stored().map(r => r[1]), ['review', 'retired', 'active']);
+  // A renamed species is the same fish: its old later season goes when the run moves or is withdrawn.
+  sql.exec('DELETE FROM advisor_rules');
+  const renamed = (...windows) => importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern',
+    {sheephead: {...species('California sheephead', '2 per person'), windows}})]);
+  for (const [next, expected] of [[[first, april], ['review', 'retired', 'review']], [[first], ['review', 'retired']]]) {
+    sql.exec('DELETE FROM advisor_rules');
+    run(feed(first, march));
+    sql.prepare("UPDATE advisor_rules SET status='active'").run();
+    run(renamed(...next));
+    assert.deepEqual(stored().map(r => r[1]), expected);
+  }
+});

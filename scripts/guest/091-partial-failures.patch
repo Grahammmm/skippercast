@@ -20,44 +20,34 @@
    {nowSec,keepWarnings,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
    =await planner;
  c.now=nowSec();
-@@ -555,18 +555,24 @@
+@@ -555,8 +555,12 @@
        if(dialog.open)courseFailure=key;
        else show(key);
      };
-+    const again=()=>{
-+      // Safari keeps a lost script lost until the page loads again.
-+      const retry=root.querySelector('.map-actions>.link');
-+      retry?.setAttribute('data-do','reload');
-+      retry?.replaceChildren(tr('Try again'));
-+    };
 +    const wait=root.querySelector('.map-opening');
 +    setTimeout(()=>{if(wait?.isConnected)wait.textContent=tr(slowText);},8000);
      const unavailable=()=>{
        if(page!==generation)return;
 +      wait?.remove();
++      root.querySelector('[data-no-survey]')?.remove();
        stopMap?.();
        stopMap=zoom=null;c.pick=marks=undefined;
        element('spots').textContent='';
-       root.querySelector('#chart+.spot-pin')?.remove();
-       finish?.();
-       element('legend').textContent=tr('Map unavailable. Reconnect to open the overview.');
--      // Safari keeps a lost script lost until the page loads again.
--      const retry=root.querySelector('.map-actions>.link');
--      retry?.setAttribute('data-do','reload');
--      retry?.replaceChildren(tr('Try again'));
-+      again();
-       if(incoming && !incoming.failed)warn('courseOffline');
-     };
-     import('./map.js').then(async ({openMap})=>{
-@@ -586,6 +592,7 @@
-       });
-       if (map && page===generation) {
-         stopMap=map.dispose; zoom=map.zoom; marks=map.picks;
-+        if(c.habitat?.missing && ['Boat','Charter'].includes(c.mode) && mapChoices(c).key!=='open')again();
-         if(tab){
-           if(!activePlan(c))return warn('courseMissing');
-           incoming=undefined;
-@@ -715,8 +722,9 @@
+@@ -607,7 +611,12 @@
+             const mod=c.sharing??=await import('./sharing.js');
+             const result=await mod.resume(c,map,frame,stale);
+             if(stale())return;
+-            if(!result)return show('pointMissing');
++            if(!result){
++              if(!c.habitat?.missing)return show('pointMissing');
++              // The spot needs the survey. Keep it for another try on this trip.
++              framed={frame,path:path()};
++              return;
++            }
+             history.replaceState(visitState(),'',path()+'~'+frame);
+             if(result.spot){
+               // The depth read may finish after this very sheet opens.
+@@ -715,8 +724,9 @@
    let cached=false;
    // Start only requested map modules alongside the forecast.
    if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
@@ -69,7 +59,7 @@
      return null;
    });
    const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
-@@ -727,8 +735,14 @@
+@@ -727,8 +737,14 @@
    if (choice.signal.aborted) return;
    endChoice();
    if (!data || serial!==generation) return;
@@ -85,7 +75,23 @@
    // A new guide may have arrived since the directory. Refresh the list
    // before saving a port or substituting another fish on a guided trip.
    if(forSpecies && !supportsTarget(guide,place,forSpecies)){
-@@ -1230,7 +1244,7 @@
+@@ -1044,6 +1060,15 @@
+       if(!fromAddress)switchLanguage(guestOnly && c.view!=='places' && !location.hash?path():location.href);
+       return;
+     case 'reload': location.reload(); return;
++    case 'retryMap': {
++      const frame=framed?.path===path() && framed.frame;
++      // Fit the new spots, unless the guest has moved the map.
++      if(!c.mapCamera?.adjusted)c.mapCamera=undefined;
++      render();
++      if(frame)framed={page:generation,request,frame};
++      element('chart').focus({preventScroll:true});
++      return;
++    }
+     case 'refresh':
+       closePanel();
+       if(!navigator.onLine)message('Reconnect to check the forecast.');
+@@ -1230,7 +1255,7 @@
      old.estimate?.score!==c.r.estimate?.score ||
      crossed(c.itinerary?.route.expires) ||
      [...c.pack?.zones||[],...c.pack?.shore||[]].some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||
@@ -94,7 +100,7 @@
    if(changed && (c.closeUp && ['saveTrip','tripLink'].includes(activePanel) ||
      dialog.open && dialog.querySelector('[data-stop],.boat-editor') && c.itinerary?.notice(c).draft)){
      closePanel();
-@@ -1245,7 +1259,7 @@
+@@ -1245,7 +1270,7 @@
      root.querySelector('.local-questions')?.toggleAttribute('hidden',!c.offline);
      const tools=root.querySelector('.tools');
      tools?.querySelector('.offline')?.remove();
@@ -125,14 +131,37 @@
    }
 --- a/depth.js
 +++ b/depth.js
-@@ -244,7 +244,9 @@
+@@ -205,6 +205,14 @@
+   new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(look,300);}).observe(chart,{attributeFilter:['data-tiles']});
+   look();
+ }
++// A closed area is a closed ring of x,y pairs on this chart. A file with none,
++// or with one that is not, could open a chart with a closure missing.
++// A line or a folded ring holds no water and draws no closure. Points have two
++// decimals, so a real ring's doubled area is at least 1e-4. Less is rounding.
++const roomy=r=>Math.abs(r.reduce((sum,x,i)=>i%2 || i>r.length-4?sum:sum+(x*r[i+3]-r[i+2]*r[i+1]),0))>1e-5;
++const enclosed=(rings,[,,w,h])=>Array.isArray(rings) && rings.length>0 && rings.every(r=>Array.isArray(r) &&
++  r.length>7 && r.length%2===0 && r[0]===r.at(-2) && r[1]===r.at(-1) &&
++  r.every((n,i)=>Number.isFinite(n) && n>=-1 && n<=(i%2?h:w)+1) && roomy(r));
+ export function surveyCache() {
+   let current;
+   return (id,ask,decode)=>{
+@@ -238,13 +246,15 @@
+       }
+       return reads.get(path);
+     };
+-    const read=path=>once(path,async()=>{
++    const read=(path,bounded)=>once(path,async()=>{
+       const data=await load(path);
+-      if(data?.id!==id)throw Error('Mismatched area');
++      if(data?.id!==id || bounded && !enclosed(data.exclusions?.rings,(await chart).frame))throw Error('Mismatched area');
        return data;
      });
      const base='/rebuild-a/9ba2424af790d98fda2a/maps/'+id, chart=read(base+'.json');
 -    const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json');
-+    const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json')
++    const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json',true)
 +      // The bottom survey can fail alone. Its closed areas have their own small copy.
-+      .catch(()=>read(base+'.closed.json'));
++      .catch(()=>read(base+'.closed.json',true));
      const contours=once('contours',async()=>{
        // Large, and not needed for the first chart. Ask once a small file settles.
        await Promise.race([chart,art,habitat]).catch(()=>{});
@@ -164,15 +193,19 @@
    const canvas=/** @type {HTMLCanvasElement} */ (el('chart'));
    const g=drawing(canvas);
    const [ox,oy,w,h]=manifest.frame;
-@@ -177,6 +179,7 @@
-   let received;
-   const restore=code!=null?cells=>planner?.linkPatches(ctx,code,cells,manifest.frame):null;
-   const spots=shore || (heat?makeSpots(ctx,group,habitat,manifest.frame,anchor,xy=>project(xy,manifest.frame),restore):null);
-+  if(habitat.missing && spots && !shore && ['rock','soft'].includes(group.key))spots.note='Bottom survey didn’t load. Closed areas are shown.';
-   if(code!=null && planner){
-     if(spots?.shared){
-       await planner.loadDay(ctx,spots.picks);
-@@ -381,7 +384,7 @@
+@@ -301,7 +303,10 @@
+   const keyButton=el('legend');
+   keyButton.innerHTML=String(guestOnly?
+     html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):tr('No species')} ${icon('down',14)}</b>
+-      ${note && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
++      ${note && !spots?.lost && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
++  // Every map that opens without its survey says so, and keeps its own button.
++  if(habitat.missing)detail.insertAdjacentHTML('beforebegin',String(html`<div class="strip" data-no-survey>${icon('warning',18)}
++    <span role="status">${tr('Bottom survey didn’t load. Closed areas are shown.')}</span> <button data-do="retryMap">${tr('Try again')}</button></div>`));
+   const info=el('map-info');
+   if (heat && habitat?.sources.length) {
+     const years=habitat.sources.map(s=>s.published);
+@@ -381,7 +386,7 @@
      }
      return deep || image;
    }
@@ -193,17 +226,29 @@
  };
 --- a/spots.js
 +++ b/spots.js
-@@ -39,7 +39,7 @@
+@@ -39,8 +39,9 @@
    const ref=ctx.place;
    if (key==='open')return {note:'No offshore schools mapped here.'};
    if (key==='surf')return {note:ctx.mode==='Shore' ?
 -    ctx.guide.access[ref.id]?.beach?.name || 'No beach survey here.' : 'Choose Shore for beach access.'};
+-  if (!samples?.length)return {note:'No survey for this bottom here.'};
 +    ctx.guide.access[ref.id]?.beach?.name || (ctx.guide.missing?'Fish guide didn’t load.':'No beach survey here.') : 'Choose Shore for beach access.'};
-   if (!samples?.length)return {note:'No survey for this bottom here.'};
++  // A lost survey is not one that found nothing.
++  if (!samples?.length)return habitat?.missing?{lost:true,note:'Bottom survey didn’t load.'}:{note:'No survey for this bottom here.'};
    if (ctx.mode==='Shore' || ctx.mode==='Pier')return {note:'Boat survey · shore access unknown.'};
    if (!scored.length)return {note:'No species outlook here.'};
+   const targets=scored.map(c=>c.id);
 --- a/style.css
 +++ b/style.css
+@@ -328,7 +328,7 @@
+ .snapshot time{white-space:nowrap}
+ .snapshot button{font:inherit}
+ .snapshot [data-do=sources]{flex:1 1 175px;justify-content:flex-start;text-align:left}
+-.snapshot [data-do=refresh],.strip [data-do=refresh]{background:var(--paper);color:var(--sea);font-size:14px;font-weight:750;border:1px solid #b5d1ca;border-radius:12px;padding:0 12px}
++.snapshot [data-do=refresh],.strip button{background:var(--paper);color:var(--sea);font-size:14px;font-weight:750;border:1px solid #b5d1ca;border-radius:12px;padding:0 12px}
+ .snapshot [data-do=retrySave]{display:none;min-height:44px;color:var(--deep);font-weight:750}
+ .snapshot[data-saved=false] [data-do=retrySave]{display:inline-flex}
+ .snapshot .ready-note{display:none;color:var(--muted);font-weight:500}
 @@ -341,6 +341,7 @@
  .since-look p{margin-top:3px;font-size:14px}
  #main>.snapshot{padding:4px var(--pad) 12px}
@@ -212,16 +257,20 @@
  .matched{background:var(--soft);color:var(--sea);margin:4px auto 12px}
  .measures,.turns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:16px -3px 6px}
  .measures>div,.turns>div{display:flex;flex-direction:column;gap:3px;align-items:center;text-align:center}
-@@ -474,6 +475,8 @@
+@@ -474,7 +475,12 @@
  .area-key{position:absolute;top:14px;left:68px;font-size:11px;font-weight:700;color:#822338;background:#fff5edeb;border-radius:7px;padding:5px 9px;pointer-events:none}
  .map-buttons{position:absolute;top:14px;right:12px;display:grid;gap:8px}
  .map-buttons .circle{width:44px}
 +.map-opening{position:absolute;inset:38% 16px auto;width:fit-content;margin:auto;padding:9px 14px;border-radius:12px;background:var(--paper);color:var(--deep);font-weight:700;pointer-events:none}
 +#chart[data-tiles]~.map-opening,#ocean:has([data-plan-loading]) .map-opening{display:none}
  .map-sheet{container:legend / inline-size;background:white;position:absolute;max-height:48%;overflow:auto;inset:auto 10px 10px;border-radius:16px;box-shadow:0 4px 16px #05283240;padding:8px 12px}
++.map-sheet .strip{margin:0 0 6px;padding:6px 6px 6px 10px;font-size:13px;line-height:1.3}
++.map-sheet .strip>span{flex:1}
++.map-sheet .strip :is(button,svg){flex:none}
  .map-actions{display:flex;align-items:center;gap:2px}
  .beach-access{width:100%;border-top:1px solid var(--edge);margin-top:5px;gap:4px;font-size:14px;color:var(--sea)}
-@@ -642,6 +645,7 @@
+ .beach-access span{flex:1;text-align:left;font-weight:600;color:var(--ink);text-wrap:balance}
+@@ -642,6 +648,7 @@
    .map-page,.friend{height:calc(100dvh - var(--top))}
    .screen-chat,.screen-map{padding-bottom:0}
    .port-lead{margin:0 auto 18px;max-width:min(calc(100% - 52px),628px)}

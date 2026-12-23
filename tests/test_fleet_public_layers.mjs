@@ -175,7 +175,16 @@ test('Accept 2: the basis sentences are v1\'s, verbatim, and the historical evid
   const introduction = heading + '<h2>Does this layer show where fish are biting?</h2>\n'
     + '<p>No. It shows historical patterns in vessel signals. A signal cannot confirm a catch or tell you where to fish today.</p>\n';
   assert.equal(main.split(introduction).length, 2, 'the dated evidence has one plain-language introduction');
-  const linked = main.replace(introduction, heading).replace('<a href="/map">', '<a href="index.html#map">');
+  // AGE-5688 took out the link to the boat-name audit and the two areas known only from charter reports. Put back, the
+  // page must match the original pin, so nothing else in the evidence, attribution or caveats moved.
+  const removals = [['Published aggregate geometry</a>', ' · <a href="data/ais-evidence.json">NOAA charter audit</a>'],
+    ['incomplete sampling limit the result.</p><p>', 'Pecho Rock and Diablo remain approximate named vicinities supported by dated reports. Broad “Morro Bay” reports have no map outline. ']];
+  for (const [before, removed] of removals) {
+    assert.equal(main.split(before).length, 2, before);
+    assert.equal(main.includes(removed.trim()), false, 'withheld from the page');
+  }
+  const linked = removals.reduce((text, [before, removed]) => text.replace(before, before + removed), main)
+    .replace(introduction, heading).replace('<a href="/map">', '<a href="index.html#map">');
   assert.deepEqual({main: createHash('sha256').update(linked).digest('hex')}, PINNED);
   // SC0452-11 reworded one caveat sentence ("AIS does not cover every boat" -> "AIS coverage omits some boats"), nothing else:
   // with that sentence put back, the <main> content is the pre-FE-21 content again.
