@@ -67,7 +67,7 @@ async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 1
     const open = () => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
       if (path.includes('/data/')) reads++;
       if (answer instanceof Error) throw answer;
-      return structuredClone(answer);
+      return structuredClone(await answer);
     }, () => box.isConnected, () => {});
     let refresh = await open();
     await later?.(async (minutes, next = answer, onLine = true, how = 'tick') => {
@@ -151,16 +151,20 @@ test('a notice for one of several zones names that zone; one for all of them doe
 
 test('a plan that stays open reads the notices again, and an old clear check never stands for a failed one', async t => {
   const clear = await pack([]), posted = await pack(saved.features), later = (data, minutes) => ({...structuredClone(data), saved: now + minutes * 60, shore: data.shore.map(z => ({...z, checked: now + minutes * 60}))});
-  for (const mode of ['Kayak', 'Shore', 'Spearfishing']) {
-    await plan(t, 'after', clear, {mode, later: async tick => {
+  {
+    const mode = 'Kayak';
+    await plan(t, 'after', clear, {later: async tick => {
       let page = await tick(9);
       assert.equal(page.reads, 1, mode); assert.doesNotMatch(page.html, /High Surf Advisory/);
-      page = await tick(10, later(posted, 10));
+      const windy = later(posted, 10); windy.points.avila.hours = windy.points.avila.hours.map(h => h.with(1, 13).with(2, 17));
+      assert.doesNotMatch(page.html, /\b13\b[^<]*\b17 kt/);
+      page = await tick(10, windy);
       assert.equal(page.reads, 2, mode); assert.match(page.html, /High Surf Advisory/, mode);
+      assert.match(page.html, /\b13\b[^<]*\b17 kt/, 'the numbers are the new ones');
       // The next read fails: what is known stays, and the missing check is said. It is asked for again a minute later.
       page = await tick(20, Error('offline'));
       assert.match(page.html, /High Surf Advisory/, mode);
-      if (mode === 'Kayak') assert.ok(top(page.html).includes(unchecked));
+      assert.ok(top(page.html).includes(unchecked));
       assert.equal((await tick(20.5)).reads, 3, mode);
       page = await tick(21, later(clear, 21));
       assert.equal(page.reads, 4, mode); assert.doesNotMatch(page.html, /High Surf Advisory|alerts were not checked/, mode);
@@ -178,7 +182,12 @@ test('a plan that stays open reads the notices again, and an old clear check nev
     const kept = top((await tick(25, missed)).html);
     assert.match(kept, /High Surf Advisory/); assert.ok(kept.includes(unchecked));
   }});
-  for (const mode of ['Boat', 'Charter']) await plan(t, 'after', clear, {mode, later: async tick => { assert.equal((await tick(45)).reads, 1, mode); }});
+  // The other plans read once, as before, and stay the same as time goes on.
+  for (const mode of modes) {
+    const seen = {};
+    for (const side of ['before', 'after']) await plan(t, side, posted, {mode, later: async tick => { seen[side] = [await tick(12), await tick(45, later(clear, 45)), await tick(50, Error('offline'))]; }});
+    assert.deepEqual(seen.after, seen.before, mode); assert.equal(seen.after[2].reads, 1, mode);
+  }
 });
 
 test('the newest check of a zone stands, also on another day of the plan and right after the phone is back online', async t => {
@@ -203,6 +212,21 @@ test('the newest check of a zone stands, also on another day of the plan and rig
   await plan(t, 'after', clear, {later: async tick => {
     const {reads} = await tick(3), page = await tick(4, later(posted, 4), true, 'online');
     assert.equal(page.reads, reads + 1); assert.match(top(page.html), /High Surf Advisory/);
+    // Another answer of the same second is an all-clear only when it knows the same notices.
+    let notice = top((await tick(15, later(clear, 4))).html);
+    assert.match(notice, /High Surf Advisory/); assert.ok(notice.includes(unchecked));
+    assert.ok(!top((await tick(26, later(posted, 4))).html).includes(unchecked), 'the same reading again is still a check');
+    // The read fails, and fails again for another hour chosen on the page: the notice stays.
+    await tick(37, Error('offline'));
+    notice = top((await tick(37.5, Error('offline'), true, '2026-12-23')).html);
+    assert.match(notice, /Coastal Flood Advisory/); assert.ok(notice.includes(unchecked));
+  }});
+  // The phone is back online while a read is still under way, and that read then fails: the next one starts at once.
+  await plan(t, 'after', clear, {later: async tick => {
+    let fail; const {reads} = await tick(3), slow = new Promise((_, reject) => { fail = reject; });
+    await tick(10, slow); await tick(10.1, slow, true, 'online'); await tick(10.1, later(posted, 10), true, 'online');
+    fail(Error('lost')); await new Promise(resolve => setTimeout(resolve, 5));
+    const page = await tick(10.2); assert.equal(page.reads, reads + 2); assert.match(top(page.html), /High Surf Advisory/);
   }});
 });
 
