@@ -354,6 +354,25 @@ def test_review_4_a_name_alone_deletes_no_row_and_no_radio_with_another_number(b
     assert by_hand(box) == {} and (folder / "boats.jsonl").exists()
 
 
+def test_review_4_an_operator_erased_with_his_boat_goes_and_a_substitute_is_only_a_mention(box):
+    keys = {**KEYS, dnc.key("operator", OP): ("operator", SUBJECT)}
+    ops = [{"op": "operator.upsert", "id": OP, "name": "Sea Example Sportfishing", "phone": "555-0100"}, {"operator_id": OP, "name": "Office"},
+           {"op": "vessel.upsert", "id": B["id"], "name": B["name"], "operator_id": OP}, {"boat_name": B["name"], "substitute_vessel": A["name"], "date": "2026-10-04"}]
+    path = box / "CA" / "runs" / "r1" / "ops.jsonl"
+    write_json(path, ops)
+    db = sqlite3.connect(path.with_name("practice.sqlite"))
+    db.execute("CREATE TABLE fleet_operators(id TEXT PRIMARY KEY, name TEXT, phone TEXT)")
+    db.executemany("INSERT INTO fleet_operators VALUES(?,?,?)", [(OP, "Sea Example Sportfishing", "555-0100"), ("operator-example-0002", "Other", "555-0101")])
+    db.commit()
+    db.close()
+    done = erase.run("CA", FakeWorker(keys=keys, stores=["box-registry"]), settle=0)["stores"]["box-registry"]
+    assert [json.loads(x) for x in path.read_text().splitlines()] == [{k: v for k, v in ops[2].items() if k != "operator_id"}, {k: v for k, v in ops[3].items() if k != "substitute_vessel"}]
+    db = sqlite3.connect(path.with_name("practice.sqlite"))
+    assert db.execute("SELECT id FROM fleet_operators").fetchall() == [("operator-example-0002",)]
+    db.close()
+    assert (done["remaining"], done["undecided"]) == (0, 0)
+
+
 @pytest.mark.parametrize("text, left, asked", [
     ("Sea Example landed fish\n", "[erased boat] landed fish\n", 0),
     ("the Sea Example's crew rested\n", "the [erased boat] crew rested\n", 0),

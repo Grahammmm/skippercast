@@ -33,7 +33,8 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
     scheduleTripChecks(env, started, feed).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
-    erase ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,   // it may post or text about a restored boat
+    // It may post or text about a restored boat. Without the bucket there is no check to fail.
+    erase || !env.ADVISOR_MEDIA ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
     resumeUnchecked(env, {channelFor, handler: engineHandler}, !!erase, started).catch(failed('waiting texts')),
   ]).then(([dog, prune, trips, advisor, hourly, texts]) => {

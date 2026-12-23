@@ -4,7 +4,7 @@
 // receipt, and the text for the owner once it is finished. Nothing is sent from here. Strings: ./fleet-copy.ts.
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
-import {ERASE_COPY as COPY} from './fleet-copy.ts';
+import {ERASE_COPY as COPY, storeState} from './fleet-copy.ts';
 import {ApiError, eraseFleetVessel, getErasePreview, getFleetErasures, postEraseReceipt, setLegalDemand, when} from './api.ts';
 import type {ErasePreview, FleetErasure, FleetVesselDetail} from './api.ts';
 import {fleetHref} from './route.ts';
@@ -97,7 +97,7 @@ export function Erasures() {
           <ul>
             {r.stores.map(s => (
               <li key={s.store}>
-                {s.what}: {s.done_at ? COPY.done(when(s.done_at), s.removed ?? 0) : s.who === 'lawyer' ? COPY.lawyer : COPY.due(when(s.due_at), s.overdue)}{s.regions ? ` (${s.regions.join(', ')})` : ''}{s.undecided ? ` ${COPY.undecided(s.undecided)}` : ''}{s.posts ? ` (${s.posts.join(', ')})` : ''}{' '}
+                {s.what}: {storeState(s, when)}{' '}
                 {!s.done_at && (s.who === 'person' || s.undecided) ? <Receipt id={r.id} store={s.store} what={s.what} busy={busy} onDone={removed => run(async () => { await postEraseReceipt(r.id, s.store, removed); await load(); })} /> : null}
               </li>
             ))}

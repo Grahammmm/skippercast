@@ -21,7 +21,7 @@
 //                (advisor queues: double5 = messages done, double7 = texts sent, double8 = held;
 //                owners, changes and in_app are 0)
 //   cron         blob2 cron, blob3 watchdog action, blob4 trip-check action, blob5 prune outcome,
-//                blob6 advisor outcome (ok|disabled|no-db|partial|error; server/advisor/cron.ts)
+//                blob6 advisor outcome (ok|disabled|no-db|partial|error; server/advisor/cron.ts; unchecked: not run, server/index.ts)
 //                double1 ms, double2 owners queued, double3 live feed age minutes (-1 unknown)
 //   advisor_turn blob2 intent, blob3 outcome (done|held|dropped|retried|timeout|failed)
 //                double1 ms, double2 actions, double3 sends, double4 retries (message attempts - 1)

@@ -21,7 +21,7 @@ const {fleetJobs} = await import('../server/routes/fleet.ts');
 const {RULES, OUTSIDE, OWNER_TEXT, LIST_COPY, GUARD_MS, FLEET_REGIONS, listErasures, previewErase, settle, sweep, eraseVessel, legalDemand, restoredGuard, eraseCron} = await import('../server/fleet/erase.ts');
 const {DoNotCollect, listKey} = await import('../server/fleet/do-not-collect.ts');
 const {reviewId} = await import('../server/fleet/ids.ts');
-const {ERASE_COPY} = await import('../web/admin/fleet-copy.ts');
+const {storeState} = await import('../web/admin/fleet-copy.ts');
 const worker = withSessions(deployed);
 const skip = sqliteUnavailable ?? false;
 
@@ -402,7 +402,7 @@ test('review 3: a box job names its regions; each region signs for itself, and w
   assert.equal((await call(e, 'POST', `/api/admin/fleet/erasures/${id}/receipt`, {store: 'box-ais', removed: 0})).status, 409, 'nor does a person, while a program still has to look');
 
   assert.equal((await post({receipts: [{erasure_id: id, store: 'box-registry', region: 'OR', removed: 1, remaining: 0, undecided: 3}]})).status, 200);
-  assert.deepEqual([(await of('box-registry')).done_at, (await of('box-registry')).undecided], [null, 3], 'never cleared by the program');
+  assert.deepEqual([(await of('box-registry')).done_at, (await of('box-registry')).undecided], [null, 3], 'never cleared by the program'); assert.match(storeState(await of('box-registry'), at => at), /\(OR\)\. 3 places need a person: .*erase-by-hand\.json/);
   assert.equal((await call(e, 'POST', `/api/admin/fleet/erasures/${id}/receipt`, {store: 'box-registry', removed: 1})).status, 200);
   assert.deepEqual([!!(await of('box-registry')).done_at, (await of('box-registry')).removed], [true, 4]);
   await post(receipts(id, {region: 'OR'})); assert.ok((await box()).every(s => s.done_at));
@@ -451,7 +451,7 @@ test('review 6: nothing of another boat under a legal demand changes; the erase 
     const state = async at => (await listErasures(db, at)).erasures[0], MUCH_LATER = '2026-11-05T09:00:00.000Z';
     assert.equal((await settle(e, LATER)).overdue, 0); await eraseCron(e, Date.parse(LATER)); assert.deepEqual(its(sql), before, 'nor does the cron touch them');
     const open = (await state(MUCH_LATER)).stores.filter(s => !s.done_at); assert.deepEqual(open.map(s => [s.store, s.who, s.overdue]), [['held-records', 'lawyer', false]]); assert.equal((await state(LATER)).finished_at, null);
-    assert.match(ERASE_COPY.lawyer, /waits for the lawyer/); assert.ok(!JSON.stringify(await state(LATER)).includes(A.name), 'the screen names no boat');
+    assert.match(storeState(open[0], at => at), /^waits for the lawyer/, 'what the admin reads'); assert.ok(!JSON.stringify(await state(LATER)).includes(A.name), 'the screen names no boat');
 
     await hold(db, true); await settle(e, MUCH_LATER); await settle(e, MUCH_LATER);
     assert.deepEqual(traces(sql), []); assert.ok(!bucket.store.has('advisor/posts/post-b/x.jpg')); assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(B.id));

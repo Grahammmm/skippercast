@@ -171,3 +171,11 @@ export const ERASE_COPY = {
   removed: (what: string): string => `How many removed: ${what}`,
   confirmStore: 'Mark as cleared',
 };
+
+/** What the list says of one store of an erase: cleared, due, which regions or posts are left, or whom it waits for. */
+export const storeState = (s: {who: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; regions?: string[]; undecided?: number}, when: (at: string) => string): string => {
+  if (s.done_at) return ERASE_COPY.done(when(s.done_at), s.removed ?? 0);
+  if (s.who === 'lawyer') return ERASE_COPY.lawyer;
+  const left = s.posts ?? s.regions;
+  return ERASE_COPY.due(when(s.due_at), s.overdue) + (left ? ` (${left.join(', ')})` : '') + (s.undecided ? `. ${ERASE_COPY.undecided(s.undecided)}` : '');
+};

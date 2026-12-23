@@ -143,6 +143,8 @@ class DoNotCollect:
             self.refuses(names=names, **who)   # what stands beside a listed document number is learned
             return "listed"
         subjects, numbers = [s for n in names if (s := self._subject("name", n))], any(who.get(k) for k in STRONG)
+        if not numbers and any(self._subject("operator", row.get(f)) for f in ("id", "operator_id")):
+            return "listed"   # its operator, who had no other boat
         if not subjects:
             return "other" if numbers or names else None
         if str(who.get("mmsi") or "").isdigit() and int(who["mmsi"]) in self.watched or any(
@@ -151,7 +153,7 @@ class DoNotCollect:
         return "ask" if numbers else "listed"
 
     def names_of(self, row: Mapping[str, Any]) -> frozenset[str]:
-        return frozenset(_normal("name", n) for n in self._identity(row)[1])
+        return frozenset(_normal("name", n) for n in self._identity(row, _NAMES[:-1])[1])
 
     def whole(self, value: Any) -> str | None:
         """"number" or "name" when the whole value is a listed one, or is the address of a listed boat's page ("page")."""
