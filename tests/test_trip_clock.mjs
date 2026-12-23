@@ -242,6 +242,19 @@ test('words that reached nobody are not "what was last sent": once push works ag
   assert.equal('unsent' in s.stored('alice'), false);
 });
 
+test('a missed report that is read in the app is told: the next check does not start again', async t => {
+  const day = '2027-02-11', s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
+  await s.tick(); s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'))]; s.pushStatus = 500;
+  await s.run(at(day + 'T06:00:00-08:00'));
+  const read = async kind => { const {id} = s.sql.prepare('SELECT id FROM alert_events WHERE kind=?').get(kind), app = new Hono(); app.use('*', async (c, next) => { c.set('owner', 'alice'); await next(); }); app.route('/', routes);
+    assert.equal((await app.request('https://skippercast.test/api/events/ack', {method: 'POST', body: JSON.stringify({id}), headers: {'Content-Type': 'application/json'}}, s.env)).status, 200); };
+  // The day-before message was reported as missed since: reading the old one is not reading the report.
+  await read('final'); assert.equal(s.stored('alice').unsent, true);
+  await read('missed-final'); assert.equal('unsent' in s.stored('alice'), false);
+  s.pushStatus = 201; s.pushes.length = 0; await s.run(at(day + 'T09:00:00-08:00'));
+  assert.equal(s.pushes.length, 0, 'nothing new to say');
+});
+
 test('a day-before message that went out, or stands in the app, is what was last sent', async t => {
   for (const phone of [true, false]) await t.test(phone ? 'by push' : 'in the app', async t => {
     const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-11', 7, 13);

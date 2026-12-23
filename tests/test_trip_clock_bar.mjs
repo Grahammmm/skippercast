@@ -122,7 +122,7 @@ test('one read a quarter hour, before the trips; a read that throws stops nothin
 function crowd(t, count, failing, times) {
   const s = clock(t, at('2027-02-10T09:00:00-08:00')), names = Array.from({length: count}, (_, i) => 'person-' + String(i).padStart(2, '0')), checks = Object.fromEntries(names.map(n => [n, 0])), DB = s.env.DB;
   for (const n of names) s.trip(n, '2027-02-12', 7, 13);
-  const prepare = query => { const q = DB.prepare(query), bind = q.bind; if (query.startsWith('SELECT * FROM trips WHERE owner=?')) q.bind = function (...a) { checks[a[0]]++; if (a[0] === failing && times-- > 0) throw Error('no answer for ' + failing); return bind.apply(q, a); }; return q; };
+  const prepare = query => { const q = DB.prepare(query), bind = q.bind; if (/^SELECT \*,.* FROM trips WHERE owner=\?/.test(query)) q.bind = function (...a) { checks[a[0]]++; if (a[0] === failing && times-- > 0) throw Error('no answer for ' + failing); return bind.apply(q, a); }; return q; };
   return {s, names, checks, env: {...s.env, DB: {prepare, batch: list => DB.batch(list)}}};
 }
 test('45 people, and the check of one throws: the others are checked once, that one again alone, and nobody gets two messages', async t => {
@@ -175,11 +175,40 @@ test('a full message stays within the free plan\'s 50 D1 queries whatever the ne
   assert.ok(Object.values(figures).every(n => n <= D1_QUERIES), JSON.stringify(figures));
   assert.deepEqual(figures, {'first check': 39, 'nothing new': 15, 'a worse forecast for all': 39, 'a new warning for all': 39, 'day-before message': 39, 'missed day-before message': 43}, 'the figures docs/cloudflare.md gives');
 
-  // More than one run can do. D1 refuses halfway; who is left is sent again alone.
+  // More than one run can do: it stops before the limit, and the rest goes on in a new message.
   await t.test('three trips each', async t => {
     const big = clock(t, start); for (const n of names) { big.trip(n, '2027-02-12', 7, 13); for (const i of [1, 2]) big.sql.prepare("INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) SELECT id||?,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at FROM trips WHERE id=?").run('-' + i, 'trip-' + n); }
     await big.tick();
-    assert.ok(big.logs.some(l => l.includes('Too many API requests'))); assert.equal(big.dead.length, 0);
+    assert.ok(!big.logs.some(l => /Too many API requests|Trip check failed/.test(l))); assert.equal(big.dead.length, 0);
+    assert.ok(big.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(big.runs));
     for (const n of names) assert.equal(big.pushes.filter(p => p.owner === n).length, 3, n + ': each trip once');
   });
+});
+
+/** `n` more trips for someone who has one. */
+const more = (s, owner, n) => { for (let i = 1; i <= n; i++) s.sql.prepare("INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) SELECT id||?,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at FROM trips WHERE id=?").run('-' + String(i).padStart(2, '0'), 'trip-' + owner); };
+const told = (s, owner) => s.sql.prepare("SELECT trip_id, COUNT(*) AS n FROM alert_events WHERE owner=? AND status='delivered' GROUP BY trip_id ORDER BY trip_id").all(owner).map(r => r.n);
+test('20 trips and five phones: every trip is told in the same quarter hour, each once on each phone, and whoever shares the message too', async t => {
+  const start = at('2027-02-10T09:00:00-08:00'), s = clock(t, start);
+  for (const n of ['amy', 'anna', 'zoe']) s.trip(n, '2027-02-12', 7, 13);
+  more(s, 'anna', 19);
+  for (let i = 1; i < 5; i++) s.sql.prepare("INSERT INTO subscriptions SELECT id||?,owner,endpoint||?,p256dh,auth,created_at FROM subscriptions WHERE id='sub-anna'").run('-' + i, '-' + i);
+  await s.tick();
+  assert.deepEqual(told(s, 'anna'), Array(20).fill(1)); for (const n of ['amy', 'zoe']) assert.deepEqual(told(s, n), [1]);
+  const count = name => s.pushes.filter(p => p.owner === name).length;
+  for (const phone of ['anna', 'anna-1', 'anna-2', 'anna-3', 'anna-4']) assert.equal(count(phone), 20, phone);
+  assert.equal(count('amy'), 1); assert.equal(count('zoe'), 1);
+  assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs)); assert.equal(s.dead.length, 0);
+  assert.ok(!s.logs.some(l => l.includes('Trip check failed')));
+  s.pushes.length = 0; s.alerts[MARINE] = [notice('Gale Warning', MARINE, start, start + 90 * HOUR)]; await s.tick(start + TICK);
+  assert.deepEqual(told(s, 'anna'), Array(20).fill(2), 'and so is a new warning'); assert.equal(s.pushes.length, 102);
+  assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs));
+});
+
+test('one trip that always fails does not keep the trips behind it from being checked', async t => {
+  const s = clock(t, at('2027-02-10T09:00:00-08:00')); s.trip('anna', '2027-02-12', 7, 13); more(s, 'anna', 11);
+  const {DB} = s.env, env = {...s.env, DB: {prepare: query => { const q = DB.prepare(query), bind = q.bind; q.bind = function (...a) { if (query.startsWith('SELECT e.* FROM alert_events') && a[1] === 'trip-anna-02') throw Error('broken'); return bind.apply(q, a); }; return q; }, batch: list => DB.batch(list)}};
+  useBucket(env); s.queued.push({owners: ['anna'], slot: 'x'}); await s.deliver(env);
+  assert.deepEqual(told(s, 'anna'), Array(11).fill(1)); assert.equal(s.pushes.length, 11);
+  assert.deepEqual(s.dead.map(m => m.owners), [['anna']], 'the broken one ends in the dead-letter queue');
 });

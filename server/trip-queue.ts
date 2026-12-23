@@ -5,8 +5,9 @@
 //
 //   cron (every 15 min) -> reads the Coast Guard's bar report, then one message
 //   for every few owners with due trips -> consumer (one message a run) checks
-//   each owner's trips -> an owner whose check fails is sent again alone -> a
-//   message that keeps failing goes to the dead-letter queue.
+//   each owner's trips, and sends on what does not fit one run -> an owner whose
+//   check fails is sent again alone -> a message that keeps failing goes to the
+//   dead-letter queue.
 //
 // The clock starts the checks, never a new forecast: when the forecast stops,
 // "could not check" and a new NWS warning must still go out. A run that fails or
@@ -17,20 +18,21 @@
 // queue can overlap without a second notification.
 import {refreshBarReport} from './bar-report-read.ts';
 import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
-import type {FeedCache} from './trips.ts';
+import type {FeedCache, OwnerPage} from './trips.ts';
 import {db} from './http.ts';
 import type {Env} from './env.ts';
 
 export const TRIP_QUEUE = 'skippercast-trip-checks';
 export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
 /** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
-export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number}
+export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
 
 /**
  * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
- * phone costs up to 10 when there is news, the run itself up to 4. An owner with more may still pass 50: D1 then refuses, and who is left is sent again alone.
+ * phone costs up to 10 when there is news, the run itself up to 4. Trips that may not fit go on in a new message, from the trip where this run stopped.
  */
 export const OWNERS_PER_MESSAGE = 4;
+const RUN_QUERIES = 50, TRIP_QUERIES = 10, PHONE_QUERIES = 4;
 export const TRIES = 4;             // checks of one owner in a quarter hour: the first, and max_retries more
 export const SEND_BATCH = 100;      // Queues accepts at most 100 messages per sendBatch
 export const OWNER_PAGE = 500;      // owners read from D1 per query
@@ -73,6 +75,13 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
 
+/** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
+function counted(env: Env): {env: Env; room: (phones: number) => boolean} {
+  const DB = env.DB; let used = 0, begun = false;
+  const counting = DB && {prepare: (query: string) => { used++; return DB.prepare(query); }, batch: (list: D1PreparedStatement[]) => { used -= list.length - 1; return DB.batch(list); }} as D1Database;
+  return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; }};
+}
+
 const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
 const waitSeconds = (attempt: number) => Math.min(300, 30 * attempt);
 /**
@@ -81,38 +90,42 @@ const waitSeconds = (attempt: number) => Math.min(300, 30 * attempt);
  * receipt and never resent blindly). An owner whose check threw is sent again
  * alone, so the others are not checked twice; a message with one owner is
  * retried. After TRIES checks Cloudflare moves it to the DLQ. A malformed owner
- * is dropped.
+ * is dropped. When the run has no room for another trip, that owner's next trips and
+ * the owners behind him go on in a new message, at once and with all their tries.
  */
 export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, env: Env, now = Date.now()): Promise<ConsumeResult> {
-  const feeds: FeedCache = new Map();
+  const feeds: FeedCache = new Map(), run = counted(env);
   const out: ConsumeResult = {owners: 0, retried: 0, invalid: 0, checked: 0, changes: 0, delivered: 0, held: 0, in_app: 0};
   for (const message of batch.messages) {
-    const {owners, owner: single, slot, tried = 0} = message.body ?? {}, attempt = message.attempts + tried, failed: string[] = [];
+    const {owners, owner: single, slot, tried = 0, after} = message.body ?? {}, attempt = message.attempts + tried, failed: {owners: string[]; after?: string}[] = [];
+    let onward: MessageSendRequest<TripCheckMessage>[] = [];
     // All its checks are used: one more retry only hands it to the dead-letter queue.
     if (attempt > TRIES) { message.retry(); continue; }
     const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];
-    for (const owner of list) {
+    for (const [i, owner] of list.entries()) {
       if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; continue; }
+      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room};
       try {
-        const result = await checkOwnerTrips(env, owner, now, feeds);
+        const result = await checkOwnerTrips(run.env, owner, now, feeds, page);
         for (const key of ['checked', 'changes', 'delivered', 'held', 'in_app'] as const) out[key] += result[key];
         out.owners++;
       } catch (error) {
-        failed.push(owner);
+        failed.push({owners: [owner], ...from});
         out.retried++;
         console.error('Trip check failed; the owner is checked again', {attempt, reason: reasonOf(error, owner)});
       }
+      if (page.next !== undefined) { onward = [{body: {owners: list.slice(i) as string[], after: page.next, slot: slot!}, contentType: 'json'}]; break; }
     }
-    if (failed.length && list.length === 1) { message.retry({delaySeconds: waitSeconds(attempt)}); continue; }
-    if (failed.length) {
+    const alone = failed.length > 0 && list.length === 1, again = alone ? [] : failed;
+    if (again.length || onward.length) {
       try {
-        await env.TRIP_QUEUE!.sendBatch(failed.map(owner => ({body: {owners: [owner], slot: slot!, tried: attempt}, contentType: 'json' as const, delaySeconds: waitSeconds(attempt)})));
+        await env.TRIP_QUEUE!.sendBatch([...onward, ...again.map(who => ({body: {...who, slot: slot!, tried: attempt}, contentType: 'json' as const, delaySeconds: waitSeconds(attempt)}))]);
       } catch (error) {
         // Retrying the whole message would check the others twice. The next cron run queues these owners again.
-        console.error('Failed trip checks could not be queued again; the next cron run does it', {owners: failed.length, reason: reasonOf(error)});
+        console.error('Trip checks could not be queued again; the next cron run does it', {messages: onward.length + again.length, reason: reasonOf(error)});
       }
     }
-    message.ack();
+    if (alone) message.retry({delaySeconds: waitSeconds(attempt)}); else message.ack();
   }
   console.log(JSON.stringify({event: 'trip_check_batch', queue: batch.queue, messages: batch.messages.length, ...out}));
   return out;

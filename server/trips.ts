@@ -151,7 +151,7 @@ const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=?
 // A late success never turns a held event back: its trip has been reported as missed.
 const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status NOT IN ('read','held','delivered')";
 /** SQL: the words stored with a day-before message have reached someone. */
-const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END";
+export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END";
 /** The event delivered, what it said (the next check compares with that) and, for a final or its missed report, that it is out: written together, so a check that stops halfway can't say it twice. */
 function recordDelivered(env:Env,event:AlertEventRow,now:number,said:string|null){
   const written=[db(env).prepare(DELIVERED).bind(new Date().toISOString(),event.id)];
@@ -432,12 +432,24 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:null};
 }
 
-/** Every due trip of one owner (the queue consumer's unit of work). */
-export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:FeedCache=new Map()):Promise<Omit<CheckResult,'next_cursor'>>{
-  const trips=(await db(env).prepare(`SELECT * FROM trips WHERE owner=? AND ${DUE} ORDER BY id`).bind(owner,...dueValues(now)).all<TripRow>()).results;
-  const results=[];
-  for(const trip of trips)results.push(await checkTrip(env,trip,now,feeds));
-  return tally(trips,results);
+/** Where to start, and `room`: does a trip of someone with that many phones still fit this run? `next`, set here, is the last trip done when one did not fit. */
+export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;next?:string}
+/**
+ * The due trips of one owner after `page.after` (the queue consumer's unit of work). A trip that fails does not keep the ones behind it from being
+ * checked; its error is thrown at the end.
+ */
+export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:FeedCache=new Map(),page:OwnerPage={}):Promise<Omit<CheckResult,'next_cursor'>>{
+  let last=page.after??'';
+  const trips=(await db(env).prepare(`SELECT *,(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones FROM trips WHERE owner=? AND ${DUE} AND id>? ORDER BY id`)
+    .bind(owner,...dueValues(now),last).all<TripRow&{phones:number}>()).results;
+  const done:TripRow[]=[],results=[],errors:unknown[]=[];
+  for(const trip of trips){
+    if(page.room&&!page.room(trip.phones)){page.next=last;break;}
+    last=trip.id;
+    try{results.push(await checkTrip(env,trip,now,feeds));done.push(trip);}catch(error){errors.push(error);}
+  }
+  if(errors.length)throw errors[0];
+  return tally(done,results);
 }
 
 /** Owners with due trips, in pages (the cron producer). */

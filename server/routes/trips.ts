@@ -1,6 +1,6 @@
 // Saved trips and their alert events (owner-scoped).
 import {Hono} from 'hono';
-import {earlyForecasts, validateTrip, validateTripPlan, PLAN_LIMITS} from '../trips.ts';
+import {earlyForecasts, validateTrip, validateTripPlan, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
@@ -67,7 +67,10 @@ trips.post('/api/events/ack', async c => {
   if (!event) return json({error: 'Not found'}, 404);
   // A repeated ack writes nothing; a first ack keeps any earlier delivery time.
   if (event.status === 'read') return json({read: true});
-  await d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', new Date().toISOString(), id, owner).run();
-  if (['final', 'missed-final'].includes(event.kind)) await d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(new Date().toISOString(), event.trip_id, owner).run();
+  const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', at, id, owner);
+  if (!['final', 'missed-final'].includes(event.kind)) await read.run();
+  // Read is told: the next check compares with these words. A day-before message that was later reported as missed no longer has them; the report does.
+  else await d.batch([read, d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(at, event.trip_id, owner),
+    d.prepare('UPDATE trips SET ' + TOLD + " WHERE id=? AND owner=? AND (?='missed-final' OR NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=trips.id AND kind='missed-final'))").bind(event.trip_id, owner, event.kind)]);
   return json({read: true});
 });
