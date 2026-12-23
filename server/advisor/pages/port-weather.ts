@@ -34,6 +34,13 @@ export {alertOrder};
 
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
 
+/**
+ * Combined seas of one hour, for every page and the widget: the higher wave model, as the ride rating reads them.
+ * The second model never fills a gap in the first, so a missing or negative NOAA height is null, not a lower number.
+ */
+export const combinedSeas = (h: Pick<ReturnType<typeof readHour>, 'sea' | 'other_sea'>): number | null =>
+  h.sea !== null && h.sea >= 0 ? Math.max(h.sea, h.other_sea ?? 0) : null;
+
 // NWS CAP: expires is the deadline for a replacement bulletin. Only ends
 // gives an expected end to the hazard. Never infer a good day from expiry.
 function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
@@ -202,8 +209,8 @@ export async function portWeather(region: Region, port: string, date: string, no
       // A two-hour label must not hide a missing reading behind the other hour.
       const wind = hours.every(({h}) => h.wind !== null && h.wind >= 0);
       const swell = hours.every(({h}) => h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0);
-      // One swell train can be small under a big wind sea. Combined seas are the higher wave model, as the ride rating reads them.
-      const seas = hours.every(({h}) => h.sea !== null && h.sea >= 0);
+      // One swell train can be small under a big wind sea. day.seas_ft is the range of combinedSeas over the block.
+      const seas = hours.every(({h}) => combinedSeas(h) !== null);
       return {hour, from, to, ride, thunder, barAt, visibilityAt, hours, day: day?.available && hours.length === 2 ? {
         wind_kt: wind ? day.wind_kt : null, swell_ft: swell ? day.swell_ft : null, swell_period_s: swell ? day.swell_period_s : null,
         seas_ft: seas ? day.seas_ft : null,
