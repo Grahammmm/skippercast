@@ -1,0 +1,1 @@
+- The embeddable conditions widget shows the higher of the two wave models for combined seas, as the port pages do, so it no longer reads lower than they do in rough water.

@@ -9,7 +9,7 @@ import {regionConfig} from './advisor/data/regions.ts';
 import {PORT_IDS, portForecastPoint, portName, portPlace, portRegion} from './advisor/links.ts';
 import type {PageDeps} from './advisor/pages/data.ts';
 import {marineForecastURL} from './advisor/pages/port-plan.ts';
-import {alertOrder, portWeather} from './advisor/pages/port-weather.ts';
+import {alertOrder, combinedSeas, portWeather} from './advisor/pages/port-weather.ts';
 import {html, raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
 
@@ -73,8 +73,10 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const swell = h && h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0
     ? `${h.swell.toFixed(1)} ft at ${Math.round(h.swell_period)} s${from(h.swell_from)}` : null;
 
-  // One swell train can be small under a big wind sea, so the combined height is always beside it.
-  const seas = h && h.sea !== null && h.sea >= 0 ? `Combined seas ${h.sea.toFixed(1)} ft. ` : '';
+  // One swell train can be small under a big wind sea, so the combined height is always beside it, by the port page's own
+  // rule: the higher of the two wave models. A gap is named, also when the swell itself is missing.
+  const sea = h && combinedSeas(h);
+  const seas = sea === null ? 'No combined seas reading. ' : `Combined seas ${sea.toFixed(1)} ft, ${h!.other_sea === null ? 'from one model only' : 'the higher of two models'}. `;
 
   const turn = (type: 'H' | 'L') => weather.turns.find(([s, kind, height]) => kind === type && s * 1000 > now && s * 1000 < now + 26 * HOUR && Number.isFinite(height));
   const pair = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
@@ -86,7 +88,7 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
 
   const rows: Row[] = [
     {label: 'Wind', value: wind, missing: 'No current forecast', note: wind ? basis('gfs_global') : '', old: old && wind !== null},
-    {label: 'Swell', value: swell, missing: 'No current forecast', note: swell ? `${seas}${basis('ncep_gfswave016')}` : '', old: old && swell !== null},
+    {label: 'Swell', value: swell, missing: 'No current forecast', note: swell || sea !== null ? `${seas}${basis('ncep_gfswave016')}` : '', old: old && (swell !== null || sea !== null)},
     {label: 'Next tides', value: tide, missing: 'No current prediction', note: tide ? `NOAA prediction, ${stations?.tide_name ?? stations?.tide}` : ''},
     {label: 'Water', value: water ? `${water.value} °F` : null, missing: 'No recent reading',
       note: water ? `${water.name || 'NOAA buoy'} (${water.id}), ${day(water.at, clock)}` : stations?.nearshore_buoy ? `NOAA buoy ${stations.nearshore_buoy}` : ''},
