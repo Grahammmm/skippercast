@@ -559,7 +559,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
     {table: 'advisor_posts', where: roundups.same, newer: roundups.newer, set: "error=CASE WHEN status IN ('draft','approved','scheduled') THEN 'names an erased boat' ELSE error END,status=CASE WHEN status IN ('draft','approved','scheduled') THEN 'rejected' ELSE status END"},
     ...rewrite('advisor_posts', POST.slice(1), posting.filter(r => found.some(p => p.id === r.id && (!p.boat_id || !B.includes(p.boat_id)))).map(r => ({id: r.id, was: POST.slice(1).map(c => r[c]!), is: POST.slice(1).map(c => tags(r[c]!))})).filter(r => r.is.some((v, i) => v !== r.was[i]))),
     ...texts, ...records,
-    ...(twins.length ? [{table: 'fleet_vessels', where: IN('id', twins), set: "profile_status='hidden',map_display_consent='none'"}, {table: 'advisor_boats', where: IN('fleet_vessel_id', twins), set: "status='rejected'"}] : []),
+    ...(twins.length ? [{table: 'fleet_vessels', where: IN('id', twins), set: "profile_status='hidden',map_display_consent='none',removal_requested_at=COALESCE(removal_requested_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"}, {table: 'advisor_boats', where: IN('fleet_vessel_id', twins), set: "status='rejected'"}] : []),
     {table: 'advisor_contacts', where: ofBoat, set: 'boat_id=NULL'}, {table: 'advisor_boats', where: IN('id', B)}, {table: 'fleet_vessels', where: vessel('id')},
     // After the boat: an operator with no boat left. The condition is read inside the batch, so a boat added meanwhile keeps its operator.
     {table: 'fleet_operators', where: and(IN('id', O), {sql: 'NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.operator_id=fleet_operators.id)', args: []})},

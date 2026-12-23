@@ -551,6 +551,13 @@ dbTest('a boat that was hidden by hand cannot be unpinned into one that nobody h
   assert.equal((await s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'listed'}})).status, 200); assert.equal((await s.admin('POST', `vessels/${A.id}`, {unpin: ['profile_status']})).status, 200); assert.equal(await named(), true);
 });
 
+dbTest('an unpin that was on its way when another admin hid the boat leaves the pin', async t => {
+  const s = setup(t), {batch} = s.env.DB, pin = () => JSON.parse(s.sql.prepare('SELECT pinned_json AS j FROM fleet_vessels WHERE id=?').get(A.id).j).profile_status;
+  assert.equal((await s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'listed'}})).status, 200); assert.ok(pin());
+  s.env.DB.batch = async list => { s.env.DB.batch = batch; s.sql.prepare("UPDATE fleet_vessels SET profile_status='hidden' WHERE id=?").run(A.id); return batch.call(s.env.DB, list); };
+  const r = await s.admin('POST', `vessels/${A.id}`, {unpin: ['profile_status']}); assert.ok(pin(), 'still hidden by hand'); assert.equal(r.status, 409, JSON.stringify(r.body).slice(0, 200));
+});
+
 dbTest('a graphic that was made with a photo of a boat follows that boat, also when the post has other photos by now', async t => {
   const {closedPosts} = await import('../server/fleet/erase.ts');
   const check = (state, bring, served) => t.test(state, async t => {

@@ -261,7 +261,8 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
     return {status: 'invalid', error: 'unpin must be a list of editable columns'};
   if (unpin.some(c => c in edit.cols)) return {status: 'invalid', error: 'a column cannot be set and unpinned in one edit'};
   // The pin is what tells a boat we hid from one nobody has reviewed yet (display.ts CLOSED).
-  if (unpin.includes('profile_status') && vessel.profile_status === 'hidden') return {status: 'conflict', error: 'this boat is hidden: it stays pinned until you list it again'};
+  const unpinStatus = unpin.includes('profile_status'), staysPinned = {status: 'conflict', error: 'this boat is hidden: it stays pinned until you list it again'} as const;
+  if (unpinStatus && vessel.profile_status === 'hidden') return staysPinned;
   if (input.removal_requested !== undefined && input.removal_requested !== true) return {status: 'invalid', error: 'removal_requested must be true'};
   // An operator's removal request hides the boat (US-C3); its date is kept if the boat is later unhidden.
   const removal = input.removal_requested === true;
@@ -286,7 +287,7 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   if (Object.keys(edit.cols).length) statements.push(...(await editStatements(db, id, edit.cols, edit.values, by, now)).statements);
   if (unpin.length) {
     const paths = (unpin as string[]).map(c => `'$."${c}"'`).join(',');
-    statements.push(db.prepare(`UPDATE fleet_vessels SET pinned_json=json_remove(pinned_json,${paths}),updated_at=? WHERE id=?`).bind(now, id));
+    statements.push(db.prepare(`UPDATE fleet_vessels SET pinned_json=json_remove(pinned_json,${paths}),updated_at=? WHERE id=?${unpinStatus ? " AND profile_status<>'hidden'" : ''}`).bind(now, id));
   }
   if (removal) {
     statements.push(db.prepare('UPDATE fleet_vessels SET removal_requested_at=COALESCE(removal_requested_at,?),updated_at=? WHERE id=?').bind(now, now, id));
@@ -295,6 +296,8 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
     statements.push(db.prepare('DELETE FROM fleet_outreach WHERE operator_id=(SELECT operator_id FROM fleet_vessels WHERE id=?)').bind(id));
   }
   await db.batch(statements);
+  // Another admin hid it since it was read above.
+  if (unpinStatus && await db.prepare("SELECT 1 AS x FROM fleet_vessels WHERE id=? AND profile_status='hidden'").bind(id).first()) return staysPinned;
   return {status: 'ok', value: (await vesselDetail(db, id))!};
 }
 
