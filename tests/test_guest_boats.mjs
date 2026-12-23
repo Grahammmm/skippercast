@@ -265,8 +265,12 @@ test('the guest edition publishes local charter help and no named boat until its
       assert.match(html,/Confirm your group size with the operator/);
       assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
     }
-    assert.match(profile('endeavor'),/id="party"[^>]*max="40"/);
-    assert.match(profile('sunny-day'),/id="party"[^>]*max="4"/);
+    // K-17: the list and the drafts put no boat beside a trip menu, a passenger limit or the day it was read.
+    for(const b of boats){
+      assert.deepEqual(Object.keys(b),['id','name','port','place','desk','boatSource','booking','assets'],b.id);
+      assert.match(profile(b.id),/id="party"[^>]*max="99"/,b.id);
+      assert.doesNotMatch(profile(b.id),/Estimate limit|capacity of|Checked \d|id="program"/,b.id);
+    }
     assert.match(profile('bent-rod'),/id="unit"/);
     // K-17: no draft carries a dated fare.
     for(const [key,{bytes}] of draft)if(!key.includes('.'))assert.doesNotMatch(String(bytes),/data-cents|data-examples|data-day=|per adult|Dec \d/,key);
