@@ -18,6 +18,15 @@ function navigation(request){
   return mode==='navigate' || (!mode || mode==='same-origin') && /\btext\/html\b/i.test(request.headers.get('Accept')||'');
 }
 
+// Facebook, Instagram, Google and mail tools add a mark of their own to every link people tap. It names no place, so it
+// is dropped. With a mark in the address a visitor got the older app, and a shared trip was lost.
+const mark=/^(utm_\w+|fbclid|igsh|igshid|gclid|gbraid|wbraid|gad_\w+|dclid|msclkid|ttclid|twclid|mc_[ce]id|_gl)$/;
+function unmarked(address){
+  const url=new URL(address);
+  for(const key of [...url.searchParams.keys()])if(mark.test(key))url.searchParams.delete(key);
+  return url;
+}
+
 // Some link preview readers request */* or omit Accept entirely. Only a
 // complete public trip can take this path. Browser cache fills carry a mode.
 function tripPreview(request,url,directory){
@@ -80,7 +89,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
   const allowed=new Set(staticFiles);
   const primary=entry==='candidate';
   return {...legacy,async fetch(request,env,ctx){
-    const url=new URL(request.url),path=url.pathname;
+    const url=unmarked(request.url),path=url.pathname;
     const get=request.method==='GET'||request.method==='HEAD';
     const send=(...args)=>reply(request,edition,...args);
     const redirect=Location=>send(null,302,{Location});
