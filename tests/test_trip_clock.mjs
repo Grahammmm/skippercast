@@ -94,7 +94,7 @@ test('a trip 80 days out shows a forecast and sends nothing', async t => {
   useBucket(s.env); s.phone('dave');
   assert.equal((await call('POST', {...form, date: '2027-05-12'})).status, 400, '91 days ahead is refused');
   assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'swim'})).status, 400);
-  assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'kayak'})).status, 201);
+  assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'kayak', wind_limit: null, gust_limit: null, sea_limit: null})).status, 201);
   const shown = async () => (await (await call('GET')).json()).trips[0];
   // No model reaches 80 days: it says so with blanks, never with a guess. Where the forecast has the day, its numbers show.
   assert.deepEqual((await shown()).forecast, {wind: null, gust: null, sea: null});
@@ -114,10 +114,10 @@ test('a trip 80 days out shows a forecast and sends nothing', async t => {
 
 test('one trip is checked 288 times in the 72 hours before launch, then until it ends', async t => {
   const launch = at('2027-02-13T06:00:00-08:00'), end = at('2027-02-13T13:00:00-08:00'), start = launch - WATCH_MS - 2 * HOUR, s = clock(t, start), lines = [];
-  s.trip('erin', '2027-02-13', 6, 13, {travel_mode: 'kayak'});
+  s.trip('erin', '2027-02-13', 6, 13, {travel_mode: 'boat'});
   const local = now => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(now);
   // The story: the forecast stops for six hours on Thursday; the sea lies down on Friday evening after the day-before message; at 3 am the wind
-  // comes up for Saturday 11 am; NWS posts a surf notice for the beach at 9 am, while she is out.
+  // comes up for Saturday 11 am; NWS posts an advisory for her zone at 9 am, while she is out.
   const windy = now => e => now >= at('2027-02-13T03:00:00-08:00') && e >= at('2027-02-13T11:00:00-08:00') ? 16 : 5;
   const story = [
     [launch - WATCH_MS, 'initial', 'first check, 72 hours before launch'],
@@ -125,19 +125,19 @@ test('one trip is checked 288 times in the 72 hours before launch, then until it
     [at('2027-02-11T18:00:00-08:00'), 'update', 'the forecast is back'],
     [at('2027-02-12T18:00:00-08:00'), 'final', 'the evening before'],
     [at('2027-02-13T03:00:00-08:00'), 'retraction', 'the wind forecast goes over the limit'],
-    [at('2027-02-13T09:15:00-08:00'), 'update', 'a surf notice for the beach'],
+    [at('2027-02-13T09:15:00-08:00'), 'update', 'an advisory for the zone'],
   ];
   let checks = 0, afloat = 0;
   const told = [];
   for (let now = start; now <= end + 2 * HOUR; now += TICK) {
     s.built = now >= at('2027-02-11T12:00:00-08:00') && now < at('2027-02-11T18:00:00-08:00') ? at('2027-02-11T12:00:00-08:00') : undefined;
     s.wind = windy(now); s.sea = () => now > at('2027-02-12T20:00:00-08:00') ? 1 : 2;
-    if (now > at('2027-02-13T09:00:00-08:00')) s.alerts[BEACH] = [notice('High Surf Advisory', BEACH, now, end + HOUR)];
+    if (now > at('2027-02-13T09:00:00-08:00')) s.alerts[MARINE] = [notice('Small Craft Advisory', MARINE, now, end + HOUR)];
     s.nwsReads.length = 0;
     await s.tick(now);
     const checked = s.nwsReads.length > 0, news = s.said('erin').filter(e => e.at === now);
     assert.equal(checked, now >= launch - WATCH_MS && now <= end, local(now));
-    if (checked) { assert.deepEqual([...s.nwsReads].sort(), [BEACH, MARINE], 'both zones, once'); if (now < launch) checks++; else afloat++; }
+    if (checked) { assert.deepEqual([...s.nwsReads].sort(), [MARINE], 'its zone, once'); if (now < launch) checks++; else afloat++; }
     told.push(...news.map(e => [now, e.kind]));
     if (checked) lines.push([String(checks + afloat).padStart(3), local(now), now < launch ? `${((launch - now) / HOUR).toFixed(2)} h to launch` : 'out', `forecast ${Math.round((now - (s.built ?? Math.floor(now / (30 * MINUTE)) * 30 * MINUTE)) / MINUTE)} min old`,
       news.length ? `SENT ${news[0].kind}: ${s.stored('erin').status}; ${s.stored('erin').call.say.join('. ')}${s.stored('erin').warnings ? '; NWS ' + s.stored('erin').warnings.join(', ') : ''}` : 'checked, nothing new to say'].join(' | '));

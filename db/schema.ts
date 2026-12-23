@@ -4,7 +4,8 @@ export const trips=sqliteTable('trips',{
   id:text('id').primaryKey(), owner:text('owner').notNull(), region:text('region').notNull(),
   point:text('point').notNull(), species:text('species').notNull(), date:text('date').notNull(),
   startHour:integer('start_hour').notNull(),endHour:integer('end_hour').notNull(),
-  windLimit:real('wind_limit').notNull(),gustLimit:real('gust_limit').notNull(),seaLimit:real('sea_limit').notNull(),
+  // The skipper's own limits, 0027: null = he set none, so it is never judged. No wind, gust or sea limit: numbers only. Chop is for trips with a travel_mode.
+  windLimit:real('wind_limit'),gustLimit:real('gust_limit'),seaLimit:real('sea_limit'),chopLimit:real('chop_limit'),
   enabled:integer('enabled').notNull().default(1), createdAt:text('created_at').notNull(),
   lastAssessment:text('last_assessment'),finalDeliveredAt:text('final_delivered_at'),
   // Saved boat when the trip was saved (dist/boat-handling.js factors); null = reference boat.
@@ -16,8 +17,10 @@ export const trips=sqliteTable('trips',{
   // window and the exports taken. Null on trips saved before the planner.
   launchPoint:text('launch_point'),targets:text('targets'),plan:text('plan'),
   status:text('status').notNull().default('planned'),updatedAt:text('updated_at'),
-  // 0026: how they go (server/trip-zones.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
+  // 0026: how they go (web/trip-form.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
   travelMode:text('travel_mode'),
+  // 0027: the local hour of the morning message, before launch; from 7 pm on it may be the evening before (web/trip-form.ts morningDay). Null = not asked.
+  morningHour:integer('morning_hour'),
 },t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.

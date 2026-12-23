@@ -137,10 +137,10 @@ test('pending rules are quiet; a failed load says so once for the sheet, not per
   assert.equal(urls.filter(url => url === COPY).length, 1, 'a failed read is not retried on sheet rerender');
 });
 
-// SCB2222-12 (form-input-labels-and-autofill R4). Contract: while the From/Until order problem is the current status, both hour inputs
-// carry aria-invalid and aria-describedby pointing at the one rendered message; any bug that leaves the hours unmarked, marks them for
-// another problem or a request failure, or leaves the marks after a correction, fails here.
-const WINDOW = 'The window must end after it starts.';
+// SCB2222-12 (form-input-labels-and-autofill R4), K-07. Contract: while a form problem is the current status, its own field carries aria-invalid and
+// aria-describedby pointing at the one rendered message; any bug that leaves it unmarked, marks another field or a request failure, or leaves the
+// mark after a correction, fails here.
+const GUST = 'The gust limit cannot be lower than the wind limit.';
 const DATE_PROBLEM = 'Choose a date from today to 90 days ahead.';
 const named = (root, name) => {
   const n = all(root, c => c.attrs.name === name)[0];
@@ -171,76 +171,47 @@ async function form(t, root) {
     status: () => all(root, n => n.attrs.id === 'alert-status')[0],
   };
 }
-const marked = c => ({invalid: c.attrs['aria-invalid'], described: c.attrs['aria-describedby']});
-function assertHoursMarked(ui) {
-  const status = ui.status();
-  assert.equal(status.textContent, WINDOW, 'the existing message, once, in the general status');
-  for (const c of ui.hours()) {
-    assert.equal(c.attrs['aria-invalid'], 'true', `${c.attrs.name} is invalid`);
-    assert.equal(all(status.parentNode.parentNode, n => n.attrs.id === c.attrs['aria-describedby'])[0], status, `${c.attrs.name} is described by the actual message`);
+const FIELDS = ['point', 'date', 'start_hour', 'end_hour', 'wind_limit', 'gust_limit', 'sea_limit'];
+function assertMarked(ui, root, field, message) {
+  assert.equal(ui.status().textContent, message, 'the message, once, in the general status');
+  for (const name of FIELDS) {
+    const {attrs} = named(root, name);
+    assert.equal(attrs['aria-invalid'], name === field ? 'true' : undefined, name);
+    if (name === field) assert.equal(attrs['aria-describedby'], 'alert-status', `${name} is described by the message`);
   }
 }
-function assertHoursClear(ui) {
-  for (const c of ui.hours()) assert.ok(util.isDeepStrictEqual(marked(c), {invalid: undefined, described: undefined}), `${c.attrs.name} has neither attribute`);
+async function ready(t) {
+  globalThis.requestAnimationFrame ??= () => 0;
+  const page = await sheet(t, [], Response.json(registry()));
+  await until(() => all(page.root, n => n.attrs.id === 'save-alert').length === 1);
+  const ui = await form(t, page.root);
+  assert.equal(all(page.root, n => n.attrs.name === 'wind_limit').length, 0, 'how they go comes first');
+  await ui.edit('travel_mode', 'boat'); await ui.edit('launch_point', 'port-san-luis-launch'); await ui.edit('point', region.forecast_points[0].id);
+  return {...page, ui};
 }
 
-for (const [label, first, last] of [['equal', '9', '9'], ['reversed', '9', '5']]) {
-  test(`trip_window_order_status_describes_both_hours: ${label} hours mark both inputs and send nothing`, async t => {
-    const {root, posts} = await sheet(t, [], Response.json(registry()));
-    await until(() => all(root, n => n.attrs.id === 'save-alert').length === 1);
-    const ui = await form(t, root);
-    assertHoursClear(ui);
-    await ui.edit('start_hour', first); await ui.edit('end_hour', last);
-    await ui.submit();
-    assertHoursMarked(ui);
-    assert.equal(posts.length, 0);
-    for (const name of ['date', 'point', 'wind_limit', 'gust_limit', 'sea_limit']) assert.ok(!('aria-invalid' in named(root, name).attrs), `${name} is not marked`);
-  });
-}
-
-test('trip_window_correction_and_request_failure_are_distinct: only a corrected, ordered, valid window clears the marks', async t => {
-  const {root, posts, answer} = await sheet(t, [], Response.json(registry()));
-  await until(() => all(root, n => n.attrs.id === 'save-alert').length === 1);
-  const ui = await form(t, root);
-  const wrong = async () => { await ui.edit('start_hour', '9'); await ui.edit('end_hour', '9'); await ui.submit(); assertHoursMarked(ui); };
-  await wrong();
-  // Not a correction: another field, a tie, a blank and an out-of-bounds hour all leave the error current.
-  await ui.edit('wind_limit', '1');
-  await ui.edit('end_hour', '9');
-  await ui.edit('end_hour', '');
-  await ui.edit('end_hour', '24');
-  assertHoursMarked(ui);
-  // Correction through Until, then through From; nothing is sent.
-  await ui.edit('end_hour', '10');
-  assert.equal(ui.status().textContent, ''); assertHoursClear(ui);
-  await wrong();
-  await ui.edit('start_hour', '8');
-  assert.equal(ui.status().textContent, ''); assertHoursClear(ui);
+test('trip_problem_marks_its_own_field: a gust limit under the wind limit is refused before any request, and hours that run overnight are not a problem', async t => {
+  const {root, posts, ui} = await ready(t);
+  await ui.edit('start_hour', '9'); await ui.edit('end_hour', '5');
+  await ui.edit('wind_limit', '12'); await ui.edit('gust_limit', '8');
+  await ui.submit();
+  assertMarked(ui, root, 'gust_limit', GUST); assert.equal(posts.length, 0);
+  // Not a correction: another field, and a gust that is still too low.
+  await ui.edit('sea_limit', '4'); await ui.edit('gust_limit', '11'); assertMarked(ui, root, 'gust_limit', GUST);
+  // Correction through the gust, then through the wind; nothing is sent.
+  await ui.edit('gust_limit', '12'); assertMarked(ui, root, null, '');
+  await ui.edit('gust_limit', '8'); await ui.submit(); await ui.edit('wind_limit', ''); assertMarked(ui, root, null, '');
   assert.equal(posts.length, 0);
-  // A request failure is a general status only; the hours stay unmarked.
-  await wrong();
-  await ui.edit('end_hour', '10');
-  answer.post = () => Response.json({error: 'The server refused this alert.'}, {status: 500});
-  await ui.submit();
-  await until(() => ui.status().textContent === 'The server refused this alert.');
-  assert.equal(posts.length, 1);
-  assertHoursClear(ui);
-  // The window is wrong again, and a valid submit clears the stale message before it is sent.
-  await wrong();
-  await ui.edit('end_hour', '10'); await ui.edit('start_hour', '9');
-  await ui.submit();
-  await until(() => posts.length === 2);
-  assert.equal(posts[1].start_hour, 9); assert.equal(posts[1].end_hour, 10);
-  assert.doesNotMatch(ui.status().textContent, /window/); assertHoursClear(ui);
 });
 
-test('trip_window_order_never_marks_hours_for_the_date_problem: the date is refused first, in the general status', async t => {
-  const {root, posts} = await sheet(t, [], Response.json(registry()));
-  await until(() => all(root, n => n.attrs.id === 'save-alert').length === 1);
-  const ui = await form(t, root);
-  await ui.edit('start_hour', '9'); await ui.edit('end_hour', '9'); await ui.edit('date', '2026-01-01');
-  await ui.submit();
-  assert.equal(ui.status().textContent, DATE_PROBLEM);
-  assertHoursClear(ui);
-  assert.equal(posts.length, 0);
+test('trip_problem_and_request_failure_are_distinct: the first problem from the top wins, and a request failure marks no field', async t => {
+  const {root, posts, answer, ui} = await ready(t);
+  await ui.edit('wind_limit', '12'); await ui.edit('gust_limit', '8'); await ui.edit('date', '2026-01-01');
+  await ui.submit(); assertMarked(ui, root, 'date', DATE_PROBLEM); assert.equal(posts.length, 0);
+  await ui.edit('date', '2026-10-14'); await ui.edit('gust_limit', '');
+  answer.post = () => Response.json({error: 'The server refused this alert.'}, {status: 500});
+  await ui.submit(); await until(() => ui.status().textContent === 'The server refused this alert.');
+  assert.equal(posts.length, 1); assertMarked(ui, root, null, 'The server refused this alert.');
+  answer.post = () => Response.json({id: 'saved'}); await ui.submit(); await until(() => posts.length === 2);
+  assert.deepEqual([posts[1].travel_mode, posts[1].wind_limit, posts[1].gust_limit, posts[1].sea_limit, posts[1].launch_point], ['boat', 12, null, null, 'port-san-luis-launch']);
 });

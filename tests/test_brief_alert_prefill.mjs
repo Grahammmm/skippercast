@@ -22,6 +22,14 @@ test('date range uses the region’s calendar, including both endpoints and no n
   }
 });
 
+test('a brief carries how they go, never a limit', () => {
+  const s = seed('2026-02-22', '2026-02-22T15:00Z', '2026-02-22T19:00Z'), own = {wind: 9, gust: 13, seas: 2.5};
+  for (const [profile, mode] of [['boat', 'boat'], ['kayak', 'kayak'], ['shore', 'shore'], ['spear', 'dive']]) {
+    const {fields} = briefAlertPrefill({...s, profile, ownLimits: own}, region, Date.parse('2026-02-22T12:00Z'));
+    assert.deepEqual(Object.keys(fields).sort(), ['end_hour', 'point', 'start_hour', 'travel_mode']); assert.equal(fields.travel_mode, mode);
+  }
+});
+
 test('forecast points keep published tie order and do not substitute a point without a port or valid coordinates', () => {
   const s = seed('2026-02-22', '2026-02-22T15:00Z', '2026-02-22T19:00Z');
   const now = Date.parse('2026-02-22T12:00Z');

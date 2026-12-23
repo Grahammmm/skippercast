@@ -1,11 +1,13 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,alertMessage,dateInZone,finite,tripHours,windowInstants} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,alertMessage,dateInZone,finite,tripHours,tripTimes} from './alert-policy.ts';
 import type {Assessment} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
-import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
-import type {FeedCache,TravelMode,ZoneReading} from './trip-zones.ts';
+import {tripZones} from './trip-zones.ts';
+import type {FeedCache,ZoneReading} from './trip-zones.ts';
+import {LENGTH_RANGE,LIMIT_KEYS,LIMIT_RANGE,morningDay,TRAVEL_MODES,usesMorroBayEntrance} from '../web/trip-form.ts';
+import type {LimitKey,TravelMode} from '../web/trip-form.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
 import {refreshBarReport,storedBarState} from './bar-report-read.ts';
@@ -28,17 +30,31 @@ export function validateSubscription(s:ExternalJSON):PushSubscriptionInput{
 // Calendar days (not 24-hour steps, which skip or repeat a day in DST weeks).
 const plusDays=(date:string,n:number):string=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export interface TripBoat {sea:number;wind:number;chop_period:number;name:string}
-export interface TripInput extends TripPlan {region:string;point:string;species:string;date:string;start_hour:number;end_hour:number;wind_limit:number;gust_limit:number;sea_limit:number;boat:TripBoat|null;/** Null: not asked. */ travel_mode:TravelMode|null}
+export interface TripInput extends TripPlan {region:string;point:string;species:string;date:string;start_hour:number;end_hour:number;/** Null: no limit, not judged. */ wind_limit:number|null;gust_limit:number|null;sea_limit:number|null;chop_limit:number|null;boat:TripBoat|null;/** Null: not asked. */ travel_mode:TravelMode|null;boat_length_ft:number|null;morning_hour:number|null}
 /** A trip can be saved this many days ahead. */
 export const DAYS_AHEAD=90;
 export function validateTrip(input:ExternalJSON,now=Date.now()):TripInput{
   const r=regionById(input.region);if(!r||!r.forecast_points.some(p=>p.id===input.point)||!r.species.includes(input.species))throw new ClientError('unknown area or species');
   const today=dateInZone(now,r.timezone),last=plusDays(today,DAYS_AHEAD);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.date)||!Number.isFinite(Date.parse(input.date))||new Date(input.date).toISOString().slice(0,10)!==input.date||input.date<today||input.date>last)throw new ClientError(`date must be within the next ${DAYS_AHEAD} days`);
-  for(const [key,min,max] of [['start_hour',0,22],['end_hour',1,23],['wind_limit',1,30],['gust_limit',1,40],['sea_limit',.5,10]] as const)if(typeof input[key]!=='number'||!Number.isFinite(input[key])||input[key]<min||input[key]>max)throw new ClientError('invalid '+key);
-  if(!Number.isInteger(input.start_hour)||!Number.isInteger(input.end_hour)||input.end_hour<=input.start_hour||input.gust_limit<input.wind_limit)throw new ClientError('invalid window or thresholds');
-  const mode=input.travel_mode??null;if(mode!==null&&!TRAVEL_MODES.includes(mode))throw new ClientError('invalid travel mode');
-  return {region:input.region,point:input.point,species:input.species,date:input.date,start_hour:input.start_hour,end_hour:input.end_hour,wind_limit:input.wind_limit,gust_limit:input.gust_limit,sea_limit:input.sea_limit,boat:validateTripBoat(input.boat),travel_mode:mode,...validateTripPlan(input,r,input.species)};
+  const mode:TravelMode|null=input.travel_mode??null;if(mode!==null&&!TRAVEL_MODES.includes(mode))throw new ClientError('invalid travel mode');
+  const number=(key:string,min:number,max:number):number=>{const v=input[key];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw new ClientError('invalid '+key);return v;};
+  // Without a travel mode it is a client from before the question: its window ends the same day, as it told its user.
+  number('start_hour',0,mode?23:22);number('end_hour',mode?0:1,23);
+  // Null is a limit the skipper left blank. One that is missing is a mistake, not a blank, except where no limit belongs.
+  const limits=Object.fromEntries(LIMIT_KEYS.map(key=>[key,input[key]===null||input[key]===undefined&&(key==='chop_limit'||mode!==null&&mode!=='boat')?null:number(key,...LIMIT_RANGE[key])])) as Record<LimitKey,number|null>;
+  if(!Number.isInteger(input.start_hour)||!Number.isInteger(input.end_hour)||!mode&&input.end_hour<=input.start_hour||limits.wind_limit!==null&&limits.gust_limit!==null&&limits.gust_limit<limits.wind_limit)throw new ClientError('invalid window or thresholds');
+  // Refused, not dropped: whoever sent a limit would believe it is watched.
+  if(mode!==null&&mode!=='boat'&&LIMIT_KEYS.some(key=>limits[key]!==null))throw new ClientError('limits are only for your own boat');
+  if(mode===null&&limits.chop_limit!==null)throw new ClientError('invalid chop_limit');
+  const plan=validateTripPlan(input,r,input.species),blank=(key:string)=>input[key]===undefined||input[key]===null;
+  const boat_length_ft=mode==='boat'&&!blank('boat_length_ft')?number('boat_length_ft',...LENGTH_RANGE):null;
+  if(mode==='boat'&&boat_length_ft===null&&usesMorroBayEntrance({travel_mode:mode,launch_point:plan.launch_point,point:input.point},r.id))throw new ClientError('boat length required at Morro Bay');
+  const morning_hour=mode==='boat'&&!blank('morning_hour')?number('morning_hour',0,23):null;
+  if(morning_hour!==null&&(!Number.isInteger(morning_hour)||!morningDay(morning_hour,input.start_hour)))throw new ClientError('invalid morning_hour');
+  // A saved boat's factors carry a chop limit. A trip with an answer has the skipper's own, or none.
+  const boat=mode===null?validateTripBoat(input.boat):null;
+  return {region:input.region,point:input.point,species:input.species,date:input.date,start_hour:input.start_hour,end_hour:input.end_hour,...limits,boat,travel_mode:mode,boat_length_ft,morning_hour,...plan};
 }
 // The saved boat travels with the trip (profiles live in the browser). Ranges match
 // boatFactors() in dist/boat-handling.js; null means the reference boat.
@@ -235,11 +251,12 @@ const VISIBLE_RETRY=`e.status IN ('delivered','read') AND e.created_at>=? AND EX
 // Follow up recent alerts, not the historical ledger. Limit each trip's work per check.
 const retryCutoff=(now:number)=>new Date(now-86400000).toISOString();
 // The clock decides, not a new forecast: every trip whose date may fall between its last 72 hours and its end, in any zone. checkTrip looks at the hour.
-const DUE=`enabled=1 AND (date BETWEEN ? AND ? OR EXISTS (
+// An overnight trip ends a day later than its date, so it stays due a day longer.
+const DUE=`enabled=1 AND (date BETWEEN ? AND ? OR date=? AND end_hour<=start_hour AND travel_mode IS NOT NULL OR EXISTS (
   SELECT 1 FROM alert_events e WHERE e.owner=trips.owner AND e.trip_id=trips.id AND ${VISIBLE_RETRY}
 ))`;
 const utcDay=(t:number)=>new Date(t).toISOString().slice(0,10);
-const dueValues=(now:number)=>[utcDay(now-86400000),utcDay(now+WATCH_MS+86400000),retryCutoff(now)];
+const dueValues=(now:number)=>[utcDay(now-86400000),utcDay(now+WATCH_MS+86400000),utcDay(now-2*24*3600000),retryCutoff(now)];
 
 async function retryVisibleAlerts(env:Env,trip:TripRow,now:number):Promise<void>{
   const events=(await db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
@@ -271,7 +288,7 @@ function barState(env:Env,feeds:FeedCache):Promise<BarState|null>{
 }
 /** Launch and end, epoch ms: to the minute where the plan has one, else the first and last hour saved. Null: the date has no such hour. */
 export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|null{
-  const hours=tripHours(trip),times=windowInstants(trip.date,zone,hours.start,hours.end);
+  const hours=tripHours(trip),times=tripTimes(trip,zone);
   if(!times.length)return null;
   const minutes=(key:'depart'|'return_by')=>Number(JSON.parse(trip.plan!).window[key].slice(3))*60000;
   return {launch:times[0]!*1000+(hours.depart===hours.start?minutes('depart'):0),end:times.at(-1)!*1000+(hours.ret===hours.end?minutes('return_by'):0)};
@@ -287,7 +304,7 @@ function assess(trip:TripRow,region:Region,intel:ExternalJSON,daily:ExternalJSON
     checked.issues.push(RESTRICTED);
     if(checked.status==='within limits')checked.status='unverified';
   }
-  const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end);
+  const times=tripTimes(trip,region.timezone);
   const known=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
   if(!known.length)return checked;
   if(!checked.issues.includes(ADVISED))checked.issues.push(ADVISED);
@@ -295,9 +312,9 @@ function assess(trip:TripRow,region:Region,intel:ExternalJSON,daily:ExternalJSON
   return {...checked,warnings:[...new Set(known.map(a=>typeof a?.event==='string'?a.event:'Unreadable notice'))].sort()};
 }
 /** Once out, only the hours still ahead: a forecast built after midnight UTC no longer has the morning, and that is not a failed check. */
-function hoursAhead(trip:TripRow,zone:string,now:number):TripRow{
-  const hours=tripHours(trip),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
-  return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null};
+function hoursAhead(trip:TripRow,now:number):TripRow&{from:number}{
+  const {start,end}=tripHours(trip);
+  return {...trip,start_hour:start,end_hour:end,plan:null,from:Math.floor(now/3600000)*3600};
 }
 const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.status==='unverified';
 /**
@@ -358,7 +375,7 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
   const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
-  const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
+  const assessment=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));

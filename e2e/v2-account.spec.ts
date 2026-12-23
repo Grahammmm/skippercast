@@ -351,7 +351,7 @@ test('controls tour can be skipped and replayed with focus restored after closin
 });
 
 // #602: signed in, the alerts dialog is v2's own (web/app/TripAlerts.tsx) over v1's /api/ calls:
-// a saved window posts v1's body with limits from the reference boat, lists, deletes, and an
+// how they go comes first, limits start blank and stay the skipper's own (K-07), the trip posts, lists and deletes, and an
 // assessment is marked read; comfort feedback posts without forecast context; deleting the
 // account asks in the page first. The API is stubbed: nothing is stored.
 test('signed in, saved-trip alerts save, list, delete and acknowledge through the same API', async ({page, pageErrors, v2, isMobile}) => {
@@ -373,20 +373,29 @@ test('signed in, saved-trip alerts save, list, delete and acknowledge through th
   await (await accountButton(page, isMobile)).click();
   await page.getByRole('button', {name: 'Saved-trip alerts'}).click();
   const dialog = page.getByRole('dialog', {name: 'Trip alerts'});
+  await dialog.getByRole('radio', {name: 'Kayak'}).check();
+  await expect(dialog.getByLabel('Wind limit · kt')).toHaveCount(0);
+  await dialog.getByRole('radio', {name: 'My own boat'}).check();
   await expect(dialog.getByRole('combobox', {name: 'Alert species'})).toHaveValue('halibut');
-  await expect(dialog.getByLabel('Wind limit · kt')).toHaveValue('8');
-  await expect(dialog.getByLabel('Sea limit · ft')).toHaveValue('3');
-  await expect(dialog).toContainText('Limits start from the reference 23 ft boat.');
+  for (const limit of ['Wind limit · kt', 'Gust limit · kt', 'Sea limit · ft', 'Chop limit · ft (optional)']) await expect(dialog.getByLabel(limit)).toHaveValue('');
+  await expect(dialog).toContainText('What was the roughest day you were glad you went?');
   // The pointer rests where the menu item was, so Save can be hovered when axe runs (it was, on some runs): check that state every run.
   await dialog.getByRole('button', {name: 'Save this fishing window'}).hover();
   await v2.a11y('v2-account-alerts-signed-in');
   await dialog.getByLabel('Area').selectOption('central');
+  await dialog.getByRole('combobox', {name: 'Launch', exact: true}).selectOption({label: 'Morro Bay'});
   await dialog.getByLabel('Gust limit · kt').fill('14');
+  await expect(dialog.locator('.trip-mornings')).toContainText('Mornings in 2025 when gusts stayed at 14 kt or less:');
+  // Morro Bay needs the boat's length: said on its field, and nothing is sent.
+  await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
+  await expect(dialog.getByLabel('Boat length · ft')).toBeFocused();
+  expect(posted).toHaveLength(0);
+  await dialog.getByLabel('Boat length · ft').fill('26');
   await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
   await expect(dialog.locator('#alert-status')).toHaveText('Trip saved. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission.');
   expect(posted).toHaveLength(1);
-  expect(Object.keys(posted[0]!).sort()).toEqual(['date', 'end_hour', 'gust_limit', 'point', 'region', 'sea_limit', 'species', 'start_hour', 'wind_limit']);
-  expect(posted[0]).toMatchObject({region: 'morro-bay', species: 'halibut', point: 'central', start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 14, sea_limit: 3});
+  expect(Object.keys(posted[0]!).sort()).toEqual(['boat_length_ft', 'chop_limit', 'date', 'end_hour', 'gust_limit', 'launch_point', 'morning_hour', 'point', 'region', 'sea_limit', 'species', 'start_hour', 'travel_mode', 'wind_limit']);
+  expect(posted[0]).toMatchObject({region: 'morro-bay', species: 'halibut', point: 'central', start_hour: 7, end_hour: 13, travel_mode: 'boat', launch_point: 'morro-bay-public-launch', boat_length_ft: 26, morning_hour: 5, wind_limit: null, gust_limit: 14, sea_limit: null, chop_limit: null});
   // SC1537-06 (#1170): the saved trip reads by the region's names, never its raw ids.
   await expect(dialog.locator('#saved-trips')).toContainText('Estero Bay · California halibut · 7:00–13:00');
   await expect(dialog.getByRole('button', {name: /^Delete the trip on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} at Estero Bay$/})).toBeVisible();

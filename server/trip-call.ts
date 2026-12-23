@@ -51,7 +51,9 @@ export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;c
   // An hour over a limit stays news when another could not be checked: then the trip is above, with the unchecked hours named.
   const result=numbersOnly?null:open&&passing!==null?'above':blocks.length&&rule!=='above'?null:rule;
   const call={result,launch,near,passing,unchecked,blocks};
-  return {...call,say:callWords(call,names)};
+  // A limit left blank is named with the answer: "within" speaks only for the limits that are set.
+  const blank=numbersOnly?[]:NUMBERS.filter(k=>!known(limits[k])).map(k=>({wind:'wind',gust:'gusts',sea:'seas'})[k]);
+  return {...call,say:[...callWords(call,names),...blank.length?['Not judged, no limit set: '+blank.join(', ')]:[]]};
 }
 
 /** The sentences a result asks for. The caller puts the warning, restriction or estimate that blocks before them, and the numbers after "We can't call". */

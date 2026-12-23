@@ -200,11 +200,3 @@ test('server rateHour: no boat is the reference score; valid factors scale it; b
   const own = conditions.windowConditions(intel, region, 'central', '2026-09-28', {start: 17, end: 19}, big);
   assert.equal(own.comfort_for, 'your boat');
 });
-
-test('the no-boat trip-dialog wording is unchanged', async () => {
-  const src = await readFile(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8');
-  // SC0922-12: the sentence moved to the catalogue (English unchanged); the reference branch draws it by id.
-  assert.ok(src.includes("t('alerts.noteReference', lang)"));
-  const strings = JSON.parse(await readFile(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings;
-  assert.equal(strings['alerts.noteReference'].en, 'Limits start from the reference 23 ft boat. Set your boat to tailor them.');
-});

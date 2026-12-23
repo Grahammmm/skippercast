@@ -1,6 +1,7 @@
 // Preview-only content; no delivery or scheduling. Erasable syntax for node tests.
 import {statusLabel, type AlertNames, type SavedTrip} from './alerts.ts';
-import {t, type Language} from './i18n.ts';
+import {t, type Language, type StringId} from './i18n.ts';
+import {isOvernight} from './trip-form.ts';
 
 type DigestTrip = SavedTrip & {enabled?: number; last_assessment?: string | null};
 export type WeekendDigest = {days: {date: string; lines: string[]}[]; empty: boolean};
@@ -20,7 +21,14 @@ const ASSESSMENT_WORD = {
   'within limits': 'digest.within',
   'above limits': 'digest.above',
   'unverified': 'digest.unverified',
+  'numbers only': 'digest.numbers',
 } as const;
+const LIMIT_NAME: Readonly<Record<string, StringId>> = {wind: 'digest.name.wind', gust: 'digest.name.gust', sea: 'digest.name.sea', chop: 'digest.name.chop'};
+/** The limits left blank, named beside the answer: "within" never speaks for them. */
+function blankLimits(keys: unknown, lang: Language): string {
+  const names = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string' && Object.hasOwn(LIMIT_NAME, k)).map(k => t(LIMIT_NAME[k]!, lang)) : [];
+  return names.length ? t('digest.blank', lang, {names: names.join(', ')}) : '';
+}
 
 /** Valid stored notes survive one bad entry; `complete` is false when any entry (or the list itself) was unusable. A well-formed empty list is complete. */
 function storedNotes(hazards: unknown): {notes: string[]; complete: boolean} {
@@ -35,12 +43,12 @@ function statusWord(trip: DigestTrip, lang: Language): string {
   try {
     const assessment: unknown = JSON.parse(trip.last_assessment ?? 'null');
     if (assessment && typeof assessment === 'object' && !Array.isArray(assessment)) {
-      const {status, hazards} = assessment as {status?: unknown; hazards?: unknown};
+      const {status, hazards, not_judged} = assessment as {status?: unknown; hazards?: unknown; not_judged?: unknown};
       if (typeof status === 'string' && status) {
         const {notes, complete} = storedNotes(hazards);
         const word = !complete ? t(ASSESSMENT_WORD.unverified, lang)
           : Object.hasOwn(ASSESSMENT_WORD, status) ? t(ASSESSMENT_WORD[status as keyof typeof ASSESSMENT_WORD], lang) : statusLabel(status, lang);
-        return word + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
+        return word + blankLimits(not_judged, lang) + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
       }
     }
   } catch { /* A missing or malformed assessment is not a verdict. */ }
@@ -55,7 +63,7 @@ export function weekendDigest(trips: readonly DigestTrip[], names: AlertNames, t
   const days = (sat ? [sat, sun] : [sun]).map(date => ({date, lines: trips
     .filter(trip => trip.enabled !== 0 && trip.date === date)
     .sort((a, b) => a.start_hour - b.start_hour || sortName(a).localeCompare(sortName(b)))
-    .map(trip => `${point(trip)} · ${names.species.get(trip.species) ?? trip.species} · ${trip.start_hour}:00–${trip.end_hour}:00 — ${statusWord(trip, lang)}`)}));
+    .map(trip => `${point(trip)} · ${names.species.get(trip.species) ?? trip.species} · ${trip.start_hour}:00–${trip.end_hour}:00${isOvernight(trip) ? ` ${t('alerts.line.nextDay', lang)}` : ''} — ${statusWord(trip, lang)}`)}));
   return {days, empty: days.every(d => d.lines.length === 0)};
 }
 

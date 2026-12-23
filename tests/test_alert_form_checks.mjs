@@ -1,18 +1,21 @@
-// SC1537-07: the trip alerts form offers only today..today+7 in the region's
-// zone and says in plain words, before anything is sent, when the window ends at
-// or before it starts or the gust limit is below the wind limit (web/alerts.ts
-// dateRange, formProblem; web/app/TripAlerts.tsx). server/trips.ts still checks.
+// SC1537-07, K-07: the trip alerts form offers only today to 90 days ahead in the region's
+// zone and says in plain words, before anything is sent, what is still missing or wrong
+// (web/alerts.ts dateRange; web/trip-form.ts draftProblem; web/app/TripAlerts.tsx). server/trips.ts still checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const {dateRange, formProblem} = await import('../web/alerts.ts');
+const {dateRange} = await import('../web/alerts.ts');
+const {draftProblem, newDraft} = await import('../web/trip-form.ts');
+const {t} = await import('../web/i18n.ts');
 
 const DATE = 'Choose a date from today to 90 days ahead.';
-const WINDOW = 'The window must end after it starts.';
+const HOURS = 'Choose whole local hours for this window.';
 const GUST = 'The gust limit cannot be lower than the wind limit.';
 const RANGE = {min: '2026-10-31', max: '2027-01-29'};
-const form = (over = {}) => ({date: '2026-11-02', point: 'central', start_hour: 7, end_hour: 13, wind_limit: 12, gust_limit: 16, sea_limit: 3, ...over});
+const form = (over = {}) => ({...newDraft('2026-11-02', 'reef'), travel_mode: 'boat', point: 'central', wind_limit: '12', gust_limit: '16', sea_limit: '3', ...Object.fromEntries(Object.entries(over).map(([k, v]) => [k, String(v)]))});
+const COAST = {id: 'coast', species: ['reef'], forecast_points: [{id: 'central', name: 'Central'}]};
+const formProblem = (draft, range) => { const p = draftProblem(draft, COAST, range); return p && t(p.id); };
 
 test('the range starts on today in the port\'s zone, not UTC\'s, and ends 90 calendar days later', () => {
   const now = Date.parse('2026-11-01T06:30:00Z');
@@ -52,11 +55,8 @@ test('a garbage, impossible, empty or loosely written date is refused with the d
   assert.equal(formProblem(form({date: '2026-02-28'}), feb), null);
 });
 
-test('a window that ends at or before it starts is refused; one hour long passes', () => {
-  assert.equal(formProblem(form({start_hour: 7, end_hour: 7}), RANGE), WINDOW);
-  assert.equal(formProblem(form({start_hour: 13, end_hour: 7}), RANGE), WINDOW);
-  assert.equal(formProblem(form({start_hour: 7, end_hour: 8}), RANGE), null);
-  assert.equal(formProblem(form({start_hour: 0, end_hour: 23}), RANGE), null);
+test('a return at or before the launch hour is the next day, not a mistake', () => {
+  for (const [start_hour, end_hour] of [[7, 7], [13, 7], [7, 8], [0, 23], [23, 0]]) assert.equal(formProblem(form({start_hour, end_hour}), RANGE), null, `${start_hour} to ${end_hour}`);
 });
 
 test('a gust limit below the wind limit is refused; equal passes', () => {
@@ -65,20 +65,18 @@ test('a gust limit below the wind limit is refused; equal passes', () => {
   assert.equal(formProblem(form({wind_limit: 12, gust_limit: 12}), RANGE), null);
 });
 
-test('an empty (NaN) hour or limit never passes by a NaN comparison', () => {
-  assert.equal(formProblem(form({start_hour: NaN}), RANGE), WINDOW);
-  assert.equal(formProblem(form({end_hour: NaN}), RANGE), WINDOW);
-  assert.equal(formProblem(form({start_hour: NaN, end_hour: NaN}), RANGE), WINDOW);
-  assert.equal(formProblem(form({gust_limit: NaN}), RANGE), GUST);
-  assert.equal(formProblem(form({wind_limit: NaN}), RANGE), GUST);
-  assert.equal(formProblem(form({end_hour: Infinity, start_hour: Infinity}), RANGE), WINDOW);
+test('an empty or unreadable hour never passes, and a blank limit is complete', () => {
+  for (const bad of ['', 'NaN', '7.5', '24', '-1']) for (const field of ['start_hour', 'end_hour']) assert.equal(formProblem(form({[field]: bad}), RANGE), HOURS, `${field} ${bad}`);
+  for (const field of ['wind_limit', 'gust_limit', 'sea_limit']) assert.equal(formProblem(form({[field]: ''}), RANGE), null, field);
+  for (const [field, word] of [['wind_limit', 'wind'], ['gust_limit', 'gust'], ['sea_limit', 'sea']]) assert.match(formProblem(form({[field]: 'NaN'}), RANGE), new RegExp(word), field);
 });
 
-test('several problems at once report only the first: date, then window, then gust', () => {
-  const all = {date: '2027-02-09', start_hour: 13, end_hour: 7, wind_limit: 12, gust_limit: 10};
-  assert.equal(formProblem(form(all), RANGE), DATE);
-  assert.equal(formProblem(form({...all, date: '2026-11-02'}), RANGE), WINDOW);
-  assert.equal(formProblem(form({...all, date: '2026-11-02', end_hour: 14}), RANGE), GUST);
+test('several problems at once report only the first, from the top of the form down', () => {
+  const all = {travel_mode: '', date: '2027-02-09', start_hour: '', wind_limit: 12, gust_limit: 10};
+  assert.equal(formProblem(form(all), RANGE), 'Say how you are going first.');
+  assert.equal(formProblem(form({...all, travel_mode: 'boat'}), RANGE), DATE);
+  assert.equal(formProblem(form({...all, travel_mode: 'boat', date: '2026-11-02'}), RANGE), HOURS);
+  assert.equal(formProblem(form({...all, travel_mode: 'boat', date: '2026-11-02', start_hour: 5}), RANGE), GUST);
 });
 
 test('the form\'s default date (tomorrow) is always inside the offered range', async () => {
@@ -90,122 +88,62 @@ test('the form\'s default date (tomorrow) is always inside the offered range', a
 });
 
 test('the dialog offers the range on the date input and checks before any request is sent', () => {
-  const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8'), fields = readFileSync(new URL('../web/app/TripForm.tsx', import.meta.url), 'utf8');
   assert.match(src, /range = dateRange\(region\.timezone\)/, 'computed at render from the region zone');
-  assert.match(src, /<input name="date" type="date" defaultValue=\{alertDate\(region\.timezone\)\} min=\{range\.min\} max=\{range\.max\} required \/>/);
+  assert.match(fields, /<input \{\.\.\.field\('date'\)\} type="date" min=\{range\.min\} max=\{range\.max\} \/>/);
   const save = src.slice(src.indexOf('const save = async'), src.indexOf('const act = '));
-  const check = save.indexOf('const problem = formProblemId(form, dateRange(region.timezone));');
-  const stop = save.indexOf("if (problem) { setStatus({id: problem}); return; }");
-  assert.ok(check > 0 && stop > check, 'save checks the form first and stops with the message');
+  const check = save.indexOf('const wrong = draftProblem(draft, region, dateRange(region.timezone));'), stop = save.indexOf('if (wrong) { setStatus({id: wrong.id}); focusField(wrong.field); return; }');
+  assert.ok(check > 0 && stop > check, 'save checks the form first and stops with the message, on its field');
   assert.ok(save.indexOf("api('trips'") > stop, 'the request comes only after the check');
   assert.equal(save.match(/api\(/g)?.length, 1, 'no other request in save');
-  for (const field of ['start_hour" type="number" min="0" max="22"', 'end_hour" type="number" min="1" max="23"', 'wind_limit" type="number" min="1" max="30"', 'gust_limit" type="number" min="1" max="40"'])
-    assert.ok(src.includes(field), `other inputs keep their limits: ${field}`);
 });
 
-// SC1822-03: Use again fills the form from a saved trip and sends nothing.
-const {reuseTrip, reusedLimits, reuseStatus, reuseLimitsNote, fillAlertForm} = await import('../web/alerts.ts');
+// SC1822-03: Use again starts the form from a saved trip and sends nothing. K-07: limits copy only from a trip where the skipper typed them.
+const {reuseTrip, reuseStatus, reuseLimitsNote} = await import('../web/alerts.ts');
 const deepFreeze = o => { for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v); return Object.freeze(o); };
 const REGION = deepFreeze({id: 'central', timezone: 'America/Los_Angeles', species: ['rockfish', 'lingcod'], forecast_points: [{id: 'sur', name: 'Point Sur'}, {id: 'mry', name: 'Monterey'}]});
-const SAVED = {id: 't1', region: 'central', date: '2026-10-24', point: 'mry', species: 'lingcod', start_hour: 6, end_hour: 11, wind_limit: 9, gust_limit: 14, sea_limit: 2.5};
-const fakeForm = (start = {}) => {
-  const controls = {};
-  for (const n of ['date', 'point', 'start_hour', 'end_hour', 'wind_limit', 'gust_limit', 'sea_limit']) controls[n] = {value: start[n] ?? 'typed', focused: 0, focus() { this.focused++; }};
-  return {controls, elements: {namedItem: n => controls[n] ?? null}};
-};
+const SAVED = {id: 't1', region: 'central', date: '2026-10-24', point: 'mry', species: 'lingcod', start_hour: 6, end_hour: 11, wind_limit: 9, gust_limit: 14, sea_limit: 2.5, travel_mode: 'boat'};
 
-test('reuse_upcoming_and_past_copy_exact_window: area, species, hours and limits as stored; the source is untouched', () => {
+test('reuse_upcoming_and_past_copy_exact_window: area, species, hours and limits as stored; the source is untouched and its date is never copied', () => {
   const source = deepFreeze({...SAVED});
-  assert.deepEqual(reuseTrip(source, REGION), {fields: {point: 'mry', start_hour: 6, end_hour: 11, wind_limit: 9, gust_limit: 14, sea_limit: 2.5}, species: 'lingcod', omitted: []});
-  const second = deepFreeze({...SAVED, id: 't2', point: 'sur', species: 'rockfish', start_hour: 5, end_hour: 9, wind_limit: 12, gust_limit: 12, sea_limit: 4});
-  const form = fakeForm();
-  fillAlertForm(form, reuseTrip(source, REGION));
-  fillAlertForm(form, reuseTrip(second, REGION));
-  assert.deepEqual(Object.fromEntries(Object.entries(form.controls).map(([k, c]) => [k, c.value])), {date: '', point: 'sur', start_hour: '5', end_hour: '9', wind_limit: '12', gust_limit: '12', sea_limit: '4'});
-  assert.equal(source.point, 'mry');
-});
-
-test('reuse_requires_new_date_and_focuses_it: the date is emptied on every reuse and focused; the old date is never copied', () => {
-  const fake = fakeForm({date: '2026-11-03'});
-  fillAlertForm(fake, reuseTrip(SAVED, REGION));
-  assert.equal(fake.controls.date.value, '');
-  assert.equal(fake.controls.date.focused, 1);
-  fake.controls.date.value = '2026-11-04';
-  fillAlertForm(fake, reuseTrip(SAVED, REGION));
-  assert.equal(fake.controls.date.value, '');
-  assert.equal(fake.controls.date.focused, 2);
-  assert.notEqual(fake.controls.date.value, SAVED.date);
+  assert.deepEqual(reuseTrip(source, REGION), {fields: {travel_mode: 'boat', point: 'mry', start_hour: 6, end_hour: 11, wind_limit: 9, gust_limit: 14, sea_limit: 2.5}, species: 'lingcod', omitted: []});
   assert.equal(formProblem(form({date: ''}), RANGE), DATE, 'an empty date is refused before any request');
-  assert.equal(formProblem(form({date: RANGE.min}), RANGE), null);
-  assert.equal(formProblem(form({date: RANGE.max}), RANGE), null);
 });
 
-test('reuse_retired_area_and_species_leave_current_choices: only what still exists is copied and the rest is named', () => {
+test('reuse_retired_area_and_species_are_named: only what still exists is copied', () => {
   const retiredArea = reuseTrip({...SAVED, point: 'gone'}, REGION);
-  assert.ok(!('point' in retiredArea.fields));
-  assert.deepEqual(retiredArea.omitted, ['area']);
-  assert.equal(retiredArea.species, 'lingcod');
+  assert.ok(!('point' in retiredArea.fields)); assert.deepEqual(retiredArea.omitted, ['area']); assert.equal(retiredArea.species, 'lingcod');
   const retiredSpecies = reuseTrip({...SAVED, species: 'halibut'}, REGION);
-  assert.equal(retiredSpecies.species, null);
-  assert.equal(retiredSpecies.fields.point, 'mry');
-  assert.deepEqual(retiredSpecies.omitted, ['species']);
+  assert.deepEqual([retiredSpecies.species, retiredSpecies.fields.point, retiredSpecies.omitted], [null, 'mry', ['species']]);
   assert.deepEqual(reuseTrip({...SAVED, point: 'gone', species: 'halibut'}, REGION).omitted, ['area', 'species']);
   assert.deepEqual(reuseTrip({...SAVED, region: 'north'}, REGION).omitted, ['area'], 'the same point id from another region is not the same area');
   assert.deepEqual(reuseTrip({...SAVED, region: undefined}, REGION).omitted, ['area']);
-  const named = {...REGION, species: ['rockfish'], target_options: [{id: 'lingcod', name: 'Lingcod'}]};
-  assert.equal(reuseTrip(SAVED, named).species, null, 'listed only as a target option is not listed');
-  const empty = reuseTrip(SAVED, {...REGION, species: [], forecast_points: []});
-  assert.deepEqual(empty.omitted, ['area', 'species']);
-  const form = fakeForm();
-  fillAlertForm(form, retiredArea);
-  assert.equal(form.controls.point.value, 'typed', 'the current area is kept, no retired option is injected');
+  assert.equal(reuseTrip(SAVED, {...REGION, species: ['rockfish'], target_options: [{id: 'lingcod', name: 'Lingcod'}]}).species, null, 'listed only as a target option is not listed');
+  assert.deepEqual(reuseTrip(SAVED, {...REGION, species: [], forecast_points: []}).omitted, ['area', 'species']);
   assert.equal(reuseStatus(['area', 'species']), 'Window copied. Choose a date, then save. Area was not copied because it is no longer offered in this region. Alert species was not copied because it is no longer listed in this region.');
   assert.equal(reuseStatus([]), 'Window copied. Choose a date, then save.');
 });
 
-test('reuse_legacy_numeric_fields_are_not_scaled_or_invented: bad numbers stay untouched and are reported', () => {
+test('reuse_numeric_fields_are_not_scaled_or_invented: bad numbers are left out and reported', () => {
   const r = reuseTrip(deepFreeze({...SAVED, sea_limit: 0.5, wind_limit: 1, gust_limit: 40}), REGION);
   assert.deepEqual([r.fields.sea_limit, r.fields.wind_limit, r.fields.gust_limit], [0.5, 1, 40]);
-  for (const bad of [{start_hour: undefined}, {start_hour: 7.5}, {end_hour: 6}, {end_hour: 24}, {start_hour: 23, end_hour: 23}, {start_hour: NaN}]) {
+  for (const bad of [{start_hour: undefined}, {start_hour: 7.5}, {end_hour: 24}, {start_hour: NaN}]) {
     const got = reuseTrip({...SAVED, ...bad}, REGION);
-    assert.deepEqual(got.omitted, ['hours'], JSON.stringify(bad));
-    assert.ok(!('start_hour' in got.fields) && !('end_hour' in got.fields));
+    assert.deepEqual(got.omitted, ['hours'], JSON.stringify(bad)); assert.ok(!('start_hour' in got.fields) && !('end_hour' in got.fields));
   }
-  for (const bad of [{wind_limit: 31}, {gust_limit: 8}, {wind_limit: null}, {gust_limit: Infinity}, {wind_limit: 9.5}]) {
+  for (const [bad, left] of [[{gust_limit: 41}, [9, undefined]], [{gust_limit: 8}, [undefined, undefined]], [{gust_limit: Infinity}, [9, undefined]]]) {
     const got = reuseTrip({...SAVED, ...bad}, REGION);
-    assert.deepEqual(got.omitted, ['limits'], JSON.stringify(bad));
-    assert.ok(!('wind_limit' in got.fields) && !('gust_limit' in got.fields));
-    assert.equal(got.fields.sea_limit, 2.5);
-    assert.equal(reusedLimits(got.fields), 'some');
+    assert.deepEqual([got.omitted, got.fields.wind_limit, got.fields.gust_limit, got.fields.sea_limit], [['limits'], ...left, 2.5], JSON.stringify(bad));
   }
-  const noSea = reuseTrip({...SAVED, sea_limit: 2.25}, REGION);
-  assert.deepEqual(noSea.omitted, ['limits']);
-  assert.equal(noSea.fields.wind_limit, 9);
-  const none = reuseTrip({...SAVED, wind_limit: undefined, gust_limit: undefined, sea_limit: undefined}, REGION);
-  assert.equal(reusedLimits(none.fields), 'none');
-  assert.deepEqual(none.omitted, ['limits']);
-  assert.equal(reusedLimits(reuseTrip(SAVED, REGION).fields), 'all');
+  assert.deepEqual(reuseTrip({...SAVED, start_hour: 20, end_hour: 5}, REGION).omitted, [], 'an overnight trip copies');
+  assert.deepEqual(reuseTrip({...SAVED, start_hour: 20, end_hour: 5, travel_mode: null}, REGION).omitted, ['hours', 'limits'], 'the old form never saved one');
 });
 
-test('reuse_note_replaces_initial_provenance: the limits come from the saved trip and the current boat or offshore caveat stays truthful', () => {
-  assert.equal(reuseLimitsNote('2026-10-24', 'all', false), 'Limits start from your saved trip on 2026-10-24; you can edit them before saving. Alerts still judge wind, gusts and offshore seas only, not surf at your launch or beach.');
-  assert.equal(reuseLimitsNote('2026-10-24', 'some', true), "Some limits start from your saved trip on 2026-10-24; other limits were left unchanged. Alerts use your current boat settings, not the old trip's boat.");
-  for (const note of [reuseLimitsNote('2026-10-24', 'all', true), reuseLimitsNote('2026-10-24', 'some', false)]) assert.doesNotMatch(note, /saved boat|reference 23 ft|Boat limits|your .* limits;/);
-  const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8');
-  assert.match(src, /reuse && reuse\.copied !== 'none' \? reuseLimitsNote\(readableDate\(reuse\.date, lang, region\.timezone\), reuse\.copied, p === 'boat', lang\) : p !== 'boat'/, 'the initial notes remain the fallback');
-});
-
-test('reuse_sends_nothing_until_explicit_save: filling the form makes no request and Use again has no network or storage path', async () => {
-  const oldFetch = globalThis.fetch;
-  const calls = [];
-  globalThis.fetch = (...a) => { calls.push(a); return Promise.reject(Error('no request expected')); };
-  try { fillAlertForm(fakeForm(), reuseTrip(SAVED, REGION)); } finally { globalThis.fetch = oldFetch; }
-  assert.equal(calls.length, 0);
-  const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8');
-  const handler = src.slice(src.indexOf('const useAgain = (trip'), src.indexOf('/** Cancel returns focus'));
+test('reuse_sends_nothing_until_explicit_save: Use again has no network or storage path, and says where the limits come from', () => {
+  assert.equal(reuseLimitsNote('2026-10-24'), 'Limits copied from your saved trip on 2026-10-24; you can change them before saving.');
+  const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8'), handler = src.slice(src.indexOf('const useAgain = (trip'), src.indexOf('/** Cancel returns focus'));
   assert.ok(handler.length > 100 && !/api\(|refresh|ack\(|fetch|localStorage|sessionStorage|enablePush|location|submit|requestSubmit/.test(handler), 'Use again only fills the form');
-  const save = src.slice(src.indexOf('const save = async'), src.indexOf('const act = '));
-  assert.ok(save.indexOf('region.forecast_points.some') > save.indexOf('formProblem') && save.indexOf("api('trips'") > save.indexOf('region.species.includes'), 'save checks the current area and species before the one request');
-  assert.match(src, /<Button type="submit" variant="primary" disabled=\{unavailable\}>\{t\('alerts\.save', lang\)\}<\/Button>/);
+  assert.match(handler, /focusField\('date'\)/, 'and asks for a new date');
+  assert.match(readFileSync(new URL('../web/app/TripForm.tsx', import.meta.url), 'utf8'), /<Button type="submit" variant="primary" disabled=\{disabled\}>\{t\('alerts\.save', lang\)\}<\/Button>/);
   assert.equal(JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings['alerts.save'].en, 'Save this fishing window');
 });

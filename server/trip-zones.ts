@@ -6,9 +6,6 @@ import {db} from './http.ts';
 import type {Env} from './env.ts';
 import type {ExternalJSON,ForecastPoint,Region} from './types.ts';
 
-/** How the skipper goes. */
-export const TRAVEL_MODES=['boat','kayak','shore','dive','charter'] as const;
-export type TravelMode=typeof TRAVEL_MODES[number];
 /** These go in from the beach, so its land zones are theirs too. A boat, and a trip saved without an answer, has its marine zone only. */
 const FROM_THE_BEACH=new Set<string|null|undefined>(['kayak','shore','dive']);
 

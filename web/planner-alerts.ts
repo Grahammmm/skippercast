@@ -4,7 +4,8 @@
 // except the one POST. Erasable syntax only: the node tests import this file by type stripping.
 import {distanceNm} from '../dist/spot-ranking.js';
 import {placeRefused, type PlaceVerdict} from '../dist/geo-screen.js';
-import {api, dateRange, formProblem, profileTripDefaults, tripBody, tripBoat, tripDefaults, type BoatFactors, type Limits, type TripBoat} from './alerts.ts';
+import {api, dateRange, profileTripDefaults, validAlertDate, type BoatFactors, type Limits} from './alerts.ts';
+import type {TravelMode} from './trip-form.ts';
 
 export type AlertRegion = {id: string; timezone: string; species?: string[]; forecast_points?: {id: string; name: string; latitude: number; longitude: number}[]};
 /** One stop of the snapshot, in plan order: the launch (when included) is last and marked. */
@@ -16,7 +17,7 @@ export type AlertInput = {
   region: AlertRegion; now: number; date: string; stops: AlertStop[]; unresolved: boolean; species: string; settings: AlertSettings;
   legs: (stops: AlertStop[]) => AlertLegs; refused: (stop: AlertStop) => boolean;
 };
-export type AlertPreview = {date: string; area: string; target: string; groupNote: string; hours: string; limits: Limits; boat: string; stops: number; legs: number; legList: {from: string; to: string; nm: number; minutes: number; basis: 'water' | 'straight'; screen: unknown}[]};
+export type AlertPreview = {date: string; area: string; target: string; groupNote: string; hours: string; /** Null: none is sent, and the trip is numbers only. */ limits: Limits | null; boat: string; stops: number; legs: number; legList: {from: string; to: string; nm: number; minutes: number; basis: 'water' | 'straight'; screen: unknown}[]};
 export type AlertPlan = {ok: true; body: Record<string, unknown>; preview: AlertPreview} | {ok: false; message: string; code: 'date' | 'plan' | 'region'};
 
 export const MSG = {
@@ -80,7 +81,7 @@ export function buildAlertPlan(i: AlertInput): AlertPlan {
   const {region} = i;
   if (!region.species || !region.forecast_points) return no('', 'region');
   const range = dateRange(region.timezone, i.now);
-  if (formProblem({date: i.date, point: '', start_hour: 7, end_hour: 13, wind_limit: 1, gust_limit: 1, sea_limit: 1}, range)) return no(MSG.date, 'date');
+  if (!validAlertDate(i.date, range)) return no(MSG.date, 'date');
   if (i.unresolved) return no(MSG.unresolved);
   if (!i.stops.length) return no(MSG.none);
   if (i.stops.length > MAX_STOPS) return no(MSG.many);
@@ -106,16 +107,15 @@ export function buildAlertPlan(i: AlertInput): AlertPlan {
     legList.push({from, to, nm: l.nm, minutes: l.runMin, basis: l.basis, screen: l.screen});
   }
 
-  const s = i.settings, own = s.profile === 'boat' && s.ownBoatLimits;
-  const limits = own || s.profile !== 'boat' ? profileTripDefaults(s.limits) : tripDefaults(s.factors);
-  const boat: TripBoat | null = s.profile === 'boat' ? tripBoat(s.factors, s.boat) : null;
-  const form = {date: i.date, point: area.id, start_hour: 7, end_hour: 13, wind_limit: limits.wind, gust_limit: limits.gust, sea_limit: limits.sea};
-  if (formProblem(form, range)) return no(MSG.invalid);
+  // Only limits the skipper saved as his own for his boat go along, as he saved them. A default, a reference boat's or a scaled one is nobody's choice:
+  // then the limits go blank and the trip is numbers only, which the preview says. The boat's length and ramp are not known here, so how they go stays open for a boat.
+  const s = i.settings, own = s.profile === 'boat' && s.ownBoatLimits, limits = own ? profileTripDefaults(s.limits) : null;
+  const travel_mode = ({kayak: 'kayak', shore: 'shore', spear: 'dive'} as Partial<Record<string, TravelMode>>)[s.profile] ?? null;
   const plan = {spots, legs, window: {depart: WINDOW.depart, return_by: WINDOW.return_by, hours: [...WINDOW.hours]}, exports: []};
-  const body = {...tripBody(form, region.id, target.id, null), boat, launch_point: launch >= 0 ? spots[launch]!.id : null, targets: [target.id], status: 'planned', plan};
+  const body = {region: region.id, species: target.id, date: i.date, point: area.id, start_hour: 7, end_hour: 13, travel_mode, wind_limit: limits?.wind ?? null, gust_limit: limits?.gust ?? null, sea_limit: limits?.sea ?? null,
+    launch_point: launch >= 0 ? spots[launch]!.id : null, targets: [target.id], status: 'planned', plan};
   if (bytes(plan) > PLAN_BYTES || bytes(body) > BODY_BYTES) return no(MSG.big);
-  const source = s.profile !== 'boat' ? 'Limits from your profile limits' : own ? 'Limits from your Boat limits, unscaled' : boat ? `Limits from your saved boat${boat.name ? ` (${boat.name})` : ''}` : 'Limits from the reference 23 ft boat';
-  return {ok: true, body, preview: {date: i.date, area: area.name, target: target.id, groupNote: target.grouped ? GROUP_NOTE : '', hours: '07:00–13:00', limits, boat: source, stops: spots.length, legs: legs.length, legList}};
+  return {ok: true, body, preview: {date: i.date, area: area.name, target: target.id, groupNote: target.grouped ? GROUP_NOTE : '', hours: '07:00–13:00', limits, boat: own ? 'Limits from your Boat limits, unscaled' : '', stops: spots.length, legs: legs.length, legList}};
 }
 
 /** The sentence for a finished request: only a 201 with a nonempty id is success. */

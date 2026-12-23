@@ -144,14 +144,22 @@ both models is unchecked: it is named, and the trip is `unverified`, or `above
 limits` when another hour is over. A posted advisory, or fog or a thunderstorm
 in the forecast, also keeps a trip from being `within limits`.
 
+The limits are the skipper's own (`web/trip-form.ts`): the form starts blank and
+suggests none. A blank limit needs no reading and is not judged, and every message
+names it as not judged. With wind, gusts and seas all blank, and for every kayak,
+shore, dive or charter trip, the status is `numbers only`: the forecast and the
+warnings, no answer about limits. Beside a limit the form counts last year's
+mornings that met it, from `web/buoy-mornings.json`, which
+`scripts/build_buoy_mornings.mjs` builds once a year from NDBC's yearly files.
+
 Four things never change that answer; the message says each beside it:
 
 - **Fishing rules.** A closed or unconfirmed season has its own line, before the
   conditions.
 - **Visibility** comes from GFS only (ECMWF's open data has none). Without it the
   message says "Fog not checked".
-- **Chop** is judged only against a saved boat's chop limit, in the hours that
-  report it. The wave model names no chop where it finds only swell; the message
+- **Chop** is judged only against the chop limit typed for the trip or, on a trip
+  from before the form asked, a saved boat's, in the hours that report it. The wave model names no chop where it finds only swell; the message
   then says "not reported".
 - **Long swell.** From 15 s the message gives the longest period and says to watch
   shallow reef.
@@ -243,7 +251,9 @@ reports, as NWS Portland publishes them (`AllBars.xml`; US Government work).
 the newest report, the restriction in force and when the file was last read.
 `assessTrip` returns the line for a trip as `entrance`. The file is read every 15
 minutes, before the trips are checked. These rules hold for a trip from Morro Bay, and for one with no
-launch saved unless its water is Avila. A trip from Port San Luis has none.
+launch saved unless its water is Avila. A trip from Port San Luis has none, nor has a
+trip from shore. A kayak, dive or charter trip is asked whether it launches from
+Morro Bay, and counts as if it does until it is answered.
 
 - **What restricts.** "Closed", "all", or wording that can't be read as a length
   counts for every boat. A length counts for boats that long or shorter, and for a

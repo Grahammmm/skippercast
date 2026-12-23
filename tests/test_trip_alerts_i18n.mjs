@@ -43,20 +43,9 @@ test('kind and delivery labels: English as before, Spanish by catalogue, unknown
   }
 });
 
-test('form problems keep their order and carry catalogue ids; the English text is unchanged', () => {
-  const range = {min: '2026-11-05', max: '2026-11-12'};
-  const form = (over = {}) => ({date: '2026-11-06', point: 'p', start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3, ...over});
-  assert.equal(alerts.formProblemId(form(), range), null);
-  assert.equal(alerts.formProblem(form(), range, 'es'), null);
-  // A bad date wins over a bad window, which wins over a bad gust.
-  const all = form({date: '2026-02-31', end_hour: 5, gust_limit: 1});
-  assert.equal(alerts.formProblemId(all, range), 'alerts.problem.date');
-  assert.equal(alerts.formProblem(all, range), 'Choose a date from today to 90 days ahead.');
-  assert.equal(alerts.formProblem(all, range, 'es'), 'Elige una fecha desde hoy hasta 90 días después.');
-  assert.equal(alerts.formProblemId(form({end_hour: 7}), range), 'alerts.problem.window');
-  assert.equal(alerts.formProblem(form({end_hour: 7}), range, 'es'), 'La ventana debe terminar después de comenzar.');
-  assert.equal(alerts.formProblemId(form({gust_limit: 5}), range), 'alerts.problem.gust');
-  assert.equal(alerts.formProblem(form({gust_limit: 5}), range), 'The gust limit cannot be lower than the wind limit.');
+test('every form problem has its words in both languages, and the English text is unchanged', () => {
+  for (const [id, en, es] of [['alerts.problem.date', 'Choose a date from today to 90 days ahead.', 'Elige una fecha desde hoy hasta 90 días después.'], ['alerts.problem.gust', 'The gust limit cannot be lower than the wind limit.', 'El límite de ráfaga no puede ser menor que el límite de viento.'],
+    ['alerts.problem.mode', 'Say how you are going first.', 'Indica primero cómo vas a ir.']]) assert.deepEqual([STRINGS[id].en, STRINGS[id].es], [en, es]);
 });
 
 test('local service failures keep their English message and carry an id; a server error is never mapped', async () => {
@@ -96,10 +85,9 @@ test('feedback phase, trip line, saved limits and reuse notes: English unchanged
   assert.equal(alerts.tripLine({...trip, boat_name: 'My <b>Boat</b>'}, undefined, 'es').endsWith('My <b>Boat</b>'), true);
   assert.equal(alerts.savedTripLimits({...trip, wind_limit: 9, gust_limit: 14}), 'Saved limits: wind 9 kt · gust 14 kt · sea not recorded');
   assert.equal(alerts.savedTripLimits({...trip, wind_limit: 9, gust_limit: 14, sea_limit: 2.5}, 'es'), 'Límites guardados: viento 9 kt · ráfaga 14 kt · oleaje 2.5 ft');
-  assert.equal(alerts.reuseStatus(['area', 'limits']), 'Window copied. Choose a date, then save. Area was not copied because it is no longer offered in this region. Some saved limits could not be copied.');
+  assert.equal(alerts.reuseStatus(['area', 'limits']), 'Window copied. Choose a date, then save. Area was not copied because it is no longer offered in this region. Limits were not copied. Type your own, or leave them blank.');
   assert.ok(alerts.reuseStatus(['area'], 'es').startsWith('Ventana copiada.'));
-  assert.equal(alerts.reuseLimitsNote('2026-10-24', 'some', true), "Some limits start from your saved trip on 2026-10-24; other limits were left unchanged. Alerts use your current boat settings, not the old trip's boat.");
-  assert.ok(alerts.reuseLimitsNote('2026-10-24', 'all', false, 'es').includes('2026-10-24'));
+  assert.ok(alerts.reuseLimitsNote('2026-10-24', 'es').includes('2026-10-24'));
   assert.equal(alerts.alertSpecies({id: 'r', timezone: 'UTC', species: ['x'], forecast_points: []}, null).options[0].group, 'Other');
   assert.equal(alerts.alertSpecies({id: 'r', timezone: 'UTC', species: ['x'], forecast_points: []}, null, 'es').options[0].group, 'Otros');
   const when = {id: 1, kind: 'final', status: 'read', message: '', created_at: '2026-11-07T20:30:00Z'};
