@@ -49,7 +49,10 @@ try {
   if (sessionStorage.getItem(DELETED_KEY)) { sessionStorage.removeItem(DELETED_KEY); kept.value = {user: null, say: DELETED}; }
 } catch { /* storage blocked, or no browser */ }
 /** Someone is signed in: the deletion before this page is not theirs, nor anyone's after them. */
-export const dropDeleted = (): void => { if (kept.peek()?.user === null) kept.value = null; };
+export const dropDeleted = (): void => {
+  if (kept.peek()?.user === null) kept.value = null;
+  try { sessionStorage.removeItem(DELETED_KEY); } catch { /* storage blocked, or no browser */ }
+};
 let sessionRequest: Promise<Session> | null = null;
 let sessionGeneration = 0;
 

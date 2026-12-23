@@ -679,6 +679,22 @@ test('a finished account deletion is said once, also when he comes back to a pag
   expect(said).toBe(1);
 });
 
+test('an account deletion that still waits in storage is dropped when someone is signed in', async ({page, v2}) => {
+  const {close, open, status, who} = await answers(page, v2);
+  // A page the browser kept: it left its mark for the next page, and none has taken it.
+  await page.evaluate(() => sessionStorage.setItem('skippercast-account-deleted-v1', '1'));
+  await close();
+  who.id = 'made-up-2';
+  await open();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('skippercast-account-deleted-v1'))).toBeNull();
+  await close();
+  who.id = null;
+  await page.reload();
+  await open();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+});
+
 for (const how of ['blocked', 'full'] as const) test(`${how} storage stops neither the account deletion nor the reload`, async ({page, v2, pageErrors}) => {
   const {close, open, start, end, status} = await answers(page, v2);
   const refuse = (kind: string) => {
