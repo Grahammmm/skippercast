@@ -26,7 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 from urllib.parse import unquote, urlsplit
 
 from .normalize import name_norm, roman_to_int
@@ -43,6 +43,7 @@ SCHEMA_VERSION = 1
 MAX_NAME = 120   # characters of a boat's name in the registry (server/fleet/registry.ts vessel.upsert)
 _HEX32, _SLUG = re.compile(r"[0-9a-f]{32}"), re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _CODE, _URL = re.compile(r"[A-Za-z0-9 .-]{3,24}"), re.compile(r"https?://\S+")
+_LINK, _PART = re.compile(r"https?://(?:(?!https?://)[^\s<>\"'|])+"), re.compile(r"[^/?&=#]+")
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _NUMERAL = re.compile(r"(?:[ivx]+|\d+|jr)", re.I)
 # A row's fields that say which boat it is, by kind (registry ops, candidates' keys, snapshots, statics).
@@ -80,6 +81,11 @@ def key(kind: str, value: str) -> str:
     return hashlib.sha256(f"do-not-collect|{kind}|{_normal(kind, value)}".encode()).hexdigest()
 
 
+def _unslug(part: str) -> str:
+    """A part of an address as words: "sea-example.php" is "sea example"."""
+    return re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(part)))
+
+
 def _phrases(words: list[str], i: int) -> list[str]:
     """The comparison form of words i, i to i+1, and so on, as far as one name may reach."""
     out, before, length, first = [], "", -1, int(words[i].lower() == "the")   # a leading "the" is not part of the name
@@ -107,6 +113,8 @@ class DoNotCollect:
         self._kinds: dict[str, set[str]] = {}
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
+        self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
+        self.noting: Callable[[Path], None] | None = None   # for an erase: puts such a file on the person's list before it changes
         for kind, subject in self.keys.values():
             self._kinds.setdefault(subject, set()).add(kind)
 
@@ -157,10 +165,17 @@ class DoNotCollect:
     def whose(self, row: Mapping[str, Any]) -> str | None:
         """Whose row this is when an erase looks at it.
 
-        "listed": it has a listed number, or a listed name and no number at all. "other": it is another boat's (``refuses`` keeps
-        it, or its radio is matched to one). "ask": a listed name beside a number the list lacks. None: it says no boat."""
+        "listed": it has a listed number, or a listed name and no number at all. "mixed": a listed radio number, call sign or state
+        registration, which can pass to another boat, beside another boat's id, document or hull number. "other": it is another boat's
+        (``refuses`` keeps it, or its radio is matched to one). "ask": a listed name beside a number the list lacks. None: it says no boat."""
         who, names = self._identity(row, _NAMES[:-1])   # a substitute boat is only mentioned
-        if any(self._subject(k, who.get(k)) for k in STRONG):
+        about = row.get("vessel_id") or row.get("subject_id")   # a review says its boat that way
+        who["vessel"] = who["vessel"] if row.get("vessel_id") or not about else str(about)
+        hits = {k: s for k in STRONG if (s := self._subject(k, who.get(k)))}
+        if hits:
+            if not hits.keys() & {"vessel", *PERMANENT} and any(
+                    v and all(k in self._kinds.get(s, ()) for s in hits.values()) for k, v in (("vessel", about), *((k, who.get(k)) for k in PERMANENT))):
+                return "mixed"
             self.refuses(names=names, **who)   # what stands beside a listed document number is learned
             return "listed"
         subjects, numbers = [s for n in names if (s := self._subject("name", n))], any(who.get(k) for k in STRONG)
@@ -200,9 +215,11 @@ class DoNotCollect:
         one. "Sea Example II" and "Sea Example Sportfishing" are another boat and a firm, and are not found."""
         if not self.keys:
             return []
-        pages = [m for m in _URL.finditer(text) if self._page(m.group().rstrip(").,;'\""))]
-        out = [(m.start(), m.end(), True) for m in pages]
-        words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(p.start() <= m.start() < p.end() for p in pages)]
+        # In an address only the part that is the name: the rest can say another boat.
+        out = [(m.start() + p.start(), m.start() + p.end(), True) for m in _LINK.finditer(text) for p in list(_PART.finditer(m.group().rstrip(").,;")))[2:]
+               if self._subject("name", _unslug(p.group()))]
+        pages = list(out)
+        words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(a <= m.start() < b for a, b, _ in pages)]
         cased, spoken = any(c.islower() for c in text) and any(c.isupper() for c in text), [w for w, _, _ in words]
 
         def gap(i: int) -> str:
@@ -232,7 +249,8 @@ class DoNotCollect:
                     if numeral and (last or len(after) > 1) or after.lower() in _FIRM and (behind in "-_" or after[0].isupper() or not cased):
                         step = n + 1
                         break
-                    alone = n == 1 and before.lower() not in _BOAT and text.strip() != phrase
+                    said = words[i - 2][0] if before.lower() == "the" and gap(i - 1) else before   # "aboard the Halibut"
+                    alone = n == 1 and said.lower() not in _BOAT and text.strip() != phrase
                     if alone and cased and phrase[0].islower():
                         break   # a common word
                     out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind))))
@@ -267,7 +285,7 @@ class DoNotCollect:
 
     def _page(self, url: str) -> bool:
         parts = urlsplit(url)
-        return any(self._subject("name", re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(p))))
+        return any(self._subject("name", _unslug(p))
                    for p in re.split(r"[/?&=#]", f"{parts.path}?{parts.query}") if p)
 
     def _prose(self, text: str) -> bool:
@@ -410,6 +428,14 @@ def by_hand(path: Path, *, files: list[dict] | None = None, radios: Iterable[int
                 json.dump(new, handle, indent=1, ensure_ascii=False)
             os.chmod(path, 0o600)
     return frozenset(new["radios"])
+
+
+def files_by_hand(path: Path) -> list[dict]:
+    """The files on the person's list. A list that cannot be read stops the caller."""
+    files = _by_hand_radios(path)[0].get("files", [])
+    if not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get("path"), str) for f in files):
+        raise DoNotCollectError(f"the list for a person is unreadable: {path}")
+    return files
 
 
 def _by_hand_radios(path: Path) -> tuple[dict, frozenset[int]]:

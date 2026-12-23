@@ -169,13 +169,14 @@ export const ERASE_COPY = {
   willWait: (n: number): string => `${n} ${n === 1 ? 'record' : 'records'} of a boat under a legal demand ${n === 1 ? 'names' : 'name'} this boat too. They stay, and the erase stays open until the lawyer is done.`,
   undecided: (n: number): string => `${n} ${n === 1 ? 'place needs' : 'places need'} a person: it could be another boat with the same name. The list is in erase-by-hand.json in that region’s folder on our own computer. Look at each one before you sign.`,
   removed: (what: string): string => `How many removed: ${what}`,
+  barred: 'Posts that name it are not published',
   confirmStore: 'Mark as cleared',
 };
 
 /** What the list says of one store of an erase: cleared, due, which regions or posts are left, or whom it waits for. */
-export const storeState = (s: {who: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; radios?: string[]; regions?: string[]; undecided?: number}, when: (at: string) => string): string => {
+export const storeState = (s: {who: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; radios?: string[]; texts?: string[]; regions?: string[]; undecided?: number}, when: (at: string) => string): string => {
   if (s.done_at) return ERASE_COPY.done(when(s.done_at), s.removed ?? 0);
-  if (s.who === 'lawyer') return ERASE_COPY.lawyer;
-  const left = s.posts ?? s.radios ?? s.regions;
+  if (s.who === 'lawyer') return ERASE_COPY.lawyer + (s.posts?.length ? `. ${ERASE_COPY.barred} (${s.posts.join(', ')})` : '');
+  const left = s.posts ?? s.radios ?? s.texts ?? s.regions;
   return ERASE_COPY.due(when(s.due_at), s.overdue) + (left ? ` (${left.join(', ')})` : '') + (s.undecided ? `. ${ERASE_COPY.undecided(s.undecided)}` : '');
 };

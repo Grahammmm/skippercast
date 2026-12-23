@@ -1079,7 +1079,10 @@ export const UNCHECKED = 'list-unchecked';
 export const UNCHECKED_TOLD = 'list-unchecked-told';
 /** Such a text is answered when the check works again, however long that takes. After this time its sender gets one apology, and the text goes on waiting. */
 export const UNCHECKED_MAX_MS = 60 * 60000;
-const WAITS = `error IN ('${UNCHECKED}','${UNCHECKED_TOLD}')`;
+/** It is in the queue again and no turn has begun: that turn says what comes next. */
+export const REQUEUED = 'list-requeued';
+// While it is sent again the note is `<note>:<try>`, a value no other run and no later failure writes.
+const WAITS = `(error IN ('${UNCHECKED}','${UNCHECKED_TOLD}') OR error LIKE '${UNCHECKED}:%' OR error LIKE '${UNCHECKED_TOLD}:%')`;
 
 /** Note that these stored texts wait for the check. Their status stays; the next turn that starts clears the note. */
 export async function leaveUnchecked(env: Env, ids: readonly unknown[]): Promise<void> {
@@ -1089,27 +1092,30 @@ export async function leaveUnchecked(env: Env, ids: readonly unknown[]): Promise
 
 /**
  * The texts that wait for the check: from the cron, and after a dead letter. With `works` each goes to the queue again (or gets its
- * turn here when there is no queue) and loses its note after that, so a stop in between sends it twice, never not at all; the turn
- * itself answers once. The sender of one older than an hour gets the apology, also while the check still fails: it names no boat. The
+ * turn here when there is no queue). Its note first gets a value of this try alone, then it is sent, then exactly that value is cleared:
+ * a stop in between sends it twice, never not at all, and a note that a newer failure wrote meanwhile stays. The turn itself answers once. The sender of one older than an hour gets the apology, also while the check still fails: it names no boat. The
  * text keeps waiting: only its note changes, and only after the apology, which goes out once for a text (sendOnce) and once an hour for a person.
  */
 export async function resumeUnchecked(env: Env, deps: ConsumerDeps, works: boolean, now: number = clock(deps)): Promise<{again: number; late: number}> {
   const out = {again: 0, late: 0};
   if (!env.DB || !env.ADVISOR_MEDIA) return out;   // without the bucket there is no check
   const db = env.DB, noted = `direction='in' AND status IN ('queued','processing') AND ${WAITS}`;
-  const note = (id: string, error: string | null) => db.prepare(`UPDATE advisor_messages SET error=? WHERE id=? AND ${noted}`).bind(error, id).run();
-  const late = (await db.prepare(`SELECT * FROM advisor_messages WHERE ${noted} AND error=? AND created_at<? ORDER BY created_at,id LIMIT 100`).bind(UNCHECKED, new Date(now - UNCHECKED_MAX_MS).toISOString()).all<AdvisorMessageRow>()).results;
+  /** Change the note only while it still is the one that was read. */
+  const note = async (id: string, was: string, error: string): Promise<boolean> => ((await db.prepare(`UPDATE advisor_messages SET error=? WHERE id=? AND error=? AND ${noted}`).bind(error, id, was).run()).meta.changes ?? 0) > 0;
+  const late = (await db.prepare(`SELECT * FROM advisor_messages WHERE ${noted} AND (error=? OR error LIKE '${UNCHECKED}:%') AND created_at<? ORDER BY created_at,id LIMIT 100`).bind(UNCHECKED, new Date(now - UNCHECKED_MAX_MS).toISOString()).all<AdvisorMessageRow>()).results;
   for (const row of late) {
     try {
       const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
       if (contact && !isStop(row) && await apologise(env, deps, contact, row)) out.late++;
-      await note(row.id, UNCHECKED_TOLD);
+      await note(row.id, row.error!, UNCHECKED_TOLD);
     } catch (error) { advisorLog('error', 'advisor_unchecked_apology_failed', {reason: reason(error)}); }   // the next run tries again
   }
-  const rows = works ? (await db.prepare(`SELECT id FROM advisor_messages WHERE ${noted} ORDER BY created_at,id LIMIT 100`).all<{id: string}>()).results : [];
-  for (const {id} of rows) {
-    if (env.ADVISOR_QUEUE) await env.ADVISOR_QUEUE.send({message_id: id}); else await runInline(env, id, deps);
-    await note(id, null);
+  const rows = works ? (await db.prepare(`SELECT id,error FROM advisor_messages WHERE ${noted} ORDER BY created_at,id LIMIT 100`).all<{id: string; error: string}>()).results : [];
+  for (const {id, error} of rows) {
+    const mine = `${error.split(':')[0]}:${randomId()}`;
+    if (!await note(id, error, mine)) continue;   // its turn has begun, or another run is at it
+    if (env.ADVISOR_QUEUE) { await env.ADVISOR_QUEUE.send({message_id: id}); await note(id, mine, REQUEUED); }
+    else await runInline(env, id, deps);   // the turn writes its own end
     out.again++;
   }
   if (late.length || rows.length) advisorLog('info', 'advisor_unchecked', {...out});
@@ -1120,7 +1126,8 @@ export async function resumeUnchecked(env: Env, deps: ConsumerDeps, works: boole
  * Dead-letter consumer: a message lands here after max_retries failed turns.
  * Every message is acknowledged; its inbound row is marked failed and the
  * contact gets the apology (throttled hourly), but not for a STOP. Counts are logged, never ids.
- * One that only waits for the do-not-collect check stays as it is (resumeUnchecked).
+ * One that only waits for the do-not-collect check stays as it is (resumeUnchecked). So does one that was sent again after that and whose
+ * new turn has not begun: this dead letter is an older copy, and the text waits again.
  */
 export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessage>, env: Env, deps: ConsumerDeps = {}): Promise<{dead: number; failed: number; apologies: number}> {
   let failed = 0, apologies = 0;
@@ -1129,9 +1136,12 @@ export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessa
       const id = message.body?.message_id;
       if (typeof id !== 'string' || !ID.test(id)) continue;
       const row = await inbound(env.DB, id);
-      if (!row || !['queued', 'processing'].includes(row.status) || row.error === UNCHECKED || row.error === UNCHECKED_TOLD) continue;
+      if (!row || !['queued', 'processing'].includes(row.status)) continue;
+      await env.DB.prepare('UPDATE advisor_messages SET error=? WHERE id=? AND error=?').bind(UNCHECKED, id, REQUEUED).run();
+      if (await env.DB.prepare(`SELECT 1 AS x FROM advisor_messages WHERE id=? AND ${WAITS}`).bind(id).first()) continue;
       await finishRevoke(env, deps, row);
-      if (!await setStatus(env.DB, id, 'failed', ['queued', 'processing'], row.error ?? 'dead-letter')) continue;
+      // Not when a turn has noted meanwhile that the text waits.
+      if (!(await env.DB.prepare(`UPDATE advisor_messages SET status='failed',error=? WHERE id=? AND status IN ('queued','processing') AND (error IS NULL OR NOT (${WAITS} OR error='${REQUEUED}'))`).bind(row.error ?? 'dead-letter', id).run()).meta.changes) continue;
       failed++;
       const contact = await env.DB.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
       if (contact && !isStop(row) && await apologise(env, deps, contact, row)) apologies++;

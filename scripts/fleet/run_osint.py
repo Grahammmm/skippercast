@@ -82,6 +82,7 @@ if str(ROOT / "src") not in sys.path:
 from skippercast import http, validate  # noqa: E402
 from skippercast.fleet import profile  # noqa: E402
 from skippercast.fleet.do_not_collect import load as load_list, screen  # noqa: E402
+from skippercast.fleet.erase import clear_files  # noqa: E402
 from skippercast.fleet.runs import RUN_ID, fleet_var  # noqa: E402
 
 CLAUDE_CODE_VERSION = "2.1.289"  # npm @anthropic-ai/claude-code; flags below verified against this version
@@ -528,12 +529,16 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
 
 
 def forget_listed(region: str, run_dir: Path) -> None:
-    """Delete a page, profile or summary of this run that names a boat on the do-not-collect list."""
+    """Delete the page copies of this run that name a boat on the do-not-collect list, and take it out of the profiles and summaries.
+
+    A summary is about many boats, and a profile of another boat can mention this one: those lose only its name (``fleet/erase.py``)."""
     listed = load_list(region)
-    for folder in (run_dir / "profiles", run_dir / "summaries", run_dir.parents[1] / "http-cache" / "agent") if listed else ():
-        for path in folder.rglob("*") if folder.is_dir() else ():
-            if path.is_file() and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
-                path.unlink()
+    if not listed:
+        return
+    for path in (run_dir.parents[1] / "http-cache" / "agent").rglob("*"):
+        if path.is_file() and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
+            path.unlink()
+    clear_files((p for folder in (run_dir / "profiles", run_dir / "summaries") for p in sorted(folder.rglob("*")) if p.is_file()), listed, False)
 
 
 def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEFAULT_PARALLEL,

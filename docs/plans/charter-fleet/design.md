@@ -468,7 +468,9 @@ store outside D1. The erase is finished when every job has its receipt. A second
 its rows; the operator row goes only with its last boat. Of the notes on the operator only those about the erased boat alone go; one that
 also names another boat of his loses the name, and one that names no boat goes with his last boat. A text is changed only while it still
 says what was read. One that somebody edits meanwhile is read again, three times; after that the erase stays open with the line "notes and
-messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. `tests/test_fleet_erase.mjs` reads the schema and
+messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. A name of one word can be a fish or a
+place: in a text it goes only when it stands alone or behind a word like "aboard", and any other text with it is on the line "texts that may
+name the boat" for a person. `tests/test_fleet_erase.mjs` reads the schema and
 fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
 
 | Store outside D1 | Cleared by | Within |
@@ -482,12 +484,14 @@ fails for a new table with a boat, MMSI or operator column until `RULES` says wh
 | D1 history 30 days, exports made before an update 90 days, click statistics 92 days, server logs 7 days, new chats in which someone names the boat 180 days | nobody can edit these; they expire | |
 
 A job for the box names the regions the boat can be in (its own, and any where its radio was heard; all of them when the region is not
-known). A run signs for its own region only, and the store is done with the last one. In files one rule decides (`DoNotCollect.whose`):
-a listed number takes the row, and so does a listed name with no number beside it; in another boat's row only the name goes. A listed name
-beside a number the list lacks, a name that can be part of a longer one or a common word, and a file no program can search are left as they
-are, counted in the receipt and listed with their path in `<FLEET_VAR>/<REGION>/erase-by-hand.json`. That store stays open until a person
-has looked and signs for it in the admin. A file named after the boat is judged by what is in it: it goes when only the boat's records
-were in it, and else it is on that list. The radio listener deletes nothing for a name alone: it stops writing that number while it sends
+known). A run signs for its own region only, and the store is done with the last one. In JSON, CSV and SQLite files a record goes when its own
+fields say the boat (`DoNotCollect.whose`: a listed number, or a listed name with no number beside it) and no record of another boat stands
+in it, at any depth (`erase.py` `_another`, one check for all three); in another boat's row only the name goes. In a text (a note, a log, a
+page) only the name and the numbers go, wherever they stand: no line, no section and no file. In doubt it is the same, and a person sees
+what is left. `<FLEET_VAR>/<REGION>/erase-by-hand.json` lists those files with the lines that lost the name, before they change and until
+somebody has signed for the store in the admin. A listed name beside a number the list lacks, a name that can be part of a longer one or a
+common word, a file no program can search, and a file named after the boat with more in it than the boat's records are left as they are and
+are on that list too; all of it is counted in the receipt, and the store stays open. The radio listener deletes nothing for a name alone: it stops writing that number while it sends
 the name, and puts the number on the same list, where it stays until the registry has matched it to a boat.
 
 **Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks

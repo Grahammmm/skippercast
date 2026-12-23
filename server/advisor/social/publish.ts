@@ -44,6 +44,9 @@
 // An approved post without a time whose kind and region have calendar slots (calendar.json) waits
 // for social/calendar.ts to give it one; any other unscheduled approved post is due at once.
 //
+// AGE-7726: a post that names an erased boat which is only hidden (fleet/erase.ts barredPosts) is refused, at the start and again right
+// before each public create. The post stays as it is; the log and the line of the hidden boat in the admin say why.
+//
 // Per-post progress that has no column (carousel children, the Page's unpublished photo ids, a
 // surface's error while the other is still pending) lives in job_state advisor.publish.<id>.
 // Errors kept on the post are MetaError messages (edge, HTTP status, Meta's code and subcode):
@@ -58,6 +61,7 @@ import {calendarPairs} from './calendar.ts';
 import {teamSender} from '../consumer.ts';
 import {channelFor} from '../channels/index.ts';
 import {approvalHold, mediaIdsOf} from '../admin/posts.ts';
+import {BARRED, barredPosts, sayBarred} from '../../fleet/erase.ts';
 import type {PostRow} from '../admin/posts.ts';
 import {COLLABORATORS_MAX, HANDLE, TARGETS_FOR, USER_TAGS_MAX, captionStats} from './drafts.ts';
 import type {Target} from './drafts.ts';
@@ -81,7 +85,7 @@ export const COLLAB_WINDOW_MS = 14 * 86400_000;         // invites are read for 
 export const COLLAB_PER_RUN = 20;
 export const LOCK_PREFIX = 'advisor.publish.lock.';
 
-export type PublishOutcome = 'posted' | 'partial' | 'failed' | 'pending' | 'deferred' | 'quota' | 'held' | 'busy' | 'skipped' | 'error';
+export type PublishOutcome = 'posted' | 'partial' | 'failed' | 'pending' | 'deferred' | 'quota' | 'held' | 'refused' | 'busy' | 'skipped' | 'error';
 export interface PublishResult {outcome: PublishOutcome; error?: string}
 
 export interface PublishDeps {
@@ -154,7 +158,7 @@ async function notifySkipper(env: Env, post: PostRow, permalink: string, deps: P
   return teamSender(env, deps.consumer ?? {channelFor})(contact, post.id, 'posted', text, null);
 }
 
-type Step = {status: 'done'} | {status: 'pending'} | {status: 'quota'} | {status: 'error'; error: string};
+type Step = {status: 'done'} | {status: 'pending'} | {status: 'quota'} | {status: 'refused'} | {status: 'error'; error: string};
 
 /** Poll a container's status_code: FINISHED -> done; IN_PROGRESS past the run's tries -> pending (or an error past the deadline). */
 async function pollContainer(cfg: MetaConfig, id: string, startedAt: string | undefined, tries: number, clock: () => number, sleep: (ms: number) => Promise<void>): Promise<Step> {
@@ -180,7 +184,7 @@ const graphicItem = (base: string, postId: string, key: string): Item => {
 
 interface Run {
   env: Env; db: D1Database; cfg: MetaConfig; post: PostRow; media: MediaRow[]; items: Item[]; state: PublishState; base: string;
-  clock: () => number; at: () => string; tries: number; sleep: (ms: number) => Promise<void>; deps: PublishDeps;
+  clock: () => number; at: () => string; tries: number; sleep: (ms: number) => Promise<void>; deps: PublishDeps; barred: () => Promise<boolean>;
 }
 
 /** TA-S3: the post's collaborators (valid usernames, at most 3) and user tags (valid, x and y 0-1, at most 20), never on a story. */
@@ -260,6 +264,7 @@ async function publishInstagram(run: Run): Promise<Step> {
       }
       return step;
     }
+    if (await run.barred()) return {status: 'refused'};
     const mediaId = await igPublish(cfg, ig, container);
     // TA-S3: collaborators were invited with the container; the cron reads their answers.
     const invited = post.kind !== 'story' && tagsOf(post).collaborators.length > 0;
@@ -302,6 +307,7 @@ async function publishFacebook(run: Run): Promise<Step> {
     state.fb_pending = {op, at: run.at()};
     await writeState(db, post.id, state, run.at());
   };
+  if (await run.barred()) return {status: 'refused'};
   let created = false;
   /** Store the created id and clear the marker together: either both land or the marker stays. */
   const record = async (column: 'fb_post_id' | 'fb_story_id', id: string): Promise<void> => {
@@ -339,6 +345,7 @@ async function publishFacebook(run: Run): Promise<Step> {
           state.fb_photos = [...photos];
           await writeState(db, post.id, state, run.at());
         }
+        if (await run.barred()) return {status: 'refused'};
         await begin('feed');
         id = await fbFeed(cfg, page, {...(message ? {message} : {}), photo_ids: photos});
       }
@@ -391,6 +398,10 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
     const startable = ['approved', 'publishing', ...(opts.retry ? ['partial', 'failed'] : [])];
     if (!post || !startable.includes(post.status)) return {outcome: 'skipped', error: post ? `the post is ${post.status}` : 'the post no longer exists'};
     kind = post.kind;
+    // Before anything else, which could write to the post: one that says a hidden boat can belong to a boat under a legal demand (fleet/erase.ts).
+    const barred = async (): Promise<boolean> => (await barredPosts(db)).includes(post.id);
+    const refuse = async (): Promise<PublishResult> => { outcome = 'refused'; error = BARRED; await sayBarred(db, post.id); advisorLog('warn', 'advisor_publish_refused', {kind: post.kind, reason: 'names a hidden boat'}); return {outcome, error}; };
+    if (await barred()) return await refuse();
     const ids = mediaIdsOf(post);
     const rows = ids.length ? (await db.prepare(`SELECT id,kind,mime,r2_key,derived_at,derived_error,publish_state FROM advisor_media WHERE id IN (${ids.map(() => '?').join(',')})`)
       .bind(...ids).all<MediaRow>()).results : [];
@@ -433,7 +444,7 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
     const claimed = await db.prepare(`UPDATE advisor_posts SET status='publishing',error=NULL,updated_at=? WHERE id=? AND status=?`).bind(at(), post.id, post.status).run();
     if (!claimed.meta.changes) return {outcome: 'skipped', error: 'the post changed'};
     const run: Run = {env, db, cfg, post, media, items, state, base, clock, at, tries: Math.max(1, deps.pollTries ?? POLL_TRIES),
-      sleep: deps.sleep ?? defaultSleep, deps};
+      sleep: deps.sleep ?? defaultSleep, deps, barred};
 
     let igPending = false;
     if (ig && !post.ig_media_id && !state.ig_error) {
@@ -447,11 +458,13 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
         outcome = 'quota';
         return {outcome};
       }
+      if (step.status === 'refused') return await refuse();
       if (step.status === 'pending') igPending = true;
       if (step.status === 'error') state.ig_error = step.error;
     }
     if (fb && !(post.kind === 'story' ? post.fb_story_id : post.fb_post_id) && !state.fb_error) {
       const step = await publishFacebook(run);
+      if (step.status === 'refused') return await refuse();
       if (step.status === 'error') state.fb_error = step.error;
     }
     if (igPending) { await writeState(db, post.id, state, at()); outcome = 'pending'; return {outcome}; }
@@ -497,14 +510,14 @@ export interface PublishDueResult {status: 'off' | 'ran'; outcomes: PublishOutco
  */
 export async function publishDue(env: Env, now: number = Date.now(), deps: PublishDeps = {}): Promise<PublishDueResult> {
   if (!env.DB || !advisorSettings(env).socialEnabled || !metaConfigured(env)) return {status: 'off', outcomes: []};
-  const pairs = calendarPairs();
+  const pairs = calendarPairs(), barred = (await barredPosts(env.DB)).length;   // refused below, and they take no other post's turn
   const unslotted = pairs.length ? ` AND (kind || '|' || region) NOT IN (${pairs.map(() => '?').join(',')})` : '';
   const due = (await env.DB.prepare(`SELECT id FROM advisor_posts WHERE status='publishing'
     OR (status='approved' AND (scheduled_for<=? OR (scheduled_for IS NULL${unslotted})))
     ORDER BY CASE status WHEN 'publishing' THEN 0 ELSE 1 END, COALESCE(scheduled_for, approved_at, updated_at), id LIMIT ?`)
-    .bind(new Date(now).toISOString(), ...pairs, PUBLISH_PER_TICK).all<{id: string}>()).results;
+    .bind(new Date(now).toISOString(), ...pairs, PUBLISH_PER_TICK + barred).all<{id: string}>()).results;
   const outcomes: PublishOutcome[] = [];
-  for (const {id} of due) outcomes.push((await publish(env, id, {pollTries: CRON_POLL_TRIES, ...deps})).outcome);
+  for (const {id} of due) if (outcomes.filter(o => o !== 'refused').length < PUBLISH_PER_TICK) outcomes.push((await publish(env, id, {pollTries: CRON_POLL_TRIES, ...deps})).outcome);
   return {status: 'ran', outcomes};
 }
 

@@ -258,6 +258,28 @@
    "listed": false
   },
   {
+   "why": "its name inside a sentence",
+   "value": {
+    "note": "Fished aboard Sea Example yesterday"
+   },
+   "listed": true
+  },
+  {
+   "why": "its name in capitals and its call sign, in a text of another boat",
+   "value": "SEA EXAMPLE, WZZ9901 and Sea Example II were out",
+   "listed": true
+  },
+  {
+   "why": "an address inside a text",
+   "value": "see https://example.com/boats/sea-example.php, it is new",
+   "listed": true
+  },
+  {
+   "why": "only the second boat in a sentence",
+   "value": "Yesterday Sea Example II left at six in the morning",
+   "listed": false
+  },
+  {
    "why": "a time in milliseconds",
    "value": {
     "ts": 1790000000000,

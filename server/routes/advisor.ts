@@ -71,6 +71,7 @@ import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts'
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
 import {boatPage, BOAT_MAX_AGE} from '../advisor/pages/boat.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
+import {barredPosts} from '../fleet/erase.ts';
 import type {PageLanguage} from '../../web/advisor/copy.ts';
 
 export const advisorPublic = new Hono<AppEnv>();
@@ -427,7 +428,7 @@ advisorPublic.get('/media/post/:post/:name', async c => {
   const media = publicMedia(c, env.ADVISOR_MEDIA);
   if (!media) return degradedUnavailable();
   const post = await env.DB.prepare('SELECT status FROM advisor_posts WHERE id=?').bind(id).first<{status: string}>();
-  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status)) return NOT_FOUND();
+  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await barredPosts(env.DB)).includes(id)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
   const object = key ? await media.get(key) : null;
   if (!object) return NOT_FOUND();

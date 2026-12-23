@@ -72,33 +72,97 @@ export class DoNotCollect {
     return null;
   }
 
-  /** True when a JSON value holds a listed id, name or number in any text or number, or a listed boat's page address. */
+  /** Whether a JSON value says a listed boat for certain: in a text of any length (found), in a number or in a key. */
   async mentions(value: unknown): Promise<boolean> {
     if (this.empty || value === null || value === undefined || typeof value === 'boolean') return false;
     if (typeof value === 'object') {
       for (const [k, v] of Object.entries(value)) if (await this.mentions(v) || (!Array.isArray(value) && await this.mentions(k))) return true;
       return false;
     }
-    const s = String(value);
-    if (typeof value === 'number') return /^\d{9}$/.test(s) && !!await this.subjectOf('mmsi', s);
-    if (s.length > 2048 || !s) return false;
-    if (/^https?:\/\//.test(s)) {
-      const path = s.replace(/^https?:\/\/[^/]*/, '').split(/[/?&=#]/);
-      for (const part of path) if (part && await this.subjectOf('name', decode(part).replace(/\.\w{2,5}$/, '').replace(/[-_+]/g, ' '))) return true;
-      return false;
-    }
-    if (s.length > 120) return false;
-    const kinds: Kind[] = /^[0-9a-f]{32}$/.test(s) ? ['vessel'] : /^[A-Za-z0-9 .-]{3,24}$/.test(s) && /\d/.test(s) ? ['doc', 'reg', 'hin', 'mmsi', 'cs', 'name'] : ['name'];
-    for (const kind of kinds) if (await this.subjectOf(kind, kind === 'name' ? s.replace(/^[a-z0-9]+(-[a-z0-9]+)+$/, slug => slug.replace(/-/g, ' ')) : s)) return true;
-    return false;
+    if (typeof value === 'number') return /^\d{9}$/.test(String(value)) && !!await this.subjectOf('mmsi', String(value));
+    return (await this.found(String(value))).some(s => s.sure);
   }
 
-  /** A JSON value with `gone` in the place of every text, number or key that mentions a listed boat. */
-  async without(value: unknown, gone: string): Promise<unknown> {
-    if (Array.isArray(value)) return Promise.all(value.map(v => this.without(v, gone)));
-    if (value && typeof value === 'object') return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [await this.mentions(k) ? gone : k, await this.without(v, gone)])));
-    return await this.mentions(value) ? gone : value;
+  /** Whether a name in its comparison form is listed, and whose it is. */
+  async #named(plain: string): Promise<string | null> {
+    if (!plain) return null;
+    const hit = this.keys.get(await hashed(plain));
+    return hit?.[0] === 'name' ? hit[1] : null;
   }
+
+  /**
+   * Every place where whole words of a text are a listed name, number or page address: `word` as it is written there, whose it is, and
+   * whether that is certain. The list has hashes only, so every run of words a name may have is tried. The same rule as `found` in
+   * do_not_collect.py: not certain are words that can be part of a longer name ("New Sea Example"), and one word, which can be a
+   * common one. "Sea Example II" and "Sea Example Sportfishing" are another boat and a firm.
+   */
+  async found(text: string): Promise<Spot[]> {
+    const out: Spot[] = [], pages: [number, number][] = [];
+    if (this.empty) return out;
+    const whole = text.trim();
+    if (whole.length <= 120 && !/\s/.test(whole) && await this.subjectOf('operator', whole)) return [{word: whole, subject: (await this.subjectOf('operator', whole))!, number: true, sure: true}];
+    for (const link of text.matchAll(/https?:\/\/(?:(?!https?:\/\/)[^\s<>"'|])+/g)) for (const part of [...link[0].replace(/[).,;]+$/, '').matchAll(/[^/?&=#]+/g)].slice(2)) {
+      const word = part[0].replace(/\.\w{2,5}$/, ''), subject = await this.subjectOf('name', decode(word).replace(/[-_+]/g, ' '));
+      if (subject) { out.push({word, subject, number: false, sure: true}); pages.push([link.index + part.index, link.index + part.index + part[0].length]); }
+    }
+    const words = [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(m => ({w: m[0], from: m.index, to: m.index + m[0].length})).filter(m => !pages.some(([a, b]) => a <= m.from && m.from < b));
+    const cased = /\p{Ll}/u.test(text) && /\p{Lu}/u.test(text);
+    /** What stands before word i when it can hold one name together: blanks, or one hyphen; else ''. */
+    const gap = (i: number): string => { const between = i > 0 && i < words.length ? text.slice(words[i - 1]!.to, words[i]!.from) : ''; return /^(?:[ \t]+|[-_])$/.test(between) ? between : ''; };
+    const upper = (w: string): boolean => /^\p{Lu}/u.test(w);
+    const joins = (w: string, between: string): boolean => between !== '' && !/^\p{N}/u.test(w) && ('-_'.includes(between) || (!BESIDE.has(w.toLowerCase()) && !BOAT.has(w.toLowerCase()) && (upper(w) || !cased)));
+    for (let i = 0, step = 1; i < words.length; i += step) {
+      step = 1;
+      const names = words[i]!.w.toLowerCase() === 'the' ? [] : phrases(words.map(x => x.w), i);
+      for (let n = names.length; n > 0; n--) {
+        const phrase = words.slice(i, i + n).map(x => x.w).join(' ').replace(/['’]s$/, ''), bare = plain(phrase);
+        if (n <= 3 && bare.length >= 6 && /\d/.test(bare)) {
+          let subject: string | null = null;
+          for (const kind of ['doc', 'reg', 'hin', 'cs', ...(n === 1 ? ['mmsi', 'vessel'] as const : [])] as Kind[]) subject ??= await this.subjectOf(kind, phrase);
+          if (subject) { out.push({word: text.slice(words[i]!.from, words[i + n - 1]!.to).replace(/['’]s$/, ''), subject, number: true, sure: true}); step = n; break; }
+        }
+        const subject = await this.#named(names[n - 1]!);
+        if (!subject) continue;
+        const ahead = gap(i), behind = gap(i + n), before = ahead ? words[i - 1]!.w : '', after = behind ? words[i + n]!.w : '', last = !gap(i + n + 1);
+        const numeral = /^(?:[ivx]+|\d+|jr)$/i.test(after) && !(/^\d+$/.test(after) && after.length > 1);
+        if ((numeral && (last || after.length > 1)) || (FIRM.has(after.toLowerCase()) && ('-_'.includes(behind) || upper(after) || !cased))) {
+          out.push({word: text.slice(words[i]!.from, words[i + n]!.to), subject, number: false, sure: false, other: true}); step = n + 1; break;
+        }
+        const said = before.toLowerCase() === 'the' && gap(i - 1) ? words[i - 2]!.w : before;   // "aboard the Halibut"
+        const alone = n === 1 && !BOAT.has(said.toLowerCase()) && whole !== phrase;
+        if (alone && cased && /^\p{Ll}/u.test(phrase)) break;   // a common word
+        const [a, b] = [joins(before, ahead) ? i - 1 : i, numeral || joins(after, behind) ? i + n : i + n - 1], sure = !alone && a === i && b === i + n - 1;
+        out.push({word: text.slice(words[a]!.from, words[b]!.to).replace(/['’]s$/, ''), subject, number: false, sure});   // not certain: with the word beside it
+        step = n; break;
+      }
+    }
+    return out;
+  }
+}
+/** A listed boat in a text. `other`: a longer name that is another boat's or a firm's for certain. */
+export interface Spot {word: string; subject: string; number: boolean; sure: boolean; other?: boolean}
+// Words beside a name that are not part of it, words that say a boat follows, and words that make it a firm's name (do_not_collect.py has the same).
+const BESIDE = new Set('a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday'.split(' '));
+const BOAT = new Set('aboard boat captain capt fv mv v vessel'.split(' ')), FIRM = new Set('adventures charter charters fishing inc landing llc sportfishers sportfishing'.split(' '));
+const MAX_NAME = 120;   // characters of a boat's name in the registry
+/** The comparison form of words i, i to i+1, and so on, as far as one name may reach. */
+function phrases(words: readonly string[], i: number): string[] {
+  const out: string[] = [], first = Number(words[i]!.toLowerCase() === 'the');
+  let before = '', length = -1;
+  for (const [n, word] of words.slice(i, i + MAX_NAME).entries()) {
+    length += word.length + 1;
+    if (length > MAX_NAME) break;
+    const w = word.replace(/['’]s$/, '');
+    out.push(before + (n > first ? nameNorm('x ' + w).slice(1) : nameNorm(w)));   // a numeral at the end: "Sea Example II" is SEAEXAMPLE2
+    if (n >= first) before += nameNorm(word);
+  }
+  return out;
+}
+const hashes = new Map<string, string>();   // of names tried before: the same words come again and again
+async function hashed(name: string): Promise<string> {
+  let key = hashes.get(name);
+  if (key === undefined) { if (hashes.size > 50_000) hashes.clear(); hashes.set(name, key = await sha256(`do-not-collect|name|${name}`)); }
+  return key;
 }
 const decode = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 

@@ -249,7 +249,7 @@ def test_by_hand_on_the_box_only_all_and_feeds_work(box, tmp_path, monkeypatch, 
     fill(box, tmp_path)
     dnc.add("CA", KEYS)
     assert erase.main(["--region", "CA"]) == 2 and "fleet-ais job" in capsys.readouterr().err
-    assert erase.main(["--region", "CA", "--all"]) == 0
+    assert erase.main(["--region", "CA", "--all"]) == 1, "notes that lost the name wait for a person"
     assert holding(tmp_path) == []
 
 
@@ -373,21 +373,23 @@ def test_review_4_an_operator_erased_with_his_boat_goes_and_a_substitute_is_only
     assert (done["remaining"], done["undecided"]) == (0, 0)
 
 
-@pytest.mark.parametrize("text, left, asked", [
-    ("Sea Example landed fish\n", "[erased boat] landed fish\n", 0),
-    ("the Sea Example's crew rested\n", "the [erased boat] crew rested\n", 0),
-    ("Sea Example 12 lingcod\nSea Example II 9 lingcod\n", "[erased boat] 12 lingcod\nSea Example II 9 lingcod\n", 0),
-    ("# Fleet\n- Sea Example, 40 ft\n- Sea Example II, 50 ft\n", "# Fleet\n- Sea Example II, 50 ft\n", 0),
-    ("## Sea Example\nTwo engines.\n## Sea Example II\nOne engine.\n", "## Sea Example II\nOne engine.\n", 0),
-    ("Sea Example\n", None, 0),
-    ("called 366999001 at noon\n", "called [erased boat] at noon\n", 0),
-    ("see https://example.com/boats/sea-example.php and https://example.com/boats/sea-example-ii.php\n", "see [erased boat] and https://example.com/boats/sea-example-ii.php\n", 0),
+@pytest.mark.parametrize("text, left, asked", [   # asked: the lines that lost the name, and the places left for a person
+    ("Sea Example landed fish\n", "[erased boat] landed fish\n", 1),
+    ("the Sea Example's crew rested\n", "the [erased boat] crew rested\n", 1),
+    ("Sea Example 12 lingcod\nSea Example II 9 lingcod\n", "[erased boat] 12 lingcod\nSea Example II 9 lingcod\n", 1),
+    ("# Fleet\n- Sea Example, 40 ft\n- Sea Example II, 50 ft\n", "# Fleet\n- [erased boat], 40 ft\n- Sea Example II, 50 ft\n", 1),
+    ("## Sea Example\nTwo engines.\n## Sea Example II\nOne engine.\n", "## [erased boat]\nTwo engines.\n## Sea Example II\nOne engine.\n", 1),
+    ("Sea Example\n", "[erased boat]\n", 1),
+    ("called 366999001 at noon\n", "called [erased boat] at noon\n", 1),
+    ("see https://example.com/boats/sea-example.php and https://example.com/boats/sea-example-ii.php\n", "see https://example.com/boats/[erased boat] and https://example.com/boats/sea-example-ii.php\n", 1),
+    ("<html><a href='https://example.com/sea-example/'>Other Boat</a>\n<p>Sea Example</p> <p>Call Pat</p></html>\n", "<html><a href='https://example.com/[erased boat]/'>Other Boat</a>\n<p>[erased boat]</p> <p>Call Pat</p></html>\n", 2),
+    ("we met the Sea\nExample at noon\n", None, 1),
     ("Sea Example Sportfishing answered\n", None, None),
     ("https://example.com/sea-example-sportfishing/ answered\n", None, None),
     ("New Sea Example landed fish\n", None, 1),
     ("Sea Example Too landed fish\n", None, 1),
     ("SEA EXAMPLE LANDED FISH\n", None, 1),
-    ("Sea Example 9900777\n", None, 1),
+    ("Sea Example 9900777\n", "[erased boat] 9900777\n", 1),
 ])
 def test_review_7_short_texts_are_found_by_whole_words_and_a_doubt_is_for_a_person(box, text, left, asked):
     path = box / "CA" / "reports" / "note.txt"
@@ -395,12 +397,9 @@ def test_review_7_short_texts_are_found_by_whole_words_and_a_doubt_is_for_a_pers
     path.write_text(text, encoding="utf-8")
     worker = FakeWorker(stores=["box-registry"])
     done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
-    if text == "Sea Example\n":
-        assert not path.exists() and done == {"removed": 1, "remaining": 0, "undecided": 0}
-        return
     assert path.read_text(encoding="utf-8") == (left or text)
     assert (done["removed"] > 0, done["remaining"], done["undecided"]) == (left is not None, 0, asked or 0)
-    assert by_hand(box) == ({("box-registry", "note.txt"): 1} if asked else {}) and worker.receipts[0]["undecided"] == (asked or 0)
+    assert by_hand(box) == ({("box-registry", "note.txt"): asked} if asked else {}) and worker.receipts[0]["undecided"] == (asked or 0)
 
 
 def test_review_7_a_one_word_name_can_be_a_fish(box):
@@ -412,6 +411,11 @@ def test_review_7_a_one_word_name_can_be_a_fish(box):
     done = erase.run("CA", FakeWorker(keys=keys, stores=["box-registry"]), settle=0)["stores"]["box-registry"]
     assert json.loads(path.read_text()) == [rows[1], {**rows[2], "note": "tied up beside F/V [erased boat] today"}], "another boat's catch stays"
     assert (path.parent / "halibut.json").exists() and by_hand(box) == {("box-registry", "counts.json"): 3, ("box-registry", "halibut.json"): 1} and done["undecided"] == 4
+
+
+def test_third_review_4_a_one_word_name_behind_aboard_the_is_the_boat():
+    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT)})
+    assert [[sure for *_, sure in listed.found(t)] for t in ("We went aboard the Halibut", "Halibut is slow. Ask Pat", "Any halibut today?")] == [[True], [False], []]
 
 
 def test_review_7_a_file_no_program_can_search_is_never_clean(box):
@@ -431,9 +435,9 @@ ROW = {"boat": A["name"], "count": 3}
 
 
 @pytest.mark.parametrize("name, before, after, asked", [   # after None: the file goes. The file's own name is one of the places.
-    ("Sea Example.txt", "Sea Example landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", "[erased boat] landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", 1),
+    ("Sea Example.txt", "Sea Example landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", "[erased boat] landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", 2),
     ("Sea Example.txt", "Call Pat at noon\n", "Call Pat at noon\n", 1),
-    ("sea-example.md", "# Sea Example\nTwo engines.\n", None, 0),
+    ("sea-example.md", "# Sea Example\nTwo engines.\n", "# [erased boat]\nTwo engines.\n", 2),
     ("9900001.log", "Crew list: Pat\n", "Crew list: Pat\n", 1),
     ("sea-example.json", [ROW], None, 0),
     ("sea-example.json", {"rows": [ROW]}, None, 0),
@@ -441,7 +445,7 @@ ROW = {"boat": A["name"], "count": 3}
     ("sea-example.json", {"length_ft": 40}, {"length_ft": 40}, 1),
     ("sea-example.jsonl", [ROW, {"boat": B["name"], "count": 9}], [{"boat": B["name"], "count": 9}], 1),
     (A["id"] + ".json", {"vessel_id": A["id"], "offerings": [{"id": id32("offer"), "name": "Full day"}]}, None, 0),
-    (A["id"] + ".json", {"vessel_id": A["id"], "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, {"vessel_id": A["id"], "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, 2),
+    (A["id"] + ".json", {"vessel_id": A["id"], "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, {"vessel_id": None, "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, 2),
     ("sea-example.csv", "name,count\nSea Example,3\n", None, 0),
     ("sea-example.csv", "date,count\n2026-10-04,3\n", "date,count\n2026-10-04,3\n", 1),
 ])
@@ -483,7 +487,7 @@ def test_second_review_7_a_long_name_is_found_inside_a_sentence(box, name):
     done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
     assert (folder / "note.txt").read_text() == "We met the [erased boat] at noon and went home\n"
     assert json.loads((folder / "rows.json").read_text())[0]["note"] == "tied up beside the [erased boat] at noon"
-    assert (done["removed"], done["remaining"], done["undecided"]) == (2, 0, 0) and worker.receipts[0]["undecided"] == 0
+    assert (done["removed"], done["remaining"], done["undecided"]) == (2, 0, 1) and by_hand(box) == {("box-registry", "note.txt"): 1}
     listed = dnc.DoNotCollect(keys)
     assert listed._prose(f"We met the {name} at noon and went home") and listed.in_page(f"<p>Come aboard the {name} for a day</p>".encode()), "nor does a collector keep such a page"
 
@@ -491,6 +495,150 @@ def test_second_review_7_a_long_name_is_found_inside_a_sentence(box, name):
 def test_second_review_7_a_short_name_after_the_is_found_as_before():
     listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT)})
     assert listed._prose("we went out aboard the Halibut today") and not listed._prose("we went out for some halibut today")
+
+
+# ---------------------------------------------------------------- the third independent review (AGE-7726)
+
+class Unsigned(FakeWorker):
+    """A job with places for a person stays open until he signs (server/fleet/erase.ts ``regionReceipt``)."""
+
+    def post(self, path, body):
+        stores = list(self.stores)
+        reply = super().post(path, body)
+        self.stores = [s for s in stores if any(r["store"] == s and r["undecided"] for r in body.get("receipts", []))]
+        return reply
+
+
+NOTE = """# Fleet, October
+## Sea Example
+Two engines. Ask Pat about the winch.
+### Beside it: Sea Example II
+One engine, 50 ft.
+Pat's own number is 555-0100
+- Sea Example: compared with Other Boat, slower
+Sea Example, Other Boat and 9900777 left at six
+## Weather
+Calm.
+"""
+
+
+def lines_of(var):
+    return {Path(f["path"]).name: f.get("lines") for f in json.loads((var / "CA" / erase.BY_HAND).read_text(encoding="utf-8"))["files"]}
+
+
+def test_third_review_1_a_text_loses_the_name_and_nothing_else_and_waits_for_a_person(box, monkeypatch):
+    folder, worker = box / "CA" / "reports", Unsigned(stores=["box-registry"])
+    folder.mkdir()
+    (folder / "fleet.md").write_bytes(NOTE.encode() + b"caf\xe9 at the pier\r\n")   # one byte that is no UTF-8
+    write_json(folder / "notes.json", {"notes": ["Sea Example was slow. Ask Pat", "Calm"], "day": {"reporter": "Sea Example", "remark": "call Pat"}, "log": [{"seen_from": "Sea Example", "remark": "whales"}]})
+    done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+    left = (folder / "fleet.md").read_bytes()
+    assert left == NOTE.replace("Sea Example II", "Second").replace("Sea Example", "[erased boat]").replace("Second", "Sea Example II").encode() + b"caf\xe9 at the pier\r\n"
+    assert json.loads((folder / "notes.json").read_text()) == {"notes": ["[erased boat] was slow. Ask Pat", "Calm"], "day": {"reporter": "[erased boat]", "remark": "call Pat"}, "log": [{"seen_from": "[erased boat]", "remark": "whales"}]}
+    assert lines_of(box) == {"fleet.md": [2, 7, 8], "notes.json": None} and by_hand(box) == {("box-registry", "fleet.md"): 3, ("box-registry", "notes.json"): 3}
+    assert (done["remaining"], done["undecided"]) == (0, 6)
+    # Nothing in the files says the boat any more. They stay on the list all the same, in every later run, until he signs.
+    real = erase.STORES["box-registry"]
+    for fails in (False, True, False):
+        monkeypatch.setitem(erase.STORES, "box-registry", (lambda *_: (_ for _ in ()).throw(OSError("disk"))) if fails else real)
+        again = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+        assert again["remaining"] is None if fails else again == {"removed": 0, "remaining": 0, "undecided": 6}
+        assert lines_of(box) == {"fleet.md": [2, 7, 8], "notes.json": None} and worker.stores == ["box-registry"]
+    assert (folder / "fleet.md").read_bytes() == left and all(r["undecided"] == 6 for r in worker.receipts)
+    # Another store's files, and a run over a copy of the feeds, leave this store's files on the list.
+    worker.stores = ["box-registry", "box-schedules"]
+    dnc.add("CA", KEYS)
+    write_json(box.parent / "feeds" / "x.json", {"remark": "Sea Example is back"})
+    erase.main(["--region", "CA", "--feeds", str(box.parent / "feeds")])
+    assert set(by_hand(box)) == {("box-registry", "fleet.md"), ("box-registry", "notes.json"), ("feed-history", "x.json")}
+    worker.stores = ["box-schedules"]   # he has signed for the registry's files
+    erase.run("CA", worker, settle=0)
+    assert by_hand(box) == {}
+
+
+def test_third_review_1_a_run_that_dies_right_after_the_change_has_said_where(box, monkeypatch):
+    path, worker, real = box / "CA" / "reports" / "fleet.md", Unsigned(stores=["box-registry"]), erase._write
+    path.parent.mkdir()
+    path.write_text(NOTE, encoding="utf-8")
+
+    def dies(*args):
+        real(*args)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(erase, "_write", dies)
+    with pytest.raises(KeyboardInterrupt):
+        erase.run("CA", worker, settle=0)
+    assert "## [erased boat]" in path.read_text() and lines_of(box) == {"fleet.md": [2, 7, 8]}
+    monkeypatch.setattr(erase, "_write", real)
+    assert erase.run("CA", worker, settle=0)["stores"]["box-registry"]["undecided"] == 3 and lines_of(box) == {"fleet.md": [2, 7, 8]}
+
+
+OTHER = {"mmsi": str(B["mmsi"]), "name": B["name"], "length_ft": 50}
+HELD = [   # what stands inside a record of the boat, and whether another boat's record is in it
+    ({"far": 1, "list": [{"id": id32("offer"), "name": "Full day"}]}, False),
+    ({"near": [{"deep": {"deeper": [OTHER]}}]}, True),
+    ({"near": [{"boat": B["name"], "count": 9}]}, True),
+    ({"text": json.dumps({"near": OTHER})}, True),
+]
+
+
+@pytest.mark.parametrize("inside, another", HELD)
+def test_third_review_2_one_check_for_json_csv_and_sqlite_before_a_record_goes(box, inside, another):
+    folder, worker = box / "CA" / "inputs", Unsigned(stores=["box-registry"])
+    row = {"name": A["name"], "uscg_doc": A["doc"], "note": f"the {A['name']} left at six"}
+    write_json(folder / "rows.jsonl", [{**row, "more": inside}, {"name": B["name"], "uscg_doc": B["doc"]}])
+    write_json(folder / "one.json", {**row, "more": inside})
+    with open(folder / "rows.csv", "w", encoding="utf-8", newline="") as handle:
+        import csv
+        csv.writer(handle).writerows([["name", "uscg_doc", "note", "more"], [*row.values(), json.dumps(inside)], [B["name"], B["doc"], "", ""]])
+    db = sqlite3.connect(folder / "rows.sqlite")
+    db.execute("CREATE TABLE rows(name TEXT NOT NULL UNIQUE, uscg_doc TEXT, note TEXT, more TEXT NOT NULL)")
+    db.executemany("INSERT INTO rows VALUES(?,?,?,?)", [(*row.values(), json.dumps(inside)), (B["name"], B["doc"], "", "{}")])
+    db.commit()
+    db.close()
+    for _ in range(2):   # and the same again while nobody has signed
+        done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+        db = sqlite3.connect(folder / "rows.sqlite")
+        table = db.execute("SELECT name,uscg_doc,note,more FROM rows ORDER BY rowid").fetchall()
+        db.close()
+        lines, sheet = [json.loads(x) for x in (folder / "rows.jsonl").read_text().splitlines()], (folder / "rows.csv").read_text().splitlines()
+        assert len(lines) == len(table) == len(sheet) - 1 == 1 + another and (folder / "one.json").exists() == another
+        assert holding(box, [A["name"] + '"', A["name"] + ",", A["name"] + " left", A["doc"]]) == []
+        assert (done["remaining"], bool(done["undecided"])) == (0, another)
+        if not another:
+            break   # the store has its receipt
+        assert {name for _, name in by_hand(box)} == {"rows.jsonl", "one.json", "rows.csv", "rows.sqlite"}
+        kept = {"uscg_doc": None, "name": "[erased boat]", "note": "the [erased boat] left at six", "more": inside}
+        assert lines[0] == kept and json.loads((folder / "one.json").read_text()) == kept and json.loads(table[0][3]) == inside, "the other boat's record is as it was"
+        assert table[0][0].startswith("[erased boat] ") and table[0][1:3] == (None, kept["note"]) and B["name"] in sheet[1]
+
+
+def test_third_review_2_rows_that_go_by_a_radio_number_or_a_trip_are_asked_the_same(box):
+    ais = box / "CA" / "ais"
+    state = State(ais / "state.sqlite")
+    for n, (mmsi, row) in enumerate([(A["mmsi"], {"vessel_id": A["id"]}), (A["mmsi"], {"kind": "drift"}), (A["mmsi"], {"near": [OTHER]}), (B["mmsi"], {"vessel_id": B["id"]})]):
+        state.db.execute("INSERT INTO events VALUES(?,?,?,?,?,?)", (f"event{n}", mmsi, "aisstream", T0, "2026", json.dumps(row)))
+    state.close()
+    evidence = box / "CA" / "schedule-evidence" / "evidence.sqlite3"
+    evidence.parent.mkdir()
+    db = sqlite3.connect(evidence)
+    db.executescript("CREATE TABLE boats(trip_id TEXT, boat_name TEXT); CREATE TABLE checks(trip_id TEXT, evidence_json TEXT); CREATE TABLE seen(mmsi INTEGER, vessel_id TEXT, call_sign TEXT)")
+    db.execute("INSERT INTO boats VALUES('t1',?)", (A["name"],))
+    db.executemany("INSERT INTO checks VALUES('t1',?)", [("{}",), (json.dumps({"beside": OTHER}),)])
+    db.executemany("INSERT INTO seen VALUES(?,?,?)", [(A["mmsi"], None, None), (A["mmsi"], B["id"], None), (NEW_MMSI, None, A["cs"]), (NEW_MMSI, None, None), (NEW_MMSI, B["id"], None)])
+    db.commit()
+    db.close()
+    worker = Unsigned(stores=["box-ais", "box-schedules"])
+    for _ in range(2):
+        done = erase.run("CA", worker, settle=0)["stores"]
+        db = sqlite3.connect(ais / "state.sqlite")
+        assert [(m, json.loads(r)) for m, r in db.execute("SELECT mmsi,row FROM events ORDER BY id")] == [(0, {"near": [OTHER]}), (B["mmsi"], {"vessel_id": B["id"]})]
+        db.close()
+        db = sqlite3.connect(evidence)
+        assert [json.loads(r) for (r,) in db.execute("SELECT evidence_json FROM checks")] == [{"beside": OTHER}]
+        assert db.execute("SELECT vessel_id FROM seen").fetchall() == [(B["id"],), (B["id"],)] and db.execute("SELECT COUNT(*) FROM seen WHERE mmsi=?", (A["mmsi"],)).fetchone() == (0,), "a radio number passes from one boat to the other"
+        db.close()
+        assert {s: (r["remaining"], r["undecided"] > 0) for s, r in done.items()} == {"box-ais": (0, True), "box-schedules": (0, True)}
+    assert {name for _, name in by_hand(box)} == {"state.sqlite", "evidence.sqlite3"}
 
 
 # ---------------------------------------------------------------- each collector is fed the boat again
@@ -696,8 +844,13 @@ def test_the_agent_runner_and_the_by_hand_ais_check_leave_it_out(listed, tmp_pat
     page = listed / "CA" / "http-cache" / "agent" / "page.html"
     page.parent.mkdir(parents=True)
     page.write_text(f"<h1>{A['name']}</h1>", encoding="utf-8")
+    (run.dir / "summaries").mkdir()
+    (run.dir / "summaries" / "batch-001.md").write_text(f"- {A['name']}: 40 ft\n- {B['name']}: 50 ft\n", encoding="utf-8")
+    for b, extra in ((A, {}), (B, {"remark": f"often beside the {A['name']}"})):
+        write_json(run.dir / "profiles" / f"{b['id']}.json", {"vessel_id": b["id"], "name": b["name"], **extra})
     osint.forget_listed("CA", run.dir)
-    assert not page.exists()
+    assert not page.exists() and (run.dir / "summaries" / "batch-001.md").read_text() == f"- [erased boat]: 40 ft\n- {B['name']}: 50 ft\n"
+    assert [json.loads(p.read_text()) for p in (run.dir / "profiles").iterdir()] == [{"vessel_id": B["id"], "name": B["name"], "remark": "often beside the [erased boat]"}], "another boat's profile stays"
     targets = tmp_path / "targets.json"
     write_json(targets, {"A": A["mmsi"]})
     with pytest.raises(SystemExit):

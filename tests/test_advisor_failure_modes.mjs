@@ -889,6 +889,32 @@ dbTest('second review, 6: a stop between any two steps leaves the waiting text w
   }
 });
 
+dbTest('third review, 5: only the note of this very try is cleared: a newer failure keeps its own, and no dead letter closes the text', async t => {
+  /** The queue delivers at once: between the send and the write after it, the turn has run. */
+  const l = await storageDown(t); await l.post(l.params(QUESTION)); const [id] = l.queue, {send} = l.env.ADVISOR_QUEUE; await assert.rejects(l.deliver(id), UNCHECKED);
+  const again = () => quiet(() => resumeUnchecked(l.env, {channelFor, handler: engineHandler}, true));
+  l.env.ADVISOR_QUEUE = {async send(m) { await send(m); for (let n = 0; n < MAX_ATTEMPTS; n++) await assert.rejects(l.deliver(id), UNCHECKED); }};
+  await again();
+  assert.deepEqual([l.row(id).status, l.row(id).error], ['queued', 'list-unchecked'], 'the newer note stands');
+  await l.deliver(id, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(id).status, l.handset], ['queued', []], 'so its dead letter closes nothing');
+
+  // An older copy of the text dies while the new one is still in the queue.
+  l.env.ADVISOR_QUEUE = {send}; await again(); assert.ok(!/^list-unchecked/.test(l.row(id).error)); const copies = l.queue.length;
+  await l.deliver(id, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(id).status, l.handset, l.queue.length], ['queued', [], copies], 'nor does that one');
+  await again(); assert.equal(l.queue.length, copies + 1);
+
+  // The check fails again just as an older copy is about to be closed.
+  l.sql.prepare('UPDATE advisor_messages SET error=NULL WHERE id=?').run(id); const db = l.env.DB, note = () => l.sql.prepare("UPDATE advisor_messages SET error='list-unchecked' WHERE id=?").run(id);
+  l.env.DB = {...db, prepare(q) { if (/SET status='failed'/.test(q)) note(); return db.prepare(q); }};
+  await l.deliver(id, ADVISOR_DLQ_NAME); l.env.DB = db; assert.deepEqual([l.row(id).status, l.handset], ['queued', []]);
+
+  // Two runs at once: each has a note of its own, and the first does not clear the second's.
+  let second = null; l.env.ADVISOR_QUEUE = {async send(m) { await send(m); if (!second) { second = 'running'; await again(); second = l.row(id).error; l.sql.prepare("UPDATE advisor_messages SET error='list-unchecked:another-try' WHERE id=?").run(id); } }};
+  await again(); assert.equal(l.row(id).error, 'list-unchecked:another-try'); assert.equal(second, 'list-requeued');
+  l.env.ADVISOR_QUEUE = {send}; l.down = false; await l.cron(); for (const m of l.queue) await l.deliver(m);
+  assert.deepEqual([l.row(id).status, l.row(id).error, l.handset], ['done', null, ['Sea Example is going out.']], 'one answer, whatever happened before');
+});
+
 dbTest('review 8: an opt-out counts at once and through the whole outage', async t => {
   const l = await storageDown(t);
   await l.post(l.params('ALTO')); const [id] = l.queue;
