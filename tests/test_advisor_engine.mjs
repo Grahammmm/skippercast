@@ -700,31 +700,46 @@ dbTest('an answer the model could not finish is never sent: the person gets the 
   }
 });
 
-// AGE-6621: the reply is the last step's text. A step before it may have sent the person to 911 and then looked something up.
-dbTest('what an earlier step said about 911 is never lost, however the turn ends', async () => {
+// AGE-6621: the reply is the last step's text. When a step before it, its first sentence or a part that the length limit takes off sends
+// the person to 911, the fixed 911 text goes out on its own, first (the consumer sends the action with key 'danger' before the rest).
+dbTest('what the model says about 911 is never lost, however the turn ends', async () => {
   const {emergency} = await import('../server/advisor/safety.ts');
-  const say = text => ({type: 'text', text}), help = emergency.en, SEAS = 'Seas 4 ft at 9 seconds, wind 12 kt.';
+  const say = text => ({type: 'text', text}), help = emergency.en, SEAS = 'Seas 4 ft at 9 seconds, wind 12 kt.', NO = 'Do not call 911. Wait for the swell to drop.';
   const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
   const use = (text, name = 'get_rules', input = {species: 'lingcod'}) => reply('tool_use', ...(text ? [say(text)] : []), {type: 'tool_use', id: 't1', name, input});
-  const told = use('Call 911 now. Put on your life jackets.'), down = {status: 500, body: {}};
-  for (const [name, responses, want, reviews] of [
-    ['a normal answer', [told, reply('end_turn', say(SEAS))], `${help} ${SEAS}`, ''],
-    ['an answer with 911 in it', [told, reply('end_turn', say('Stay on the line with 911.'))], 'Stay on the line with 911.', ''],
-    ['the Coast Guard only', [use('Radio the Coast Guard on channel 16.'), reply('end_turn', say(SEAS))], `${help} ${SEAS}`, ''],
-    ['a claim that help was called', [use("I've alerted the Coast Guard."), reply('end_turn', say(SEAS))], `${help} ${SEAS}`, ''],
-    ['two lookups later', [told, use('One more look.'), reply('end_turn', say(SEAS))], `${help} ${SEAS}`, ''],
-    ['cut off', [told, reply('max_tokens', say('The wind is'))], help, 'cut_off'],
-    ['refused', [told, reply('refusal')], help, 'cut_off'],
-    ['the API fails', [told, down], help, 'cut_off'],
-    ['too many lookups', [told, use('Looking.'), use('Looking.'), use('Looking.'), use('Still looking.')], `${help} Still looking.`, 'tool_loop'],
-    ['a review for a person', [use('Call 911 now.', 'escalate', {reason: 'needs_human'}), reply('end_turn', say('I passed this on.'))], help, 'needs_human'],
-    ['control: an ordinary lookup', [use('Checking the bar for you.'), reply('end_turn', say(SEAS))], SEAS, ''],
+  const told = use('Call 911 now. Put on your life jackets.'), down = {status: 500, body: {}}, seas = reply('end_turn', say(SEAS)), looking = use('Looking.');
+  const long = 'Put on your life jackets. '.repeat(40);
+  for (const [name, responses, want, reviews = '', language = 'en'] of [
+    ['a normal answer', [told, seas], [help, SEAS]],
+    ['an answer with 911 in it', [told, reply('end_turn', say('Stay on the line with 911.'))], [help, 'Stay on the line with 911.']],
+    ['the Coast Guard only', [use('Radio the Coast Guard on channel 16.'), seas], [help, SEAS]],
+    ['in Spanish', [use('Comunícate con la Guardia Costera de inmediato.'), reply('end_turn', say('Ponte el chaleco.'))], [emergency.es, 'Ponte el chaleco.'], '', 'es'],
+    ['a claim that help was called', [use("I've alerted the Coast Guard."), seas], [help, SEAS]],
+    ['two lookups later', [told, use('One more look.'), seas], [help, SEAS]],
+    ['an answer that takes it back', [told, reply('end_turn', say(NO))], [help, NO]],
+    ['a pause after it', [reply('pause_turn', say('Call 911 now. ')), seas], [help, `Call 911 now. ${SEAS}`]],
+    ['cut off', [told, reply('max_tokens', say('The wind is'))], [help], 'cut_off'],
+    ['refused', [told, reply('refusal')], [help], 'cut_off'],
+    ['the API fails', [told, down], [help], 'cut_off'],
+    ['too many lookups', [told, looking, looking, looking, use('Still looking.')], [help], 'tool_loop'],
+    ['first said beside the lookup too many', [looking, looking, looking, looking, use('Radio the Coast Guard now.')], [help], 'tool_loop'],
+    ['paused too often', Array(4).fill(reply('pause_turn', say('Call 911 now. '))), [help], 'cut_off'],
+    ['a review for a person', [use('Call 911 now.', 'escalate', {reason: 'needs_human'}), reply('end_turn', say('I passed this on.'))], [help], 'needs_human'],
+    ['its first sentence', [reply('end_turn', say(`Call 911 now. ${SEAS}`))], [help, `Call 911 now. ${SEAS}`]],
+    ['its last sentence, cut off by the length limit', [reply('end_turn', say(`${long}Call 911 now.`))], [help, long]],
+    ['control: an ordinary lookup', [use('Checking the bar for you.'), seas], [SEAS]],
+    ['control: the lookup too many', [looking, looking, looking, looking, use('Still looking.')], ['Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.'], 'tool_loop'],
   ]) {
-    const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
     seen(sql);
     const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, 'bilge pump cant keep up, stern is low'), {fetcher: api.fetcher}));
     assert.equal(api.remaining(), 0, name);
-    assert.deepEqual(texts(result), [want], name);
+    const all = result.actions.filter(a => a.type === 'send_text'), first = all.filter(a => a.key === 'danger'), rest = all.filter(a => !a.key && a.text);
+    // The separate text stands last in the list, so a retry finds every other text at its place.
+    assert.deepEqual([first.length, result.actions.at(-1).key], want[0] === emergency[language] ? [1, 'danger'] : [0, undefined], name);
+    const got = [...first, ...rest].map(a => a.text);
+    if (want.at(-1) === long) { assert.equal(got.length, 2, name); assert.ok(got[1].length < long.length && !got[1].includes('911'), name); want[1] = got[1]; }
+    assert.deepEqual(got, want, name);
     assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), reviews, name);
     assert.ok(result.actions.every(a => !a.acknowledge), name);
   }
