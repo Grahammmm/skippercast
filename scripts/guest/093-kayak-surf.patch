@@ -117,7 +117,7 @@
  import {coastSites,lookup,miles,reference,launches,headings,paddleCode,readSettings,paddleWindow,distinctSite} from './coast-names.js';
  import {weights} from './catalog/fishing-v1.js';
  import {readCurrent} from './current.js';
-@@ -121,6 +121,23 @@
+@@ -135,6 +135,23 @@
        visibility==null?tr('no complete estimate'):tr('model minimum {0} mi',mi(visibility))}${tr('. Check')} ${external('https://www.weather.gov/safety/fog-boating','fog')} ${tr('locally.')}</p>
      <small>${reading.place.station} · ${near(reading.miles)} ${tr('from launch. Regional forecast from')} ${hourLabel(plan.slot)} ${tr('through')} ${hourLabel(plan.back)} PT.</small>`;
  }
@@ -141,7 +141,7 @@
  function flowText(flow,now){
    if(flow===undefined)return tr('Checking the surface forecast…');
    if(!flow || flow.expires<=now)return tr('No recent surface estimate near launch.');
-@@ -196,9 +213,11 @@
+@@ -222,9 +239,11 @@
      }
      return request.flow;
    }
@@ -154,7 +154,7 @@
      if(!site){
        result.hideScore=true;
        const blocked=trip.spot.caution || trip.spot.unconfirmed;
-@@ -207,7 +226,7 @@
+@@ -233,7 +252,7 @@
        // move only put the launch out of range, keep the pin and deadline.
        const choose=c=>['#coast',blocked?c.id:trip.spot.id,'Kayak',trip.day,trip.slot,result.target].join(':')+
          (blocked?'':':'+paddleCode(c.own?'own':c.id,plan.range,plan.back,c.heading));
@@ -163,7 +163,7 @@
          <p>${moved?tr('You moved the pin. Check access, protected areas and the direction of open water at the new launch.'):
            tr(!blocked && trip.setup?'Your previous launch is unavailable for this spot.':'No confirmed launch here.')+
            ' '+tr('Check access and protected areas at the entry.')}</p>
-@@ -224,10 +243,10 @@
+@@ -250,10 +269,10 @@
      target=result.target;
      list=waterOptions(plan,target);
      if(observed && (observed.at>now || observed.at<=now-1800))observed=null;

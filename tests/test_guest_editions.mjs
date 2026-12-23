@@ -508,7 +508,7 @@ test('coastal dive comparisons use the guest chart and restrictions without prom
 
 test('a guest kayak link keeps its launch and returns with wind and visibility even beside a gap',async()=>{
   assert.ok(file('paddle'),'the kayak planner is packaged as an optional module');
-  const {paddlePlan,span,waterOptions}=await load('paddle');
+  const {paddlePlan,span,unlisted,waterOptions}=await load('paddle');
   const {lookup}=await load('coast-names');
   const {readTrip}=await load('coast');
   const {windowStart}=await load('day');
@@ -540,6 +540,16 @@ test('a guest kayak link keeps its launch and returns with wind and visibility e
   assert.ok(full.usable && full.wind.complete);
   assert.equal(full.visibility,1.2);
   assert.equal(full.wind.out?.at,back);
+
+  // The map says which places it held back and which lies just past the limit.
+  // After a full list of three the rest were never screened, so it says nothing of them.
+  const near=waterOptions(pick),none=unlisted(pick,near,[]);
+  assert.ok(near.length>3);
+  assert.deepEqual(none.withheld.map(p=>p.id).sort(),near.map(p=>p.id).sort());
+  assert.ok(none.outside.miles>pick.range);
+  const listed=unlisted(pick,near,near.slice(1,4));
+  assert.deepEqual(listed.withheld,[near[0]]);
+  assert.equal(listed.outside,undefined);
 });
 
 test('the regional forecast on a kayak pin includes the return block and no later hours',async()=>{
@@ -808,7 +818,9 @@ test('the picker and language install with Trip and visited coastal search and e
     match:key=>store.get(key)?.clone(),put:(key,response)=>store.set(key,response.clone())
   })};
   let online=false,bad=false;
-  const fetch=async url=>{
+  const pending=[];
+  const fetch=async (url,options)=>{
+    pending.push([url,options.priority,options.cache,options.credentials,options.redirect]);
     calls.push(url);
     if(!online)throw Error('Offline');
     if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
@@ -844,6 +856,15 @@ test('the picker and language install with Trip and visited coastal search and e
   }
   assert.deepEqual(calls,['estimated-central','seabed','estimated-central','coast-names','coast','coast-map','coast-dive','paddle'].map(id=>scope+file(id)));
   assert.equal((await get('estimated-north')).status,503);
+  assert.ok(pending.every(([,priority])=>priority==='auto'));
+  for(const [name,priority] of [['coasts/small/area-morro-bay','low'],['fish/mini/lingcod','low'],
+    ['coasts/area-morro-bay','auto'],['fish/studio/lingcod','auto']]){
+    const url=scope+'art/'+name+'.webp';
+    let response;
+    events.fetch({request:new Request(origin+url),respondWith:p=>{response=p;}});
+    assert.equal((await response).status,503);
+    assert.deepEqual(pending.at(-1),[url,priority,'no-cache','omit','error']);
+  }
   const reply=[];
   events.message({data:{region:'morro-bay',saved:222,attempt:3},source:{postMessage:value=>reply.push(value)},
     waitUntil:p=>{task=p;}});
@@ -1459,6 +1480,7 @@ test('reopen a trip without its fragment, reject a contradictory copy and omit p
   const {address,restoreLink}=await load('sharing');
   const trip={place:'morro-bay',mode:'Shore',day:'2026-12-18',slot:7,target:'surfperch',notes:'private'};
   const link=new URL(address(trip),'https://example.org');
+  assert.equal(link.pathname,'/');
   assert.equal(link.search,'?place=morro-bay&lang=en&card=Shore.2026-12-18.7.surfperch');
   const hash=link.hash;
   assert.equal(hash,'#seeDay:trip:Shore:2026-12-18:7:surfperch');
@@ -1630,6 +1652,13 @@ test('the score, its explanation and the map picker use the same forecast',async
   assert.match(copy(bay).detail,/Outer coast only/);
   assert.doesNotMatch(pier.detail,/Outer coast only/);
   assert.doesNotMatch(copy({...bay,closeUp:{letter:'S'}}).detail,/Outer coast only/);
+  // With its card closed, the only marker still carries its restriction into the picture.
+  const closed=(...pins)=>copy({...bay,pins:pins.map(p=>()=>p)});
+  const lone=closed({letter:'P',limited:true});
+  assert.equal(lone.limit,'Access only · mapped restriction');
+  assert.equal(lone.fishing,null);
+  assert.equal(closed({letter:'P',outside:true}).limit,'Outside this chart · access only');
+  for(const pins of [[{letter:'P'}],[{letter:'P',limited:true},{letter:'S'}]])assert.ok(!closed(...pins).limit);
   const {useSpanish}=await load('ui');
   try{
     useSpanish(await load('spanish'));
@@ -1816,6 +1845,12 @@ test('the new app loads its own stylesheet online and offline while guides keep 
   const css = await read(join(root,style));
   assert.equal(style,'style.' + createHash('sha256').update(css).digest('hex').slice(0,16) + '.css');
   assert.match(css,/\.days \[data-limited\] strong::before/);
+  // The marine alert must have a visible label beside the map time.
+  // A warning icon with a one-pixel label was easy to miss.
+  assert.match(css,/\.map-clock>\.sr\{position:static;[^}]*width:100%;height:auto/);
+  const chart=await read(join(root,file('map')));
+  assert.ok(chart.includes('Orange · surveyed rock') && chart.includes('Violet · estimated rock'));
+  assert.match(css,/\.heat-key i\.estimated\{background:#c294fb\}/);
   // A tab open before language detection still asks for this exact sheet.
   const prior='style.990a0791b4764a55.css';
   assert.ok(edition.staticFiles.includes(prior));
@@ -2011,6 +2046,28 @@ test('a current alert rates poorly without triggering a watch and expiry removes
     assert.ok(card.includes(fresh ? '1<em>/10</em></span><small>Marine alert' : '<em>Unavailable</em></span><small>Check conditions'));
     assert.doesNotMatch(card, /Guide only|Illustration|Sources &amp; limits/);
   }
+
+  // A caution sentence can survive while its event list disappears. That
+  // would raise the score in the picture and say no alert covered the trip.
+  const {warnings}=await load('views'),{copy}=await load('share-image');
+  const gale={name:'Gale Warning',from:t-7200,until:t+43200,expires:t+43200};
+  const water=hours.map(([h])=>[h,4,6,90,2,10,2,9,9000]);
+  const visit={...c,view:'trip',target:'reef-fish',now:saved,pack:{...pack,
+    points:{[place.point]:{windAt:saved,seaAt:saved,hours:water}}}};
+  for(const zone of pack.zones)zone.events=[gale];
+  const guest={...visit,r:outlook(visit)};
+  const detail=String(warnings(guest)).split('Other times')[0];
+  assert.match(detail,/PZZ645.*Gale Warning.*Listed event from.*PZZ670.*Gale Warning.*Listed event from/s);
+  assert.doesNotMatch(detail,/No listed alert overlaps/);
+  const fishing=String(trip(guest)).split('</button>').find(b=>b.includes('Fishing outlook'));
+  assert.match(fishing.replace(/<[^>]+>/g,''),/Fishing outlook\s+1\/10/);
+  const image=copy(guest);
+  assert.equal(image.fishing,1);
+  assert.match(image.message,/Gale Warning/);
+  for(const zone of pack.zones)zone.events=[];
+  const clear={...visit,r:outlook(visit)};
+  assert.ok(copy(clear).fishing>1);
+  assert.match(String(warnings(clear)),/No listed alert overlaps/);
 });
 
 // AGE-5688 (D19): the feeds are metric, the page is not. Chlorophyll keeps its scientific unit.
