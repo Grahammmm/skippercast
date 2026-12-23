@@ -493,7 +493,7 @@ export interface PageCopy {
   };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; tideHole: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
@@ -595,6 +595,7 @@ const PAGES_EN: PageCopy = {
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
   readingMissing: 'No current reading here. Check the station.',
+  tideHole: 'Some tide times may be missing. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -795,6 +796,7 @@ const PAGES_ES: PageCopy = {
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
   readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
+  tideHole: 'Pueden faltar horas de marea. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
