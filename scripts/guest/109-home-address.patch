@@ -1,0 +1,120 @@
+--- a/app.js
++++ b/app.js
+@@ -68,6 +68,14 @@
+ /** @type {import('../types/model.js').Profile} */
+ let profile={};
+ try{profile=readProfile();}catch{ /* Session-only. */ }
++// No worker covers the home address, so nothing there can be kept for later.
++// It shows only the list. A guest who already has a port or a saved trip goes
++// on to the app's own address. Back to the list itself stays.
++const front=location.pathname==='/',app='/rebuild-a/9ba2424af790d98fda2a/';
++if(front && history.state?.initialPlace!=='' && (profile.place || pinValue())){
++  location.replace(app+location.hash);
++  await new Promise(()=>{});
++}
+ /** @type {import('../types/model.js').State} */
+ const c = {
+   places: null, guide:null, place:null, area:null, pack:null, view:'places',
+@@ -164,5 +172,7 @@
+     }
+     if(data.saved===c.pack.saved && (data.attempt!=null || !saveNotice))offlineSave(data.ready===true,data.attempt);
+   });
+-  setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>{}), {once:true}));
++  // The first trip starts the worker. One started at the home address could
++  // take control before that trip arrives, and would never keep its forecast.
++  if(!front)setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>{}), {once:true}));
+ }
+@@ -184,7 +194,13 @@
+ // A directory link can change the fragment while those imports are in
+ // flight. Before the directory arrives, start() reads the latest URL.
+ window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
+-Promise.all([patient(placesURL).catch(()=>null),loadLanguage()]).then(([places,ready])=>{
++// A page kept for Back returns ready for another choice.
++if(front)window.addEventListener('pagehide',endChoice);
++Promise.all([patient(placesURL).catch(()=>null),loadLanguage().then(ready=>{
++  // The home address has one form in both languages.
++  if(front)history.replaceState(history.state,'','/'+location.hash);
++  return ready;
++})]).then(([places,ready])=>{
+   if(ready)return places?start(places):fail();
+   root.innerHTML=String(html`<main id="main" class="splash"><h1>SkipperCast</h1>
+     <p>No se pudo cargar la versión en español.</p>
+@@ -211,9 +227,9 @@
+   clearTimeout(timer);
+   timer=setTimeout(()=>{el.textContent='';},3300);
+ }
+-async function save(intent='edit') {
+-  if(!c.place)return;
+-  const next={place:c.place.id,mode:c.mode,target:c.target};
++async function save(intent='edit',place=c.place) {
++  if(!place)return;
++  const next={place:place.id,mode:c.mode,target:c.target};
+   try{
+     // Only a deliberate selection may replace an established home port.
+     // Another tab can pick one while this tab is still loading a link.
+@@ -521,7 +537,7 @@
+   const tab=incoming?.tab;
+   document.title=c.view==='places'?'SkipperCast · Fishing forecasts, tides and maps':nice(c.place)+' · '+screens[c.view][1]+' | SkipperCast';
+   if(spanish() || tab)document.title=(c.view==='places'?tr('Fishing in California'):nice(c.place)+' · '+tr(screens[tab||c.view][1]))+' | SkipperCast';
+-  pageLanguage(c);
++  if(!front)pageLanguage(c);
+   document.body.className=c.view==='places' ? 'picking':'';
+   const opening=c.view==='map' && root.querySelector('[data-plan-loading]');
+   root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews,!!tab));
+@@ -665,8 +681,10 @@
+   return guide?.species.some(s=>s.id===id && s.region_groups.includes(place.group));
+ }
+ function targetFor(place,id) {
+-  if(supportsTarget(c.guide,place,id))return id;
+-  return supportsTarget(c.guide,place,'reef-fish')?'reef-fish':'lingcod';
++  // The directory lists the same fish by coast before the guide arrives.
++  const fish=c.guide ?? {species:c.places?.targets ?? []};
++  if(supportsTarget(fish,place,id))return id;
++  return supportsTarget(fish,place,'reef-fish')?'reef-fish':'lingcod';
+ }
+ function selectTarget(value) {
+   c.target=value;
+@@ -721,6 +739,17 @@
+     clearTimeout(timer);
+     element('status').textContent=tr('Opening {0}…',nice(place));
+   }
++  if(front){
++    // Open the trip as a page of its own, where the worker can keep it.
++    await planner;
++    if(choice.signal.aborted)return;
++    c.target=targetFor(place,c.target);
++    await save('choose',place);
++    // Without a connection only this app's own worker can answer.
++    if(!navigator.onLine && !(await sw?.getRegistration(app))?.active?.scriptURL.endsWith(app+'sw.js'))throw Error('Offline');
++    if(!choice.signal.aborted)location.assign(planPath({...c,...firstWindow(nowSec()),place,view}));
++    return;
++  }
+   // Keep the directory usable even before the service worker takes over.
+   const timeout=AbortSignal.timeout(12000);
+   const signal=AbortSignal.any?.([choice.signal,timeout]) ?? timeout;
+@@ -823,6 +852,7 @@
+ async function route() {
+   refreshCoast=undefined;
+   const url=new URL(location.href);
++  if(front && url.hash.startsWith('#coast:'))return location.replace(app+url.hash);
+   const card=guestOnly && url.searchParams.has('card');
+   if(guestOnly && !card)readSailing(url);
+   c.fromCard=guestOnly && !card && history.state?.fromCard===true;
+@@ -841,7 +871,7 @@
+   courseFailure=incoming=c.itinerary=framed=tapped=undefined;
+   const guidePath=url.pathname.match(/\/ports\/([a-z-]+)$/)?.[1];
+   const explicit=guidePath || url.searchParams.get('place');
+-  const id=explicit ?? (history.state?.initialPlace ?? profile.place);
++  const id=explicit ?? (front?'':history.state?.initialPlace ?? profile.place);
+   const place=findPlace(id);
+   c.lost=guestOnly && !place && explicit!=null;
+   const v=guidePath?'port':url.searchParams.get('view');
+@@ -1060,7 +1090,7 @@
+       return;
+     case 'english': if(!fromAddress && !c.places)switchLanguage(location.href,'en');return;
+     case 'language':
+-      if(!fromAddress)switchLanguage(guestOnly && c.view!=='places' && !location.hash?path():location.href);
++      if(!fromAddress)switchLanguage(front || guestOnly && c.view!=='places' && !location.hash?path():location.href);
+       return;
+     case 'reload': location.reload(); return;
+     case 'retryMap': {
