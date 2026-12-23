@@ -142,7 +142,9 @@ Each hour counts the higher of NOAA and ECMWF for wind, gusts and seas; where
 one has no reading, the other's stands. An hour that lacks one of the three in
 both models is unchecked: it is named, and the trip is `unverified`, or `above
 limits` when another hour is over. A posted advisory, or fog or a thunderstorm
-in the forecast, also keeps a trip from being `within limits`.
+in the forecast, also keeps a trip from being `within limits`, and so does
+everything that takes a result away under the hour rule below. The alert opens with
+what holds the trip: NWS notices by name, then the entrance.
 
 The limits are the skipper's own (`web/trip-form.ts`): the form starts blank and
 suggests none. A blank limit needs no reading and is not judged, and every message
@@ -273,11 +275,11 @@ Morro Bay, and counts as if it does until it is answered.
   unmanned or unknown. A lifted restriction is sent until the day-before message, not after.
 - **No file, or no entry.** A failed fetch, or a file without a Morro Bay entry that can
   be read, changes nothing for 24 hours. From then on, and before the first read, a trip
-  can't be called within its limits. A restriction already in force stays. No alert says
-  yet that the file is missing.
+  can't be called within its limits, and the alert says that the entrance was not
+  checked. A restriction already in force stays.
 - **Our own estimate** (`barHours`) is read for every hour of the trip at the
   forecast point of the Morro Bay ramp, not at the water the trip fishes. A hazardous
-  hour blocks. An estimate that can't be judged is said and blocks nothing. The bar
+  hour blocks, and the alert says so first, with whom to ask. An estimate that can't be judged is said and blocks nothing. The bar
   note in today's alerts still reads the trip's own water.
 
 ## Model agreement

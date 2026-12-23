@@ -153,7 +153,10 @@ test('a saved-trip check keeps every older field and text byte for byte, and add
   for (const [name, input] of Object.entries(CASES)) {
     const assessment = assess(policy, input), {call: hourCall, entrance, ...old} = assessment;
     assert.equal(JSON.stringify(old), recorded[name].assessment, name);
-    assert.equal(policy.alertMessage(input[0], region, assessment, 'initial'), recorded[name].message, name);
+    // What holds the trip is said before the old text, and the old text stays.
+    const text = policy.alertMessage(input[0], region, assessment, 'initial').split('\n'), held = text.filter(line => /^(NWS:|entrance:)/i.test(line));
+    assert.equal(text.filter(line => !held.includes(line)).join('\n'), recorded[name].message, name);
+    assert.deepEqual(held, text.slice(1, 1 + held.length)); assert.equal(held.length, hourCall.blocks.filter(b => b === 'coast-guard' || b === 'entrance').length, name);
     assert.equal(policy.alertDecision(JSON.parse(recorded[name].assessment), assessment), null, name + ': no message goes out because of the new fields');
     assert.deepEqual(JSON.parse(JSON.stringify(hourCall)), hourCall, name + ': survives being stored');
     results[name] = hourCall.result ?? hourCall.blocks.join();

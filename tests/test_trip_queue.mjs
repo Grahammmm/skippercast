@@ -222,6 +222,11 @@ test('5,000 synthetic trips are enqueued in bounded batches, a few owners to a m
     const {value: {dead, stats}} = await quietly(() => drain(env, queue.messages().slice(0, 100 / OWNERS_PER_MESSAGE).map(m => m.body)));
     assert.equal(dead.length, 0);
     assert.equal(stats.batches, 100 / OWNERS_PER_MESSAGE);
+    // Two trips each for four owners don't fit one run's D1 queries: each run sends the rest on.
+    for (let sent = Math.ceil(2500 / OWNERS_PER_MESSAGE); sent < queue.messages().length;) {
+      const next = queue.messages().slice(sent).map(m => m.body); sent += next.length;
+      assert.ok(next.every(m => typeof m.after === 'string' && m.owners.length <= OWNERS_PER_MESSAGE)); assert.equal((await quietly(() => drain(env, next))).value.dead.length, 0);
+    }
   });
   assert.equal(count(sql, 'alert_events'), 200, 'every trip of every delivered owner was checked');
   sql.close();
