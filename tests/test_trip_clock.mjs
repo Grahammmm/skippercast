@@ -242,6 +242,100 @@ test('words that reached nobody are not "what was last sent": once push works ag
   assert.equal('unsent' in s.stored('alice'), false);
 });
 
+test('a day-before message that goes out late, on the trip\'s own day, is followed at once by what is new since', async t => {
+  for (const gale of [true, false]) await t.test(gale ? 'a new warning' : 'nothing new', async t => {
+    const s = clock(t, at('2027-02-11T23:45:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {created_at: '2027-02-09T18:00:00.000Z'});
+    s.pushStatus = 503; await s.tick(); assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['final', 'pending']]);
+    s.pushStatus = 201; s.pushes.length = 0;
+    if (gale) s.alerts[MARINE] = [notice('Gale Warning', MARINE, at('2027-02-12T05:00:00-08:00'), at('2027-02-12T20:00:00-08:00'))];
+    await s.tick(at('2027-02-12T00:00:00-08:00'));
+    const said = s.said('alice');
+    assert.deepEqual(said.map(e => [e.kind, e.status]), [['final', 'delivered'], ...gale ? [['retraction', 'delivered']] : []]);
+    if (gale) assert.match(said[1].message, /\nNWS: Gale Warning\.\n/);
+    assert.equal(s.pushes.length, gale ? 2 : 1); assert.equal('unsent' in s.stored('alice'), false);
+    await s.run(at('2027-02-12T02:00:00-08:00')); assert.equal(s.pushes.length, gale ? 2 : 1, 'and not again');
+  });
+});
+
+test('two checks at once and two phones: a phone never shows the old message after the new one', async t => {
+  for (const later of [1000, 0]) await t.test(later ? 'a second later' : 'in the same millisecond', async t => {
+    const now = at('2027-02-11T18:00:00-08:00'), s = clock(t, now - TICK), {useBucket} = await import('../server/feeds.ts');
+    s.trip('alice', '2027-02-12', 7, 13); await s.tick();
+    s.sql.exec("INSERT INTO subscriptions SELECT id||'-2',owner,endpoint||'-2',p256dh,auth,created_at FROM subscriptions");
+    s.set(now); useBucket(s.env);
+    // The evening message has reached one phone when a warning comes out and a second check runs from start to end.
+    let claims = 0;
+    const DB = {batch: list => s.env.DB.batch(list), prepare: query => { const q = s.env.DB.prepare(query), {run} = q;
+      if (query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) q.run = async function () {
+        if (++claims === 2) { s.alerts[MARINE] = [notice('Gale Warning', MARINE, now, now + 24 * HOUR)]; await checkOwnerTrips(s.env, 'alice', now + later); }
+        return run.call(q);
+      }; return q; }};
+    await checkOwnerTrips({...s.env, DB}, 'alice', now);
+    assert.equal(claims, 2); assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered'], ['retraction', 'delivered']]);
+    const got = phone => s.sql.prepare("SELECT e.kind FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.subscription_id=? AND e.kind<>'initial' ORDER BY r.rowid").all(phone).map(r => r.kind);
+    assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']]);
+    await s.run(now + 4 * TICK); assert.deepEqual([got('sub-alice'), got('sub-alice-2')], [['final', 'retraction'], ['retraction']], 'nor later');
+  });
+});
+
+test('after a step back, a trip with a blank limit or a return the next day is checked, and never called within', async t => {
+  // The trip form's version lets a limit be blank; its columns stay when its code is taken back.
+  const blank = "ALTER TABLE trips ADD g real; UPDATE trips SET g=NULL; ALTER TABLE trips DROP COLUMN gust_limit; ALTER TABLE trips RENAME COLUMN g TO gust_limit";
+  for (const [name, start, end, sql, words] of [['blank gust limit', 7, 13, blank, 'A limit is blank and was not judged'], ['overnight', 18, 5, '', 'Only the hours until midnight were checked'], ['neither', 7, 13, '', null]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end); if (sql) s.sql.exec(sql);
+    await s.run(at('2027-02-11T19:00:00-08:00'));
+    const said = s.said('alice'); assert.deepEqual(said.map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered']]);
+    for (const {message} of said) {
+      assert.equal(/within limits|Within your/.test(message), words === null, message);
+      if (words) { assert.ok(message.includes("We can't call this trip within your limits. ") && message.includes(words), message); assert.match(message, /Wind 5\.0 kt; gust 7\.0 kt/); }
+    }
+    s.wind = () => 40; await s.run(at('2027-02-11T21:00:00-08:00')); assert.match(s.said('alice').at(-1).message, /above limits/, 'over a limit that is set is still said');
+  });
+});
+
+test('the last hour of a trip still ahead is not taken for overnight, and an overnight trip saved on the water is still not within', async t => {
+  await t.test('an ordinary trip with a planned return at 13:30', async t => {
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {plan: JSON.stringify({window: {return_by: '13:30'}})});
+    await s.run(at('2027-02-12T13:00:00-08:00')); const before = s.said('alice').length;
+    // From 2 pm it blows and an advisory starts: after the trip, so none of its business.
+    s.wind = e => e >= at('2027-02-12T14:00:00-08:00') ? 40 : 5; s.alerts[MARINE] = [notice('Gale Warning', MARINE, at('2027-02-12T14:00:00-08:00'), at('2027-02-12T23:00:00-08:00'))];
+    await s.run(at('2027-02-12T13:45:00-08:00')); assert.equal(s.said('alice').length, before, s.said('alice').at(-1).message);
+  });
+  await t.test('overnight, saved after launch', async t => {
+    const s = clock(t, at('2027-02-12T19:05:00-08:00')); s.trip('alice', '2027-02-12', 18, 5);
+    await s.run(at('2027-02-12T19:45:00-08:00')); const said = s.said('alice'); assert.ok(said.length > 0);
+    for (const {message} of said) { assert.doesNotMatch(message, /within limits|Within your/); assert.ok(message.includes('Only the hours until midnight were checked'), message); }
+  });
+});
+
+test('a message about missing chop that may have got out is tried again, not sent anew, when more of it goes missing', async t => {
+  const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 5}); await s.tick();
+  let gone = []; const {RAW} = await import('../server/feeds.ts'), get = s.env.FEEDS.get;
+  s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+    for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.wind_wave_height.map((n, i) => gone.includes(new Date(h.time[i] * 1000 - 8 * HOUR).getUTCHours()) ? null : n);
+    return v; }}; };
+  s.pushStatus = 503; gone = [9]; await s.run(s.now + 2 * TICK);
+  gone = [7, 8, 9, 10, 11, 12, 13]; await s.run(s.now + 2 * TICK);
+  assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'pending']]);
+  s.pushStatus = 201; await s.run(s.now + 4 * TICK);
+  assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]);
+  // Told once: a third state of the same gap is no news.
+  gone = [9, 10]; await s.run(s.now + 2 * TICK); assert.equal(s.said('alice').length, 2);
+});
+
+test('a missed report that is read in the app is told: the next check does not start again', async t => {
+  const day = '2027-02-11', s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
+  await s.tick(); s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'))]; s.pushStatus = 500;
+  await s.run(at(day + 'T06:00:00-08:00'));
+  const read = async kind => { const {id} = s.sql.prepare('SELECT id FROM alert_events WHERE kind=?').get(kind), app = new Hono(); app.use('*', async (c, next) => { c.set('owner', 'alice'); await next(); }); app.route('/', routes);
+    assert.equal((await app.request('https://skippercast.test/api/events/ack', {method: 'POST', body: JSON.stringify({id}), headers: {'Content-Type': 'application/json'}}, s.env)).status, 200); };
+  // The day-before message was reported as missed since: reading the old one is not reading the report.
+  await read('final'); assert.equal(s.stored('alice').unsent, true);
+  await read('missed-final'); assert.equal('unsent' in s.stored('alice'), false);
+  s.pushStatus = 201; s.pushes.length = 0; await s.run(at(day + 'T09:00:00-08:00'));
+  assert.equal(s.pushes.length, 0, 'nothing new to say');
+});
+
 test('a day-before message that went out, or stands in the app, is what was last sent', async t => {
   for (const phone of [true, false]) await t.test(phone ? 'by push' : 'in the app', async t => {
     const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-11', 7, 13);

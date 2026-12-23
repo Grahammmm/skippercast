@@ -6,6 +6,16 @@ import {expect, test} from '@playwright/test';
 // A retained trace would hold the response body.
 test.use({trace: 'off'});
 
+test('the audit that names boats is not served, and the research pages that linked it still open', async ({request}) => {
+  for (const path of ['/data/ais-evidence.json', '/data/ais-evidence.json?v=1', '/data/charter-grounds.json', '/data/daily-evidence.json'])
+    expect((await request.get(path, {maxRedirects: 0})).status(), path).toBe(404);
+  for (const path of ['/sources', '/commercial-ais.html', '/species-research.html', '/data/commercial-ais-metadata.json', '/data/commercial-ais-effort.geojson']) {
+    const response = await request.get(path, {maxRedirects: 0});
+    expect(response.status(), path).toBe(200);
+    expect(await response.text(), path).not.toContain('ais-evidence.json');
+  }
+});
+
 test('the Bing verification file is served as XML at the exact root URL', async ({request}) => {
   const response = await request.get('/BingSiteAuth.xml', {maxRedirects: 0});
   expect(response.status()).toBe(200);

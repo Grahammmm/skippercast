@@ -158,6 +158,14 @@ Four things never change that answer; the message says each beside it:
 - **Long swell.** From 15 s the message gives the longest period and says to watch
   shallow reef.
 
+A gap that opens is news: an hour that can't be checked any more, or fog,
+thunderstorms or the swell period no longer looked at, sends an alert update. A
+note that goes away doesn't. Chop counts as such a gap when the last answer had it
+for every hour and the trip has a chop limit. Between some hours and none nothing
+is news, because that changes from run to run. The weekend list on the saved
+trips page shows the season line, the hours not checked and these notes beside the
+answer.
+
 Separately, when the wave-model height and period for the
 same model and hour reach `LONG_PERIOD_SWELL` (`web/score.ts`: 2.5 ft at 15 s),
 the assessment adds a hazard note naming the earliest such local hour in the
