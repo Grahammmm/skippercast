@@ -16,7 +16,7 @@
 // forgetContact. A handler that throws is retried with backoff; after
 // max_retries (scripts/wrangler_config.mjs ADVISOR_QUEUES) Cloudflare moves the
 // message to the dead-letter queue, whose consumer marks it failed and sends
-// the contact one apology an hour at most.
+// the contact an apology, one for all texts that came before it.
 //
 // AGE-6621: whoever writes a row 'sending' holds its claim (send_until) and may
 // hand the text to the provider for SEND_MS, no longer: channels/claim.ts checks
@@ -143,7 +143,6 @@ export const ADVISOR_DLQ_NAME = 'skippercast-advisor-dlq';
 
 export const TURN_TIMEOUT_MS = 45000;          // 01 § request flow: hard stop per message
 export const TIMEOUT_RETRY_SECONDS = 20;
-export const ERROR_NOTICE_MS = 60 * 60000;     // one apology per contact per hour
 export const MAX_BODY = 4000;                  // 02 § advisor_messages.body
 // TA-A6: the consumer's own texts come from catalog/advisor/strings.json in the contact's language; these are the English ones.
 export const WARM_UP_TEXT = t('en', 'warming_up');
@@ -158,6 +157,7 @@ export const SEND_SKEW_MS = 5000;              // another worker's clock may be 
 export const STOP_POLL_MS = 500;
 const DANGER_TRIES = 3;                       // a refused 911 text, tried again before the answer
 const DANGER_RETRY_MS = 2000;
+const NOT_OUT = '911-not-out';
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
 // ADVISOR_QUEUES), so the fourth delivery is the last: it always runs the handler.
@@ -218,11 +218,24 @@ async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boo
   return adapter?.name === 'bluebubbles' && (await relayState(env))?.state === 'down';
 }
 
-/** Claim an existing row for another try, until `until`. False when its status moved on or an earlier sender may still be sending it. */
+// AGE-6621: an apology covers every text the person sent before it. Each message has an apology row of its own, so a held one asks here,
+// in the statement that claims it, for the others: two workers, or a worker and the cron, cannot both find none. One that was refused or
+// may be lost covers nothing.
+const OTHER_APOLOGY = "SELECT 1 FROM advisor_messages o WHERE o.contact_id=advisor_messages.contact_id AND o.intent='apology'";
+const COVERED = `EXISTS (${OTHER_APOLOGY} AND o.status='sent' AND o.sent_at>=(SELECT i.created_at FROM advisor_messages i WHERE i.id=advisor_messages.in_reply_to))`;
+
+/**
+ * Claim an existing row for another try, until `until`. False when its status moved on or an earlier sender may still be sending it.
+ * A held apology also waits while another one is on its way to the same person, and is `dropped` once one covers it.
+ */
 async function claimRow(db: D1Database, deps: ConsumerDeps, id: string, from: 'failed' | 'held', until: number): Promise<boolean> {
-  const r = await db.prepare("UPDATE advisor_messages SET status='sending',error=NULL,send_until=? WHERE id=? AND status=? AND (send_until IS NULL OR send_until<?)")
-    .bind(isoAt(until), id, from, isoAt(clock(deps) - SEND_SKEW_MS)).run();
-  return (r.meta.changes ?? 0) > 0;
+  const over = isoAt(clock(deps) - SEND_SKEW_MS), alone = from === 'held';
+  const r = await db.prepare(`UPDATE advisor_messages SET status='sending',error=NULL,send_until=? WHERE id=? AND status=? AND (send_until IS NULL OR send_until<?)
+    ${alone ? `AND (intent IS NOT 'apology' OR NOT (${COVERED} OR EXISTS (${OTHER_APOLOGY} AND o.status='sending' AND o.send_until>=?)))` : ''}`)
+    .bind(isoAt(until), id, from, over, ...(alone ? [over] : [])).run();
+  if (r.meta.changes) return true;
+  if (alone) await db.prepare(`UPDATE advisor_messages SET status='dropped',error='covered' WHERE id=? AND status='held' AND intent='apology' AND ${COVERED}`).bind(id).run();
+  return false;
 }
 
 /**
@@ -312,33 +325,39 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  *   none -> 'held' while the relay is down, or while the 911 text of the same message is not out (AGE-6621), whatever the caller
  *           knew: sent later by releaseHeld, after that text; never for a send the private preview refuses
  *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (another delivery is sending it, or died doing so) -> skipped;
- *   'failed' -> sent again.
+ *   'failed' -> sent again, or 'held' like a new one, with this try's text.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
+ * `shared`: an apology that others may cover (claimRow). It is written 'held' and claimed from there, so when it has to wait for
+ * another one, or this worker dies, releaseHeld decides.
  * `insteadUntil`: this text names 911 itself and has reserved the message's 911 text until then (reserveDanger), its own time limit too.
  */
 async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, key: number | string,
-  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null; insteadUntil?: number}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
+  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null; insteadUntil?: number; shared?: boolean}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
   const db = env.DB!, id = await outboundId(inId, key);
   // Only the turn that confirms a STOP sends with 'stopped' in hand: its text goes last.
   if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
   const at = iso(deps), until = content.insteadUntil || clock(deps) + SEND_MS;
-  const body = content.text == null ? null : content.text.slice(0, MAX_BODY);
+  const body = content.text == null ? null : content.text.slice(0, MAX_BODY), media = content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null;
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
   const existing = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
+  if (existing && existing.status !== 'failed') return false;
+  // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
+  const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
+    : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, inId) ? '911-first' : null;
+  const waits = held ?? (content.shared ? 'apology-first' : null);
   if (existing) {
-    if (existing.status !== 'failed' || !await claimRow(db, deps, id, 'failed', until)) return false;
+    // Refused before: a second delivery may send it again while the cron is still sending the 911 text.
+    if (waits) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=? WHERE id=? AND status='failed'").bind(waits, body, media, id).run();
+    else if (!await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
-    // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
-    const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
-      : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, inId) ? '911-first' : null;
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
-    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until)
-      SELECT ?,?,'out',?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
+    const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,intent,status,error,in_reply_to,created_by,created_at,send_until)
+      SELECT ?,?,'out',?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
+      .bind(id, contact.id, contact.channel, body, media, key === 'error' ? 'apology' : null, waits ? 'held' : 'sending', waits, inId, content.createdBy ?? null, at, waits ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return false;   // a concurrent delivery got there first, or the contact is gone
-    if (held) { advisorLog('warn', 'advisor_send_held', {reason: held}); return false; }
   }
+  if (held || (waits && !await claimRow(db, deps, id, 'held', until))) { advisorLog('warn', 'advisor_send_held', {reason: waits}); return false; }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
   const sent = await recordResult(db, deps, id, result, until);
@@ -397,7 +416,7 @@ async function holdRefused(db: D1Database, inId: string): Promise<void> {
 }
 
 /**
- * Before another text goes in place of a refused 911 text: take that text's claim, so that no cron tick or other delivery sends it
+ * Before another text goes ahead of a refused 911 text: take that text's claim, so that no cron tick or other delivery sends it
  * until then. Returns that time, or 0 when somebody is sending it right now. Its status stays, so if this worker dies the claim
  * runs out and the 911 text is where it was.
  */
@@ -409,8 +428,8 @@ async function reserveDanger(db: D1Database, deps: ConsumerDeps, inId: string): 
 }
 
 /**
- * The other text is out, so the 911 text never comes after it. If not, or if nobody knows, the 911 text is free again: twice is
- * better than never.
+ * `out`: the apology is out in its place, so the 911 text never comes after it. If not, or if nobody knows, the 911 text is free
+ * again: twice is better than never.
  */
 async function endReserve(db: D1Database, inId: string, until: number, out: boolean): Promise<void> {
   await db.prepare(`UPDATE advisor_messages SET send_until=NULL${out ? ",status='dropped'" : ''} WHERE id IN (?,?,?) AND send_until=?`).bind(...await dangerIds(inId), isoAt(until)).run();
@@ -444,19 +463,19 @@ async function sayDanger(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
       } else if (status === 'sending') {
         const dead = await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL,send_until=NULL WHERE id=? AND status='sending' AND send_until<?").bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
         if (dead.meta.changes) break;
-        if (waited > SEND_MS + SEND_SKEW_MS) throw Error('911-not-out');   // yet another delivery is sending it
+        if (waited > SEND_MS + SEND_SKEW_MS) throw Error(NOT_OUT);   // yet another delivery is sending it
         waited += STOP_POLL_MS;
         await sleep(deps, STOP_POLL_MS);
       } else {
         if (!status || ++refused >= DANGER_TRIES) {   // no row: the contact is gone
           if (channelOf(env, deps, contact)?.name === 'bluebubbles') await holdRefused(db, inId);
-          throw Error('911-not-out');
+          throw Error(NOT_OUT);
         }
         await sleep(deps, DANGER_RETRY_MS);
       }
     }
   }
-  throw Error('911-not-out');
+  throw Error(NOT_OUT);
 }
 
 /** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
@@ -1042,11 +1061,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
 
   // AGE-6621: someone may be in danger. The 911 text waits for no photo, cap or model; the turn then goes on as usual.
   const alarm = await alarmFor({env, contact, message: row});
-  if (alarm) {
-    // Held by an earlier try: the relay may be back by now, and the cron comes only every 15 minutes.
-    const waits = await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE id IN (?,?,?) AND status='held'").bind(...await dangerIds(id)).first();
-    out.sends += waits ? (await dangerFirst(env, deps, contact, id)).sends : await sendText(env, deps, contact, id, 'danger', alarm);
-  }
+  // Held by an earlier try, also for danger that only the model saw: the relay may be back by now, and the cron comes only every 15 minutes.
+  const waits = contact.status === 'active' && await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE id IN (?,?,?) AND status='held'").bind(...await dangerIds(id)).first();
+  if (waits) out.sends += (await dangerFirst(env, deps, contact, id)).sends;
+  else if (alarm) out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
 
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
   // nothing holds up its confirmation (AGE-6621).
@@ -1070,6 +1088,20 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     }
   }
 
+  // A try failed, and the model may be down for minutes: say so now, once, and where to go in danger (AGE-6621). Not when no
+  // other try follows (runInline, so in the web chat), in public, or to someone who opted out.
+  // `answered`: an answer is there and only the 911 text is not out. Once that is, this text has nothing to add.
+  const stillWorking = async (answered = false): Promise<void> => {
+    if (deps.redelivers === false || contact.status !== 'active' || isStop(row) || row.channel === 'instagram_comment') return;
+    const danger = await dangerOrClaim(env, deps, contact, id);
+    out.sends += danger.sends;
+    // This text is worth nothing later, so it does not wait: not behind the relay, nor behind somebody who is sending the 911 text.
+    if (danger.state === 'held' || (danger.state === 'refused' && !danger.until)) return;
+    if (answered && danger.state === 'out' && danger.sends) return;
+    // Refused once more, it goes first, for it names 911 too. The 911 text is still tried again after it.
+    try { out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working'), insteadUntil: danger.until})); }
+    finally { if (danger.until) await endReserve(db, id, danger.until, false); }
+  };
   const handler = deps.handler ?? warmUpHandler;
   let result: EngineResult | typeof TIMED_OUT;
   try {
@@ -1077,6 +1109,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   } catch (error) {
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
+    await stillWorking();
     advisorLog('error', 'advisor_turn_failed', {attempt: message.attempts, reason: why});
     message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
     out.retried++; turn(env, started, deps, message, 'error', 'retried'); return;
@@ -1085,12 +1118,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     if ((message.attempts ?? 1) <= 1) {
       // First attempt over the hard stop: tell the person, retry once (01 § request flow).
       await setStatus(db, id, 'queued', ['processing'], 'timeout');
-      if (contact.status === 'active') {
-        const danger = await dangerFirst(env, deps, contact, id);
-        out.sends += danger.sends;
-        // Without its 911 text the retry comes first: this one is worth nothing later.
-        if (danger.state === 'none' || danger.state === 'out') out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
-      }
+      await stillWorking();
       advisorLog('warn', 'advisor_turn_timeout', {attempt: message.attempts});
       message.retry({delaySeconds: TIMEOUT_RETRY_SECONDS});
       out.retried++; turn(env, started, deps, message, 'timeout', 'timeout'); return;
@@ -1107,7 +1135,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   try {
     // The person has the 911 text by now, so the answer keeps only what it adds: the model is told to start with that text. An emptied
     // text keeps its place, so a retry finds the others under the same id.
-    const help = alarm ?? actions.flatMap(action => action?.type === 'send_text' && action.key === 'danger' ? [action.text] : [])[0];
+    // The model may see danger that the words miss (engine.ts). Another try of this message may not say so again, so its row counts too,
+    // unless a STOP came in between: with 'stopped' in hand it would pass for the confirmation (deliver).
+    const help = alarm ?? actions.flatMap(action => action?.type === 'send_text' && action.key === 'danger' ? [action.text] : [])[0]
+      ?? (contact.status === 'active' ? (await db.prepare('SELECT body FROM advisor_messages WHERE id=?').bind(await outboundId(id, 'danger')).first<{body: string | null}>())?.body : null);
     sends = help ? (await sayDanger(env, deps, contact, id, help)).sends : 0;
     sends += await applyActions(env, deps, contact, row, help ? actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action) : actions);
   }
@@ -1115,6 +1146,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     // Partway through: every applied action is idempotent, so the retry resumes safely.
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
+    if (why === NOT_OUT) await stillWorking(true);   // nothing of the answer is out: it waits for the 911 text
     advisorLog('error', 'advisor_apply_failed', {attempt: message.attempts, reason: why});
     message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
     out.retried++; turn(env, started, deps, message, intent, 'retried', actions.length); return;
@@ -1164,35 +1196,31 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
 }
 
 /**
- * The apology text, at most once per contact per hour, or per message that may mean danger: claimed atomically on
- * advisor_contacts.last_error_notice_at, then sent through the same idempotent
- * outbound row (key 'error'). Never to a stopped or blocked contact, and not
- * while replies are switched off. The message's own 911 text goes first; when
- * that is refused once more, the apology goes in its place, for it names 911 too.
+ * The apology text, unless one that went out since this message came in
+ * covers it, or one on its way will (`shared`, claimRow; AGE-6621). Sent
+ * through the same idempotent outbound row (key 'error'). Never to a stopped
+ * or blocked contact, and not while replies are switched off. The message's
+ * own 911 text goes first; when that is refused once more, the apology goes in
+ * its place, for it names 911 too, whatever others say. In the web chat each
+ * request shows its own.
  */
 async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, row: AdvisorMessageRow): Promise<boolean> {
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
-  if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
-  const db = env.DB!;
-  let danger = await dangerFirst(env, deps, contact, row.id), until = 0;
-  const now = clock(deps);
-  const claim = await db.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
-    .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
-  // Someone who may be in danger is told to call 911 again even within that hour: their 911 text may not have arrived (AGE-6621).
-  if (!claim.meta.changes && danger.state === 'none' && !await alarmFor({env, contact, message: row})) return false;
-  // Refused. If a cron tick or another delivery is sending it by now, that decides.
-  for (let n = 0; n < DANGER_TRIES && danger.state === 'refused' && !(until = await reserveDanger(db, deps, row.id)); n++) danger = await dangerFirst(env, deps, contact, row.id);
+  const adapter = channelOf(env, deps, contact);
+  if (previewBlocks(env, adapter)) return false;   // slice P2: only the web chat hears an apology
+  const db = env.DB!, danger = await dangerOrClaim(env, deps, contact, row.id);
   let sent = false;
-  try { sent = await sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel), insteadUntil: until}); }
-  finally { if (until) await endReserve(db, row.id, until, sent); }
+  try {
+    sent = await sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel), insteadUntil: danger.until, shared: !danger.until && adapter?.name !== 'web'});
+  } finally { if (danger.until) await endReserve(db, row.id, danger.until, sent); }
   return sent;
 }
 
 /**
  * Dead-letter consumer: a message lands here after max_retries failed turns.
  * Every message is acknowledged; its inbound row is marked failed and the
- * contact gets the apology (throttled hourly), but not for a STOP. Counts are logged, never ids.
+ * contact gets the apology, but not for a STOP. Counts are logged, never ids.
  */
 export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessage>, env: Env, deps: ConsumerDeps = {}): Promise<{dead: number; failed: number; apologies: number}> {
   let failed = 0, apologies = 0;
@@ -1228,7 +1256,7 @@ export async function runInline(env: Env, messageId: string, deps: ConsumerDeps 
   const batch = {queue: ADVISOR_QUEUE_NAME, messages: [message], ackAll() {}, retryAll() { retried = true; }} as unknown as MessageBatch<AdvisorMessage>;
   // TA-C4: nothing re-delivers an inline message, so a failed download is final at once.
   // TA-M1: nor can it wait for the media job's public.jpg (derivedWaits 0).
-  const result = await consumeAdvisor(batch, env, {mediaRetries: 0, derivedWaits: 0, ...deps});
+  const result = await consumeAdvisor(batch, env, {mediaRetries: 0, derivedWaits: 0, redelivers: false, ...deps});
   if (retried) {
     const dead = await consumeAdvisorDeadLetters({...batch, queue: ADVISOR_DLQ_NAME} as MessageBatch<AdvisorMessage>, env, deps);
     result.failed += dead.failed; result.sends += dead.apologies;
@@ -1249,6 +1277,19 @@ async function dangerFirst(env: Env, deps: ConsumerDeps, contact: AdvisorContact
     advisorLog('error', 'advisor_danger_not_out', {reason: reason(error)});
     return {sends: 0, state: await dangerWaits(db, inId) ? 'refused' : 'out'};
   }
+}
+
+/**
+ * Before a text that names 911 itself: the message's 911 text. Refused, its claim, held until `until`, and that text may go. If a
+ * cron tick or another delivery is sending the 911 text by then, that decides. `refused` without a claim: it is still being sent.
+ */
+async function dangerOrClaim(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<{sends: number; state: 'none' | 'out' | 'held' | 'refused'; until: number}> {
+  let danger = await dangerFirst(env, deps, contact, inId), sends = danger.sends, until = 0;
+  for (let n = 0; n < DANGER_TRIES && danger.state === 'refused' && !(until = await reserveDanger(env.DB!, deps, inId)); n++) {
+    danger = await dangerFirst(env, deps, contact, inId);
+    sends += danger.sends;
+  }
+  return {sends, state: danger.state, until};
 }
 
 export interface ReleaseResult {released: number; failed: number; aged: number; skipped: string | null}
@@ -1294,7 +1335,7 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
       if (said.state === 'held' || said.state === 'refused') { waiting.add(message); continue; }
     }
     const until = clock(deps) + SEND_MS;
-    if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it, or it is the 911 text, just sent
+    if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it, it is the 911 text, just sent, or another apology covers it
     if (!contact || contact.status !== 'active') {
       await recordResult(db, runDeps, row.id, {providerId: null, status: 'failed', error: contact ? contact.status : 'no-contact'}, until); out.failed++; continue;
     }
