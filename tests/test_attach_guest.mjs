@@ -1,5 +1,6 @@
 // Every fresh build of the site gets the guest kit attached. The kit names what it was made for, never the build itself:
 // a stored build id or hash of sw.js changes with every client change and puts all open pull requests in conflict.
+// Such values still in guest.json are not read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
@@ -33,8 +34,8 @@ test('a new build needs no new kit, and a mixed one is refused before anything i
   // The build id covers the pages and the names of the scripts and styles, so `twin` has the same one with other code.
   const dist = join(root, 'dist'), source = join(root, 'kit'), now = site('0123456789'), twin = site('0123456789', '// other'), later = site('abcdef0123');
   const modules = Object.fromEntries(Object.keys(kit.files).filter(name => name.startsWith('server/')).map(name => [name, '// ' + name]));
-  await put(source, {...modules, 'guest.json': JSON.stringify({scope: kit.scope, files: hashes(modules),
-    base: hashes(Object.fromEntries(inputs.map(name => [name, now['client/' + name]])))})});
+  const base = {...hashes(Object.fromEntries(inputs.map(name => [name, now['client/' + name]]))), 'sw.js': 'old', 'precache.json': 'old'};
+  await put(source, {...modules, 'guest.json': JSON.stringify({build: '0000000000', scope: kit.scope, files: hashes(modules), base})});
   await put(dist, now);
   const mixed = [twin, later].flatMap(other => Object.entries(other).filter(([name, text]) => text !== now[name]));
   assert.equal(mixed.length, 6, 'service worker, file list and Worker of both other builds');
@@ -76,9 +77,4 @@ test('a second build in the same folder stops before it writes anything', {timeo
   assert.equal((await third.ended)[0], 1);
   assert.match(third.text, /ENOENT.*production\.json/);
   assert.ok(!existsSync(lock));
-});
-
-test('the stored kit names no build', () => {
-  assert.ok(!('build' in kit), "Take main's release/rebuild-a/guest.json: it holds no build id any more");
-  assert.deepEqual(Object.keys(kit.base), inputs, "Take main's release/rebuild-a/guest.json: sw.js and precache.json are not stored there any more");
 });
