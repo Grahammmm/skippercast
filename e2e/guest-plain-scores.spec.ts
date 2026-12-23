@@ -86,3 +86,85 @@ test('a slow or lost reasons file leaves the rules open, and the reasons follow 
   await expect(rules).not.toHaveAttribute('open');
   expect(await dialog.evaluate(e => e.contains(document.activeElement)), 'the keyboard stays in the sheet').toBe(true);
 });
+
+const SHORE = '#coast:g1872399:Shore:2026-12-18:7:surfperch', BOAT = '#coast:g271081:Boat:2026-12-18:7:reef-fish';
+const FALLBACK = 'Without wave and rain readings, shore comfort is limited to 5/10.';
+/** Shore comfort reads the gust at the end of each hour, so three hours need a fourth row. */
+const CALM: Row[] = [...QUIET, [4, 6, 2]];
+/** Open the list of places, then a coast page in the same document, with the reasons file held or lost. */
+async function openCoast(page: Page, lost = false) {
+  const scope = await serve(page, CALM);
+  let file = '', free = () => {};
+  const held = new Promise<void>(done => { free = done; });
+  await page.route('**/reasons.*.js', async route => { file = route.request().url(); if (lost) return route.abort(); await held; return route.fallback(); });
+  await page.goto(scope + '?view=places');
+  await expect(page.locator('#search')).toBeVisible();
+  await page.evaluate(hash => { location.hash = hash; }, SHORE);
+  await expect(page.getByRole('heading', {level: 1, name: 'Quarry Cove'})).toBeVisible();
+  await expect(page.locator('.coast-score')).toContainText('Shore comfort 5/10');
+  await expect(page.getByText(FALLBACK)).toBeVisible();
+  await expect(page.locator('[data-why]')).toHaveCount(0);
+  await expect.poll(() => file).toContain('/reasons.');
+  /** Let the file through, and return once everything that waited for it has run. */
+  return async () => {
+    free();
+    await page.evaluate(async url => { await import(url); await new Promise(done => requestAnimationFrame(done)); }, file);
+  };
+}
+
+test('a coast page opens without the reasons file, and late reasons join it in place', async ({page}) => {
+  const release = await openCoast(page);
+  const scores = await page.locator('.coast-score').textContent(), services = page.getByRole('link', {name: 'See port services'});
+  // Someone reading below the scores keeps the line and the control they are on.
+  await services.focus();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('.coast-score')).not.toBeInViewport();
+  const place = () => page.evaluate(() => [location.href, history.length, Math.round(document.activeElement!.getBoundingClientRect().top)]);
+  const before = await place();
+  await release();
+  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^For surfperch in December/i]);
+  await expect(page.getByText(FALLBACK)).toHaveCount(0);
+  await expect(page.locator('.coast-score')).toHaveText(scores!);
+  await expect(services).toBeFocused();
+  expect(await place()).toEqual(before);
+  expect(await sideScroll(page)).toBe(false);
+  await page.locator('.days button').nth(2).click();
+  await expect(page).toHaveURL(/:Shore:2026-12-20:7:surfperch$/);
+});
+
+test('a coast page keeps its scores when the reasons file is lost', async ({page}) => {
+  await openCoast(page, true);
+  await page.evaluate(hash => { location.hash = hash; }, BOAT);
+  await expect(page.getByRole('heading', {level: 1, name: 'Estero Bay'})).toBeVisible();
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  await expect(page.locator('[data-why]')).toHaveCount(0);
+});
+
+test('reasons that arrive after a visitor left a coast page never touch the newer screen', async ({page}) => {
+  const release = await openCoast(page);
+  await page.goBack();
+  const search = page.locator('#search');
+  await search.fill('mont');
+  const shown = await page.locator('main').evaluateHandle(e => ({main: e, was: e.innerHTML}));
+  await release();
+  expect(await shown.evaluate(({main, was}) => main.isConnected && main.innerHTML === was), 'the list of places is untouched').toBe(true);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('mont');
+  await expect(page).toHaveURL(/\?view=places$/);
+});
+
+test('a second coast page gets only its own reasons, and the first has them on return', async ({page}) => {
+  const release = await openCoast(page), title = page.getByRole('heading', {level: 1}), why = page.locator('[data-why]');
+  await page.evaluate(hash => { location.hash = hash; }, BOAT);
+  await expect(title).toHaveText('Estero Bay');
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  const main = await page.locator('main').elementHandle();
+  await release();
+  await expect(why).toHaveText([/^For reef fish in December/]);
+  await expect(title).toHaveText('Estero Bay');
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  expect(await main!.evaluate(e => e.isConnected), 'the screen is not drawn again').toBe(true);
+  await page.goBack();
+  await expect(title).toHaveText('Quarry Cove');
+  await expect(why).toHaveCount(2);
+});

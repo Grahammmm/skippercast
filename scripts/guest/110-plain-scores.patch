@@ -43,10 +43,49 @@
        <span>${tr('Fishing')} <b>${r.fishing.score}/10</b></span></div>
 +      ${reasons && html`${limited && html`<p data-why>${reasons.comfortWhy(r,{mode})}</p>`}<p data-why>${reasons.fishingWhy(r,{mode})}</p>`}
        ${limited?shoreScoreNote(style,r.fishing,alerts.length>0):
-@@ -357,2 +360,3 @@
- export async function openCoast(root,places,load,active,change){
-+  reasons??=await import('./reasons.js').catch(()=>undefined);
-   const id=location.hash.split(':')[1];
+@@ -400,2 +403,4 @@
+   if(!area || !mode || trip.choosing)return;
++  // Never hold the page for the reasons.
++  const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
+   let cached=!navigator.onLine;
+@@ -413,3 +418,3 @@
+   if(!active() || !plan.isConnected)return;
+-  let lastView='',facilities;
++  let lastView='',facilities,scored;
+   const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
+@@ -426,6 +431,9 @@
+     if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
++    const planned=planner?.render(result,now,offline);
++    const read=()=>readings(trip,result,offline,!response,entry),cards=read();
++    scored={read,text:String(cards)};
+     const view=String(html`${selector(trip,now,result)}
+-      ${planner?.render(result,now,offline)}
++      ${planned}
+       ${booking && services}
+-      ${readings(trip,result,offline,!response,entry)}
++      ${cards}
+       ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
+@@ -464,2 +472,20 @@
+   paint();
++  // Late reasons change only the lines around the scores. Leave the forms, the
++  // map, the focus and the line someone is reading further down as they are.
++  void late?.then(()=>{
++    if(!reasons || !active() || !plan.isConnected)return;
++    const next=document.createElement('template'),text=next.innerHTML=String(scored.read());
++    lastView=lastView.replace(scored.text,()=>text);
++    const past=plan.querySelector('.coast-score')?.getBoundingClientRect().bottom<0,height=plan.offsetHeight;
++    for(const card of next.content.children){
++      const old=plan.querySelector(card.matches('[data-forecast]')?'[data-forecast]':'[data-shore-check]');
++      const from=[...old.childNodes],to=[...card.childNodes];
++      let tail=null;
++      while(from[0] && to[0]?.isEqualNode(from[0])){from.shift();to.shift();}
++      while(from[0] && to.at(-1)?.isEqualNode(from.at(-1))){tail=from.pop();to.pop();}
++      from.forEach(node=>node.remove());
++      to.forEach(node=>old.insertBefore(node,tail));
++    }
++    if(past)window.scrollBy(0,plan.offsetHeight-height);
++  });
+   return paint;
 --- a/conditions.js
 +++ b/conditions.js
 @@ -332,3 +332,3 @@
