@@ -90,6 +90,10 @@ export const pictureClosedSql = (boatId: string): string => `EXISTS (SELECT 1 FR
   AND NOT EXISTS (SELECT 1 FROM fleet_vessels v LEFT JOIN fleet_operators p ON p.id=v.operator_id WHERE v.id=b.fleet_vessel_id AND b.consent_revoked_at IS NULL AND (${hasPageSql()} OR v.status='active' AND NOT ${CLOSED}
     AND b.consent_photos_at IS NOT NULL AND p.consent_revoked_at IS NULL AND COALESCE(p.consent_status,'')<>'declined')))`;
 
+/** SQL: the photos of the post `p`: its own, and those its saved graphic was made with, which can be older. */
+export const postPhotosSql = (p: string): string => `(SELECT value FROM json_each(CASE WHEN json_valid(${p}.media_json) THEN ${p}.media_json ELSE '[]' END) UNION SELECT g.value FROM job_state s,
+  json_each(CASE WHEN NOT json_valid(s.value) THEN '[]' WHEN json_type(s.value,'$.media_ids')='array' THEN json_extract(s.value,'$.media_ids') ELSE '[]' END) g WHERE s.key='advisor.graphic.'||${p}.id)`;
+
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */
 export const FLEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
 

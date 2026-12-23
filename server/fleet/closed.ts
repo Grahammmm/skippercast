@@ -3,6 +3,8 @@
 import {portRegion} from '../advisor/links.ts';
 import {CLOSED, publicVesselSql} from './display.ts';
 
+/** SQL: a texting boat's name as the registry compares names (name_norm). */
+const NORM = "upper(replace(replace(replace(replace(replace(b.name,' ',''),'''',''),'’',''),'-',''),'.',''))";
 /** Only the words of a text, without accents, capitals or signs. */
 const plainWords = (text: string): string => ` ${text.replace(/\\[nrt]/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 /** `named`: words that were saved at `at` name a closed boat of this port or region. `is`: this is the name of one. */
@@ -13,6 +15,7 @@ export interface ClosedBoats {named(words: string, at: string, place: {port?: st
  */
 export async function closedBoats(db: D1Database): Promise<ClosedBoats> {
   const boats = (await db.prepare(`SELECT b.name,b.port,b.region,v.updated_at AS at FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id WHERE ${CLOSED}
+      AND NOT EXISTS (SELECT 1 FROM fleet_vessels w WHERE w.name_norm=${NORM} AND w.port_id=b.port AND ${publicVesselSql('w')})
     UNION ALL SELECT n.name,v.port_id,NULL,v.updated_at FROM fleet_vessels v JOIN (SELECT id,name,name_norm AS norm FROM fleet_vessels UNION ALL SELECT vessel_id,alias,alias_norm FROM fleet_aliases) n ON n.id=v.id
       WHERE v.port_id IS NOT NULL AND ${CLOSED} AND NOT EXISTS (SELECT 1 FROM fleet_vessels w WHERE w.name_norm=n.norm AND w.port_id=v.port_id AND ${publicVesselSql('w')})`).all<{name: string; port: string; region: string | null; at: string}>()).results
     .map(b => ({...b, region: b.region ?? portRegion(b.port), name: plainWords(b.name), at: Date.parse(b.at)})).filter(b => b.name.trim());

@@ -72,7 +72,7 @@ import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
 import {boatPage, draftBoat, fixPage} from '../advisor/pages/boat.ts';
 import type {FixView} from '../advisor/pages/boat.ts';
 import {addRequest, countSender, readForm, SENDER_DAY} from '../fleet/page-requests.ts';
-import {hasPage, pictureClosedSql} from '../fleet/display.ts';
+import {hasPage, pictureClosedSql, postPhotosSql} from '../fleet/display.ts';
 import {publishedBoat} from '../fleet/published.ts';
 import type {BoatPlace} from '../fleet/published.ts';
 import {PAGES_COPY} from '../../web/advisor/copy.ts';
@@ -435,7 +435,7 @@ advisorPublic.get('/media/post/:post/:name', async c => {
   const media = publicMedia(c, env.ADVISOR_MEDIA);
   if (!media) return degradedUnavailable();
   const post = await env.DB.prepare(`SELECT status FROM advisor_posts WHERE id=? AND NOT ${pictureClosedSql('advisor_posts.boat_id')}
-    AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(advisor_posts.media_json) THEN advisor_posts.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value WHERE ${pictureClosedSql('m.boat_id')})`).bind(id).first<{status: string}>();
+    AND NOT EXISTS (SELECT 1 FROM advisor_media m WHERE m.id IN ${postPhotosSql('advisor_posts')} AND ${pictureClosedSql('m.boat_id')})`).bind(id).first<{status: string}>();
   if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await closedPosts(env.DB, id)).includes(id)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
   const object = key ? await media.get(key) : null;

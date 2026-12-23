@@ -260,6 +260,8 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   if (!Array.isArray(unpin) || unpin.length > EDITABLE.length || !unpin.every(c => typeof c === 'string' && (EDITABLE as readonly string[]).includes(c)))
     return {status: 'invalid', error: 'unpin must be a list of editable columns'};
   if (unpin.some(c => c in edit.cols)) return {status: 'invalid', error: 'a column cannot be set and unpinned in one edit'};
+  // The pin is what tells a boat we hid from one nobody has reviewed yet (display.ts CLOSED).
+  if (unpin.includes('profile_status') && vessel.profile_status === 'hidden') return {status: 'conflict', error: 'this boat is hidden: it stays pinned until you list it again'};
   if (input.removal_requested !== undefined && input.removal_requested !== true) return {status: 'invalid', error: 'removal_requested must be true'};
   // An operator's removal request hides the boat (US-C3); its date is kept if the boat is later unhidden.
   const removal = input.removal_requested === true;

@@ -49,7 +49,7 @@ import {degradedUnavailable, recordReads} from '../cost-ceiling.ts';
 import {randomId} from '../advisor/ids.ts';
 import {clearClosed} from './page-requests.ts';
 import {closedBoats} from './closed.ts';
-import {mayNameSql} from './display.ts';
+import {mayNameSql, postPhotosSql} from './display.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 import {PAGES_VERSION_KEY, pagesVersionWrite} from '../advisor/intake/reports.ts';
 import {GRAPHIC_PREFIX} from '../advisor/media.ts';
@@ -752,7 +752,7 @@ export async function barredPosts(db: D1Database): Promise<string[]> {
 /** Those, and the posts of a boat that is hidden or that somebody asked us to remove, with a photo of it, or that name it in their words or their picture (K-26). `only`: asks for one post, also when it is out. None is published, and its picture is not served; an admin may still change or reject the second kind. */
 export async function closedPosts(db: D1Database, only: string | null = null): Promise<string[]> {
   const posts = await all<{id: string; region: string; at: string; words: string; shows: number}>(db, `SELECT p.id,p.region,p.created_at AS at,p.caption||' '||coalesce((SELECT value FROM job_state WHERE key='advisor.graphic.'||p.id),'') AS words,
-    EXISTS (SELECT 1 FROM advisor_boats b WHERE NOT ${mayNameSql()} AND (b.id=p.boat_id OR b.id IN (SELECT m.boat_id FROM json_each(CASE WHEN json_valid(p.media_json) THEN p.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value))) AS shows
+    EXISTS (SELECT 1 FROM advisor_boats b WHERE NOT ${mayNameSql()} AND (b.id=p.boat_id OR b.id IN (SELECT m.boat_id FROM advisor_media m WHERE m.id IN ${postPhotosSql('p')}))) AS shows
     FROM advisor_posts p WHERE CASE WHEN ?1 IS NULL THEN p.status NOT IN ('posted','rejected') ELSE p.id=?1 END`, only);
   const closed = await closedBoats(db);
   return [...new Set([...await barredPosts(db), ...posts.filter(p => p.shows || closed.named(p.words, p.at, {region: p.region})).map(p => p.id)])];

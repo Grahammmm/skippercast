@@ -545,6 +545,31 @@ dbTest('a landing\'s own report does not name a boat that is hidden by hand or r
     insert(s.sql, 'fleet_aliases', {vessel_id: STAR.id, alias: NAME, alias_norm: 'EXAMPLESTAR', kind: 'report-name', source_url: 'https://example.com/', first_seen_at: T0, last_seen_at: T0}); await hide(s); }, false);
 });
 
+dbTest('a boat that was hidden by hand cannot be unpinned into one that nobody has reviewed', async t => {
+  const {verifiedBoats} = await import('../server/advisor/data/records.ts'), s = setup(t), named = async () => (await verifiedBoats(s.db, {port: 'morro-bay', today: '2026-12-31', limit: 12})).length > 0; everywhere(s);
+  await STATES['hidden by hand'](s); const no = await s.admin('POST', `vessels/${A.id}`, {unpin: ['profile_status']}); assert.equal(no.status, 409, JSON.stringify(no.body)); assert.equal(await named(), false);
+  assert.equal((await s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'listed'}})).status, 200); assert.equal((await s.admin('POST', `vessels/${A.id}`, {unpin: ['profile_status']})).status, 200); assert.equal(await named(), true);
+});
+
+dbTest('a graphic that was made with a photo of a boat follows that boat, also when the post has other photos by now', async t => {
+  const {closedPosts} = await import('../server/fleet/erase.ts');
+  const check = (state, bring, served) => t.test(state, async t => {
+    const s = setup(t); everywhere(s); s.sql.prepare('UPDATE advisor_boats SET consent_photos_at=?').run(T0);
+    insert(s.sql, 'advisor_posts', {id: 'redrawn', kind: 'roundup', region: 'morro-bay', media_json: '[]', caption: 'x', targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
+    insert(s.sql, 'job_state', {key: 'advisor.graphic.redrawn', value: JSON.stringify({kind: 'roundup', status: 'done', media_ids: ['media-1'], keys: {public: 'advisor/posts/redrawn/roundup.jpg'}}), updated_at: T0});
+    await bring(s); assert.equal((await s.get('/media/post/redrawn/roundup.jpg')).status, served ? 200 : 404); return s;
+  });
+  await check('it has a page', () => {}, true); await check('his yes to photos taken back', s => { s.sql.prepare('UPDATE advisor_boats SET consent_revoked_at=?').run(T0); }, false);
+  await check('hidden by hand', async s => { await STATES['hidden by hand'](s); assert.ok((await closedPosts(s.db)).includes('redrawn'), 'nor is it published'); }, false);
+});
+
+dbTest('a listed boat of the same name and port keeps its name in the reports when a texting boat is hidden', async t => {
+  const {closedBoats} = await import('../server/fleet/closed.ts'), s = setup(t); everywhere(s); s.sql.exec("UPDATE advisor_boats SET name='Pat''s Example-Two' WHERE id='adv-1'"); await STATES['hidden by hand'](s);
+  assert.equal((await closedBoats(s.db)).is('Pat’s Example Two', 'morro-bay'), true);
+  boat(s.sql, B); s.sql.prepare("UPDATE fleet_vessels SET name='Pat''s Example Two',name_norm='PATSEXAMPLETWO' WHERE id=?").run(B.id);
+  assert.equal((await closedBoats(s.db)).is('Pat’s Example Two', 'morro-bay'), false);
+});
+
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {
   const s = setup(t, {yes: false}), path = `operators/${OP}`, C = {id: 'c'.repeat(32), slug: 'late-example', name: 'Late Example'};
   boat(s.sql, B);
