@@ -217,10 +217,12 @@ export async function tripReceipt(env:Env,{channel,id,ref=null}:{channel:'text'|
   if(!PROVIDER_ID.test(id))return 'unknown';
   // The only row that either of them names; its id is this one or not known yet, the ref is its own, and it went by this way.
   const which=`id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM trip_message WHERE ${channel}_id=? OR id=?) AND COALESCE(${channel}_id,?)=? AND id=COALESCE(?,id) AND ${channel}<>'held'`,named=[id,ref,id,id,ref];
-  const [,read]=await db(env).batch<{owner:string;state:Outcome}>([
+  const [,read]=await db(env).batch<{id:string;owner:string;trip_id:string;kind:MessageKind;at:number;said:string|null;state:Outcome}>([
     db(env).prepare(`UPDATE trip_message SET ${channel}=?,${channel}_id=COALESCE(${channel}_id,?) WHERE ${which} AND ${channel} IN (${status==='failed'?"'open','accepted'":"'open'"})`).bind(status,id,...named),
-    db(env).prepare(`SELECT owner,${channel} AS state FROM trip_message WHERE ${which}`).bind(...named)]);
+    db(env).prepare(`SELECT id,owner,trip_id,kind,at,json_extract(found,'$.assessment') AS said,${channel} AS state FROM trip_message WHERE ${which}`).bind(...named)]);
   const row=read!.results[0];if(!row)return 'unknown';
+  // It arrived, though its own check may have stopped before it could write what he was told. A trip changed since starts anew.
+  if(row.state==='accepted'&&row.said&&row.kind!=='missed'){const at=new Date(row.at).toISOString();await db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND (saved_at IS NULL OR saved_at<=?) AND '+NEWEST).bind(row.said,row.trip_id,at,row.id,at).run();}
   if(channel==='text'&&status==='failed'&&row.state==='failed')await checkSoon(env,row.owner,now);
   return 'settled';
 }
