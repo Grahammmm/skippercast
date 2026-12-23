@@ -642,6 +642,21 @@ test('a sheet opened between the account deletion and the reload says it, with t
   await expect(status).toBeEmpty();
 });
 
+test('a finished account deletion is said once, also when he reloads the page himself before we do', async ({page, v2}) => {
+  const {close, open, start, end, status, deleted} = await answers(page, v2);
+  await start.account();
+  await close();
+  await end('account', true);
+  await page.waitForTimeout(200); // ours comes after 1.2 seconds
+  await page.reload();
+  await open();
+  await expect(status).toHaveText(deleted);
+  await page.reload();
+  await open();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+});
+
 for (const how of ['blocked', 'full'] as const) test(`${how} storage stops neither the account deletion nor the reload`, async ({page, v2, pageErrors}) => {
   const {close, open, start, end, status} = await answers(page, v2);
   const refuse = (kind: string) => {

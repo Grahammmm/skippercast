@@ -43,7 +43,7 @@ export function readAdmin(data: unknown, ok = true): boolean {
  */
 export const kept = signal<{user: string | null | undefined; say: Say} | null>(null);
 export const DELETED: Say = {id: 'alerts.status.deleted'};
-/** Written just before that reload: one plain mark, with nothing about the person. It leaves storage here, as the next page starts. */
+/** Written as that page goes: one plain mark, with nothing about the person. It leaves storage here, as the next page starts. */
 export const DELETED_KEY = 'skippercast-account-deleted-v1';
 try {
   if (sessionStorage.getItem(DELETED_KEY)) { sessionStorage.removeItem(DELETED_KEY); kept.value = {user: null, say: DELETED}; }

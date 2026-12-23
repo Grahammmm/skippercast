@@ -47,11 +47,10 @@ const deletingAccount = signal(false);
 /** A Save or a trip's deletion is on its way. Of these and the account's deletion one runs at a time, so no answer takes another's place. */
 const sendingTrip = signal(false);
 let reloading: ReturnType<typeof setTimeout> | undefined;
-/** After the account's deletion. Leaves time to read the answer; if nobody has, the next page is told (web/account.ts). */
-const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => {
-  if (kept.peek()?.say === DELETED) try { sessionStorage.setItem(DELETED_KEY, '1'); } catch { /* storage blocked or full */ }
-  location.reload();
-}, 1200); };
+/** After the account's deletion. Leaves time to read the answer. */
+const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => location.reload(), 1200); };
+/** This page goes, by that reload or before it: if nobody has read the answer, the next page is told (web/account.ts). */
+const tellNextPage = () => { if (kept.peek()?.say === DELETED) try { sessionStorage.setItem(DELETED_KEY, '1'); } catch { /* storage blocked or full */ } };
 /** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
 const ownLength = (): string => {
   const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
@@ -452,6 +451,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     try {
       await api('privacy', {method: 'DELETE'});
       settle(DELETED);
+      addEventListener('pagehide', tellNextPage, {once: true});
       reloadSoon();
     } catch (error) {
       privacyWork.current = null;
