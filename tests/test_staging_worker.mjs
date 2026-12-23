@@ -180,6 +180,30 @@ test("the timer and both queues reach the production code under production's que
   assert.ok(asked.every(a => Object.keys(a.env).length === 0));
 });
 
+test('a made-up person counts as checked once a quarter hour, and only when the check went through', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase(); sql.exec(readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'));
+  const sent = [], TRIP_QUEUE = {async sendBatch(list) { sent.push(...list); }};
+  const slot = '2026-12-23T08:00:00.000Z', later = '2026-12-23T08:15:00.000Z';
+  const run = async (consume, bodies, {queue = QUEUES[0], DB = db} = {}) => {
+    const seen = [], messages = bodies.map(body => ({id: 'm', attempts: 2, body, ack() { seen.push('ack'); }, retry() { seen.push('retry'); }}));
+    await stagingWorker({queue: consume}).queue({queue, messages, ackAll() {}, retryAll() {}}, {DB, TRIP_QUEUE}); return seen;
+  };
+  const rows = () => sql.prepare('SELECT owner,slot FROM staging_checks ORDER BY owner,slot').all().map(r => [r.owner, r.slot]);
+  const all = async batch => { for (const m of batch.messages) { assert.equal(m.attempts, 2); m.ack(); } };
+  // A tester's own passkey person is never written down. The same quarter hour twice is one.
+  assert.deepEqual(await run(all, [{owners: ['staging-clock', 'a-tester'], slot}, {owners: ['staging-clock'], slot}, {owner: 'staging-person-1', slot}]), ['ack', 'ack', 'ack']);
+  assert.deepEqual(rows(), [['staging-clock', slot], ['staging-person-1', slot]]);
+  // Retried, sent again alone, or on the dead-letter queue: not checked.
+  assert.deepEqual(await run(async batch => { batch.messages[0].retry(); }, [{owners: ['staging-clock'], slot: later}]), ['retry']);
+  await run(async (batch, env) => { await env.TRIP_QUEUE.sendBatch([{body: {owners: ['staging-clock'], slot: later, tried: 2}}]); batch.messages[0].ack(); }, [{owners: ['staging-person-2', 'staging-clock'], slot: later}]);
+  assert.deepEqual(sent.map(m => m.body.owners), [['staging-clock']], 'it is really sent');
+  await run(all, [{owners: ['staging-person-3'], slot: later}], {queue: QUEUES[1]});
+  await assert.rejects(run(async batch => { batch.messages[0].ack(); throw Error('stopped'); }, [{owners: ['staging-person-3'], slot: later}]), /stopped/);
+  assert.deepEqual(rows(), [['staging-clock', slot], ['staging-person-1', slot], ['staging-person-2', later]]);
+  // The count is no reason for a check to fail.
+  assert.deepEqual(await run(all, [{owners: ['staging-clock'], slot: later}], {DB: {prepare: () => ({bind: () => ({run: async () => { throw Error('full'); }})})}}), ['ack']);
+});
+
 test('the seed is made-up people and trips a skipper could save, and running it again only moves the dates', {skip: sqliteUnavailable || false}, () => {
   const seed = readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'), {sql} = advisorDatabase();
   assert.doesNotMatch(seed, /@|\+?\d{10}|\b\d{3}[-. ]\d{4}\b/, 'no address and no phone number');
@@ -189,10 +213,13 @@ test('the seed is made-up people and trips a skipper could save, and running it 
   sql.exec(seed);
   assert.deepEqual(sql.prepare('SELECT * FROM trips ORDER BY id').all(), first);
   assert.equal(first.find(t => t.id === 'mine').date, '2026-01-01', "a tester's own trip is left alone");
-  assert.equal(sql.prepare('SELECT count(*) n FROM users').get().n, 3);
+  assert.equal(sql.prepare('SELECT count(*) n FROM users').get().n, 4);
   const today = new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 10), region = id => JSON.parse(readFileSync(new URL(`regions/${id}/region.json`, root), 'utf8'));
   for (const trip of first.filter(t => t.id.startsWith('staging-'))) {
     const {forecast_points, species} = region(trip.region);
-    assert.ok(forecast_points.some(p => p.id === trip.point) && species.includes(trip.species) && trip.date > today && trip.owner.startsWith('staging-person-'), trip.id);
+    assert.ok(forecast_points.some(p => p.id === trip.point) && species.includes(trip.species) && trip.date > today && /^staging-(person-\d|clock)$/.test(trip.owner), trip.id);
   }
+  // The clock test keeps its date through later deploys; it is the only trip of its person.
+  sql.prepare("UPDATE trips SET date='2020-01-01' WHERE id='staging-clock-1'").run(); sql.exec(seed);
+  assert.deepEqual(sql.prepare("SELECT date FROM trips WHERE owner='staging-clock'").all().map(t => t.date), ['2020-01-01']);
 });

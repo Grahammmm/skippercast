@@ -46,7 +46,7 @@ After the read-back every run proves the two things only a real account can show
 - **A trip saved on staging never appears on the live site.** It makes a person with a passkey on staging, saves a trip, finds it there, and asks the live site for that person's trips: the answer must be 401. Then it deletes the person. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
 - **Staging reads the live forecast but can't publish to it.** It puts the live forecast with a made-up `run_id` and the switch `staging/test-feeds-on` in the staging bucket, waits until staging shows it, and checks that skippercast.com doesn't. Then it deletes both and waits for the live forecast.
 
-The last step prints how long the calls compute. The free plan allows 10 ms for each request.
+The last step prints how long the calls compute (the free plan allows 10 ms for each request) and how often each made-up person's trips were checked. `staging_checks` has one row for each person and quarter hour. When `checks` equals `quarter_hours`, no check was left out. The person `staging-clock` has one trip that no deploy moves: from 72 hours before its start it must reach 288.
 
 ### If the first deploy stops
 
