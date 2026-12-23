@@ -876,6 +876,29 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
   }
   assert.equal(order.size, 2, 'the tick had it in some of them, and "Still working" went first in others');
 
+  // The apology was refused before, and a second delivery sends it again: it waits, whether the cron is still handing over the 911 text
+  // or the relay is down.
+  for (const down of [false, true]) {
+    const twice = await start(true), sending = gate(), refusal = gate();
+    refusing(twice, 99, true);
+    await twice.go(1, 'fails');
+    await twice.end();
+    assert.deepEqual([twice.handset, twice.out(twice.id).find(r => r.body === sorry).status], [[], 'failed']);
+    twice.sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id=?").run(twice.id);
+    twice.twilio = async form => { if (form.get('Body') !== help) return null; sending.open(); await refusal.wait; return reply(429, {code: 20001, status: 429}); };
+    if (down) twice.state('down');
+    const ticking = down ? null : twice.tick();
+    if (!down) await sending.wait;
+    await twice.end();
+    refusal.open();
+    await ticking;
+    assert.deepEqual(twice.handset, [], `relay down: ${down}`);
+    twice.twilio = null;
+    twice.state('up');
+    await twice.tick();
+    assert.deepEqual(twice.handset, [help, sorry], `relay down: ${down}`);
+  }
+
   // The worker dies with the 911 text reserved: once that has run out, the cron goes on with it. The apology may have arrived.
   const died = await start(true);
   refusing(died, 99);

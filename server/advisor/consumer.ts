@@ -312,7 +312,7 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  *   none -> 'held' while the relay is down, or while the 911 text of the same message is not out (AGE-6621), whatever the caller
  *           knew: sent later by releaseHeld, after that text; never for a send the private preview refuses
  *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (another delivery is sending it, or died doing so) -> skipped;
- *   'failed' -> sent again.
+ *   'failed' -> sent again, or 'held' like a new one.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  * `insteadUntil`: this text names 911 itself and has reserved the message's 911 text until then (reserveDanger), its own time limit too.
  */
@@ -325,12 +325,15 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   const body = content.text == null ? null : content.text.slice(0, MAX_BODY);
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
   const existing = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
+  if (existing && existing.status !== 'failed') return false;
+  // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
+  const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
+    : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, inId) ? '911-first' : null;
   if (existing) {
-    if (existing.status !== 'failed' || !await claimRow(db, deps, id, 'failed', until)) return false;
+    // Refused before: a second delivery may send it again while the cron is still sending the 911 text.
+    if (held) await db.prepare("UPDATE advisor_messages SET status='held',error=? WHERE id=? AND status='failed'").bind(held, id).run();
+    if (held || !await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
-    // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
-    const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
-      : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, inId) ? '911-first' : null;
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
     const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until)
