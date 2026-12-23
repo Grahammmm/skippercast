@@ -1,0 +1,1 @@
+- The safety stop of the members' trip watch: two checks beside every check of a member's trip, one stop that takes "within" and "close" out of the messages, the free alerts, the trip page and the app, the message that takes a call back, and the restart in the admin under Safety. Nobody is a member yet and no stop stands, so nothing changes for anyone.

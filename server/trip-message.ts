@@ -1,7 +1,7 @@
 // The words of a watched trip's messages: the state of a trip goes in, two forms come out. Pure: nothing here sends, stores, schedules or reads a clock.
 // `full` (email, push, the trip page) always carries everything. `text` aims at two segments: over that it leaves things out in one fixed order, and only what may never go takes it further. It is never cut.
 // The result comes from trip-call.ts and the entrance from bar-report.ts, in their own words. Every other word is in EN, so Spanish can stand beside it.
-import {finite, localHour, tripHours, tripTimes} from './alert-policy.ts';
+import {CALL_WITHDRAWN, finite, localHour, tripHours, tripTimes} from './alert-policy.ts';
 import type {AlertTrip, Assessment, Values} from './alert-policy.ts';
 import {callWords, changed, gotWorse, tripCall} from './trip-call.ts';
 import type {HourNames, TripCall} from './trip-call.ts';
@@ -12,10 +12,10 @@ export interface Notice {event:string|null; until:number|null}
 /** The newest reading of the nearest buoy. `at`: epoch ms; feet, seconds and knots. */
 export interface BuoyReading {name:string; at:number; seas:number|null; period:number|null; wind:number|null; gust:number|null}
 /** What one check found, or what the last message was built from. */
-export interface Found {assessment:Assessment&{call:TripCall}; notices:Notice[]; /** Every NWS zone of the trip was read in full. */ alertsRead:boolean}
+export interface Found {assessment:Assessment&{call:TripCall}; notices:Notice[]; /** Every NWS zone of the trip was read in full. */ alertsRead:boolean;
+  /** Only official warnings and "could not check" go out for this trip. */ warningsOnly?:boolean}
 export interface TripState extends Found {
   trip:AlertTrip; zone:string; /** The forecast point's name. */ water:string; /** Without https://. */ link:string;
-  /** Only official warnings and "could not check" go out for this trip. */ warningsOnly?:boolean;
   /** First hour (Unix seconds) with fog, or a thunderstorm, in the forecast. */ fogAt:number|null; stormAt:number|null;
   /** Longest wave period of the trip, seconds. */ period:number|null;
   /** When the season rules were last reviewed, epoch ms. */ reviewedAt:number|null;
@@ -23,11 +23,12 @@ export interface TripState extends Found {
   /** A watch that was stopped: the sentence of its record (trip-page.ts), because the trip itself may be gone. Then `link` is empty. */ stopped?:string}
 
 /** `restriction-out` and `restriction` are the same news, after launch and before it. */
-export const KINDS=['first','evening','morning','changed','worse','warning','restriction','restriction-out','could-not-check','resumed','stopped','missed'] as const;
+export const KINDS=['first','evening','morning','changed','worse','warning','restriction','restriction-out','could-not-check','resumed','stopped','missed','withdrawn','ended'] as const;
 export type MessageKind=typeof KINDS[number];
 export interface MessageOptions {/** What the last message was built from. Null: none went out. */ said?:Found|null;
   /** The evening message of someone who gets no texts at night. */ noOvernight?:boolean;
-  /** A missed message: which one, and the sentence that says what we do about it. The caller has the terms, this file does not. */ missed?:{which:'evening'|'morning'; remedy:string|null}}
+  /** A missed message: which one, and the sentence that says what we do about it. The caller has the terms, this file does not. */ missed?:{which:'evening'|'morning'; remedy:string|null};
+  /** We stop judging limits for good: he has paid, so his refund is on its way. */ refund?:boolean}
 /** What a text left out, in the order it goes. */
 export type Dropped='rules'|'number'|'chop'|'nears'|'first number';
 export interface TripMessage {full:string; text:string; dropped:Dropped[]; /** How many segments the text is sent and counted as. */ segments:number}
@@ -55,7 +56,8 @@ const EN={
   aid:'Planning aid.', aidNws:'Planning aid: check NWS.', aidNwsGo:'Planning aid: check NWS before you go.', nwsGo:'Check NWS before you go.', nwsShort:'Check NWS.', noOvernight:'No overnight texts: recheck NWS before you go.', read:'Read the NWS marine forecast.',
   couldNot:(trip:string,why:string)=>`We could NOT check ${trip}: ${why}.`, couldNotAll:(trip:string)=>`We could NOT check all of ${trip}.`, couldNotWarnings:(trip:string)=>`We could NOT check official warnings for ${trip}.`,
   late:'our forecast is late', gap:(hours:string)=>'no forecast for '+hours, alerts:"we can't read the NWS alerts", and:' and ',
-  treat:'Treat this trip as unchecked and read the NWS marine forecast.', willTell:"We'll message you when we can check.", again:'We can check again.',
+  treat:CALL_WITHDRAWN.treat, callWithdrawn:CALL_WITHDRAWN.lead, dont:CALL_WITHDRAWN.dont,
+  noLimits:'From today we no longer check limits.', earlierCall:(trip:string)=>`Any earlier call on ${trip} is withdrawn.`, warningsStill:'Official warnings still come.', refund:"We've emailed you about your refund.", willTell:"We'll message you when we can check.", again:'We can check again.',
   stopped:(trip:string)=>`We've stopped watching ${trip}.`, noMore:'Any earlier call is withdrawn, and no more messages will come about this trip.',
   missed:(which:string,trip:string)=>`We missed your ${which} message for ${trip}.`, evening:'evening', morning:'morning', sorry:"We're sorry.",
   allTrip:' all trip', rest:' for the rest of the trip',
@@ -103,6 +105,8 @@ function amount(key:keyof Values,value:number,limit:number|null):string{
 const NOTHING={nws:false,coastGuard:false,entrance:false,unchecked:false,numbersOnly:false};
 /** Is this number near or over its limit? The hour rule itself answers, on one hour with this one number. The wind limit only keeps a chop limit from standing alone. */
 const nears=(key:keyof Values,value:number,limit:number)=>tripCall({launch:0,hours:[{t:0,wind:null,gust:null,sea:null,chop:null,[key]:value}],limits:{wind:999,gust:null,sea:null,chop:null,[key]:limit},conditions:NOTHING},{hour:String,hours:String}).near!==null;
+/** The safety stop has taken his result away: it is not said, and he is told when it can be again. */
+export const halted=(s:Found)=>s.assessment.call.blocks.includes('stopped');
 const isPlain=(s:Found)=>s.assessment.call.blocks.includes('numbers-only');
 /** The trip's highest numbers: near or over a limit first, worst first; without any, wind and seas. `full`: all the others behind them. */
 function numbers(s:TripState,full:boolean):string[]{
@@ -128,7 +132,7 @@ const HOUR=3600000;
 /** The trip two states are compared on. */
 type Watched=Pick<TripState,'trip'|'zone'|'warningsOnly'>;
 /** What the restriction on this boat says, without the report's hour and his own length: the same words are the same news. Null: none on this boat. */
-const restriction=(s:Found)=>restricted(s)?s.assessment.entrance!.text.replace(/^.*?(?= RESTRICTS | reports )/,'').replace(/ \([^)]*\)/,''):null;
+export const restriction=(s:Found['assessment']):string|null=>s.entrance?.kind==='restricted'&&s.entrance.blocks?s.entrance.text.replace(/^.*?(?= RESTRICTS | reports )/,'').replace(/ \([^)]*\)/,''):null;
 /** A warning is new when the last message did not carry its name. */
 const newNotices=(said:Found|null,now:Found)=>now.notices.filter(n=>!said?.notices.some(old=>old.event===n.event));
 /** Warnings the last message named that now last an hour or more longer into the trip, each with its latest end. One without an end lasts through the trip. */
@@ -148,7 +152,7 @@ function newBlock(said:Found,now:Found):boolean{
   const before=hazard(said),after=hazard(now),holds=(s:Found)=>s.assessment.call.blocks.includes('coast-guard');
   return after!==null&&(before===null||(before-after)*1000>=HOUR)||holds(now)&&!holds(said);
 }
-const newRestriction=(said:Found|null,now:Found)=>restricted(now)&&(!said||restriction(now)!==restriction(said));
+const newRestriction=(said:Found|null,now:Found)=>restricted(now)&&(!said||restriction(now.assessment)!==restriction(said.assessment));
 /** Anything beside the result itself that the last message did not say. */
 const news=(said:Found,now:Found,on:Watched)=>newNotices(said,now).length>0||longerNotices(said,now,on).length>0||newRestriction(said,now)||newFailure(said,now,on.warningsOnly)||newBlock(said,now);
 
@@ -163,7 +167,8 @@ export function messageFor(said:Found|null,now:Found&Watched,moment:Moment):{kin
   if(newRestriction(said,now))return {kind:moment==='out'?'restriction-out':'restriction',always:true};
   if(newFailure(said,now,only))return {kind:'could-not-check',always:true};
   const bad=!only&&!isPlain(now)&&(worse(said,now)||newBlock(said,now));
-  if(unread(said,only)&&!unread(now,only))return {kind:'resumed',always:bad};
+  // While the safety stop stands "we can check again" is not true of his limits.
+  if((unread(said,only)||!only&&halted(said))&&!unread(now,only)&&(only||!halted(now)))return {kind:'resumed',always:bad};
   if(only||isPlain(now)||moment==='out')return null;
   return bad?{kind:'worse',always:true}:moment==='early'&&changed(said.assessment.call,now.assessment.call)?{kind:'changed',always:false}:null;
 }
@@ -265,7 +270,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const buoy=kind!=='morning'?[]:!b||!seas(b).length&&!wind(b).length?[EN.noBuoy]:[full?EN.buoyFull(b.name,read(b),[...seas(b),...wind(b)].join(', ')):EN.buoy(read(b),(seas(b).length?seas(b):wind(b)).join(', '))];
   const blank=(a.not_judged??[]).map(k=>EN.names[k]).join(', '),aid=call.result!==null&&call.result!=='above';
   const rules=(full||!plain&&(kind==='evening'||kind==='first'))&&room.rules&&!seasons.length&&s.reviewedAt!==null?[EN.rules(format(s.reviewedAt,zone,{month:'short',day:'numeric'}))]:[];
-  const end=night?[...aid?[EN.aid]:[],EN.noOvernight]:aid?[out||!full&&(kind==='morning'||call.result!=='within')?EN.aidNws:EN.aidNwsGo]:plain?[EN.nwsShort]:harbor.length&&!nws.length&&!full?[]:[out?EN.nwsShort:EN.nwsGo];
+  const end=halted(s)&&!plain&&call.result===null&&kind!=='could-not-check'?[...night&&!full?[]:[EN.treat],...night?[EN.noOvernight]:[]]:night?[...aid?[EN.aid]:[],EN.noOvernight]:aid?[out||!full&&(kind==='morning'||call.result!=='within')?EN.aidNws:EN.aidNwsGo]:plain?[EN.nwsShort]:harbor.length&&!nws.length&&!full?[]:[out?EN.nwsShort:EN.nwsGo];
   // In the full form an earlier "within" or "close" that is now blocked is taken back in so many words.
   const earlier=said&&!plain?said.assessment.call.result:null,back=full&&call.result===null&&earlier!==null&&earlier!=='above';
   return [...nws,...same?[EN.noChange+'.']:back?[EN.withdrawn]:[],...apart,...holds,...seasons,...signs,...result,...buoy,...stands,...entrance&&!entrance.estimate.judged&&hit===null?[EN.unjudged]:[],
@@ -279,6 +284,8 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
   switch(kind){
     case 'stopped':return [s.stopped??EN.stopped(trip),EN.noMore,EN.read];
     case 'missed':{const m=options.missed??{which:'evening',remedy:null};return [EN.missed(EN[m.which],trip),EN.sorry,...m.remedy?[m.remedy]:[],EN.treat];}
+    case 'withdrawn':return [EN.callWithdrawn,trip+'.',EN.dont,EN.treat,EN.willTell];
+    case 'ended':return [EN.noLimits,EN.earlierCall(trip),EN.warningsStill,...options.refund?[EN.refund]:[],EN.read];
     case 'warning':{
       const fresh=newNotices(said,s),longer=longerNotices(said,s,s),old=s.notices.filter(n=>!fresh.includes(n)&&!longer.some(l=>l.event===n.event));
       const lasts=longer.map(n=>EN.lasts(noticeNames(s,[n],false),n.until===null?null:dayClock(n.until,s.zone))),lead=fresh.length?[EN.covers(noticeNames(s,fresh,false),new Set(fresh.map(n=>n.event)).size>1,trip),...lasts]:[...lasts,trip+'.'];
@@ -308,7 +315,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
 
 /** Both forms of one message. A text over TEXT_MAX has nothing left that may go. When three or more things meet, that can be more than three segments: `segments` says so, and the text is whole. */
 export function tripMessage(kind:MessageKind,state:TripState,options:MessageOptions={}):TripMessage{
-  const link=state.link?[state.link]:[],text=(room:Room)=>EN.brand+[...sentences(kind,state,options,room),...link,EN.stop].join(' ').replace(/^We(?=[ '])/,'we');
+  const link=state.link?[state.link]:[],text=(room:Room)=>EN.brand+[...sentences(kind,state,options,room),...link,EN.stop].join(' ').replace(/^We(?=[ '])/,'we').replace(/^From /,'from ');
   const room:Room={full:false,rules:true,numbers:numbers(state,false).length,chop:true,nears:true},dropped:Dropped[]=[];
   let out=text(room);
   const drop=(what:Dropped,less:Partial<Room>)=>{

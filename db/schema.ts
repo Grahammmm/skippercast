@@ -47,6 +47,7 @@ export const savedSpots=sqliteTable('saved_spots',{
 export const barReports=sqliteTable('bar_reports',{
   bar:text('bar').primaryKey(),report:text('report'),restriction:text('restriction'),
   missing:integer('missing').notNull().default(0),readAt:text('read_at').notNull(),
+  restrictionSince:integer('restriction_since'),restrictionSeen:integer('restriction_seen'),
 });
 export const subscriptions=sqliteTable('subscriptions',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),endpoint:text('endpoint').notNull(),
@@ -76,6 +77,22 @@ export const tripRemedies=sqliteTable('trip_remedy',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),remedy:text('remedy').notNull(),
   createdAt:text('created_at').notNull(),doneAt:text('done_at'),
 },t=>[index('trip_remedy_owner').on(t.owner)]);
+// 0030: the safety stop (server/trip-safety.ts). One row is one stop, and `open` its kind while it stands, so there is never a second one of a kind. A row is
+// never deleted: a restart writes its cause and empties `open`. No table of the three holds an owner, only the trip's id.
+export const safetyStops=sqliteTable('safety_stop',{
+  id:text('id').primaryKey(),kind:text('kind').notNull(),open:text('open'),at:integer('at').notNull(),seen:text('seen').notNull(),tripId:text('trip_id'),setBy:text('set_by'),
+  toldAt:integer('told_at'),told:integer('told').notNull().default(0),
+  cause:text('cause'),restartedAt:integer('restarted_at'),restartedBy:text('restarted_by'),testId:text('test_id'),
+},t=>[uniqueIndex('safety_stop_open').on(t.open)]);
+// What a check found, once for each trip and thing: `fine`, `again` (too early to say), `cannot` (it could not be made) or `failed`.
+export const safetyChecks=sqliteTable('safety_check',{
+  id:text('id').primaryKey(),tripId:text('trip_id').notNull(),which:text('which').notNull(),state:text('state').notNull(),
+  firstAt:integer('first_at').notNull(),at:integer('at').notNull(),seen:text('seen').notNull(),issued:text('issued'),sourceLate:integer('source_late'),stopId:text('stop_id'),
+},t=>[index('safety_check_trip').on(t.tripId)]);
+// One run of the staged tests, with the time each message arrived.
+export const safetyTests=sqliteTable('safety_test',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),setBy:text('set_by').notNull(),passed:integer('passed').notNull(),arrived:text('arrived').notNull(),
+});
 export const feedback=sqliteTable('comfort_feedback',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),region:text('region').notNull(),
   observedAt:text('observed_at').notNull(),rating:integer('rating').notNull(),context:text('context').notNull(),

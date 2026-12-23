@@ -1,5 +1,5 @@
 // Fetches the Coast Guard's bar reports and keeps the Morro Bay state in D1 (bar_reports). The rules are in server/bar-report.ts.
-import {nextBarState,readBars} from './bar-report.ts';
+import {nextBarState,readBars,restrictionTimes} from './bar-report.ts';
 import type {BarRead,BarState} from './bar-report.ts';
 import {db} from './http.ts';
 import type {Env} from './env.ts';
@@ -8,10 +8,10 @@ import type {Env} from './env.ts';
 export const BAR_REPORT_URL='https://www.weather.gov/source/pqr/barcams/AllBars.xml';
 const BAR='morro-bay',MAX_LENGTH=1000000;
 
-interface BarRow {report:string|null; restriction:string|null; missing:number; read_at:string}
+interface BarRow {report:string|null; restriction:string|null; missing:number; read_at:string; restriction_since:number|null; restriction_seen:number|null}
 async function load(env:Env):Promise<BarState|null>{
-  const row=await db(env).prepare('SELECT report,restriction,missing,read_at FROM bar_reports WHERE bar=?').bind(BAR).first<BarRow>();
-  return row&&{report:JSON.parse(row.report??'null'),restriction:JSON.parse(row.restriction??'null'),missing:row.missing===1,readAt:Date.parse(row.read_at)};
+  const row=await db(env).prepare('SELECT report,restriction,missing,read_at,restriction_since,restriction_seen FROM bar_reports WHERE bar=?').bind(BAR).first<BarRow>();
+  return row&&{report:JSON.parse(row.report??'null'),restriction:JSON.parse(row.restriction??'null'),missing:row.missing===1,readAt:Date.parse(row.read_at),since:row.restriction_since,seen:row.restriction_seen};
 }
 const failed=(what:string,error:unknown)=>console.error(what,{reason:String((error as Error).message).slice(0,200)});
 /** What is stored now. Null when nothing was ever read, or it can't be: both hold a Morro Bay trip. */
@@ -37,8 +37,8 @@ export async function refreshBarReport(env:Env,now=Date.now()):Promise<BarState|
     if(!read)return state;
     const next=nextBarState(state,read,now),json=(v:unknown)=>v===null?null:JSON.stringify(v);
     if(!next)return null;
-    const written=await db(env).prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,?,?,?) ON CONFLICT(bar) DO UPDATE SET report=excluded.report,restriction=excluded.restriction,missing=excluded.missing,read_at=excluded.read_at WHERE bar_reports.read_at IS ?')
-      .bind(BAR,json(next.report),json(next.restriction),next.missing?1:0,new Date(next.readAt).toISOString(),state?new Date(state.readAt).toISOString():null).run();
-    return written.meta.changes?next:await load(env);
+    const {since,seen}=restrictionTimes(state,next,now),written=await db(env).prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at,restriction_since,restriction_seen) VALUES(?,?,?,?,?,?,?) ON CONFLICT(bar) DO UPDATE SET report=excluded.report,restriction=excluded.restriction,missing=excluded.missing,read_at=excluded.read_at,restriction_since=excluded.restriction_since,restriction_seen=excluded.restriction_seen WHERE bar_reports.read_at IS ?')
+      .bind(BAR,json(next.report),json(next.restriction),next.missing?1:0,new Date(next.readAt).toISOString(),since,seen,state?new Date(state.readAt).toISOString():null).run();
+    return written.meta.changes?{...next,since,seen}:await load(env);
   }catch(error){failed('Bar report could not be stored',error);return null;}
 }

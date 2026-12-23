@@ -191,12 +191,15 @@ test('each read on the clock is stored, and a failed one leaves everything as it
   assert.equal(await storedBarState(env), null);
   for (const nothing of [503, REAL.replace(OURS, '')]) assert.equal(await fetching(t, nothing, () => refreshBarReport(env, NOW - HOUR)), null); assert.deepEqual(rows(), []);
   const first = await fetching(t, REAL, () => refreshBarReport(env, NOW));
-  assert.deepEqual(first, after([REAL, NOW])); assert.deepEqual(await storedBarState(env), first);
+  // K-20: when the restriction was first reported, and when we first read it.
+  assert.deepEqual(first, {...after([REAL, NOW]), since: first.restriction.at, seen: NOW}); assert.deepEqual(await storedBarState(env), first);
   for (const bad of [503, 302, '<html>busy</html>', new Error('timed out')]) assert.deepEqual(await fetching(t, bad, () => refreshBarReport(env, NOW + HOUR)), first);
   const unmanned = xml(...UNMANNED, '12/21/2026 17:00:00'), second = await fetching(t, unmanned, () => refreshBarReport(env, NOW + HOUR));
-  assert.deepEqual([second.report.status, second.restriction, second.readAt], [UNMANNED[0], first.restriction, NOW + HOUR]); assert.deepEqual(await storedBarState(env), second);
+  assert.deepEqual([second.report.status, second.restriction, second.readAt, second.since, second.seen], [UNMANNED[0], first.restriction, NOW + HOUR, first.since, NOW]); assert.deepEqual(await storedBarState(env), second);
   const third = await fetching(t, REAL.replace(OURS, ''), () => refreshBarReport(env, NOW + 2 * HOUR)); assert.deepEqual([third.missing, third.readAt, third.report], [true, NOW + HOUR, second.report]); assert.deepEqual(await storedBarState(env), third);
-  await fetching(t, xml(...NONE, '12/21/2026 18:30:00'), () => refreshBarReport(env, NOW + 3 * HOUR));
+  const again = await fetching(t, xml('Restricted', both('ALL REC/UPV'), '12/21/2026 17:45:00'), () => refreshBarReport(env, NOW + 2 * HOUR)); assert.deepEqual([again.restriction.at > first.since, again.since, again.seen], [true, first.since, NOW], 'reported again in the same words');
+  const other = await fetching(t, xml('Restricted', both('30'), '12/21/2026 18:00:00'), () => refreshBarReport(env, NOW + 2.5 * HOUR)); assert.deepEqual([other.since, other.seen], [other.restriction.at, NOW + 2.5 * HOUR], 'another restriction');
+  await fetching(t, xml(...NONE, '12/21/2026 18:30:00'), () => refreshBarReport(env, NOW + 3 * HOUR)); assert.deepEqual([rows()[0].restriction_since, rows()[0].restriction_seen], [null, null]);
   assert.equal(rows().length, 1); assert.deepEqual([rows()[0].restriction, rows()[0].read_at], [null, new Date(NOW + 3 * HOUR).toISOString()]);
 });
 
@@ -205,7 +208,7 @@ test('of two overlapping reads the first to write counts, and a database that fa
   await fetching(t, REAL, () => refreshBarReport(env, NOW));
   // Another call stores the newer report between this one's look at the table and its write.
   let raced = false;
-  const slow = {DB: {...DB, prepare(query) { const s = DB.prepare(query); if (!query.startsWith('INSERT') || raced) return s; raced = true; return {bind: (...a) => ({run: async () => { await DB.prepare(query).bind('morro-bay', JSON.stringify(readBars(newer, NOW).report), null, 0, new Date(NOW + 1).toISOString(), new Date(NOW).toISOString()).run(); return s.bind(...a).run(); }})}; }}};
+  const slow = {DB: {...DB, prepare(query) { const s = DB.prepare(query); if (!query.startsWith('INSERT') || raced) return s; raced = true; return {bind: (...a) => ({run: async () => { await DB.prepare(query).bind('morro-bay', JSON.stringify(readBars(newer, NOW).report), null, 0, new Date(NOW + 1).toISOString(), null, null, new Date(NOW).toISOString()).run(); return s.bind(...a).run(); }})}; }}};
   assert.equal((await fetching(t, REAL, () => refreshBarReport(slow, NOW + HOUR))).restriction, null); assert.equal((await storedBarState(env)).report.status, 'No Restrictions');
   t.mock.method(console, 'error', () => {});
   assert.equal(await storedBarState({DB: {prepare() { throw Error('no such table'); }}}), null);
@@ -216,7 +219,7 @@ test('a saved trip is checked against the stored report and its own length', dat
   const save = (id, launch, feet) => sql.prepare("INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at,launch_point,boat_length_ft) VALUES(?,'made-up','morro-bay','central','reef','2026-12-22',6,13,12,18,6,'2026-12-20T00:00:00Z',?,?)").run(id, launch, feet);
   save('a', 'morro-bay-public-launch', 26); save('b', 'morro-bay-public-launch', 32); save('c', 'port-san-luis-launch', null); save('d', null, null);
   const run = async () => { const out = {}, inputs = new Map([[region.intelligence_feed, Promise.resolve(calm(now))], [region.daily_feed, Promise.resolve({regulations: rules})], ['marine:' + region.marine_zones.coastal, Promise.resolve({alerts: [], unread: false})]]); for (const row of sql.prepare('SELECT * FROM trips ORDER BY id').all()) { await checkTrip(env, {...row, last_assessment: null}, now, inputs); const a = JSON.parse(sql.prepare('SELECT last_assessment FROM trips WHERE id=?').get(row.id).last_assessment); out[row.id] = [a.call.blocks.join(), a.entrance?.kind]; } return out; };
-  const put = state => sql.prepare('INSERT OR REPLACE INTO bar_reports VALUES(?,?,?,0,?)').run('morro-bay', JSON.stringify(state.report), JSON.stringify(state.restriction), new Date(state.readAt).toISOString());
+  const put = state => sql.prepare('INSERT OR REPLACE INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,?,0,?)').run('morro-bay', JSON.stringify(state.report), JSON.stringify(state.restriction), new Date(state.readAt).toISOString());
   assert.deepEqual(await run(), {a: ['coast-guard', 'not-checked'], b: ['coast-guard', 'not-checked'], c: ['', undefined], d: ['coast-guard', 'not-checked']}, 'before the first read');
   sql.exec("DELETE FROM alert_events"); put(after([xml('Restricted', both('30')), now]));
   assert.deepEqual(await run(), {a: ['coast-guard', 'restricted'], b: ['', 'restricted'], c: ['', undefined], d: ['coast-guard', 'restricted']});

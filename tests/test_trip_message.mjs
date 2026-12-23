@@ -71,7 +71,8 @@ function* unjudged() {
   }
 }
 const SINGLE = [...watched(ADDED), ...watched(ADDED, AT_SEA)], PLAIN_MODES = [...unjudged()];
-const FIXED = ['stopped', 'missed'].flatMap(kind => [false, true].flatMap(night => ['evening', 'morning'].map(which => { const s = build({night}), options = {missed: {which, remedy: 'x'.repeat(44) + '.'}}; return {name: kind, kind, what: which, s, options, given: {}, m: tripMessage(kind, s, options), label: kind + which}; })));
+const ALONE = ['stopped', 'missed', 'withdrawn', 'ended'];   // they say nothing of the forecast
+const FIXED = ALONE.flatMap(kind => [false, true].flatMap(night => ['evening', 'morning'].map(which => { const s = build({night}), options = {missed: {which, remedy: 'x'.repeat(44) + '.'}, refund: true}; return {name: kind, kind, what: which, s, options, given: {}, m: tripMessage(kind, s, options), label: kind + which}; })));
 // Two things at once, on the overnight trip that was called within: for what is said, not for how long it is.
 const names = Object.keys(ADDED).slice(1), PAIRS = {};
 for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) if (!(a.startsWith('entrance') && b.startsWith('entrance')) && !(a.includes('warning') && b.includes('warning')) && !(a.startsWith('season') && b.startsWith('season')) && !(a.includes('blank') && (b.includes('blank') || b === 'chop not reported'))) PAIRS[a + ' + ' + b] = merge(ADDED[a], ADDED[b]);
@@ -120,7 +121,7 @@ test('a text over two segments has given up everything that may go, and only the
     const body = m.text.replaceAll(s.assessment.entrance?.text ?? '-', '').replace(/Buoy [^.]*(?:\.\d[^.]*)*\./, '');
     for (const [what, sign] of Object.entries(signs)) {
       if (m.dropped.includes(what)) assert.doesNotMatch(body, sign, label);
-      if (m.text.length > 306 && !['stopped', 'missed'].includes(kind)) assert.doesNotMatch(body, sign, label + ': a third segment, and still has ' + what);
+      if (m.text.length > 306 && !ALONE.includes(kind)) assert.doesNotMatch(body, sign, label + ': a third segment, and still has ' + what);
     }
   }
   // Nothing goes while there is room, and no more than needed.
@@ -147,10 +148,10 @@ test('no "go", "safe" or "clear", except in "before you go"', () => {
 const promises = words => /\b(?:within|close)\b/i.test(words.replaceAll(CANNOT, '').replaceAll('No longer within your limits', ''));
 test('each block alone takes "within" and "close" out of both forms, in every kind of message and every row of the hour rule', () => {
   const BLOCKS = {'an NWS notice': {notices: NOTICES.one}, ...Object.fromEntries([...BLOCKING, 'report out for a day'].map(e => ['Coast Guard: ' + e, {entrance: e}])), 'our estimate hazardous': {extras: ['our estimate hazardous']},
-    'hours missing': {extras: ['hours missing']}, 'alerts not read': {extras: ['alerts not read']}, 'no forecast': {forecast: false}, ...Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v]))};
+    'hours missing': {extras: ['hours missing']}, 'alerts not read': {extras: ['alerts not read']}, 'no forecast': {forecast: false}, ...Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v])), 'the safety stop': {halted: true}};
   let n = 0, promised = 0;
   for (const [block, given] of Object.entries(BLOCKS)) for (const result of block === 'no forecast' ? ['within'] : Object.keys(RESULTS)) for (const kind of KINDS) for (const said of [null, SAID.within, SAID.close]) {
-    const s = build({result, ...given});
+    const {halted, ...set} = given, made = build({result, ...set}), s = halted ? {...made, assessment: policy.withheld(made.assessment)} : made;
     if (kind.startsWith('restriction') && s.assessment.entrance?.kind !== 'restricted' || kind === 'warning' && !s.notices.length) continue;
     for (const words of both(tripMessage(kind, s, {said}))) { n++; assert.ok(!promises(words), [block, result, kind, words].join('\n')); }
   }
@@ -214,8 +215,7 @@ test('our hazardous estimate never stands without "Call Harbor Patrol or VHF 16"
 });
 
 test('forecast fog and thunderstorms: the same sentence once, in every text and full form of a trip that is told of them, and in no other', () => {
-  const missed = ['stopped', 'missed'];
-  for (const {kind, s, m, label} of [...ALL, ...MANY]) for (const words of both(m)) assert.equal(words.split(/Forecast (?:fog|thunderstorms)/).length - 1, forecast(s) && !s.warningsOnly && !missed.includes(kind) ? 1 : 0, label + '\n' + words);
+  for (const {kind, s, m, label} of [...ALL, ...MANY]) for (const words of both(m)) assert.equal(words.split(/Forecast (?:fog|thunderstorms)/).length - 1, forecast(s) && !s.warningsOnly && !ALONE.includes(kind) ? 1 : 0, label + '\n' + words);
   // Each alone and both, for every way to fish: a news text has it exactly when the evening text has it, behind the season and before the result.
   for (const [what, mode] of Object.entries({boat: {}, ...MODES})) for (const [set, sentence] of [[{fogAt: 7}, 'Forecast fog about 7am.'], [{stormAt: 10}, 'Forecast thunderstorms about 10am.'], [{fogAt: 7, stormAt: 10}, 'Forecast fog about 7am, thunderstorms about 10am.']]) {
     const s = kind => state({...mode, ...set, ...RESTRICTED, legal: 'closed', notices: [SCA], alertsRead: false, ...kind === 'restriction-out' ? {now: pacific(DAY, 6, 15), out: true} : {}}), told = what !== 'warnings only';
@@ -375,6 +375,13 @@ test('a new warning names the new ones first, an unreadable notice counts, and a
   assert.match(tripMessage('warning', state({notices: [SCA, {...SCA, until: pacific(DAY, 9)}]})).full, /^NWS Small Craft Advisory now covers .*\nNWS Small Craft Advisory to Sat 9pm, Small Craft Advisory to Sat 9am\./);
   assert.match(tripMessage('warning', state({notices: [SCA], ...RESTRICTED}), {said: calm}).text, /now covers .*ENTRANCE: Coast Guard 2pm RESTRICTS.*We can't call/, 'a restriction found in the same check');
   assert.equal(tripMessage('missed', calm, {missed: {which: 'morning', remedy: 'Our promise.'}}).full, "We missed your morning message for Sat Apr 3, off Estero Bay, 6am-1pm.\nWe're sorry.\nOur promise.\nTreat this trip as unchecked and read the NWS marine forecast.\nskippercast.com/t/8Kq2");
+  // K-20: the two that take a call back, word for word, and what a message says of a trip while the stop stands.
+  assert.equal(tripMessage('withdrawn', calm).text, "SkipperCast: CALL WITHDRAWN. Sat Apr 3, off Estero Bay, 6am-1pm. Don't use our earlier message about this trip. Treat this trip as unchecked and read the NWS marine forecast. We'll message you when we can check. skippercast.com/t/8Kq2 Reply STOP to end");
+  assert.equal(tripMessage('ended', calm, {refund: true}).text, "SkipperCast: from today we no longer check limits. Any earlier call on Sat Apr 3, off Estero Bay, 6am-1pm is withdrawn. Official warnings still come. We've emailed you about your refund. Read the NWS marine forecast. skippercast.com/t/8Kq2 Reply STOP to end");
+  assert.doesNotMatch(tripMessage('ended', calm).full, /refund/);
+  const halted = {...calm, assessment: policy.withheld(calm.assessment)};
+  assert.equal(tripMessage('evening', halted).text, "SkipperCast: Sat Apr 3, off Estero Bay, 6am-1pm. We can't call this trip within your limits. Wind 9 kt (yours 12), seas 4.5 ft (yours 6). Coast Guard 2pm: no restrictions. Fog not checked. Rules: open when reviewed Mar 25, check CDFW. Treat this trip as unchecked and read the NWS marine forecast. skippercast.com/t/8Kq2 Reply STOP to end".replace(' Rules: open when reviewed Mar 25, check CDFW.', ''));
+  for (const s of [state({at: {7: {wind: 17}}}), state({mode: 'kayak'})]) assert.equal(policy.withheld(s.assessment), s.assessment, 'above, and numbers only, stay as they are');
   assert.match(tripMessage('stopped', calm).text, /^SkipperCast: we've stopped watching Sat Apr 3, off Estero Bay, 6am-1pm\. Any earlier call is withdrawn/);
 });
 

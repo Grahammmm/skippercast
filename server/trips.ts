@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes,withheld} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {tripZones} from './trip-zones.ts';
@@ -11,6 +11,7 @@ import {LENGTH_RANGE,LIMIT_KEYS,LIMIT_RANGE,morningDay,TRAVEL_MODES,usesMorroBay
 import type {LimitKey,TravelMode} from '../web/trip-form.ts';
 import {memberWatch} from './trip-members.ts';
 import type {Watch} from './trip-members.ts';
+import {readingStop,stopOf} from './trip-safety.ts';
 import {plugs} from './trip-plugs.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
@@ -359,7 +360,8 @@ export function hoursAhead(trip:TripRow,now:number):TripRow&{from:number}{
   const {start,end}=tripHours(trip);
   return {...trip,start_hour:start,end_hour:end,plan:null,from:Math.floor(now/3600000)*3600};
 }
-const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.status==='unverified';
+/** The safety stop is a check that fails too: it is told, and told again when it is over, whenever that is. */
+const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked')||a.call.blocks.includes('stopped'):a.status==='unverified';
 /**
  * What is worth a message. Until the day-before assessment every change is, as before. After it (`said`), and once the trip is out, only bad news:
  * a warning or entrance restriction it did not have, a check that fails or works again and, before launch, a result that got worse. `previous` is what was last sent.
@@ -444,7 +446,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
-  const assessment=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now);
+  const stop=await stopOf(env,feeds),judged=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now),assessment=stop?withheld(judged):judged;
+  // It can't be read whether it stands: nothing says "within", and nobody is told that anything has changed.
+  if(stop?.id===null&&previous)previous=withheld(previous);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   // Chop for some hours or for none is one and the same gap: a message about it that may have got out is tried again, not sent anew.
   // A number that is news by itself (over the limit, or half a foot from the last one said) still makes its own.
@@ -528,8 +532,8 @@ async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const now=Date.now(),behind=/^stopped:(\d+)$/.exec(cursor);if(behind)return checkStopped(env,Number(behind[1]),now);
   if(!cursor)await refreshBarReport(env,now);
-  const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
-  const feeds:FeedCache=new Map(),results=[],watches=new Map<string,Watch|null>();
+  const feeds:FeedCache=new Map(),trips=await readingStop<TripRow>(env,feeds,db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)));
+  const results=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
     if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     results.push(await (watches.get(trip.owner)?.check(trip)??checkTrip(env,trip,now,feeds)));
@@ -549,8 +553,8 @@ export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:
  */
 export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:FeedCache=new Map(),page:OwnerPage={}):Promise<Omit<CheckResult,'next_cursor'>>{
   let last=page.after??'';
-  const trips=(await db(env).prepare(`SELECT *,(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones FROM trips WHERE owner=? AND ${DUE} AND id>? ORDER BY id`)
-    .bind(owner,...dueValues(now),last).all<TripRow&{phones:number}>()).results;
+  const trips=await readingStop<TripRow&{phones:number}>(env,feeds,db(env).prepare(`SELECT *,(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones FROM trips WHERE owner=? AND ${DUE} AND id>? ORDER BY id`)
+    .bind(owner,...dueValues(now),last));
   const done:TripRow[]=[],results=[],errors:unknown[]=[],watch=plugs.memberOf?await memberWatch(env,owner,trips,now,feeds):null;
   for(const trip of trips){
     // From its own day on, a day-before message that is still open is tried once more, and then reported as missed: two rounds to every phone.

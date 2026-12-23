@@ -238,6 +238,13 @@ export function fleetPath(path: string, query: Record<string, string | null | un
 }
 export const getFleet = <T>(path: string, query?: Record<string, string | null | undefined>): Promise<T> => call(fleetPath(path, query));
 export const postFleet = <T>(path: string, data: unknown): Promise<T> => postJson(fleetPath(path), data);
+// ---- K-20: the safety stop (server/trip-safety.ts) ----
+export interface SafetyReport {stop: {id: string; kind: 'stopped' | 'ended'; at: number; seen: string} | null; may_restart: boolean; staged: Record<string, string>;
+  stops: {id: string; kind: string; open: string | null; at: number; seen: string; trip_id: string | null; cause: string | null; restarted_at: number | null}[];
+  checks: {which: string; state: 'failed' | 'cannot'; trip_id: string; at: number; seen: string; source_late: number | null}[]; test: {at: number; passed: boolean; arrived: Record<string, number>} | null}
+export const getSafety = (): Promise<SafetyReport> => call('/api/admin/safety');
+export const postSafety = (path: 'tests' | 'restart' | 'end', data: unknown): Promise<SafetyReport> => postJson(`/api/admin/safety/${path}`, data);
+
 /** Only the private, no-content capability response enables Fleet navigation. */
 export async function getFleetEnabled(): Promise<boolean> {
   const response = await fetch(fleetPath('capability'), {credentials: 'same-origin', redirect: 'error'});

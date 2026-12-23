@@ -27,7 +27,7 @@ function database({failOwner} = {}) {
     check() { queries.push(query); if (failOwner && args.includes(failOwner)) throw Error('D1 unavailable for this owner'); },
     async first() { this.check(); return statement.get(...args) || null; },
     async all() { this.check(); return {results: statement.all(...args)}; },
-    async run() { this.check(); const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+    async run() { this.check(); if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
     async batch(list) { sql.exec('BEGIN'); try { const out = []; for (const q of list) out.push(await q.run()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
   return {sql, adapter, queries};
 }

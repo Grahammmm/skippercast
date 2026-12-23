@@ -6,7 +6,8 @@ export interface BarReport {at:number; status:string; restrictions:string|null}
 /** One read of the file. A null report: the file came, but our entry is missing or can't be read. */
 export interface BarRead {report:BarReport|null}
 export interface BarState {/** The newest report read. */ report:BarReport|null; /** The report whose restriction is in force. */ restriction:BarReport|null;
-  /** The last file had no entry of ours that could be read. */ missing:boolean; /** When our entry was last read, epoch ms. */ readAt:number}
+  /** The last file had no entry of ours that could be read. */ missing:boolean; /** When our entry was last read, epoch ms. */ readAt:number;
+  /** Of the restriction in force, epoch ms: the time of the first report that made it, however often it was reported again since, and when we first read it. */ since?:number|null; seen?:number|null}
 
 const ZONE='America/Los_Angeles',HOUR=3600000,FILE_OUT_HOURS=24;
 
@@ -66,6 +67,13 @@ export function nextBarState(state:BarState|null,read:BarRead|null,now:number):B
   if(held.report&&report.at<held.report.at)return {...held,missing:false,readAt:now};
   const said=says(report);
   return {report,restriction:said==='lifts'?null:said==='nothing'?held.restriction:report,missing:false,readAt:now};
+}
+
+/** `since` and `seen` of the restriction in `next`, read `now` on top of `state`. */
+export function restrictionTimes(state:BarState|null,next:BarState,now:number):{since:number|null;seen:number|null}{
+  const old=state?.restriction,is=next.restriction,same=(r:BarReport)=>r.status+'|'+(r.restrictions??'');
+  if(!is)return {since:null,seen:null};
+  return old&&same(old).toLowerCase()===same(is).toLowerCase()?{since:state!.since??old.at,seen:state!.seen??null}:{since:is.at,seen:now};
 }
 
 /** `restricted`: a restriction is in force, for this boat when `blocks`. `none-yet-today`: the last "No Restrictions" is from an earlier day. */

@@ -8,7 +8,7 @@ export type HourReading=Values&{/** Unix seconds. */ t:number};
 export const RESULTS=['within','within-until','close','close-then-above','above'] as const;
 export type TripResult=typeof RESULTS[number];
 /** Why "within" and "close" may not be said. */
-export type Block='nws'|'coast-guard'|'entrance'|'unchecked'|'numbers-only';
+export type Block='nws'|'coast-guard'|'entrance'|'unchecked'|'numbers-only'|/** The safety stop stands (trip-safety.ts): `withheld` puts it there. */ 'stopped';
 /** Every one must be given: a condition nobody looked at is not a condition that is absent. */
 export interface TripConditions {/** An NWS advisory, watch or warning on any part of the trip. */ nws:boolean;
   /** A Coast Guard restriction that applies to this boat, or its reports not read at all for a day or ever. */ coastGuard:boolean;
@@ -56,6 +56,8 @@ export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;b
   return {...call,say:[...callWords(call,names),...blank.length?['Not judged, no limit set: '+blank.join(', ')]:[]]};
 }
 
+/** It says "within" or "close". */
+export const promises=(call:Pick<TripCall,'result'>|null|undefined):boolean=>Boolean(call?.result)&&call!.result!=='above';
 /** The words of the sentences. `gap` is the unchecked hours, '' for the whole trip; `at` is an hour with its "about". */
 export interface CallPhrases {about(hour:string):string; couldNot(gap:string):string; notChecked(gap:string):string; numbersOnly:string; cannot:string; nears(at:string):string;
   above:string; aboveFrom(at:string):string; within:string; withinUntil(at:string):string; closeFrom(at:string):string; thenAbove:string; laterAbove(at:string):string}

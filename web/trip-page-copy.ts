@@ -36,6 +36,7 @@ const en = {
   cannot: "We can't call this trip within your limits.",
 
   withdrawn: 'The earlier "within your limits" call is withdrawn.',
+  halted: 'Any earlier call on this trip is withdrawn. Treat this trip as unchecked and read the NWS marine forecast.',
 
   entrance: 'Morro Bay entrance',
   guard: (when: string) => `Coast Guard, ${when}:`,
@@ -182,6 +183,7 @@ const es: TripCopy = {
   cannot: 'No podemos decir que este viaje esté dentro de tus límites.',
 
   withdrawn: 'Queda retirada la respuesta anterior de "dentro de tus límites".',
+  halted: 'Queda retirada cualquier respuesta anterior sobre esta salida. Considérala sin comprobar y lee el pronóstico marino del NWS.',
 
   entrance: 'Entrada de Morro Bay',
   guard: when => `Guardia Costera, ${when}:`,

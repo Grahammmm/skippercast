@@ -27,6 +27,9 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `delivery_receipts` | Push delivery attempts per event and subscription. | Deleted with their events: `prune` selects receipts through events older than 90 days and has no age test of its own; also deleted with a trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
 | `trip_message` | What members were told of a trip: one row for each try at one message, its state by push, email and text, the provider's ids and what it was built from. No phone number or address. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. It outlives its trip. | `server/trip-members.ts`; `server/routes/account.ts` |
 | `trip_remedy` | What a missed evening or morning message brings a member, once for each apology. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/trip-members.ts`; `server/routes/account.ts` |
+| `safety_stop` | The safety stop: when nobody is told "within" or "close" and nothing is sold, what was seen, the trip's id, and the cause an admin wrote at the restart. No owner. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. After a restore check in the admin, under Safety, that a stop that stood still stands. | `server/trip-safety.ts` |
+| `safety_check` | What the two safety checks found of a member's trip, by the trip's id. No owner. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/trip-safety.ts` |
+| `safety_test` | Runs of the staged tests, with the time each message arrived. No user data beyond the admin's id. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/trip-safety.ts` |
 | `comfort_feedback` | Comfort ratings with owner and region. Private. | Deleted 365 days after `observed_at` by `prune`; account deletion removes the owner's. | `server/trips.ts` `prune`; `server/routes/account.ts` |
 | `request_limits` | Rate-limit counters. No user data. | Deleted once `expires_at` has passed, by `prune`. | `server/trips.ts` `prune` |
 | `users` | Accounts: id, display name, admin role. No password or email. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/auth.ts` `deleteAccountStatements`; `server/routes/account.ts` `DELETE /api/privacy` |
@@ -192,6 +195,9 @@ UNION ALL SELECT 'alert_events' AS table_name, COUNT(*) AS row_count FROM alert_
 UNION ALL SELECT 'delivery_receipts' AS table_name, COUNT(*) AS row_count FROM delivery_receipts
 UNION ALL SELECT 'trip_message' AS table_name, COUNT(*) AS row_count FROM trip_message
 UNION ALL SELECT 'trip_remedy' AS table_name, COUNT(*) AS row_count FROM trip_remedy
+UNION ALL SELECT 'safety_stop' AS table_name, COUNT(*) AS row_count FROM safety_stop
+UNION ALL SELECT 'safety_check' AS table_name, COUNT(*) AS row_count FROM safety_check
+UNION ALL SELECT 'safety_test' AS table_name, COUNT(*) AS row_count FROM safety_test
 UNION ALL SELECT 'comfort_feedback' AS table_name, COUNT(*) AS row_count FROM comfort_feedback
 UNION ALL SELECT 'request_limits' AS table_name, COUNT(*) AS row_count FROM request_limits
 UNION ALL SELECT 'users' AS table_name, COUNT(*) AS row_count FROM users
@@ -300,6 +306,9 @@ DROP TABLE IF EXISTS fleet_reviews;
 DROP TABLE IF EXISTS delivery_receipts;
 DROP TABLE IF EXISTS trip_message;
 DROP TABLE IF EXISTS trip_remedy;
+DROP TABLE IF EXISTS safety_stop;
+DROP TABLE IF EXISTS safety_check;
+DROP TABLE IF EXISTS safety_test;
 DROP TABLE IF EXISTS alert_events;
 DROP TABLE IF EXISTS subscriptions;
 DROP TABLE IF EXISTS trips;

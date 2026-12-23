@@ -236,18 +236,18 @@ for (const [when, now] of [['the evening before', EVENING], ['on the trip date',
   }
 }
 
-/** env.DB as one caller sees it: `before(k, query)` runs ahead of its k-th database call (a batch is one call; 'KEEP' is the one that only keeps the numbers for the trip page). */
+/** env.DB as one caller sees it: `before(k, query)` runs ahead of its k-th database call (a batch is one call; 'KEEP' is the one that only keeps the numbers for the trip page, 'READ' one that only reads). */
 function watched(env, before) {
   let k = 0;
   const step = query => before(k++, query);
   return {...env.DB,
     prepare(query) {
       const statement = env.DB.prepare(query), raw = {...statement};
-      statement.keeps = /page_kept/.test(query);
+      statement.keeps = /page_kept/.test(query); statement.reads = /^SELECT/.test(query);
       for (const name of ['first', 'all', 'run']) statement[name] = async function () { if (!statement.batched) await step(query); return raw[name].call(statement); };
       return statement;
     },
-    async batch(queries) { await step(queries.some(q => q.keeps) ? 'KEEP' : 'BATCH'); for (const q of queries) q.batched = true; return env.DB.batch(queries); }};
+    async batch(queries) { await step(queries.some(q => q.keeps) ? 'KEEP' : queries.every(q => q.reads) ? 'READ' : 'BATCH'); for (const q of queries) q.batched = true; return env.DB.batch(queries); }};
 }
 const addFinal = (sql, eventId) => sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
 const missedCount = sql => sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final'").get().n;

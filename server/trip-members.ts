@@ -12,13 +12,15 @@
 // that check hands nothing over any more. So an older message never follows a newer one.
 import {assess,hoursAhead,inputsOf,keepForPage,pushConfigured,sendPush,tripSpan} from './trips.ts';
 import type {FeedCache,TripOutcome} from './trips.ts';
-import {dateInZone,finite,localHour,tripTimes} from './alert-policy.ts';
+import {dateInZone,finite,localHour,tripTimes,withheld} from './alert-policy.ts';
 import type {SeenHour} from './alert-policy.ts';
 import {tripSchedule,WATCH_MS} from './trip-schedule.ts';
 import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
 import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
+import {CHECK_ROWS,promised,safetyChecks,stopOf,toldLast} from './trip-safety.ts';
+import type {CheckRow,Stop} from './trip-safety.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Answer,Sender,TripMember} from './trip-plugs.ts';
 import {regions} from './config.ts';
@@ -72,18 +74,18 @@ export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:numbe
   const member=await membership(env,owner,now);if(!member)return null;
   // This month's rows of all his trips, for the caps, and every row of the trips at hand. What a message was built from is read for those only.
   const month=Date.parse(dateInZone(now,PACIFIC).slice(0,7)+'-01T00:00:00Z'),ids=JSON.stringify(trips.map(t=>t.id)),recent=new Date(now-DAY_MS).toISOString();
-  const [rows,ended,phones]=await db(env).batch<unknown>([
+  const [rows,ended,phones,checks]=await db(env).batch<unknown>([
     db(env).prepare("SELECT trip_id,key,kind,at,push,email,text,segments,sending,CASE WHEN trip_id IN (SELECT value FROM json_each(?)) THEN found END AS found FROM trip_message WHERE owner=? AND (at>=? OR trip_id IN (SELECT value FROM json_each(?)) OR trip_id IN (SELECT trip_id FROM alert_events WHERE owner=? AND kind='stopped' AND status='pending')) ORDER BY at,rowid").bind(ids,owner,month,ids,owner),
     db(env).prepare("SELECT e.id AS event,e.trip_id,e.message,e.created_at,t.id AS trip,t.page_id FROM alert_events e LEFT JOIN trips t ON t.id=e.trip_id WHERE e.owner=? AND e.kind='stopped' AND e.status='pending' AND e.created_at>=? ORDER BY (SELECT MAX(m.at) FROM trip_message m WHERE m.trip_id=e.trip_id AND m.kind='stopped'),e.created_at LIMIT 5").bind(owner,recent),
-    db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner)]);
+    db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner),db(env).prepare(CHECK_ROWS).bind(ids)]);
   const subscriptions=phones!.results as SubscriptionRow[],sent=(rows!.results as MessageRow[]).map(sentOf);
   const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:plugs.email!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
   if(!channels.length)return null;
-  const to:Recipient={owner,subscriptions,sent};
+  const to:Recipient={owner,subscriptions,sent,checks:checks!.results as CheckRow[]};
   return {check:trip=>checkTrip(env,trip,member,channels,to,now,feeds),
     async stopped(room=()=>true){for(const row of ended!.results as StoppedRow[]){if(!room())return;await tellStopped(env,row,member,channels,to,now);}}};
 }
-interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
+interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
 /** Until when another check may be sending for this trip, epoch ms. */
 const busyUntil=(to:Recipient,trip:string)=>Math.max(0,...to.sent.filter(r=>r.trip===trip&&r.sending).map(r=>r.sending!+SENDING_MS));
 /**
@@ -105,12 +107,18 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const [intel,daily,zones,bar]=await inputsOf(env,trip,region,now,feeds);
   // On the water only the hours ahead are judged; once it is over, only an apology can still be owed.
   const judged:TripState['trip']=now>=span.launch&&now<=span.end?hoursAhead(trip,now):trip,seen:SeenHour[]=[];
-  const last=to.sent.findLast(r=>r.trip===trip.id&&r.found&&Object.values(r.channels).some(went)),assessment=assess(judged as TripRow,region,intel,daily,zones,bar,last?.found.assessment??null,now,seen) as Found['assessment'];
+  const mine=to.sent.filter(r=>r.trip===trip.id),last=mine.findLast(r=>r.found&&Object.values(r.channels).some(went)),judgement=assess(judged as TripRow,region,intel,daily,zones,bar,last?.found.assessment??null,now,seen) as Found['assessment'];
+  const savedAt=Math.max(Date.parse(trip.saved_at??trip.created_at)||0,member.since||0);
+  let stop=await stopOf(env,feeds);
+  // Before anything is sent: what he has been told until now. If it can't be written down, the messages still go, and the next check makes it again.
+  try{const opened=await safetyChecks(env,{trip,savedAt,span,now,assessment:judgement,times:tripTimes(judged,zone),zones,bar,sent:mine,rows:to.checks});if(opened){stop=opened;feeds.set('stop',Promise.resolve(stop));}}
+  catch(error){console.error('A safety check could not be written down',{reason:String((error as Error)?.message).slice(0,200)});}
+  const assessment=stop?withheld(judgement):judgement,warningsOnly=plan==='free'||stop?.kind==='ended';
   const periods=seen.flatMap(h=>h.period===null?[]:[h.period]),reviewed=Date.parse(daily?.regulations?.reviewed_at);
   const found:Found={assessment,notices:warningsOf(zones.alerts,tripTimes(judged,zone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread};
   const state:TripState={...found,trip:judged,zone,water:point?.name??trip.point,link:(trip.page_id?pageAddress(trip.page_id):await tripPageLink(env,trip.id)??'').replace(/^https:\/\//,''),
-    warningsOnly:plan==='free',fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
-  const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,member.since||0),cancelled:false,span,state,sent:to.sent,
+    warningsOnly,fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
+  const check:Check={id:trip.id,savedAt,stop:takenBack(stop,trip,mine),cancelled:false,span,state,sent:to.sent,
     member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
   let decision=tripSchedule(check);
   // The buoy is read for the morning message alone, and stands in no comparison.
@@ -125,6 +133,12 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
     owed:await Promise.all(missed.filter(m=>m.remedy).map(async m=>({id:await hash(m.key),remedy:m.remedy!})))});
 }
 
+/** The stop as the schedule reads it. What he was told last can't be read: then he is not known to have been told anything. */
+function takenBack(stop:Stop|null,trip:TripRow,sent:Sent[]):Check['stop']{
+  if(!stop)return null;
+  let last=null;try{last=toldLast({trip,sent});}catch{}
+  return {id:stop.id,ended:stop.kind==='ended',promised:promised(last)?last:null};
+}
 const NOTHING:Found={assessment:{status:'',legal:'',values:{wind:null,gust:null,sea:null,chop:null},issues:[],checked_at:'',runs:{},call:{result:null,launch:0,near:null,passing:null,unchecked:[],blocks:[],say:[]}},notices:[],alertsRead:true};
 /**
  * The trip may be gone with everything of it, so the record's own sentence is what he reads. The record stays pending, and is tried by the rules of every
@@ -147,23 +161,25 @@ interface Order {trip:string;/** What its messages link to, as they print it. */
   /** What else to write with the answers. It looks at the rows itself: only what went was told. */ told?:()=>D1PreparedStatement;
   /** What a missed message brings, for K-12 to act on. */ owed:{id:string;remedy:string}[]}
 async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[still,...values],told,owed}:Order):Promise<Checked>{
-  const {owner,sent}=to,rows=sent.filter(r=>r.trip===trip),words=JSON.stringify(found);
+  const {owner,sent}=to,rows=sent.filter(r=>r.trip===trip);
   const unseen='(SELECT COUNT(*) FROM trip_message WHERE trip_id=?)=?';
   const tries=await Promise.all(messages.map(async (due,i)=>{
     const n=rows.filter(r=>r.key===due.key).length+messages.slice(0,i).filter(m=>m.key===due.key).length+1;
     const channels:Sent['channels']={...Object.fromEntries(due.channels.map(c=>[c,'open'])),...due.textAt===null?{}:{text:'held'}};
-    return {due,n,id:await hash(due.key+':'+n),tag:await hash(due.key),channels};
+    // One that takes a call back says nothing of the trip, so it is no day-before message: it goes without `eve`.
+    const says=due.found?{...due.found,saved_at:found!.saved_at}:found;
+    return {due,says,n,id:await hash(due.key+':'+n),tag:await hash(due.key),channels};
   }));
   const began=Date.now(),claimed=await db(env).batch([
     ...owed.map(o=>db(env).prepare('INSERT OR IGNORE INTO trip_remedy(id,owner,trip_id,remedy,created_at) SELECT ?,?,?,?,? WHERE '+unseen+' AND '+still).bind(o.id,owner,trip,o.remedy,new Date(now).toISOString(),trip,rows.length,...values)),
-    ...tries.map(({due,n,id,channels},i)=>db(env).prepare('INSERT OR IGNORE INTO trip_message(id,owner,trip_id,key,try,kind,at,push,email,text,segments,found,sending) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE '+unseen+' AND '+still)
-      .bind(id,owner,trip,due.key,n,due.kind,now,channels.push??null,channels.email??null,channels.text??null,due.message.segments,words,due.channels.length?began:null,trip,rows.length+i,...values))]);
+    ...tries.map(({due,says,n,id,channels},i)=>db(env).prepare('INSERT OR IGNORE INTO trip_message(id,owner,trip_id,key,try,kind,at,push,email,text,segments,found,sending) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE '+unseen+' AND '+still)
+      .bind(id,owner,trip,due.key,n,due.kind,now,channels.push??null,channels.email??null,channels.text??null,due.message.segments,JSON.stringify(says),due.channels.length?began:null,trip,rows.length+i,...values))]);
   let any=false,open=false,ours=false,late=false;
-  for(const [i,{due,id,tag,channels}] of tries.entries()){
+  for(const [i,{due,says,id,tag,channels}] of tries.entries()){
     // Another check has written it, or the trip is no longer the one that was read.
     if(!claimed[owed.length+i]!.meta.changes)continue;
     ours=true;
-    const row:Sent={trip,key:due.key,kind:due.kind,at:now,channels,segments:due.message.segments,found:found!,sending:due.channels.length?began:null};sent.push(row);
+    const row:Sent={trip,key:due.key,kind:due.kind,at:now,channels,segments:due.message.segments,found:says!,sending:due.channels.length?began:null};sent.push(row);
     // Only a text that waits for the morning.
     if(!due.channels.length)continue;
     // It stood still, and its minute is over before a sender would have to answer: others may have said something newer. No sender is called, and the row says so.

@@ -13,11 +13,12 @@ const {app} = await import('../server/app.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
 const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips} = await import('../server/trips.ts');
+const {useBucket} = await import('../server/feeds.ts');
 
 const at = (date, hour, minute = 0) => Date.parse(`${date}T00:00:00-07:00`) + hour * HOUR + minute * MINUTE;
-const THU = '2027-04-01', FRI = '2027-04-02', DAY = '2027-04-03', ZONE = 'PZZ645', EVENING = at(FRI, 18), TABLES = ['trips', 'trip_message', 'alert_events', 'delivery_receipts', 'trip_remedy', 'job_state', 'request_limits'], KEPT = 5;
+const THU = '2027-04-01', FRI = '2027-04-02', DAY = '2027-04-03', ZONE = 'PZZ645', EVENING = at(FRI, 18), TABLES = ['trips', 'trip_message', 'alert_events', 'delivery_receipts', 'trip_remedy', 'job_state', 'request_limits', 'safety_stop', 'safety_check'], KEPT = 5;
 /** What each of them warns of, and nothing else does. */
-const WARNS = ['Small Craft Advisory', 'Gale Warning'], FREE = 'Storm Warning', OTHER = 'Hurricane Force Wind Warning', STEP = 61000;
+const WARNS = ['Small Craft Advisory', 'Gale Warning'], FREE = 'Storm Warning', OTHER = 'Hurricane Force Wind Warning', STEP = 61000, BACK = ', taken back';
 const warning = event => [notice(event, ZONE, at(DAY, 5), at(DAY, 20))];
 
 /**
@@ -28,22 +29,25 @@ const warning = event => [notice(event, ZONE, at(DAY, 5), at(DAY, 20))];
  *
  * What he was told last: the newest message or free alert that arrived. A message counts only for the trip as it was when it was sent.
  *   it is a message      what that message said
+ *   it takes a call back (K-20) what the message before it said, without its "within" or "close"
  *   it is a free alert   what that said. If a newer message was written over it and turns out not to count, its words are gone: then nothing, so he is told everything again
  *   there is none        nothing
  *
  * The day-before message is out when a message that was sent after 6 pm the evening before has arrived, also when he has changed the trip since: he did that
- * after 6 pm, and then no day-before message can be missed. Or when a free alert was that message.
+ * after 6 pm, and then no day-before message can be missed. Or when a free alert was that message. One that takes a call back is none.
  */
 function rule({messages, free, version}) {
   const arrived = messages.filter(m => m.state === 'accepted' || m.state === 'open'), last = arrived.filter(m => m.version === version).at(-1);
   if (last && (!free || last.n > free.n)) return {words: last.warns, out: arrived.some(m => m.evening) || Boolean(free?.dayBefore), over: Boolean(free)};
-  return {words: free && !free.over ? FREE : null, out: arrived.some(m => m.evening) || Boolean(free?.dayBefore), over: Boolean(free?.over)};
+  return {words: free && !free.over ? free.words : null, out: arrived.some(m => m.evening) || Boolean(free?.dayBefore), over: Boolean(free?.over)};
 }
 
-/** One start: when, whether he has a phone (the free alerts go to it, else they are in the app), and whether he changes the trip. */
-async function walk(t, {start, phone, changes}) {
+/** One start: when, whether he has a phone (the free alerts go to it, else they are in the app), whether he changes the trip, and whether the second message goes while the safety stop stands: no warning is out, and it takes the first one back. */
+async function walk(t, {start, phone, changes, stops = false}) {
   const s = clock(t, at(THU, 12)), before = {...plugs}; t.after(() => Object.assign(plugs, before));
-  s.trip('pat', DAY, 6, 13, {travel_mode: 'boat', boat_length_ft: 18, launch_point: 'morro-bay-public-launch', page_id: 'A'.repeat(16)}); if (!phone) s.sql.exec('DELETE FROM subscriptions');
+  s.trip('pat', DAY, 6, 13, {travel_mode: 'boat', boat_length_ft: 18, launch_point: 'morro-bay-public-launch', page_id: 'A'.repeat(16), ...stops ? {point: 'avila', launch_point: 'port-san-luis-launch'} : {}});
+  // Without a forecast every trip "could not be checked". Only the start with something to take back needs one.
+  if (stops) useBucket(s.env); if (!phone) s.sql.exec('DELETE FROM subscriptions');
   let member = null, answer = null;
   Object.assign(plugs, {memberOf: async () => member, text: null, email: {send: async () => answer}, promises: {'renewal 30 days later': '', 'free trip given again': ''}, waitMs: 20});
   s.env.IDENTITY_PROVIDER = 'skippercast'; const cookie = '__Host-sc_session=' + 'p'.repeat(43), digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('p'.repeat(43)))).toString('hex');
@@ -65,14 +69,17 @@ async function walk(t, {start, phone, changes}) {
 
   const wrong = new Map(), asked = new Set(), all = {steps: 0, checks: 0, longest: 0};
   const report = (what, path) => { const w = wrong.get(what) ?? {times: 0, path}; w.times++; if (path.length < w.path.length) w.path = path; wrong.set(what, w); };
-  const fields = () => { const {last_assessment: words, final_delivered_at: out} = s.sql.prepare('SELECT last_assessment,final_delivered_at FROM trips').get(), a = JSON.parse(words ?? 'null'); return {words: a && ((a.warnings ?? []).join() || 'no warning'), out: out !== null}; };
+  const fields = () => { const {last_assessment: words, final_delivered_at: out} = s.sql.prepare('SELECT last_assessment,final_delivered_at FROM trips').get(), a = JSON.parse(words ?? 'null'); return {words: a && ((a.warnings ?? []).join() || 'no warning') + (a.call.blocks.includes('stopped') ? BACK : ''), out: out !== null}; };
+  const stands = () => Boolean(s.sql.prepare('SELECT 1 AS x FROM safety_stop').get());
 
   const STEPS = {
     // After a free alert he is a member again, from now on.
     send: {may: x => x.messages.length < 2, async go(x) {
-      const i = x.messages.length, warns = WARNS[i], stored = rows(), answers = {}; s.alerts = {[ZONE]: warning(warns)}; member = {channels: ['email'], anyHour: true, plan: 'exempt', since: x.free ? s.now : 0};
+      const i = x.messages.length, warns = stops ? 'no warning' + (i ? BACK : '') : WARNS[i], answers = {}; s.alerts = stops ? {} : {[ZONE]: warning(warns)};
+      if (stops && i) s.sql.prepare("INSERT INTO safety_stop(id,kind,open,at,seen,told) VALUES('stop','stopped','stopped',?,'',1)").run(s.now);
+      const stored = rows(); member = {channels: ['email'], anyHour: true, plan: 'exempt', since: x.free ? s.now : 0};
       for (const status of ['accepted', 'open', 'failed']) { restore(stored, s.now); answer = {status, id: 'mail-made-up-' + i}; answers[status] = await cut(); }
-      const id = s.sql.prepare('SELECT id FROM trip_message ORDER BY rowid DESC LIMIT 1').get().id;
+      const id = s.sql.prepare('SELECT id FROM trip_message WHERE at=? ORDER BY rowid LIMIT 1').get(s.now).id; // the one that is cut off, if two are due
       x.messages.push({n: x.n, id, warns, version: x.version, evening: s.now >= EVENING, state: null, answers});
     }},
     ...Object.fromEntries([0, 1].flatMap(i => [
@@ -83,7 +90,7 @@ async function walk(t, {start, phone, changes}) {
     free: {may: x => !x.free, async go(x) {
       member = null; s.alerts = {[ZONE]: warning(FREE)}; await checkOwnerTrips(s.env, 'pat', s.now); const [event] = s.said('pat'); assert.equal(event.status, phone ? 'delivered' : 'in-app');
       // Without a phone the trip itself doesn't say that it is out: the event does (server/trips.ts).
-      x.free = {n: x.n, dayBefore: phone && s.now >= EVENING && !rule(x).out, over: false}; if ((event.kind === 'final') !== (s.now >= EVENING && !rule({...x, free: null}).out)) report(event.kind === 'final' ? 'the day-before message goes again as a free alert' : 'a free alert leaves out the day-before message', x.path);
+      x.free = {n: x.n, words: FREE + (stands() ? BACK : ''), dayBefore: phone && s.now >= EVENING && !rule(x).out, over: false}; if ((event.kind === 'final') !== (s.now >= EVENING && !rule({...x, free: null}).out)) report(event.kind === 'final' ? 'the day-before message goes again as a free alert' : 'a free alert leaves out the day-before message', x.path);
     }},
     change: {may: x => changes && x.version === 0 && x.messages.length > 0, async go(x) {
       const r = await app.fetch(new Request('https://skippercast.com/api/trips', {method: 'PATCH', headers: {Cookie: cookie, Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}, body: JSON.stringify({id: 'trip-pat', plan: {window: {depart: '05:30', return_by: '14:00'}}})}), s.env);
@@ -93,7 +100,7 @@ async function walk(t, {start, phone, changes}) {
 
   /** He is no member (any more), and a free check comes: what he has not been told last is sent, and "missed" is said when it is true, not else. */
   async function free(x, stored, expected) {
-    const names = [...x.messages.map(m => m.warns), ...x.free ? [FREE] : []].filter(name => name !== expected.words), inApp = x.free && s.said('pat').some(e => e.kind === 'final'); member = null;
+    const names = [...stops ? [] : x.messages.map(m => m.warns), ...x.free ? [FREE] : []].filter(name => name !== expected.words?.replace(BACK, '')), inApp = x.free && s.said('pat').some(e => e.kind === 'final'); member = null;
     // On the day, and every other time the evening before too; one of the warnings, by turns.
     const turn = asked.size, name = names[(turn >> 1) % names.length] ?? OTHER;
     for (const when of [at(DAY, 0, 30), ...turn % 2 ? [Math.max(x.now, EVENING) + STEP] : []]) {
@@ -108,7 +115,7 @@ async function walk(t, {start, phone, changes}) {
   const states = [first], known = new Map(), ways = [];
   for (const x of states) for (const [name, step] of Object.entries(STEPS)) {
     if (!step.may(x)) continue;
-    const y = {...x, messages: x.messages.map(m => ({...m})), free: x.free && {...x.free}, n: x.n + 1, now: name === 'send' && x.messages.length === 1 ? Math.max(x.now, EVENING) + STEP : x.now + STEP, path: [...x.path, name]};
+    const y = {...x, messages: x.messages.map(m => ({...m})), free: x.free && {...x.free}, n: x.n + 1, now: name === 'send' && x.messages.length === 1 && !stops ? Math.max(x.now, EVENING) + STEP : x.now + STEP, path: [...x.path, name]};
     restore(x.stored, y.now); await step.go(y); all.steps++; y.stored = rows();
     const expected = rule(y), got = fields(); if (y.free) y.free.over ||= expected.over;
     if (got.words !== expected.words) report(got.words === null ? 'told last: empty, though he was told' : expected.words === null ? 'told last: words that he was not told, or of the trip as it was' : 'told last: the words of another message', y.path);
@@ -132,6 +139,7 @@ async function walk(t, {start, phone, changes}) {
 for (const [name, how] of Object.entries({
   'both messages in the evening before': {start: at(FRI, 18, 1), phone: true, changes: true},
   'the first one in the afternoon, the second one in the evening': {start: at(FRI, 17, 31), phone: true, changes: false},
+  'the second one takes the first one back': {start: at(FRI, 13, 1), phone: true, changes: true, stops: true},
   'without a phone, so the free alert is in the app': {start: at(FRI, 18, 1), phone: false, changes: false},
 })) test('what he was told last and whether the day-before message is out, after every step of every order: ' + name, async t => {
   const began = performance.now(), {wrong, ...all} = await walk(t, how);

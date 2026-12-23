@@ -9,6 +9,10 @@
 //
 //   GET  /admin                     302 -> /admin.html (admins only)
 //   GET  /admin.html                the admin app shell (dist/admin.html, web/admin/app.tsx)
+//   GET  /api/admin/safety          the safety stop, what was seen and the staged tests (trip-safety.ts, K-20); open with the advisor or the fleet
+//   POST /api/admin/safety/tests    {arrived: {test: ISO time}}   a run of the staged tests, with the time each message arrived
+//   POST /api/admin/safety/restart  {id, cause}   start again after that stop; refused until the staged tests have passed since
+//   POST /api/admin/safety/end      {reason, confirm: 'END'}   stop judging limits for good
 //   GET  /api/admin/reviews         ?status=open|approved|edited|rejected|all &kind= &cursor=   newest first, 50 a page
 //   POST /api/admin/reviews/:id     {decision: approve|edit|reject, patch?, note?, reply?}   admin/decisions.ts
 //   GET  /api/admin/media/:id       the photo's bytes from R2: thumb.jpg, public.jpg or the stripped original if upright (?v=original: the original)
@@ -47,6 +51,7 @@
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 import {Hono} from 'hono';
+import type {Context} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
 import {shellResponse} from './assets.ts';
@@ -90,6 +95,9 @@ import {coverageQuery, coverageReport} from '../fleet/admin/coverage.ts';
 import {healthQuery, aisHealth} from '../fleet/admin/ais-health.ts';
 // CF-48: trip labelling for the classifier's validation.
 import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../fleet/admin/labels.ts';
+// K-20: the safety stop.
+import {endJudging, recordTests, restart, safetyReport} from '../trip-safety.ts';
+import type {Outcome} from '../trip-safety.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -148,6 +156,12 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   });
 
   admin.use('/api/admin/*', requireAdmin);
+  // ---- K-20: before the advisor's gate, so it answers whichever feature opened the admin ----
+  const safety = async (c: Context<AppEnv>, done: Outcome): Promise<Response> => done.ok ? json(await safetyReport(c.env)) : json({error: done.error}, 409);
+  admin.get('/api/admin/safety', async c => json(await safetyReport(c.env)));
+  admin.post('/api/admin/safety/tests', async c => safety(c, await recordTests(c.env, c.var.owner, (await body(c.req.raw)).arrived)));
+  admin.post('/api/admin/safety/restart', async c => { const {id, cause} = await body(c.req.raw); return safety(c, await restart(c.env, c.var.owner, id, cause)); });
+  admin.post('/api/admin/safety/end', async c => { const {reason, confirm} = await body(c.req.raw); return safety(c, await endJudging(c.env, c.var.owner, reason, confirm)); });
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {

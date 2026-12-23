@@ -4,7 +4,9 @@ import {earlyForecasts, validateTrip, validateTripPlan, watchChanged, PLAN_LIMIT
 import {stoppedRecord} from '../trip-page.ts';
 import {membership, toldNow} from '../trip-members.ts';
 import {plugs} from '../trip-plugs.ts';
-import {dateInZone} from '../alert-policy.ts';
+import {safetyStop} from '../trip-safety.ts';
+import {CALL_WITHDRAWN, dateInZone, saidResult, withheld} from '../alert-policy.ts';
+import type {Assessment} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
@@ -19,11 +21,15 @@ export const RETIRED_AREA = "This trip's area is no longer offered; its plan can
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
 // What is kept for the trip's page and the watch stays there.
 export const publicTrip = ({page_kept: _kept, saved_at: _saved, ...row}: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
+// While the safety stop stands the app shows no "within" and no "close" either: not the stored result, and not an alert from before.
+const heldTrip = <T extends {last_assessment: string | null}>(trip: T): T => { const said = parse(trip.last_assessment); return said && typeof said === 'object' ? {...trip, last_assessment: JSON.stringify(withheld(said as Assessment))} : {...trip, last_assessment: null}; };
+const heldEvent = <T extends {message: string}>(event: T): T => saidResult(event.message)?.within ? {...event, message: [event.message.split('\n')[0], ...Object.values(CALL_WITHDRAWN)].join('\n')} : event;
 trips.get('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
   const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);
   // `forecast` only on a trip that is not checked yet (more than 72 hours ahead). A `stopped` event is the record K-08 sends from, not a check.
-  return json({trips: rows.map(row => ({...publicTrip(row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all()).results});
+  const events = (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all<{message: string}>()).results, halted = await safetyStop(c.env) !== null;
+  return json({trips: rows.map(row => ({...publicTrip(halted ? heldTrip(row) : row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: halted ? events.map(heldEvent) : events});
 });
 trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;

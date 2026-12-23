@@ -118,7 +118,7 @@ export interface ResultGate {ticked:boolean;asked:boolean;blank:Blank}
 function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate,now:number):Html|string{
   // Once the trip is over there is only what was last sent. Whether anything was can depend on the limits, so that is said behind the tick too.
   const over=data.state==='over',call=data.state==='watching'?data.now?.assessment.call:undefined,sent=over?data.told:null;
-  if(data.numbersOnly||!call&&!over)return '';
+  if(data.numbersOnly||!call&&!over||over&&data.halted&&!sent)return '';
   if(!gate.ticked){
     const terms=TRIP_TERMS[view.language];
     return html`<h2 id="result">${copy.result}</h2>
@@ -216,7 +216,7 @@ export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,clo
 ${checked}
 ${state}
 ${data.state==='stopped'?html`<p>${nwsLink(copy,data.marineZone)}</p>`:html`${warnings(data,copy,say)}
-${gate.ticked&&data.withdrawn&&!data.numbersOnly?html`<p class="gap"><strong>${copy.withdrawn}</strong></p>`:''}
+${data.halted&&!data.numbersOnly&&data.state!=='early'?html`<p class="gap"><strong>${copy.halted}</strong></p>`:''}${gate.ticked&&data.withdrawn&&!data.numbersOnly?html`<p class="gap"><strong>${copy.withdrawn}</strong></p>`:''}
 ${entrance(data,copy,say)}
 ${season(data,copy,say)}
 ${conditions(data,copy,say,gate.ticked)}

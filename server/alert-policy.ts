@@ -3,7 +3,7 @@ import type {Region, ExternalJSON} from './types.ts';
 import {LONG_PERIOD_SWELL} from '../web/score.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../packages/coast/src/types.ts';
-import {tripCall, type HourReading, type TripCall} from './trip-call.ts';
+import {promises, SENT, tripCall, type HourReading, type TripCall} from './trip-call.ts';
 import {entranceLine, type BarState, type EntranceLine} from './bar-report.ts';
 import {isOvernight, nextDay, numbersOnly, usesMorroBayEntrance} from '../web/trip-form.ts';
 
@@ -252,6 +252,20 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings),...(entrance?{entrance}:{})};
 }
 
+const STOPPED='Limit checks are stopped';
+/** The first sentences of the message that takes a call back because of a problem on our side. */
+export const CALL_WITHDRAWN={lead:'CALL WITHDRAWN.',dont:"Don't use our earlier message about this trip.",treat:'Treat this trip as unchecked and read the NWS marine forecast.'};
+/**
+ * The same assessment while the safety stop stands: no "within" and no "close", in no field of it. Above a limit, or numbers only, it stays as it is. This is the
+ * one place that takes them out, for the messages, the free alerts, the trip page and the app.
+ */
+export function withheld<A extends Assessment>(a:A):A{
+  const {call}=a,within=a.status==='within limits';
+  if(!within&&(!call||call.result==='above'||call.blocks.includes('numbers-only')||call.blocks.includes('stopped')))return a;
+  return {...a,...within?{status:'unverified',issues:[...a.issues,STOPPED]}:{},...call?{call:{...call,result:null,blocks:[...call.blocks.filter(b=>b!=='stopped'),'stopped'],
+    say:promises(call)?[SENT.cannot,...call.say.filter(s=>s.startsWith('Not judged'))]:call.say}}:{}};
+}
+
 export const CHOP_GAPS='Chop not reported for every hour';
 /** What an alert says was left open. */
 export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...a.notes??[]];
@@ -314,6 +328,7 @@ export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,
   const heading=kind==='retraction'?(assessment.status==='unverified'?'Can no longer be confirmed':'No longer within saved limits'):kind==='final'?'Day-before assessment':kind==='missed-final'?'Missed day-before assessment':kind==='initial'?'Saved-trip assessment':'Trip update';
   const verdict=assessment.status!=='within limits'&&assessment.status!=='above limits'?[]:[(assessment.status==='within limits'?'Within':'Above')+' your numerical preferences; this does not evaluate route, entrance or catch success.'];
   return `${heading} · ${trip.date} · ${name}\n`
+    +(kind==='retraction'&&assessment.issues.includes(STOPPED)?Object.values(CALL_WITHDRAWN).join(' ')+'\n':'')
     +holdWords(assessment,region.timezone)
     // A season that is closed or not confirmed is said first, and apart from the conditions.
     +(assessment.rules?.length?`${SEASON[assessment.legal]??'Season NOT CONFIRMED'}: ${assessment.rules.map(note=>note.replace(/\.$/,'')).join('; ')}.\n`:'')

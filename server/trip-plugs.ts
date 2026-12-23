@@ -18,5 +18,6 @@ export interface Plugs {
   /** Null: there are no members. If it throws, the owner's check fails and is tried again. */ memberOf:((env:Env,owner:string,now:number)=>Promise<TripMember|null>)|null;
   text:Sender|null; email:Sender|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
+  /** Called once for each safety stop (trip-safety.ts), with plain words that name nobody. S-09 brings it. If it throws it is called again. */ tellGraham:((env:Env,stop:{/** Epoch ms. */ at:number;words:string})=>Promise<void>)|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,text:null,email:null,promises:null,waitMs:12000};
+export const plugs:Plugs={memberOf:null,text:null,email:null,promises:null,tellGraham:null,waitMs:12000};

@@ -30,7 +30,7 @@ async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],n
 /** What the policy reads of a notice. One that is not an object stays, as null: it applies. */
 const notice=(f:ExternalJSON)=>{
   const p=f&&typeof f==='object'&&!Array.isArray(f)?f.properties:null;
-  return p&&typeof p==='object'&&!Array.isArray(p)?{event:p.event,onset:p.onset,ends:p.ends,expires:p.expires}:null;
+  return p&&typeof p==='object'&&!Array.isArray(p)?{event:p.event,onset:p.onset,ends:p.ends,expires:p.expires,/* When NWS issued it: trip-safety.ts. */ sent:p.sent??p.effective}:null;
 };
 async function marine(env:Env,zone:string,now:number):Promise<ZoneReading>{
   const features=(await readFeed(ALERTS+zone).catch(()=>null))?.features,read=Array.isArray(features);
