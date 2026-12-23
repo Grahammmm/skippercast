@@ -78,18 +78,28 @@ class _Page(HTMLParser):
     def __init__(self):
         super().__init__()
         self.tables, self.text, self._heading, self._title, self._row, self._cell = [], [], False, [], None, None
+        self.outside, self.links, self._inside, self._code = [], [], False, False
 
     def handle_starttag(self, tag, attrs):
+        if tag == 'a':
+            self.links.append(dict(attrs).get('href') or '')
+        if tag in ('script', 'style'):
+            self._code = True
         if tag in ('h2', 'h3', 'caption'):
             self._heading, self._title = True, []
         elif tag == 'table':
-            self.tables.append({'title': ' '.join(''.join(self._title).split()), 'rows': []})
+            self.tables.append({'title': ' '.join(''.join(self._title).split()), 'rows': [], 'text': []})
+            self._inside = True
         elif tag == 'tr' and self.tables:
             self._row = []
         elif tag in ('td', 'th') and self._row is not None:
             self._cell = []
 
     def handle_endtag(self, tag):
+        if tag == 'table':
+            self._inside = False
+        if tag in ('script', 'style'):
+            self._code = False
         if tag in ('h2', 'h3', 'caption'):
             self._heading = False
             if tag == 'caption' and self.tables:
@@ -103,6 +113,8 @@ class _Page(HTMLParser):
 
     def handle_data(self, data):
         self.text.append(data)
+        if not self._code:
+            (self.tables[-1]['text'] if self._inside else self.outside).append(data)
         if self._heading:
             self._title.append(data)
         if self._cell is not None:
@@ -136,10 +148,30 @@ def _periods(rows, year, area):
     return periods
 
 
-def read(body):
-    """The year, each area's season periods and the statewide lingcod and rockfish numbers."""
+def _title(area):
+    return re.compile(area + r' Management Area Recreational Groundfish Regulations Summary(?: ?\d,?)*')
+
+
+def _parsed(body):
     page = _Page()
     page.feed(re.sub(r'<!--.*?(?:-->|$)', '', body, flags=re.S))
+    return page
+
+
+def unread(body):
+    """What the six tables do not account for: the page's other words and every link, without its update date.
+
+    ``read`` takes only known wording inside those tables, so two pages equal here differ in table values alone."""
+    page = _parsed(body)
+    titles = [_title(area) for area in AREAS.values()]
+    other = [t for t in page.tables if t['title'] != STATEWIDE_TITLE and not any(p.fullmatch(t['title']) for p in titles)]
+    words = ' '.join(''.join([*page.outside, *(piece for t in other for piece in t['text'])]).split())
+    return re.sub(r'Regulations Updated \w+ \d{1,2}, 20\d\d', '', words), page.links
+
+
+def read(body):
+    """The year, each area's season periods and the statewide lingcod and rockfish numbers."""
+    page = _parsed(body)
     text = ' '.join(''.join(page.text).split())
     updated = _one(re.findall(r'Regulations Updated (\w+) \d{1,2}, (20\d\d)', text), 'page update date')
     month, year = MONTHS.get(updated[0][:3].lower()), int(updated[1])
@@ -147,7 +179,7 @@ def read(body):
         raise ValueError('page update date does not say which year the tables are for')
     areas = {}
     for area in AREAS.values():
-        title = re.compile(area + r' Management Area Recreational Groundfish Regulations Summary(?: ?\d,?)*')
+        title = _title(area)
         table = _one([t for t in page.tables if title.fullmatch(t['title'])], area)
         areas[area] = [(start.isoformat(), end.isoformat(), *access)
                        for start, end, *access in _periods(table['rows'], year, area)]

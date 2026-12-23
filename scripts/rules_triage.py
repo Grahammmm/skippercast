@@ -260,11 +260,13 @@ def command_reader(command):
 
 
 def _draftable(folder):
-    """True when the draft step will offer this change: every table was read and some season dates differ. A bag or size
-    difference alone edits nothing there, so it still goes to the reader."""
-    meta = folder / 'meta.json'
-    results = (json.loads(meta.read_text()).get('groundfish_tables') or {}).values() if meta.is_file() else []
-    return (bool(results) and all(r['state'] in ('matches', 'differs') for r in results)
+    """True when the draft step will offer the whole of this change: nothing outside the tables moved, every table was
+    read and some season dates differ. A bag or size difference alone edits nothing there, so it still goes to the
+    reader, as does anything that cannot be shown to be in the tables."""
+    path = folder / 'meta.json'
+    meta = json.loads(path.read_text()) if path.is_file() else {}
+    results = (meta.get('groundfish_tables') or {}).values()
+    return (meta.get('only_tables_changed') is True and bool(results) and all(r['state'] in ('matches', 'differs') for r in results)
             and any(d['field'] == 'windows' for r in results for d in r.get('differences', [])))
 
 
@@ -346,6 +348,9 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts):
                 if row['source_id'] == cdfw_groundfish.SOURCE_ID and page:
                     meta['groundfish_tables'] = {r['jurisdiction_id']: cdfw_groundfish.assess(r, page)
                                                  for r in row['registries']}
+                    before = [_html(archive, approved) for approved, _, _ in versions]
+                    meta['only_tables_changed'] = all(
+                        old is not None and cdfw_groundfish.unread(old) == cdfw_groundfish.unread(page) for old in before)
                 (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
                 atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))

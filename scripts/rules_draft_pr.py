@@ -48,9 +48,9 @@ def body(url, digest, notes):
         'WORK: AGE-7408', '', 'Made by the daily rules triage from a deterministic reading of one official page. '
         'No model was used. This is a proposal, not a reviewed rule.', '', f'Source: {url}',
         f'Page fingerprint: `{digest}`', '', 'Differences from the reviewed rules:', *notes, '',
-        'Only the season windows are edited. Before this can be reviewed: rewrite the card sentences (and any bag or '
-        'size listed above), record the source review, rebuild the generated copies and add a test. The review gate '
-        'fails until then.'])
+        'Only the lingcod and rockfish season windows are edited; cabezon and greenlings share the nearshore column and '
+        'are not. Before this can be reviewed: rewrite the card sentences (and any bag or size listed above), record '
+        'the source review, rebuild the generated copies and add a test. The review gate fails until then.'])
 
 
 def described(message):

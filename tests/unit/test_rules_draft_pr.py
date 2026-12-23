@@ -145,31 +145,55 @@ def test_a_retry_after_main_moved_describes_the_branch_it_opens(tmp_path, monkey
     assert 'Signed-off-by' not in said and 'Co-Authored-By' not in said
 
 
+def moved(body):
+    """The spring opening a month later in every area table."""
+    return (body.replace('Jan 1 - Mar 31', 'Jan 1 - April 30').replace('April 1 - December 31', 'May 1 - December 31')
+            .replace('April 1 - June 30', 'May 1 - June 30'))
+
+
+def chart(body, target):
+    return body.replace('</main>', f'<p><a href="{target}">chart</a></p></main>')
+
+
 @pytest.mark.parametrize('case, drafting, asked', [
-    ('season', True, 0),    # the parser offers it: no model call
-    ('season', False, 1),   # nobody would offer it, so it is read
-    ('wording', True, 1),   # a table the parser cannot map is read
-    ('bag', True, 1),       # mapped, but the draft step edits no bag: still read
+    ('season', True, 0),              # the parser offers the whole change: no model call
+    ('season and new date', True, 0),  # CDFW's own "Regulations Updated" date is not a rule
+    ('season', False, 1),             # nobody would offer it, so it is read
+    ('season and a note', True, 1),   # something the tables do not hold also changed
+    ('season and a link', True, 1),
+    ('season, no copy', True, 1),     # nothing to show the rest is as reviewed
+    ('wording', True, 1),             # a table the parser cannot map
+    ('bag', True, 1),                 # mapped, but the draft step edits no bag
 ])
 def test_the_model_is_asked_only_about_what_no_draft_will_offer(tmp_path, monkeypatch, case, drafting, asked):
     judge = tables.judge
     monkeypatch.setattr(tables, 'judge', lambda registry, found, year=None: judge(registry, found, 2026))
     jurisdiction, registry, _ = jurisdiction_files(JURISDICTION, ROOT)
-    if case == 'season':
-        registry = stale_registry()
-    body = {'season': page(), 'wording': page(rcg='Ten rockfish, see the new chart'),
-            'bag': page(bag='1 fish per person')}[case]
-    registry = {**registry, 'reviewed_regions': [{'id': 'morro-bay'}],
-                'sources': {tables.SOURCE_ID: registry['sources'][tables.SOURCE_ID]}}
-    digest, now = hashlib.sha256(body.encode()).hexdigest(), datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+    before = chart(page(), 'chart-a')
+    after = {'season': moved(before),
+             'season and new date': chart(moved(page(updated='July 2, 2026')), 'chart-a'),
+             'season and a note': moved(before).replace('</main>', '<p>Barbless hooks are now required.</p></main>'),
+             'season and a link': chart(moved(page()), 'chart-b'),
+             'season, no copy': moved(before),
+             'wording': chart(page(rcg='Ten rockfish, see the new chart'), 'chart-a'),
+             'bag': chart(page(bag='1 fish per person'), 'chart-a')}[case]
+    approved = hashlib.sha256(before.encode()).hexdigest()
+    registry = {**registry, 'reviewed_regions': [{'id': 'morro-bay'}], 'sources': {
+        tables.SOURCE_ID: {**registry['sources'][tables.SOURCE_ID], 'approved_content_sha256': approved}}}
+    if case != 'season, no copy':
+        held = tmp_path / 'pages' / approved
+        held.mkdir(parents=True)
+        (held / 'page.html').write_text(before)
+        (held / 'page.txt').write_text(before)
+    digest, now = hashlib.sha256(after.encode()).hexdigest(), datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
     def receipt(region, when):
         return {'checked_at': now.isoformat(), 'rules_watch': {'state': 'changed-needs-review'},
                 'checks': {tables.SOURCE_ID: {'status': 'changed', 'content_sha256': digest}}, 'species': {}, 'areas': {}}
 
     def fetch(watch, source_id, folder, when):
-        (folder / (source_id + '.html')).write_text(body)
-        (folder / (source_id + '.txt')).write_text(body)
+        (folder / (source_id + '.html')).write_text(after)
+        (folder / (source_id + '.txt')).write_text(after)
         return digest
     calls, offered = [], []
 
@@ -183,4 +207,3 @@ def test_the_model_is_asked_only_about_what_no_draft_will_offer(tmp_path, monkey
     result = triage([(JURISDICTION, jurisdiction, registry)], tmp_path, now, receipt, fetch, pause=lambda seconds: None,
                     reader=reader, drafts=drafts if drafting else None)
     assert (len(calls), result['model_calls'], bool(offered)) == (asked, asked, drafting)
-
