@@ -1,0 +1,1 @@
+- The embeddable conditions widget no longer has an "Easier boat ride" row. It shows marine alerts, wind, swell, tides and water temperature, and gives no verdict on the ride.
