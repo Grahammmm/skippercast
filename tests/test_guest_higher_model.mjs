@@ -12,6 +12,7 @@ import {bySeriousness} from '../packages/coast/src/alert-order.ts';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {project} from '../release/rebuild-a/server/tools/feeds.mjs';
 import {decodeCard, outlook as cardOutlook} from '../release/rebuild-a/server/worker/card-info.mjs';
+import {ramps} from '../release/rebuild-a/server/worker/card-data.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory} = original;
 let dist, root, edition, guide, day, views, styleGuide, why;
@@ -294,6 +295,37 @@ test('the share picture leads with the most serious alert and the higher seas', 
   const alert = (name, from) => ({name, from, until: start + 9 * HOUR, expires: start + 9 * HOUR});
   pack.zones[0].events = [alert('Small Craft Advisory', start - 5 * HOUR), alert('Gale Warning', start + HOUR)];
   assert.match(cardOutlook(input, pack, now).note, /^Gale Warning · Small Craft Advisory/);
+});
+
+test('opening a shared trip or route lists every alert, also those its picture had no room for', async () => {
+  const alert = name => ({name, from: start, until: start + 9 * HOUR, expires: start + 9 * HOUR});
+  const names = ['Small Craft Advisory', 'High Surf Advisory', 'Gale Warning', 'Tsunami Warning', 'Storm Warning', 'Hazardous Seas Warning', 'Beach Hazards Statement',
+    'Hurricane Force Wind Warning', 'Special Marine Warning', 'Tsunami Advisory', 'Tsunami Watch', 'Storm Watch'];
+  // The beach statement has its name on a trip that reads land zones. Elsewhere it stays a general alert.
+  const lead = /^Tsunami Warning · Marine alert · Hurricane Force Wind Warning\nSpecial Marine Warning · .*More alerts$/s;
+  const ashore = /^Tsunami Warning · Hurricane Force Wind Warning\nSpecial Marine Warning · .*More alerts$/s;
+  const link = query => decodeCard(new URL(`https://skippercast.com/?place=santa-barbara&${query}`), directory);
+  for (const mode of ['Boat', 'Charter', 'Shore', 'Spearfishing']) {
+    const land = mode === 'Shore' || mode === 'Spearfishing', shore = [{zone: 'CAZ349', name: 'Santa Barbara coast', checked: now, events: names.map(alert)}];
+    const trip = visit(feed(), mode, land ? [] : names.map(alert), land ? {shore} : {});
+    const input = link(`card=${mode}.${date}.${slot}.${trip.target}`), [zone] = land ? trip.pack.shore : trip.pack.zones;
+    assert.match(cardOutlook(input, trip.pack, now).note, land ? ashore : lead, mode);
+    // With an expired bulletin beside them, the picture also keeps its recheck cue.
+    const old = {...zone, events: [{...alert('Gale Watch'), expires: now - 1}, ...zone.events]};
+    assert.match(cardOutlook(input, {...trip.pack, [land ? 'shore' : 'zones']: [old]}, now).note, /^Tsunami Warning · .* · More alerts · Recheck(?: alerts)?$/s, mode);
+    assert.equal(trip.r.warnings[0].name, 'Tsunami Warning');
+    for (const name of names) assert.ok(text(views.trip(trip)).includes(name), `${mode} ${name}`);
+  }
+  // A planned route also lists the alert that starts as it returns.
+  const {boatNotice, itineraryKey} = await load('itinerary'), back = 12, ramp = ramps.find(([port]) => port === place.id)[1];
+  const late = {...alert('Gale Watch'), from: start + (back - slot) * HOUR};
+  const plan = {...visit(feed(), 'Boat', [...names.map(alert), late]), view: 'map', heat: true};
+  plan.itinerary = {key: itineraryKey(plan), notice: boatNotice, back, shown: true, route: {complete: false}};
+  const input = link(`view=map&layer=species&plan=v1-${ramp}-${back}-12-A-1ec9y1nx&card=Boat.${date}.${slot}.reef-fish`);
+  assert.equal(input.order, 'A');
+  assert.match(cardOutlook(input, plan.pack, now).note, lead);
+  const listed = text(views.warnings(plan)).split('Other times')[0];
+  for (const name of [...names, late.name]) assert.ok(listed.includes(name), `route ${name}`);
 });
 
 test('sharing a trip read from one model does not call it calm', async () => {
