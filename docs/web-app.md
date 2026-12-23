@@ -171,6 +171,11 @@ sitemap and `/sitemap-advisor.xml`. Admin, chat, data and upload pages also stay
 ([AI features](https://developers.google.com/search/docs/appearance/ai-features)),
 so there is no `llms.txt`. `tests/test_site_discovery.mjs` checks all of this.
 
+While the guest planner is the home page, `release/rebuild-a/server/worker/front-door.mjs`
+serves it at `https://skippercast.com/` exactly. That is the only guest address
+search may list; every other one stays `noindex`. `tests/test_guest_entry.mjs`
+checks this.
+
 The public information pages use their heading, title, description and canonical
 address for link previews and WebPage breadcrumbs. Link previews reuse
 the home page image and its description. The client build fills
