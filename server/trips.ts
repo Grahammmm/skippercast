@@ -264,11 +264,18 @@ const DUE=`enabled=1 AND (date BETWEEN ? AND ? OR EXISTS (
 const utcDay=(t:number)=>new Date(t).toISOString().slice(0,10);
 const dueValues=(now:number)=>[utcDay(now-86400000),utcDay(now+WATCH_MS+86400000),retryCutoff(now)];
 
-/** `along`: a write that goes in the same batch, which D1 counts as one query. */
-async function visibleRetries(env:Env,trip:TripRow,now:number,along:D1PreparedStatement|null):Promise<AlertEventRow[]>{
+/** `along`: a write that goes in the same batch, which D1 counts as one query. It holds only on top of what it was made from. */
+async function visibleRetries(env:Env,trip:TripRow,now:number,along:((stored:string|null)=>D1PreparedStatement)|null):Promise<AlertEventRow[]>{
   const read=db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
     .bind(trip.owner,trip.id,retryCutoff(now));
-  return (along?(await db(env).batch<AlertEventRow>([read,along]))[0]!:await read.all<AlertEventRow>()).results;
+  if(!along)return (await read.all<AlertEventRow>()).results;
+  const [events,write]=await db(env).batch<AlertEventRow>([read,along(trip.page_kept??null)]);
+  // Another check of this trip wrote in between: once more, on top of what that one kept.
+  if(!write!.meta.changes){
+    const row=await db(env).prepare('SELECT page_kept FROM trips WHERE id=?').bind(trip.id).first<{page_kept:string|null}>();
+    if(row)await along(row.page_kept).run();
+  }
+  return events!.results;
 }
 type SlotTrip=Pick<TripRow,'date'|'created_at'|'final_delivered_at'>;
 /** Saved before its date in the region zone, so a day-before final slot existed. An unparsable created_at counts as saved before. */
@@ -355,12 +362,12 @@ export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map
 }
 
 /** While the trip is out: the write of what its page shows afterwards (server/trip-kept.ts). Null: not out. */
-async function keeping(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<D1PreparedStatement|null>{
+async function keeping(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<((stored:string|null)=>D1PreparedStatement)|null>{
   const span=tripSpan(trip,region.timezone);
   if(!span||now<span.launch||now>span.end)return null;
   const [intel,zones]=await Promise.all([publicFeed(feeds,region.intelligence_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds)]);
   const seen:SeenHour[]=[];assessTrip(trip,region,intel,null,null,now,null,null,seen);
-  return db(env).prepare('UPDATE trips SET page_kept=? WHERE id=?').bind(JSON.stringify(keep(readKept(trip.page_kept),seen,zones,allHours(trip,region.timezone),now)),trip.id);
+  return stored=>db(env).prepare('UPDATE trips SET page_kept=? WHERE id=? AND page_kept IS ?').bind(JSON.stringify(keep(readKept(stored),seen,zones,allHours(trip,region.timezone),now)),trip.id,stored);
 }
 
 /**

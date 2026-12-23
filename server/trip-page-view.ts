@@ -117,13 +117,13 @@ const one=(n:number|null)=>n===null?null:n.toFixed(1),whole=(n:number|null)=>n==
 
 export interface ResultGate {ticked:boolean;asked:boolean;blank:Blank}
 function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate,now:number):Html|string{
-  // Once the trip is over there is only what was last sent.
-  const call=data.state==='watching'?data.now?.assessment.call:undefined,sent=data.state==='over'?data.told:null;
-  if(data.numbersOnly||!call&&!sent)return '';
+  // Once the trip is over there is only what was last sent. Whether anything was can depend on the limits, so that is said behind the tick too.
+  const over=data.state==='over',call=data.state==='watching'?data.now?.assessment.call:undefined,sent=over?data.told:null;
+  if(data.numbersOnly||!call&&!over)return '';
   if(!gate.ticked){
     const terms=TRIP_TERMS[view.language];
     return html`<h2 id="result">${copy.result}</h2>
-<p>${copy.gate}</p>
+<p>${over?copy.gateOver:copy.gate}</p>
 <form method="post" action="/t/${view.id}/terms${view.query}">
 <p class="gap">${terms.notice}</p>
 ${gate.asked?html`<p class="gap" role="alert">${copy.tickFirst}</p>`:''}<label class="trip-check"><input type="checkbox" name="terms" value="${TRIP_TERMS.version}" required><span>${terms.box}</span></label>
@@ -131,7 +131,7 @@ ${gate.asked?html`<p class="gap" role="alert">${copy.tickFirst}</p>`:''}<label c
 </form>`;
   }
   return html`<h2 id="result">${copy.result}</h2>
-<article>${call?html`${lastMessage(data,copy,say,now)}${resultWords(call,copy,say,gate.blank)}`:html`<p>${copy.lastSent(say.stamp(sent!.at))}</p><p><strong>${copy.quote(sent!.words)}</strong></p>${blankNote(gate.blank,copy)}`}
+<article>${call?html`${lastMessage(data,copy,say,now)}${resultWords(call,copy,say,gate.blank)}`:sent?html`<p>${copy.lastSent(say.stamp(sent.at))}</p><p><strong>${copy.quote(sent.words)}</strong></p>${blankNote(gate.blank,copy)}`:html`<p>${copy.nothingSent}</p>`}
 <p>${copy.planningAid} ${nwsLink(copy,data.marineZone)}</p></article>`;
 }
 

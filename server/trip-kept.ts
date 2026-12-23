@@ -20,15 +20,18 @@ export const warningsOf=(alerts:ExternalJSON[],times:number[]):Warning[]=>once(a
 export const readKept=(text:string|null|undefined):Kept|null=>{try{const value=JSON.parse(text??'null');return Array.isArray(value?.hours)&&Array.isArray(value.warnings)?value:null;}catch{return null;}};
 export const hasNumber=(h:KeptHour):boolean=>h.wind!==null||h.gust!==null||h.sea!==null;
 /** What was kept, with what this check has now; `times` are the trip's hours. An hour that has passed stays as it was: a newer run may have it from one model
- * only, or not at all. A number or a notice that is gone from its source stays too, and a notice NWS has issued again is replaced. */
+ * only, or not at all. A number or a notice that is gone from its source stays too, and a notice NWS has issued again is replaced. A check that began
+ * before the one that wrote `before` only adds what is missing there. */
 export function keep(before:Kept|null,seen:SeenHour[],zones:ZoneReading,times:number[],now:number):Kept{
-  const hours=new Map((before?.hours??[]).map(h=>[h.t,h])),current=warningsOf(zones.alerts,times);
+  const hours=new Map((before?.hours??[]).map(h=>[h.t,h])),current=warningsOf(zones.alerts,times),late=before!==null&&before.at>now;
   for(const {t,wind,gust,sea,chop,period} of seen){
-    const old=hours.get(t);if(old&&(t+3600)*1000<=now)continue;
+    const old=hours.get(t);if(old&&(late||(t+3600)*1000<=now))continue;
     const hour={t,wind:wind??old?.wind??null,gust:gust??old?.gust??null,sea:sea??old?.sea??null,chop:chop??old?.chop??null,period:period??old?.period??null};
     if(hasNumber(hour))hours.set(t,hour);
   }
-  return {at:now,read:!zones.unread,hours:[...hours.values()].sort((a,b)=>a.t-b.t),
+  const list=[...hours.values()].sort((a,b)=>a.t-b.t);
+  if(late)return {...before,hours:list,warnings:once([...before.warnings,...current.filter(c=>!before.warnings.some(w=>w.event===c.event))])};
+  return {at:now,read:!zones.unread,hours:list,
     warnings:once([...(before?.warnings??[]).filter(w=>w.until!==null&&w.until<=now||!current.some(c=>c.event===w.event)),...current])};
 }
 

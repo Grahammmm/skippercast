@@ -481,7 +481,8 @@ test('the last message is quoted in its own words with the time it went out, and
     for (const query of ['', '?lang=es']) {
       const page = await s.get(s.path + query, {Cookie: TICK});
       assert.doesNotMatch(page.body, ANSWERS);
-      assert.doesNotMatch(page.body, /last message|last sent|último mensaje|Lo último|id="result"/);
+      assert.doesNotMatch(page.body, /last message|last sent|último mensaje|Lo último/);
+      assert.match(text(page.body), query ? /No salió ningún mensaje de este viaje\./ : /No message about this trip went out\./);
       assert.equal(page.body.match(/<th scope="row">/g).length, 8, 'the numbers are there all the same');
     }
   });
@@ -536,6 +537,31 @@ test("the day after, everyone reads the forecast numbers and the official warnin
     assert.equal(rows(es.body), 8);
     assert.match(text(es.body), /Avisos oficiales Small Craft Advisory desde sáb 3 de abr, 5 a\. m\. .*Este es el pronóstico de nuestras últimas revisiones, no lo que ocurrió\./);
     assert.doesNotMatch(es.body, ANSWERS);
+  });
+  await t.test('two checks at once: the one that writes last keeps what the other one saw', async t => {
+    for (const ahead of [-1, 1]) await t.test(ahead < 0 ? 'the other began before' : 'the other began after', async t => {
+      const s = await world(t, {}, {start: SATURDAY}), stored = () => JSON.parse(s.sql.prepare('SELECT page_kept FROM trips').get().page_kept);
+      await s.run(at('2027-04-03T15:00:00Z'));
+      const other = {...stored(), at: at('2027-04-03T15:30:00Z') + ahead * 60_000, warnings: [{event: 'Dense Fog Advisory', from: SATURDAY, until: SATURDAY + 9 * HOUR}]};
+      const met = justBefore(s, /^UPDATE trips SET page_kept/, () => s.sql.prepare('UPDATE trips SET page_kept=?').run(JSON.stringify(other)));
+      s.alerts[ZONE] = [notice('Gale Warning', ZONE, SATURDAY + 6 * HOUR, SATURDAY + 20 * HOUR)];
+      await s.tick(at('2027-04-03T15:30:00Z'));
+      assert.ok(met()); assert.deepEqual(stored().warnings.map(w => w.event).sort(), ['Dense Fog Advisory', 'Gale Warning']);
+      assert.equal(stored().hours.length, 8); assert.equal(stored().at, Math.max(other.at, at('2027-04-03T15:30:00Z')));
+    });
+  });
+  await t.test('before the tick nobody can tell whether a message went out', async t => {
+    const s = await world(t, {}, {start: SATURDAY});
+    await s.run(at('2027-04-03T20:00:00Z'));
+    await sunday(s);
+    for (const query of ['', '?lang=es']) {
+      s.sql.exec("UPDATE alert_events SET status='delivered'");
+      const sent = (await s.get(s.path + query)).body;
+      s.sql.exec("UPDATE alert_events SET status='held'");
+      const none = (await s.get(s.path + query)).body;
+      assert.equal(none, sent); assert.match(none, /<h2 id="result">/);
+      assert.match(text((await s.get(s.path + query, {Cookie: TICK})).body), query ? /No salió ningún mensaje de este viaje\./ : /No message about this trip went out\./);
+    }
   });
   await t.test('no warning, and no full reading of them', async t => {
     for (const deaf of [false, true]) await t.test(String(deaf), async t => {

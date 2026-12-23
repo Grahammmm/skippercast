@@ -72,6 +72,7 @@ const en = {
 
   result: 'Result against the trip limits',
   gate: 'There is a result for this trip. Tick the box to see it.',
+  gateOver: 'Tick the box to see what we last said about this trip.',
   show: 'Show the result',
   tickFirst: 'Tick the box first.',
   planningAid: 'Planning aid. Check before you go:',
@@ -104,6 +105,7 @@ const en = {
   asKept: 'This is the forecast from our last checks, not what happened.',
   notKept: (hours: string) => `We have no forecast for these hours: ${hours}.`,
   lastSent: (when: string) => `What we last sent, ${when} Pacific:`,
+  nothingSent: 'No message about this trip went out.',
   lastMessage: (when: string, said: string) => `Our last message, ${when}, said: ${said}.`,
   changedSince: 'The result has changed since.',
   /** The words of a message, which is in English. */
@@ -216,6 +218,7 @@ const es: TripCopy = {
 
   result: 'Resultado frente a los límites del viaje',
   gate: 'Hay un resultado para este viaje. Marca la casilla para verlo.',
+  gateOver: 'Marca la casilla para ver lo último que dijimos de este viaje.',
   show: 'Ver el resultado',
   tickFirst: 'Primero marca la casilla.',
   planningAid: 'Ayuda de planificación. Revisa antes de salir:',
@@ -248,6 +251,7 @@ const es: TripCopy = {
   asKept: 'Este es el pronóstico de nuestras últimas revisiones, no lo que ocurrió.',
   notKept: hours => `No tenemos pronóstico para estas horas: ${hours.replace(/\.$/, '')}.`,
   lastSent: when => `Lo último que enviamos, ${when}, hora del Pacífico:`,
+  nothingSent: 'No salió ningún mensaje de este viaje.',
   lastMessage: (when, said) => `Nuestro último mensaje, ${when}, decía: ${said.replace(/\.$/, '')}.`,
   changedSince: 'El resultado ha cambiado desde entonces.',
   // Words it does not know stay as they were sent.
