@@ -28,12 +28,11 @@ Refresh requests both. Missing, failed and over-two-hour-old measurements are
 clearly marked; neither a fetch time nor a retained reading becomes an observation
 time. The browser never derives zero wind or calm seas from missing values.
 
-NDBC text files do not allow cross-origin browser reads. A small GitHub Actions
-job collects their public data at minutes 7 and 37 of each hour and publishes
-`https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/latest.json`.
-It also runs on changes to its collector and supports manual dispatch. Source
-errors are published before the job reports a failure. This is a near-real-time
-feed, not streaming sensor data: NOAA publication and GitHub scheduling can delay
+NDBC text files do not allow cross-origin browser reads. One of our own
+computers collects their public data at minutes 7 and 37 of each hour and publishes
+`https://skippercast.com/feeds/conditions/latest.json`. Source errors are published
+before the build reports a failure. This is a near-real-time
+feed, not streaming sensor data: NOAA publication can delay
 updates. The original sample times and failed refresh state remain visible.
 Regions refresh independently: a region whose collector raises is recorded as
 `status: failed` (with `error_class`) in `regions/index.json` and keeps its last
@@ -54,10 +53,9 @@ calm or complete rating. A comparison gap remains visible as limited coverage.
 Forecast grids can represent the same coarse water cell for nearby points, so
 complete data coverage does not imply reef-scale weather accuracy.
 
-The conditions branch is independent of the daily fishing-evidence data branch;
-the two jobs do not write the same files or branch. Each cycle replaces the
-branch with one parentless commit, so it carries only the current snapshot. No API keys or private
-observations are used. [Job status](https://github.com/Grahammmm/skippercast/actions/workflows/live-conditions.yml).
+This feed is independent of the daily fishing-evidence feed; the two jobs do not
+write the same files. Each build replaces the release as a whole. No API keys or
+private observations are used.
 
 ## Recorded buoy history (FE-42)
 
@@ -99,7 +97,7 @@ history, not a climatology, forecast or catch probability.
 
 Each live cycle runs `python -m skippercast.pipeline.goes_frames`, which reads
 the nowCOAST satellite WMS GetCapabilities document and publishes
-`goes-times.json` at the root of the `conditions` branch (served at
+`goes-times.json` at the root of the `conditions` feed (served at
 `/feeds/conditions/goes-times.json`). The file is one `packages/coast`
 `CloudImage` record: the acquisition times the `goes_longwave_imagery` layer
 advertises (ISO UTC, sorted, deduplicated, the newest 24), the newest of them as
@@ -175,7 +173,7 @@ Modelled significant height at a site differs from breaking waves at a beach.
 
 `python -m skippercast.pipeline.beach_health --root var/live` runs in each
 live cycle (`scripts/live_cycle.sh`) and writes
-`regions/morro-bay/beach-health.json` to the `conditions` branch (served at
+`regions/morro-bay/beach-health.json` to the `conditions` feed (served at
 `/feeds/conditions/regions/morro-bay/beach-health.json`). It reads the San Luis
 Obispo County SurfSafeSLO public ArcGIS view and polls about hourly: a cycle
 less than 55 minutes after a good fetch keeps the published file.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a published feed is old or a whole critical kind of its sources has been degraded too long.
 
-The live job publishes every 30 minutes to R2 (what the site serves) and to the
-`conditions` branch; the daily job publishes the `data` branch once a day. If
+Our own computers publish the live feeds every 30 minutes to R2 (what the site
+serves); the daily job publishes the `data` branch once a day. If
 either stops (failing tests, a broken source, an expired or revoked token), the
 app keeps serving the last generation and nothing looks wrong. This check turns
 that silence into a visible failure and a GitHub issue.
@@ -36,8 +36,8 @@ layers have their own limit in the same file (catalog/forecast-health.json).
 Last, the app itself: the packs it serves must hold a forecast and tides for every region (check_app).
 
 The public route (`<FEEDS_PUBLIC_BASE>/feeds/<branch>/latest.json`) is what
-users get, so it decides the result. The GitHub branch copy is fetched second
-and its age reported as a secondary signal: a fresh branch next to a stale
+users get, so it decides the result. The daily feed also has a copy on its
+GitHub branch; its age is a secondary signal: a fresh branch next to a stale
 public route points at R2 publication.
 
 Exit status is a bit mask: 1 when a feed is stale or unreadable, 2 when every
@@ -59,7 +59,6 @@ from urllib.request import Request, urlopen
 DEFAULT_PUBLIC_BASE = "https://skippercast.g4651.workers.dev"
 RAW = "https://raw.githubusercontent.com/Grahammmm/skippercast/"
 FEED_PATH = "/feeds/conditions/latest.json"
-FEED = RAW + "conditions/latest.json"
 ROOT = Path(__file__).resolve().parent.parent
 HEALTH_FILE = ROOT / "catalog" / "feed-health.json"
 FORECASTS_FILE = ROOT / "catalog" / "forecast-health.json"
@@ -330,13 +329,9 @@ def check(url, now, max_age, label, fetch=fetch_json):
     return verdict(feed, now, max_age, label)
 
 
-def run(public, github, now, max_age, fetch=fetch_json, branch="conditions"):
-    """Check the public route (decisive) and the GitHub copy (reported). Return (ok, message)."""
-    ok, public_message = check(public, now, max_age, f"Public {branch} feed ({public})", fetch)
-    github_ok, github_message = check(github, now, max_age, f"GitHub {branch} branch", fetch)
-    if not github_ok:
-        github_message += " (secondary signal)"
-    return ok, public_message + "\n" + github_message
+def run(public, now, max_age, fetch=fetch_json, branch="conditions"):
+    """Check the age of a feed on the public route. Return (ok, message)."""
+    return check(public, now, max_age, f"Public {branch} feed ({public})", fetch)
 
 
 def age_limit_hours(feed, config, override=None):
@@ -375,12 +370,13 @@ def stale_event(feed_id, feed, error, now, limit_hours):
 def check_feed(name, public, github, now, fetch=fetch_json, max_age_hours=None, health=None, events=None):
     """One feed's age (public route decides) and source health. Return (status bits, message).
 
+    `github`: the copy on its branch, or None for a feed that has none.
     When `events` is a list, a stale or unreadable feed appends one stale_event (per feed, never per record).
     """
     health = health or HEALTH
     config = health["feeds"][name]
     public_feed, public_error = fetched(public, fetch)
-    github_feed, github_error = fetched(github, fetch)
+    github_feed, github_error = fetched(github, fetch) if github else (None, None)
     # Source health and the declared schedule are read from what users get; the branch copy
     # stands in only when the public route is unreadable.
     feed = public_feed if isinstance(public_feed, dict) else github_feed if isinstance(github_feed, dict) else None
@@ -388,9 +384,11 @@ def check_feed(name, public, github, now, fetch=fetch_json, max_age_hours=None, 
     public_label, github_label = f"Public {name} feed ({public})", f"GitHub {name} branch"
     ok, public_line = (False, f"{public_label} could not be fetched: {public_error}") if public_error is not None \
         else verdict(public_feed, now, max_age, public_label)
-    github_ok, github_line = (False, f"{github_label} could not be fetched: {github_error}") if github_error is not None \
-        else verdict(github_feed, now, max_age, github_label)
-    lines = [public_line, github_line + ("" if github_ok else " (secondary signal)")]
+    lines = [public_line]
+    if github:
+        github_ok, github_line = (False, f"{github_label} could not be fetched: {github_error}") if github_error is not None \
+            else verdict(github_feed, now, max_age, github_label)
+        lines.append(github_line + ("" if github_ok else " (secondary signal)"))
     if not ok and events is not None:
         events.append(stale_event(name, public_feed, public_error, now, max_age.total_seconds() / 3600))
     source_bits = 0
@@ -432,8 +430,6 @@ def check_region(region, critical, base, now, fetch=fetch_json, health=None, eve
         ok, line = verdict(feed, now, timedelta(hours=age_limit_hours(feed, config)), f"Public {label}")
     else:
         ok, line = False, f"Public {label} could not be fetched: {error}"
-        feed, _ = fetched(RAW + path, fetch)
-        label += " (GitHub copy)"
     if not ok and critical and events is not None:
         events.append(stale_event("region:" + region, feed if error is None else None, error, now,
                                   age_limit_hours(feed, config) if isinstance(feed, dict) else config["max_age_hours"]))
@@ -449,14 +445,14 @@ def check_region(region, critical, base, now, fetch=fetch_json, health=None, eve
     return bits, "\n".join(lines)
 
 
-def run_all(base, now, fetch=fetch_json, live_max_age_hours=None, data_max_age_hours=None, live_github=FEED,
+def run_all(base, now, fetch=fetch_json, live_max_age_hours=None, data_max_age_hours=None,
             health=None, regions=None, events=None):
     """Check the live and daily feeds, then each region's live feed. Return (status bits, message)."""
     health = health or HEALTH
     status, messages = 0, []
-    for name, max_age, github in (("conditions", live_max_age_hours, live_github), ("data", data_max_age_hours, None)):
+    for name, max_age, branch in (("conditions", live_max_age_hours, False), ("data", data_max_age_hours, True)):
         path = health["feeds"][name]["path"]
-        bits, message = check_feed(name, public_url(base, "/feeds/" + path), github or RAW + path, now, fetch, max_age, health, events)
+        bits, message = check_feed(name, public_url(base, "/feeds/" + path), RAW + path if branch else None, now, fetch, max_age, health, events)
         status |= bits
         messages.append(message)
     region_lines = []
@@ -626,7 +622,6 @@ def _hours(text):
 def main(argv=None, fetch=fetch_json, now=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--public-base", help=f"site serving /feeds/ (default: $FEEDS_PUBLIC_BASE or {DEFAULT_PUBLIC_BASE})")
-    parser.add_argument("--url", "--github-url", dest="github_url", default=FEED, help="GitHub conditions branch copy (secondary)")
     parser.add_argument("--max-age-hours", type=_hours, help="live feed age limit (default: catalog/feed-health.json)")
     parser.add_argument("--data-max-age-hours", type=_hours,
                         help="daily data feed age limit (default: its schedule.max_delay_hours, else catalog/feed-health.json)")
@@ -636,12 +631,12 @@ def main(argv=None, fetch=fetch_json, now=None):
     now = now or datetime.now(timezone.utc)
     if args.live_only:
         hours = HEALTH["feeds"]["conditions"]["max_age_hours"] if args.max_age_hours is None else args.max_age_hours
-        ok, message = run(public_url(args.public_base), args.github_url, now, timedelta(hours=hours), fetch)
+        ok, message = run(public_url(args.public_base), now, timedelta(hours=hours), fetch)
         print(message)
         raise SystemExit(0 if ok else STALE)
     events = []
     status, message = run_all(args.public_base, now, fetch, live_max_age_hours=args.max_age_hours,
-                              data_max_age_hours=args.data_max_age_hours, live_github=args.github_url, events=events)
+                              data_max_age_hours=args.data_max_age_hours, events=events)
     for extra in (check_forecasts, check_intelligence, check_app):
         extra_status, extra_message = extra(args.public_base, now, fetch, events=events)
         status |= extra_status

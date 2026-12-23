@@ -496,9 +496,21 @@ An agent's proposed labels for one trip (N7; `python -m skippercast.fleet.ais la
 - **Effect:** in one D1 batch, every label of that `labeller` on the trip is deleted and the new ones inserted, so an empty `labels` list withdraws the agent's labels. Labels of other labellers, including the owner's, stay: once the owner approves an agent's labels they carry the owner's id and a later import never replaces them. The new labels may not overlap each other or any kept label, and the trip may not hold more than 200 labels in all. A label is a proposal, never a confirmed fishing claim.
 - **Response:** `200` `{"ok": true, "trip_id", "labeller", "replaced": <labels deleted>, "labels": <labels inserted>}`. Errors: `400` `{"error"}` for a malformed body, `labeller must be agent:<name>`, `labels must be an array`, more than 200 labels or any invalid label (`labels[i]: …`); `404` `trip not found`; `409` an overlap (`labels[i]: overlaps the … label …`) or more than 200 labels with the others kept; `503` when the database binding is missing.
 
+### `POST /api/feed-hosts/report` and `POST /api/feed-hosts/commit`
+
+For the computers that build the live feeds (`server/routes/feed-hosts.ts`). `404` while no `FEED_HOST_KEY_<NAME>` secret is set.
+
+- **Auth:** `X-Feed-Host`, `X-Feed-Time` (epoch seconds), `X-Feed-Number` (32 hex digits, used once) and `X-Feed-Signature`, an HMAC-SHA256 over method, path, time, number and the body's SHA-256 (`server/feed-host-auth.ts`). A wrong signature, an unknown host, a time more than two minutes off or a number seen before → `401`. Body at most 2 KiB.
+- **report** `{"state": "building"|"waiting"}` → `{"holder", "lease"}`: whether this computer may build, and its lease number.
+- **commit** `{"prefix": "conditions"|"forecasts", "generation", "base", "lease"}` → `200 {"ok": true}` when the release is live; `409 {"ok": false, "why"}` with `lease`, `moved`, `list` or `older`; `503` when R2 or D1 did not answer: ask again.
+
+### `GET /api/admin/feed-hosts` and `POST /api/admin/feed-hosts/move`
+
+Admins only. The first answers with both computers, the lease and the age of the live feed. `move` `{"to", "lease"}` gives the lease to `to`; `409` with a sentence when the lease changed, when `to` already holds it, or when it has not reported in the last 10 minutes.
+
 ### Cron (`scheduled`)
 
-Not an HTTP route. Every 15 minutes on Cloudflare (`wrangler.jsonc` `triggers`), `server/watchdog.ts` reads `conditions/latest.json` (R2, then GitHub) and, if it is more than 45 minutes old and no `live-conditions.yml` run is queued or in progress, dispatches one with the `GITHUB_TOKEN` Worker secret (`dispatchWorkflow`, which TA-M1 exported; the advisor's cron uses it to dispatch `advisor-media.yml` while media or graphics are pending, at most once per 15 minutes). The first run of each hour also starts `feed-freshness.yml` (`startHourlyCheck`); if GitHub refuses, the cron run fails.
+Not an HTTP route. Every 15 minutes on Cloudflare (`wrangler.jsonc` `triggers`), `server/watchdog.ts` reads `conditions/latest.json` from R2 and logs its age and its critical sources that are out, and `server/feed-lease.ts` moves the lease when the computer that builds the live feeds has stopped. No build is started from here (`dispatchWorkflow` uses the `GITHUB_TOKEN` Worker secret; the advisor's cron uses it to dispatch `advisor-media.yml` while media or graphics are pending, at most once per 15 minutes). The first run of each hour also starts `feed-freshness.yml` (`startHourlyCheck`); if GitHub refuses, the cron run fails.
 
 ## Accounts / passkeys
 

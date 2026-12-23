@@ -69,7 +69,8 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   ANTHROPIC_API_KEY?: string;
-  GITHUB_TOKEN?: string;             // cron watchdog and the advisor-media dispatch (TA-M1): Actions read and write
+  GITHUB_TOKEN?: string;             // the hourly feed check and the advisor-media dispatch (TA-M1): Actions read and write
+  // FEED_HOST_KEY_<NAME>: one key for each computer that builds the forecast feeds, read by name (server/feed-host-auth.ts)
   // Text Advisor secrets: declared now, uploaded by the task that first needs each
   // (01 secrets table); a missing one disables only the feature that needs it.
   ADVISOR_WEBHOOK_TOKEN?: string;    // BlueBubbles webhook path secret

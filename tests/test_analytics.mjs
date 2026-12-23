@@ -109,9 +109,10 @@ test('each cron run writes one cron point; a failed part fails the invocation an
   globalThis.fetch = async () => Response.json({completed_at: at, published_at: at, run_id: '1'});
   try {
     const pending = [];
-    await quietly(() => worker.scheduled({cron: '*/15 * * * *'}, {ANALYTICS}, {waitUntil: p => pending.push(p)}));
+    const FEEDS = {get: async key => key === 'conditions/latest.json' ? {json: async () => ({completed_at: at, published_at: at, run_id: '1'})} : null};
+    await quietly(() => worker.scheduled({cron: '*/15 * * * *'}, {ANALYTICS, FEEDS}, {waitUntil: p => pending.push(p)}));
     const [run] = of(points, 'cron');
-    assert.deepEqual(run.blobs, ['cron', '*/15 * * * *', 'none', 'no-queue', 'no-db', 'disabled'], 'blob6: the advisor hook, off by default');
+    assert.deepEqual(run.blobs, ['cron', '*/15 * * * *', 'off', 'no-queue', 'no-db', 'disabled'], 'blob6: the advisor hook, off by default');
     assert.equal(run.doubles[2], 5, 'feed age in minutes');
     // The trip producer throws (a broken D1): the invocation fails, the point says so.
     const broken = {prepare() { throw Error('D1 down'); }};

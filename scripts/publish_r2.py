@@ -9,7 +9,8 @@ current-release pointer. The Worker resolves ordinary /feeds/<prefix>/<path>
 URLs through that snapshot; a request-scoped reader pins forecast manifest and
 tiles together. New and reused objects and the snapshot are read back before the
 conditional pointer update. Failed or competing uploads never expose partial
-releases. Previous bytes and legacy stable keys remain available for rollback;
+releases. For conditions and forecasts this script stops before the pointer: the site moves it, and only for
+the computer that holds the lease (server/feed-lease.ts). Previous bytes and legacy stable keys remain available for rollback;
 this migration does not garbage-collect historical objects. Tiles retain their
 separate screened publication contract and legacy change-indexed mirror.
 
@@ -41,6 +42,9 @@ from urllib.request import Request, urlopen
 INDEX = '.r2-sync.json'
 CURRENT = '.r2-current.json'
 SNAPSHOT_PREFIXES = {'conditions', 'data', 'forecasts'}
+LEASED = {'conditions', 'forecasts'}  # built on our own computers; the site makes their releases live
+RUNS_FILE = 'model-runs.json'  # which model run is behind each forecast of a release; the site compares it with the live one
+REFUSED = 3  # exit status: the site refused the release
 RUN_FILE = re.compile(r'^[a-z][a-z0-9-]{1,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json$')
 POINTER = re.compile(r'(^|/)(latest|index|manifest|status|health|intelligence-health|habitat-health)[^/]*\.json$')
 TYPES = {'.json': 'application/json', '.geojson': 'application/json', '.md': 'text/markdown; charset=utf-8',
@@ -154,6 +158,64 @@ def client(token, account):
                                       response_checksum_validation='when_required'))
 
 
+class Refused(RuntimeError):
+    """The site keeps the live release. What was uploaded stays unused."""
+
+
+def note(folder, generation):
+    """Remember which release a folder holds, beside it."""
+    Path(f'{folder}.release').write_text(generation)
+
+
+def noted(folder):
+    path = Path(f'{folder}.release')
+    return path.read_text().strip() if path.is_file() else ''
+
+
+def model_runs(tree, prefix):
+    """{forecast: epoch seconds of the model run behind it}, read from the files of a release."""
+    runs = {}
+    if prefix == 'forecasts':
+        for path in sorted(Path(tree).glob('*/manifest.json')):
+            runs[path.parent.name] = json.loads(path.read_text())['cycle']
+    else:
+        for path in sorted(Path(tree).glob('regions/*/intelligence.json')):
+            for model, row in (json.loads(path.read_text()).get('forecast') or {}).get('models', {}).items():
+                run = (row.get('meta') or {}).get('last_run_initialisation_time')
+                if isinstance(run, (int, float)):
+                    runs[f'{path.parent.name}/{model}'] = run
+    return runs
+
+
+def ask_site(prefix, folder, environ=None, ask=None, sleep=None):
+    """The commit of a leased prefix: a function that asks the site to make a release live, or None without a lease."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+    from skippercast import feed_host
+    environ = os.environ if environ is None else environ
+    lease = environ.get('FEED_LEASE', '')
+    if feed_host.settings(environ) is None or not lease.isdigit():
+        return None
+    import time
+    ask, sleep = ask or feed_host.ask, sleep or time.sleep
+
+    def commit(generation):
+        body = {'prefix': prefix, 'generation': generation, 'base': noted(folder), 'lease': int(lease)}
+        for tries in range(3):
+            try:
+                status, answer = ask('/api/feed-hosts/commit', body, environ)
+                break
+            except (OSError, ValueError) as error:
+                # It may be live all the same. The site says yes to a release that already is.
+                if tries == 2:
+                    raise
+                print(f'::warning title=R2 publish::{prefix}: no answer ({type(error).__name__}); asking again')
+                sleep(10)
+        if status != 200:
+            raise Refused(f"{prefix} release {generation[:12]} refused: {answer.get('why')} {answer.get('detail') or ''}".rstrip())
+        note(folder, generation)
+    return commit
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('source')
@@ -168,6 +230,13 @@ def main():
         print(f'R2 not configured (no CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID); skipped {args.prefix}.')
         return
     options = {}
+    if args.prefix in LEASED:
+        options['commit'] = ask_site(args.prefix, args.source)
+        if options['commit'] is None:
+            print(f'This computer has no lease (FEED_HOST_NAME, FEED_HOST_KEY, FEED_LEASE); skipped {args.prefix}.')
+            return
+        runs = json.dumps({'schema_version': 1, 'runs': model_runs(args.source, args.prefix)}, sort_keys=True)
+        (Path(args.source) / RUNS_FILE).write_text(runs + '\n')
     if args.prefix == 'data':
         if not args.branch_archive or not args.branch_worktree:
             parser.error('data requires --branch-archive and --branch-worktree')
@@ -278,15 +347,20 @@ def immutable_object(s3, bucket, key, body, **metadata):
         return s3.get_object(Bucket=bucket, Key=key)
 
 
-def sync(s3, bucket, source, prefix, *, inventory=None, branch_source=None):
+def sync(s3, bucket, source, prefix, *, inventory=None, branch_source=None, commit=None):
     """Publish one verified immutable snapshot, then CAS its sole mutable pointer.
 
     Tiles retain their separate screened publication contract. Old stable keys,
     snapshots and blobs are preserved: migration and rollback never delete data.
+    A leased prefix needs `commit`, which asks the site to move the pointer.
     """
     refuse_reserved(prefix)
     if prefix not in SNAPSHOT_PREFIXES:
         return sync_legacy(s3, bucket, source, prefix)
+    if (prefix in LEASED) != (commit is not None):
+        raise ValueError(f'{prefix}: only the site moves the pointer of {sorted(LEASED)}')
+    if commit is not None:
+        return sync_snapshot(s3, bucket, source, prefix, None, None, inventory=inventory, commit=commit)
     # One shared retry budget for the daily data publish, not one per object.
     retried = False
 
@@ -331,7 +405,7 @@ def transport_error(error):
                               http_errors.TimeoutError))
 
 
-def sync_snapshot(s3, bucket, source, prefix, expected, pointer, *, inventory=None, branch_source=None):
+def sync_snapshot(s3, bucket, source, prefix, expected, pointer, *, inventory=None, branch_source=None, commit=None):
     """Publish against the caller's frozen current-release baseline."""
     pointer_key = f'{prefix}/{CURRENT}'
     # Keep the verified branch inventory even on retry; do not replace it with
@@ -373,6 +447,9 @@ def sync_snapshot(s3, bucket, source, prefix, expected, pointer, *, inventory=No
     stored_snapshot = immutable_object(s3, bucket, snapshot_key, body, ContentType='application/json', CacheControl='no-store')
     if stored_snapshot['Body'].read() != body:
         raise RuntimeError('R2 snapshot read-back mismatch; current release unchanged')
+    if commit is not None:
+        commit(generation)
+        return f'R2 {bucket}/{prefix}: snapshot {generation} is live, {verified} immutable objects verified, {len(local)} paths.'
     release = {'schema_version': 1, 'generation': generation}
     if branch_source is not None:
         worktree, commit = branch_source
@@ -400,11 +477,14 @@ def sync_snapshot(s3, bucket, source, prefix, expected, pointer, *, inventory=No
 
 
 def run():
-    """Exit status for the command line: 0 when synced or not configured, 1 on any upload error."""
+    """Exit status for the command line: 0 when synced or not configured, REFUSED when the site said no, 1 on any upload error."""
     try:
         main()
     except SystemExit:
         raise
+    except Refused as error:
+        print(f'::error title=R2 publish refused::{str(error)[:300]}')
+        return REFUSED
     except Exception as error:  # R2 is what the site serves: a failed upload must fail the job
         print(f'::error title=R2 publish failed::{type(error).__name__}: {str(error)[:300]}')
         return 1

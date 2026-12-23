@@ -17,14 +17,14 @@ checked commits can use the controller's installed version offline.
 - **`wrangler.jsonc`**: the Worker (`dist/server/index.js`), the fingerprinted site (`dist/client`), D1 as `DB`, the R2 bucket `skippercast-feeds` as `FEEDS`, and a cron trigger every 15 minutes.
 - **`/feeds/<branch>/<path>`**: the site's single route for published feeds (`conditions`, `data`, `forecasts`). It serves only from R2 (map tiles R2 does not hold come from the shipped assets); it never reads a feed from GitHub. With no bucket bound it answers `503`, and a key absent from the bucket answers `404`. It supports Range and ETag. The browser uses this route for every feed, so moving storage needs no front-end change. Each response names its source in the `X-Feed-Source` header (`r2`, `github` or `assets`). `/api/health` reports only the service, version and build.
 - **Publishing:**
-  - After each GitHub push, `scripts/publish_branch_r2.sh` publishes that branch's committed files as one R2 snapshot. Ordinary feed URLs and the GitHub branch layout stay unchanged.
+  - `conditions` and `forecasts` are built on our own computers, which upload a release; the Worker makes it live after checking who holds the lease ([forecast computers](operations/runbooks/forecast-computers.md)). After its GitHub push the daily job publishes the `data` branch's committed files with `scripts/publish_branch_r2.sh`.
   - `scripts/publish_r2.py` uploads immutable SHA-256 objects, verifies changed objects and the complete snapshot by read-back, then conditionally commits one release pointer. A conflicting publisher fails rather than replacing a release committed during its upload. Forecast API requests pin the same snapshot for manifest and tile reads. See [R2 snapshot publication](operations/runbooks/r2-snapshots.md) for migration, rollback and retained-object storage.
-  - It runs in the live loop (conditions and forecasts) and the daily job (data), and does nothing without credentials.
+  - It does nothing without credentials.
   - With credentials, an upload error fails the job: the site serves R2 first, so a failed upload would otherwise leave users on stale data. Every `latest.json` carries `published_at` and `run_id` (the GitHub run, or `local`).
   - When the repository variable `FEEDS_PUBLIC_BASE` is set (for example `https://skippercast.g4651.workers.dev`), the live cycle and daily job then fetch `/feeds/<branch>/latest.json` from that site with `scripts/verify_published_feed.py` and fail unless it serves this run.
-  - `scripts/check_feed_freshness.py` (hourly, `feed-freshness.yml`) checks the public route first — `FEEDS_PUBLIC_BASE`, defaulting to the workers.dev host (set it to `https://skippercast.com` once the custom domain is attached) — and reports the GitHub branch age second. A stale public route opens the `feed-stale` issue.
-- **Watchdog (`server/watchdog.ts`)**: every 15 minutes, if the live feed is more than 45 minutes old and no refresh is running, it dispatches the live-conditions workflow. This replaces reliance on GitHub's throttled schedules. It needs `WATCHDOG_GITHUB_TOKEN`. The same cron prunes expired trips, alert events, feedback and rate-limit rows in D1 (see [production operations](production-operations.md)).
-- **Trip-check queue (optional, `server/trip-queue.ts`)**: with the repository variable `ENABLE_QUEUES=true`, the same cron queues saved-trip checks itself every 15 minutes, and the GitHub `notify` job stands aside. Off by default; see [Trip-check queue](#trip-check-queue).
+  - `scripts/check_feed_freshness.py` (hourly, `feed-freshness.yml`) checks the public route first — `FEEDS_PUBLIC_BASE`, defaulting to the workers.dev host (set it to `https://skippercast.com` once the custom domain is attached) —. For the daily feed it also reports the GitHub branch age. A stale public route opens the `feed-stale` issue.
+- **Watchdog (`server/watchdog.ts`)**: every 15 minutes it measures the age of the live feed and warns about critical sources that are out, moves the lease when the computer that builds has stopped (`server/feed-lease.ts`), and on the full hour starts the *Live feed freshness* workflow, which needs `WATCHDOG_GITHUB_TOKEN`. The same cron prunes expired trips, alert events, feedback and rate-limit rows in D1 (see [production operations](production-operations.md)).
+- **Trip-check queue (optional, `server/trip-queue.ts`)**: with the repository variable `ENABLE_QUEUES=true`, the same cron queues saved-trip checks itself every 15 minutes. Off by default; see [Trip-check queue](#trip-check-queue).
 - **Observability (`server/analytics.ts`)**: Workers Logs are on for every invocation. With the repository variable `ENABLE_ANALYTICS=true`, the Worker also writes one Analytics Engine data point per request, LLM call, queue batch and cron run, and a daily workflow summarises them. See [Observability](#observability).
 - **Edge cache and rate limits (`server/edge-cache.ts`)**:
   - `/api/om/*`, `/api/forecast`, `/api/intelligence`, `/api/habitat`, `/api/daily` and R2-served `/feeds/*` use the Workers Cache API (`caches.default`). Responses carry `X-SC-Cache: hit|miss`.
@@ -56,17 +56,16 @@ Verified locally with `wrangler dev` (Cloudflare's runtime, local D1 and R2):
 4. **Add repository variables** on the same page, under the Variables tab:
    - `CLOUDFLARE_SITE_URL`, e.g. `https://skippercast.<subdomain>.workers.dev`: required. The post-deploy smoke test checks it, and a deploy fails before writing anything while it is unset;
    - `EXTRA_ORIGINS` set to the same URL, so the staging copy accepts its own form posts.
-5. **Run it.** Go to **Actions → Deploy to Cloudflare → Run workflow**, or merge to `main` (deploys once Offline checks pass). The staging site appears at the workers.dev URL. Feeds start mirroring to R2 on the next live cycle (within 30 minutes) and the next daily run (4:17 a.m. Pacific). After that, `curl -sI <staging>/feeds/conditions/latest.json` shows `X-Feed-Source: r2`.
+5. **Run it.** Go to **Actions → Deploy to Cloudflare → Run workflow**, or merge to `main` (deploys once Offline checks pass). The staging site appears at the workers.dev URL. The daily feed reaches R2 with the next daily run (4:17 a.m. Pacific); the live feeds need a [computer that builds them](operations/runbooks/forecast-computers.md). After that, `curl -sI <staging>/feeds/conditions/latest.json` shows `X-Feed-Source: r2`.
 
 ## Feed branches and retention
 
-**Git branches hold one commit.** `scripts/publish_branch_snapshot.sh` publishes the `conditions` (live loop), `data` (daily job) and `forecasts` branches:
+**The `data` branch holds one commit.** `scripts/publish_branch_snapshot.sh` publishes it. The branches `conditions` and `forecasts` are no longer written; what they hold is old.
 
 - `--load <branch> <dir>` puts the currently published commit in `<dir>`, so collectors read the previous `latest.json`, history and verification archive as files. It reloads only if another job published since, and only a folder that it made there itself; any other folder is refused and left as it is.
 - `<branch> <dir> <message>` commits the whole directory as one commit **with no parent** and force-pushes it with a lease on the commit it was loaded from. If another job published in between, the push is refused and the cycle fails; nothing is overwritten, and the next cycle reloads and publishes on top. Unchanged content is not re-published.
-- Each job pushes only its own branch: the live loop `conditions` and `forecasts`, the daily job `data`, the manual Forecast tiles workflow `forecasts`. The lease is what keeps the last two from clobbering each other; they are in different concurrency groups.
 
-Nothing reads branch history: the app, the watchdog's branch check and the collectors read files. History the pipeline needs is kept as files inside the snapshot: `data` keeps `history/` and `regions/<id>/history/` for 90 days, and `conditions` keeps each region's `verification-archive/` for 30 days.
+Nothing reads branch history: the app and the collectors read files. History the pipeline needs is kept as files inside the release: `data` keeps `history/` and `regions/<id>/history/` for 90 days, and `conditions` keeps each region's `verification-archive/` for 30 days.
 
 **Existing history is squashed automatically.** The first publish after this change replaces each branch with a single commit; `git rev-list --count origin/conditions` then stays at 1. The owner does not need to rewrite anything by hand. The repository's size on GitHub shrinks only after GitHub garbage-collects the unreachable commits, which it does on its own schedule; GitHub Support can run it on request. Existing clones keep the old objects until their reflogs expire and `git gc` runs.
 
@@ -109,17 +108,7 @@ that same commit. If deploy was skipped, check the `stage_relief` job for its
 own result. The first real release stays **HELD** for attended authorization;
 see the [relief runbook](../catalog/relief/README.md).
 
-**The live workflow is split into three jobs, so each holds only what it needs:**
-
-| Job | Permissions | Does |
-| --- | --- | --- |
-| `refresh` | `contents: write` | Collects and publishes the `conditions` and `forecasts` branches and R2 every 30 minutes (`live_loop.py --skip-trips`). |
-| `notify` | `id-token: write`, `contents: read`, `actions: read` | Runs beside `refresh`. It watches the `conditions` head and runs `check_saved_trips.py` once per new publication, after a 90-second wait for R2 (`scripts/trip_check_loop.py`). A failed delivery turns only this job red, and the next publication is still checked. It stops when `refresh` finishes. |
-| `next` | `actions: write` | After `refresh`, dispatches the next loop, unless `refresh` ended within an hour. It holds no secrets. |
-
-With `ENABLE_QUEUES=true`, `notify` runs only when the workflow is dispatched by hand with **check_trips**; the Worker queues trip checks itself ([Trip-check queue](#trip-check-queue)).
-
-All three jobs stay in `live-conditions.yml` because `server/job-auth.ts` accepts the OIDC token only when its `workflow_ref` is `deployments/production.json`'s `scheduler.workflow`, which is this file. Moving trip checks to another workflow file, or to a `workflow_run` trigger (a different `event_name`), would need a reviewed change to that policy. The `refresh` job keeps `contents: write` for as long as the git branches are published.
+**`live-conditions.yml` only checks saved trips, started by hand.** Its one job `notify` holds `id-token: write` and `contents: read` and runs `scripts/check_saved_trips.py` once. It keeps the file's name because `server/job-auth.ts` accepts the OIDC token only when its `workflow_ref` is `scheduler.workflow` in `deployments/production.json`.
 
 ## Trip-check queue
 
@@ -156,7 +145,7 @@ See also the [trip-check runbook](operations/runbooks/trip-checks.md).
 | `request` | `blob2` route pattern (e.g. `/api/trips`, `/feeds/*`, `/*`), `blob3` method, `blob4` cache `hit`/`miss`/`none`, `blob5` Cloudflare colo, `blob6` first 16 hex of sha256(request id) | `double1` status, `double2` ms, `double3` weight |
 | `llm` | `blob2` feature (`boat_lookup`), `blob3` outcome, `blob4` model | `double1` input tokens, `double2` output tokens, `double3` web searches, `double4` turns |
 | `queue_batch` | `blob2` queue, `blob3` `ok`/`retried`/`dead` | `double1` messages, `double2` owners, `double3` retried, `double4` invalid, `double5` trips checked, `double6` new events, `double7` delivered, `double8` held, `double9` in-app, `double10` ms (advisor queues: `double5` messages done, `double7` texts sent, `double8` held) |
-| `cron` | `blob2` schedule, `blob3` watchdog action, `blob4` trip-check action, `blob5` prune outcome, `blob6` Text Advisor outcome (`ok`/`disabled`/`no-db`/`partial`/`error`) | `double1` ms, `double2` owners queued, `double3` live feed age in minutes (-1 unknown) |
+| `cron` | `blob2` schedule, `blob3` forecast computers (`off`/`none`/`handover: …`/`not ready`/`no holder`/`error`), `blob4` trip-check action, `blob5` prune outcome, `blob6` Text Advisor outcome (`ok`/`disabled`/`no-db`/`partial`/`error`) | `double1` ms, `double2` owners queued, `double3` live feed age in minutes (-1 unknown) |
 | `advisor_turn` | `blob2` intent, `blob3` outcome (`done`/`held`/`dropped`/`retried`/`timeout`/`failed`) | `double1` ms, `double2` actions, `double3` texts sent, `double4` retries |
 | `publish` | `blob2` social post kind, `blob3` outcome | `double1` ms |
 | `client_event` | `blob2` funnel event, `blob3` region id, `blob4` page build | `double1` 1 |

@@ -151,7 +151,8 @@ class ForecastGenerationTest(unittest.TestCase):
         self.fetch.side_effect = RuntimeError('synthetic upstream error')
         row, source = self._build(self.output)
         self.fetch.assert_called_once()
-        self.assertEqual(row, {'status': 'failed', 'issue': 'synthetic upstream error', 'kept_previous': True})
+        saved = json.loads(self.manifest.read_text())['built_at']
+        self.assertEqual(row, {'status': 'failed', 'issue': 'synthetic upstream error', 'kept_previous': True, 'input_at': saved})
         self.assertEqual(source.args, (MODEL, 'failed'))
         self.assertTrue(source.kwargs['kept_previous'])
         self._assert_previous_copied()

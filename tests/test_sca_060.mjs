@@ -37,7 +37,7 @@ test('prune failure rejects even when trips and advisor are inactive', async t =
   const DB = {prepare: () => ({bind() { return this; }}), async batch() { throw Error('synthetic prune failure'); }};
   await assert.rejects(run({DB}), /cron run failed/);
   await drain();
-  assert.deepEqual(outcomes(points), [['cron', cron, 'none', 'no-queue', 'failed', 'disabled']]);
+  assert.deepEqual(outcomes(points), [['cron', cron, 'off', 'no-queue', 'failed', 'disabled']]);
 });
 
 test('advisor error rejects even when pruning succeeded and trips are inactive', async t => {
@@ -51,7 +51,7 @@ test('advisor error rejects even when pruning succeeded and trips are inactive',
   };
   await assert.rejects(run({DB, TEXT_ADVISOR_ENABLED: 'true'}), /cron run failed/);
   await drain();
-  assert.deepEqual(outcomes(points), [['cron', cron, 'none', 'no-queue', 'ok', 'error']]);
+  assert.deepEqual(outcomes(points), [['cron', cron, 'off', 'no-queue', 'ok', 'error']]);
 });
 
 test('enqueue failure waits for pruning and is made good only by the next quarter hour', async t => {
@@ -103,9 +103,9 @@ test('enqueue failure waits for pruning and is made good only by the next quarte
   await drain();
   assert.deepEqual(attempts, [now, nextSlot].map(at => [{owners: ['synthetic-owner'], slot: new Date(at).toISOString()}]));
   assert.deepEqual(outcomes(points), [
-    ['cron', cron, 'none', 'enqueue-failed', 'ok', 'disabled'],
-    ['cron', cron, 'none', 'enqueued', 'ok', 'disabled'],
-    ['cron', cron, 'none', 'unchanged', 'ok', 'disabled'],
+    ['cron', cron, 'off', 'enqueue-failed', 'ok', 'disabled'],
+    ['cron', cron, 'off', 'enqueued', 'ok', 'disabled'],
+    ['cron', cron, 'off', 'unchanged', 'ok', 'disabled'],
   ]);
 });
 
@@ -113,5 +113,5 @@ test('missing queue and disabled advisor are normal outcomes', async t => {
   const {run, drain, points} = fixture(t);
   await run({});
   await drain();
-  assert.deepEqual(outcomes(points), [['cron', cron, 'none', 'no-queue', 'no-db', 'disabled']]);
+  assert.deepEqual(outcomes(points), [['cron', cron, 'off', 'no-queue', 'no-db', 'disabled']]);
 });

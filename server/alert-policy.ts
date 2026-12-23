@@ -74,10 +74,11 @@ export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number
 }
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */
 const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};
-/** A forecast model the policy reads: source ok, no error, run time finite, at most 36 h old and at most 1 h ahead. */
+/** A forecast model the policy reads: source ok, no error, its provider asked in the last 3 h (feeds from before `input_at` don't say), run time finite, at most 36 h old and at most 1 h ahead. */
 const modelUsable=(intelligence:ExternalJSON,model:string,now:number):boolean=>{
   const m=intelligence?.forecast?.models?.[model],source=intelligence?.sources?.['model-'+model],run=m?.meta?.last_run_initialisation_time;
-  return !(source?.status!=='ok'||m?.error||!finite(run)||now/1000-run>36*3600||run>now/1000+3600);
+  const asked=source?.input_at===undefined?now:Date.parse(source.input_at);
+  return !(source?.status!=='ok'||m?.error||!finite(asked)||now-asked>3*3600000||!finite(run)||now/1000-run>36*3600||run>now/1000+3600);
 };
 /** Saved-trip bar notes, and the first hour the estimate reads hazardous (SC0922-02). The same shared estimate as the brief and the advisor, offshore basis, at the saved forecast point; an estimate, never a status. */
 function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,daily:ExternalJSON,now:number):{notes:string[];hit:number|null;partial:boolean}{

@@ -74,9 +74,9 @@ class FakeS3:
 
 def published(s3, generation=None):
     if generation is None:
-        generation = json.loads(s3.objects['forecasts/' + CURRENT]['Body'])['generation']
-    manifest = json.loads(s3.objects[f'forecasts/.r2-releases/{generation}.json']['Body'])
-    return {key: s3.objects[f'forecasts/.r2-objects/{sha}']['Body'] for key, sha in manifest['files'].items()}
+        generation = json.loads(s3.objects['data/' + CURRENT]['Body'])['generation']
+    manifest = json.loads(s3.objects[f'data/.r2-releases/{generation}.json']['Body'])
+    return {key: s3.objects[f'data/.r2-objects/{sha}']['Body'] for key, sha in manifest['files'].items()}
 
 
 class SnapshotTests(unittest.TestCase):
@@ -87,9 +87,9 @@ class SnapshotTests(unittest.TestCase):
         self.s3 = FakeS3()
         self.write(self.root, 'old')
         # Legacy deployment stays available throughout first migration.
-        self.s3.objects['forecasts/model/tiles/x.json'] = {'Body': b'legacy'}
-        sync(self.s3, 'bucket', self.root, 'forecasts')
-        self.old_pointer = self.s3.objects['forecasts/' + CURRENT].copy()
+        self.s3.objects['data/model/tiles/x.json'] = {'Body': b'legacy'}
+        sync(self.s3, 'bucket', self.root, 'data')
+        self.old_pointer = self.s3.objects['data/' + CURRENT].copy()
         self.old_generation = json.loads(self.old_pointer['Body'])['generation']
 
     def write(self, root, cycle):
@@ -108,12 +108,12 @@ class SnapshotTests(unittest.TestCase):
                 self.write(self.root, 'new')
                 self.s3.fail = lambda key: phase in key
                 with self.assertRaises(OSError):
-                    sync(self.s3, 'bucket', self.root, 'forecasts')
+                    sync(self.s3, 'bucket', self.root, 'data')
                 self.assert_cycle('old')
-                self.assertEqual(self.s3.objects['forecasts/' + CURRENT]['Body'], self.old_pointer['Body'])
-                self.assertEqual(self.s3.objects['forecasts/model/tiles/x.json']['Body'], b'legacy')
+                self.assertEqual(self.s3.objects['data/' + CURRENT]['Body'], self.old_pointer['Body'])
+                self.assertEqual(self.s3.objects['data/model/tiles/x.json']['Body'], b'legacy')
         self.s3.fail = None
-        sync(self.s3, 'bucket', self.root, 'forecasts')
+        sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('new')
         self.assert_cycle('old', self.old_generation)
         self.assertEqual(self.s3.deletes, 0)
@@ -122,11 +122,11 @@ class SnapshotTests(unittest.TestCase):
         self.write(self.root, 'new')
         self.s3.corrupt = lambda key: '.r2-objects/' in key
         with self.assertRaisesRegex(RuntimeError, 'read-back hash mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
         self.s3.corrupt = None
         with self.assertRaisesRegex(RuntimeError, 'read-back hash mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
 
     def test_same_length_poisoned_tile_cannot_be_committed_on_retry(self):
@@ -134,26 +134,26 @@ class SnapshotTests(unittest.TestCase):
         tile_sha = hashlib.sha256((self.root / 'model/tiles/x.json').read_bytes()).hexdigest()
         self.s3.transform = lambda key, data: data.replace(b'new', b'bad') if key.endswith(tile_sha) else data
         with self.assertRaisesRegex(RuntimeError, 'read-back hash mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
         self.s3.transform = None
         # Metadata, ContentLength and key still describe the intended new bytes.
         with self.assertRaisesRegex(RuntimeError, 'read-back hash mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
-        self.assertEqual(self.s3.objects['forecasts/' + CURRENT]['Body'], self.old_pointer['Body'])
+            sync(self.s3, 'bucket', self.root, 'data')
+        self.assertEqual(self.s3.objects['data/' + CURRENT]['Body'], self.old_pointer['Body'])
         self.assert_cycle('old')
 
     def test_noop_republication_also_verifies_existing_bytes(self):
-        key = 'forecasts/.r2-objects/' + hashlib.sha256((self.root / 'model/tiles/x.json').read_bytes()).hexdigest()
+        key = 'data/.r2-objects/' + hashlib.sha256((self.root / 'model/tiles/x.json').read_bytes()).hexdigest()
         self.s3.objects[key]['Body'] = self.s3.objects[key]['Body'].replace(b'old', b'bad')
         with self.assertRaisesRegex(RuntimeError, 'read-back hash mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
 
     def test_snapshot_readback_mismatch_preserves_current(self):
         self.write(self.root, 'new')
         self.s3.corrupt = lambda key: '.r2-releases/' in key
         with self.assertRaisesRegex(RuntimeError, 'snapshot read-back mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
 
     def test_concurrent_publishers_cas_one_complete_winner(self):
@@ -167,7 +167,7 @@ class SnapshotTests(unittest.TestCase):
         self.s3.before_commit = lambda: barrier.wait(timeout=5)
         def publish(root):
             try:
-                sync(self.s3, 'bucket', root, 'forecasts')
+                sync(self.s3, 'bucket', root, 'data')
                 return 'success'
             except RuntimeError as error:
                 return str(error)
@@ -182,7 +182,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_delayed_absence_cannot_overwrite_another_publishers_verified_tile(self):
         self.write(self.root, 'new')
-        tile_key = 'forecasts/.r2-objects/' + hashlib.sha256((self.root / 'model/tiles/x.json').read_bytes()).hexdigest()
+        tile_key = 'data/.r2-objects/' + hashlib.sha256((self.root / 'model/tiles/x.json').read_bytes()).hexdigest()
         missing, verified, bad_done = threading.Event(), threading.Event(), threading.Event()
         objects = self.s3.objects
 
@@ -209,7 +209,7 @@ class SnapshotTests(unittest.TestCase):
         def publish(actor):
             threading.current_thread().name = actor
             try:
-                sync(self.s3, 'bucket', self.root, 'forecasts')
+                sync(self.s3, 'bucket', self.root, 'data')
                 return 'success'
             except Precondition:
                 return 'conflict'
@@ -232,49 +232,49 @@ class SnapshotTests(unittest.TestCase):
         self.write(self.root, 'new')
         self.s3.corrupt = lambda key: '.r2-releases/' in key
         with self.assertRaisesRegex(RuntimeError, 'snapshot read-back mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.s3.corrupt = None
         with self.assertRaisesRegex(RuntimeError, 'snapshot read-back mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
         self.write(self.root, 'old')
-        self.s3.objects[f'forecasts/.r2-releases/{self.old_generation}.json']['Body'] = b'{}'
+        self.s3.objects[f'data/.r2-releases/{self.old_generation}.json']['Body'] = b'{}'
         with self.assertRaisesRegex(RuntimeError, 'snapshot read-back mismatch'):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
 
     def test_lost_final_ack_leaves_complete_new_release_and_retry_is_noop(self):
         self.write(self.root, 'new')
         self.s3.lost_ack = True
         with self.assertRaises(OSError):
-            sync(self.s3, 'bucket', self.root, 'forecasts')
+            sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('new')
         self.s3.lost_ack = False
-        self.assertIn('unchanged', sync(self.s3, 'bucket', self.root, 'forecasts'))
+        self.assertIn('unchanged', sync(self.s3, 'bucket', self.root, 'data'))
         self.assert_cycle('new')
 
     def test_republishing_old_source_is_coherent_rollback_and_preserves_new_reader(self):
         self.write(self.root, 'new')
-        sync(self.s3, 'bucket', self.root, 'forecasts')
-        new_generation = json.loads(self.s3.objects['forecasts/' + CURRENT]['Body'])['generation']
+        sync(self.s3, 'bucket', self.root, 'data')
+        new_generation = json.loads(self.s3.objects['data/' + CURRENT]['Body'])['generation']
         self.write(self.root, 'old')
-        sync(self.s3, 'bucket', self.root, 'forecasts')
+        sync(self.s3, 'bucket', self.root, 'data')
         self.assert_cycle('old')
         self.assert_cycle('new', new_generation)
         self.assertEqual(self.s3.deletes, 0)
 
     def test_removed_path_does_not_reappear_from_legacy_and_bytes_remain_for_old_reader(self):
         (self.root / 'model/tiles/x.json').unlink()
-        sync(self.s3, 'bucket', self.root, 'forecasts')
+        sync(self.s3, 'bucket', self.root, 'data')
         self.assertNotIn('model/tiles/x.json', published(self.s3))
         self.assertIn('model/tiles/x.json', published(self.s3, self.old_generation))
 
     def test_empty_source_and_reserved_paths_cannot_erase_previous_release(self):
         empty = self.root / 'empty'; empty.mkdir()
         with self.assertRaises(ValueError):
-            sync(self.s3, 'bucket', empty, 'forecasts')
+            sync(self.s3, 'bucket', empty, 'data')
         (empty / '.r2-current.json').write_text('{}')
         with self.assertRaises(ValueError):
-            sync(self.s3, 'bucket', empty, 'forecasts')
+            sync(self.s3, 'bucket', empty, 'data')
         self.assert_cycle('old')
 
 
@@ -289,7 +289,7 @@ class SDKCompatibilityTests(unittest.TestCase):
             s3.create_bucket(Bucket='feeds')
             root = Path(directory)
             (root / 'latest.json').write_text('{"cycle":"old"}')
-            for prefix in ('conditions', 'data', 'forecasts'):
+            for prefix in ('data',):
                 with self.subTest(prefix=prefix):
                     key = prefix + '/' + CURRENT
                     sync(s3, 'feeds', root, prefix)

@@ -15,7 +15,7 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [roadmap.md](roadmap.md) | Shipped functionality versus future work |
 | [coastal-directory.md](coastal-directory.md) | The five CDFW coastal regions, the region selector and seasonal species |
 | [platform.md](platform.md) | How one shared app serves many reviewed regional packages |
-| [live-conditions.md](live-conditions.md) | Live observations: buoys, weather stations, water level; also published as the `conditions` branch README |
+| [live-conditions.md](live-conditions.md) | Live observations: buoys, weather stations, water level; also published as the README of the `conditions` feed |
 | [local-map-context.md](local-map-context.md) | How targets and rules follow the selected spot or map area |
 | [regulations.md](regulations.md) | The Rules card: season, limits and how rule updates are reviewed |
 | [regional-intelligence.md](regional-intelligence.md) | Regional forecast comparison, ensembles, currents and saved-trip alerts |

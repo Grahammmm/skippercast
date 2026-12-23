@@ -367,7 +367,7 @@ test('the publishing step: every small file is of the whole file beside it, a ch
   // Both jobs run it after everything else that writes the tree, and before the commit that is also the release.
   const cycle = readFileSync(new URL('../scripts/live_cycle.sh', import.meta.url), 'utf8'), job = readFileSync(new URL('../.github/workflows/daily-data.yml', import.meta.url), 'utf8');
   const order = (text, ...steps) => { const found = steps.map(step => text.lastIndexOf(step)); assert.ok(found.every((n, i) => n > (found[i - 1] ?? 0)), steps.map((step, i) => `${step}: ${found[i]}`).join(', ')); };
-  order(cycle, 'coast_report --root var/live-published', 'node scripts/trip_feeds.mjs var/live-published', 'publish_branch_snapshot.sh conditions', 'publish_branch_r2.sh var/live-published');
+  order(cycle, 'coast_report --root var/live-published', 'node scripts/trip_feeds.mjs var/live-published', 'publish_r2.py var/live-published conditions');
   order(job, 'withhold_catch.py var/published', 'node scripts/trip_feeds.mjs var/published', 'data_branch_census.py var/published', 'publish_branch_snapshot.sh data', 'publish_branch_r2.sh var/published');
 });
 

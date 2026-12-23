@@ -26,9 +26,9 @@ _HANDLER_FLAG = "_skippercast_handler"
 
 
 def run_id(environ=None):
-    """The GitHub Actions run id, as feeds record it, or a UTC-stamped local id outside Actions."""
+    """The run id, as feeds record it (pipeline.collect.run_id), or a UTC-stamped local id."""
     environ = os.environ if environ is None else environ
-    ident = (environ.get("GITHUB_RUN_ID") or "").strip()
+    ident = (environ.get("FEED_RUN_ID") or environ.get("GITHUB_RUN_ID") or "").strip()
     return ident or "local-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 

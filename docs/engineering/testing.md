@@ -24,7 +24,7 @@ python -m pip install -e ".[survey,ocean,publish,test]"
 SKIPPERCAST_REQUIRE_GIS=1 python -m pytest          # local suite including GIS; host archives remain opt-in
 python -m pytest tests/unit                         # one layer
 python -m pytest -m claims                          # every claims pin
-python scripts/run_core_tests.py --scope live       # the live-conditions gate
+python scripts/run_core_tests.py --scope live       # the code of the live build
 ```
 
 The root `conftest.py` turns bytecode writing off (`sys.dont_write_bytecode`, and `PYTHONDONTWRITEBYTECODE=1` for subprocesses) so a test run leaves no `__pycache__` in the checkout.
@@ -60,7 +60,7 @@ Every test must be parallel-safe, because any two tests can run at the same time
 
 **GIS collection rule.** Without the survey packages the modules under a `gis/` directory cannot be imported, so the conftests leave those directories out of collection (the pytest header says so). `-m "not gis"` therefore selects the same tests whether or not the packages are installed. The survey-science job sets `SKIPPERCAST_REQUIRE_GIS=1`, which turns that off: a missing package is then an import error, not a quiet omission. A module outside `gis/` must not import a survey package at module level (`test_test_layout.py` checks direct imports; the no-GIS `check` job catches indirect ones at collection).
 
-**Live scope.** `scripts/run_core_tests.py --scope live` runs the product test modules (under `tests/`, never the claims pins) whose source matches `LIVE_CODE` (`skippercast.pipeline`, `refresh_regions`, `check_saved_trips`, `prune_habitat_tiles`, `live_loop`, `report_conditions`, `publish_branch_snapshot`) locally. The live cycle in `live-conditions.yml` no longer runs it; the gate is the CI `check` and `survey-science` jobs on `main`, so an unrelated test can never stop the feed.
+**Live scope.** `scripts/run_core_tests.py --scope live` runs the product test modules (under `tests/`, never the claims pins) whose source matches `LIVE_CODE` (`skippercast.pipeline`, `refresh_regions`, `check_saved_trips`, `prune_habitat_tiles`, `load_release`, `report_conditions`, `publish_r2`, and `skippercast.feed_host`) locally. The live build does not run it; the gate is the CI `check` and `survey-science` jobs on `main`, so an unrelated test can never stop the feed.
 
 **Hosted full suite (CI policy R12).** Every PR runs the same full Python suite as `main` (`survey-tests`). The required `survey-science` check passes only when it, the selector and both non-GIS `check` legs succeed. The four browser shards remain separately required and run on every PR. On a PR that changes only the new app (`new_app` in `scripts/ci_affected.json`) they leave out the specs that open only the old map app (`e2e/old-app.json`); `main` and the nightly run never do. Test the changed area locally; use the hosted checks for full-suite results before merge.
 

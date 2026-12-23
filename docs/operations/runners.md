@@ -10,20 +10,17 @@ The September 2026 monthly estimates were historical planning assumptions, not m
 usage or a bill. They assumed four short CI jobs and monthly research dispatches, and
 did not count the alarm clock. Do not use them to size today's runner pool.
 
-The following inventory covers the workloads in the old estimate plus the alarm clock.
+The following inventory covers the workloads in the old estimate.
 Schedules are configured triggers, not observed starts. Jobs can be skipped, delayed,
 or cancelled; matrix legs each take a runner slot while executing.
 
 | Workflow / job | Configured cadence and job count | Runner selection |
 | --- | --- | --- |
-| `live-conditions.yml` / `refresh` | Schedule at :07 and :37 UTC, manual dispatch, or a dispatch from the chain. One job refreshes every 30 minutes within a 330-minute loop budget (355-minute job timeout). | `ubuntu-latest` |
-| `live-conditions.yml` / `alarm-clock` | One independent job per `main` run. Attempts a freshness dispatch at startup and hourly thereafter, stopping when it observes refresh completed or reaches its loop limit (330-minute window; 345-minute job timeout). It can occupy a runner while sleeping. | `ubuntu-latest` |
-| `live-conditions.yml` / `notify` | One optional job alongside refresh, with a 345-minute loop budget and a 360-minute job timeout. Runs unless `ENABLE_QUEUES=true`; a manual dispatch with `check_trips` can still request it. | `ubuntu-latest` |
-| `live-conditions.yml` / `next` | One job after refresh on uncancelled `main` runs (5-minute timeout); it skips dispatching a successor if refresh did not record at least one hour of elapsed time. | `ubuntu-latest` |
+| `live-conditions.yml` / `notify` | One short job, started by hand only. The live feeds are built on our own computers. | `ubuntu-latest` |
 | `ci.yml` | Ready PR: up to 9 jobs (1 `changes`, 2 `check`, up to 4 `e2e`, 1 `survey-tests`, 1 `survey-science` roll-up). Main push, merge queue and dispatch: 9 jobs. Nightly at 09:00 UTC: the same full tier plus 1 `e2e-flake-rates` job. | `ubuntu-latest`. |
 | `seafloor.yml` | Daily at 10:23 UTC, matching pushes to `main`, or manual dispatch. On `main`, `prepare` selects work; if there is work, the `reaches` matrix groups up to three selected reaches from the same region per worker leg, with at most three legs running in parallel. After `reaches`, `publish` runs one matrix leg per selected region (at most three in parallel), followed by `ledger`. Both are conditioned on successful `prepare` with work selected and can run despite an upstream failure. | `ubuntu-latest` |
 | `daily-data.yml` | One refresh job; daily at 04:17 Los Angeles time, matching pushes to `main`, or a dispatch, by hand or from `feed-freshness.yml` when the feed is over 4.5 hours old. The hourly check's request first runs a short `due` job, which leaves the refresh out if another run went first. | `ubuntu-latest` |
-| `feed-freshness.yml` | One check job; scheduled at :52 UTC each hour or dispatched, including by the alarm clock. | `ubuntu-latest` |
+| `feed-freshness.yml` | One check job; scheduled at :52 UTC each hour or dispatched by the Worker's timer. | `ubuntu-latest` |
 | `ops-report.yml` | One report job; daily at 15:23 UTC or manual dispatch. | `ubuntu-latest` |
 
 ### Observed duration by runner class

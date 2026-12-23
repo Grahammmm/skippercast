@@ -18,10 +18,10 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Code the scheduled live-conditions job actually runs. Its pre-publish tests are
+# Code the live build actually runs (skippercast.feed_host). Its pre-publish tests are
 # limited to product test modules exercising this code.
-LIVE_CODE = re.compile(r'skippercast\.pipeline|skippercast import pipeline|scripts[./](refresh_regions|'
-                       r'check_saved_trips|prune_habitat_tiles|live_loop|report_conditions|publish_branch_snapshot)')
+LIVE_CODE = re.compile(r'skippercast\.pipeline|skippercast import pipeline|skippercast\.feed_host|scripts[./](refresh_regions|'
+                       r'check_saved_trips|prune_habitat_tiles|load_release|report_conditions|publish_r2)')
 
 
 def live_modules(root=ROOT):
