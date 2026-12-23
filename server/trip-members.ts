@@ -100,11 +100,16 @@ async function watchOf(env:Env,owner:string,trips:TripRow[],now:number,feeds:Fee
 }
 /**
  * His trip is about to get other hours or another launch, after its launch hour: that hour is judged by the trip as it was, if no check has come to it yet.
- * Whatever fails here is written down as with every check, and keeps nobody from changing his trip.
+ * It is read again here: another request may have changed it since this one read it. Whatever fails is written down as with every check, and keeps nobody from
+ * changing his trip.
  */
-export async function beforeChange(env:Env,trip:TripRow,now:number):Promise<void>{
-  const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!plugs.memberOf||!trip.enabled||!span||now<span.launch)return;
-  try{await (await memberWatch(env,trip.owner,[trip],now,new Map()))?.look(trip);}catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});}
+export async function beforeChange(env:Env,read:TripRow,now:number):Promise<void>{
+  if(!plugs.memberOf)return;
+  let trip:TripRow|null=null;
+  try{
+    trip=await db(env).prepare('SELECT * FROM trips WHERE id=? AND owner=? AND enabled=1').bind(read.id,read.owner).first<TripRow>();
+    const region=trip&&regions[trip.region],span=trip&&region?tripSpan(trip,region.timezone):null;if(!trip||!span||now<span.launch)return;
+    await (await memberWatch(env,trip.owner,[trip],now,new Map()))?.look(trip);}catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});}
 }
 interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** The ways he has switched on: one without a sender is among them, push without a phone is not. */ ways:Channel[];/** The trips whose safety checks this run is done with. */ made:Set<string>;/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
 /** Until when another check may be sending for this trip, epoch ms. */

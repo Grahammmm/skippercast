@@ -13,6 +13,7 @@ const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {tripZones} = await import('../server/trip-zones.ts');
 const {safetyChecks} = await import('../server/trip-safety.ts');
 const {hash} = await import('../server/http.ts');
+const {beforeChange} = await import('../server/trip-members.ts');
 
 const BEACH = 'CAZ340', failed = {status: 'failed'};
 /** Everything that went out since then and says "within" or "close": pushes, emails and texts, not what is only stored. */
@@ -232,6 +233,12 @@ test('a trip that he changes after its launch, before the check of that hour com
   await t.test('what can\'t be judged is written down, and he can change his trip all the same', async t => {
     const s = await start(t, {pat: {}}); await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6, 5)); plugs.memberOf = async () => { throw Error('Made up.'); };
     assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(s.checks().map(r => [r.which, r.state]), [['check', 'cannot']]);
+  });
+  await t.test('two changes at once: judged is the trip that stands, not the one that the slower request had read', async t => {
+    const s = await start(t, {pat: {}}), read = s.sql.prepare("SELECT * FROM trips WHERE id='trip-pat'").get();
+    assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); await s.tick(pacific(DAY, 5)); assert.match(JSON.stringify(s.rows().at(-1)), /within/);
+    s.set(pacific(DAY, 5, 5)); s.bar = bars(s.now, 'Restricted', 'Recreational:20 / Uninspected Passenger Vessels:20'); s.deafen(); await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6, 5));
+    await beforeChange(s.env, read, s.now); assert.deepEqual(launch(s).map(r => r.state), ['failed']);
   });
   await t.test('before the launch nothing is judged', async t => {
     const s = await start(t, {pat: {}}); s.set(pacific(DAY, 5, 50)); assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(launch(s), []);
