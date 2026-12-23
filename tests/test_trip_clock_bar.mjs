@@ -173,7 +173,7 @@ test('a full message stays within the free plan\'s 50 D1 queries whatever the ne
     await late.tick(); figures['missed day-before message'] = most(late);
   });
   assert.ok(Object.values(figures).every(n => n <= D1_QUERIES), JSON.stringify(figures));
-  assert.deepEqual(figures, {'first check': 39, 'nothing new': 15, 'a worse forecast for all': 39, 'a new warning for all': 39, 'day-before message': 39, 'missed day-before message': 43}, 'the figures docs/cloudflare.md gives');
+  assert.deepEqual(figures, {'first check': 39, 'nothing new': 15, 'a worse forecast for all': 39, 'a new warning for all': 39, 'day-before message': 39, 'missed day-before message': 34}, 'the figures docs/cloudflare.md gives');
 
   // More than one run can do: it stops before the limit, and the rest goes on in a new message.
   await t.test('three trips each', async t => {
@@ -238,4 +238,18 @@ test('the rest of a full run that can\'t be sent on is not lost: the message com
   let down = true; const env = {...s.env, TRIP_QUEUE: {sendBatch: async list => { if (down) { down = false; throw Error('queue is down'); } return s.env.TRIP_QUEUE.sendBatch(list); }}};
   useBucket(env); s.queued.push({owners: ['anna'], slot: 'x'}); await s.deliver(env);
   assert.deepEqual(told(s, 'anna'), Array(12).fill(1)); assert.equal(s.pushes.length, 12); assert.equal(s.dead.length, 0);
+});
+
+test('a day-before message that is tried again and then reported as missed, to five phones: no run passes the limit and no trip is left out', async t => {
+  const s = clock(t, at('2027-02-11T23:45:00-08:00')), created_at = '2027-02-09T18:00:00.000Z';
+  for (const n of ['amy', 'anna']) s.trip(n, '2027-02-12', 7, 13, {created_at});
+  more(s, 'anna', 3); s.sql.exec(`UPDATE trips SET created_at='${created_at}'`);
+  for (let i = 1; i < 5; i++) s.sql.prepare("INSERT INTO subscriptions SELECT id||?,owner,endpoint||?,p256dh,auth,created_at FROM subscriptions WHERE id='sub-anna'").run('-' + i, '-' + i);
+  s.pushStatus = 503; await s.tick(); assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='final' AND status='pending'").get().n, 5);
+  await s.tick(at('2027-02-12T00:00:00-08:00'));
+  assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final'").get().n, 5, 'every trip, at the first check after midnight');
+  assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs)); assert.ok(!s.logs.some(l => l.includes('Trip check failed')));
+  s.pushStatus = 201; await s.tick(at('2027-02-12T00:15:00-08:00'));
+  assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final' AND status='delivered'").get().n, 5);
+  assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs));
 });

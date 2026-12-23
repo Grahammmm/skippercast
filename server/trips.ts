@@ -468,7 +468,9 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
     .bind(owner,...dueValues(now),last).all<TripRow&{phones:number}>()).results;
   const done:TripRow[]=[],results=[],errors:unknown[]=[];
   for(const trip of trips){
-    if(page.room&&!page.room(trip.phones)){page.next=last;break;}
+    // From its own day on, a day-before message that is still open is tried once more, and then reported as missed: two rounds to every phone.
+    const rounds=trip.final_delivered_at||trip.date>utcDay(now)?1:2;
+    if(page.room&&!page.room(trip.phones*rounds)){page.next=last;break;}
     last=trip.id;
     try{results.push(await checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true));done.push(trip);}catch(error){errors.push(error);}
   }
