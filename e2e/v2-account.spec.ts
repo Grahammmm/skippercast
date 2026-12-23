@@ -362,7 +362,7 @@ test('signed in, saved-trip alerts save, list, delete and acknowledge through th
     const method = route.request().method();
     if (method === 'POST') { const body = route.request().postDataJSON() as Record<string, unknown>; posted.push(body); trips.push({id: 't1', ...body}); return route.fulfill({status: 201, json: {id: 't1'}}); }
     if (method === 'DELETE') { deleted = route.request().postDataJSON(); trips.length = 0; return route.fulfill({json: {ok: true}}); }
-    return route.fulfill({json: {trips, events: [{id: 7, kind: 'day-before', status: 'pending', message: 'Wind 9 kt at 7:00.\nSeas 3 ft.'}]}});
+    return route.fulfill({json: {trips, events: [{id: 7, kind: 'day-before', status: 'pending', message: 'Wind 9 kt at 7:00.\nSeas 3 ft.', created_at: '2026-10-11T01:00:00.000Z'}]}});
   });
   await page.route('**/api/events/ack', route => { acked = route.request().postDataJSON(); return route.fulfill({json: {ok: true}}); });
   await page.route('**/api/comfort', route => {
@@ -392,7 +392,7 @@ test('signed in, saved-trip alerts save, list, delete and acknowledge through th
   await expect(dialog.getByRole('button', {name: /^Delete the trip on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} at Estero Bay$/})).toBeVisible();
   await dialog.getByText('Recent assessments (1)').click();
   await dialog.getByRole('button', {name: 'Mark read'}).click();
-  await expect.poll(() => acked).toEqual({id: 7});
+  await expect.poll(() => acked).toEqual({id: 7, created_at: '2026-10-11T01:00:00.000Z'});
   await dialog.getByRole('button', {name: /^Delete the trip on /}).click();
   await expect(dialog.locator('#saved-trips')).toHaveText('No saved trips.');
   expect(deleted).toEqual({id: 't1'});
@@ -473,7 +473,7 @@ for (const obsolete of ['close and reopen', 'confirmed deletion', 'confirmed del
       await open();
     } else {
       await dialog.getByRole('button', {name: 'Delete my account and records'}).click();
-      await dialog.getByRole('button', {name: 'Yes, delete everything'}).click();
+      await dialog.getByRole('button', {name: 'Yes, delete my account'}).click();
       await expect.poll(() => deletion).toBeDefined();
       if (obsolete === 'confirmed deletion remount') {
         await page.keyboard.press('Escape');

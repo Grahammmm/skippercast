@@ -129,5 +129,38 @@ test('an admin signs in, sees the queue and approves a photo review with the key
   await expect(rockfish.getByRole('link', {name: 'CDFW Groundfish Summary'})).toBeVisible();
   await expect(page.getByRole('row', {name: /^Lingcod/})).not.toContainText('Due');
   await checkA11y(page, 'admin-rules', info.project.name);
+
+  // K-10: an incident hold, and what stays of a deleted trip and account, on the Worker's own D1 (it takes at most 32 arguments to a function).
+  const post10 = async (path: string, data: unknown, method = 'POST') => { const r = await page.request.fetch(path, {method, data, headers: {Origin: new URL(page.url()).origin}}); expect(r.ok(), `${path}: ${await r.text()}`).toBe(true); return r.json(); };
+  await post10('/api/terms', {version: (await (await page.request.get('/api/terms')).json()).version, lang: 'en'});
+  const trip = word((await post10('/api/trips', {region: 'morro-bay', point: 'central', species: 'reef', date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), start_hour: 6, end_hour: 13, wind_limit: 12, gust_limit: 18, sea_limit: 6})).id);
+  await page.getByRole('link', {name: 'Incident holds'}).click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Incident holds'})).toBeVisible();
+  await page.getByLabel(/^Trip id or link/).fill(trip);
+  await page.getByLabel('Reason', {exact: true}).fill('Made-up incident');
+  await page.getByRole('button', {name: 'Set the hold'}).click();
+  await expect(page.getByRole('status')).toHaveText('The hold is set.');
+  const held = page.getByRole('article').filter({hasText: trip});
+  await expect(held).toContainText('Made-up incident');
+  await expect(held).toContainText('Write a case number and no name');
+  await checkA11y(page, 'admin-holds', info.project.name);
+  // With the advisor and the fleet off (their APIs answer 404) the admin opens on the holds, and nothing else is offered.
+  for (const path of ['**/api/admin/health', '**/api/admin/fleet/capability']) await page.route(path, r => r.fulfill({status: 404, json: {error: 'Not found'}}));
+  await page.goto('/admin.html?off'); await expect(page.getByRole('heading', {level: 1, name: 'Incident holds'})).toBeVisible(); await expect(held).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['Incident holds']);
+  for (const path of ['**/api/admin/health', '**/api/admin/fleet/capability']) await page.unroute(path);
+  // Without his confirmation the server deletes only what leaves nothing.
+  const bare = await post10('/api/trips', {region: 'morro-bay', point: 'central', species: 'reef', date: new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10), start_hour: 6, end_hour: 13, wind_limit: 12, gust_limit: 18, sea_limit: 6});
+  await post10('/api/trips', {id: bare.id}, 'DELETE');
+  for (const [path, data] of [['/api/trips', {id: trip}], ['/api/privacy', {}]] as const) expect((await page.request.fetch(path, {method: 'DELETE', data, headers: {Origin: new URL(page.url()).origin}})).status(), path).toBe(409);
+  await post10('/api/trips', {id: trip, confirmed: true}, 'DELETE');
+  expect(await d1(`SELECT account,source FROM kept_records WHERE trip_id='${trip}'`)).toEqual([{account: userId, source: 'trips'}]);
+  await held.getByLabel('Reason for lifting it').fill('Matter closed');
+  await held.getByRole('button', {name: 'Lift the hold'}).click();
+  await expect(held).toContainText('Matter closed');
+  expect((await (await page.request.get('/api/privacy')).json()).records).toHaveLength(1);
+  await post10('/api/privacy', {confirmed: true}, 'DELETE');
+  expect(await d1(`SELECT id FROM users WHERE id='${userId}'`)).toEqual([]);
+  expect(String((await d1(`SELECT account FROM kept_records WHERE trip_id='${trip}' AND source='trips'`))[0]!.account)).toMatch(/^closed-/);
   expect(pageErrors).toEqual([]);
 });

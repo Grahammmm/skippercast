@@ -20,13 +20,15 @@ test('navOf marks a contact as Skippers and a vessel as Vessels', () => {
   assert.equal(navOf('fleet-review'), 'fleet-review');
 });
 
-test('visibleViews and shownRoute hide the fleet while its flag is off', () => {
+test('visibleViews and shownRoute hide the fleet while its flag is off; the incident holds show for every admin', () => {
   assert.deepEqual(visibleViews({advisor: true, fleet: false}), VIEWS);
-  assert.deepEqual(visibleViews({advisor: false, fleet: true}), FLEET_VIEWS);
+  assert.deepEqual(visibleViews({advisor: false, fleet: true}), [...FLEET_VIEWS, 'holds']);
   assert.deepEqual(visibleViews({advisor: false, fleet: false}), []);
+  assert.deepEqual(visibleViews({advisor: false, fleet: false, holds: true}), ['holds']);
   assert.deepEqual(shownRoute(routeOf(`#fleet-vessel/${ID}`), {advisor: true, fleet: false}), {view: 'queue', arg: ''});
   assert.deepEqual(shownRoute(routeOf('#health'), {advisor: false, fleet: true}), {view: 'fleet-review', arg: ''});
   assert.equal(shownRoute(routeOf('#queue'), {advisor: false, fleet: false}), null);
+  assert.deepEqual(shownRoute(routeOf('#queue'), {advisor: false, fleet: false, holds: true}), {view: 'holds', arg: ''});
 });
 
 // SCA-017: the fleet job route/role matrix through the Worker, offline, with the

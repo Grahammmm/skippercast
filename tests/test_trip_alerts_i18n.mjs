@@ -240,8 +240,8 @@ test('recap: Spanish headings and catch labels; the server assessment stays Engl
 
 test('privacy, retention, deletion and purpose sentences keep their meaning in Spanish', () => {
   const es = id => STRINGS[id].es, en = id => STRINGS[id].en;
-  assert.ok(en('alerts.privacy.body').includes('Comfort feedback is retained for one year; trips and assessments for 90 days.'));
-  assert.ok(es('alerts.privacy.body').includes('Los informes de comodidad se conservan durante un año; los viajes y las evaluaciones, durante 90 días.'));
+  assert.ok(en('alerts.privacy.body').includes('Comfort feedback is retained for one year; trips and assessments for 90 days, or four years if we checked the trip and you saved it after accepting the terms.'));
+  assert.ok(es('alerts.privacy.body').includes('Los informes de comodidad se conservan durante un año; los viajes y las evaluaciones, durante 90 días, o cuatro años si revisamos el viaje y lo guardaste después de aceptar los términos.'));
   assert.ok(es('alerts.privacy.body').includes('Elimina un viaje para detener su seguimiento.'));
   assert.ok(es('alerts.privacy.body').includes('se guardan de forma privada.'));
   assert.ok(es('alerts.privacy.body').includes('hasta que los elimines o elimines tu cuenta.'));

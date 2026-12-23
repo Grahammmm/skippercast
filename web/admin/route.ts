@@ -1,13 +1,13 @@
 // The admin app's hash routes (08 § Admin; TA-W2, TA-W3). Plain TypeScript so the
-// Node tests load it. Views are #queue, #skippers, #rules, #posts, #funnel and
-// #health; #contact/<id> opens one contact (by id only: there is no search by
+// Node tests load it. Views are #queue, #skippers, #rules, #posts, #funnel,
+// #health and #holds (K-10); #contact/<id> opens one contact (by id only: there is no search by
 // number); #rules?jurisdiction=<id> opens the Rules view on one jurisdiction
 // (TA-A4, from a rule-change card). The charter fleet's views (charter-fleet
 // design § 13) register below, one line per view: #<fleet view>?region=<id> and
 // #<fleet detail>/<id>. Anything else is the queue.
 import type {AdminView} from '../advisor/copy.ts';
 
-export const VIEWS: readonly AdminView[] = ['queue', 'skippers', 'rules', 'posts', 'funnel', 'health'];
+export const VIEWS: readonly AdminView[] = ['queue', 'skippers', 'rules', 'posts', 'funnel', 'health', 'holds'];
 
 // ---- Charter fleet views, shown only while the fleet flag is on (one line per view) ----
 export const FLEET_VIEWS = [
@@ -62,12 +62,12 @@ export function navOf(view: RouteView): AdminView | FleetView {
   return detailOf(view)?.nav ?? view as AdminView | FleetView;
 }
 
-/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers). */
-export interface AdminFlags {advisor: boolean; fleet: boolean}
+/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers); with both off, holds (the incident holds' API answers). */
+export interface AdminFlags {advisor: boolean; fleet: boolean; holds?: boolean}
 
-/** The nav entries the flags allow: the advisor's views, then the fleet's. */
+/** The nav entries the flags allow: the advisor's views, then the fleet's. The incident holds are there for every admin. */
 export const visibleViews = (flags: AdminFlags): (AdminView | FleetView)[] =>
-  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : [])];
+  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : []), ...(!flags.advisor && (flags.fleet || flags.holds) ? ['holds' as const] : [])];
 
 /** The route to render: the hash's own when its feature is on, else the first view the flags allow, or null when none is. */
 export function shownRoute(route: Route, flags: AdminFlags): Route | null {

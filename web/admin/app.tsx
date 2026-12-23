@@ -9,13 +9,14 @@
 // The charter fleet's views (charter-fleet design § 13) dispatch through FLEET_PAGES,
 // one line per route, and show only while the fleet API answers (FLEET_ENABLED); the
 // advisor's views show only while its Health API answers (the admin opens with either
-// feature on, CF-01). Fleet strings live in the fleet views' own copy modules.
+// feature on, CF-01). The incident holds (K-10) show whatever is on: with both
+// off their own API says whether this is an admin. Fleet strings live in the fleet views' own copy modules.
 import {render} from 'preact';
 import type {JSX} from 'preact';
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY as COPY} from '../advisor/copy.ts';
 import type {AdminView} from '../advisor/copy.ts';
-import {ApiError, getFleetEnabled, getHealth, when} from './api.ts';
+import {ApiError, getFleetEnabled, getHealth, getHolds, when} from './api.ts';
 import type {Health} from './api.ts';
 import {Queue} from './queue.tsx';
 import {HealthView} from './health.tsx';
@@ -24,6 +25,7 @@ import {ContactView} from './contact.tsx';
 import {FunnelView} from './funnel.tsx';
 import {RulesView} from './rules.tsx';
 import {PostsView} from './posts.tsx';
+import {HoldsView} from './holds.tsx';   // K-10
 import {FLEET_COPY} from './fleet-copy.ts';
 import {FleetReviewView} from './fleet-review.tsx';
 import {FleetVessels, FleetVesselView} from './fleet-vessels.tsx';
@@ -59,6 +61,7 @@ export function App() {
   const [healthFailed, setHealthFailed] = useState(false);
   const [advisor, setAdvisor] = useState<boolean | null>(null);   // null until the first Health answer
   const [fleet, setFleet] = useState<boolean | null>(null);       // null until the fleet API answers
+  const [holds, setHolds] = useState<boolean | null>(null);       // asked only when both are off; null until it answers
   const [signedOut, setSignedOut] = useState(false);
 
   async function refresh(): Promise<void> {
@@ -82,12 +85,17 @@ export function App() {
     return () => { removeEventListener('hashchange', onHash); clearInterval(timer); };
   }, []);
 
-  const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true};
+  const off = advisor === false && fleet === false;
+  useEffect(() => {
+    if (off && holds === null) getHolds().then(() => setHolds(true), e => { if (denied(e)) setSignedOut(true); setHolds(false); });
+  }, [off]);
+
+  const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true, holds: off && holds === true};
   // Wait for the requested feature, not the unrelated one. A disabled route can fall back
   // to a confirmed feature, but a pending route must not mount its data-fetching view.
-  const requested = fleetPage(route.view) ? fleet : advisor;
+  const requested = route.view === 'holds' ? advisor || fleet || (off ? holds : null) : fleetPage(route.view) ? fleet : advisor;
+  const noAccess = signedOut || off && holds === false;
   const shown = signedOut || requested === null ? null : shownRoute(route, flags);
-  const noAccess = signedOut || (!advisor && !fleet && advisor !== null && fleet !== null);
   const view = shown?.view ?? route.view, nav = navOf(view);
   useEffect(() => { document.title = `${view === 'contact' ? COPY.contactHeading : labelOf(nav)} · ${COPY.pageTitle}`; }, [view, nav]);
   const page = shown ? fleetPage(shown.view) : undefined;
@@ -112,6 +120,7 @@ export function App() {
           : shown.view === 'skippers' ? <Skippers />
           : shown.view === 'contact' ? <ContactView id={shown.arg} />
           : shown.view === 'funnel' ? <FunnelView />
+          : shown.view === 'holds' ? <HoldsView />
           : shown.view === 'rules' ? <RulesView jurisdiction={shown.arg} />
           : <PostsView />}
       </main>

@@ -34,6 +34,7 @@ export interface TripRow {
   launch_point: string | null; targets: string | null; plan: string | null; status: string; updated_at: string | null;
   /** How they go (server/trip-zones.ts TRAVEL_MODES); null: saved without an answer. */ travel_mode: string | null;
   /** The random id of the trip's page; null until a link is asked for. */ page_id?: string | null;
+  /** The terms its owner had ticked when it was saved or last changed (server/records.ts); null: none, or from before. */ terms_version?: string | null;
   /** What the page shows once the trip is over (server/trip-kept.ts), JSON; null until it has been checked while out. */ page_kept?: string | null;
 }
 export interface AlertEventRow {id: string; trip_id: string; owner: string; kind: string; message: string; status: string; created_at: string; delivered_at: string | null}

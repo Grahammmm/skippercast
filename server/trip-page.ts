@@ -16,6 +16,7 @@ import {sourceStation,stationClock} from '../web/station-label.ts';
 import {shortDate} from './advisor/pages/render.ts';
 import {FT_PER_M,KN_PER_MS} from './units.js';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
+import {TERMS_NOW,toldMessages} from './records.ts';
 import type {Env} from './env.ts';
 import type {ExternalJSON,ForecastPoint,Region,TripRow} from './types.ts';
 
@@ -90,12 +91,8 @@ const parse=(text:string|null):Checked|null=>{try{const value=JSON.parse(text??'
 const WITHIN=new Set(['within','within-until']);
 /** What a message said of the limits, in its own words, and when it went out. */
 export interface Told {words:string;within:boolean;at:number}
-/** The last message that reached someone: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
-async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
-  const row=await db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
-    .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
-  return said?{...said,at:Date.parse(row.went_out)}:null;
-}
+/** The message that stands on his phone, or in the app if nobody was pushed. */
+const lastTold=([last]:{message:string;went_out:string}[]):Told|null=>{const said=last&&saidResult(last.message);return said?{...said,at:Date.parse(last.went_out)}:null;};
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
 const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
@@ -106,8 +103,9 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
     water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
     now:null,kept:null,told:null,buoy:null,reviewedAt:null,withdrawn:false};
   if(state==='stopped')return data;
+  const [buoy,told]=await Promise.all([buoyReading(region,point,now),state==='early'?[]:toldMessages(db(env),trip.owner,trip.id)]);
   // Without a result there is nothing to compare a message with.
-  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip)]);
+  data.buoy=buoy;data.told=data.numbersOnly?null:lastTold(told);
   if(state==='over'){
     const kept=readKept(trip.page_kept),times=allHours(trip,region.timezone),hours=(kept?.hours??[]).filter(h=>times.includes(h.t)&&hasNumber(h));
     data.checkedAt=kept?.at??null;
@@ -118,7 +116,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   const [intel,daily,zones,bar]=await Promise.all([read(region.intelligence_feed),read(region.daily_feed),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,region.timezone,now):trip,hours:SeenHour[]=[];
-  const assessment=assess(judged,region,intel,daily,zones,bar,stored,now,hours);
+  const assessment=assess(judged,region,intel,daily,zones,bar,stored?.arrived??stored,now,hours);
   const window=tripHours(judged),times=windowInstants(trip.date,region.timezone,window.start,window.end,(judged as {from?:number}).from);
   const warnings=warningsOf(zones.alerts,times);
   data.checkedAt=zones.readAt;
@@ -132,10 +130,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   data.now={assessment,hours,warnings,alertsRead:!zones.unread,
     forecastRead:hours.some(h=>h.wind!==null||h.gust!==null||h.sea!==null),
     entrance,heldForAll};
-  if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
-    data.withdrawn=data.told?.within
-      ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first());
-  }
+  if(state==='watching'&&!WITHIN.has(assessment.call?.result??''))data.withdrawn=data.told?.within||told.some(m=>m.kind==='retraction');
   return data;
 }
 
@@ -157,5 +152,5 @@ export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1P
 
 /** The owner stops the watch (the page's cancel, and K-08's confirm link). The trip is kept. One that has ended stays as it is. */
 export async function stopWatching(env:Env,trip:TripRow,now:number):Promise<void>{
-  await db(env).batch([await stoppedRecord(env,trip,now),db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=? WHERE "+STILL_WATCHED).bind(new Date(now).toISOString(),...stillWatched(trip,now))]);
+  await db(env).batch([await stoppedRecord(env,trip,now),db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=?,terms_version="+TERMS_NOW+" WHERE "+STILL_WATCHED).bind(new Date(now).toISOString(),...stillWatched(trip,now))]);
 }

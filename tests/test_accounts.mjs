@@ -388,7 +388,7 @@ test('export includes the account; deleting records deletes the account, passkey
   assert.equal(exported.account.sessions.length, 1);
   assert.equal(exported.trips.length, 1);
 
-  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {}});
+  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {confirmed: true}});
   assert.equal(deleted.status, 200);
   assert.match(deleted.setCookie, /Max-Age=0/);
   for (const [table, column] of [['users', 'id'], ['passkeys', 'user_id'], ['sessions', 'user_id'], ['auth_challenges', 'user_id'], ['trips', 'owner'], ['comfort_feedback', 'owner'], ['subscriptions', 'owner'], ['alert_events', 'owner']])
@@ -515,7 +515,7 @@ test('delete_confirmation_names_all_private_record_categories', () => {
   assert.match(src, /role="alertdialog"[\s\S]*alerts\.cancel[\s\S]*alerts\.confirmYes/);
   const strings = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings;
   assert.equal(strings['alerts.cancel'].en, 'Cancel');
-  assert.equal(strings['alerts.confirmYes'].en, 'Yes, delete everything');
+  assert.equal(strings['alerts.confirmYes'].en, 'Yes, delete my account', 'not "everything": the records stay');
   assert.ok(strings['alerts.confirm'].es.includes('Esto no se puede deshacer.'), 'the Spanish keeps the irreversibility');
 });
 
@@ -524,7 +524,7 @@ test('privacy_copy_distinguishes_retained_log_and_spots', () => {
   assert.match(src, /<p>\{t\('alerts\.privacy\.body', lang\)\}<\/p>/, 'privacy paragraph');
   const para = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings['alerts.privacy.body'].en;
   assert.ok(para.includes('catch-log entries and saved spots are stored privately'));
-  assert.ok(para.includes('Comfort feedback is retained for one year; trips and assessments for 90 days.'));
+  assert.ok(para.includes('Comfort feedback is retained for one year; trips and assessments for 90 days, or four years if we checked the trip and you saved it after accepting the terms.'));
   assert.ok(para.includes('Catch-log entries and saved spots are kept until you delete them or delete your account.'));
   assert.doesNotMatch(para, /(catch|spots)[^.]*(90 days|one year)/i);
 });

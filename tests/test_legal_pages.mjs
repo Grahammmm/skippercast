@@ -13,7 +13,7 @@ const need = (source, pattern, what) => { const m = pattern.exec(source); assert
 
 test('the notice retention and limits equal the constants in the server', () => {
   const trips = read('server/trips.ts'), auth = read('server/auth.ts');
-  const tripDays = Number(need(trips, /const cutoff=new Date\(now-(\d+)\*86400000\)/, 'trip and alert retention')[1]);
+  const tripDays = Number(need(read('server/records.ts'), /const cutoff=new Date\(now-(\d+)\*86400000\)/, 'trip and alert retention')[1]);
   const feedbackDays = Number(need(trips, /comfort_feedback WHERE observed_at<\?'\)\.bind\(new Date\(now-(\d+)\*86400000\)/, 'feedback retention')[1]);
   const sessionDays = Number(need(auth, /SESSION_SECONDS=(\d+)\*86400/, 'session length')[1]);
   const nameChars = Number(need(auth, /\.trim\(\)\.slice\(0,(\d+)\)/, 'display name length')[1]);

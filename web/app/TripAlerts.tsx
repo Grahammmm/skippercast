@@ -8,7 +8,7 @@
 // English; in Spanish the sheet says so once and marks those texts lang="en".
 import {useEffect, useId, useMemo, useRef, useState} from 'preact/hooks';
 import {signal} from '@preact/signals';
-import type {TargetedSubmitEvent} from 'preact';
+import type {ComponentChildren, TargetedSubmitEvent} from 'preact';
 import {Button} from '../ui/Button.tsx';
 import {sharedFetch} from '../shared-fetch.ts';
 import {profile} from '../state.ts';
@@ -120,20 +120,32 @@ export function TermsFirst({accepted}: {accepted: () => void}) {
 }
 
 /** "Yes, delete everything" in the page under the button; Cancel or Escape keeps everything. */
-function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: () => void}) {
-  const id = useId(), box = useRef<HTMLDivElement>(null), lang = language.value;
+interface Asked {onConfirm: () => void; onCancel: () => void}
+function Confirm({id, yes, onConfirm, onCancel, children}: Asked & {id: string; yes: string; children: ComponentChildren}) {
+  const box = useRef<HTMLDivElement>(null), lang = language.value;
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   return (
     <div ref={box} class="account-confirm" role="alertdialog" aria-labelledby={id}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
-      <p id={id}>{t('alerts.confirm', lang)}</p>
-      <p class="small">{EMAIL_COPY[lang].panel.kept}</p>
+      {children}
       <div class="home-port-actions">
         <Button size="sm" onClick={onCancel}>{t('alerts.cancel', lang)}</Button>
-        <Button size="sm" class="account-destructive" onClick={onConfirm}>{t('alerts.confirmYes', lang)}</Button>
+        <Button size="sm" class="account-destructive" onClick={onConfirm}>{yes}</Button>
       </div>
     </div>
   );
+}
+function ConfirmDelete(asked: Asked) {
+  const id = useId(), lang = language.value;
+  return <Confirm {...asked} id={id} yes={t('alerts.confirmYes', lang)}>
+      <p id={id}>{t('alerts.confirm', lang)}</p>
+      <p class="small">{EMAIL_COPY[lang].panel.kept}</p>
+  </Confirm>;
+}
+/** Asked only where something stays: any other trip is deleted at once and leaves nothing. */
+function ConfirmTrip(asked: Asked) {
+  const id = useId(), lang = language.value, copy = EMAIL_COPY[lang].record;
+  return <Confirm {...asked} id={id} yes={t('alerts.delete', lang)}><p id={id}>{copy.ask}</p><p class="small">{copy.stays}</p></Confirm>;
 }
 
 /** What the person logged, in their own words: fish with the count, a blank, or not sure. */
@@ -186,10 +198,11 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   })}</>;
 }
 
-export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
+export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string, confirmed?: true, ask?: () => void) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
   const lang = language.value, only = englishOnly(lang);
   const now = Date.now();
   const [calendarFailed, setCalendarFailed] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
   const standing = (trip: SavedTrip) => {
     const e = latestTripEvent(events, trip.id), at = e ? assessmentTimeOrNull(e, timeZone, lang) : null;
     const when = e && (at === null ? t('alerts.timeUnavailable', lang) : <time dateTime={e.created_at}>{at}</time>);
@@ -201,7 +214,10 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
     const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
     return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
   };
-  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" data-delete-trip={trip.id} disabled={asking === trip.id} onClick={trip.record_stays ? () => setAsking(trip.id) : remove(trip.id, undefined, () => setAsking(trip.id))} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  // Cancel returns focus to the button that asked.
+  const ask = (trip: SavedTrip) => asking === trip.id ? <ConfirmTrip onConfirm={() => { setAsking(null); remove(trip.id, true)(); }}
+    onCancel={() => { setAsking(null); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-delete-trip="${CSS.escape(trip.id)}"]`)?.focus()); }} /> : null;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
   const calendar = (trip: SavedTrip) => {
@@ -230,9 +246,9 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
       {rules === 'failed' ? <p class="small" role="status">{t('alerts.rules.failed', lang)}</p> : null}
       {recaps.upcoming.map(trip => {
         const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{standing(trip)}{early(trip)}</p>;
-        const plan = planOf(trip);
+        const plan = planOf(trip), question = ask(trip);
         const reading = rules && rules !== 'failed' ? <SavedTripRules trip={trip} rules={rules} lang={lang} now={now} /> : null;
-        return plan || reading ? <div key={trip.id}>{row}{reading}{plan}</div> : row;
+        return plan || reading || question ? <div key={trip.id}>{row}{question}{reading}{plan}</div> : row;
       })}
       {rules && rules !== 'failed' ? <p class="small">{t('planRules.notLegalAdvice', lang)}</p> : null}
     </> : null}
@@ -245,7 +261,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
           {final ? <><strong>{eventLine(final, lang)}</strong><p lang={only} style={{whiteSpace: 'pre-line'}}>{final.message}</p></> : <p>{t('alerts.noFinal', lang)}</p>}
           {reports.length ? <><h4>{t('alerts.comfortReports', lang)}</h4>{reports.map((f, i) => <p key={i}>{f.rating}/10 · {feedbackPhase(f, lang)}</p>)}</> : null}
           {catches.length ? <><h4>{t('alerts.catchLog', lang)}</h4><ul>{catches.map(c => <li key={c.id}>{catchLine(c, lang)}</li>)}</ul></> : null}
-        </details>{deletion(trip)} {again(trip)}
+        </details>{deletion(trip)} {again(trip)}{ask(trip)}
       </article>)}
     </> : null}
   </div>;
@@ -405,8 +421,13 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     void refresh().then(() => requestAnimationFrame(() => formRef.current?.querySelector('input')?.focus()));
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
-  const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
-  const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
+  // 409: its record stays, which this list didn't know yet (checked since it was read). Then he is asked.
+  const remove = (id: string, confirmed?: true, ask?: () => void) => act(async () => {
+    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id, confirmed})}); }
+    catch (error) { if (!ask || (error as {status?: number}).status !== 409) throw error; ask(); return; }
+    void refresh();
+  });
+  const ack = ({id, created_at}: AlertEvent) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id, created_at})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
   const exportRecords = async () => {
@@ -441,7 +462,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     setPrivacyBusy('deleting');
     setConfirming(false);
     try {
-      await api('privacy', {method: 'DELETE'});
+      await api('privacy', {method: 'DELETE', body: '{"confirmed":true}'});
       setStatus({id: 'alerts.status.deleted'});
       setTimeout(() => location.reload(), 1200);
     } catch (error) {
@@ -553,7 +574,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
               <article key={e.id}>
                 <strong>{eventLine(e, lang)}</strong>
                 <p lang={only} style={{whiteSpace: 'pre-line'}}>{e.message}</p>
-                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e.id)}>{t('alerts.markRead', lang)}</Button> : null}
+                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e)}>{t('alerts.markRead', lang)}</Button> : null}
               </article>
             ))}
           </details>

@@ -91,15 +91,18 @@ export function deviceLabel(ua:string|null|undefined):string{
 }
 
 export const newUserId=():string=>b64url(crypto.getRandomValues(new Uint8Array(16)));
+/** What belongs to an account is written only while the account is there (server/records.ts GOES_WITH_ACCOUNT). */
+const stored=(written:D1Result):void=>{if(!written.meta.changes)throw new AuthError('this account was deleted');};
 export async function startSession(db:D1Database,userId:string,request:Request):Promise<string>{
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
   const ua=(request.headers.get('User-Agent')||'').replace(/[^\x20-\x7e]/g,'').slice(0,80)||null;
-  await db.prepare('INSERT INTO sessions(id,user_id,created_at,expires_at,user_agent) VALUES(?,?,?,?,?)').bind(await sha256(token),userId,iso(),now()+SESSION_SECONDS,ua).run();
+  stored(await db.prepare('INSERT INTO sessions(id,user_id,created_at,expires_at,user_agent) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?)').bind(await sha256(token),userId,iso(),now()+SESSION_SECONDS,ua,userId).run());
   return sessionCookie(token);
 }
 
 async function issueChallenge(db:D1Database,kind:string,userId:string|null,challenge:string):Promise<void>{
-  await db.prepare('INSERT INTO auth_challenges(id,challenge,kind,user_id,expires_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),challenge,kind,userId,now()+CHALLENGE_SECONDS).run();
+  // 'register' names an account that is still to be made, 'login' none.
+  stored(await db.prepare("INSERT INTO auth_challenges(id,challenge,kind,user_id,expires_at) SELECT ?,?,?,?,? WHERE ?<>'add' OR EXISTS (SELECT 1 FROM users WHERE id=?)").bind(crypto.randomUUID(),challenge,kind,userId,now()+CHALLENGE_SECONDS,kind,userId).run());
 }
 /** Delete the challenge (single use) and return its row if it was live and of this kind. */
 async function consumeChallenge(db:D1Database,challenge:unknown,kind:string):Promise<ChallengeRow|null>{
@@ -130,7 +133,7 @@ async function verifyRegistration(db:D1Database,rp:RelyingParty,input:Record<str
   const c=result.registrationInfo!.credential;
   return {userId:consumed.user_id as string,passkey:{id:c.id,public_key:b64url(c.publicKey),counter:c.counter,transports:JSON.stringify(cleanTransports(c.transports??response.response.transports))}};
 }
-const insertPasskey=(db:D1Database,userId:string,p:{id:string;public_key:string;counter:number;transports:string})=>db.prepare('INSERT INTO passkeys(id,user_id,public_key,counter,transports,created_at) VALUES(?,?,?,?,?,?)').bind(p.id,userId,p.public_key,p.counter,p.transports,iso());
+const insertPasskey=(db:D1Database,userId:string,p:{id:string;public_key:string;counter:number;transports:string})=>db.prepare('INSERT INTO passkeys(id,user_id,public_key,counter,transports,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?)').bind(p.id,userId,p.public_key,p.counter,p.transports,iso(),userId);
 
 /**
  * Handles /api/auth/*. Returns a Response, or null for an unknown path.
@@ -215,7 +218,7 @@ export async function authRoute(request:Request,{path,db,rp,body,json,current}:A
     if(userId!==current.id)throw new AuthError('passkey could not be verified');
     if(await db.prepare('SELECT id FROM passkeys WHERE id=?').bind(passkey.id).first())throw new AuthError('this passkey is already registered');
     if((await mine()).length>=MAX_PASSKEYS)return json({error:`Limit of ${MAX_PASSKEYS} passkeys`},409);
-    await insertPasskey(db,current.id,passkey).run();
+    stored(await insertPasskey(db,current.id,passkey).run());
     return json({added:true,id:passkey.id},201);
   }
   if(path==='/api/auth/passkeys'&&method==='DELETE'){
@@ -231,10 +234,9 @@ export async function authRoute(request:Request,{path,db,rp,body,json,current}:A
   return null;
 }
 
-/** Everything an account owns outside the trip tables, for export and deletion. */
+/** Everything an account owns outside the trip tables, for export. Deletion: server/records.ts. */
 export async function exportAccount(db:D1Database,userId:string){
   return {user:await db.prepare('SELECT id,created_at,display_name FROM users WHERE id=?').bind(userId).first(),
     passkeys:(await db.prepare('SELECT id,transports,created_at,last_used_at FROM passkeys WHERE user_id=?').bind(userId).all()).results,
     sessions:(await db.prepare('SELECT created_at,expires_at,user_agent FROM sessions WHERE user_id=?').bind(userId).all()).results};
 }
-export const deleteAccountStatements=(db:D1Database,userId:string):D1PreparedStatement[]=>['passkeys','sessions','auth_challenges'].map(t=>db.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(userId)).concat(db.prepare('DELETE FROM users WHERE id=?').bind(userId));
