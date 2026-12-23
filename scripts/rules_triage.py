@@ -210,14 +210,37 @@ def _prompt(url, row, versions, latest):
     return PROMPT.format(url=url, heading=heading, text=text, records=_records(row))
 
 
+CHANGE_FIELDS = ('jurisdiction', 'record', 'field', 'old', 'new', 'quote')
+
+
+def _said(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _missing(proposal):
+    """What keeps an answer from being usable, or None. A saved proposal is never asked for again, so it must be whole."""
+    if not isinstance(proposal.get('rule_change'), bool) or not isinstance(proposal.get('changes'), list):
+        return 'answer lacks rule_change or changes'
+    changed = proposal['rule_change']
+    if not _said(proposal.get('why')) or not isinstance(proposal.get('test'), str) or (changed and not _said(proposal['test'])):
+        return 'answer lacks why or test'
+    if changed and not proposal['changes']:
+        return 'answer says a rule changed and names no change'
+    for change in proposal['changes']:
+        if not isinstance(change, dict) or not all(isinstance(change.get(k), str) for k in CHANGE_FIELDS):
+            return 'a change lacks a field'
+        if not all(_said(change[k]) for k in ('jurisdiction', 'record', 'field', 'quote')):
+            return 'a change names no jurisdiction, record, field or quote'
+    return None
+
+
 def check_answer(answer, latest):
     """The reader's JSON with each change marked by whether its quote is really on today's page."""
     start, end = answer.find('{'), answer.rfind('}')
     proposal = json.loads(answer[start:end + 1])
-    if not isinstance(proposal.get('rule_change'), bool) or not isinstance(proposal.get('changes'), list):
-        raise ValueError('answer lacks rule_change or changes')
-    if not all(isinstance(c, dict) and all(isinstance(v, str) for v in c.values()) for c in proposal['changes']):
-        raise ValueError('a change is not an object of text fields')
+    problem = _missing(proposal)
+    if problem:
+        raise ValueError(problem)
     page = ' '.join((latest or '').split())
     for change in proposal['changes']:
         quote = ' '.join(str(change.get('quote') or '').split())

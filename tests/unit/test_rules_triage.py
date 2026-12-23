@@ -47,6 +47,14 @@ JURISDICTIONS = [('california-central', {'watches': {'rules-area': {'url': URL}}
                                'crab': {'season': 'All year', 'source_ids': ['rules-other']}}})]
 
 
+NOTHING = '{"rule_change": false, "why": "wording only", "changes": [], "test": ""}'
+
+
+def _change(quote):
+    return {'jurisdiction': 'california-central', 'record': 'lingcod', 'field': 'season', 'old': 'April 1', 'new': 'May 1',
+            'quote': quote}
+
+
 def run(official, archive, receipt=None, reader=None):
     return triage(JURISDICTIONS, archive, NOW, receipt or official.receipt, official.fetch, pause=lambda seconds: None,
                   reader=reader)
@@ -58,7 +66,7 @@ def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp
     def reader(prompt):
         prompts.append(prompt.read_text())
         return 'Here it is: ' + json.dumps({'rule_change': True, 'why': 'later opener', 'test': 't', 'changes': [
-            {'record': 'lingcod', 'quote': 'Season opens May 1.'}, {'record': 'lingcod', 'quote': 'Season opens June 1.'}]})
+            _change('Season opens May 1.'), _change('Season opens June 1.')]})
 
     assert run(official, tmp_path, reader=reader)['model_calls'] == 0  # unchanged: nobody is asked
     official.text = NEW
@@ -86,7 +94,7 @@ def test_an_unusable_answer_saves_no_proposal_and_is_asked_again_next_run(tmp_pa
     official = Official(NEW)
     first = run(official, tmp_path, reader=lambda prompt: 'I could not tell.')
     assert first['model_calls'] == 1 and first['proposals'] == [] and 'reading failed' in first['problems'][0]
-    assert run(official, tmp_path, reader=lambda prompt: '{"rule_change": false, "changes": []}')['proposals']
+    assert run(official, tmp_path, reader=lambda prompt: NOTHING)['proposals']
 
 
 def test_the_reader_command_gets_the_prompt_file(tmp_path):
@@ -231,7 +239,7 @@ def test_two_runs_at_once_ask_about_a_change_once(tmp_path):
     def slow(prompt):
         asked.append(prompt)
         time.sleep(0.3)
-        return '{"rule_change": false, "changes": []}'
+        return NOTHING
     threads = [threading.Thread(target=lambda: results.append(run(official, tmp_path, reader=slow))) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -248,3 +256,20 @@ def test_a_caller_holding_its_own_lock_in_the_archive_does_not_stall_the_run(tmp
         thread.start()
         thread.join(20)
         assert done and len(done[0]['new_bundles']) == 1
+
+
+
+@pytest.mark.parametrize('answer', [
+    {'rule_change': True, 'why': 'w', 'test': 't', 'changes': [{}]},
+    {'rule_change': True, 'why': 'w', 'test': 't', 'changes': []},
+    {'rule_change': False, 'changes': [], 'test': ''},
+    {'rule_change': False, 'why': 'w', 'changes': []},
+    {'rule_change': True, 'why': 'w', 'test': '', 'changes': [_change('q')]},
+    *({'rule_change': True, 'why': 'w', 'test': 't', 'changes': [{k: v for k, v in _change('q').items() if k != field}]}
+      for field in ('jurisdiction', 'record', 'field', 'old', 'new', 'quote')),
+])
+def test_an_answer_missing_a_field_is_not_saved_and_is_asked_again(tmp_path, answer):
+    official = Official(NEW)
+    first = run(official, tmp_path, reader=lambda prompt: json.dumps(answer))
+    assert first['proposals'] == [] and 'reading failed (ValueError)' in first['problems'][0]
+    assert run(official, tmp_path, reader=lambda prompt: NOTHING)['proposals']
