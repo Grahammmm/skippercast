@@ -203,7 +203,8 @@ test('buildDaily spear without a nearshore model: offshore surge, generic window
 });
 
 test('brief rendering for spear: headline, deck, surge in the swell tile, clarity metric', () => {
-  const brief = buildCoastBrief({report: report({site: true}), county: slo, areaId: 'central', profile: 'spear', date, now, at: iso(start + 18 * HOUR)});
+  const brief = buildCoastBrief({report: report({site: true}), county: slo, areaId: 'central', profile: 'spear', date, now, at: iso(start + 18 * HOUR),
+    land: {failed: false, zones: [{zone: 'CAZ340', checked: Math.floor(now / 1000) - 60, events: []}]}});
   assert.match(brief.headline, /surge · Clarity estimate/);
   assert.match(brief.deck, /estimate, not a measurement/);
   assert.equal(brief.status, 'Mixed');

@@ -333,6 +333,9 @@ def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
 
 def scrub_text(path: Path, listed: DoNotCollect, dry: bool) -> int:
     """A note, a log or a page: the boat's name and numbers go wherever they stand, and nothing else does. A person sees what is left."""
+    seen = (path, path.stat().st_mtime_ns, len(listed.learned))   # a cached page takes half a second to search
+    if seen in listed.clean:
+        return 0
     body, named, look = path.read_bytes(), _named(path, listed), _Look(listed)
     if b"\0" in body[:1000]:
         _ask(path, listed, 1)   # no program can search it
@@ -350,6 +353,8 @@ def scrub_text(path: Path, listed: DoNotCollect, dry: bool) -> int:
         _changing(path, listed, len(lines), lines)
         _write(path, new)
     _ask(path, listed, look.asked + named)
+    if not lines and path not in listed.by_hand:
+        listed.clean.add(seen)
     return len(lines)
 
 

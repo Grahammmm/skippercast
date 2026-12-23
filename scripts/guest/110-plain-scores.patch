@@ -1,0 +1,481 @@
+--- a/app.js
++++ b/app.js
+@@ -369,2 +369,8 @@
+   dialog.scrollTop=0;
++  if(/^(scores|comfort|spotlight:.*)$/.test(key))void loadReasons()?.then(()=>{
++    // Someone already reading further down keeps their place.
++    if(!c.why || !dialog.open || activePanel!==key || dialog.scrollTop>0)return;
++    show(key);
++    if(!dialog.contains(document.activeElement))dialog.querySelector('button')?.focus();
++  });
+   const details=dialog.querySelector('[data-about]');
+@@ -494,2 +500,8 @@
+ function styleView(){return !placing && (c.view==='trip' || c.view==='port');}
++// The plain reasons for the scores. A sheet that opened without them shows how
++// the scores work, and is drawn again when they arrive.
++let reasons;
++function loadReasons(){
++  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;}).catch(()=>{reasons=undefined;});
++}
+ function loadStyle(){
+@@ -556,2 +568,3 @@
+   restoreFocus?.();
++  if(c.r)void loadReasons();
+   if (c.view==='map') {
+--- a/coast.js
++++ b/coast.js
+@@ -285,2 +285,4 @@
+ const metric=(label,n,units)=>html`<div><small>${tr(label)}</small><strong>${decimal(n)} <em>${units}</em></strong></div>`;
++// The page works without these, so a lost file costs only the reasons.
++let reasons;
+ function shoreScoreNote(style,fishing,advisory){
+@@ -290,3 +292,3 @@
+       tr('Fishing is a regional estimate.')}
+-    ${gaps.length>0 && tr('Without {0} readings, shore comfort is limited to 5/10.',gaps.map(g=>tr(g)).join(' '+tr('and')+' '))}
++    ${!reasons && gaps.length>0 && tr('Without {0} readings, shore comfort is limited to 5/10.',gaps.map(g=>tr(g)).join(' '+tr('and')+' '))}
+   </small>`;
+@@ -308,3 +310,3 @@
+   const scores=html`
+-    ${ready && !limited && mode!=='Kayak' && !trip.spot.caution && html`<p><strong>${tr(r.title)}.</strong> ${tr(r.reason)}</p>`}
++    ${ready && !limited && mode!=='Kayak' && !trip.spot.caution && html`<p><strong>${tr(r.title)}.</strong> ${tr(reasons?.tripLine(r,{mode}) ?? r.reason)}</p>`}
+     ${ready && !result.hideScore && !trip.spot.caution && (mode==='Kayak'?!!m:r.comfortScore!=null) && html`<div class="section-line coast-score">
+@@ -312,2 +314,3 @@
+       <span>${tr('Fishing')} <b>${r.fishing.score}/10</b></span></div>
++      ${reasons && html`${limited && html`<p data-why>${reasons.comfortWhy(r,{mode})}</p>`}<p data-why>${reasons.fishingWhy(r,{mode})}</p>`}
+       ${limited?shoreScoreNote(style,r.fishing,alerts.length>0):
+@@ -400,2 +403,4 @@
+   if(!area || !mode || trip.choosing)return;
++  // Never hold the page for the reasons.
++  const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
+   let cached=!navigator.onLine;
+@@ -413,3 +418,3 @@
+   if(!active() || !plan.isConnected)return;
+-  let lastView='',facilities;
++  let lastView='',facilities,scored;
+   const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
+@@ -426,6 +431,9 @@
+     if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
++    const planned=planner?.render(result,now,offline);
++    const read=()=>readings(trip,result,offline,!response,entry),cards=read();
++    scored={read,text:String(cards)};
+     const view=String(html`${selector(trip,now,result)}
+-      ${planner?.render(result,now,offline)}
++      ${planned}
+       ${booking && services}
+-      ${readings(trip,result,offline,!response,entry)}
++      ${cards}
+       ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
+@@ -464,2 +472,20 @@
+   paint();
++  // Late reasons change only the lines around the scores. Leave the forms, the
++  // map, the focus and the line someone is reading further down as they are.
++  void late?.then(()=>{
++    if(!reasons || !active() || !plan.isConnected)return;
++    const next=document.createElement('template'),text=next.innerHTML=String(scored.read());
++    lastView=lastView.replace(scored.text,()=>text);
++    const past=plan.querySelector('.coast-score')?.getBoundingClientRect().bottom<0,height=plan.offsetHeight;
++    for(const card of next.content.children){
++      const old=plan.querySelector(card.matches('[data-forecast]')?'[data-forecast]':'[data-shore-check]');
++      const from=[...old.childNodes],to=[...card.childNodes];
++      let tail=null;
++      while(from[0] && to[0]?.isEqualNode(from[0])){from.shift();to.shift();}
++      while(from[0] && to.at(-1)?.isEqualNode(from.at(-1))){tail=from.pop();to.pop();}
++      from.forEach(node=>node.remove());
++      to.forEach(node=>old.insertBefore(node,tail));
++    }
++    if(past)window.scrollBy(0,plan.offsetHeight-height);
++  });
+   return paint;
+--- a/conditions.js
++++ b/conditions.js
+@@ -332,3 +332,3 @@
+
+-export function explain({mode,r},when=''){
++export function explain({mode,r}){
+   const d=r.style;
+@@ -337,3 +337,3 @@
+   const gaps=[!d.grid && 'Nearshore waves unavailable',d.rain==null && 'Rain unavailable'].filter(Boolean);
+-  return html`<h3 class="outlook-top">${tr(d.label)} <b>${d.comfortScore==null?tr('Check again'):d.comfortScore+'/10'}</b></h3>${when}${mode==='Charter'?
++  return html`${mode==='Charter'?
+     html`<p>${tr('The ride estimate uses wind, gusts, seas and swell at the forecast point. Higher seas or stronger wind lower it from 9 to 6 or 3. A checked marine alert scores 1. Your captain decides whether to sail.')}</p>`:
+--- a/highlights.js
++++ b/highlights.js
+@@ -79,4 +79,5 @@
+     <div class="outlook-top"><h3>${tr('Fishing outlook')}</h3><b>${r.fishing.score}/10</b></div>
++    ${ctx.why && html`<p data-why>${ctx.why.fishingWhy(r,ctx)}</p>`}
+     <p>${tr(r.fishing.source)} ${tr('· guide only')}</p>
+-    ${r.comfort===null && html`<p class="score-cap">${r.reason}</p>`}
++    ${r.comfort===null && html`<p class="score-cap">${ctx.why?.tripLine(r,ctx) ?? r.reason}</p>`}
+     <h3>${months?tr('Peak months · {0}',monthsText(months)):tr('Regional season')}</h3>
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -73,3 +73,3 @@
+         rows.set(h.t,{at:h.t,comfort:h.comfort,checked,over:row && Object.values(boatLimits([row])).some(Boolean),
+-          warnings:r.warnings,wind:row?row[1]:null,windFrom:row?row[3]:null,
++          warnings:r.warnings,reading:row?{rows:[row],point:r.point}:null,wind:row?row[1]:null,windFrom:row?row[3]:null,
+           sea:row?row[4]:null,waveFrom,fishing:checked?h.fishing:null});
+@@ -95,3 +95,3 @@
+   const {legs,minutes,stay}=day;
+-  let t=start,penalty=0,complete=true,worst=10,directions=true,localOver=false;
++  let t=start,penalty=0,complete=true,worst=10,directions=true,localOver=false,rough=null;
+   const stops=[],alerts=new Map();
+@@ -101,2 +101,7 @@
+     if(row?.over || row?.comfort===2)localOver=true;
++    // A plan over the limits can name the readings of its hardest hour.
++    if(row?.over && row.reading){
++      const [,wind,gust,,sea]=row.reading.rows[0],strain=Math.max(wind/10,gust/15,sea/4);
++      if(!rough || strain>rough.strain)rough={...row.reading,strain,at:row.at};
++    }
+     for(const e of row?.warnings||[]){
+@@ -178,3 +183,3 @@
+   const comparison=!!warning || dark || !complete || over!==false || worst<=2;
+-  return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,bulletin,worst,penalty,comparison,dark,
++  return {legs,stops,stay,arrive:t,minutes,complete,directions,warning,bulletin,worst,penalty,comparison,dark,rough,
+     routed:!!run,over,crossing:legs.some(l=>l.crossing),
+@@ -292,3 +297,3 @@
+
+-function planCaution({warning,bulletin,complete,worst,over,missingWeather,dark}){
++function planCaution({warning,bulletin,complete,worst,over,missingWeather,dark,rough},why){
+   const limits=over || !warning && worst<=2;
+@@ -296,2 +301,3 @@
+     limits && tr('Conditions exceed the reference boat’s limits. Compare another day.'),
++    limits && rough && why?.hourWhy(rough),
+     dark && tr('Part of this window is outside daylight.'),
+@@ -332,3 +338,3 @@
+   return {...route.stops[i],number:i+1,ramp:ramp.name,speed,minutes:route.stay,leg:legSummary(leg),
+-    from:i?tr('Spot {0}',leg.from.letter):ramp.name,caution:planCaution(route)};
++    from:i?tr('Spot {0}',leg.from.letter):ramp.name,caution:planCaution(route,ctx.why)};
+ }
+@@ -585,3 +591,3 @@
+       if(shown)highlight(false);
+-      const caution=planCaution(route);
++      const caution=planCaution(route,ctx.why);
+       output.innerHTML=String(html`${route.comparison && html`<p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${caution}</p>`}
+--- a/reasons.js
++++ b/reasons.js
+@@ -1 +1,159 @@
++// Why this trip has its scores, in one or two plain sentences. These read a
++// finished rating and name only what set it. They never change a number, call
++// a trip safe or promise fish. The app loads them after the first screen.
++import {tr,hazard,decimal,mi,inches,mapName} from './ui.js';
++import {format,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
++import {weights} from './catalog/fishing-v1.js';
+
++const valid=v=>Number.isFinite(v) && v>=0;
++// The limits of assess() and of the Charter rating: peak wind, gusts, seas and
++// swell. The tests hold them to the actual scores.
++const ride={Boat:{rough:[10,15,4,4],bumpy:[7,11,2.5,2.5]},Charter:{rough:[15,22,5,5],bumpy:[10,15,3,3]}};
++const compass=['north','northeast','east','southeast','south','southwest','west','northwest'];
++const capital=text=>text[0].toUpperCase()+text.slice(1);
++const listed=parts=>parts.length>1?parts.slice(0,-1).join(', ')+' '+tr('and')+' '+parts.at(-1):parts[0];
++const heading=from=>valid(from)?tr(' from the {0}',tr(compass[Math.round(from/45)%8])):'';
++const apart=seconds=>seconds>0?tr(' every {0} seconds',decimal(seconds)):'';
++const top=(rows,i,most=Infinity)=>rows.filter(h=>valid(h[i]) && h[i]<=most).sort((a,b)=>b[i]-a[i])[0];
++const feels=word=>tr('Expect it to feel {0}.',tr(word));
++const bulletins=warnings=>inSentence([...new Set(warnings.map(w=>w.name))].map(hazard).join(' · '));
++const unchecked='Marine alerts need a fresh check.',unread='Some hours or readings are missing.';
++const unrated=reason=>tr(reason).includes('. ')?tr('No comfort score · {0}',tr(reason)):
++  tr('No comfort score doesn’t mean calm water.')+' '+tr(reason);
++
++// The readings past a limit. A height or gust can be the ECMWF one, but its
++// period and direction are NOAA's. Unless only NOAA was read, say whose they
++// are and for which hour, and never join them to the height itself.
++function past({rows,point,estimate:e},[wind,gust,sea,swell],boat) {
++  const all=e?[...rows,[NaN,e.wind,null,null,e.sea]]:rows,parts=[];
++  const over=(i,limit,most)=>{const h=top(all,i,most);return h && h[i]>limit?h:undefined;};
++  const long=i=>boat?top(rows.filter(h=>h[i]>=2.5 && h[i+1]>=15),i):undefined;
++  const at=(key,h,about)=>about && tr(key,hourLabel(hour(h[0])))+about;
++  const [h,i]=[[over(4,sea,e?.sea),4],[over(6,swell),6],[long(6),6],[long(4),4]].find(([h])=>h)||[];
++  const [g,w]=[over(2,gust),over(1,wind,e?.wind)],low=boat?Math.min(...rows.map(r=>r[8]).filter(valid)):Infinity;
++  let note='';
++  if(h){
++    const about=(i===4?heading(point?.waveFrom?.find(p=>p[0]===h[0])?.[1]):'')+apart(h[i+1]);
++    const same=i===6 || !point?.second?.seaAt;
++    parts.push(tr(i===4?'seas of {0} ft':'swell of {0} ft',decimal(h[i]))+(same?about:''));
++    if(!same)note=at('At {0}, NOAA forecasts waves',h,about);
++  }
++  // A gust below the wind is not a usable reading.
++  if(g || w){
++    const [row,k]=g && !(w && w[1]>g[2])?[g,2]:[w,1],about=h?'':heading(row[3]);
++    const same=!point?.second?.windAt;
++    parts.push(tr(k===2?'gusts of {0} kt':'wind of {0} kt',decimal(row[k]))+(same?about:''));
++    if(!same && !h)note=at('At {0}, NOAA forecasts wind',row,about);
++  }
++  const fog=low<weights.visibilityM[1];
++  if(fog)parts.push(tr('visibility down to {0} mi',mi(low/1000)));
++  return {parts,note,fog:fog && parts.length===1,long:!!h && parts.length===1 && !(h[i]>(i===4?sea:swell))};
++}
++
++function rideWhy(r,{mode,offline,now},brief) {
++  const {rough,bumpy}=ride[mode],{warnings,metrics:m,estimate:e}=r,boat=mode==='Boat';
++  const score=r.comfortScore??e?.score,bad=past(r,rough,boat),some=bad.parts.length>0;
++  const describe=({parts,note,long},word,full=!brief || long)=>
++    (full && note?note+'. ':'')+tr(long && full && note?
++      'With {0}, waves that far apart can make a small boat ride feel rough.':
++      'With {0}, the ride should feel {1}.',listed(parts),tr(word));
++  const poor=full=>bad.fog?tr('With {0}, heading out by boat is not recommended.',listed(bad.parts)):describe(bad,'rough',full);
++  // Without a score, a rough reading still counts. A quiet one proves nothing.
++  if(score==null)return r.start+10800<=now?unrated('Choose a future departure to compare conditions.'):warnings.length || !some?unrated(r.reason):
++    tr(offline?'This saved copy can’t check for new marine alerts.':r.checked?unread:unchecked)+' '+poor(false);
++  if(warnings.length){
++    if(!boat)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+r.reason;
++    if(!some || r.reason.includes('. '))return r.reason;
++    // With wind, waves and fog together, keep the bulletin and the visibility.
++    if(bad.fog || bad.parts.length>2)return r.reason+' '+capital(bad.parts.at(-1))+'.';
++    return r.reason+' '+tr('{0} will feel rough too.',capital(listed(bad.parts)));
++  }
++  if(some)return poor();
++  if(e){
++    // The other limits need every reading, so an estimate checks only these two.
++    if(score===4)return describe(past(r,[7,Infinity,2.5,Infinity]),'at least a little bumpy');
++    return tr(!r.checked?unchecked:r.title==='Window started'?'This window has started.':unread)+' '+
++      tr('Even with {1}, the estimate stops at {0}/10, so don’t count on calm.',score,
++        listed([tr('seas of {0} ft',decimal(e.sea)),tr('wind of {0} kt',decimal(e.wind))]));
++  }
++  const small=past(r,bumpy);
++  if(small.parts.length)return describe(small,small.parts.length>1?'choppy':'a little bumpy');
++  return tr('Seas peak at {0} ft and gusts at {1} kt.',decimal(m.wave),decimal(m.gust))+' '+tr('It should feel calm at this forecast point.');
++}
++
++// Shore and dive ratings take points off for wind, rain and nearshore waves.
++// Wave height and period are separate peaks, so keep them apart here too.
++function coastWhy(r,{mode,offline,now}) {
++  const d=r.style,score=r.comfortScore,dive=mode==='Spearfishing',{warnings}=r;
++  if(score==null)return unrated((dive?warnings.length:ashoreNotice(warnings) || !r.landChecked)?r.reason:
++    offline?'This saved copy can’t check for new marine alerts.':r.start+10800<=now?'Choose a future departure to compare conditions.':
++    'A fresh wind and wave forecast is needed.');
++  if(d.diveAlert)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+r.reason;
++  const parts=[d.windCost && (d.gust>15 && d.gust>=d.wind?tr('gusts of {0} kt',decimal(d.gust)):tr('wind of {0} kt',decimal(d.wind))),
++    d.waves && tr(d.feet>=1.5 && d.period>=14?'waves up to {0} ft, up to {1} seconds apart':'waves up to {0} ft',decimal(d.feet),decimal(d.period)),
++    d.rainCost && (d.rain<.254?tr('a trace of rain'):tr('{0} in of rain',inches(d.rain)))].filter(Boolean);
++  // A gap or a missed check is the reason only where it lowered the number.
++  // The words change at 4 and 7, like Poor and Fair on a score.
++  const own=Math.max(1,10-d.cost),word=own<4?'rough':own<7?'uncomfortable':'a little uncomfortable';
++  if(own>3 && score<own && (d.partial || d.recheck)){
++    const gaps=[d.feet==null && 'wave',d.rain==null && 'rain'].filter(Boolean).map(name=>tr(name));
++    return (d.recheck && score===3?tr(unchecked)+' '+tr('That holds this to {0}/10',score):
++      tr('Missing {0} readings hold this to {1}/10',gaps.length?listed(gaps):tr('second-model wind'),score))+
++      (parts.length?tr(', and {0} will feel {1}.',listed(parts),tr(word)):tr(', so don’t count on calm.'));
++  }
++  const seen=parts.length?capital(listed(parts))+'. ':tr('Wind peaks at {0} kt and waves at {1} ft, with no rain.',decimal(d.wind),decimal(d.feet))+' ';
++  return seen+(dive && score===7?tr('Dive comfort stops at 7 because it covers the surface only.'):parts.length?feels(word):tr('It should feel comfortable on shore.'));
++}
++
++/** Comfort in plain words. `brief` leaves out the period and direction. */
++export const comfortWhy=(r,ctx,brief=false)=>ctx.mode==='Boat' || ctx.mode==='Charter' && r.style?rideWhy(r,ctx,brief):
++  r.style?coastWhy(r,ctx):unrated(r.reason);
++
++// The line under a Boat headline. Alerts, gaps and backups keep their own
++// instructions, and a rating within the limits keeps the harbor reminder.
++export function tripLine(r,ctx) {
++  if(ctx.mode!=='Boat' || r.warnings.length || r.backup)return r.reason;
++  if(r.comfort)return comfortWhy(r,ctx,true)+' '+r.reason;
++  const over=['Above comfort limits','Low visibility'].includes(r.title) && past(r,ride.Boat.rough,true).parts.length;
++  return over?rideWhy({...r,comfortScore:2},ctx,true):r.reason;
++}
++
++/** The readings past the boat limits in one hour of a boat plan. */
++export const hourWhy=({at,...r})=>tr('At {0}, expect {1}.',hourLabel(hour(at)),listed(past(r,ride.Boat.rough,true).parts));
++
++/** The fishing outlook in plain words: the limit that decides it, or the season and what these hours add and take away. */
++export function fishingWhy(r,{mode,pack=true}) {
++  const {fishing:f,warnings,card,rows}=r,d=mode==='Charter'?null:r.style;
++  if(!pack)return tr('Without a forecast, only the season, tides and light count toward this score.');
++  if(f.score===f.cap && f.cap<10){
++    const alert=f.cap<4 && (warnings.find(w=>/warning|emergency/i.test(w.name)) || warnings[0]);
++    return alert?tr('A marine alert ({0}) limits fishing to {1}/10.',hazard(alert.name),f.cap):
++      tr(r.checked?'Missing readings limit fishing to {0}/10.':'A pending alert check limits fishing to {0}/10.',f.cap);
++  }
++  const m=weights.modes[mode] || weights.modes.Boat,[ft,seconds]=weights.longSwell;
++  const windy=d?d.windCost:rows.some(h=>Math.max(h[1]||0,(h[2]||0)*weights.gustFactor)>m.wind[0]);
++  const seas=!d && !m.surf && rows.some(h=>Math.max(h[4]||0,h[6]||0)>m.height[0] || [4,6].some(i=>h[i]>=ft && h[i+1]>=seconds));
++  const causes=[seas && 'Seas',d?.waves && (d.feet>=(mode==='Shore'?3:2) || !windy && !d.rainCost) && 'Waves',windy && 'Wind',d?.rainCost && 'Rain',
++    f.fog && 'low visibility',f.partial && 'missing or old readings',f.reports<0 && 'Recent reports'];
++  const gains=[f.tide>0 && 'tide timing',f.light>0 && (hour(r.start)<12?'morning light':'late daylight'),f.reports>0 && 'Recent reports'];
++  const fish=card?mapName(card).replace('dungeness','Dungeness'):tr('this fish');
++  const month=format(r.start,{month:'long'});
++  const names=words=>listed(words.filter(Boolean).map(w=>tr(w).toLowerCase()));
++  const more=names(gains),less=names(causes);
++  // The three hourly scores are rounded and capped before the window is
++  // averaged. Explain effects in words if the displayed tenths don't add up.
++  const plus=Math.round(10*(f.tide+f.light+Math.max(0,f.reports)));
++  const minus=Math.round(10*(f.deduction-Math.min(0,f.reports)));
++  const sum=Math.round(f.base*10)+plus-minus;
++  if(Math.max(10,sum)!==Math.round(f.score*10) || (plus && !more) || (minus && !less)){
++    if(plus && more && minus && less)return tr('For {1} in {0}, the outlook improves with {2} but drops with {3}.',month,fish,more,less);
++    if(minus && less)return tr('For {1} in {0}, the outlook drops with {2}.',month,fish,less);
++    if(plus && more)return tr('For {1} in {0}, the outlook improves with {2}.',month,fish,more);
++    return tr('The outlook for {0} averages the three hourly scores.',fish);
++  }
++  return tr(f.kind==='neutral'?'With little seasonal data for {1}, the starting score is {2}':
++    'For {1} in {0}, the starting score is {2}',month,fish,decimal(f.base))+
++    (plus?tr(', plus {0} for {1}',decimal(plus/10),more):'')+
++    (minus?tr(', minus {0} for {1}',decimal(minus/10),less):'')+
++    (sum<10?tr(', with a minimum score of 1.'):'.');
++}
+--- a/spanish.js
++++ b/spanish.js
+@@ -1733,2 +1733,69 @@
+   "No forecast · season guide": "Sin pronóstico · guía de temporada",
++  // AGE-5688 · Why a trip has its scores, from its own readings.
++  "north": "norte",
++  "northeast": "noreste",
++  "east": "este",
++  "southeast": "sureste",
++  "south": "sur",
++  "southwest": "suroeste",
++  "west": "oeste",
++  "northwest": "noroeste",
++  " from the {0}": " del {0}",
++  " every {0} seconds": " cada {0} segundos",
++  "seas of {0} ft": "oleaje de {0} ft",
++  "swell of {0} ft": "mar de fondo de {0} ft",
++  "gusts of {0} kt": "ráfagas de {0} kt",
++  "wind of {0} kt": "viento de {0} kt",
++  "visibility down to {0} mi": "visibilidad mínima de {0} mi",
++  "waves up to {0} ft": "olas de hasta {0} ft",
++  "waves up to {0} ft, up to {1} seconds apart": "olas de hasta {0} ft con intervalos de hasta {1} segundos",
++  "{0} in of rain": "{0} in de lluvia",
++  "a trace of rain": "lluvia muy ligera",
++  "At {0}, NOAA forecasts waves": "A las {0}, la NOAA prevé olas",
++  "At {0}, NOAA forecasts wind": "A las {0}, la NOAA prevé viento",
++  "At {0}, expect {1}.": "A las {0}, se espera {1}.",
++  "Expect it to feel {0}.": "Lo más probable es que se sienta {0}.",
++  "rough": "agitado",
++  "choppy": "picado",
++  "a little bumpy": "un poco movido",
++  "at least a little bumpy": "al menos un poco movido",
++  "uncomfortable": "incómodo",
++  "a little uncomfortable": "algo incómodo",
++  "{0} will feel rough too.": "{0} también harán que se sienta agitado.",
++  "No comfort score doesn’t mean calm water.": "Que no haya calificación de comodidad no significa que el mar esté tranquilo.",
++  "A marine alert ({0}) sets this to {1}/10.": "Una alerta marina ({0}) fija esta calificación en {1}/10.",
++  "This window has started.": "Este horario ya empezó.",
++  "Seas peak at {0} ft and gusts at {1} kt.": "El oleaje llega como máximo a {0} ft y las ráfagas a {1} kt.",
++  "It should feel calm at this forecast point.": "Debería sentirse tranquilo en este punto del pronóstico.",
++  "That holds this to {0}/10": "Por eso no pasa de {0}/10",
++  "Missing {0} readings hold this to {1}/10": "Faltan datos de {0} y por eso no pasa de {1}/10",
++  ", so don’t count on calm.": ", así que no cuentes con calma.",
++  ", and {0} will feel {1}.": ". Con {0}, lo más probable es que se sienta {1}.",
++  "second-model wind": "un segundo modelo de viento",
++  "Wind peaks at {0} kt and waves at {1} ft, with no rain.": "El viento llega como máximo a {0} kt y las olas a {1} ft, sin lluvia.",
++  "Dive comfort stops at 7 because it covers the surface only.": "La comodidad al bucear no pasa de 7 porque solo evalúa la superficie.",
++  "It should feel comfortable on shore.": "Debería sentirse cómodo en la orilla.",
++  "A marine alert ({0}) limits fishing to {1}/10.": "Una alerta marina ({0}) limita la pesca a {1}/10.",
++  "missing or old readings": "datos faltantes o antiguos",
++  "tide timing": "el horario de la marea",
++  ", plus {0} for {1}": ", más {0} por {1}",
++  ", minus {0} for {1}": ", menos {0} por {1}",
++  "this fish": "este pez",
++  "Even with {1}, the estimate stops at {0}/10, so don’t count on calm.": "Aunque se prevé {1}, la estimación no pasa de {0}/10. No cuentes con un mar tranquilo.",
++  "Without a forecast, only the season, tides and light count toward this score.": "Sin pronóstico, solo la temporada, las mareas y la luz cuentan para esta puntuación.",
++  "With little seasonal data for {1}, the starting score is {2}": "Hay pocos datos de temporada para {1}, así que la puntuación inicial es {2}",
++  "For {1} in {0}, the starting score is {2}": "Para {1} en {0}, la puntuación inicial es {2}",
++  "With {0}, the ride should feel {1}.": "Con {0}, el viaje se sentirá {1}.",
++  "With {0}, waves that far apart can make a small boat ride feel rough.": "Con {0}, las olas tan espaciadas pueden agitar mucho una lancha pequeña.",
++  "With {0}, heading out by boat is not recommended.": "Con {0}, no se recomienda salir en lancha.",
++  "morning light": "la luz de la mañana",
++  "late daylight": "la luz de la tarde",
++  ", with a minimum score of 1.": ", con una puntuación mínima de 1.",
++  "Missing readings limit fishing to {0}/10.": "Faltan datos y eso limita la pesca a {0}/10.",
++  "A pending alert check limits fishing to {0}/10.": "La revisión de alertas pendiente limita la pesca a {0}/10.",
++  "For {1} in {0}, the outlook improves with {2} but drops with {3}.": "Para {1} en {0}, el pronóstico mejora con {2} pero empeora con {3}.",
++  "For {1} in {0}, the outlook drops with {2}.": "Para {1} en {0}, el pronóstico empeora con {2}.",
++  "For {1} in {0}, the outlook improves with {2}.": "Para {1} en {0}, el pronóstico mejora con {2}.",
++  "The outlook for {0} averages the three hourly scores.": "El pronóstico para {0} se basa en el promedio de las tres puntuaciones por hora.",
++  "No comfort score · {0}": "Sin calificación de comodidad · {0}",
+   // End of guest copy.
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -88,3 +88,3 @@
+     <p>${tr(basis)}${!boat && ' '+tr(aboard)}</p>
+-    ${caution && html`<p class="score-cap">${ctx.r.reason}</p>`}
++    ${caution && html`<p class="score-cap">${ctx.why?.tripLine(ctx.r,ctx) ?? ctx.r.reason}</p>`}
+     ${picks.map(p=>html`<button class="option" data-do="pin:${p.letter}">
+@@ -264,2 +264,3 @@
+     <p>${shortDay(ctx.r.start)} · ${windowLabel(ctx.slot)} PT · ${tr('{0} forecast',station)}</p>
++    ${ctx.why && members.length===1 && html`<p data-why>${ctx.why.fishingWhy(members[0].r,ctx)}</p>`}
+     <h3>${tr('Fishing outlook in this window')}</h3>
+--- a/spots.js
++++ b/spots.js
+@@ -20,4 +20,4 @@
+   const members=targets.map(target=>{
+-    const {fishing,reason,warnings}=outlook({...context,target});
+-    return {target,fishing,reason,warnings};
++    const r=outlook({...context,target}),{fishing,reason,warnings}=r;
++    return {target,fishing,reason,warnings,r};
+   });
+--- a/views.js
++++ b/views.js
+@@ -127,2 +127,8 @@
+ const closed='Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.';
++// Readings, not the limits they passed, under a rated Boat headline.
++function readings(r,mode) {
++  const m=r.metrics,rough=r.reason===tr('Wind, gusts or seas exceed the reference boat limits.');
++  return mode==='Boat' && m && m.gust>=m.wind && (rough || r.comfort)?tr('Seas peak at {0} ft and gusts at {1} kt.',decimal(m.wave),decimal(m.gust))+' '+
++    (rough?tr('Expect it to feel {0}.',tr('rough')):r.reason):r.reason;
++}
+ function decision(ctx,notice) {
+@@ -140,6 +146,6 @@
+     ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
+-    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${notice.reason}</span>${icon('next',15)}</button>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}</span>${icon('next',15)}</button>
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+-        html`<div class="data-warning">${r.reason}</div>`}`}
++        html`<div class="data-warning">${readings(r,ctx.mode)}</div>`}`}
+     ${ctx.mode==='Shore' && ctx.target==='bluefin' && html`<div class="data-warning">${tr('Bluefin tuna live offshore and are not a usual catch from shore. Choose another fish or a boat trip.')}</div>`}
+@@ -557,7 +563,18 @@
+
++// The fish checked just before, where one limit holds for both.
++function seenBefore(ctx) {
++  const {r,fishChoices}=ctx,other=fishChoices?.previous && outlook({...ctx,target:fishChoices.previous});
++  return r.card && other?.card && other.fishing.cap===r.fishing.cap?other:null;
++}
++function fishingTop(ctx) {
++  const {r}=ctx,other=seenBefore(ctx);
++  const result=(rating,label)=>html`<div>
++    <dt>${fishArt(rating.card.id)}<span><small>${tr(label)}</small><strong>${fishName(rating.card)}</strong></span></dt>
++    <dd>${rating.fishing.score}/10</dd></div>`;
++  return html`<div class="outlook-top"><h3>${tr('Fishing outlook')}</h3>${!other && html`<b>${r.fishing.score}/10</b>`}</div>
++    ${other && html`<dl class="fish-pair">${result(r,'Selected')}${result(other,'Also checked')}</dl>`}`;
++}
+ export function fishingDetails(ctx) {
+   const {r,place,pack,mode}=ctx, f=r.fishing;
+-  const previous=ctx.fishChoices?.previous;
+-  const other=previous && outlook({...ctx,target:previous});
+-  const compare=r.card && other?.card && other.fishing.cap===f.cap;
++  const compare=seenBefore(ctx);
+   const change=n=>n>0?'+'+n:n<0?'−'+Math.abs(n):'0';
+@@ -567,10 +584,5 @@
+     f.missingSurf?'No local surf height.':f.partial?'Missing or older conditions.':'';
+-  const result=(rating,label)=>html`<div>
+-    <dt>${fishArt(rating.card.id)}<span><small>${tr(label)}</small><strong>${fishName(rating.card)}</strong></span></dt>
+-    <dd>${rating.fishing.score}/10</dd></div>`;
+   const basis=html`<p>${tr(pack?'Based on season, tides, light and conditions. A guide, not a guarantee.':'No forecast here yet. This score uses season, tides and light only, not today’s wind or seas.')}</p>`;
+-  return html`<div class="outlook-top"><h3>${tr('Fishing outlook')}</h3>${!compare && html`<b>${f.score}/10</b>`}</div>
+-    ${!compare && basis}
++  return html`<h3>${tr('Fishing outlook')}</h3>${!compare && basis}
+     <p class="caption">${nice(place)} · ${!compare && fishName(r.card)+' · '}${tr(mode)}<br>${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
+-    ${compare && html`<dl class="fish-pair">${result(r,'Selected')}${result(other,'Also checked')}</dl>`}
+     ${f.cap<10 && html`<p class="score-cap">${tr(limit)} ${compare?html`<strong>${tr('Limit {0}/10 for both.',f.cap)}</strong>`:tr('Limit {0}/10.',f.cap)}</p>`}
+@@ -755,7 +767,4 @@
+       const fish=fishingDetails(ctx);
+-      const when=html`<p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>`;
+-      const value=r.comfortScore??r.estimate?.score;
+-      const comfort=r.style?ctx.styleGuide.explain(ctx,when):html`
+-      <h3 class="outlook-top">${tr(r.estimate?'Comfort estimate':'Comfort')} <b>${value==null?tr('Check again'):value+'/10'}</b></h3>
+-      ${when}<p>${r.reason}</p>${estimateNote(r,false)}
++      const value=r.comfortScore??r.estimate?.score,why=ctx.why,note=text=>why && html`<p data-why>${text(r,ctx)}</p>`;
++      const comfort=r.style?ctx.styleGuide.explain(ctx):html`<p>${r.reason}</p>${estimateNote(r,false)}
+       <p>${tr('At {0}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.',place.station)}</p>
+@@ -763,3 +772,8 @@
+       `;
+-      return sheet('Reading the scores',html`${key==='comfort'?[comfort,fish]:[fish,comfort]}
++      const name=tr(r.style?.label || (r.estimate?'Comfort estimate':'Comfort'));
++      return sheet('Reading the scores',html`<h3 class="outlook-top">${name} <b>${value==null?tr('Check again'):value+'/10'}</b></h3>
++        <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${note(why?.comfortWhy)}
++        ${why && (r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}
++        ${fishingTop(ctx)}${note(why?.fishingWhy)}
++        <details class="spot-score" ${!why && html`open`}><summary>${tr('How scores work')}</summary><h3>${name}</h3>${comfort}${fish}</details>
+         ${row('warnings','warning','Marine bulletins')}${!r.style && row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);

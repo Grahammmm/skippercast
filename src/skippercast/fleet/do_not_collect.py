@@ -95,6 +95,9 @@ def _unslug(part: str) -> str:
     return re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(part)))
 
 
+_norm = lru_cache(maxsize=200_000)(name_norm)   # the words of a page come again and again
+
+
 def _phrases(words: list[str], i: int) -> list[str]:
     """The comparison form of words i, i to i+1, and so on, as far as one name may reach."""
     out, before, length, first = [], "", -1, int(words[i].lower() == "the")   # a leading "the" is not part of the name
@@ -102,10 +105,10 @@ def _phrases(words: list[str], i: int) -> list[str]:
         length += len(word) + 1
         if length > MAX_NAME:
             break
-        plain = name_norm(re.sub(r"['’]s$", "", word))
+        plain = _norm(word[:-2] if word.endswith(("'s", "’s")) else word)
         number = roman_to_int(plain) if n > first else None   # a numeral at the end: "Sea Example II" is SEAEXAMPLE2
         out.append(before + (plain if number is None else str(number)))
-        before += name_norm(word) if n >= first else ""
+        before += _norm(word) if n >= first else ""
     return out
 
 
@@ -122,6 +125,7 @@ class DoNotCollect:
         self._kinds: dict[str, set[str]] = {}
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
         self.passed: set[tuple[str, str]] = set()   # for an erase: listed numbers (kind, value) that the file in hand also gives to another boat
+        self.clean: set[tuple[Path, int, int]] = set()   # for an erase: texts of this run in which nothing was found
         self.sheet: Callable[[Mapping[str, Any]], str | None] | None = None   # for an erase: whose labelling worksheet this is, like ``whose``
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
@@ -275,6 +279,8 @@ class DoNotCollect:
         while i < len(words):
             step, names = 1, _phrases(spoken, i) if words[i][0].lower() != "the" else []   # "the" is not part of a name
             for n in range(len(names), 0, -1):
+                if n > 3 and not self._is_name(names[n - 1]):
+                    continue
                 start, end = words[i][1], words[i + n - 1][2]
                 phrase = re.sub(r"['’]s$", "", " ".join(w for w, _, _ in words[i:i + n]))   # "the Sea Example's crew"
                 plain = _plain(phrase)

@@ -105,6 +105,8 @@ export interface Brief {
   /** The comfort limits the windows used: the profile's defaults, or the user's own (web/limits.ts) with a line saying so. */
   readonly limits: DailyBrief['limits'];
   readonly alerts: readonly Alert[];
+  /** Beach notices of the day that end by the hour asked about (K-23). */
+  readonly over?: readonly Alert[];
   /** What buildDaily could not check or fill for this day (packages/coast daily.ts). */
   readonly missing: readonly string[];
   /** The feed sources behind the brief that are not ok, with their status and why (web/brief/model.ts sourceGaps). */
