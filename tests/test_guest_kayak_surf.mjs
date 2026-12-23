@@ -52,8 +52,9 @@ async function pack(land) {
 /** Open the coast page the way a phone does and return the plan it draws. */
 async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 13, setup = '', spanish = false, online = true, later} = {}) {
   const box = {isConnected: true, innerHTML: '', addEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => []};
+  const heard = {};
   const page = {location: {hash: `#coast:olde-port-beach:${mode}:${day}:${slot}` + (setup && ':reef-fish:' + setup)}, navigator: {onLine: online}, window: {scrollTo() {}},
-    document: {body: {}}, fetch: async () => { throw Error('offline'); }};
+    document: {body: {}}, fetch: async () => { throw Error('offline'); }, addEventListener: (type, run) => { heard[type] = run; }};
   const held = Object.keys(page).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]), {name, text} = sides[side];
   let clock = now, answer = data;
   t.mock.method(Date, 'now', () => clock * 1000);
@@ -63,14 +64,17 @@ async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 1
     for (const [key, value] of Object.entries(page)) Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
     if (spanish) ui.useSpanish(await import(pathToFileURL(join(root, sides.spanish))));
     let reads = 0;
-    const refresh = await openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
+    const open = () => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
       if (path.includes('/data/')) reads++;
       if (answer instanceof Error) throw answer;
       return structuredClone(answer);
     }, () => box.isConnected, () => {});
-    await later?.(async (minutes, next = answer, onLine = true) => {
+    let refresh = await open();
+    await later?.(async (minutes, next = answer, onLine = true, how = 'tick') => {
       clock = now + minutes * 60; answer = next; page.navigator.onLine = onLine;
-      refresh(); await new Promise(resolve => setTimeout(resolve, 5));
+      // A minute's tick, the phone's own word that it is back online, or another day chosen on the page.
+      if (how === 'tick') refresh(); else if (how === 'online') heard.online(); else { page.location.hash = page.location.hash.replace(/\d{4}-\d\d-\d\d/, how); refresh = await open(); }
+      await new Promise(resolve => setTimeout(resolve, 5));
       return {html: box.innerHTML, reads};
     });
   } finally {
@@ -175,6 +179,31 @@ test('a plan that stays open reads the notices again, and an old clear check nev
     assert.match(kept, /High Surf Advisory/); assert.ok(kept.includes(unchecked));
   }});
   for (const mode of ['Boat', 'Charter']) await plan(t, 'after', clear, {mode, later: async tick => { assert.equal((await tick(45)).reads, 1, mode); }});
+});
+
+test('the newest check of a zone stands, also on another day of the plan and right after the phone is back online', async t => {
+  const clear = await pack([]), posted = await pack(saved.features), later = (data, minutes) => ({...structuredClone(data), saved: now + minutes * 60, shore: data.shore.map(z => ({...z, checked: now + minutes * 60}))});
+  const missing = (data, minutes) => ({...later(data, minutes), shore: data.shore.map(z => ({...z, checked: null, events: []}))});
+  await plan(t, 'after', clear, {later: async tick => {
+    await tick(10, later(posted, 10));
+    // An older clear answer comes in after the newer one.
+    let notice = top((await tick(20, later(clear, 5))).html);
+    assert.match(notice, /High Surf Advisory/, 'an older clear check does not lift it');
+    // NWS does not answer for the zone, and the paddler picks another day within the minute, then another a while later.
+    await tick(30, missing(clear, 30));
+    for (const minutes of [30.5, 33]) {
+      notice = top((await tick(minutes, missing(clear, minutes), true, minutes === 33 ? '2026-12-22' : '2026-12-23')).html);
+      assert.match(notice, minutes === 33 ? /High Surf Advisory/ : /Coastal Flood Advisory/, String(minutes)); assert.ok(notice.includes(unchecked), String(minutes));
+    }
+    // After a missing check, an answer older than the last good one is no all-clear either.
+    notice = top((await tick(44, later(clear, 8))).html);
+    assert.match(notice, /High Surf Advisory/); assert.ok(notice.includes(unchecked));
+    assert.equal(top((await tick(55, later(clear, 55))).html), '');
+  }});
+  await plan(t, 'after', clear, {later: async tick => {
+    const {reads} = await tick(3), page = await tick(4, later(posted, 4), true, 'online');
+    assert.equal(page.reads, reads + 1); assert.match(top(page.html), /High Surf Advisory/);
+  }});
 });
 
 test('Shore, Spearfishing, Boat and Charter plans are byte for byte the same', async t => {

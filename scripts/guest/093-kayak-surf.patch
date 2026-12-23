@@ -1,34 +1,46 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -351,6 +351,15 @@
+@@ -350,7 +350,21 @@
+       <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
- let last;
-+// A land zone NWS did not answer for keeps the notices already known and
-+// stays unchecked. A failed read of the whole region does the same.
+-let last;
++let last,known,again;
++// The newest check of each land zone stands, whatever order answers arrive in.
++// A zone NWS did not answer for keeps the notices already known and stays
++// unchecked. A failed read of the whole region does the same.
 +function keepLand(pack,held){
-+  const now=(pack.shore||[]).filter(z=>Array.isArray(z?.events)),old=(held?.shore||[]).filter(z=>Array.isArray(z?.events));
-+  const missed=z=>({...z,checked:null,events:[...z.events,...(old.find(o=>o.zone===z.zone)?.events||[])
-+    .filter(e=>!z.events.some(n=>n.name===e.name && n.from===e.from))]});
-+  return {...pack,shore:[...now.map(z=>z.checked?z:missed(z)),
-+    ...old.filter(o=>!now.some(z=>z.zone===o.zone)).map(z=>({...z,checked:null}))]};
++  const zones=list=>(list||[]).filter(z=>Array.isArray(z?.events)),now=zones(pack.shore),old=zones(held?.shore);
++  const time=z=>z.checked||z.seen||0;
++  const join=z=>{
++    const prior=old.find(o=>o.zone===z.zone);
++    if(!prior || z.checked && time(prior)<=z.checked)return z;
++    if(z.checked && prior.checked)return prior;
++    return {...z,checked:null,seen:time(prior),events:[...z.events,...prior.events.filter(e=>!z.events.some(n=>n.name===e.name && n.from===e.from))]};
++  };
++  return {...pack,shore:[...now.map(join),...old.filter(o=>!now.some(z=>z.zone===o.zone)).map(z=>({...z,checked:null,seen:time(z)}))]};
 +}
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -398,16 +407,17 @@
+@@ -398,16 +412,21 @@
    });
    window.scrollTo(0,0);
    if(!area || !mode || trip.choosing)return;
 -  let cached=!navigator.onLine;
 -  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec()){
 -    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;})
+-      .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
+-    last={region:spot.region,at:nowSec(),request};
+-  }
 +  const ask=fresh=>{
 +    let cached=!navigator.onLine;
 +    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;},undefined,fresh)
-       .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
--    last={region:spot.region,at:nowSec(),request};
--  }
++      .then(pack=>{
++        if(pack?.id!==spot.region)return null;
++        known=known?.id===pack.id?keepLand(pack,known):pack;
++        return {pack:known,cached};
++      }).catch(()=>null);
 +    return {region:spot.region,at:nowSec(),request};
 +  };
 +  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec())last=ask();
@@ -41,7 +53,7 @@
      mode==='Spearfishing'?import('./coast-dive.js'):null]);
    if(reading===last && (!response || response.cached))last=undefined;
    if(!active() || !plan.isConnected)return;
-@@ -425,7 +435,7 @@
+@@ -425,7 +444,7 @@
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
      const view=String(html`${selector(trip,now,result)}
@@ -50,7 +62,7 @@
        ${booking && services}
        ${readings(trip,result,offline,!response,entry)}
        ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
-@@ -461,6 +471,23 @@
+@@ -461,6 +480,25 @@
      };
      if(focus)document.getElementById(focus)?.focus({preventScroll:true});
    };
@@ -58,7 +70,7 @@
 +  // every ten minutes, a minute after a failed read and at once back online.
 +  let due=reading.at+(response && !response.cached?600:60),asking=false;
 +  const renew=async()=>{
-+    if(asking || document.hidden || !['Kayak','Shore','Spearfishing'].includes(mode))return;
++    if(asking || document.hidden || !active() || !plan.isConnected || !['Kayak','Shore','Spearfishing'].includes(mode))return;
 +    if(!navigator.onLine){due=0;return;}
 +    if(nowSec()<due)return;
 +    asking=true;
@@ -67,10 +79,12 @@
 +    if(!active() || !plan.isConnected)return;
 +    const failed=!answer || answer.cached;
 +    due=nowSec()+(failed?60:600);
-+    if(!failed){last=reading=next;response={...answer,pack:keepLand(answer.pack,response?.pack)};}
++    if(!failed){last=reading=next;response=answer;}
 +    else if(response)response={...response,pack:keepLand({...response.pack,shore:[]},response.pack)};
 +    paint();
 +  };
++  if(!again)globalThis.addEventListener?.('online',()=>again());
++  again=()=>{due=0;void renew();};
    paint();
 -  return paint;
 +  return ()=>{paint();void renew();};
