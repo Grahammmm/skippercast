@@ -14,6 +14,12 @@ let dist, root, edition, places, guide, day, why, views, ui, spanish, styleGuide
 const files = id => edition.staticFiles.filter(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const open = name => import(pathToFileURL(join(root, name)));
 const load = id => open(files(id).at(-1));
+const named = (app, id) => app.match(new RegExp(`\\b${id}\\.[0-9a-f]{16}\\.js`))?.[0];
+/** The app served before the one that first loads the reasons, and that one. Later editions may follow. */
+async function around() {
+  const apps = await Promise.all(files('app').map(f => readFile(join(root, f), 'utf8'))), first = apps.findIndex(app => named(app, 'reasons'));
+  return [apps[first - 1], apps[first]];
+}
 before(async () => {
   dist = await mkdtemp(join(tmpdir(), 'guest-why-'));
   root = join(dist, 'client', scope);
@@ -55,7 +61,7 @@ test('the reported morning: comfort 2 and fishing 1.6 now say why, with the rule
   assert.equal(comfort(ctx), said);
   assert.equal(fishing(ctx), 'For reef fish in December, the starting score is 3.7, plus 0.2 for morning light, minus 2.3 for seas and wind.');
   // Before: both sheets led with limits, and named no reading at all.
-  const earlier = await open(files('views').at(-2)), was = text(earlier.panel('comfort', {...ctx, why: undefined}));
+  const earlier = await open(named((await around())[0], 'views')), was = text(earlier.panel('comfort', {...ctx, why: undefined}));
   assert.match(was, /Wind, gusts or seas exceed the reference boat limits\./);
   assert.doesNotMatch(was, /6\.6 ft|northwest|18 kt/);
   for (const key of ['comfort', 'scores']) {
@@ -272,13 +278,11 @@ test('every reason has its Spanish, and says the same', () => {
   } finally { ui.useSpanish(undefined); }
 });
 
-test('the scoring files are the ones served before, and a rating is the same with or without its reasons', () => {
+test('the scoring files are the ones served before, and a rating is the same with or without its reasons', async () => {
   // This edition adds words only. The modules that score a trip keep the address, and so the bytes, of the edition before it.
-  const entry = files('app').at(-2);
-  return readFile(join(root, entry), 'utf8').then(app => {
-    for (const id of ['day', 'outlook']) assert.ok(app.includes(files(id).at(-1)), id);
-    const ctx = trip(rough), before = JSON.stringify(ctx.r);
-    comfort(ctx); fishing(ctx); why.tripLine(ctx.r, ctx); views.panel('comfort', ctx);
-    assert.equal(JSON.stringify(ctx.r), before);
-  });
+  const [was, now] = await around();
+  for (const id of ['day', 'outlook']) { assert.ok(named(was, id), id); assert.equal(named(now, id), named(was, id)); }
+  const ctx = trip(rough), before = JSON.stringify(ctx.r);
+  comfort(ctx); fishing(ctx); why.tripLine(ctx.r, ctx); views.panel('comfort', ctx);
+  assert.equal(JSON.stringify(ctx.r), before);
 });
