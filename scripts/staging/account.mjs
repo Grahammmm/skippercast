@@ -68,7 +68,7 @@ export async function computing(account, token, fetcher = fetch, now = Date.now(
   const timer = (await ask(types, `workersInvocationsScheduled(limit:200,${filter}){status cpuTimeUs}`, variables))?.workersInvocationsScheduled;
   const lines = [all ? `Computing, all calls of the last day: ${all.map(r => `${r.dimensions?.status}: ${r.sum?.requests}, half under ${ms(r.quantiles?.cpuTimeP50)}, 99 of 100 under ${ms(r.quantiles?.cpuTimeP99)}`).join('; ') || 'none counted yet'}` : 'Computing: this key may not read the calls'];
   const times = timer?.map(r => r.cpuTimeUs).filter(Number.isFinite).sort((a, b) => a - b);
-  lines.push(timer && !timer.length ? "The timer: Cloudflare's statistics hold no run. They can miss them: last_queued below says when it last ran" : timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
+  lines.push(timer && !timer.length ? "The timer: Cloudflare's statistics hold no run. They can miss them: last_claimed below says when it last ran" : timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
   return lines.join('\n');
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
