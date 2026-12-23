@@ -217,7 +217,8 @@ test('changed by one character, two links open at once, and two taps at the same
   s.minutes(16);
   const third = await s.link(b), fourth = await s.link(b), pair = await Promise.all([s.browser().form(third), s.browser().form(third)]);
   assert.deepEqual(pair.map(r => r.status).sort(), [303, 404]);
-  assert.equal((await b.form(fourth)).status, 404, 'signing in ends the other link that was open');
+  assert.equal((await b.form(fourth)).status, 303, 'the other link stays good for its 15 minutes: past the limit it may be the only one its owner can get'); assert.equal(s.all('users').length, 1);
+  assert.deepEqual(s.all('email_links'), []);
 });
 
 test('without a sender the endpoint says so and stores no address, and that is how the site is deployed', async t => {

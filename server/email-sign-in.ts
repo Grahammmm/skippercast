@@ -51,13 +51,13 @@ export async function openLink(env:Env,token:string):Promise<OpenLink|null>{
 async function takeLink(env:Env,token:string):Promise<OpenLink|null>{
   return db(env).prepare('DELETE FROM email_links WHERE id=? AND expires_at>? RETURNING email,user_id').bind(await hash(token),seconds()).first<OpenLink>();
 }
-/** The account of the link's address, made now if it has none. Null: the link is no longer good. One transaction, so of two taps at once one gets it, and the address can't change hands in between. The address's other links end with it. */
+/** The account of the link's address, made now if it has none. Null: the link is no longer good. One transaction, so of two taps at once one gets it, and the address can't change hands in between. The address's other links stay good for their 15 minutes: they are in the same mailbox, and past the limit no new one comes. */
 export async function signInByLink(env:Env,token:string):Promise<string|null>{
   const d=db(env),fresh=newUserId(),at=iso(),good='FROM email_links WHERE id=? AND expires_at>? AND user_id IS NULL',link=[await hash(token),seconds()] as const;
   const [,,found]=await d.batch<{user_id:string}>([d.prepare('INSERT INTO account_email(user_id,email,verified_at) SELECT ?,email,? '+good+' ON CONFLICT(email) DO NOTHING').bind(fresh,at,...link),
     d.prepare('INSERT INTO users(id,created_at,display_name) SELECT ?,?,NULL WHERE EXISTS (SELECT 1 FROM account_email WHERE user_id=?)').bind(fresh,at,fresh),
     d.prepare('SELECT user_id FROM account_email WHERE email=(SELECT email '+good+')').bind(...link),
-    d.prepare('DELETE FROM email_links WHERE email=(SELECT email '+good+')').bind(...link)]);
+    d.prepare('DELETE '+good).bind(...link)]);
   return found!.results[0]?.user_id??null;
 }
 /** Adds the link's address to `account`, in place of the one it had. False: the link is no longer good, or another account has the address. Two accounts are never joined. */
