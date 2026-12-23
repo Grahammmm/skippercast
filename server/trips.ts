@@ -369,7 +369,13 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
     const pending=prior?.status==='pending';
     const sent=pending?await deliver(env,prior,now):'none';
-    if(prior&&(sent==='delivered'||await reached(env,prior.id))){await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();return {outcome:'delivered',created:false};}
+    if(prior&&(sent==='delivered'||await reached(env,prior.id))){
+      // It says what was known the evening before. What is new since goes out now: the trip may be over before the next check.
+      const told=await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?),'+TOLD+' WHERE id=? RETURNING *').bind(new Date(now).toISOString(),trip.id).first<TripRow>();
+      // Without its words (a row from before they were stored) there is nothing to compare with, and the next check tells everything.
+      const since=told?.last_assessment?await checkNow(env,told,now,feeds):null;
+      return since&&since.outcome!=='unchanged'?since:{outcome:'delivered',created:false};
+    }
     // Another caller is sending it now: not missed. The next check reads the result.
     if(sent==='in-flight')return {outcome:'skipped',created:false};
     missed=missedFinal(trip,today,region.timezone,prior?.status??null,pending);
