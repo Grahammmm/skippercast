@@ -6,9 +6,9 @@
  const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
 +// The worker accepts forecasts under this lock. Compare inside it and let go in
 +// the next task, when the caller has drawn: a new warning is then in this
-+// answer or reaches the drawn page. The worker waits five seconds. A browser
-+// without locks cannot order the two, so its answer is always late: unrated,
-+// and the next check brings a warning that slipped in between.
++// answer or reaches the drawn page. The worker waits five seconds. Without
++// locks a warning can slip in between. A page that has this region keeps it
++// from the message. A first answer cannot, so it is late: unrated until checked.
 +const settle=(region,pack)=>new Promise(done=>{
 +  const url=regionURL(region),name='forecast:'+url,{locks}=navigator;
 +  const from=nowSec(),signal=AbortSignal.timeout(3000);
@@ -22,7 +22,7 @@
 +    done({pack:last && pack?keepWarnings(pack,last,nowSec()):pack,late});
 +    await new Promise(next=>setTimeout(next));
 +  };
-+  const ask=()=>locks?locks.request(name,{mode:'shared',signal},()=>look(true)).catch(()=>look()):look(!sw);
++  const ask=()=>locks?locks.request(name,{mode:'shared',signal},()=>look(true)).catch(()=>look()):look(!sw || c.pack?.id===region);
 +  ask();
 +});
  let setup, ahead;
