@@ -36,7 +36,7 @@ const T0=Date.parse('2026-11-11T20:00:00Z');
 const TIDES=[['03','L'],['09','H'],['15','L'],['21','H']].map(([h,type])=>({time:`${DAY}T${h}:00:00-08:00`,height_ft:type==='H'?5:0.5,type}));
 const rules={valid_from:'2026-01-01',valid_through:'2026-12-31',species:Object.fromEntries(['lingcod','rockfish'].map(id=>[id,{source_ids:[],windows:[{start:'2026-01-01',end:'2026-12-31'}]}]))};
 // Feed for check time `nowMs`; `swell` maps a local hour to a long-period sample on the wave model (others stay calm).
-function intelligence(nowMs,swell={},blind=[]){
+function intelligence(nowMs,swell={},blind=[],chopless=[]){
   const time=windowInstants(DAY,ZONE,0,23),models={},sources={};
   const local=new Map(time.map(e=>[e,Number(new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hour:'2-digit',hourCycle:'h23'}).format(new Date(e*1000)))]));
   for(const id of ['gfs_global','ecmwf_ifs025','ncep_gfswave016','ecmwf_wam']){
@@ -44,7 +44,7 @@ function intelligence(nowMs,swell={},blind=[]){
     models[id]={meta:{last_run_initialisation_time:nowMs/1000,data_end_time:time.at(-1)},data:[{
       hourly_units:{time:'unixtime',wind_speed_10m:'kn',wind_direction_10m:'°',wind_gusts_10m:'kn',visibility:'m',weather_code:'wmo code',wave_height:'ft',wave_period:'s',wind_wave_height:'ft'},
       hourly:{time,wind_speed_10m:time.map(e=>blind.includes(local.get(e))?null:4),wind_direction_10m:time.map(()=>90),wind_gusts_10m:time.map(()=>6),visibility:time.map(()=>10000),weather_code:time.map(()=>0),
-        wave_height:time.map(e=>hit(e)?.height??2),wave_period:time.map(e=>hit(e)?.period??10),wind_wave_height:time.map(()=>.5)}}]};
+        wave_height:time.map(e=>hit(e)?.height??2),wave_period:time.map(e=>hit(e)?.period??10),wind_wave_height:time.map(e=>chopless.includes(local.get(e))?null:.5)}}]};
     sources['model-'+id]={status:'ok'};
   }
   return {region_id:region.id,completed_at:new Date(nowMs).toISOString(),forecast:{requested_points:region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]),models},sources};
@@ -53,7 +53,7 @@ function intelligence(nowMs,swell={},blind=[]){
 // `state.swell` and `state.push` (HTTP status of the push service) are read by the injected fetch on every call.
 async function scenario(run,{owners=['alice']}={}){
   const {sql,adapter}=database(),original=globalThis.fetch,env={DB:adapter,...await vapid()};
-  const state={swell:{},blind:[],push:201,now:T0,fetched:[],pushes:0};
+  const state={swell:{},blind:[],chopless:[],push:201,now:T0,fetched:[],pushes:0};
   for(const owner of owners){
     sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-'+owner,owner,'morro-bay','north','reef',DAY,7,13,30,40,20,'2026-11-10T20:00:00.000Z');
     const k=await pushKeys();
@@ -61,7 +61,7 @@ async function scenario(run,{owners=['alice']}={}){
   }
   globalThis.fetch=async url=>{
     const u=String(url);state.fetched.push(u);
-    if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell,state.blind));
+    if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell,state.blind,state.chopless));
     if(u===region.daily_feed)return Response.json({regulations:rules,sources:{tides:{status:'ok',data:{predictions:TIDES}}}});
     if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({features:[]});
     if(u.startsWith(PUSH)){state.pushes++;return new Response(null,{status:state.push});}
@@ -155,6 +155,14 @@ test('another hour that no model can answer is told once, as its own event',()=>
     assert.equal(stored().unchecked,said);assert.equal(all.at(-1).status,'delivered');
   }
   assert.equal(state.pushes,4);
+}));
+
+test('chop that is no longer reported for every hour is told once on a trip with a chop limit',()=>scenario(async({sql,state,check,advance,events,stored})=>{
+  sql.exec('UPDATE trips SET boat_sea=5');await check();assert.equal(stored().status,'within limits');
+  for(const [chopless,count] of [[[9],2],[[9],2],[[9,10],2],[[7,8,9,10,11,12,13],2],[[9],2]]){
+    state.chopless=chopless;advance();await check();assert.equal(events().length,count,String(chopless));
+  }
+  const told=events().at(-1);assert.deepEqual([told.kind,told.status,state.pushes],['update','delivered',2]);assert.match(told.message,/Chop not reported for every hour/);
 }));
 
 test('hours that no model can answer are told even when the message about another hour never got out',()=>scenario(async({state,check,advance,events})=>{

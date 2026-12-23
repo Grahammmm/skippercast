@@ -114,8 +114,14 @@ test('a_gap_that_opens_or_moves_is_news_and_a_note_that_goes_away_is_not', () =>
     assert.equal(open.notes.length, 1, key); assert.equal(open.status, 'within limits');
     assert.deepEqual([alertDecision(check(trip), open), alertDecision(open, open), alertDecision(open, check(trip))], ['update', null, null], key);
   }
-  const boat = {...trip, boat_sea: 1}, some = check(boat, set(intelligence(), 'ncep_gfswave016', 'wind_wave_height', 9, null));
-  assert.deepEqual([some.notes, alertDecision(check(boat), some)], [['Chop not reported for every hour'], null], 'the wave model names chop for more or fewer hours from run to run');
+  // Chop: from every hour to fewer or none is a gap that opens, on a trip with a chop limit.
+  const chopless = (hours, t) => { const i = intelligence(); for (const h of hours) set(i, 'ncep_gfswave016', 'wind_wave_height', h, null); return check(t, i); };
+  const boat = {...trip, boat_sea: 1}, [every, some, fewer, none] = [[], [9], [9, 10], [7, 8, 9, 10, 11, 12, 13]].map(hours => chopless(hours, boat));
+  assert.deepEqual([every.values.chop === null, some.notes, none.values.chop], [false, ['Chop not reported for every hour'], null]);
+  assert.deepEqual([every.status, some.status, some.values.chop], ['within limits', 'within limits', every.values.chop]);
+  assert.deepEqual([alertDecision(every, some), alertDecision(every, none)], ['update', 'update']);
+  assert.deepEqual([[some, some], [some, fewer], [some, none], [none, some], [some, every], [none, every]].map(([a, b]) => alertDecision(a, b)), Array(6).fill(null), 'the wave model names chop for more or fewer hours from run to run');
+  assert.equal(alertDecision(chopless([], trip), chopless([9], trip)), null, 'without a chop limit it says nothing about the answer');
 });
 
 test('fishing_rules_never_change_the_conditions_answer', () => {
@@ -152,7 +158,8 @@ test('chop_is_judged_only_against_the_limit_of_a_saved_boat', () => {
   assert.deepEqual([some.status, some.values.chop, some.notes], ['within limits', .5, ['Chop not reported for every hour']]);
   none.forecast.models.ncep_gfswave016.data[0].hourly.wind_wave_height.fill(null);
   for (const t of [trip, boat]) { assert.equal(check(t, none).status, 'within limits'); assert.ok(say(check(t, none), 'initial', t).includes('; chop not reported.')); }
-  assert.deepEqual([alertDecision(check(boat), check(boat, none)), alertDecision(check(boat, none), check(boat))], [null, null], 'a chop number that comes or goes is no news');
+  assert.deepEqual([alertDecision(check(boat), check(boat, none)), alertDecision(check(boat, none), check(boat))], ['update', null], 'chop that was there for every hour and goes is news, chop that comes is not');
+  assert.deepEqual([alertDecision(check(trip), check(trip, none)), alertDecision(check(trip, none), check(trip))], [null, null], 'and neither is without a chop limit');
 });
 
 test('a_gust_is_never_less_than_the_wind', () => {
