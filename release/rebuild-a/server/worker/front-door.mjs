@@ -42,6 +42,20 @@ function reply(request,edition,body,status,headers={}){
   }});
 }
 
+// The bare home address is the only guest page a search engine may list. Its
+// files and every link stay in the release scope. The language addresses are
+// excluded from search, so this page does not offer them as alternates.
+function homePage(request,edition){
+  const {html,scope,directory,staticFiles}=edition;
+  const page=guestDocument(html,new URL(origin+scope),directory,origin+'/',staticFiles)
+    .replace('<meta name="robots" content="noindex,nofollow,noarchive">\n','')
+    .replace(/<link rel="alternate" hreflang[^>]*>\n/g,'');
+  const response=reply(request,edition,page,200,{'Content-Type':'text/html; charset=utf-8',
+    'Cache-Control':documentPolicy,Vary:'Accept, Sec-Fetch-Mode'});
+  response.headers.delete('X-Robots-Tag');
+  return response;
+}
+
 // Old app URLs carry the plan in the fragment. Forward only the public
 // directory selection. Leave the fragment for the browser to inherit.
 function planSearch({search,searchParams:p},directory){
@@ -111,6 +125,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
       if(get && url.origin===origin){
         if(primary && (navigation(request) || tripPreview(request,url,directory))){
           if(path==='/'){
+            // Compare the address as it was asked for. With a mark or an empty query it is a second address for this page.
+            if(request.url===origin+'/')return homePage(request,edition);
             const query=planSearch(url,directory);
             if(query!==undefined)return redirect(scope+query);
             const unknown=unknownPlace(url,directory);
