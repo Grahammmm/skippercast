@@ -589,7 +589,7 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
     done.push(trip);
     if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     const watch=watches.get(trip.owner);if(watch&&!watch.sends)await watch.look(trip);
-    results.push(await (watch?.sends?watch.check(trip):checkTrip(env,trip,now,feeds)));
+    results.push(await (watch?.sends?watch.check(trip):checkTrip(env,trip,now,feeds,()=>run?.spare(trip.phones??0)??true)));
   }
   await prune(env,now);
   return {...tally(done,results),next_cursor:done.length<trips.length||trips.length===25?done.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};

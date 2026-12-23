@@ -12,6 +12,7 @@ const {tripPageLink} = await import('../server/trip-page.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {tripZones} = await import('../server/trip-zones.ts');
 const {safetyChecks} = await import('../server/trip-safety.ts');
+const {hash} = await import('../server/http.ts');
 
 const BEACH = 'CAZ340', failed = {status: 'failed'};
 /** Everything that went out since then and says "within" or "close": pushes, emails and texts, not what is only stored. */
@@ -190,4 +191,26 @@ test('the check started by hand: many trips of members at their launch hour, pag
     assert.ok(Math.max(...pages) <= 46, `database calls of each page: ${pages}`); assert.equal(checked, 25);
     assert.deepEqual(s.sql.prepare("SELECT DISTINCT trip_id FROM safety_check WHERE which='launch' ORDER BY trip_id").all().map(r => r.trip_id).length, 24, 'each member\'s trip had its launch check');
   });
+});
+
+test('the check started by hand: five phones and five alerts to push again leave room for the trips and the stopped watch behind them', async t => {
+  const s = world(t, pacific(FRI, 12), {pat: {}, sam: {}}); for (const owner of ['ann', 'pat', 'sam']) s.boat(owner, AVILA);
+  await s.tick(); for (let i = 2; i < 6; i++) s.sql.prepare("INSERT INTO subscriptions SELECT 'sub-ann-'||?,owner,endpoint||'-'||?,p256dh,auth,created_at FROM subscriptions WHERE id='sub-ann'").run(i, i);
+  s.set(pacific(FRI, 12, 20)); const at = new Date(s.now).toISOString();
+  for (let i = 0; i < 5; i++) {
+    s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at,status) SELECT ?,id,owner,'update','Made up.',?,'delivered' FROM trips WHERE owner='ann'").run('old-' + i, at);
+    for (const {id} of s.sql.prepare("SELECT id FROM subscriptions WHERE owner='ann'").all()) s.sql.prepare("INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at,http_status) VALUES(?,?,?,'failed',?,503)").run(await hash(`old-${i}:${id}`), 'old-' + i, id, at);
+  }
+  assert.equal((await call(s, 'sam', 'DELETE', '/api/trips', {id: 'trip-sam'})).status, 200);
+  s.set(pacific(FRI, 12, 40)); const run = async () => { const pages = []; let cursor = '', checked = 0;
+    do {
+      let calls = 0; const DB = {prepare: q => { calls++; return s.env.DB.prepare(q); }, batch: list => { calls -= list.length - 1; return s.env.DB.batch(list); }};
+      const page = await checkTrips({...s.env, DB}, cursor); pages.push(calls); checked += page.checked; cursor = page.next_cursor; assert.ok(pages.length < 20, 'it gets further');
+    } while (cursor);
+    return {pages, checked}; };
+  const again = () => s.sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE event_id LIKE 'old-%' AND status='accepted'").get().n;
+  const first = await run(); assert.ok(Math.max(...first.pages) <= 46, `database calls of each page: ${first.pages}`); assert.equal(first.checked, 2);
+  assert.ok(again() > 0 && again() < 25, `some were pushed again, the others wait: ${again()}`); assert.ok(s.kinds('sam').includes('stopped'), 'and who stopped a watch is told');
+  for (let i = 0; i < 6; i++) { s.set(s.now + TICK); const {pages} = await run(); assert.ok(Math.max(...pages) <= 46, `database calls of each page: ${pages}`); }
+  assert.equal(again(), 25, 'the next checks push the rest');
 });
