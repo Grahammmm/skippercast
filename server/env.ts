@@ -6,6 +6,7 @@ import type {SessionUser} from './auth.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import type {AdvisorMessage} from './advisor/types.ts';
 import type {JobClaims} from './job-auth.ts';
+import type {EmailSender} from './email.ts';
 
 export interface Env {
   // Bindings (wrangler.jsonc)
@@ -20,6 +21,8 @@ export interface Env {
   // Added only with ENABLE_ADVISOR=true (docs/plans/text-advisor/01-architecture.md):
   ADVISOR_MEDIA?: R2Bucket;          // r2_buckets: skippercast-advisor-media, private (never served directly)
   ADVISOR_QUEUE?: Queue<AdvisorMessage>; // queues.producers: skippercast-advisor (inbound messages to process)
+  // Not in any deploy config: S-06 brings it with the privacy notice (server/email.ts). Absent: no email sign-in, no address stored.
+  EMAIL_SENDER?: EmailSender;
   // Variables (wrangler.jsonc "vars", or the dashboard)
   IDENTITY_PROVIDER?: string;        // "skippercast" (passkeys) or none
   BOAT_LOOKUP_ENABLED?: string;      // "false" is the kill switch
@@ -108,7 +111,7 @@ export interface Variables {
   feeds: R2Bucket | null;             // FEEDS, metered, or null when unbound or degraded (server/cost-ceiling.ts)
   degraded: boolean;                  // past today's cost ceiling: no R2 reads, last-known copies
   embed: string | undefined;          // set only by routes/widget.ts: the policy of an answer other sites may frame
-  sealed: boolean | undefined;        // set only by routes/trip-page.ts: forms to this site, no referrer
+  sealed: boolean | undefined;        // set only by routes/trip-page.ts and routes/email-link.ts: forms to this site, no referrer
   fleetJob: JobClaims;                // the verified job identity on /api/fleet/jobs/* (routes/fleet.ts requireFleetJob)
 }
 

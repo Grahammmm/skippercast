@@ -87,6 +87,21 @@ export const challenges=sqliteTable('auth_challenges',{
   userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[uniqueIndex('challenge_value').on(t.challenge),index('challenge_expires').on(t.expiresAt)]);
 
+// 0028 (K-09): sign-in by email link (server/email-sign-in.ts). An address belongs to one account and is here only once its link was used.
+export const accountEmail=sqliteTable('account_email',{
+  userId:text('user_id').primaryKey(),email:text('email').notNull(),verifiedAt:text('verified_at').notNull(),
+},t=>[uniqueIndex('account_email_address').on(t.email)]);
+// id is the sha256 of the link's token. user_id: the account the address is to be added to; null: sign in. Gone when used, or after 15 minutes.
+export const emailLinks=sqliteTable('email_links',{
+  id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
+},t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
+// 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
+// random id and closed_at is set; the row goes four years later.
+export const termsAcceptance=sqliteTable('terms_acceptance',{
+  id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
+  language:text('language').notNull(),acceptedAt:text('accepted_at').notNull(),closedAt:text('closed_at'),
+},t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
+
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.
 export const jobState=sqliteTable('job_state',{

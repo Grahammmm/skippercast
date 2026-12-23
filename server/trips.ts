@@ -14,6 +14,8 @@ import type {BarState} from './bar-report.ts';
 import {regions,deployment,regionById} from './config.ts';
 import {db,hash} from './http.ts';
 import {ClientError} from './errors.ts';
+import {pruneTerms,TICKED,untilTicked} from './terms.ts';
+import {TRIP_TERMS} from '../web/trip-page-terms.ts';
 import type {Env} from './env.ts';
 import type {TripRow,AlertEventRow,SubscriptionRow,ExternalJSON,Region} from './types.ts';
 export type {FeedCache} from './trip-zones.ts';
@@ -181,7 +183,7 @@ async function reopen(env:Env,event:AlertEventRow,message:string,now:number):Pro
 type Delivery='delivered'|'in-flight'|'none';
 /** 'in-flight': another caller holds an open attempt. Its result decides the event, so nothing is written here. */
 async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,said:string|null=null):Promise<Delivery>{
-  const subscriptions=(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(event.owner).all<SubscriptionRow>()).results;
+  const subscriptions=(await db(env).prepare(`SELECT *,${TICKED('subscriptions.owner')} AS ticked FROM subscriptions WHERE owner=?`).bind(TRIP_TERMS.version,event.owner).all<SubscriptionRow&{ticked:number}>()).results;
   if(subscriptions.length&&!pushConfigured(env)){
     // No VAPID pair: claim no receipts and leave event visibility unchanged.
     console.error(JSON.stringify({event:'push_unconfigured',alert:event.id}));
@@ -206,7 +208,7 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     }
     // A visible event keeps its original assessment. A delayed push points to
     // the trip without repeating a forecast that may no longer be current.
-    const body=retryOnly?'There is an update for your saved trip. Open SkipperCast to recheck current conditions.':event.message.slice(0,1600);
+    const body=retryOnly?'There is an update for your saved trip. Open SkipperCast to recheck current conditions.':(s.ticked?event.message:untilTicked(event.message)).slice(0,1600);
     let {status,httpStatus}=await sendPush(env,s,{title:'SkipperCast trip update',body,eventId:event.id,url:'/#forecast'});
     if(status==='expired'){try{await db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(s.id).run();}catch{status='uncertain';}}
     const receipt=db(env).prepare("UPDATE delivery_receipts SET status=?,http_status=? WHERE id=? AND status='sending'").bind(status,httpStatus,id);
@@ -229,14 +231,14 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
   }
   return result;
 }
-// Retention: expired rate-limit rows, sessions and sign-in challenges, 90-day
-// trips/events/receipts, 365-day feedback.
+// Retention: expired rate-limit rows, sessions, sign-in challenges and email links, 90-day
+// trips/events/receipts, 365-day feedback, terms ticks four years after the account closed.
 // Runs from the Cloudflare cron (scheduled) and after each job page, so it never
 // depends on the GitHub Actions chain alone.
 export async function prune(env:Env,now=Date.now()):Promise<void>{
   const cutoff=new Date(now-90*86400000).toISOString();
   await db(env).batch([db(env).prepare('DELETE FROM request_limits WHERE expires_at<?').bind(Math.floor(now/1000)),
-    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
+    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM email_links WHERE expires_at<?').bind(Math.floor(now/1000)),pruneTerms(db(env),now),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
     db(env).prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE created_at<?)').bind(cutoff),db(env).prepare('DELETE FROM alert_events WHERE created_at<?').bind(cutoff),db(env).prepare('UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND trips.date<?)').bind(cutoff.slice(0,10)),db(env).prepare('DELETE FROM trips WHERE date<?').bind(cutoff.slice(0,10))]);
 }
 export async function scheduledPrune(env:Env):Promise<'ok'|'failed'|'no-db'>{

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {Hono} from 'hono';
 import {clock, notice, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
+import {TRIP_TERMS} from '../web/trip-page-terms.ts';
 const {trips: routes} = await import('../server/routes/trips.ts');
 const {ClientError} = await import('../server/errors.ts');
 const {checkOwnerTrips, tripSpan, WATCH_MS} = await import('../server/trips.ts');
@@ -93,6 +94,7 @@ test('a trip 80 days out shows a forecast and sends nothing', async t => {
   const {useBucket} = await import('../server/feeds.ts');
   const start = at('2027-02-10T10:00:00-08:00'), s = clock(t, start), call = api(s, 'dave'), form = {region: 'morro-bay', point: 'central', species: 'reef', start_hour: 7, end_hour: 13, wind_limit: 12, gust_limit: 18, sea_limit: 6};
   useBucket(s.env); s.phone('dave');
+  s.sql.prepare('INSERT INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES(?,?,?,?,?,?)').run('t', 'dave', TRIP_TERMS.version, 'x', 'en', 'x');
   assert.equal((await call('POST', {...form, date: '2027-05-12'})).status, 400, '91 days ahead is refused');
   assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'swim'})).status, 400);
   assert.equal((await call('POST', {...form, date: '2027-05-01', travel_mode: 'kayak'})).status, 201);
