@@ -160,4 +160,39 @@ test('a failed read does not narrow or clear what the card last said', async () 
   assert.equal(await rulesDue('Central', later, answer(current), 20, true), false);
 });
 
+// A receipt can be fresh and readable, yet carry no verdict that the daily check writes.
+const NO_VERDICT = [undefined, null, 'stale', {}, {state: null}, {state: ''}, {state: 'Stale'}, {state: 'ok'}, {state: ['unchanged']}];
+const without = (watch, at = now - HOUR) => ({checked_at: stamp(at), rules_watch: watch});
+
+test('a fresh receipt without a known state has no answer, and keeps the one before', async () => {
+  for (const watch of NO_VERDICT) {
+    const read = answer(receipt('unchanged'), {'morro-bay': without(watch)}), due = last => rulesDue('Central', now, read, 20, last), name = JSON.stringify(watch);
+    assert.equal(await due(), undefined, name);
+    assert.equal(await due(true), true, name);
+    assert.deepEqual(await due(['Access']), ['Access'], name);
+    assert.equal(await rulesDue('Central', now, answer(receipt('unchanged'), {'morro-bay': without(watch, now - 73 * HOUR)})), true, 'old: ' + name);
+  }
+});
+
+test('the card keeps its warning through a receipt without a known state, until a valid one clears it', async () => {
+  let at = now + 20 * 24 * HOUR;
+  const shown = async watch => {
+    at += 2 * HOUR;
+    const card = page(CENTRAL);
+    await warn(card, at, answer(receipt('unchanged', at), {'morro-bay': without(watch, at)}));
+    return card.added.length;
+  };
+  for (const watch of NO_VERDICT) for (const state of ['unchanged', 'changed-needs-review', 'unreachable']) {
+    const seen = [];
+    for (const step of [{state}, watch, {state: 'stale'}, watch, watch, {state}, watch]) seen.push(await shown(step));
+    assert.deepEqual(seen, [0, 0, 1, 1, 1, 0, 0], JSON.stringify(watch) + ' ' + state);
+  }
+});
+
+test('stale details that cannot be read warn generally', async () => {
+  for (const more of [{species: [], areas: 'Access'}, {species: '', areas: ['Access']}, {species: [], areas: {length: 1}}, {species: [], areas: [null]}, {species: [], areas: ['Access', ' ']}, {species: [], areas: []}, {areas: ['Access']}, {species: null, areas: null}])
+    for (const last of [undefined, true, ['Access']])
+      assert.equal(await rulesDue('Central', now, answer(receipt('unchanged'), {'morro-bay': receipt('stale', now - HOUR, more)}), 20, last), true, JSON.stringify(more));
+});
+
 test('the warning has its Spanish words', () => assert.equal(spanish[WORDS], 'Las reglas pueden haber cambiado. Consulta a CDFW.'));

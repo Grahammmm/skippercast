@@ -5,7 +5,7 @@
  let reasons;
  function loadReasons(){
 -  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;}).catch(()=>{reasons=undefined;});
-+  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;mod.checkRules(root);}).catch(()=>{reasons=undefined;});
++  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;mod.watchCard(root);}).catch(()=>{reasons=undefined;});
  }
  function loadStyle(){
    const {place,mode,styleGuide}=c;
@@ -20,7 +20,7 @@
  import {format,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
  import {weights} from './catalog/fishing-v1.js';
 
-@@ -157,3 +157,88 @@
+@@ -157,3 +157,90 @@
      (minus?tr(', minus {0} for {1}',decimal(minus/10),less):'')+
      (sum<10?tr(', with a minimum score of 1.'):'.');
  }
@@ -46,8 +46,10 @@
 +    if(!response.ok)return;
 +    const receipt=await response.json(), watch=receipt.rules_watch;
 +    if(!(now-Date.parse(receipt.checked_at)<=72*3600000))return true;
-+    if(watch?.state!=='stale')return false;
-+    return watch.species?.length===0 && watch.areas?.length ? watch.areas : true;
++    // A state the daily check never writes is no answer. Only readable names narrow a warning.
++    if(watch?.state!=='stale')return ['unchanged','changed-needs-review','unreachable'].includes(watch?.state)?false:undefined;
++    const {species,areas}=watch, list=Array.isArray;
++    return list(species) && !species.length && list(areas) && areas.length && areas.every(name=>typeof name==='string' && name.trim()) ? areas : true;
 +  };
 +  try{return await Promise.race([answer(),limit]);}
 +  catch{return;}
@@ -91,7 +93,7 @@
 +// waits for it. The app calls this once, when this file arrives. Every screen
 +// replaces the children of root, so the card now on the page is found again
 +// after each redraw, before it is painted. One card is watched at a time.
-+export function checkRules(root){
++export function watchCard(root){
 +  let watched;
 +  const watch=()=>{
 +    watched?.disconnect();
