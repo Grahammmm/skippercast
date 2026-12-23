@@ -46,7 +46,7 @@ class FailureTests(unittest.TestCase):
         def broken(token, account):
             raise RuntimeError('could not verify CLOUDFLARE_API_TOKEN')
         with patch.dict(os.environ, self.ENV), patch.object(publish_r2, 'client', broken), \
-                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'data']), \
+                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'tiles']), \
                 patch('builtins.print') as printed:
             self.assertEqual(publish_r2.run(), 1)
         self.assertIn('::error title=R2 publish failed::RuntimeError', printed.call_args[0][0])
@@ -54,7 +54,7 @@ class FailureTests(unittest.TestCase):
     def test_successful_sync_exits_zero(self):
         with patch.dict(os.environ, self.ENV), patch.object(publish_r2, 'client', lambda t, a: object()), \
                 patch.object(publish_r2, 'sync', lambda *a: 'R2 fake: 0 uploaded'), \
-                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'data']), \
+                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'tiles']), \
                 patch('builtins.print'):
             self.assertEqual(publish_r2.run(), 0)
 
