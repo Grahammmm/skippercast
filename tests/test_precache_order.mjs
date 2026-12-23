@@ -67,7 +67,8 @@ test('a missing sw.js rejects with ENOENT and creates no precache.json', async (
 
 test('a fresh site still writes the manifest and stamps the worker', async () => {
   const dir = await site();
-  const manifest = await writePrecache(dir, BUILD);
+  const made = {}, manifest = await writePrecache(dir, BUILD, made);
+  for (const name of ['precache.json', 'sw.js']) assert.equal(made[name], await readFile(join(dir, name), 'utf8'), name);
   assert.deepEqual(JSON.parse(await readFile(join(dir, 'precache.json'), 'utf8')), manifest);
   assert.equal(manifest.build, BUILD);
   assert.ok((await readFile(join(dir, 'sw.js'), 'utf8')).startsWith(`const BUILD = '${BUILD}';\n`));
