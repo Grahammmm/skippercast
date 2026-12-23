@@ -475,6 +475,7 @@ export interface PageCopy {
   home: string; ports: string; species: string; boats: string; breadcrumbs: string; skip: string; otherLanguage: string;
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
+  ctaTerms: string;   // AGE-6621: the consent line beside the number (Twilio campaign review; the owner approves the wording)
   notFoundTitle: string; notFoundBody: string;
   date: string; trip: string; anglers: string; catch: string;
   edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
@@ -555,6 +556,7 @@ const PAGES_EN: PageCopy = {
   ctaDefaultMessage: 'Hi SkipperCast',
   saveContact: 'Save the number',
   qrAlt: 'QR code: scan it to text SkipperCast',
+  ctaTerms: 'By texting this number you agree to get automated replies from SkipperCast. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. You must be 18 or older.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'We have no page at this address. The map has every port and species.',
   date: 'Date',
@@ -754,6 +756,7 @@ const PAGES_ES: PageCopy = {
   ctaDefaultMessage: 'Hola SkipperCast',
   saveContact: 'Guarda el número',
   qrAlt: 'Código QR: escanéalo para escribir a SkipperCast',
+  ctaTerms: 'Al escribir a este número aceptas recibir respuestas automáticas de SkipperCast. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja, AYUDA para ayuda. Debes tener 18 años o más.',
   notFoundTitle: 'Página no encontrada',
   notFoundBody: 'No hay ninguna página en esta dirección. El mapa tiene todos los puertos y especies.',
   date: 'Fecha',

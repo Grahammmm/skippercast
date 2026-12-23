@@ -8,6 +8,7 @@
 import {useEffect, useId, useState} from 'preact/hooks';
 import type {Series} from '../../../packages/coast/src/charts/series.ts';
 import type {Alert} from '../../../packages/coast/src/types.ts';
+import {LAND_CHECK_MISSING} from '../../brief/verdict.ts';
 import {hazardEnd, hazardStart} from '../../../packages/coast/src/alert-window.ts';
 import {alertTimeSpan} from '../../alert-time.ts';
 import {daylightText} from '../../conditions-daylight.ts';
@@ -170,6 +171,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
       <ul class="app-conditions-notes">
         <li>{lang === 'en' ? notes.caveat : copy.caveat(profile.value)}</li>
         {brief?.alerts.map(a => <AlertLine key={a.id} alert={a} tz={tz} lang={lang} />)}
+        {brief?.missing.includes(LAND_CHECK_MISSING) ? <li>{t('verdict.noLandCheck', lang)}</li> : null}
         {brief?.notice ? <li><a href={brief.notice.url} target="_blank" rel="noopener">{t('conditions.notice', lang, {name: brief.notice.name})}</a></li> : null}
         <li>{targetRules(now).available ? <TargetRules now={now} /> : <><TargetRules now={now} /><a href={CDFW_REGULATIONS} target="_blank" rel="noopener">{t('conditions.cdfw', lang)}</a></>}</li>
         <li><PlanLink /></li>
