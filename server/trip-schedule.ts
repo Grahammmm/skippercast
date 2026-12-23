@@ -10,7 +10,7 @@ export type Channel=typeof CHANNELS[number];
 /** `open`: handed over, no answer yet. `held`: a text that waits for 5 am. */
 export type Outcome='accepted'|'failed'|'open'|'held';
 /** One try at one message. A second try is a second row with the same key. */
-export interface Sent {trip:string; key:string; kind:MessageKind; /** Epoch ms. */ at:number; channels:Partial<Record<Channel,Outcome>>; /** Of the text. */ segments:number; /** What it was built from. */ found:Found;
+export interface Sent {trip:string; key:string; kind:MessageKind; /** Epoch ms. */ at:number; /** Empty: its check decided not to send it. */ channels:Partial<Record<Channel,Outcome>>; /** Of the text. */ segments:number; /** What it was built from. */ found:Found;
   /** Epoch ms: a check began to send it then and has not written the answers. It is at it, or it stopped, and perhaps before anything went. */ sending?:number|null}
 export interface Member {/** The ways he has switched on. */ channels:readonly Channel[]; /** Null: this trip has no morning message. */ morningHour:number|null; /** Bad news by text at any hour. */ anyHour:boolean; plan:'paying'|'first free trip'|'exempt'|'free'}
 export type Remedy='renewal 30 days later'|'free trip given again';
@@ -26,7 +26,7 @@ export interface Due {/** The same decision made twice has the same key. */ key:
   /** A text that is held back: when it is looked at again, epoch ms. */ textAt:number|null; message:TripMessage}
 export interface Missed {/** The key of its apology. */ key:string; which:'evening'|'morning'; remedy:Remedy|null}
 export interface Decision {messages:Due[]; /** Each is given until its apology is among `sent`. */ missed:Missed[];
-  /** Of a watch that was stopped: after this there is no other try. */ last?:true}
+  /** Of a watch that was stopped: each of his ways is used up, or its day is over. After this there is no other try. */ last?:true}
 
 const HOUR=3600000,PACIFIC='America/Los_Angeles';
 export const WATCH_MS=72*HOUR;
@@ -35,6 +35,8 @@ export const AGAIN_MS=HOUR/2;
 export const TEXTS_A_DAY=3,SEGMENTS_A_MONTH=60;
 /** A text costs money, so one message is texted no more often than this. Push and email go on while the news is true. */
 const TEXT_TRIES=3;
+/** A way that has answered `open` this often for one message isn't used for it again: a sender that never says more would else bring him the same message every half hour. It doesn't count as arrived. */
+const OPEN_TRIES=3;
 const EVENING=18,TEXTS_FROM=5,TEXTS_UNTIL=21;
 
 interface Slot {kind:'evening'|'morning'; start:number; /** The first moment that is too late. */ end:number}
@@ -70,11 +72,15 @@ export function tripSchedule(check:Check):Decision{
     const failed=list.findLastIndex(r=>r.channels.text==='failed');
     return failed<0?[]:(['push','email'] as const).filter(c=>has(c)&&!of(list[failed]!.key).some(r=>reached(r,c))&&!list.slice(failed+1).some(r=>r.channels[c]&&(r.key===list[failed]!.key||reached(r,c))));
   };
-  const textTries=(key:string)=>of(key).filter(r=>r.channels.text&&r.channels.text!=='held').length;
-  /** The ways one message may take now. */
+  /** This way has had all its tries at this message. Only answers count: a check that stopped before them may never have called a sender. */
+  const usedUp=(key:string,c:Channel)=>{
+    const answers=of(key).filter(r=>r.channels[c]&&r.channels[c]!=='held'&&!(r.channels[c]==='open'&&r.sending)).map(r=>r.channels[c]);
+    return answers.filter(a=>a==='open').length>=OPEN_TRIES||c==='text'&&answers.length>=TEXT_TRIES;
+  };
+  /** The ways one message may take now, those that are used up among them: add leaves them out. */
   const ways=(key:string):Channel[]=>{
     const tries=of(key),last=tries.filter(tried).at(-1);
-    if(!tries.some(arrived)&&(!last||at-last.at>=AGAIN_MS))return CHANNELS.filter(c=>has(c)&&(c!=='text'||textTries(key)<TEXT_TRIES));
+    if(!tries.some(arrived)&&(!last||at-last.at>=AGAIN_MS))return CHANNELS.filter(has);
     // Its text waits for the hour, whatever else has arrived.
     const waits=tries.findLast(r=>r.channels.text)?.channels.text==='held';
     return [...instead(tries),...waits?['text' as const]:[]];
@@ -92,7 +98,7 @@ export function tripSchedule(check:Check):Decision{
     let textAt:number|null=null;
     for(const c of CHANNELS){
       if(!has(c))left[c]='not switched on';
-      else if(!by.includes(c))left[c]=of(key).some(r=>reached(r,c))?'went already':'tried already';
+      else if(!by.includes(c)||usedUp(key,c))left[c]=of(key).some(r=>reached(r,c))?'went already':'tried already';
       else if(c!=='text')channels.push(c);
       else if(quiet&&(has('push')||has('email')))left.text=quiet;
       else if(!texting&&!ask.anyHour){const five=nextTexts(at);if(five<=end){textAt=five;left.text='outside texting hours';}else left.text='the trip ends before texts start';}
@@ -106,9 +112,9 @@ export function tripSchedule(check:Check):Decision{
   }
 
   if(cancelled){
-    const key=base+':stopped';
+    const key=base+':stopped',quiet=(['push','email'] as const).filter(has),his:readonly Channel[]=quiet.length?quiet:['text'];
     const due=at<=end?add({key,kind:'stopped',by:ways(key),quiet:'goes by push and email'}):null,next=(due?at:of(key).at(-1)?.at??at)+AGAIN_MS;
-    if(next>end||!has('push')&&!has('email')&&textTries(key)+(due?.channels.includes('text')?1:0)>=TEXT_TRIES)decision.last=true;
+    if(next>end||his.every(c=>usedUp(key,c)))decision.last=true;
     return decision;
   }
 

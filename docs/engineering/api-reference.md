@@ -385,7 +385,7 @@ While `TEXT_ADVISOR_ENABLED=true`: `User-agent: *`, `Allow: /` and `Sitemap: <AD
 Runs saved-trip checks for one page of 25 trips, delivers push alerts and prunes expired rows. Called by `scripts/check_saved_trips.py` from `live-conditions.yml`.
 
 - **Auth:** `Authorization: Bearer <GitHub Actions OIDC token>` with audience `<public_origin>/api/jobs/check`, verified by `server/job-auth.ts` against GitHub's fixed JWKS: RS256; issuer, subject, repository, repository id, owner id, ref, workflow and event (`schedule`, `workflow_dispatch`, `push`) must match `deployments/production.json` `scheduler` (the workflow is `scheduler.workflow`, `live-conditions.yml`, only); lifetime at most 600 s. Anything else → `401` `{"error": "Unauthorized"}`.
-- **Body:** `{"cursor": "<last trip id>"}` or `{}`; cursor at most 50 characters.
+- **Body:** `{"cursor": "<next_cursor of the page before>"}` or `{}`; cursor at most 50 characters. It is the last trip id; behind the last trips it is `stopped:<number>`, for the members who have stopped a watch and have not been told yet.
 - **Limit:** 30 calls per token (`jti`) per minute.
 - **Response:** `{"checked": 25, "changes": 1, "delivered": 1, "held": 0, "in_app": 0, "next_cursor": "<id>|null"}`. The script pages until `next_cursor` is `null` (at most 100 pages).
 

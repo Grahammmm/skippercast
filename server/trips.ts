@@ -497,18 +497,43 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
   return {checked:trips.length,changes:results.filter(r=>r.created).length,delivered:count('delivered'),held:count('held'),in_app:count('in_app')};
 }
 
-/** One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check). The first page reads the bar report. */
+/** SQL: a watch that its owner stopped since the time bound, and that he has not been told of. */
+const UNTOLD="kind='stopped' AND status='pending' AND created_at>=?";
+const untoldSince=(now:number)=>new Date(now-86400000).toISOString();
+/** Who has some, 25 at a time in the order of `first`, his oldest one; `after`: the last `first` that is done. */
+const untoldOwners=async(env:Env,after:number,now:number)=>plugs.memberOf?(await db(env).prepare(`SELECT owner,COUNT(*) AS n,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
+  .bind(untoldSince(now),after).all<{owner:string;n:number;first:number}>()).results:[];
+/** D1 queries of one page of them, of the 50 that a run may make on the free plan; the rest is for the request itself and prune. */
+const UNTOLD_QUERIES=45;
+const STOPPED='stopped:';
+/** The pages after those of the trips: members are told of a watch they stopped, also when no trip of theirs is left. Someone it fails for counts as held, and the others get theirs. */
+async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult>{
+  const owners=await untoldOwners(env,after,now),feeds:FeedCache=new Map();let queries=1,held=0,last=after,next=owners.length===25;
+  for(const {owner,n,first} of owners){
+    // Who he is and his rows; then for each, five at most, the link, the row and the answers.
+    queries+=2+3*Math.min(n,5);if(queries>UNTOLD_QUERIES&&last!==after){next=true;break;}
+    last=first;
+    try{await (await memberWatch(env,owner,[],now,feeds))?.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
+  }
+  await prune(env,now);
+  return {...tally([],[]),held,next_cursor:next?STOPPED+last:null};
+}
+
+/**
+ * One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check). The first page reads the bar report. Behind the last one come
+ * the watches that members have stopped.
+ */
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
-  const now=Date.now();if(!cursor)await refreshBarReport(env,now);
+  const now=Date.now(),behind=/^stopped:(\d+)$/.exec(cursor);if(behind)return checkStopped(env,Number(behind[1]),now);
+  if(!cursor)await refreshBarReport(env,now);
   const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
   const feeds:FeedCache=new Map(),results=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
     if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     results.push(await (watches.get(trip.owner)?.check(trip)??checkTrip(env,trip,now,feeds)));
   }
-  for(const watch of watches.values())await watch?.stopped();
   await prune(env,now);
-  return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:null};
+  return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
 }
 
 /**
@@ -541,7 +566,7 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
 /** Owners with due trips, in pages (the cron producer). */
 export async function ownersWithDueTrips(env:Env,after='',limit=500,now=Date.now()):Promise<string[]>{
   // Members are told of a watch they stopped, also when no other trip of theirs is due.
-  if(plugs.memberOf)return (await db(env).prepare(`SELECT owner FROM (SELECT owner FROM trips WHERE ${DUE} UNION SELECT owner FROM alert_events WHERE kind='stopped' AND status='pending' AND created_at>=?) WHERE owner>? ORDER BY owner LIMIT ?`)
-    .bind(...dueValues(now),new Date(now-86400000).toISOString(),after,limit).all<{owner:string}>()).results.map(r=>r.owner);
+  if(plugs.memberOf)return (await db(env).prepare(`SELECT owner FROM (SELECT owner FROM trips WHERE ${DUE} UNION SELECT owner FROM alert_events WHERE ${UNTOLD}) WHERE owner>? ORDER BY owner LIMIT ?`)
+    .bind(...dueValues(now),untoldSince(now),after,limit).all<{owner:string}>()).results.map(r=>r.owner);
   return (await db(env).prepare(`SELECT DISTINCT owner FROM trips WHERE ${DUE} AND owner>? ORDER BY owner LIMIT ?`).bind(...dueValues(now),after,limit).all<{owner:string}>()).results.map(r=>r.owner);
 }

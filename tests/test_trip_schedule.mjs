@@ -271,6 +271,53 @@ test('news that reached nobody is tried again after half an hour, as the same me
   const never = follow(every(t, t + 5 * HOUR), () => ({notices: [SCA]}), {sent: [first], answer: () => 'failed'}).got; assert.equal(never.filter(m => m.channels.includes('text')).length, 3); assert.deepEqual([never.at(-1).channels, never.at(-1).at >= t + 4 * HOUR], [QUIET, true]);
 });
 
+/** The same trip with nothing but an advisory, and what came of each way. */
+const advised = (answer, {member = ANN, hours = 5, ...rest} = {}) => { const t = pacific(FRI, 9); return follow(every(t, t + hours * HOUR), () => ({notices: [SCA]}), {sent: [row(pacific(THU, 12), 'first')], member, answer, ...rest}); };
+const times = (got, way) => got.filter(m => m.channels.includes(way)).map(m => clockOf(m.at).slice(4));
+
+test('a way that has answered "open" three times for a message is not used again for it; one that failed goes on', () => {
+  const HALVES = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00'], three = HALVES.slice(0, 3);
+  const {got, sent} = advised(() => 'open'); for (const way of ALL) assert.deepEqual(times(got, way), three, way);
+  // It doesn't count as arrived: the last thing he knows is what was said before it, and other news is compared with that.
+  const at = pacific(FRI, 15), [next, ...more] = tripSchedule(check(at, {notices: [SCA, GALE]}, {sent})).messages; assert.deepEqual([next.kind, next.channels, more], ['warning', ALL, []]); assert.match(next.message.full, /NWS Small Craft Advisory, Gale Warning now cover/);
+  assert.equal(tripSchedule(check(at, {}, {sent})).messages.length, 0, 'and what is no longer true is not taken back');
+  // Each way for itself.
+  const mixed = advised((m, way) => way === 'push' ? 'open' : 'failed').got; assert.deepEqual([times(mixed, 'push').length, times(mixed, 'text').length], [3, 3]); assert.ok(times(mixed, 'email').length >= 9 && times(mixed, 'email').at(-1) >= '13:30');
+  // Three answers of "open", whatever stands between them; a text goes three times in all.
+  let n = 0; const turns = advised(() => ['open', 'failed', 'open', 'failed', 'open'][n++] ?? 'failed', {member: {...ANN, channels: ['email']}}).got; assert.deepEqual(times(turns, 'email'), HALVES.slice(0, 5));
+  n = 0; assert.deepEqual(times(advised(() => ['open', 'failed'][n++ % 2], {member: {...ANN, channels: ['text']}}).got, 'text'), three);
+});
+
+test('a try without any answer is none of the three, and one that was never sent is none at all', () => {
+  const t = pacific(FRI, 12), first = row(pacific(THU, 12), 'first'), {key} = tripSchedule(check(t, {notices: [SCA]}, {sent: [first]})).messages[0], tries = (channels, more = {}) => [first, ...[90, 60, 30].map(ago => row(t - ago * MINUTE, 'warning', {notices: [SCA]}, {key, channels, sending: null, ...more}))];
+  const next = (sent, member = ANN, at = t) => tripSchedule(check(at, {notices: [SCA]}, {sent, member})).messages.map(m => [m.key === key, ways(m)]), all = {push: 'open', email: 'open', text: 'open'};
+  assert.deepEqual(next(tries(all)), []); assert.deepEqual(next(tries(all, {sending: t - 90 * MINUTE})), [[true, 'push+email+text']], 'nobody knows whether a sender was called');
+  assert.deepEqual(next(tries(all, {sending: t - 90 * MINUTE}), ANN, t - 5 * MINUTE), [], 'but for half an hour it may have gone');
+  assert.deepEqual(next(tries({}), ANN, t - 29 * MINUTE), [[true, 'push+email+text']], 'at once'); assert.deepEqual(next(tries({text: 'failed'}, {sending: 1}), {...ANN, channels: ['text']}), [], 'a receipt is an answer');
+});
+
+test('email and push do not take over from a text where they have answered "open" three times', () => {
+  const t = pacific(FRI, 12), first = row(pacific(THU, 12), 'first'), {key} = tripSchedule(check(t, {notices: [SCA]}, {sent: [first]})).messages[0];
+  const sent = email => [first, ...[90, 60, 30].map((ago, i) => row(t - ago * MINUTE, 'warning', {notices: [SCA]}, {key, channels: {push: 'open', email, text: i < 2 ? 'open' : 'failed'}}))], next = email => tripSchedule(check(t + MINUTE, {notices: [SCA]}, {sent: sent(email)})).messages.map(ways);
+  assert.deepEqual(next('open'), []); assert.deepEqual(next('failed'), ['email']);
+});
+
+test('an evening message that was only ever answered with "open" is missed, and its apology is not risked twice', () => {
+  const {got, missed} = follow(every(pacific(FRI, 18), pacific(FRI, 23)), steady, {sent: [row(pacific(THU, 12), 'first')], answer: () => 'open'});
+  assert.deepEqual(short(got), ['Fri 18:00 evening push+email+text', 'Fri 18:30 evening push+email+text', 'Fri 19:00 missed push+email+text', 'Fri 19:00 evening push+email+text']); assert.equal(missed.length, 1);
+});
+
+test('"stopped" is at its end when each of his ways is used up, or its day is over', () => {
+  const t = pacific(FRI, 9), key = `trip-1:${SAVED}:stopped`, end = check(t).span.end;
+  const last = (channels, {n = 3, at = t, more = {}, member = ANN} = {}) => { const d = tripSchedule(check(at, {}, {cancelled: true, member, sent: Array.from({length: n}, (_, i) => row(at - (n - i) * 35 * MINUTE, 'stopped', {}, {key, channels, sending: null, ...more}))})); return [d.last ?? false, d.messages.map(ways).join()]; };
+  assert.deepEqual(last({push: 'open', email: 'open'}), [true, '']); assert.deepEqual(last({push: 'open', email: 'open'}, {n: 2}), [false, 'push+email'], 'the third one can still be accepted');
+  assert.deepEqual(last({push: 'open', email: 'failed'}), [false, 'email']); assert.deepEqual(last({push: 'failed', email: 'failed'}), [false, 'push+email']);
+  assert.deepEqual(last({push: 'open', email: 'open'}, {more: {sending: 1}}), [false, 'push+email']); assert.deepEqual(last({}), [false, 'push+email']);
+  const texts = {...ANN, channels: ['text']}, day = {member: texts, more: {trip: 'trip-1'}};
+  assert.deepEqual(last({text: 'open'}, day), [true, '']); assert.deepEqual(last({text: 'failed'}, day), [true, '']); assert.deepEqual(last({text: 'open'}, {...day, more: {sending: 1}, at: pacific(FRI, 0, 40)}), [false, '-'], 'it waits for 5 am');
+  assert.deepEqual(last({push: 'open', email: 'open'}, {n: 1, at: end - 10 * MINUTE}), [true, 'push+email'], 'the last one of the day');
+});
+
 // ---- 6: missed ------------------------------------------------------------------------------------------
 
 test('a missed evening message apologises and moves the renewal 30 days', () => {

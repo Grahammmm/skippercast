@@ -262,6 +262,144 @@ test('while one check is sending, another one of that trip decides nothing: the 
   });
 });
 
+/** So long that a sender would no longer have to answer within the minute; and the environment of a check that stands still that long right after it has written its rows. */
+const STALL = 59990, stalling = (s, ms, then = () => {}) => ({...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { const out = await s.env.DB.batch(list); if (list.some(q => WRITES.test(q.query))) { s.set(s.now + ms); then(); } return out; }}});
+
+test('a message that its own check decides not to send is no message: no try, no slot, no cap, and the next check decides anew at once', async t => {
+  const sends = (s, from) => s.sent.slice(from).filter(m => m.way === 'email').length;
+  await t.test('the second of two, after a slow first one', async t => {
+    const s = world(t, pacific(FRI, 12)); s.member('pat'); await s.tick(); s.set(pacific(FRI, 19)); const before = s.sent.length;
+    s.answer.email = () => { s.set(pacific(FRI, 19) + STALL); return {status: 'accepted', id: 'mail-made-up-' + ++s.n}; };
+    await checkOwnerTrips(s.env, 'pat', s.now); s.answer = {};
+    assert.deepEqual(s.short().slice(1), ['Fri 19:00 missed push+email+text', 'Fri 19:00 evening ']); assert.deepEqual([s.rows().at(-1).sending, sends(s, before)], [null, 1]);
+    assert.deepEqual(s.later.map(m => m.at), [pacific(FRI, 19) + STALL + 1000]); await s.wait();
+    assert.deepEqual(s.short().slice(3), ['Fri 19:01 evening push+email+text']); assert.equal(sends(s, before), 2); assert.deepEqual(s.later, []);
+    await s.run(pacific(DAY, 3)); assert.equal(s.rows().length, 4);
+  });
+  await t.test('an apology: said by the next check, and what is owed for it stays once', async t => {
+    const s = world(t, pacific(FRI, 12)); s.member('pat'); await s.tick(); s.set(pacific(FRI, 19)); const before = s.all();
+    const out = await checkOwnerTrips(stalling(s, STALL), 'pat', s.now); assert.deepEqual([out.delivered, out.held], [0, 0]);
+    assert.deepEqual([s.short().slice(1), s.all() - before, s.owed().length], [['Fri 19:00 missed ', 'Fri 19:00 evening '], 0, 1]);
+    await s.wait(); assert.deepEqual(s.short().slice(3), ['Fri 19:01 missed push+email+text', 'Fri 19:01 evening push+email+text'], 'the texts of the first two count for no cap'); assert.equal(s.owed().length, 1);
+  });
+  await t.test('without a queue the next quarter hour does it, not the next half hour', async t => {
+    const s = world(t, pacific(THU, 12)); s.member('pat'); await checkOwnerTrips({...stalling(s, STALL), TRIP_QUEUE: undefined}, 'pat', s.now); assert.equal(s.all(), 0);
+    await s.tick(pacific(THU, 12, 15)); assert.deepEqual(s.short(), ['Thu 12:00 first ', 'Thu 12:15 first push+email+text']);
+  });
+  await t.test('nor does it count for his other trip in the same run', async t => {
+    const s = world(t, pacific(THU, 6)); s.member('pat'); s.sql.exec('DELETE FROM subscriptions'); s.member('pat', {id: 'trip-2'}); await s.tick();
+    // One more text fits this month, and both trips have good news.
+    const used = s.rows().reduce((n, r) => n + r.segments, 0), one = s.rows()[0].segments; let stood = false;
+    s.sql.prepare("INSERT INTO trip_message(id,owner,trip_id,key,try,kind,at,text,segments,found) VALUES('x','pat','trip-old','k',1,'first',?,'accepted',?,'null')").run(pacific(THU, 1), 60 - used - 3 * one);
+    windy(s, pacific(DAY, 9), 11); await s.tick(pacific(THU, 7)); windy(s, pacific(DAY, 9), 5); s.set(pacific(THU, 8));
+    const slow = {...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { const out = await s.env.DB.batch(list); if (!stood && list.some(q => WRITES.test(q.query))) { stood = true; s.set(s.now + STALL); } return out; }}};
+    await checkOwnerTrips(slow, 'pat', s.now); assert.deepEqual(s.short().slice(-2), ['Thu 08:00 changed ', 'Thu 08:00 changed push+email+text']);
+  });
+  await t.test('it touches only a row that is still its own', async t => {
+    const s = world(t, pacific(THU, 12)); s.member('pat'); await checkOwnerTrips(stalling(s, STALL, () => s.sql.exec('UPDATE trip_message SET sending=sending+1')), 'pat', s.now);
+    assert.deepEqual(s.short(), ['Thu 12:00 first push:open+email:open+text:open']); assert.equal(s.all(), 0);
+  });
+});
+
+/** The environment of a check that has sent and stands still before it writes the answers. */
+const pausing = s => { const at = {}; at.reached = new Promise(go => { at.here = go; }); at.held = new Promise(go => { at.go = go; }); return [{...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { if (list.some(q => ANSWERS.test(q.query))) { at.here(); await at.held; } return s.env.DB.batch(list); }}}, at]; };
+
+test('what he was told last never goes back: the late answers of an older message', async t => {
+  const story = async (t, after) => {
+    const s = world(t, pacific(THU, 12)); s.member('pat'); await s.tick(); s.set(pacific(THU, 13)); windy(s, pacific(DAY, 9), 11);
+    const [env, at] = pausing(s), first = checkOwnerTrips(env, 'pat', s.now); await at.reached;
+    s.alerts = {[ZONE]: GALE}; s.set(pacific(THU, 13, 2)); await after(s); at.go(); await first; return s;
+  };
+  const warned = s => (s.stored('pat').warnings ?? []).join();
+  await t.test('a newer one was told', async t => { const s = await story(t, s => s.again()); assert.deepEqual(s.short().slice(1), ['Thu 13:00 worse push+email+text', 'Thu 13:02 warning push+email+text']); assert.equal(warned(s), 'Gale Warning'); });
+  await t.test('a newer one reached nobody: then the older one is the last he was told', async t => {
+    const s = await story(t, async s => { s.pushStatus = 400; s.answer = {text: () => ({status: 'failed'}), email: () => ({status: 'failed'})}; await checkOwnerTrips(s.env, 'pat', s.now); });
+    assert.equal(warned(s), ''); assert.equal(s.stored('pat').checked_at, new Date(pacific(THU, 13)).toISOString());
+  });
+  await t.test('he is no member any more, and a free alert was the newer one', async t => {
+    const s = await story(t, async s => { s.people = {}; await s.again(); }); assert.equal(s.said('pat').length, 1); assert.equal(warned(s), 'Gale Warning');
+  });
+});
+
+// ---- every state a row can have ----
+
+/**
+ * The rule in words. A row is one try by one way. What is known of it, and what follows:
+ *   never sent   its check decided so: as if there were no row
+ *   waits        a text for 5 am: goes as soon as it may, and has not been tried
+ *   no answer    a check began to send it, and nobody knows what came of it. For a minute that check may be at it, and nobody else speaks for the trip. For half an
+ *                hour it may have arrived. Then it goes again, as often as it takes, an apology too. It may have cost a text. It ends nothing
+ *   open         a sender was called and could not say. For half an hour it may have arrived, an apology for good. Three of them and this way is used up. It may have cost a text
+ *   accepted     it arrived. Never again
+ *   failed       it did not arrive. Again after half an hour; three texts and no more. It cost nothing
+ * A receipt is an answer, also when our own is not written yet. "Stopped" ends with one accepted, or with the last try he can get, if a sender was called and could not say.
+ */
+const WALK = {
+  'never sent': {row: {state: null}, again: 0, uses: false, cap: false, ends: false}, waits: {row: {state: 'held'}, again: 0, uses: false, cap: false, ends: false},
+  'no answer': {row: {state: 'open', sending: true}, again: 30, uses: false, cap: true, ends: false, holds: true}, open: {row: {state: 'open'}, again: 30, apology: Infinity, uses: true, cap: true, ends: true},
+  accepted: {row: {state: 'accepted'}, again: Infinity, cap: true, ends: true, at: 'once'}, 'accepted, by a receipt before our answer': {row: {state: 'accepted', sending: true}, again: Infinity, cap: true, ends: true, at: 'once', holds: true},
+  failed: {row: {state: 'failed'}, again: 30, uses: 'text', cap: false, ends: false}, 'failed, by a receipt before our answer': {row: {state: 'failed', sending: true}, again: 30, uses: 'text', cap: false, ends: false, holds: true},
+};
+test('every state a row can have, against every question that is asked of it', async t => {
+  const {stopWatching} = await import('../server/trip-page.ts'), T = pacific(FRI, 19, 30), AGES = [.2, 2, 29, 31]; let walked = 0;
+  for (const way of ALL) {
+    const s = world(t, pacific(FRI, 12), {pat: {channels: [way]}}); s.member('pat'); await s.tick();
+    // One real row of each kind, to copy.
+    s.sql.exec('UPDATE trips SET page_id=NULL'); const by = {push: null, email: null, text: null, [way === 'email' ? 'push' : 'email']: 'accepted'}, first = {...s.rows()[0], ...by}, blank = s.sql.prepare('SELECT * FROM trips').get(), quiet = {...s.alerts}, copies = {};
+    const put = (table, row) => s.sql.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
+    const reset = (enabled = 1) => { for (const table of ['trip_message', 'trip_remedy', 'alert_events', 'trips']) s.sql.exec('DELETE FROM ' + table); put('trips', {...blank, enabled, page_id: 'A'.repeat(16)}); s.alerts = {...quiet}; s.later.length = s.queued.length = 0; s.set(T); };
+    const told = () => put('trip_message', first), evening = () => put('trip_message', {...first, id: 'e', key: 'evening', kind: 'evening', at: pacific(FRI, 18)}), advise = (...events) => { s.alerts = {[ZONE]: events.map(e => notice(e, ZONE, pacific(DAY, 5), pacific(DAY, 20)))}; };
+    const KINDS = {warning: () => { reset(); told(); evening(); advise('Small Craft Advisory'); }, missed: () => { reset(); told(); }, stopped: async () => { reset(); told(); await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), T - 3 * HOUR); }};
+    const run = async () => { const n = s.all(); await checkOwnerTrips(s.env, 'pat', s.now); return s.all() - n; }, of = kind => s.rows().filter(r => r.kind === kind);
+    for (const [kind, begin] of Object.entries(KINDS)) { await begin(); await run(); [copies[kind]] = of(kind); assert.ok(copies[kind], kind); if (kind === 'missed') copies.evening = {...of('evening')[0], ...by}; }
+    /** `n` tries in that state, the last one `age` minutes ago. */
+    const tries = (kind, {state, sending = false}, age, n = 1) => { for (let i = n; i--;) { const at = T - (age + 31 * i) * MINUTE; put('trip_message', {...copies[kind], id: kind + i, try: n - i, at, push: null, email: null, text: null, [way]: state, sending: sending ? at : null}); } };
+    for (const [name, {row, again, apology = again, uses, cap, ends, at, holds}] of Object.entries(WALK)) {
+      if (row.state === 'held' && way !== 'text') continue;
+      const why = (...rest) => { walked++; return [way, name, ...rest].join(', '); }, busy = age => Boolean(holds) && age < 1;
+      for (const age of AGES) for (const kind of ['warning', 'missed', 'stopped']) {
+        await KINDS[kind](); if (kind === 'missed') put('trip_message', {...copies.evening, id: 'late'}); tries(kind, row, age); const wait = kind === 'missed' ? apology : again;
+        await run(); assert.equal(of(kind).length - 1, Number(!busy(age) && age >= wait), why(kind, age, 'goes again'));
+        assert.equal(s.later.length, Number(busy(age)), why(kind, age, 'holds the trip up'));
+      }
+      // Another warning beside it: only a check that may be at it is waited for.
+      for (const age of AGES) { await KINDS.warning(); tries('warning', row, age); advise('Small Craft Advisory', 'Gale Warning'); assert.equal(await run() > 0, !busy(age), why(age, 'other news')); }
+      // Three of them. Accepted stands once: after it there is no other.
+      const spent = uses === true || uses === way;
+      if (at !== 'once') { await KINDS.warning(); tries('warning', row, 31, 3); await run(); assert.equal(of('warning').length - 3, Number(!spent), why('three times')); }
+      if (way === 'text') {
+        // Three texts today, of something that says nothing of the trip; then news that a cap may hold back: the sky clears.
+        reset(); s.set(pacific(FRI, 16)); told(); put('trip_message', {...first, id: 'w', key: 'w', kind: 'worse', at: pacific(FRI, 12, 5), text: null, email: 'accepted', found: JSON.stringify({...JSON.parse(first.found), assessment: {...JSON.parse(first.found).assessment, call: {...JSON.parse(first.found).assessment.call, result: 'above'}}})});
+        for (const i of [1, 2, 3]) put('trip_message', {...first, id: 'x' + i, key: 'x' + i, kind: 'missed', at: pacific(FRI, 13, i), text: row.state, sending: row.sending ? pacific(FRI, 13, i) : null});
+        s.sql.exec("DELETE FROM trip_message WHERE id='" + first.id + "'"); assert.equal(await run(), Number(!cap), why('counts for the cap'));
+      }
+      // "Stopped": whatever goes now fails, so only what stands there can end it.
+      s.pushStatus = 400; s.answer = {text: () => ({status: 'failed'}), email: () => ({status: 'failed'})};
+      const status = () => s.said('pat')[0].status, end = Boolean(ends);
+      for (const [n, day, expected] of [[1, false, at === 'once'], [3, false, at === 'once' || end && spent], [1, true, end]]) if (n === 1 || at !== 'once') {
+        await KINDS.stopped(); if (day) s.sql.prepare('UPDATE alert_events SET created_at=?').run(new Date(T - 23.75 * HOUR).toISOString());
+        const key = `trip-pat:${Date.parse(s.said('pat')[0].created_at)}:stopped`; tries('stopped', row, 31, n); s.sql.prepare("UPDATE trip_message SET key=? WHERE kind='stopped'").run(key);
+        await run(); assert.equal(status(), expected ? 'delivered' : 'pending', why('stopped', n, day ? 'the end of its day' : 'its day goes on'));
+      }
+      s.pushStatus = 201; s.answer = {};
+    }
+    // Was he told? By our answer, a receipt before it, and what was said after it.
+    if (way !== 'push') for (const answer of ['accepted', 'open', 'failed', 'an error']) for (const receipt of [null, 'accepted', 'failed']) for (const newer of [null, 'accepted', 'open', 'failed', 'never sent', 'no answer']) {
+      await KINDS.warning(); s.sql.exec("UPDATE trips SET last_assessment='before'"); const went = state => state === 'accepted' || state === 'open';
+      s.answer[way] = async ({ref}) => {
+        if (receipt) assert.equal(await tripReceipt(s.env, {channel: way, id: 'made-up-id-' + ++s.n, ref}, receipt, s.now), 'settled');
+        if (newer) put('trip_message', {...copies.warning, id: 'newer', key: 'newer', at: T, push: null, email: null, text: null, [way]: newer === 'never sent' ? null : newer === 'no answer' ? 'open' : newer, sending: newer === 'no answer' ? T : null});
+        if (went(newer)) s.sql.exec("UPDATE trips SET last_assessment='newer'");
+        if (answer === 'an error') throw Error('made up'); return answer === 'failed' ? {status: answer} : {status: answer, id: 'made-up-id-' + s.n};
+      };
+      await run(); const stands = receipt ?? (answer === 'an error' ? 'open' : answer), kept = s.sql.prepare('SELECT last_assessment FROM trips').get().last_assessment; walked++;
+      assert.equal(kept === 'before' || kept === 'newer' ? kept : 'this one', went(newer) ? 'newer' : went(stands) ? 'this one' : 'before', [way, answer, receipt, newer].join(', '));
+    }
+    s.sql.exec('DELETE FROM trips'); t.mock.timers.reset(); t.mock.restoreAll();
+  }
+  t.diagnostic(walked + ' cells');
+});
+
 // ---- the ways out ----------------------------------------------------------------------------------------------------
 
 test('a text that fails late calls the check at once, and email and push take over within 10 minutes', async t => {
@@ -497,19 +635,29 @@ test('"stopped" without an answer stays owed: tried by the rules of every messag
     await s.run(pacific(FRI, 12, 45)); assert.equal(status(s), 'pending'); await s.run(pacific(FRI, 18));
     assert.deepEqual(s.short().slice(1), ['12:00', '12:30', '13:00'].map(at => `Fri ${at} stopped text:open`)); assert.equal(status(s), 'delivered');
   });
-  await t.test('the third one stops before its answers: the next check ends it', async t => {
+  await t.test('the third one stops before its answers: that is no answer, so there is another', async t => {
     const s = world(t, pacific(THU, 12), {pat: {channels: ['text']}}); s.member('pat'); await s.tick(); s.set(pacific(FRI, 12)); await stopped(s); s.answer.text = () => open('SM-made-up-' + ++s.n); await s.run(pacific(FRI, 12, 45));
     s.set(pacific(FRI, 13)); await assert.rejects(checkOwnerTrips(stopping(s, ANSWERS)[0], 'pat', s.now), /stopped/); assert.equal(status(s), 'pending');
-    await s.tick(pacific(FRI, 13, 15)); assert.equal(status(s), 'delivered'); assert.equal(s.rows().length, 4);
+    await s.tick(pacific(FRI, 13, 15)); assert.equal(status(s), 'pending'); await s.run(pacific(DAY, 5, 15));
+    assert.deepEqual(s.short().slice(1), ['Fri 12:00 stopped text:open', 'Fri 12:30 stopped text:open', 'Fri 13:00 stopped text:open', 'Fri 21:00 stopped text:held', 'Sat 05:00 stopped text:open'], 'three texts that day may have gone'); assert.equal(status(s), 'delivered');
+  });
+  await t.test('three checks that stop before a sender is called do not end it', async t => {
+    const s = world(t, pacific(THU, 12), {pat: {channels: ['text']}}); s.member('pat'); await s.tick(); s.set(pacific(FRI, 12)); await stopped(s); const before = s.all();
+    for (const at of [pacific(FRI, 12, 1), pacific(FRI, 12, 31), pacific(FRI, 13, 1)]) { s.set(at); await assert.rejects(checkOwnerTrips(stopping(s, WRITES, true)[0], 'pat', s.now), /stopped/); }
+    s.set(pacific(FRI, 13, 15)); await s.run(pacific(FRI, 23)); assert.deepEqual([s.all() - before, status(s)], [0, 'pending']); await s.run(pacific(DAY, 5)); assert.deepEqual([s.all() - before, status(s)], [1, 'delivered']);
   });
   await t.test('all of them failed: it stays owed, and is not called told', async t => {
     const s = world(t, pacific(THU, 12), {pat: {channels: ['text']}}); s.member('pat'); await s.tick(); await stopped(s); s.answer.text = () => ({status: 'failed'}); await s.run(pacific(FRI, 14));
     assert.deepEqual([s.rows().length, status(s)], [4, 'pending']);
   });
-  await t.test('an email that is never answered ends with the day', async t => {
+  await t.test('an email that is never answered goes three times, and that is the end of it', async t => {
     const s = world(t, pacific(THU, 12), {pat: {channels: ['email']}}); s.member('pat'); await s.tick(); await stopped(s); s.answer.email = () => open('mail-made-up-' + ++s.n);
-    await s.run(pacific(FRI, 11, 30)); assert.equal(status(s), 'pending'); await s.tick(pacific(FRI, 11, 45)); assert.equal(status(s), 'delivered');
-    const n = s.rows().length; await s.run(pacific(FRI, 15)); assert.equal(s.rows().length, n); assert.ok(s.rows().slice(2).every((r, i) => r.at - s.rows()[i + 1].at >= 30 * MINUTE));
+    await s.run(pacific(THU, 13)); assert.equal(status(s), 'pending'); await s.run(pacific(FRI, 15)); assert.equal(status(s), 'delivered');
+    assert.deepEqual(s.short().slice(1), ['12:15', '12:45', '13:15'].map(at => `Thu ${at} stopped email:open`));
+  });
+  await t.test('its day is over before that', async t => {
+    const s = world(t, pacific(THU, 12), {pat: {channels: ['email']}}); s.member('pat'); await s.tick(); await stopped(s); s.set(pacific(FRI, 11, 15)); s.answer.email = () => open('mail-made-up-' + ++s.n);
+    await s.tick(pacific(FRI, 11, 15)); assert.equal(status(s), 'pending'); await s.run(pacific(FRI, 15)); assert.equal(status(s), 'delivered'); assert.equal(s.rows().length, 3);
   });
   await t.test('six at once: the ones without an answer do not keep the sixth from its turn', async t => {
     const s = world(t, pacific(THU, 12), {pat: {channels: ['email']}}), ids = ['a', 'b', 'c', 'd', 'e', 'f']; for (const id of ids) { s.sql.exec('DELETE FROM subscriptions'); s.member('pat', {id}); }
@@ -568,6 +716,35 @@ test('the manual job checks a member\'s trips by the schedule too', async t => {
   const s = world(t, pacific(THU, 12)); s.member('pat'); s.trip('ned', DAY, 6, 13, OWN);
   const result = await checkTrips(s.env); assert.deepEqual([result.checked, result.delivered], [2, 2]);
   assert.deepEqual([s.short(), s.said('pat').length, s.said('ned').length], [['Thu 12:00 first push+email+text'], 0, 1]);
+});
+
+test('the manual job tells who has stopped a watch, also when no trip of his is left', async t => {
+  /** All pages, each with its database calls. */
+  const job = async s => { const pages = []; let cursor = ''; do { let calls = 0; const DB = {prepare: q => { calls++; return s.env.DB.prepare(q); }, batch: list => { calls -= list.length - 1; return s.env.DB.batch(list); }}, page = await checkTrips({...s.env, TRIP_QUEUE: undefined, DB}, cursor); pages.push({...page, calls}); cursor = page.next_cursor; assert.ok(cursor === null || cursor.length <= 50); assert.ok(pages.length < 60); } while (cursor); return pages; };
+  const remove = async (s, owner, id = 'trip-' + owner) => assert.equal((await call(s, owner, 'DELETE', '/api/trips', {id})).status, 200), stops = (s, owner) => s.short(owner).filter(r => /stopped/.test(r));
+  await t.test('no trip left, one still there, and a trip that was only switched off', async t => {
+    const s = world(t, pacific(THU, 12), {pat: {}, ann: {}, bea: {}}); for (const owner of ['pat', 'ann', 'bea']) s.member(owner); s.trip('ned', DAY, 6, 13, OWN); s.sql.exec("INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,created_at) SELECT 'second',owner,region,point,species,date,start_hour,end_hour,created_at FROM trips WHERE owner='ann'"); await job(s);
+    await remove(s, 'pat'); await remove(s, 'ann'); await remove(s, 'ned'); const {stopWatching} = await import('../server/trip-page.ts'); await stopWatching(s.env, s.sql.prepare("SELECT * FROM trips WHERE owner='bea'").get(), s.now);
+    const before = s.all(); s.set(s.now + TICK); await job(s); for (const owner of ['pat', 'ann', 'bea']) assert.deepEqual([stops(s, owner), s.said(owner).map(e => e.status)], [['Thu 12:15 stopped push+email'], ['delivered']], owner);
+    assert.equal(s.all() - before, 6); s.set(s.now + TICK); await job(s); assert.equal(s.all() - before, 6, 'once'); assert.equal(s.rows('ned').length, 0);
+  });
+  await t.test('one that fails is tried again after half an hour, for its day', async t => {
+    const s = world(t, pacific(THU, 12), {pat: {channels: ['email']}}); s.member('pat'); await job(s); await remove(s, 'pat'); s.answer.email = () => ({status: 'failed'}); await job(s); await job(s); assert.equal(stops(s, 'pat').length, 1);
+    s.set(s.now + 2 * TICK); await job(s); assert.equal(stops(s, 'pat').length, 2); s.set(pacific(FRI, 12, 1)); assert.equal((await job(s)).length, 1, 'then nobody is looked for');
+  });
+  await t.test('many of them: page by page, no page with more calls than a run may make, and nobody is left out', async t => {
+    const owners = Array.from({length: 30}, (_, i) => 'p' + String(i).padStart(2, '0')), s = world(t, pacific(THU, 12), Object.fromEntries(owners.map(o => [o, {}])));
+    for (const [i, owner] of owners.entries()) { s.phone(owner); for (let n = i % 7 ? 1 : 5; n--;) s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,'stopped','We have stopped.',?)").run(owner + n, owner + '-trip-' + n, owner, new Date(s.now).toISOString()); }
+    const pages = await job(s); assert.ok(pages.length > 2 && Math.max(...pages.map(p => p.calls)) <= D1_QUERIES, String(pages.map(p => p.calls))); t.diagnostic('calls by page: ' + pages.map(p => p.calls));
+    for (const [i, owner] of owners.entries()) assert.equal(stops(s, owner).length, i % 7 ? 1 : 5, owner);
+    // The same when none of them can be told: they stay owed, and the pages still go on to the last one.
+    s.sql.exec("DELETE FROM trip_message; UPDATE alert_events SET status='pending'"); s.pushStatus = 400; s.answer = {email: () => ({status: 'failed'})}; await job(s);
+    for (const [i, owner] of owners.entries()) assert.equal(stops(s, owner).length, i % 7 ? 1 : 5, owner);
+  });
+  await t.test('one whose member question fails does not keep the others from theirs, and the job says so', async t => {
+    const s = world(t, pacific(THU, 12), {ann: {}, pat: {}}); for (const owner of ['ann', 'pat']) { s.member(owner); await remove(s, owner); } const {memberOf} = plugs; plugs.memberOf = async (env, owner, now) => { if (owner === 'ann') throw Error('no row for ' + NUMBER); return memberOf(env, owner, now); };
+    const pages = await job(s); assert.equal(stops(s, 'pat').length, 1); assert.equal(pages.reduce((n, p) => n + p.held, 0), 1); assert.ok(!s.logs.join().includes(NUMBER)); assert.equal(s.said('ann')[0].status, 'pending');
+  });
 });
 
 test('the rows outlive the 90 days and the trip; they go with the account', async t => {
