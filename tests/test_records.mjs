@@ -419,7 +419,9 @@ test('a late answer of an older message does not say that its words were the las
   await t.test('a newer message is out', async t => {
     const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent;
     s.wind = () => 20; await s.tick(s.now + QUARTER); const told = s.rows('trips')[0].last_assessment; assert.equal(s.rows('alert_events').at(-1).status, 'delivered');
-    old.answer(201); await done; assert.equal(s.rows('trips')[0].last_assessment, told); assert.equal(s.rows('alert_events')[0].status, 'delivered', 'it did arrive');
+    s.set(s.now + 60000); old.answer(201); await done; assert.equal(s.rows('trips')[0].last_assessment, told); assert.equal(s.rows('alert_events')[0].status, 'delivered', 'it did arrive');
+    const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts'), trip = s.sql.prepare('SELECT * FROM trips').get();
+    assert.equal((await pageData(s.env, trip, regionById(trip.region), s.now)).told.within, false, 'and the trip page quotes the newer one');
     // The weather is again what the old message said: he read the newer one last.
     s.wind = () => 5; const n = s.pushes.length; await s.tick(s.now + QUARTER); assert.equal(s.pushes.length, n + 1);
   });
