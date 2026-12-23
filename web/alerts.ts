@@ -73,10 +73,10 @@ export type AlertForm = {date: string; point: string; start_hour: number; end_ho
 /** POST /api/trips's body: the form, the region, the species and the saved boat when there is one. */
 export const tripBody = (form: AlertForm, region: string, species: string, boat: TripBoat | null) => ({...form, region, species, ...(boat ? {boat} : {})});
 
-/** The trip dates the server accepts: today to seven calendar days ahead in the region's zone (server/trips.ts plusDays). */
+/** The trip dates the server accepts: today to 90 calendar days ahead in the region's zone (server/trips.ts DAYS_AHEAD). */
 export const dateRange = (timeZone: string, now: number = Date.now()): {min: string; max: string} => {
   const min = new Intl.DateTimeFormat('en-CA', {timeZone}).format(new Date(now));
-  return {min, max: new Date(Date.parse(min + 'T12:00:00Z') + 7 * 86400000).toISOString().slice(0, 10)};
+  return {min, max: new Date(Date.parse(min + 'T12:00:00Z') + 90 * 86400000).toISOString().slice(0, 10)};
 };
 
 /** A real calendar date within the same inclusive range used on Save. */
@@ -102,7 +102,9 @@ export function formProblem(form: AlertForm, range: {min: string; max: string}, 
 export const comfortBody = (region: string, rating: number, phase: string) =>
   ({region, rating, phase, wind: null, sea: null, period: null, heading: null, point: null});
 
-export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; wind_limit?: number; gust_limit?: number; sea_limit?: number; targets?: unknown; plan?: unknown};
+export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; wind_limit?: number; gust_limit?: number; sea_limit?: number; targets?: unknown; plan?: unknown;
+  /** Only on a trip over 72 hours ahead, which is not checked yet: its highest numbers now, blank where the forecast does not reach that day; null when it can't be read. */
+  forecast?: {wind: number | null; gust: number | null; sea: number | null} | null};
 /** What a saved trip lets the form reuse. `omitted` names what was left out, in order: area, species, hours, limits. */
 export type ReuseOmission = 'area' | 'species' | 'hours' | 'limits';
 export type Reuse = {fields: Partial<Omit<AlertForm, 'date'>>; species: string | null; omitted: ReuseOmission[]};

@@ -88,8 +88,9 @@ test('a finalized mixed 201/503 alert is due until just the phone recovers', asy
   assert.equal(f.pushes.at(-1).eventId, before.id);
   assert.match(f.pushes.at(-1).body, /recheck current conditions/i);
   assert.doesNotMatch(f.pushes.at(-1).body, /Day-before assessment|unverified/i, 'retry does not replay old forecast text');
-  assert.deepEqual(await f.dueOwners(), []);
-  assert.equal((await f.check(FINAL + 2 * HOUR)).checked, 0);
+  assert.deepEqual(await f.dueOwners(), [f.owner], 'checked until the trip ends');
+  assert.equal((await f.check(FINAL + 2 * HOUR)).changes, 0);
+  assert.equal(f.pushes.length, 4, 'nothing more to say');
 });
 
 test('manual checks retry a read alert without reopening it and stop at three attempts', async t => {
@@ -100,7 +101,7 @@ test('manual checks retry a read alert without reopening it and stop at three at
   await f.manual(FINAL + HOUR);
   assert.deepEqual(f.devices().slice(3).sort(), ['phone', 'uncertain']);
   await f.manual(FINAL + 2 * HOUR);
-  assert.equal((await f.manual(FINAL + 3 * HOUR)).checked, 0);
+  assert.equal((await f.manual(FINAL + 3 * HOUR)).changes, 0);
   assert.deepEqual(f.devices().slice(5), ['phone']);
   assert.deepEqual(f.receipts('uncertain'), ['failed', 'uncertain']);
   assert.deepEqual(f.receipts('phone'), ['failed', 'failed', 'failed']);
@@ -128,7 +129,9 @@ test('positive control: a lone pending 503 still recovers on the next check', as
 test('finalized alerts outside the retry window are not replayed', async t => {
   const f = setup(t, {home: [201], phone: [503, 201]});
   await f.check(FINAL);
-  assert.equal((await f.manual(FINAL + 25 * HOUR)).checked, 0);
-  assert.deepEqual(await f.dueOwners(), []);
+  assert.equal((await f.manual(FINAL + 25 * HOUR)).changes, 0);
+  assert.equal(f.pushes.length, 2);
+  t.mock.timers.setTime(FINAL + 72 * HOUR);
+  assert.deepEqual(await f.dueOwners(), [], 'days after the trip its owner is no longer queued');
   assert.deepEqual(f.receipts('phone'), ['failed']);
 });

@@ -134,6 +134,7 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     if (u === REGION.daily_feed) return Response.json({});
     if (u.startsWith('https://api.weather.gov/alerts/active?zone=')) return Response.json({features: []});
     if (u === ENDPOINT) { pushes.push({headers: new Headers(init.headers), body: new Uint8Array(await new Response(init.body).arrayBuffer())}); return new Response(null, {status: 201}); }
+    if (u === 'https://www.weather.gov/source/pqr/barcams/AllBars.xml') return new Response('no', {status: 503}); // the Coast Guard's file is not there: the trip is checked all the same
     unexpected.push(u);
     return new Response('{}', {status: 404});
   };

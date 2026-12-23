@@ -162,7 +162,7 @@ test('invalid date, area and hours stay blank, explain why and cannot Save; late
   const app = await fixture(t, {date: '2026-11-29', port: false, badHours: true, target: 'lingcod'});
   const {page, cta, dialog, field, menu, save} = app;
   await cta.click();
-  await expect(dialog.getByText('Choose a date from today to seven days ahead.', {exact: false})).toBeVisible();
+  await expect(dialog.getByText('Choose a date from today to 90 days ahead.', {exact: false})).toBeVisible();
   await expect(dialog.getByText('Choose a forecast area for this window.', {exact: false})).toBeVisible();
   await expect(dialog.getByText('Choose whole local hours for this window.', {exact: false})).toBeVisible();
   for (const name of ['date', 'point', 'start_hour', 'end_hour']) await expect(field(name)).toHaveValue('');

@@ -141,7 +141,7 @@ test('pending rules are quiet; a failed load says so once for the sheet, not per
 // carry aria-invalid and aria-describedby pointing at the one rendered message; any bug that leaves the hours unmarked, marks them for
 // another problem or a request failure, or leaves the marks after a correction, fails here.
 const WINDOW = 'The window must end after it starts.';
-const DATE_PROBLEM = 'Choose a date from today to seven days ahead.';
+const DATE_PROBLEM = 'Choose a date from today to 90 days ahead.';
 const named = (root, name) => {
   const n = all(root, c => c.attrs.name === name)[0];
   assert.ok(n, `control ${name} is rendered`);
