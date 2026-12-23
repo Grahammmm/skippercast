@@ -231,10 +231,9 @@ export async function authRoute(request:Request,{path,db,rp,body,json,current}:A
   return null;
 }
 
-/** Everything an account owns outside the trip tables, for export and deletion. */
+/** Everything an account owns outside the trip tables, for export. Deletion: server/records.ts. */
 export async function exportAccount(db:D1Database,userId:string){
   return {user:await db.prepare('SELECT id,created_at,display_name FROM users WHERE id=?').bind(userId).first(),
     passkeys:(await db.prepare('SELECT id,transports,created_at,last_used_at FROM passkeys WHERE user_id=?').bind(userId).all()).results,
     sessions:(await db.prepare('SELECT created_at,expires_at,user_agent FROM sessions WHERE user_id=?').bind(userId).all()).results};
 }
-export const deleteAccountStatements=(db:D1Database,userId:string):D1PreparedStatement[]=>['passkeys','sessions','auth_challenges'].map(t=>db.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(userId)).concat(db.prepare('DELETE FROM users WHERE id=?').bind(userId));

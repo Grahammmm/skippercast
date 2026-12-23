@@ -24,6 +24,7 @@ import {ContactView} from './contact.tsx';
 import {FunnelView} from './funnel.tsx';
 import {RulesView} from './rules.tsx';
 import {PostsView} from './posts.tsx';
+import {HoldsView} from './holds.tsx';   // K-10
 import {FLEET_COPY} from './fleet-copy.ts';
 import {FleetReviewView} from './fleet-review.tsx';
 import {FleetVessels, FleetVesselView} from './fleet-vessels.tsx';
@@ -112,6 +113,7 @@ export function App() {
           : shown.view === 'skippers' ? <Skippers />
           : shown.view === 'contact' ? <ContactView id={shown.arg} />
           : shown.view === 'funnel' ? <FunnelView />
+          : shown.view === 'holds' ? <HoldsView />
           : shown.view === 'rules' ? <RulesView jurisdiction={shown.arg} />
           : <PostsView />}
       </main>

@@ -22,6 +22,9 @@ export const trips=sqliteTable('trips',{
   pageId:text('page_id'),
   // 0027: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
   pageKept:text('page_kept'),
+  // 0029 (K-10): the version of the terms its owner had ticked when he saved or last changed it; then its record stays four years (server/records.ts).
+  // Null: saved before, so 90 days, as its owner was told.
+  termsVersion:text('terms_version'),
 },t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
@@ -95,12 +98,24 @@ export const accountEmail=sqliteTable('account_email',{
 export const emailLinks=sqliteTable('email_links',{
   id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
-// 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
+// 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts, server/records.ts). When the account closes, account becomes a
 // random id and closed_at is set; the row goes four years later.
 export const termsAcceptance=sqliteTable('terms_acceptance',{
   id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
   language:text('language').notNull(),acceptedAt:text('accepted_at').notNull(),closedAt:text('closed_at'),
 },t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
+
+// 0029 (K-10): what stays of a deleted trip or a closed account (server/records.ts). account: the owner while he has the account, then the closed
+// account's random id. source: the table the row was in; body: what is kept of it, JSON. Read only by the owner's export and by the admin's hold.
+export const keptRecords=sqliteTable('kept_records',{
+  id:text('id').primaryKey(),account:text('account').notNull(),tripId:text('trip_id').notNull(),source:text('source').notNull(),
+  body:text('body').notNull(),keepUntil:text('keep_until').notNull(),
+},t=>[index('kept_account').on(t.account),index('kept_trip').on(t.tripId),index('kept_until').on(t.keepUntil)]);
+// 0029: an admin's hold on a trip or an account (server/incident-holds.ts). While lifted_at is null no record of it is deleted.
+export const incidentHolds=sqliteTable('incident_holds',{
+  id:text('id').primaryKey(),tripId:text('trip_id'),account:text('account'),reason:text('reason').notNull(),
+  setBy:text('set_by').notNull(),setAt:text('set_at').notNull(),liftedBy:text('lifted_by'),liftedAt:text('lifted_at'),liftReason:text('lift_reason'),
+},t=>[index('hold_trip').on(t.tripId),index('hold_account').on(t.account)]);
 
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.

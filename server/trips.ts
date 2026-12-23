@@ -14,7 +14,8 @@ import type {BarState} from './bar-report.ts';
 import {regions,deployment,regionById} from './config.ts';
 import {db,hash} from './http.ts';
 import {ClientError} from './errors.ts';
-import {pruneTerms,TICKED,untilTicked} from './terms.ts';
+import {TICKED,untilTicked} from './terms.ts';
+import {pruneRecords} from './records.ts';
 import {TRIP_TERMS} from '../web/trip-page-terms.ts';
 import type {Env} from './env.ts';
 import type {TripRow,AlertEventRow,SubscriptionRow,ExternalJSON,Region} from './types.ts';
@@ -231,15 +232,14 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
   }
   return result;
 }
-// Retention: expired rate-limit rows, sessions, sign-in challenges and email links, 90-day
-// trips/events/receipts, 365-day feedback, terms ticks four years after the account closed.
+// Retention: expired rate-limit rows, sessions, sign-in challenges and email links, 365-day feedback, and
+// trips with their messages: 90 days, or four years where they are a record (server/records.ts).
 // Runs from the Cloudflare cron (scheduled) and after each job page, so it never
 // depends on the GitHub Actions chain alone.
 export async function prune(env:Env,now=Date.now()):Promise<void>{
-  const cutoff=new Date(now-90*86400000).toISOString();
   await db(env).batch([db(env).prepare('DELETE FROM request_limits WHERE expires_at<?').bind(Math.floor(now/1000)),
-    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM email_links WHERE expires_at<?').bind(Math.floor(now/1000)),pruneTerms(db(env),now),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
-    db(env).prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE created_at<?)').bind(cutoff),db(env).prepare('DELETE FROM alert_events WHERE created_at<?').bind(cutoff),db(env).prepare('UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND trips.date<?)').bind(cutoff.slice(0,10)),db(env).prepare('DELETE FROM trips WHERE date<?').bind(cutoff.slice(0,10))]);
+    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM email_links WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
+    ...pruneRecords(db(env),now)]);
 }
 export async function scheduledPrune(env:Env):Promise<'ok'|'failed'|'no-db'>{
   if(!env?.DB)return 'no-db';

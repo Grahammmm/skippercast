@@ -194,6 +194,11 @@ export const getContact = (id: string): Promise<ContactDetail> => call(`/api/adm
 export const setBlocked = (id: string, blocked: boolean): Promise<{status: string}> => postJson(`/api/admin/contacts/${encodeURIComponent(id)}/block`, {blocked});
 export const getFunnel = (days: 7 | 30): Promise<Funnel> => call(`/api/admin/funnel?days=${days}`);
 export const subscribeWebhooks = (): Promise<{subscribed: boolean; fields: string}> => postJson('/api/admin/meta/subscribe', {});   // TA-S6
+// ---- K-10: incident holds (server/incident-holds.ts) ----
+export interface Hold {id: string; trip_id: string | null; account: string | null; account_closed: boolean; reason: string; set_by: string; set_at: string; lifted_by: string | null; lifted_at: string | null; lift_reason: string | null}
+export const getHolds = (): Promise<{holds: Hold[]}> => call('/api/admin/holds');
+export const placeHold = (hold: Record<string, string>): Promise<{hold: Hold}> => postJson('/api/admin/holds', hold);
+export const liftHold = (id: string, reason: string): Promise<{hold: Hold}> => postJson(`/api/admin/holds/${encodeURIComponent(id)}/lift`, {reason});
 export const getPosts = (status: string, kind: string, cursor?: string | null): Promise<PostsPage> => call(postsPath(status, kind, cursor));
 export const getPost = (id: string): Promise<Post> => call<{post: Post}>(`/api/admin/posts/${encodeURIComponent(id)}`).then(r => r.post);
 export const publishPost = (id: string): Promise<PostActionResult> => postJson(`/api/admin/posts/${encodeURIComponent(id)}/publish`, {});

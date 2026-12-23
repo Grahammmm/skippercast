@@ -16,6 +16,7 @@ import {sourceStation,stationClock} from '../web/station-label.ts';
 import {shortDate} from './advisor/pages/render.ts';
 import {FT_PER_M,KN_PER_MS} from './units.js';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
+import {TERMS_NOW} from './records.ts';
 import type {Env} from './env.ts';
 import type {ExternalJSON,ForecastPoint,Region,TripRow} from './types.ts';
 
@@ -157,5 +158,5 @@ export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1P
 
 /** The owner stops the watch (the page's cancel, and K-08's confirm link). The trip is kept. One that has ended stays as it is. */
 export async function stopWatching(env:Env,trip:TripRow,now:number):Promise<void>{
-  await db(env).batch([await stoppedRecord(env,trip,now),db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=? WHERE "+STILL_WATCHED).bind(new Date(now).toISOString(),...stillWatched(trip,now))]);
+  await db(env).batch([await stoppedRecord(env,trip,now),db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=?,terms_version="+TERMS_NOW+" WHERE "+STILL_WATCHED).bind(new Date(now).toISOString(),...stillWatched(trip,now))]);
 }

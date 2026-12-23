@@ -1,4 +1,4 @@
-// The words of email sign-in in the account panel (dist/account.js) and of the terms tick in the saved-trip sheet (web/app/TripAlerts.tsx),
+// The words of email sign-in in the account panel (dist/account.js) and of the terms tick and a trip's deletion in the saved-trip sheet (web/app/TripAlerts.tsx),
 // in both languages (K-09). Apart from the catalogue, because its English ships with the first page load and these don't have to. The terms
 // themselves are web/trip-page-terms.ts.
 //
@@ -23,7 +23,12 @@ const en = {
     has: (address: string) => `You can sign in with ${address}.`,
     change: 'To change it, enter the new address. It counts once you use its link.',
     addButton: 'Email me a link to this address',
-    kept: 'When you delete your account we keep one record for four years: that you accepted the terms, and when. It is kept under a random number, without your name or address.',
+    kept: 'Two records stay, under a random number and without your name or address. What we told you about each trip we checked, if you saved or changed it after accepting the terms, stays for four years after the trip, or longer if there was an accident. That you accepted the terms, and when, stays for four years from today.',
+  },
+  /** Asked before a trip is deleted whose record stays (server/records.ts). */
+  record: {
+    ask: 'Delete this trip from your list?',
+    stays: 'Our record of what we told you about it stays for four years after the trip, or longer if there was an accident.',
   },
   terms: {
     head: 'Accept the terms first',
@@ -58,7 +63,11 @@ const es: EmailCopy = {
     has: address => `Puedes iniciar sesión con ${address}.`,
     change: 'Para cambiarla, escribe la dirección nueva. Cuenta cuando uses su enlace.',
     addButton: 'Enviarme un enlace a esta dirección',
-    kept: 'Cuando borras tu cuenta guardamos un registro durante cuatro años: que aceptaste los términos y cuándo. Se guarda con un número al azar, sin tu nombre ni tu dirección.',
+    kept: 'Quedan dos registros, con un número al azar y sin tu nombre ni tu dirección. Lo que te dijimos de cada viaje que revisamos, si lo guardaste o cambiaste después de aceptar los términos, queda guardado cuatro años después del viaje, o más si hubo un accidente. Que aceptaste los términos, y cuándo, queda guardado cuatro años desde hoy.',
+  },
+  record: {
+    ask: '¿Eliminar este viaje de tu lista?',
+    stays: 'Nuestro registro de lo que te dijimos sobre él queda guardado cuatro años después del viaje, o más si hubo un accidente.',
   },
   terms: {
     head: 'Acepta primero los términos',

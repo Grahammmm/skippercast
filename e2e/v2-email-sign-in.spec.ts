@@ -110,7 +110,7 @@ test('the signed-in panel in Spanish shows the address, and says what is kept af
   await expect(card).toContainText('Puedes iniciar sesión con pat@example.com.');
   await expect(card.locator('#account-email-send')).toHaveText('Enviarme un enlace a esta dirección');
   await card.locator('summary').click();
-  await expect(card).toContainText('guardamos un registro durante cuatro años');
+  await expect(card).toContainText('queda guardado cuatro años después del viaje');
   await v2.a11y('account-email-signed-in', '.account-card');
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(pageErrors).toEqual([]);

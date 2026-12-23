@@ -87,7 +87,7 @@ test('the account export holds both rows with their coordinates, and deleting th
 // The exact files that may mention the private log: the route, the export, the app mount, the schema, the account sheet,
 // the private trip cleanup (delete route, retention prune), and (SC0022-07) the two signed-in
 // readers of the past-trip recap. Never a directory or a pattern.
-const PRIVATE_READERS = new Set(['server/routes/catch-log.ts', 'server/routes/account.ts', 'server/app.ts', 'db/schema.ts', 'dist/account.js', 'server/routes/trips.ts', 'server/trips.ts', 'web/alerts.ts', 'web/app/TripAlerts.tsx']);
+const PRIVATE_READERS = new Set(['server/routes/catch-log.ts', 'server/routes/account.ts', 'server/app.ts', 'db/schema.ts', 'dist/account.js', 'server/records.ts', 'web/alerts.ts', 'web/app/TripAlerts.tsx']);
 const isUnapprovedReader = (rel, text) => /\.(ts|tsx|js|mjs|py)$/.test(rel) && /catch_log\b|api\/catch-log|routes\/catch-log/.test(text) && !PRIVATE_READERS.has(rel);
 
 test('private_log_reader_allowlist_stays_exact', () => {
@@ -332,12 +332,10 @@ test('cleanup_batch_failure_rolls_back_links_and_deletes', async () => {
 });
 
 test('private_cleanup_does_not_publish_catch_data', async () => {
-  // The allowlist test above admits exactly the two private cleanup modules; each holds one catch_log statement, the detachment.
-  for (const p of ['server/routes/trips.ts', 'server/trips.ts']) {
-    const text = readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-    assert.equal((text.match(/catch_log/g) || []).length, p === 'server/trips.ts' ? 3 : 1, p);
-    assert.ok(/UPDATE catch_log SET trip_id=NULL WHERE/.test(text), p);
-  }
+  // The allowlist test above admits one private cleanup module (K-10): it detaches the log from a deleted trip, twice, and deletes it with the account.
+  const text = readFileSync(new URL('../server/records.ts', import.meta.url), 'utf8');
+  assert.equal((text.match(/UPDATE catch_log SET trip_id=NULL WHERE/g) || []).length, 2);
+  assert.ok(!/(?:FROM|JOIN) catch_log/.test(text), 'it never reads the log');
   const {sql, adapter} = database(), original = globalThis.fetch, env = {DB: adapter, FEEDS: {get: async () => null, head: async () => null, list: async () => ({objects: []})}, ASSETS: {fetch: async () => new Response('<!doctype html><title>shell</title>', {headers: {'Content-Type': 'text/html'}})}};
   addTrip(sql, 'trip-a', 'alice', '2026-11-05');
   await post(env, 'alice', {...FISH, trip_id: 'trip-a'});

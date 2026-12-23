@@ -473,7 +473,7 @@ for (const obsolete of ['close and reopen', 'confirmed deletion', 'confirmed del
       await open();
     } else {
       await dialog.getByRole('button', {name: 'Delete my account and records'}).click();
-      await dialog.getByRole('button', {name: 'Yes, delete everything'}).click();
+      await dialog.getByRole('button', {name: 'Yes, delete my account'}).click();
       await expect.poll(() => deletion).toBeDefined();
       if (obsolete === 'confirmed deletion remount') {
         await page.keyboard.press('Escape');

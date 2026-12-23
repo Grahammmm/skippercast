@@ -17,14 +17,6 @@ export async function acceptTerms(env:Env,account:string,language:'en'|'es'):Pro
   await db(env).prepare('INSERT INTO terms_acceptance(id,account,version,words,language,accepted_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?) ON CONFLICT(account,version) DO NOTHING')
     .bind(crypto.randomUUID(),account,TRIP_TERMS.version,TRIP_TERMS[language].box,language,new Date().toISOString(),account).run();
 }
-/** The account closes: its ticks stay as proof under a random id that leads nowhere (PRODUCT 13.1). */
-export const closeTerms=(d:D1Database,account:string):D1PreparedStatement=>
-  d.prepare('UPDATE terms_acceptance SET account=?,closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),new Date().toISOString(),account);
-/** Ticks of accounts that closed four years ago or longer. */
-export function pruneTerms(d:D1Database,now:number):D1PreparedStatement{
-  const cutoff=new Date(now);cutoff.setUTCFullYear(cutoff.getUTCFullYear()-4);
-  return d.prepare('DELETE FROM terms_acceptance WHERE closed_at<?').bind(cutoff.toISOString());
-}
 
 /** On every route that saves a trip, after the session. 428: something has to be done first. */
 export const requireTerms=createMiddleware<AppEnv>(async(c,next)=>{

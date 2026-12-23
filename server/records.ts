@@ -1,0 +1,126 @@
+// What we keep of a trip, for how long, and what goes when a trip or an account is deleted (K-10, PRODUCT 13.1).
+//
+// A record is what we told somebody about a trip: the trip's facts, its stored assessment, its messages and their receipts. It stays four
+// calendar years after the trip's date, if the trip was saved or last changed by an account that had ticked the terms (trips.terms_version,
+// written with the trip) and was checked at least once. Every other trip goes 90 days after its date, as its owner was told.
+//
+// While its trip is in the owner's list a record stays where it is. Once the trip or the account is deleted it moves to `kept_records`, which no
+// page, count or job reads: only this file, the owner's own export, and the admin's incident hold, which looks a trip id up there. The boat's
+// name, notes, private spots, the trip page's id and the push address or its hash never move.
+//
+// A NEW TABLE with a trip's id or an account's id goes in one of these lists, or tests/test_records.mjs fails:
+//   TRIP_RECORDS       what we told somebody about a trip (K-08's trip_message goes here: one entry, and the cleanup, both deletions and the
+//                      export follow; `at` has to be an ISO time)
+//   ACCOUNT_RECORDS    proof about the account, kept four years after it closes (K-13's consents and STOPs)
+//   GOES_WITH_ACCOUNT  everything else that is somebody's
+import {forgetEmail} from './email-sign-in.ts';
+
+type Statement=D1PreparedStatement;
+/**
+ * `from`: the table as x, joined to what gives its trip, owner and time. `keep`: what is kept, by name, as SQL. `proves`: SQL, this row shows
+ * that the trip was checked or its owner was told something.
+ */
+interface TripRecord {table:string;from:string;trip:string;owner:string;at:string;keep:Record<string,string>;proves?:string}
+const plain=(...columns:string[]):Record<string,string>=>Object.fromEntries(columns.map(c=>[c,'x.'+c]));
+/** SQL: a message without the boat's name (server/alert-policy.ts alertMessage writes it). x is alert_events. */
+const NAMELESS="COALESCE((SELECT replace(x.message,'Boat: '||b.boat_name||' · ','Boat: saved boat · ') FROM trips b WHERE b.id=x.trip_id AND b.boat_name<>''),x.message)";
+/** In this order they are copied, and in the reverse order deleted: a row that hangs on another comes after it. */
+export const TRIP_RECORDS:readonly TripRecord[]=[
+  {table:'alert_events',from:'alert_events x',trip:'x.trip_id',owner:'x.owner',at:'x.created_at',keep:{...plain('id','kind'),message:NAMELESS,...plain('created_at','status','delivered_at')},proves:"x.kind<>'stopped'"},
+  // Not its id and not the subscription's: both are made from the push address.
+  {table:'delivery_receipts',from:'delivery_receipts x JOIN alert_events e ON e.id=x.event_id',trip:'e.trip_id',owner:'e.owner',at:'e.created_at',keep:plain('event_id','status','attempt_at','http_status')},
+];
+/** They stay in their own table under the closed account's random id; `closed` is when it closed. */
+export const ACCOUNT_RECORDS:readonly {table:string;account:string;closed:string}[]=[{table:'terms_acceptance',account:'account',closed:'closed_at'}];
+/** Table to its column with the account's id. Gone at once when the account is deleted. */
+export const GOES_WITH_ACCOUNT:Readonly<Record<string,string>>={subscriptions:'owner',comfort_feedback:'owner',catch_log:'owner',saved_spots:'owner',
+  email_links:'user_id',account_email:'user_id',passkeys:'user_id',sessions:'user_id',auth_challenges:'user_id',users:'id'};
+/** Handled by name below. */
+export const OWN_RULES:readonly string[]=['trips','kept_records','incident_holds'];
+
+/** SQL: an object of these columns. D1 allows 32 arguments to a function, so 16 names. */
+export function object(columns:Record<string,string>):string{
+  const list=Object.entries(columns);if(list.length>16)throw Error('more than 16 names in one JSON object: D1 refuses it');
+  return `json_object(${list.map(([name,sql])=>`'${name}',${sql}`).join(',')})`;
+}
+const from=(t:string,...columns:string[]):Record<string,string>=>Object.fromEntries(columns.map(c=>[c,`${t}.${c}`]));
+/** The boat's own factors are part of the limits: they made the chop limit the assessment was judged by. */
+const FACTS=(t:string)=>object({...from(t,'region','point','date','start_hour','end_hour'),depart:PLAN(t,'$.window.depart'),return_by:PLAN(t,'$.window.return_by'),
+  ...from(t,'wind_limit','gust_limit','sea_limit','boat_sea','boat_wind','boat_chop_period','boat_length_ft','travel_mode')});
+const CHECKS=(t:string)=>object(from(t,'terms_version','enabled','status','created_at','updated_at','final_delivered_at','last_assessment','page_kept'));
+const PLAN=(t:string,path:string)=>`CASE WHEN json_valid(${t}.plan) THEN json_extract(${t}.plan,'${path}') END`;
+
+/** SQL: an incident hold stands on this trip or this account. */
+const HELD=(trip:string,account:string)=>`EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.trip_id=${trip} OR h.account=${account}))`;
+const CHECKED=(t:string)=>`(${[`${t}.last_assessment IS NOT NULL`,`${t}.page_kept IS NOT NULL`,`${t}.final_delivered_at IS NOT NULL`,
+  ...TRIP_RECORDS.filter(r=>r.proves).map(r=>`EXISTS (SELECT 1 FROM ${r.from} WHERE ${r.owner}=${t}.owner AND ${r.trip}=${t}.id AND ${r.proves})`)].join(' OR ')})`;
+const RECORD=(t:string)=>`(${t}.terms_version IS NOT NULL AND ${CHECKED(t)})`;
+/** SQL: deleting this trip leaves its record. The app says so before (GET /api/trips). */
+export const STAYS=(t:string)=>`(${RECORD(t)} OR ${HELD(t+'.id',t+'.owner')})`;
+/** SQL: the terms the owner of this row of `trips` had ticked, for whatever saves or changes a trip. A fact once written stays. */
+export const TERMS_NOW='COALESCE((SELECT a.version FROM terms_acceptance a WHERE a.account=trips.owner ORDER BY a.accepted_at DESC LIMIT 1),terms_version)';
+
+const NEW_ID='lower(hex(randomblob(16)))';
+const kept=(trip:string)=>`(SELECT k.keep_until FROM kept_records k WHERE k.source='trips' AND k.trip_id=${trip})`;
+/** Copies what stays of one trip, or of all the owner's, to kept_records under `account`. Before anything of them is deleted. */
+function keepTrips(d:D1Database,owner:string,account:string,trip:string|null):Statement[]{
+  const one=(id:string)=>trip===null?'':` AND ${id}=?`,ids=trip===null?[]:[trip];
+  return [d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},?,t.id,'trips',json_object('trip',json(${FACTS('t')}),'checks',json(${CHECKS('t')})),`
+      +`date(t.date,CASE WHEN ${RECORD('t')} THEN '+4 years' ELSE '+90 days' END) FROM trips t WHERE t.owner=?${one('t.id')} AND ${STAYS('t')}`).bind(account,owner,...ids),
+    ...TRIP_RECORDS.map(r=>d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},?,${r.trip},'${r.table}',${object(r.keep)},COALESCE(${kept(r.trip)},date(${r.at},'+90 days'))`
+      +` FROM ${r.from} WHERE ${r.owner}=?${one(r.trip)} AND (${kept(r.trip)} IS NOT NULL OR ${HELD(r.trip,r.owner)})`).bind(account,owner,...ids))];
+}
+const dropRecords=(d:D1Database,owner:string,trip:string|null):Statement[]=>[...TRIP_RECORDS].reverse().map(r=>
+  d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.owner}=?${trip===null?'':` AND ${r.trip}=?`})`).bind(owner,...trip===null?[]:[trip]));
+
+/**
+ * One trip leaves its owner's list and its watch ends. Checked: its record stays. Never checked: nothing stays. `stopped`: the message that the watch
+ * ended (server/trip-page.ts), written after the older ones went; it waits in alert_events to be sent, and the cleanup moves it to the record.
+ */
+export const deleteTrip=(d:D1Database,owner:string,trip:string,stopped:Statement|null):Promise<unknown>=>d.batch([...keepTrips(d,owner,owner,trip),...dropRecords(d,owner,trip),...stopped?[stopped]:[],
+  d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(trip,owner),d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(trip,owner)]);
+
+/** The account closes, in one transaction: what stays goes under one random id, the same in every table and written nowhere beside the account's own. */
+export function deleteAccount(d:D1Database,owner:string):Promise<unknown>{
+  const closed='closed-'+crypto.randomUUID(),at=new Date().toISOString();
+  return d.batch([...keepTrips(d,owner,closed,null),d.prepare('UPDATE kept_records SET account=? WHERE account=?').bind(closed,owner),
+    ...ACCOUNT_RECORDS.map(r=>d.prepare(`UPDATE ${r.table} SET ${r.account}=?,${r.closed}=? WHERE ${r.account}=?`).bind(closed,at,owner)),
+    d.prepare('UPDATE incident_holds SET account=? WHERE account=?').bind(closed,owner),
+    ...dropRecords(d,owner,null),d.prepare('DELETE FROM trips WHERE owner=?').bind(owner),
+    ...forgetEmail(d,owner),...Object.entries(GOES_WITH_ACCOUNT).map(([table,column])=>d.prepare(`DELETE FROM ${table} WHERE ${column}=?`).bind(owner))]);
+}
+
+/** The part of the cleanup that is about trips and records (server/trips.ts prune). It leaves alone whatever an incident hold stands on. */
+export function pruneRecords(d:D1Database,now:number):Statement[]{
+  const cutoff=new Date(now-90*86400000).toISOString(),day=cutoff.slice(0,10),today=new Date(now).toISOString().slice(0,10),four=new Date(now);
+  four.setUTCFullYear(four.getUTCFullYear()-4);
+  const young=(t:string)=>`(${RECORD(t)} AND date(${t}.date,'+4 years')>=?)`;
+  const over=(t:string)=>`${t}.date<? AND NOT ${HELD(t+'.id',t+'.owner')} AND NOT ${young(t)}`;
+  // What isn't a record goes after 90 days as before: the boat's name, the private spots with their notes, the legs and the exports.
+  const bare="CASE WHEN json_valid(plan) AND json_extract(plan,'$.window') IS NOT NULL THEN json_object('spots',json('[]'),'legs',json('[]'),'window',json(json_extract(plan,'$.window')),'exports',json('[]')) END";
+  return [
+    d.prepare(`UPDATE alert_events AS x SET message=${NAMELESS} WHERE x.created_at<? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=x.trip_id AND t.boat_name<>'' AND t.date<? AND NOT ${HELD('t.id','t.owner')})`).bind(cutoff,day),
+    d.prepare(`UPDATE trips SET boat_name=NULL,plan=${bare} WHERE date<? AND (boat_name IS NOT NULL OR plan IS NOT ${bare}) AND NOT ${HELD('trips.id','trips.owner')}`).bind(day),
+    // A message that came after its trip was deleted (the one that its watch ended) joins the trip's record.
+    ...TRIP_RECORDS.map(r=>d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},${r.owner},${r.trip},'${r.table}',${object(r.keep)},${kept(r.trip)}`
+      +` FROM ${r.from} WHERE ${r.at}<? AND ${kept(r.trip)} IS NOT NULL AND NOT ${HELD(r.trip,r.owner)}`).bind(cutoff)),
+    ...[...TRIP_RECORDS].reverse().map(r=>d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.at}<? AND NOT ${HELD(r.trip,r.owner)}`
+      +` AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=${r.trip} AND ${young('t')}))`).bind(cutoff,today)),
+    d.prepare(`UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND ${over('trips')})`).bind(day,today),
+    d.prepare(`DELETE FROM trips WHERE ${over('trips')}`).bind(day,today),
+    d.prepare(`DELETE FROM kept_records WHERE keep_until<? AND NOT ${HELD('kept_records.trip_id','kept_records.account')}`).bind(today),
+    // Proof about a closed account also waits for a hold on one of its trips.
+    ...ACCOUNT_RECORDS.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString())),
+    // A lifted hold goes with the last thing it was about.
+    d.prepare('DELETE FROM incident_holds WHERE lifted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trips WHERE id=trip_id) AND NOT EXISTS (SELECT 1 FROM kept_records k WHERE k.trip_id=incident_holds.trip_id OR k.account=incident_holds.account)'
+      +ACCOUNT_RECORDS.map(r=>` AND NOT EXISTS (SELECT 1 FROM ${r.table} WHERE ${r.table}.${r.account}=incident_holds.account)`).join('')+' AND NOT EXISTS (SELECT 1 FROM users WHERE users.id=incident_holds.account)'),
+  ];
+}
+
+/** What the owner's export adds: the receipts of the trips in his list, and the records of trips he deleted. */
+export async function exportRecords(d:D1Database,owner:string){
+  const receipts=TRIP_RECORDS.find(r=>r.table==='delivery_receipts')!;
+  return {receipts:(await d.prepare(`SELECT ${Object.entries(receipts.keep).map(([name,sql])=>`${sql} AS ${name}`).join(',')} FROM ${receipts.from} WHERE ${receipts.owner}=? ORDER BY x.attempt_at`).bind(owner).all()).results,
+    records:(await d.prepare('SELECT trip_id,source,keep_until,body FROM kept_records WHERE account=? ORDER BY rowid').bind(owner).all<{trip_id:string;source:string;keep_until:string;body:string}>()).results
+      .map(({body,...row})=>({...row,...JSON.parse(body) as object}))};
+}

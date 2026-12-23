@@ -102,7 +102,7 @@ export function formProblem(form: AlertForm, range: {min: string; max: string}, 
 export const comfortBody = (region: string, rating: number, phase: string) =>
   ({region, rating, phase, wind: null, sea: null, period: null, heading: null, point: null});
 
-export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; wind_limit?: number; gust_limit?: number; sea_limit?: number; targets?: unknown; plan?: unknown;
+export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; wind_limit?: number; gust_limit?: number; sea_limit?: number; targets?: unknown; plan?: unknown; /** Deleting it leaves its record (server/records.ts). */ record_stays?: boolean;
   /** Only on a trip over 72 hours ahead, which is not checked yet: its highest numbers now, blank where the forecast does not reach that day; null when it can't be read. */
   forecast?: {wind: number | null; gust: number | null; sea: number | null} | null};
 /** What a saved trip lets the form reuse. `omitted` names what was left out, in order: area, species, hours, limits. */

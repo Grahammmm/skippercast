@@ -1,10 +1,10 @@
 // The session probe (public) and the signed-in person's own data: export and
 // complete deletion.
 import {Hono} from 'hono';
-import {exportAccount, deleteAccountStatements, clearCookie} from '../auth.ts';
+import {exportAccount, clearCookie} from '../auth.ts';
 import {emailSender} from '../email.ts';
-import {exportEmail, forgetEmail} from '../email-sign-in.ts';
-import {closeTerms} from '../terms.ts';
+import {exportEmail} from '../email-sign-in.ts';
+import {deleteAccount, exportRecords} from '../records.ts';
 import {json, db} from '../http.ts';
 import {signInPath} from '../middleware/context.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
@@ -35,15 +35,16 @@ export const privacy = new Hono<AppEnv>();
 privacy.get('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env);
   const devices = (await d.prepare('SELECT endpoint, created_at FROM subscriptions WHERE owner=? ORDER BY created_at DESC').bind(owner).all<{endpoint: unknown; created_at: unknown}>()).results.map(deviceRow);
-  return json({account: {...await exportAccount(d, owner), ...await exportEmail(d, owner), terms: (await d.prepare('SELECT version,words,language,accepted_at FROM terms_acceptance WHERE account=? ORDER BY accepted_at').bind(owner).all()).results}, trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT message,created_at,status FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
+  return json({account: {...await exportAccount(d, owner), ...await exportEmail(d, owner), terms: (await d.prepare('SELECT version,words,language,accepted_at FROM terms_acceptance WHERE account=? ORDER BY accepted_at').bind(owner).all()).results}, trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT id,trip_id,kind,message,created_at,status,delivered_at FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
     // BF-catch-log: the private effort log, coordinates included, as the person entered it.
     catch_log: (await d.prepare('SELECT * FROM catch_log WHERE owner=? ORDER BY started_at, id').bind(owner).all()).results,
     // BF-saved-spots: the private saved places and their notes, as entered.
-    saved_spots: (await d.prepare('SELECT * FROM saved_spots WHERE owner=? ORDER BY created_at, id').bind(owner).all()).results});
+    saved_spots: (await d.prepare('SELECT * FROM saved_spots WHERE owner=? ORDER BY created_at, id').bind(owner).all()).results,
+    // K-10: the receipts, and the records of trips the person deleted.
+    ...await exportRecords(d, owner)});
 });
 privacy.delete('/api/privacy', async c => {
-  const owner = c.var.owner, d = db(c.env);
-  // Deleting records deletes the account too: its passkeys, sessions, address, open email links and user row. Its terms ticks stay, under a random id.
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
+  // Deletes the account too: its passkeys, sessions, address, open email links and user row. What stays, under a random id: server/records.ts.
+  await deleteAccount(db(c.env), c.var.owner);
   const done = json({deleted: true, signedIn: false}); done.headers.append('Set-Cookie', clearCookie()); return done;
 });
