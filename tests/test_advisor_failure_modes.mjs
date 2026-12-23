@@ -829,7 +829,8 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
       if (refused < 3) { refused++; return reply(429, {code: 20001, status: 429}); }
       asked.open(); await go.wait; return later === 'refused' ? reply(429, {code: 20001, status: 429}) : null;
     };
-    await l.go(1, last === 'end' ? 'fails' : 'slow');
+    assert.deepEqual(await l.go(1, last === 'end' ? 'fails' : 'slow'), [still], name);
+    l.handset.length = 0;
     l.after = async () => { if (refused === 3 && ++steps === step) { l.after = null; cron = l.tick(); await Promise.race([asked.wait, cron]); } };
     const sleep = async () => { if (cron) go.open(); await new Promise(setImmediate); };
     if (last === 'end') await l.end({sleep}); else await l.go(2, 'slow', null, {sleep});
@@ -846,6 +847,31 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
     assert.equal(l.sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE send_until IS NOT NULL").get().n, 0, `${name}: no claim is left`);
   }
   assert.deepEqual([...seen].sort(), [1, 2], 'the tick had it in some of them, and the apology in others');
+
+  // The same tick beside "Still working", which does not replace the 911 text: both arrive, once, whoever has it.
+  // The turn is refused four times: once before the model is asked, and three times before "Still working".
+  const order = new Set();
+  for (const later of ['accepted', 'refused']) for (let step = 1, started = true; started; step++) {
+    const l = await start(true), asked = gate(), go = gate(), name = `a tick after step ${step} is ${later}`;
+    let refused = 0, steps = 0, cron = null;
+    l.twilio = async form => {
+      if (form.get('Body') !== help) return null;
+      if (refused < 4) { refused++; return reply(429, {code: 20001, status: 429}); }
+      asked.open(); await go.wait; return later === 'refused' ? reply(429, {code: 20001, status: 429}) : null;
+    };
+    l.after = async () => { if (refused === 4 && ++steps === step) { l.after = null; cron = l.tick(); await Promise.race([asked.wait, cron]); } };
+    await l.go(1, 'fails', null, {sleep: async () => { if (cron) go.open(); await new Promise(setImmediate); }});
+    assert.ok(l.handset.includes(still), `${name}: told in this turn`);
+    go.open();
+    await cron;
+    started = cron !== null;
+    l.twilio = l.after = null;
+    for (let tick = 0; tick < 2; tick++) await l.tick();
+    assert.deepEqual([...l.handset].sort(), [still, help].sort(), name);
+    order.add(l.handset[0]);
+    assert.equal(l.sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE send_until IS NOT NULL").get().n, 0, `${name}: no claim is left`);
+  }
+  assert.equal(order.size, 2, 'the tick had it in some of them, and "Still working" went first in others');
 
   // The worker dies with the 911 text reserved: once that has run out, the cron goes on with it. The apology may have arrived.
   const died = await start(true);
