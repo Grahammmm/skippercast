@@ -1,6 +1,6 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -353,7 +353,26 @@
+@@ -354,7 +354,26 @@
        <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
@@ -28,7 +28,7 @@
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -403,19 +422,33 @@
+@@ -404,19 +423,36 @@
    if(!area || !mode || trip.choosing)return;
    // Never hold the page for the reasons.
    const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
@@ -58,10 +58,13 @@
 +  // Every kayak plan starts from the notices last known for its region.
 +  const hold=answer=>{
 +    if(mode!=='Kayak')return answer;
++    learn(answer);
++    return answer && {...answer,pack:{...answer.pack,shore:known.shore}};
++  };
++  // A copy saved on the phone can name a newer notice, but is no check.
++  const learn=answer=>{
++    if(answer)known=keepLand(answer.pack,known?.id===spot.region?known:null);
 +    if(!answer || answer.cached)missedLand();
-+    if(!answer)return answer;
-+    known=keepLand(answer.pack,known?.id===answer.pack.id?known:null);
-+    return {...answer,pack:known};
 +  };
 +  const missedLand=()=>known?.id===spot.region?known=keepLand({...known,shore:[]},known):undefined;
 +  const unread=()=>!known?.shore?.length || known.shore.some(z=>!z.checked);
@@ -69,7 +72,7 @@
    let lastView='',facilities,scored;
    const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
    const planner=dive?.planner(trip,load,()=>paint()) || kayak;
-@@ -429,7 +462,7 @@
+@@ -430,7 +466,7 @@
      const services=limited?'':access(trip,result);
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
@@ -78,7 +81,7 @@
      const read=()=>readings(trip,result,offline,!response,entry),cards=read();
      scored={read,text:String(cards)};
      const view=String(html`${selector(trip,now,result)}
-@@ -488,5 +521,31 @@
+@@ -489,5 +525,26 @@
      }
      if(past)window.scrollBy(0,plan.offsetHeight-height);
    });
@@ -97,12 +100,7 @@
 +    if(!active() || !plan.isConnected)return;
 +    const failed=!answer || answer.cached;
 +    if(!failed){last=reading=next;response=hold(answer);}
-+    else{
-+      // A copy saved on the phone can name a newer notice, but is no check.
-+      if(answer)known=known?.id===spot.region?keepLand({...known,shore:answer.pack.shore},known):answer.pack;
-+      missedLand();
-+      if(response)response={...response,pack:known};
-+    }
++    else{learn(answer);if(response)response={...response,pack:{...response.pack,shore:known.shore}};}
 +    due=next.back!==back?0:nowSec()+(unread()?60:600);
 +    paint();
 +    if(!due)void renew();

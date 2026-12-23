@@ -280,6 +280,18 @@ test('a copy saved on the phone names a newer notice while the plan is open, and
     // Not even a copy with a newer all-clear reads as checked.
     assert.ok(top((await tick(23, {copy: later(clear, 20)})).html).includes(unchecked));
   }});
+  // The plan opens on a copy. A real answer older than that copy is no check either; a newer one is.
+  assert.ok(top(await plan(t, 'after', {copy: clear})).includes(unchecked));
+  await plan(t, 'after', {copy: later(clear, 0)}, {later: async tick => {
+    assert.ok(top((await tick(1.1, later(clear, -3))).html).includes(unchecked), 'older than the copy');
+    assert.equal(top((await tick(2.2, later(clear, 2))).html), '');
+  }});
+  // The same on another day of the plan, after a real answer.
+  await plan(t, 'after', clear, {later: async tick => {
+    await tick(2, {copy: later(posted, 2)}, true, '2026-12-23');
+    const notice = top((await tick(3.1, later(clear, 1))).html);
+    assert.match(notice, /Coastal Flood Advisory/); assert.ok(notice.includes(unchecked));
+  }});
   // Nothing at all at first, then a copy.
   await plan(t, 'after', Error('offline'), {later: async tick => {
     const notice = top((await tick(1.1, {copy: later(posted, 0)})).html);

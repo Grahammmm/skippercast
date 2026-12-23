@@ -1625,7 +1625,7 @@ test('the score, its explanation and the map picker use the same forecast',async
   const area=places.areas.find(a=>a.region===place.region);
   const day='2026-12-21',slot=10,at=windowStart(day,slot),now=at-3600;
   const hours=[0,1,2].map(h=>[at+3600*h,7,12,220,3,10,2,11,9000]);
-  const point={windAt:now,seaAt:now,hours};
+  const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours};
   const event={from:at,until:at+10800,expires:at+3600,name:'Gale Watch'};
   const pack={id:place.region,saved:now,points:{[place.point]:point},
     zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ043',checked:now,events:[]}],buoys:[]};
@@ -1869,7 +1869,7 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   const days = Array.from({length:7},(_,i)=>shift(day,i));
   const hours = days.flatMap((date,i)=>i===2?[]:[0,1,2].map(h=>
     [windowStart(date,slot)+h*3600,5,9,220,2,10,2,11,9000]));
-  const pack = {id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,hours}},
+  const pack = {id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours}},
     zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[]};
   const selection = {place,places,area,guide,pack,day,slot,mode:'Boat',target:'lingcod',now};
   const ctx = {...selection,r:outlook(selection)};
