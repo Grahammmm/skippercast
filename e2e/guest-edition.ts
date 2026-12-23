@@ -5,19 +5,38 @@
 // as the Worker's asset handling does).
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import type {Page} from '@playwright/test';
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
+import {extname, join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {expect, type Page} from '@playwright/test';
 import {draftBoats} from '../scripts/guest-boats.mjs';
 
 const dist = join(import.meta.dirname, '..', 'dist');
 /** The fixed clock: Fri Dec 18, 2026, 6 am PT, one hour before the saved forecast's first hour. */
 export const GUEST_START = Date.parse('2026-12-18T15:00:00Z') / 1000;
 
-export interface GuestEdition {scope: string; staticFiles: string[]}
+interface GuestPlace {id: string; region: string; point: string}
+export interface GuestEdition {scope: string; staticFiles: string[]; directory: {ports: GuestPlace[]; areas: (GuestPlace & {zones: string[]})[]}}
 
 export async function guestEdition(): Promise<GuestEdition & {html: string}> {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   return JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
+}
+
+// Local development serves the old homepage at /. Check the built site's
+// redirect for the actual copied URL before following it in the fixture.
+// A redirect with no fragment keeps the one from the original link.
+export async function sharedGuestURL(link: URL): Promise<string> {
+  const edition = await guestEdition();
+  expect(link.pathname).toBe('/');
+  const {frontDoor} = await import(pathToFileURL(join(dist, 'server/worker/front-door.mjs')).href);
+  const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, edition, 'candidate');
+  const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
+  expect(redirect.status).toBe(302);
+  const target = redirect.headers.get('Location');
+  expect(target).toBe(edition.scope + link.search);
+  return new URL(target + link.hash, link.origin).href;
 }
 
 /** The 33 boats whose profiles are withheld until each owner approves in writing (AGE-5688). */
@@ -52,7 +71,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
     const region = key.match(/^data\/([a-z-]+)\.json$/);
     if (region && !staticFiles.includes(key)) {
       // Light wind and small seas for twelve hours: [time, wind, gust, direction, seas, period, swell, swell period, visibility].
-      const point = {seaAt: start - 3600, windAt: start - 3600, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      const point = {seaAt: start - 3600, windAt: start - 3600, second: {seaAt: start - 3600, windAt: start - 3600, missing: []}, hours: Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: zones(), shore: bulletins ? [{zone: 'CAZ340', checked: start - 3600, events: []}] : [], tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
@@ -63,7 +82,7 @@ export async function serveGuest(page: Page, bulletins?: GuestBulletins): Promis
 }
 
 /**
- * The public feeds the boat planner routes with, for Morro Bay: GFS wind and GFS-Wave seas (/api/forecast) and WCOFS
+ * The public feeds the boat planner routes with, for Morro Bay: GFS wind, GFS-Wave seas and the same from ECMWF (/api/forecast) and WCOFS
  * surface current tiles, light and steady all day (values invented). Without this the planner gives a comparison only.
  */
 export async function serveBoatRouting(page: Page): Promise<void> {
@@ -75,7 +94,8 @@ export async function serveBoatRouting(page: Page): Promise<void> {
     hourly: {time, ...Object.fromEntries(fields.map(([name, , value]) => [name, time.map(() => value)]))}}]});
   await page.route(url => url.pathname === '/api/forecast', route => route.fulfill({json: {region_id: region, retrieved: saved * 1000, requested_points: [['north', 35.36, -120.95]], models: {
     gfs_global: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6], ['wind_direction_10m', '°', 90], ['visibility', 'm', 20000]]),
-    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]])}}}));
+    ncep_gfswave016: model([['wave_height', 'ft', 2], ['wave_period', 's', 10], ['wave_direction', '°', 290], ['swell_wave_height', 'ft', 2], ['swell_wave_period', 's', 9], ['swell_wave_direction', '°', 290]]),
+    ecmwf_ifs025: model([['wind_speed_10m', 'kn', 4], ['wind_gusts_10m', 'kn', 6]]), ecmwf_wam: model([['wave_height', 'ft', 2]])}}}));
 
   const id = 'wcofs-surface-forecast', fields = ['latitude', 'longitude', 'u_mps', 'v_mps'], resolution_degrees = [0.04, 0.04];
   const frames = [0, 1, 2, 3, 4, 5].map(i => GUEST_START + i * 10800);
@@ -96,6 +116,51 @@ export async function serveBoatRouting(page: Page): Promise<void> {
     if (key === 'habitat-dynamics.json') return route.fulfill({json: dynamics});
     return tile ? route.fulfill({contentType: 'application/json', body: tile}) : route.fulfill({status: 404});
   });
+}
+
+export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; close(): Promise<void>}
+
+/**
+ * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
+ * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address.
+ * A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
+ */
+export async function guestOrigin(): Promise<GuestOrigin> {
+  const edition = await guestEdition(), {scope} = edition, site = 'https://skippercast.com';
+  const {frontDoor} = await import(pathToFileURL(join(dist, 'server/worker/front-door.mjs')).href);
+  const older = {fetch: async () => new Response('<h1>The older site</h1>', {status: 202, headers: {'Content-Type': 'text/html'}})};
+  const door = frontDoor(older, edition, 'candidate');
+  const types: Record<string, string> = {'.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+    '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ico': 'image/x-icon'};
+  const ASSETS = {fetch: async (request: Request) => {
+    const path = new URL(request.url).pathname, type = extname(path);
+    const body = await readFile(join(dist, 'client', path + (type ? '' : '.html'))).catch(() => null);
+    return new Response(body && new Uint8Array(body), {status: body ? 200 : 404, headers: {'Content-Type': types[type] ?? 'text/html; charset=utf-8'}});
+  }};
+  const regions = new Map(edition.directory.areas.map(area => [scope + 'data/' + area.region + '.json', area]));
+  const saved = Math.floor(Date.now() / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
+  const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
+  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null,
+    close: () => new Promise(done => { server.close(() => done()); server.closeAllConnections(); })};
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? '/', site), address = url.pathname + url.search;
+    state.requests.push(address);
+    await state.hold?.(address);
+    if (state.down) { response.destroy(); return; }
+    const area = regions.get(url.pathname);
+    const headers = new Headers(Object.entries(request.headers).filter(([name]) => ['accept', 'sec-fetch-mode'].includes(name)) as [string, string][]);
+    const answer: Response = area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
+      buoys: [], zones: area.zones.map(zone => state.warning ? {zone, checked: saved + 30, events: [{name: state.warning, from: saved, until: saved + 86400, expires: saved + 86400}]} : {zone, checked: saved, events: []}), shore: [], tides: {}}, {headers: {'Cache-Control': 'no-store'}})
+      : await door.fetch(new Request(url, {method: request.method, headers}), {ASSETS});
+    // Loopback has no HTTPS, and WebKit would upgrade its own files to it.
+    const policy = answer.headers.get('Content-Security-Policy')?.replace('; upgrade-insecure-requests', '');
+    response.writeHead(answer.status, {...Object.fromEntries(answer.headers), ...policy && {'content-security-policy': policy}});
+    if (!state.locks && url.pathname === scope + 'sw.js') response.write("Object.defineProperty(self.navigator, 'locks', {value: undefined});\n");
+    response.end(Buffer.from(await answer.arrayBuffer()));
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  state.origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  return state;
 }
 
 /** True when the page scrolls sideways (a layout that does not fit the width). */

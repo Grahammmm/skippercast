@@ -53,6 +53,7 @@ const labelOf = (view: AdminView | FleetView): string =>
 const denied = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403);
 
 export const HEALTH_EVERY_MS = 60000;
+const PRIVATE_PAGES = '/api/admin/private/';   // server/routes/admin.ts
 export function App() {
   const [route, setRoute] = useState<Route>(() => routeOf(location.hash));
   const [health, setHealth] = useState<Health | null>(null);
@@ -60,6 +61,7 @@ export function App() {
   const [advisor, setAdvisor] = useState<boolean | null>(null);   // null until the first Health answer
   const [fleet, setFleet] = useState<boolean | null>(null);       // null until the fleet API answers
   const [signedOut, setSignedOut] = useState(false);
+  const [privatePages, setPrivatePages] = useState(false);        // true when they answer
 
   async function refresh(): Promise<void> {
     try { setHealth(await getHealth()); setHealthFailed(false); setAdvisor(true); }
@@ -78,6 +80,7 @@ export function App() {
       if (denied(e)) setSignedOut(true);
       setFleet(false);
     });
+    fetch(PRIVATE_PAGES).then(r => setPrivatePages(r.ok), () => {});
     const timer = setInterval(() => void refresh(), HEALTH_EVERY_MS);
     return () => { removeEventListener('hashchange', onHash); clearInterval(timer); };
   }, []);
@@ -99,6 +102,7 @@ export function App() {
         <nav aria-label={COPY.navLabel}>
           <ul>
             {(signedOut ? [] : visibleViews(flags)).map(v => <li key={v}><a href={`#${v}`} aria-current={v === nav ? 'page' : undefined}>{labelOf(v)}</a></li>)}
+            {privatePages ? <li><a href={PRIVATE_PAGES}>{COPY.privatePages}</a></li> : null}
           </ul>
         </nav>
       </header>

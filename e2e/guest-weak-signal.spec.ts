@@ -3,12 +3,12 @@
 // policy are the real ones.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveGuest} from './guest-edition.ts';
+import {guestEdition, serveBoatRouting, serveGuest} from './guest-edition.ts';
 
 const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
-/** Open the guest app at `search` and drop `id`.js while `lost` says so. Counts the page's loads, and the drops before each. */
-async function weak(page: Page, search: string, id: string, lost: (drops: number) => boolean, slowStarter = false) {
-  const seen = {loads: [] as number[], drops: 0}, scope = await serveGuest(page);
+/** Open the guest app at `search` and drop `id`.js while `lost` says so, then wait for `held`. Counts the page's loads, and the drops before each. */
+async function weak(page: Page, search: string, id: string, lost: (drops: number) => boolean, slowStarter = false, held?: Promise<void>) {
+  const seen = {loads: [] as number[], drops: 0}, scope = await serveGuest(page, held && {warning: null});
   const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
   const site = frontDoor({fetch() { throw Error('The guest page fell through to the older app'); }}, await guestEdition(), 'candidate');
   await page.route(url => url.pathname === scope, async route => {
@@ -19,8 +19,11 @@ async function weak(page: Page, search: string, id: string, lost: (drops: number
   });
   let dropped = () => {};
   const first = new Promise<void>(done => { dropped = done; });
-  await page.route(`**${scope}${await active(id)}`, route => {
-    if (!lost(seen.drops)) return route.fallback();
+  await page.route(`**${scope}${await active(id)}`, async route => {
+    if (!lost(seen.drops)) {
+      await held;
+      return route.fallback();
+    }
     seen.drops++;
     dropped();
     return route.abort('connectionreset');
@@ -36,6 +39,21 @@ async function weak(page: Page, search: string, id: string, lost: (drops: number
 /** A lost module is an uncaught error by nature. Nothing else may go wrong. */
 const onlyLost = (errors: string[]) => { for (const e of errors.splice(0)) expect(e).toMatch(/dynamically imported module/); };
 const MAP = '?place=morro-bay&view=map';
+/** Note for every trip card the page draws whether it has the warning. */
+const watchCards = (page: Page) => page.addInitScript(() => {
+  const shown: boolean[] = [];
+  Object.assign(window, {shown});
+  new MutationObserver(() => {
+    const text = document.querySelector('.decision')?.textContent;
+    if (text) shown.push(text.includes('Gale Warning'));
+  }).observe(document, {childList: true, subtree: true});
+});
+async function alwaysWarned(page: Page) {
+  await expect(page.locator('.decision')).toContainText('Gale Warning');
+  const shown = await page.evaluate(() => (window as unknown as {shown: boolean[]}).shown);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.every(Boolean), 'the clear reply was on screen').toBe(true);
+}
 
 test.describe('guest app on a weak signal', () => {
   test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
@@ -56,6 +74,49 @@ test.describe('guest app on a weak signal', () => {
     await expect(page.getByRole('main')).toContainText('Fishing outlook');
     expect(seen.drops).toBeGreaterThan(0);
     expect(seen.loads).toHaveLength(1);
+    onlyLost(pageErrors);
+  });
+
+  // The page holds its early forecast until the app arrives. Another tab can accept a warning in that time.
+  for (const later of [0, 1200]) test(`a warning another tab took in, ${later ? 'with a newer' : 'with the same'} forecast, is there from the first card on`, async ({page, pageErrors}) => {
+    await watchCards(page);
+    let arrive = () => {};
+    const opening = weak(page, '?place=morro-bay&view=trip', 'app', () => false, false, new Promise(done => { arrive = done; }));
+    await page.waitForFunction(() => 'firstReads' in window);
+    await page.evaluate(async seconds => {
+      const reads = (window as unknown as {firstReads: Map<string, Promise<Response>>}).firstReads;
+      const [path, reply] = [...reads].find(([name]) => name.endsWith('/data/morro-bay.json'))!, pack = await (await reply).clone().json();
+      const at = pack.zones[0].checked, gale = {name: 'Gale Warning', from: at, until: at + 86400, expires: at + 86400};
+      await (await caches.open('another-tab')).put(path, Response.json({...pack, saved: pack.saved + seconds,
+        zones: pack.zones.map((zone: object) => ({...zone, checked: at + 60, events: [gale]}))}));
+    }, later);
+    arrive();
+    await opening;
+    await alwaysWarned(page);
+    onlyLost(pageErrors);
+  });
+
+  // The page has read the last accepted copy and not drawn it. The worker takes in the warning then: it waits for the
+  // page, and the page lets it go first. No message from the worker arrives here at all.
+  test('a warning that arrives while the page compares is there from the first card on', async ({page, pageErrors}) => {
+    await watchCards(page);
+    await page.addInitScript(url => {
+      const {locks} = navigator, ask = window.fetch;
+      let stored: object | undefined;
+      Object.defineProperty(navigator.serviceWorker, 'controller', {value: {scriptURL: location.origin + url, postMessage() {}}});
+      window.fetch = async (path, init) => {
+        const reply = await ask(path, init);
+        if (!new Headers(init?.headers).has('X-SC-Accepted')) return reply;
+        if (stored) return Response.json(stored);
+        const pack = await reply.json(), at = pack.zones[0].checked, gale = {name: 'Gale Warning', from: at, until: at + 86400, expires: at + 86400};
+        const update = {...pack, zones: pack.zones.map((zone: object) => ({...zone, checked: at + 60, events: [gale]}))};
+        void locks.request('forecast:' + path, () => { stored = update; });
+        for (let i = 0; i < 200 && !stored && !(await locks.query()).pending?.length; i++) await new Promise(next => setTimeout(next, 5));
+        return Response.json(pack);
+      };
+    }, (await guestEdition()).scope + 'sw.js');
+    await weak(page, '?place=morro-bay&view=trip', 'app', () => false, false, Promise.resolve());
+    await alwaysWarned(page);
     onlyLost(pageErrors);
   });
 
@@ -82,5 +143,70 @@ test.describe('guest app on a weak signal', () => {
     await expect(page.getByText('Map unavailable')).toHaveCount(0);
     expect(seen.loads).toHaveLength(loads + 1);
     onlyLost(pageErrors);
+  });
+
+  // A phone short of memory can drop the chart's picture. The launch, R, stands beside the chart, after the navigation note.
+  // The button that edited the stops then says and is named "Try again", for a screen reader too.
+  for (const [lang, show, lost, again, edit, planner] of [
+    ['en', /^Show .+ on map$/, 'Map unavailable. Reconnect to open the overview.', 'Try again', 'Edit stop order', 'Plan a boat day'],
+    ['es', /^Ver .+ en el mapa$/, 'Mapa no disponible. Vuelve a conectarte para abrir la vista general.', 'Volver a intentar', 'Cambiar el orden de las paradas', 'Planea un día en lancha'],
+  ] as const) test(`a chart lost under a saved boat trip takes its launch marker along, names its retry, and the trip reopens (${lang})`, async ({page}) => {
+    const scope = await serveGuest(page, {warning: null});
+    await serveBoatRouting(page);
+    await page.goto(scope + `?place=morro-bay&lang=${lang}#seeDay:trip:Boat:2026-12-18:10:reef-fish`);
+    await page.locator('[data-do="dayPlan"]:visible').first().click();
+    await page.getByRole('dialog').getByRole('button', {name: show}).click();
+    await expect(page).toHaveURL(/plan=v1-/);
+    const saved = page.url(), chart = page.locator('#chart[data-tiles]'), legend = page.locator('#legend');
+    const retry = page.getByRole('button', {name: again, exact: true}), stops = page.getByRole('button', {name: new RegExp(`^${edit} [ABC]( → [ABC])*$`)});
+    const lose = () => chart.evaluate((canvas: HTMLCanvasElement) => { canvas.width = canvas.width; canvas.dataset.tiles = 'lost'; });
+    const note = page.locator('#ocean .nav-warning'), launch = page.locator('[data-do="pin:R"]');
+
+    // Open the address again, as a saved link does.
+    await page.goto('about:blank');
+    await page.goto(saved);
+    await expect(chart).toBeVisible();
+    await expect(stops).toBeVisible();
+    await expect(note).toBeVisible();
+    const order = await stops.innerText(), route = page.getByRole('button', {name: `${edit} ${order}`, exact: true});
+    await page.evaluate(() => {
+      document.querySelector('#key-panel')!.insertAdjacentHTML('beforeend', '<button class="spot-pin" data-do="pin:other" style="display:none">Other</button>');
+    });
+    await expect(launch).toBeVisible();
+
+    await lose();
+    await expect(legend).toHaveText(lost);
+    await expect(launch).toHaveCount(0);
+    await expect(page.locator('#spots .spot-pin')).toHaveCount(0);
+    await expect(note, 'the caution stays').toBeVisible();
+    await expect(page.locator('[data-do="pin:other"]'), 'a pin off the chart stays').toHaveCount(1);
+    expect(page.url(), 'the trip stays in the address').toBe(saved);
+
+    await expect(retry).toHaveText(again);
+    await expect(stops, 'no longer named for the stops').toHaveCount(0);
+
+    // The chart, its pins and the edit button come back: after the reload, and when the map is drawn again in the same page.
+    const reopened = async () => {
+      await expect(route).toHaveText(order);
+      await expect(retry).toHaveCount(0);
+      await expect(chart).toBeVisible();
+      await expect(launch).toBeVisible();
+      await expect(legend).not.toHaveText(lost);
+      await expect(note).toBeVisible();
+      await expect(page.locator('#spots .spot-pin').first()).toBeVisible();
+      expect(page.url()).toBe(saved);
+      await route.click();
+      await expect(page.getByRole('dialog', {name: planner})).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    };
+    await retry.click();
+    await reopened();
+    await lose();
+    await expect(retry).toBeVisible();
+    await expect(launch).toHaveCount(0);
+    await page.locator('.tabs [data-do="view:trip"]:visible').first().click();
+    await page.locator('.tabs [data-do="view:map"]:visible').first().click();
+    await reopened();
   });
 });

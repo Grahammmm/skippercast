@@ -50,12 +50,14 @@ export async function addGuestBoats(dist){
   const {species}=JSON.parse(await readFile(join(root,'data/guide.json'),'utf8'));
   const files=await collect(charterPages,edition,tripCatalog(species,true));
   // A page that arrived just before a release can still request a previous
-  // sheet. Walk backwards from the current one, checking each retained digest.
-  // The earlier fare calculators served only the withheld profiles.
-  const previous={'day.css':await readFile(new URL('./guest-boats/day.css',import.meta.url),'utf8')};
-  for(const id of ['6b0abad2473bd4f1','efeb171771e1aeaf']){
-    applyGuestDiff(previous,await readFile(new URL('./guest-boats/day-'+id+'.patch',import.meta.url),'utf8'));
-    const key='boats/day-'+id+'.css',bytes=previous['day.css'];
+  // sheet or script. Walk backwards from the current one, checking each
+  // retained digest. The earlier fare calculators served only the withheld profiles.
+  const own=name=>readFile(new URL('./guest-boats/'+name,import.meta.url),'utf8');
+  const previous={'day.css':await own('day.css'),'charters.js':await own('charters.js')};
+  for(const [file,id] of [['day.css','6b0abad2473bd4f1'],['day.css','efeb171771e1aeaf'],['charters.js','4acbdd4b56c64ce4'],['charters.js','6bc72c8c3c32d460']]){
+    const [stem,ext]=file.split('.');
+    applyGuestDiff(previous,await own(stem+'-'+id+'.patch'));
+    const key='boats/'+stem+'-'+id+'.'+ext,bytes=previous[file];
     if(createHash('sha256').update(bytes).digest('hex').slice(0,16)!==id || files.has(key) || staticFiles.includes(key))
       throw Error('Check retained boat asset '+key);
     files.set(key,{filename:key,bytes});

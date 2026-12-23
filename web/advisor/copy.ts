@@ -105,6 +105,7 @@ export const ADMIN_COPY = {
   pageTitle: 'SkipperCast admin',
   brand: 'SkipperCast admin',
   navLabel: 'Admin views',
+  privatePages: 'Private pages',
   views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health'},
   loading: 'Loading…',
   loadFailed: 'Could not load this view. Reload to try again.',
@@ -475,6 +476,7 @@ export interface PageCopy {
   home: string; ports: string; species: string; boats: string; breadcrumbs: string; skip: string; otherLanguage: string;
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
+  ctaTerms: string;   // AGE-6621: the consent line beside the number (Twilio campaign review; the owner approves the wording)
   notFoundTitle: string; notFoundBody: string;
   date: string; trip: string; anglers: string; catch: string;
   edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
@@ -492,7 +494,7 @@ export interface PageCopy {
   };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; tideHole: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
@@ -555,6 +557,7 @@ const PAGES_EN: PageCopy = {
   ctaDefaultMessage: 'Hi SkipperCast',
   saveContact: 'Save the number',
   qrAlt: 'QR code: scan it to text SkipperCast',
+  ctaTerms: 'By texting this number you agree to get automated replies from SkipperCast. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. You must be 18 or older.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'We have no page at this address. The map has every port and species.',
   date: 'Date',
@@ -593,6 +596,7 @@ const PAGES_EN: PageCopy = {
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
   readingMissing: 'No current reading here. Check the station.',
+  tideHole: 'Some tide times may be missing. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -754,6 +758,7 @@ const PAGES_ES: PageCopy = {
   ctaDefaultMessage: 'Hola SkipperCast',
   saveContact: 'Guarda el número',
   qrAlt: 'Código QR: escanéalo para escribir a SkipperCast',
+  ctaTerms: 'Al escribir a este número aceptas recibir respuestas automáticas de SkipperCast. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja, AYUDA para ayuda. Debes tener 18 años o más.',
   notFoundTitle: 'Página no encontrada',
   notFoundBody: 'No hay ninguna página en esta dirección. El mapa tiene todos los puertos y especies.',
   date: 'Fecha',
@@ -792,6 +797,7 @@ const PAGES_ES: PageCopy = {
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
   readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
+  tideHole: 'Pueden faltar horas de marea. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
