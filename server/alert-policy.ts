@@ -247,10 +247,10 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings),...(entrance?{entrance}:{})};
 }
 
-const CHOP_GAPS='Chop not reported for every hour';
+export const CHOP_GAPS='Chop not reported for every hour';
 /** What an alert says was left open. */
 export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...a.notes??[]];
-const everyChop=(a:Assessment):boolean=>finite(a.values?.chop)&&!a.notes?.includes(CHOP_GAPS);
+export const everyChop=(a:Assessment):boolean=>finite(a.values?.chop)&&!a.notes?.includes(CHOP_GAPS);
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
   if(missed)return 'missed-final';

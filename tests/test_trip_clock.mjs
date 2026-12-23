@@ -278,6 +278,31 @@ test('two checks at once and two phones: a phone never shows the old message aft
   });
 });
 
+test('the last hour of a trip still ahead is not taken for overnight', async t => {
+  await t.test('an ordinary trip with a planned return at 13:30', async t => {
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {plan: JSON.stringify({window: {return_by: '13:30'}})});
+    await s.run(at('2027-02-12T13:00:00-08:00')); const before = s.said('alice').length;
+    // From 2 pm it blows and an advisory starts: after the trip, so none of its business.
+    s.wind = e => e >= at('2027-02-12T14:00:00-08:00') ? 40 : 5; s.alerts[MARINE] = [notice('Gale Warning', MARINE, at('2027-02-12T14:00:00-08:00'), at('2027-02-12T23:00:00-08:00'))];
+    await s.run(at('2027-02-12T13:45:00-08:00')); assert.equal(s.said('alice').length, before, s.said('alice').at(-1).message);
+  });
+});
+
+test('a message about missing chop that may have got out is tried again, not sent anew, when more of it goes missing', async t => {
+  const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 5}); await s.tick();
+  let gone = []; const {RAW} = await import('../server/feeds.ts'), get = s.env.FEEDS.get;
+  s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+    for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.wind_wave_height.map((n, i) => gone.includes(new Date(h.time[i] * 1000 - 8 * HOUR).getUTCHours()) ? null : n);
+    return v; }}; };
+  s.pushStatus = 503; gone = [9]; await s.run(s.now + 2 * TICK);
+  gone = [7, 8, 9, 10, 11, 12, 13]; await s.run(s.now + 2 * TICK);
+  assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'pending']]);
+  s.pushStatus = 201; await s.run(s.now + 4 * TICK);
+  assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]);
+  // Told once: a third state of the same gap is no news.
+  gone = [9, 10]; await s.run(s.now + 2 * TICK); assert.equal(s.said('alice').length, 2);
+});
+
 test('a missed report that is read in the app is told: the next check does not start again', async t => {
   const day = '2027-02-11', s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
   await s.tick(); s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'))]; s.pushStatus = 500;
