@@ -72,15 +72,37 @@ scenario('healthy control', async ({sql, answer}) => {
 
 if (process.env.SP1408_SUITE !== 'baseline') {
   scenario('A2 stale second never quotes numeric limits', async ({sql, answer}) => {
-    row(sql, fixture.second.species_key, {status: 'review', size_min_in: 97, depth_limit_ft: 321});
+    row(sql, fixture.second.species_key, {status: 'review', bag_limit: 3, size_min_in: 97, depth_limit_ft: 321});
     for (const language of ['en', 'es']) {
       const a = await answer(language);
       assert.equal(a.second_rules.stale, true);
       assert.equal(a.text, text(language, 'prefix', 'none', 'secondStale'));
-      assert.doesNotMatch(a.text, /97|321|no take|no se puede quedar/);
+      assert.doesNotMatch(a.text, /97|321|bag 3|límite 3/);
     }
     sql.prepare("UPDATE advisor_rules SET status='active', review_due='2026-09-01'").run();
     for (const language of ['en', 'es']) assert.equal((await answer(language)).text, text(language, 'prefix', 'none', 'secondStale'));
+  });
+  // duet-hermes #596: a protected look-alike keeps its "no take" past the review date, and nothing else from the row.
+  scenario('A2 stale no-take second says no take and quotes nothing else', async ({sql, answer}) => {
+    row(sql, fixture.second.species_key, {status: 'review', size_min_in: 97, depth_limit_ft: 321, season_open: '04-01', season_close: '12-31'});
+    for (const how of ["status='review'", "status='active', review_due='2026-09-01'"]) {
+      sql.exec(`UPDATE advisor_rules SET ${how}`);
+      for (const language of ['en', 'es']) {
+        const a = await answer(language);
+        assert.equal(a.second_rules.stale, true);
+        assert.equal(a.text, text(language, 'prefix', 'none', 'secondCurrent'), how);
+        assert.doesNotMatch(a.text, /97|321|Apr|abr|Dec|dic/);
+      }
+    }
+  });
+  scenario('A2 stale no-take top says no take, to double-check, and quotes nothing else', async ({sql, answer}) => {
+    row(sql, fixture.top.species_key, {status: 'review', size_min_in: 12, depth_limit_ft: 321, season_open: '04-01', season_close: '12-31'});
+    for (const [language, none, check] of [['en', 'no take', 'Double-check'], ['es', 'no se puede quedar', 'onfírma']]) {
+      const a = await answer(language);
+      assert.ok(a.text.includes(none) && a.text.includes(check), a.text);
+      assert.doesNotMatch(a.text, /\b12\b|321|Apr|abr\b/);
+      assert.equal(links(a.text), 1);
+    }
   });
   scenario('A2 missing second keeps unchanged no-rule reply', async ({answer}) => {
     for (const language of ['en', 'es']) {
