@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "jurisdiction_id": "california-northern",
+  "STATUS": "PENDING owner: nothing here is approved. Run `regulation_review collect`, read each saved source, then fill its decision (approve or hold), the content_sha256 from that packet and a note of 20+ characters, then reviewed_at, revision and record_path. apply refuses until every field is explicit.",
+  "reviewed_species": [
+    "lingcod",
+    "rockfish",
+    "halibut",
+    "salmon",
+    "albacore",
+    "dungeness",
+    "pacific-halibut"
+  ],
+  "revision": null,
+  "reviewed_at": null,
+  "record_path": null,
+  "rules_content_sha256": "999832e2c50197212a5715470676e249b01c844ea4ad5d0aba8a9864c8d7184c",
+  "sources": {
+    "rules-gear": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-invertebrates": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-whales": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-health": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-ocean": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-inseason": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-crab": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-book": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-proposals": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-tuna-federal": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-northern": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-pyramid": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-st-george": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-reading": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-pacific-halibut": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-samoa": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-south-humboldt": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-south-cape": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    }
+  }
+}

@@ -1,0 +1,1 @@
+- Place pages change every copy of a dated fact on time: the title, summary, label, price and answer. Pier notes in the list of places do the same.
