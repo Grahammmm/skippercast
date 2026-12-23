@@ -71,7 +71,8 @@ test('hourly guides separate tide, light, fading local evidence and exposure by 
   }
   const missing = await current({clock: () => NOW, feeds: async () => null});
   assert.ok(missing.hourly.every(h => h.comfort === null));
-  assert.ok(fishingOutlook({...ctx, weather: missing}, 'boat').hours.every(h => h.value > 0 && h.value <= 6));
+  // Until duet-hermes #602 the season alone gave 2 or more here, above a rough day that had a forecast.
+  assert.ok(fishingOutlook({...ctx, weather: missing}, 'boat').hours.every(h => h.value >= 0 && h.value <= 1 && h.partial));
 });
 
 test('each fact keeps its own station and clock, with no fallback to another location', async () => {
