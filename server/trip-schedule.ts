@@ -43,6 +43,8 @@ function slotsOf({span,state,member}:Check):{evening:Slot;morning:Slot|null}{
   const chosen=day===null?null:first(day==='launch day'?trip.date:before,hour!),start=chosen!==null&&chosen>=span.launch?span.launch-HOUR:chosen;
   return {evening:{kind:'evening',start:six,end:six+HOUR},morning:start===null?null:{kind:'morning',start,end:Math.min(start+HOUR,span.launch)}};
 }
+/** What is in force, for the key: other notices, another report or another result are other news, with tries of their own. */
+const newsOf=({notices,assessment}:Found):string=>[...notices.map(n=>n.event??'a notice').sort(),assessment.entrance?.blocks?assessment.entrance.text:'',assessment.call.result??''].join('|');
 /** No cap holds these back. "We can check again" is no bad news, so it isn't texted at night, but after "could not check" it is what he has to know. */
 const uncapped=(call:{kind:MessageKind;always:boolean}):boolean=>call.always||call.kind==='resumed';
 /** The next 5 am, Pacific. */
@@ -66,7 +68,7 @@ export function tripSchedule(check:Check):Decision{
   /** The ways that take over from a text that failed: once, and not where it went already. */
   const instead=(list:Sent[]):Channel[]=>{
     const failed=list.findLastIndex(r=>r.channels.text==='failed');
-    return failed<0?[]:(['push','email'] as const).filter(c=>has(c)&&!of(list[failed]!.key).some(r=>reached(r,c))&&!list.slice(failed+1).some(r=>r.channels[c]));
+    return failed<0?[]:(['push','email'] as const).filter(c=>has(c)&&!of(list[failed]!.key).some(r=>reached(r,c))&&!list.slice(failed+1).some(r=>r.channels[c]&&(r.key===list[failed]!.key||reached(r,c))));
   };
   /** The ways one message may take now. */
   const ways=(key:string):Channel[]=>{
@@ -130,7 +132,7 @@ export function tripSchedule(check:Check):Decision{
   const call=messageFor(said,state,fixed?.kind??moment);
   let fresh:Due|null=null;
   if(call){
-    const key=fixed?keyOf(fixed):`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}`,bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
+    const key=fixed?keyOf(fixed):`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}:${newsOf(state)}`,bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
     if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:uncapped(call),anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
       ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
   }

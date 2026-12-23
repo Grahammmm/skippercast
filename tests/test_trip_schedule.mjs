@@ -220,6 +220,20 @@ test('a failed text goes by email and push at once, once, and not where it went 
   assert.deepEqual(next(sent({push: 'accepted', email: 'failed', text: 'failed'}), t + 5 * MINUTE, {}).map(x => x.kind), ['changed'], 'no longer true: the news of now');
 });
 
+test('a new warning has its own tries, also when the texts of the one before it all failed', () => {
+  const noon = pacific(THU, 12), member = {...ANN, channels: ['text']}, sent = [row(pacific(THU, 11), 'first', {}, {channels: {text: 'accepted'}})];
+  const {got} = follow(every(noon, noon + 2 * HOUR), at => ({notices: at < noon + 75 * MINUTE ? [SCA] : [SCA, GALE]}), {sent, member, answer: (m, way, at) => at < noon + 75 * MINUTE ? 'failed' : 'accepted'});
+  assert.deepEqual(short(got), ['Thu 12:00 warning text', 'Thu 12:30 warning text', 'Thu 13:00 warning text', 'Thu 13:15 warning text']);
+  assert.equal(new Set(got.map(m => m.key)).size, 2, 'the same news keeps its key'); assert.match(got[3].message.text, /Gale Warning/i);
+});
+
+test('a text that failed late goes by push, also when the push of a later message failed', () => {
+  const noon = pacific(THU, 12), first = row(pacific(THU, 11), 'first'), a = row(noon, 'warning', {notices: [SCA]}, {channels: {push: 'failed', email: 'accepted', text: 'failed'}});
+  const later = push => row(noon + 5 * MINUTE, 'warning', {notices: [SCA, GALE]}, {channels: {push, email: 'accepted', text: 'accepted'}}), ask = push => short(follow([noon + 6 * MINUTE], () => ({notices: [SCA, GALE]}), {sent: [first, a, later(push)]}).got);
+  assert.deepEqual(ask('failed'), ['Thu 12:06 warning push']);
+  assert.deepEqual(ask('accepted'), [], 'the later one said it');
+});
+
 test('news that reached nobody is tried again after half an hour, as the same message, while it is true', () => {
   const t = pacific(FRI, 12), first = row(pacific(THU, 12), 'first'), run = (known, answer) => follow(every(t, t + HOUR), known, {sent: [first], answer});
   const down = (m, way, at) => at < t + 20 * MINUTE ? 'failed' : 'accepted', {got} = run(() => ({notices: [SCA]}), down);
