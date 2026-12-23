@@ -1,0 +1,1 @@
+- The species research page no longer quotes September's salmon and crab dates, and the cabezon and lingcod guides link to a fish identification guide that opens.
