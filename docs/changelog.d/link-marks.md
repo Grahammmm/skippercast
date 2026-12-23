@@ -1,0 +1,1 @@
+- A SkipperCast link tapped on Facebook, on Instagram or in a newsletter opens the new app, with the trip a friend shared.

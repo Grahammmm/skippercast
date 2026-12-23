@@ -154,7 +154,7 @@ dbTest('one rule read per port preserves group, own, expired and missing season 
   assert.deepEqual(await seasons(['rockfish', 'vermilion', 'lingcod']), ['review', 'closed', 'unknown']);
 });
 
-dbTest('Fishing has a seasonal fallback while Comfort requires local, current inputs', async () => {
+dbTest('Fishing counts a missing reading against the day while Comfort requires local, current inputs', async () => {
   const {db, sql} = seed();
   const {sources, air, wave, deps} = planningWeather(NOW);
   const page = async () => (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
@@ -224,7 +224,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.match(await facts(), /Air – Buoy water 59 °F/, 'a mismatched air unit cannot relabel the forecast');
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
-  assert.deepEqual(await scores(), ['3', '–'], 'missing swell period costs one point on the shared scale');
+  assert.deepEqual(await scores(), ['2', '–'], 'a missing swell period counts as a long swell');
   assert.equal((await series())[4][7], '', 'a gap in comfort stays empty');
   assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
@@ -232,7 +232,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.doesNotMatch(await page(), /<meta property="og:description" content="[^"]*wind and swell/i);
   wave.hourly.swell_wave_period[1] = 10;
   air.hourly.wind_gusts_10m[0] = null;
-  assert.deepEqual(await scores(), ['4', '–'], 'a second model gust can still limit Fishing, but cannot fill Comfort');
+  assert.deepEqual(await scores(), ['1', '–'], 'a missing gust counts as a strong one, whatever the second model says, and cannot fill Comfort');
   air.hourly.wind_gusts_10m[0] = 6;
   wave.hourly.wind_wave_height[1] = null;
   assert.deepEqual(await scores(), ['4', '4'], 'the limited 6.9 ceiling still pays the wet and cold penalties');
