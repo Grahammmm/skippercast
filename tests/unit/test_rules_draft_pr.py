@@ -161,6 +161,10 @@ def chart(body, target):
     ('season', False, 1),             # nobody would offer it, so it is read
     ('season and a note', True, 1),   # something the tables do not hold also changed
     ('season and a link', True, 1),
+    ('season and a picture', True, 1),
+    ('season and a note between table rows', True, 1),
+    ('season and a note under the bag table', True, 1),
+    ('season and a note in a cell left open', True, 1),
     ('season, no copy', True, 1),     # nothing to show the rest is as reviewed
     ('wording', True, 1),             # a table the parser cannot map
     ('bag', True, 1),                 # mapped, but the draft step edits no bag
@@ -174,6 +178,10 @@ def test_the_model_is_asked_only_about_what_no_draft_will_offer(tmp_path, monkey
              'season and new date': chart(moved(page(updated='July 2, 2026')), 'chart-a'),
              'season and a note': moved(before).replace('</main>', '<p>Barbless hooks are now required.</p></main>'),
              'season and a link': chart(moved(page()), 'chart-b'),
+             'season and a picture': moved(before).replace('</main>', '<img src="new-limits.png" alt=""></main>'),
+             'season and a note between table rows': moved(before).replace('</tr>', '</tr><p>Barbless hooks only.</p>', 1),
+             'season and a note under the bag table': moved(before).replace('</table>', 'Barbless hooks only.</table>', 1),
+             'season and a note in a cell left open': moved(before).replace('<tr>', '<tr><td>Barbless hooks only.', 1),
              'season, no copy': moved(before),
              'wording': chart(page(rcg='Ten rockfish, see the new chart'), 'chart-a'),
              'bag': chart(page(bag='1 fish per person'), 'chart-a')}[case]

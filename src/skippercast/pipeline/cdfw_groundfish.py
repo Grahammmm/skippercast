@@ -83,6 +83,8 @@ class _Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == 'a':
             self.links.append(dict(attrs).get('href') or '')
+        if tag == 'img':
+            self.links.append(f"{dict(attrs).get('src') or ''} {dict(attrs).get('alt') or ''}")
         if tag in ('script', 'style'):
             self._code = True
         if tag in ('h2', 'h3', 'caption'):
@@ -158,14 +160,29 @@ def _parsed(body):
     return page
 
 
-def unread(body):
-    """What the six tables do not account for: the page's other words and every link, without its update date.
+def _loose(table):
+    """A parsed table's text that is in none of its cells: a note between rows, or in a cell or row left unclosed."""
+    text, at, left = ' '.join(''.join(table['text']).split()), 0, []
+    for cell in (cell for row in table['rows'] for cell in row):
+        found = text.find(cell, at)
+        if found >= 0:
+            left.append(text[at:found])
+            at = found + len(cell)
+    return ' '.join((*left, text[at:]))
 
-    ``read`` takes only known wording inside those tables, so two pages equal here differ in table values alone."""
+
+def unread(body):
+    """What the six tables do not account for: every other word on the page, every link and picture, without its
+    update date.
+
+    ``read`` takes only known wording in those tables' cells, so two pages equal here differ in cell values alone."""
     page = _parsed(body)
     titles = [_title(area) for area in AREAS.values()]
-    other = [t for t in page.tables if t['title'] != STATEWIDE_TITLE and not any(p.fullmatch(t['title']) for p in titles)]
-    words = ' '.join(''.join([*page.outside, *(piece for t in other for piece in t['text'])]).split())
+    words = ''.join(page.outside)
+    for table in page.tables:
+        read_by_rule = table['title'] == STATEWIDE_TITLE or any(title.fullmatch(table['title']) for title in titles)
+        words += ' ' + (_loose(table) if read_by_rule else ''.join(table['text']))
+    words = ' '.join(words.split())
     return re.sub(r'Regulations Updated \w+ \d{1,2}, 20\d\d', '', words), page.links
 
 
