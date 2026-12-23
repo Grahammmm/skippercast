@@ -30,6 +30,17 @@ test('Dungeness: closed inside the health closure, part closed where it crosses 
       assert.equal(trinidad.status, 'limited', date);
       assert.match(trinidad.line, /closed from 40°10′ N to 41°17\.6′ N until CDFW lifts it/, date);
     }
+    // The open part north of Reading Rock still has the trap ban to 8:01 a.m. on January 2: both limits, both sources.
+    for (const dates of [['2027-01-01'], ['2027-01-02'], ['2027-01-02', '2027-01-03']]) {
+      const both = await seasonFor(db, 'trinidad-klamath', 'dungeness', 'Dungeness crab', dates, NOW, 'en');
+      assert.match(both.line, /closed from 40°10′ N to 41°17\.6′ N until CDFW lifts it; Crab trap prohibition until 8:01 a\.m\. Jan 2, 2027/, String(dates));
+      assert.equal(both.also.length, 1, String(dates));
+      assert.match(both.also[0].source_url, /^https:\/\//);
+    }
+    const after = await plan('trinidad-klamath', '2027-01-03');
+    assert.equal(after.status, 'limited');
+    assert.doesNotMatch(after.line, /trap/i, 'the ban has ended');
+    assert.equal(after.also, undefined);
     assert.equal((await plan('crescent-city', '2027-01-03')).status, 'open', 'north of Reading Rock, after the trap ban');
     assert.match((await plan('trinidad-klamath', '2027-01-02', 'es')).line, /hasta que CDFW lo levante/);
   });
