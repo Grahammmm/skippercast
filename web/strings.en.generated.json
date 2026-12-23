@@ -2497,7 +2497,7 @@
 "alerts.enable":{"en":"Enable notifications on this device"},
 "alerts.stopDevice":{"en":"Stop notifications on this device"},
 "alerts.stopAll":{"en":"Stop on all devices"},
-"alerts.status.saved":{"en":"Trip saved. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission."},
+"alerts.status.saved":{"en":"Trip saved: {trip}. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission."},
 "alerts.status.enabled":{"en":"Notifications enabled on this device. Saved trips are checked automatically."},
 "alerts.status.deleted":{"en":"Your account and records have been deleted."},
 "alerts.status.comfort":{"en":"Saved privately. Forecast context is attached only when the selected hour is near now."},

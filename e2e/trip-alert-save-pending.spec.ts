@@ -48,7 +48,7 @@ test('a double submit while the first save is waiting sends one POST, disables S
   await page.waitForTimeout(300);
   expect(api.posts).toHaveLength(1);
   await api.answer(201);
-  await expect(dialog.locator('#alert-status')).toContainText('Trip saved.');
+  await expect(dialog.locator('#alert-status')).toContainText('Trip saved: ');
   await expect(dialog.getByRole('button', {name: SAVE})).toBeEnabled();
   await dialog.getByRole('button', {name: SAVE}).click();
   await expect.poll(() => api.posts.length).toBe(2);
@@ -68,7 +68,7 @@ test('a rejected save shows the server error, clears pending and a retry sends a
   await dialog.getByRole('button', {name: SAVE}).click();
   await expect.poll(() => api.posts.length).toBe(2);
   await api.answer(201);
-  await expect(dialog.locator('#alert-status')).toContainText('Trip saved.');
+  await expect(dialog.locator('#alert-status')).toContainText('Trip saved: ');
   expect(pageErrors).toEqual([]);
 });
 
@@ -78,13 +78,13 @@ test('an invalid form sends no POST and Save does not stay pending', async ({pag
   const back = dialog.getByLabel('Return · hour, 0–23');
   await back.fill('');
   await dialog.getByRole('button', {name: SAVE}).click();
-  await expect(dialog.locator('#alert-status')).toHaveText('Choose whole local hours for this window.');
+  await expect(dialog.locator('#trip-problem')).toHaveText('Choose whole local hours for this window.');
   await expect(back).toBeFocused();
   await expect(back).toHaveAttribute('aria-invalid', 'true');
   await expect(dialog.getByRole('button', {name: SAVE})).toBeEnabled();
   expect(api.posts).toHaveLength(0);
   await back.fill('14');
-  await expect(dialog.locator('#alert-status')).toBeEmpty();
+  await expect(dialog.locator('#trip-problem')).toBeHidden();
   await dialog.getByRole('button', {name: SAVE}).click();
   await expect.poll(() => api.posts.length).toBe(1);
   await api.answer(201);

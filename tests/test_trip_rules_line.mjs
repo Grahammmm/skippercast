@@ -147,7 +147,7 @@ test('pending rules are quiet; a failed load says so once for the sheet, not per
 });
 
 // SCB2222-12 (form-input-labels-and-autofill R4), K-07. Contract: while a form problem is the current status, its own field carries aria-invalid and
-// aria-describedby pointing at the one rendered message; any bug that leaves it unmarked, marks another field or a request failure, or leaves the
+// aria-describedby pointing at the one rendered message, under that field; any bug that leaves it unmarked, marks another field or a request failure, or leaves the
 // mark after a correction, fails here.
 const GUST = 'The gust limit cannot be lower than the wind limit.';
 const DATE_PROBLEM = 'Choose a date from today to 90 days ahead.';
@@ -178,15 +178,17 @@ async function form(t, root) {
     edit: (name, value) => { const c = named(f, name); c.value = value; return fire('input', c); },
     hours: () => ['start_hour', 'end_hour'].map(name => named(f, name)),
     status: () => all(root, n => n.attrs.id === 'alert-status')[0],
+    problem: () => all(root, n => n.attrs.id === 'trip-problem')[0],
   };
 }
 const FIELDS = ['point', 'date', 'start_hour', 'end_hour', 'wind_limit', 'gust_limit', 'sea_limit'];
 function assertMarked(ui, root, field, message) {
-  assert.equal(ui.status().textContent, message, 'the message, once, in the general status');
+  assert.equal(ui.status().textContent, field ? '' : message, 'a request is answered in the general status, a problem is not');
+  if (field) assert.equal(ui.problem().textContent, message, 'the message, once, under its field');
   for (const name of FIELDS) {
     const {attrs} = named(root, name);
     assert.equal(attrs['aria-invalid'], name === field ? 'true' : undefined, name);
-    if (name === field) assert.equal(attrs['aria-describedby'], 'alert-status', `${name} is described by the message`);
+    if (name === field) assert.equal(attrs['aria-describedby'], 'trip-problem', `${name} is described by the message`);
   }
 }
 async function ready(t) {

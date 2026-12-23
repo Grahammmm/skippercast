@@ -10,6 +10,7 @@ import {useEffect, useId, useMemo, useRef, useState} from 'preact/hooks';
 import {signal} from '@preact/signals';
 import type {TargetedSubmitEvent} from 'preact';
 import {Button} from '../ui/Button.tsx';
+import {savedBoat} from '../../dist/boat-handling.js';
 import {sharedFetch} from '../shared-fetch.ts';
 import {DEFAULT_ZONE} from '../zone.ts';
 import {tripCalendar} from '../trip-calendar.ts';
@@ -23,10 +24,10 @@ import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import {briefAlertPrefill} from './brief-alert-prefill.ts';
-import {TripForm} from './TripForm.tsx';
-import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, tripRequest, type DraftField, type DraftProblem, type TripDraft} from '../trip-form.ts';
+import {TripForm, type FoundProblem} from './TripForm.tsx';
+import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, tripRequest, type DraftField, type TripDraft} from '../trip-form.ts';
 import {
-  alertDate, alertNames, alertSpecies, AlertCopyError, reuseLimitsNote, reuseStatus, reuseTrip, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, latestTripEvent, assessmentTimeOrNull, savedTripLimits, readRecapCatchLog, stopNotificationsId, tripLine, tripPlanSummary, tripRecaps,
+  alertDate, alertNames, alertSpecies, AlertCopyError, reuseLimitsNote, reuseStatus, reuseTrip, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, latestTripEvent, assessmentTimeOrNull, savedTripLimits, readRecapCatchLog, stopNotificationsId, tripHours, tripLine, tripPlanSummary, tripRecaps,
   feedbackSummary, feedbackDate, type AlertEvent, type AlertNames, type CatchLogEntry, type Feedback, type RecapCatchLog, type RegionAlerts, type ReuseOmission, type SavedTrip, type TripPlanSummary,
 } from '../alerts.ts';
 
@@ -34,7 +35,7 @@ type SessionAnswer = {signedIn?: boolean; signIn?: unknown; publicKey?: string |
 type TripRegion = RegionAlerts & RulesRegion;
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
-type Say = {id: StringId} | {literal: string} | null;
+type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {literal: string} | null;
 type Loaded =
   | {state: 'loading'} | {state: 'error'; say: Say} | {state: 'offline'} | {state: 'disabled'}
   | {state: 'signed-out'; href: string}
@@ -42,6 +43,11 @@ type Loaded =
 
 // Deletion outlives the sheet; keep its guard until failure or the successful reload.
 const deletingAccount = signal(false);
+/** The length he typed under "Your boat", which is a fact. A preset's or a lookup's is a guess and stays out, and so do his limits there (rule 5.3). */
+const ownLength = (): string => {
+  const saved = savedBoat() as {boat?: {loa_ft?: number | null}; preset?: unknown; lookup?: unknown} | null;
+  return saved?.boat?.loa_ft && !saved.preset && !saved.lookup ? String(saved.boat.loa_ft) : '';
+};
 const sayError = (error: unknown): Say => error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
 /** What a server wrote stays English: in Spanish it is marked as such, and only there. */
 const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
@@ -49,7 +55,7 @@ const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 /** A status line in the page language; outside text is marked lang="en" in Spanish. */
 function Said({say, lang}: {say: Say; lang: Language}) {
   if (!say) return <>{''}</>;
-  if ('id' in say) return <>{t(say.id, lang)}</>;
+  if ('id' in say) return <>{t(say.id, lang, say.vars?.(lang))}</>;
   return lang === 'es' ? <span lang="en">{say.literal}</span> : <>{say.literal}</>;
 }
 
@@ -235,9 +241,9 @@ function TestNotification({device, stopping, say, refresh}: {device: DeviceStatu
 function SignedIn({session, region, target, seed}: {session: SessionAnswer; region: TripRegion; target: string | null; seed?: BriefAlertSeed}) {
   const lang = language.value, only = englishOnly(lang);
   const choice = alertSpecies(region, seed?.target ?? target, lang), names = useMemo(() => alertNames(region), [region]), range = dateRange(region.timezone);
-  // Every field as typed. Only the day, the usual hours and the species start filled in; a brief also carries how they go, its area and its window.
-  const [draft, setDraft] = useState<TripDraft>(() => newDraft(alertDate(region.timezone), choice.value));
-  const [problem, setProblem] = useState<DraftProblem | null>(null);
+  // Every field as typed. Only the day, the usual hours, the species and his boat's length start filled in; a brief also carries how they go, its area and its window.
+  const [draft, setDraft] = useState<TripDraft>(() => ({...newDraft(alertDate(region.timezone), choice.value), boat_length_ft: ownLength()}));
+  const [problem, setProblem] = useState<FoundProblem | null>(null);
   const [status, setStatus] = useState<Say>(null);
   const [stopping, setStopping] = useState(false);
   const [device, setDevice] = useState<DeviceStatus | null>(null);
@@ -288,10 +294,19 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const [reuse, setReuse] = useState<{omitted: ReuseOmission[]; date: string; copied: boolean} | null>(null);
   // Also unavailable while a Save POST is pending, so the button cannot be pressed twice (existing test pins disabled={unavailable}).
   const unavailable = !region.forecast_points.length || !region.species.length || saveBusy;
-  /** After the next draw: the field, or the first answer while how they go is still open. */
-  const focusField = (name: DraftField) => { requestAnimationFrame(() => (formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`) ?? formRef.current?.querySelector<HTMLElement>('[name="travel_mode"]'))?.focus()); };
+  /** After the next draw: the field, or the first answer while how they go is still open. It comes to the middle of the sheet with what stands under it. */
+  const focusField = (name: DraftField) => { requestAnimationFrame(() => {
+    const at = formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`) ?? formRef.current?.querySelector<HTMLElement>('[name="travel_mode"]');
+    at?.focus({preventScroll: true}); at?.closest('div, fieldset')?.scrollIntoView({block: 'center'});
+  }); };
+  /** After Save's answer, which lies over the foot of the sheet: Save has the focus again if waiting took it, and what has the focus is not under the answer. */
+  const showFocus = () => { requestAnimationFrame(() => {
+    const now = document.activeElement, at = now && now !== document.body ? now : formRef.current?.querySelector<HTMLElement>('[type="submit"]');
+    if (at !== now) (at as HTMLElement | undefined)?.focus({preventScroll: true});
+    at?.scrollIntoView({block: 'nearest'});
+  }); };
   const fill = (fields: Partial<Record<DraftField, string | number>>, more: Partial<TripDraft>) =>
-    setDraft({...newDraft('', draft.species), ...Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)])), ...more});
+    setDraft({...newDraft('', draft.species), boat_length_ft: ownLength(), ...Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)])), ...more});
   /** Use again: starts the form from a saved trip's still-available parts, clears the date and focuses it. Sends and saves nothing. */
   const useAgain = (trip: SavedTrip) => {
     const r = reuseTrip(trip, region);
@@ -303,13 +318,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   /** Cancel returns focus to the button that asked. */
   const keep = () => { setConfirming(false); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
   const fail = (error: unknown) => setStatus(sayError(error));
-  const refresh = () => api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
+  const refresh = (failed: (error: unknown) => void = fail) => api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
     if (!live.current) return;
     setTrips(answer);
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
     if (answer.trips.some(trip => lastDay(trip) >= today)) setRulesNeeded(true);
-  }, fail);
+  }, failed);
   const refreshFeedback = async () => {
     const mine = ++feedbackRead.current;
     try {
@@ -337,8 +352,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const change = (field: DraftField, value: string) => {
     const next = editDraft(draft, field, value, region);
     setDraft(next);
-    // The message goes once its problem is gone, whichever field put it right. A request's outcome stays.
-    if (problem) { const left = draftProblem(next, region, range); if (left?.field !== problem.field || left.id !== problem.id) { setProblem(null); setStatus(null); } }
+    // The message goes once its problem is gone, whichever field put it right; its room stays until the next Save. A request's outcome stays.
+    if (problem && !problem.fixed) { const left = draftProblem(next, region, range); if (left?.field !== problem.field || left.id !== problem.id) setProblem({...problem, fixed: true}); }
     const note = field === 'date' ? 'alerts.problem.date' : field === 'point' ? 'alerts.prefill.area' : (field === 'start_hour' || field === 'end_hour') && next.start_hour && next.end_hour ? 'alerts.prefill.hours' : null;
     if (value && note && prefillNotes.includes(note)) setPrefillNotes(prefillNotes.filter(id => id !== note));
   };
@@ -346,15 +361,17 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     event.preventDefault();
     const wrong = draftProblem(draft, region, dateRange(region.timezone));
     setProblem(wrong);
-    if (wrong) { setStatus({id: wrong.id}); focusField(wrong.field); return; }
+    if (wrong) { setStatus(null); focusField(wrong.field); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
     if (saving.current) return;
     saving.current = true; setSaveBusy(true);
+    setStatus(null); // the same answer twice is said twice
+    const trip = tripRequest(draft, region) as SavedTrip;
     try {
-      await api('trips', {method: 'POST', body: JSON.stringify(tripRequest(draft, region))});
-      setStatus({id: 'alerts.status.saved'});
-      void refresh();
-    } catch (error) { fail(error); } finally { saving.current = false; setSaveBusy(false); }
+      await api('trips', {method: 'POST', body: JSON.stringify(trip)});
+      setStatus({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
+      void refresh(() => {}); // it is saved, whether or not the list can be read again
+    } catch (error) { fail(error); } finally { saving.current = false; setSaveBusy(false); showFocus(); }
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
   const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });

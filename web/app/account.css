@@ -81,6 +81,15 @@
 .app-alerts .trip-choice { flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--touch-min); color: var(--text); font-size: var(--text-15); }
 .app-alerts .trip-choice input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--mint); }
 .app-alerts .trip-note { margin-top: var(--space-1); }
+.app-alerts .trip-question > .trip-note { grid-column: 1 / -1; }
+.app-alerts #trip-problem { color: var(--coral); }
+/* Texts that take turns in one place, and counts still to come: hidden, with their room kept. */
+.app-alerts .trip-turns { display: grid; grid-template-columns: minmax(0, 1fr); }
+.app-alerts .trip-turns > * { grid-area: 1 / 1; }
+.app-alerts [data-off] { visibility: hidden; }
+/* What a request answered stays at the foot of the sheet until its own place, under the buttons, comes into view. */
+.app-alerts #alert-status:not(:empty) { position: sticky; bottom: calc(-1 * var(--space-5)); z-index: 1; padding-block: var(--space-2) var(--space-4); border-top: 1px solid var(--line-strong); background: var(--panel); }
+.app-alerts #save-alert :is(button, input, select) { scroll-margin-bottom: 10rem; }
 /* A limit with its months takes the whole row. */
 .app-alerts .trip-question > div:has(.trip-mornings) { grid-column: 1 / -1; }
 .app-alerts .trip-mornings ol { margin: var(--space-1) 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 0 var(--space-2); font-variant-numeric: tabular-nums; }

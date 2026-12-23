@@ -385,14 +385,14 @@ test('signed in, saved-trip alerts save, list, delete and acknowledge through th
   await dialog.getByLabel('Area').selectOption('central');
   await dialog.getByRole('combobox', {name: 'Launch', exact: true}).selectOption({label: 'Morro Bay'});
   await dialog.getByLabel('Gust limit · kt').fill('14');
-  await expect(dialog.locator('.trip-mornings')).toContainText('Mornings in 2025 when gusts stayed at 14 kt or less:');
+  await expect(dialog.locator('#trip-gust_limit-note')).toContainText('Mornings in 2025 when gusts stayed at 14 kt or less:');
   // Morro Bay needs the boat's length: said on its field, and nothing is sent.
   await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
   await expect(dialog.getByLabel('Boat length · ft')).toBeFocused();
   expect(posted).toHaveLength(0);
   await dialog.getByLabel('Boat length · ft').fill('26');
   await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
-  await expect(dialog.locator('#alert-status')).toHaveText('Trip saved. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission.');
+  await expect(dialog.locator('#alert-status')).toHaveText(/^Trip saved: [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}, 7:00–13:00\. Checks run every 15 minutes from 72 hours before the trip; notifications require device permission\.$/);
   expect(posted).toHaveLength(1);
   expect(Object.keys(posted[0]!).sort()).toEqual(['boat_length_ft', 'chop_limit', 'date', 'end_hour', 'gust_limit', 'launch_point', 'morning_hour', 'point', 'region', 'sea_limit', 'species', 'start_hour', 'travel_mode', 'wind_limit']);
   expect(posted[0]).toMatchObject({region: 'morro-bay', species: 'halibut', point: 'central', start_hour: 7, end_hour: 13, travel_mode: 'boat', launch_point: 'morro-bay-public-launch', boat_length_ft: 26, morning_hour: 5, wind_limit: null, gust_limit: 14, sea_limit: null, chop_limit: null});

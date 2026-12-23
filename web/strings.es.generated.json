@@ -2497,7 +2497,7 @@
 "alerts.enable":"Activar notificaciones en este dispositivo",
 "alerts.stopDevice":"Detener notificaciones en este dispositivo",
 "alerts.stopAll":"Detener en todos los dispositivos",
-"alerts.status.saved":"Viaje guardado. Se comprueba cada 15 minutos desde 72 horas antes del viaje; las notificaciones requieren permiso del dispositivo.",
+"alerts.status.saved":"Viaje guardado: {trip}. Se comprueba cada 15 minutos desde 72 horas antes del viaje; las notificaciones requieren permiso del dispositivo.",
 "alerts.status.enabled":"Notificaciones activadas en este dispositivo. Los viajes guardados se comprueban automáticamente.",
 "alerts.status.deleted":"Tu cuenta y tus registros se eliminaron.",
 "alerts.status.comfort":"Guardado de forma privada. El contexto del pronóstico se adjunta solo cuando la hora seleccionada está cerca de la actual.",

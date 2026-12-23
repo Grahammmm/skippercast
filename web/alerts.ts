@@ -236,9 +236,12 @@ export const alertNames = (region: RegionAlerts): AlertNames => ({
   species: new Map(alertSpecies(region, null).options.map(o => [o.id, o.name])),
 });
 
+/** "7:00–13:00", with "(next day)" when it ends then. */
+export const tripHours = (trip: SavedTrip, lang: Language = 'en'): string => `${trip.start_hour}:00–${trip.end_hour}:00${isOvernight(trip) ? ` ${t('alerts.line.nextDay', lang)}` : ''}`;
+
 /** The saved trip's line: "Mon 2 Nov · Point Sur · Rockfish · 7:00–13:00" with names (raw ids without them or when unknown), with the saved boat when it has one. The date reads in `timeZone`; the stored date stays ISO. */
 export const tripLine = (trip: SavedTrip, names?: AlertNames, lang: Language = 'en', timeZone: string = DEFAULT_ZONE): string =>
-  `${readableDate(trip.date, lang, timeZone)} · ${names?.point.get(trip.point) ?? trip.point} · ${names?.species.get(trip.species) ?? trip.species} · ${trip.start_hour}:00–${trip.end_hour}:00${isOvernight(trip) ? ` ${t('alerts.line.nextDay', lang)}` : ''}${trip.boat_sea ? ` · ${trip.boat_name || t('alerts.savedBoat', lang)}` : ''}`;
+  `${readableDate(trip.date, lang, timeZone)} · ${names?.point.get(trip.point) ?? trip.point} · ${names?.species.get(trip.species) ?? trip.species} · ${tripHours(trip, lang)}${trip.boat_sea ? ` · ${trip.boat_name || t('alerts.savedBoat', lang)}` : ''}`;
 
 type SavedLeg = {basis: 'unknown'} | {basis: 'water' | 'straight'; from: string; to: string; nm: string; check: 'unchecked' | 'inside' | 'near' | 'no-overlap'};
 /** Saved names, sums and historical leg qualifications. Never positions, notes or ids. */

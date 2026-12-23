@@ -92,7 +92,7 @@ test('the dialog offers the range on the date input and checks before any reques
   assert.match(src, /range = dateRange\(region\.timezone\)/, 'computed at render from the region zone');
   assert.match(fields, /<input \{\.\.\.field\('date'\)\} type="date" min=\{range\.min\} max=\{range\.max\} \/>/);
   const save = src.slice(src.indexOf('const save = async'), src.indexOf('const act = '));
-  const check = save.indexOf('const wrong = draftProblem(draft, region, dateRange(region.timezone));'), stop = save.indexOf('if (wrong) { setStatus({id: wrong.id}); focusField(wrong.field); return; }');
+  const check = save.indexOf('const wrong = draftProblem(draft, region, dateRange(region.timezone));'), stop = save.indexOf('if (wrong) { setStatus(null); focusField(wrong.field); return; }');
   assert.ok(check > 0 && stop > check, 'save checks the form first and stops with the message, on its field');
   assert.ok(save.indexOf("api('trips'") > stop, 'the request comes only after the check');
   assert.equal(save.match(/api\(/g)?.length, 1, 'no other request in save');

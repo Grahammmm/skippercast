@@ -37,7 +37,8 @@ const RANGE = {min: '2027-01-20', max: '2027-04-20'}, SPECIES = [{id: 'reef', na
 const typed = more => ({...form.newDraft('2027-01-23', 'reef'), point: 'central', ...more});
 const boat = more => typed({travel_mode: 'boat', launch_point: form.MORRO_BAY_LAUNCH, boat_length_ft: '26', ...more});
 const draw = (draft, lang = 'en', reg = region) => ui.render(ui.h(ui.TripForm, {region: reg, lang, draft, change() {}, onSubmit() {}, range: RANGE, species: SPECIES, problem: null, disabled: false, form: null}));
-const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+// What is hidden only to keep its room is not on the page.
+const text = html => html.replace(/<div data-off[^>]*>.*?<\/div>/gs, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 const problem = draft => form.draftProblem(draft, region, RANGE);
 const body = draft => JSON.parse(JSON.stringify(form.tripRequest(draft, region)));
 const NOW = pst('2027-01-20T12:00:00'), accept = input => validateTrip(input, NOW);
@@ -114,8 +115,9 @@ test('limits start blank: no number is filled in, suggested or shown as an examp
   assert.doesNotMatch(ask.replace(say('alerts.met.source', 'en'), ''), /\d/, 'no number stands anywhere near a blank limit');
   assert.ok(!text(draw(boat({sea_limit: '4'}))).includes('numbers only'));
   assert.ok(text(draw(boat({chop_limit: '2'}))).includes('numbers only'), 'chop alone judges nothing');
-  // Nothing of the device is read: no saved boat, no saved limits, no profile.
-  for (const file of ['app/TripForm.tsx', 'app/TripAlerts.tsx', 'trip-form.ts', 'app/brief-alert-prefill.ts']) assert.doesNotMatch(read('../web/' + file), /boat-handling|limits\.ts'|tripDefaults|profileTripDefaults|ownLimits/, file);
+  // Nothing of the device is read, but for the boat's own length in the sheet (e2e/trip-form-seen.spec.ts): no saved limits, no profile.
+  assert.match(read('../web/app/TripAlerts.tsx'), /import \{savedBoat\} from '\.\.\/\.\.\/dist\/boat-handling\.js';/);
+  for (const file of ['app/TripForm.tsx', 'app/TripAlerts.tsx', 'trip-form.ts', 'app/brief-alert-prefill.ts']) assert.doesNotMatch(read('../web/' + file).replace(/import \{savedBoat\} from .*/, ''), /boat-handling|limits\.ts'|tripDefaults|profileTripDefaults|ownLimits/, file);
   assert.deepEqual([problem(boat({wind_limit: '31'})), problem(boat({gust_limit: '0'})), problem(boat({sea_limit: '10.5'})), problem(boat({chop_limit: '0.4'})), problem(boat({wind_limit: '12', gust_limit: '11'}))].map(p => p.id),
     ['windRange', 'gustRange', 'seaRange', 'chopRange', 'gust'].map(x => 'alerts.problem.' + x));
   assert.equal(problem(boat({gust_limit: '1'})), null, 'a gust limit without a wind limit is complete');
