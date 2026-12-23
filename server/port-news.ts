@@ -1,5 +1,5 @@
 // "Tell me when this covers [port]" (K-11): an address, a port and the time, for the ports whose region is not active yet. It is off and stores nothing until
-// this deployment has a sender (server/email.ts), which comes only with the new privacy notice. It counts once its link was confirmed; the same link, in every
+// the free limits count (server/cover.ts) and this deployment has a sender (server/email.ts), which comes only with the new privacy notice. It counts once its link was confirmed; the same link, in every
 // letter, takes it off again. So the link's token is stored as it is: a later letter has to carry it, and all it can do is confirm or remove this one row.
 import ports from '../catalog/home-ports.json' with {type:'json'};
 import {budget,db} from './http.ts';

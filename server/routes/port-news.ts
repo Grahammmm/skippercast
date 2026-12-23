@@ -1,9 +1,11 @@
 // POST /api/port-news asks for news about a port that isn't covered yet; GET /port-news/{token} is the page behind the letter's link, and only the buttons of
-// that page confirm or remove: mail scanners and previews open links by themselves. Without a sender nobody can ask or confirm and nothing is stored; the page still opens, to remove an address.
+// that page confirm or remove: mail scanners and previews open links by themselves. Without a sender, or while the free limits don't count, nobody can ask and nothing is stored.
+// The links that were sent go on working: to remove an address always, to confirm it while there is a sender. Whatever is stored was asked for while the limits counted.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {relyingParty} from '../auth.ts';
 import {CALLER_LIMIT,cleanEmail,LINK_SECONDS,maskEmail} from '../email-sign-in.ts';
+import {limitsFrom} from '../cover.ts';
 import {emailSender} from '../email.ts';
 import {html,pageLanguage} from '../advisor/pages/render.ts';
 import {clientIP} from '../edge-cache.ts';
@@ -23,7 +25,7 @@ export const portNews=new Hono<AppEnv>();
 const sender=(c:Context<AppEnv>)=>accountsEnabled(c.var.identityProvider)?emailSender(c.env):null;
 
 portNews.post('/api/port-news',async c=>{
-  const send=sender(c);
+  const send=limitsFrom(c.env)===null?null:sender(c);
   if(!send)return json({error:'Not available yet',available:false},404);
   requireOrigin(c.req.raw,c.var.extraOrigins);
   const {origin}=relyingParty(new URL(c.req.url),new Set([...origins,...c.var.extraOrigins]));

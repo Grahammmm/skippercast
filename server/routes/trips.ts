@@ -2,10 +2,11 @@
 import {Hono} from 'hono';
 import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {ALWAYS, stoppedRecord, type Condition} from '../trip-page.ts';
-import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, personShown, scheduled, warningsAtMost, type Cover} from '../cover.ts';
+import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, mayComeAhead, personShown, scheduled, warningsAtMost, type Cover} from '../cover.ts';
 import {offerCard} from '../offer.ts';
 import {membership, toldNow} from '../trip-members.ts';
 import {dateInZone} from '../alert-policy.ts';
+import {shortDate} from '../advisor/pages/render.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
@@ -63,10 +64,10 @@ trips.post('/api/trips', async c => {
   const input = await body(c.req.raw, PLAN_LIMITS.body), t = validateTrip(input), replace = replaced(input.replace);
   const id = crypto.randomUUID(), at = new Date().toISOString(), now = Date.now();
   // `carries` is what the form told him, never a claim. What the trip carries is decided here, and the save is refused where he would get less than he was told, or use up what he was not told of:
-  // warnings only, cover that ends (with the day he was shown), or his free first trip when he was told something else. The planner says nothing (`carries` is absent) and may use the free one.
+  // warnings only, cover that ends (with the day he was shown), or his free first trip when he was told something else, or nothing: the planner sends no `carries`, and leads him to the form (web/planner-alerts.ts).
   const person = await personShown(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free', ends = endsBefore(person, t);
   if (ends && !(input.carries === 'ends' && input.last_day === ends)) return json({error: `Your cover ends on ${ends}, before this trip is over. Reload SkipperCast and save it again.`, carries: 'ends', last_day: ends}, 409);
-  if (cover === 'first free trip' && input.carries !== undefined && input.carries !== 'first') return json({error: 'This would be your free watched trip. Reload SkipperCast and save it again.', carries: 'first'}, 409);
+  if (cover === 'first free trip' && input.carries !== 'first') return json({error: 'This would be your free watched trip. Reload SkipperCast and save it again.', carries: 'first'}, 409);
   const going = cover === 'free' ? replace.filter(one => person.ahead.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : null;
   const insert = db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?' + (may ? ' AND ' + may.sql : '')).bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT + going.length, ...may?.values ?? []);
   const full = () => json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
@@ -86,6 +87,14 @@ trips.post('/api/trips', async c => {
   if (way.length) return json({error: 'Another saved trip is in the way. Reload SkipperCast to replace it.', carries: 'warnings', in_the_way: way}, 409);
   return input.carries === 'warnings' ? full() : json({error: 'This trip would carry only official warnings and "could not check". Reload SkipperCast and save it again.', carries: 'warnings', in_the_way: []}, 409);
 });
+/** Why a trip that is over was not put ahead again: the two trips by their day. */
+async function stays(env: AppEnv['Bindings'], owner: string, row: TripRow): Promise<Response> {
+  const d = db(env), id = (await personShown(env, owner, Date.now())).ahead.find(one => one !== row.id), of = async (one: string) => await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(one, owner).first<TripRow>();
+  if (!await of(row.id)) return json({error: 'Not found'}, 404);
+  const other = id ? await of(id) : null, day = (trip: TripRow) => `${shortDate(trip.date, 'en')}, ${trip.start_hour}:00–${trip.end_hour}:00`;
+  if (!other) return json({error: 'Nothing was changed: your trips changed at the same time. Try again.'}, 409);
+  return json({error: `Nothing was changed. Your trip on ${day(row)} is over, and with this return time it would be ahead again. Your trip on ${day(other)} is ahead too, and a free account keeps one such trip at a time. Delete that one first, or leave this one as it is.`, in_the_way: [other.id]}, 409);
+}
 const PLAN_COLUMNS = ['launch_point', 'targets', 'plan', 'status'] as const;
 // PATCH changes the plan of a saved trip (launch point, targets, spots, legs, window,
 // exports, status). The alert fields are fixed at save time: change them by saving
@@ -111,11 +120,13 @@ trips.patch('/api/trips', async c => {
   // concurrent change to an omitted field survives; the answer is the row as stored after the write.
   const values = {launch_point: next.launch_point, targets: JSON.stringify(next.targets), plan: next.plan ? JSON.stringify(next.plan) : null, status: next.status};
   // Another launch or other hours: the watch starts anew, and what was said of the old ones is not compared with.
-  const at = new Date().toISOString(), anew = watchChanged(row, {...row, ...Object.fromEntries(sent.map(k => [k, values[k]]))} as TripRow);
-  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=? RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner);
+  const now = Date.now(), at = new Date(now).toISOString(), after = {...row, ...Object.fromEntries(sent.map(k => [k, values[k]]))} as TripRow, anew = watchChanged(row, after);
+  // A later return can put a trip that is over ahead again: not beside another one with warnings only (server/cover.ts).
+  const may = sent.includes('plan') ? mayComeAhead(await personShown(c.env, owner, now), row, after, now) : null;
+  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=?${may ? ' AND ' + may.sql : ''} RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner, ...may?.values ?? []);
   // What a member was told of the old ones doesn't count for the new ones, also when he is no member at the next check.
-  const saved = anew && scheduled(c.env) ? (await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]))[2]!.results[0] : await write.first<TripRow>();
-  if (!saved) return json({error: 'Not found'}, 404);
+  const [wrote, , read] = anew && scheduled(c.env) ? await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]) : [], saved = wrote ? wrote.meta.changes ? read!.results[0] : null : await write.first<TripRow>();
+  if (!saved) return may ? stays(c.env, owner, row) : json({error: 'Not found'}, 404);
   const {launch_point, targets, plan, status} = publicTrip(saved);
   return json({id: saved.id, launch_point, targets, plan, status});
 });

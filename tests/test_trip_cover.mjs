@@ -36,7 +36,14 @@ function world(t, start, {limits = FROM, offer = null, seats = true} = {}) {
     const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* a page */ }
     return {status: r.status, text, json, to: r.headers.get('Location')};
   };
-  s.save = (owner, date, extra = {}, kind = OWN) => s.call(owner, 'POST', '/api/trips', {...kind, date, ...extra});
+  /** As the form does it: he was told of his free watched trip, unless `extra` says something else. `carries: undefined` is a save that says nothing, as the planner's. */
+  s.save = (owner, date, extra = {}, kind = OWN) => s.call(owner, 'POST', '/api/trips', {...kind, date, carries: 'first', ...extra});
+  s.patch = (owner, id, more) => s.call(owner, 'PATCH', '/api/trips', {id, ...more});
+  /** Once, right before the batch with a statement like `which` is written: `act`. What the request has read by then is old. */
+  s.midway = (which, act) => {
+    const {DB} = s.env; let done = false;
+    s.env.DB = {...DB, prepare: q => DB.prepare(q), batch: async list => { if (!done && list.some(one => which.test(one.query))) { done = true; await act(); } return DB.batch(list); }};
+  };
   s.list = async owner => (await s.call(owner, 'GET', '/api/trips')).json;
   s.cover = async (owner, id) => (await s.list(owner)).trips.find(trip => trip.id === id)?.cover;
   /** The next `n` saves all read before any of them writes. */
@@ -343,6 +350,95 @@ test('a planner\'s trip back at 13:45 is in the way until then', async t => {
   s.set(at(SAT, 13, 46)); saved(await s.save('pat', NEXT, KNOWS));
 });
 
+// ---- a trip that is over and is made longer again --------------------------------------------------------------------------------
+
+const back = return_by => ({plan: {window: {depart: '06:00', return_by, hours: []}}});
+/** His free trip is used up; `one` with warnings only was on Saturday until 1 pm, it is 2 pm, and `two` on Sunday is ahead. */
+async function overAndAhead(t, two = true) {
+  const s = world(t, at(THU, 12)); s.person('pat'); s.phone('pat'); saved(await s.save('pat', FRI)); await s.tick(at(THU, 12, 15));
+  const one = saved(await s.save('pat', SAT, {...KNOWS, ...back('13:00')})); s.set(at(SAT, 14));
+  s.row = id => ({...s.sql.prepare('SELECT * FROM trips WHERE id=?').get(id)});
+  s.warned = async () => (await s.list('pat')).next_trip.in_the_way;
+  return {s, one, two: two ? saved(await s.save('pat', SUN, KNOWS)) : null};
+}
+
+test('a trip that is over is not made longer again beside another one with warnings only: refused, with both by their day', async t => {
+  const {s, one, two} = await overAndAhead(t), before = s.row(one);
+  for (const until of ['14:00', '18:00', '23:59']) {
+    const no = await s.patch('pat', one, back(until)); assert.equal(no.status, 409, no.text); assert.deepEqual(no.json.in_the_way, [two]);
+    assert.match(no.json.error, /Nothing was changed\. Your trip on Sat, Apr 3, 6:00–13:00 is over.*Your trip on Sun, Apr 4, 6:00–13:00 is ahead too/);
+  }
+  assert.deepEqual(s.row(one), before, 'nothing of it is written'); assert.deepEqual(await s.warned(), [two]);
+  // What doesn't bring it ahead is as free as ever.
+  for (const more of [{status: 'done'}, back('13:59'), {targets: ['reef']}, {plan: null}]) assert.equal((await s.patch('pat', one, more)).status, 200, JSON.stringify(more));
+  // The one that is ahead may be changed, and without it the other may come back.
+  assert.equal((await s.patch('pat', two, back('18:00'))).status, 200); await s.remove('pat', two);
+  assert.equal((await s.patch('pat', one, back('18:00'))).status, 200); assert.deepEqual(await s.warned(), [one]);
+  assert.equal((await s.save('pat', NEXT, KNOWS)).status, 409, 'and now it is in the way');
+  assert.equal((await s.patch('pat', 'nobody', back('18:00'))).status, 404);
+});
+
+test('nobody else is stopped: his free trip, numbers only, a stopped one, a member, an old account, and trips from before the limits', async t => {
+  const cases = {
+    'his free watched trip': async s => s.sql.prepare("UPDATE free_trip SET trip_id=(SELECT id FROM trips WHERE date=?)").run(SAT),
+    'numbers only': async s => s.sql.prepare('UPDATE trips SET wind_limit=NULL,gust_limit=NULL,sea_limit=NULL WHERE date=?').run(SAT),
+    'stopped': async s => s.sql.prepare('UPDATE trips SET enabled=0 WHERE date=?').run(SAT),
+    'the other one is stopped': async s => s.sql.prepare('UPDATE trips SET enabled=0 WHERE date=?').run(SUN),
+    'the other one has numbers only': async s => s.sql.prepare("UPDATE trips SET travel_mode='kayak' WHERE date=?").run(SUN),
+    "the other one is somebody else's": async s => s.sql.prepare("UPDATE trips SET owner='ann' WHERE date=?").run(SUN),
+    'a member': async () => { plugs.memberOf = async () => ({channels: ['push'], anyHour: false, plan: 'paying', since: 0}); },
+    'an old account': async s => s.sql.prepare("UPDATE users SET created_at='2026-10-01T00:00:00.000Z'").run(),
+    'from before the limits': async s => s.sql.prepare("UPDATE trips SET created_at='2027-01-15T00:00:00.000Z' WHERE date=?").run(SAT),
+    'no limits': async s => { delete s.env.TRIP_LIMITS_FROM; },
+  };
+  for (const [name, change] of Object.entries(cases)) await t.test(name, async t => { const {s, one} = await overAndAhead(t); await change(s); const r = await s.patch('pat', one, back('18:00')); assert.equal(r.status, 200, r.text); });
+});
+
+test('two that are ahead already, since his cover ended, may both be changed: neither comes ahead by it', async t => {
+  const s = world(t, at(THU, 12)); s.person('pat'); let paid = true; plugs.memberOf = async () => paid ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0} : null;
+  const ids = [saved(await s.save('pat', SAT)), saved(await s.save('pat', SUN))]; paid = false; assert.deepEqual((await s.list('pat')).trips.map(trip => trip.cover).sort(), ['free', 'unwatched']);
+  for (const id of ids) assert.equal((await s.patch('pat', id, back('18:00'))).status, 200);
+});
+
+test('no order of a save and a longer return, at the same moment, leaves two trips with warnings only ahead', async t => {
+  const two = async s => s.sql.prepare("SELECT COUNT(*) AS n FROM trips WHERE date IN (?,?)").get(SAT, SUN).n;
+  await t.test('the save has read that it is over, then it is made longer', async t => {
+    const {s, one} = await overAndAhead(t, false); s.midway(/^INSERT INTO trips/, async () => assert.equal((await s.patch('pat', one, back('18:00'))).status, 200));
+    const no = await s.save('pat', SUN, KNOWS); assert.equal(no.status, 409, no.text); assert.deepEqual(no.json.in_the_way, [one]); assert.equal(await two(s), 1);
+  });
+  await t.test('it is over still, only changed: the save asks again', async t => {
+    const {s, one} = await overAndAhead(t, false); s.midway(/^INSERT INTO trips/, async () => assert.equal((await s.patch('pat', one, {status: 'done'})).status, 200)); saved(await s.save('pat', SUN, KNOWS));
+  });
+  await t.test('the change has read that nothing is ahead, then the other is saved', async t => {
+    const {s, one} = await overAndAhead(t, false); s.midway(/^UPDATE trips SET plan/, async () => saved(await s.save('pat', SUN, KNOWS)));
+    assert.equal((await s.patch('pat', one, back('18:00'))).status, 409); assert.equal((await s.warned()).length, 1);
+  });
+  await t.test('it is made longer twice, with nothing else ahead: it is not in its own way', async t => {
+    const {s, one} = await overAndAhead(t, false); s.midway(/^UPDATE trips SET plan/, async () => assert.equal((await s.patch('pat', one, back('16:00'))).status, 200)); assert.equal((await s.patch('pat', one, back('18:00'))).status, 200);
+  });
+  await t.test('both are over and both are made longer', async t => {
+    const {s, one} = await overAndAhead(t, false), other = saved(await s.save('pat', SAT, {...KNOWS, start_hour: 14, end_hour: 15})); s.set(at(SAT, 16));
+    s.midway(/^UPDATE trips SET plan/, async () => assert.equal((await s.patch('pat', other, back('19:00'))).status, 200));
+    assert.equal((await s.patch('pat', one, back('18:00'))).status, 409); assert.deepEqual(await s.warned(), [other]);
+  });
+  await t.test('it was ahead when it was read, and is over by the time it is written', async t => {
+    const {s, one} = await overAndAhead(t, false); assert.equal((await s.patch('pat', one, back('16:00'))).status, 200);
+    s.midway(/^UPDATE trips SET plan/, async () => { assert.equal((await s.patch('pat', one, back('13:00'))).status, 200); saved(await s.save('pat', SUN, KNOWS)); });
+    assert.equal((await s.patch('pat', one, back('18:00'))).status, 409); assert.equal((await s.warned()).length, 1);
+  });
+  await t.test('the free trip was never checked and is over: the next save may have it, but not while it is made longer', async t => {
+    const s = world(t, at(THU, 12)); s.person('pat'); const one = saved(await s.save('pat', SAT, back('13:00'))); s.set(at(SAT, 14));
+    s.midway(/^INSERT INTO trips/, async () => assert.equal((await s.patch('pat', one, back('18:00'))).status, 200));
+    assert.equal((await s.save('pat', SUN)).status, 409); assert.equal(s.first('pat').trip_id, one); assert.equal((await s.save('pat', SUN, KNOWS)).json.cover, 'free');
+  });
+});
+
+test('nothing else of a saved trip that could bring it ahead can be changed', async t => {
+  const {s, one} = await overAndAhead(t), before = s.row(one);
+  for (const more of [{enabled: 1}, {date: NEXT}, {start_hour: 5}, {end_hour: 20}, {wind_limit: 10}, {travel_mode: 'boat'}, {region: 'san-diego'}, {created_at: '2026-01-01'}, {owner: 'ann'}]) for (const with_ of [{}, back('12:00')]) assert.equal((await s.patch('pat', one, {...with_, ...more})).status, 400, JSON.stringify(more));
+  assert.deepEqual(s.row(one), before);
+});
+
 // ---- a member in every region, and everybody without the limits ------------------------------------------------------------------
 
 /** San Diego: a region that isn't active, with the same made-up forecast. */
@@ -540,11 +636,29 @@ test('the page says everything it has to in both languages, and nothing that pre
 
 test('the planner, which has no room to say what a trip carries, says that nothing was saved and where to go', async t => {
   const {postTrip} = await import('../web/planner-alerts.ts'), s = world(t, at(THU, 12)); s.person('pat'); const body = {...OWN, date: SUN};
-  const send = async () => { const r = await s.call('pat', 'POST', '/api/trips', body); return new Response(r.text, {status: r.status}); };
-  assert.equal((await postTrip({...body, date: SAT}, send, new AbortController())).ok, true);
-  const {ok, message} = await postTrip(body, send, new AbortController()); assert.equal(ok, false); assert.match(message, /^Nothing was saved: this trip would carry official warnings only/);
+  const send = async () => { const r = await s.call('pat', 'POST', '/api/trips', body); return new Response(r.text, {status: r.status}); }, count = () => s.sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n;
+  const first = await postTrip(body, send, new AbortController()); assert.deepEqual([first.ok, first.form, count(), s.first('pat')], [false, true, 0, undefined], 'his free trip is not used up unsaid'); assert.match(first.message, /^Nothing was saved: this would be your free watched trip/);
+  saved(await s.save('pat', SAT));
+  const {ok, message, form} = await postTrip(body, send, new AbortController()); assert.deepEqual([ok, form], [false, true]); assert.match(message, /^Nothing was saved: this trip would carry official warnings only/);
   plugs.memberOf = async () => ({channels: ['push'], anyHour: false, plan: 'paying', since: 0, until: SAT});
   const late = await postTrip(body, send, new AbortController()); assert.equal(late.ok, false); assert.match(late.message, /^Nothing was saved: your cover ends before this trip does/);
+});
+
+test('the planner\'s trip goes on in the form with all it had: its day, area, hours and own limits, and its stops and legs', async t => {
+  const {plannedPrefill, withPlan} = await import('../web/app/brief-alert-prefill.ts'), {newDraft, tripRequest, draftProblem} = await import('../web/trip-form.ts'), region = globalThis.REGIONS['morro-bay'];
+  const spot = (n, name) => ({id: `stop-${n}`, name, lat: 35.3, lon: -120.9, order: n - 1, notes: '', depth_ft: null}), legs = [{from: 'North Reef', to: 'Second Reef', nm: 2.5, minutes: 10, basis: 'straight', screen: {inside: false, screened: true}}];
+  const sent = {region: 'morro-bay', species: 'reef', date: SAT, point: 'central', start_hour: 7, end_hour: 13, travel_mode: null, wind_limit: 11, gust_limit: 16, sea_limit: 4.5, launch_point: 'stop-2', targets: ['reef'], status: 'planned', plan: {spots: [spot(1, 'North Reef'), spot(2, 'Launch')], legs, window: {depart: '07:00', return_by: '13:00', hours: [7, 8, 9, 10, 11, 12]}, exports: []}};
+  const {fields, date, notes} = plannedPrefill(sent, 'boat', region); assert.equal(date, SAT); assert.deepEqual(notes, []);
+  assert.deepEqual(fields, {travel_mode: 'boat', point: 'central', start_hour: 7, end_hour: 13, wind_limit: 11, gust_limit: 16, sea_limit: 4.5});
+  assert.deepEqual(plannedPrefill({...sent, wind_limit: null, gust_limit: null, sea_limit: null, point: 'nowhere'}, 'spear', region), {date: SAT, fields: {travel_mode: 'dive', point: '', start_hour: 7, end_hour: 13}, notes: ['alerts.prefill.area']});
+  const s = world(t, at(THU, 12)); s.person('pat');
+  const draft = (more = {}) => ({...newDraft(SAT, 'reef'), ...Object.fromEntries(Object.entries({...fields, launch_point: 'morro-bay-public-launch', boat_length_ft: 18, ...more}).map(([k, v]) => [k, String(v)]))});
+  const save = async (more, told = {carries: 'first'}) => { assert.equal(draftProblem(draft(more), region, {min: THU, max: NEXT}), null); const id = saved(await s.call('pat', 'POST', '/api/trips', {...withPlan(tripRequest(draft(more), region), sent), ...told})); return (await s.list('pat')).trips.find(trip => trip.id === id); };
+  const one = await save(); assert.equal(one.cover, 'first free trip'); assert.deepEqual(one.plan, sent.plan); assert.deepEqual([one.wind_limit, one.gust_limit, one.sea_limit, one.launch_point], [11, 16, 4.5, 'morro-bay-public-launch']);
+  // Other hours in the form are the trip's hours: the plan's old ones don't hold beside them.
+  await s.remove('pat', one.id); const two = await save({start_hour: 5, end_hour: 9}); assert.deepEqual(two.plan.window, {depart: '05:00', return_by: '09:00', hours: [5, 6, 7, 8]}); assert.equal(two.plan.spots.length, 2);
+  await s.remove('pat', two.id); const night = await save({start_hour: 20, end_hour: 4, morning_hour: 18}); assert.deepEqual(night.plan.window, {depart: null, return_by: null, hours: []}); assert.equal(tripSpan({...night, plan: JSON.stringify(night.plan)}, 'America/Los_Angeles').end, at(SUN, 4));
+  const plain = tripRequest(draft(), region); assert.equal(withPlan(plain, null), plain, 'and without the planner nothing is added');
 });
 
 // ---- the home page's button -------------------------------------------------------------------------------------------------
@@ -586,6 +700,18 @@ test('"Tell me when this covers [port]" is off and stores nothing without a send
   const s = world(t, at(THU, 12)), dump = () => JSON.stringify(['port_news', 'request_limits'].map(table => s.sql.prepare(`SELECT * FROM ${table}`).all())), before = dump();
   const r = await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'}); assert.equal(r.status, 404); assert.equal(dump(), before);
   assert.equal((await s.call(null, 'GET', '/port-news/' + 'a'.repeat(64))).status, 404);
+});
+
+test('the same while the free limits don\'t count, whatever the sender: no form, nothing asked, nothing stored; the links that were sent go on working', async t => {
+  const s = world(t, at(THU, 12)), mails = letters(s), ask = port => s.call(null, 'POST', '/api/port-news', {email: PAT, port}), tap = path => s.call(null, 'POST', path, new URLSearchParams()), session = async () => (await s.call(null, 'GET', '/api/session')).json;
+  assert.equal((await session()).watch_by, 'push'); for (const port of ['san-diego', 'monterey', 'santa-cruz']) assert.equal((await ask(port)).status, 202, port);
+  const [one, two] = mails.map(linkOf), dump = () => JSON.stringify(['port_news', 'request_limits'].map(table => s.sql.prepare(`SELECT * FROM ${table}`).all()));
+  for (const limits of [undefined, '', 'soon', '2027-04-01T12:01-07:00']) {
+    s.env.TRIP_LIMITS_FROM = limits; const before = dump(), r = await ask('half-moon-bay'); assert.deepEqual([r.status, r.json.available], [404, false], String(limits)); assert.equal(dump(), before); assert.equal(mails.length, 3);
+    const {watch_by, email_link} = await session(); assert.deepEqual([watch_by, email_link], [undefined, true], 'the home page shows neither');
+  }
+  assert.match((await s.call(null, 'GET', one)).text, /\/confirm"/); assert.equal((await tap(one + '/confirm')).to, one); assert.ok(news(s)[0].confirmed_at, 'asked for while they counted: it can still be confirmed');
+  for (const path of [one, two]) assert.equal((await tap(path + '/remove')).status, 200); assert.equal(news(s).length, 1);
 });
 
 test('an address for a port counts once its link was confirmed, and the same link removes it', async t => {

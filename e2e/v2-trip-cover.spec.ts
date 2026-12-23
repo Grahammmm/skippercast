@@ -181,8 +181,8 @@ for (const lang of ['en', 'es'] as const) test(`the home page's button carries t
 });
 
 for (const lang of ['en', 'es'] as const) test(`a port that is not covered yet takes an email, never a trip (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
-  const es = lang === 'es', asked: unknown[] = []; let mail = true;
-  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: false, user: null, publicKey: null, ...(mail ? {email_link: true} : {})}}));
+  const es = lang === 'es', asked: unknown[] = []; let mail = true, limits = true;
+  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: false, user: null, publicKey: null, ...(mail ? {email_link: true} : {}), ...(limits ? {watch_by: 'email'} : {})}}));
   await page.route('**/api/port-news', r => { asked.push(r.request().postDataJSON()); return r.fulfill(asked.length === 1 ? {status: 429, json: {error: 'made up'}} : {status: 202, json: {sent: true}}); });
   if (isMobile) await page.setViewportSize({width: 375, height: 812});
   const choose = async (name: string) => { await page.locator('.port-input input').first().fill(name); await page.locator('.port-input-option').first().click(); await expect(page.locator('.landing-step')).toBeVisible(); };
@@ -194,6 +194,48 @@ for (const lang of ['en', 'es'] as const) test(`a port that is not covered yet t
   await form.locator('input').focus(); await page.keyboard.press('Enter'); await expect(form.locator('[role=status]')).toContainText(es ? 'Revisa tu correo' : 'Check your mail');
   await picture(page, isMobile, `home-3-other-port-sent-${lang}`, '.landing-news [role=status]');
   expect(asked).toEqual(Array(2).fill({email: 'pat@example.com', port: 'san-diego', lang}));
-  mail = false; await v2.open('landing', {}); await choose('San Diego'); await page.waitForTimeout(1500); await expect(page.locator('.landing-news')).toHaveCount(0);
+  // Without a sender, and while the free limits don't count, the page is as it was.
+  for ([mail, limits] of [[false, true], [true, false]] as const) { await v2.open('landing', {}); await choose('San Diego'); await page.waitForTimeout(1500); await expect(page.locator('.landing-news')).toHaveCount(0); await expect(page.locator('.landing-watch')).toHaveCount(limits ? 1 : 0); }
   expect(pageErrors).toEqual([]);
+});
+
+for (const lang of ['en', 'es'] as const) test(`the planner leads to the form with his trip in it where the form has something to say, and saves nothing itself (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
+  const es = lang === 'es', posts: Record<string, unknown>[] = [], date = inDays(3); let next: Record<string, unknown> | undefined = {cover: 'first free trip', in_the_way: []};
+  const wp = (id: string, name: string, latitude: number, longitude: number) => ({id: 'user:' + id, name, category: 'reef', latitude, longitude});
+  await page.addInitScript(draft => { try {
+    localStorage.setItem('skippercast-profile-v1', 'boat'); localStorage.setItem('skippercast-cruise-v1', JSON.stringify({knots: 15}));
+    localStorage.setItem('skippercast-limits-v1', JSON.stringify({boat: {wind: 11, gust: 16, seas: 4.5}})); localStorage.setItem('skippercast.export.v1.morro-bay', JSON.stringify(draft));
+  } catch { /* storage blocked */ } }, {ids: ['user:11111111-1111-4111-8111-111111111111', 'user:22222222-2222-4222-8222-222222222222'], userWaypoints: [wp('11111111-1111-4111-8111-111111111111', 'North Reef', 35.43, -121.1), wp('22222222-2222-4222-8222-222222222222', 'Second Reef', 35.4, -121.05)], rankedPlan: null, name: 'Mine', date, avoidScope: 'map', layers: {waypoints: true, outlines: false, alignments: false, exclusions: false}});
+  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: true, user: {id: 'u1', display_name: 'Skipper'}, publicKey: null}}));
+  await page.route('**/api/catch-log**', r => r.fulfill({json: {entries: []}, headers: {'X-SC-Catch-Log-Has-More': 'false'}})); await page.route('**/api/comfort', r => r.fulfill({json: {feedback: []}}));
+  await page.route(/\/api\/trips(\?|$)/, r => {
+    if (r.request().method() === 'GET') return r.fulfill({json: {trips: [], events: [], ...(next ? {next_trip: next} : {})}});
+    const told = r.request().postDataJSON(); posts.push(told);
+    return r.fulfill(!next || told.carries ? {status: 201, json: {id: 't-new'}} : {status: 409, json: {error: 'made up', carries: 'first'}});
+  });
+  if (isMobile) await page.setViewportSize({width: 375, height: 812});
+  await page.goto(`/map?region=morro-bay&presentation=chart${es ? '&lang=es' : ''}#export`);
+  const plan = page.locator('#planner-alert'), save = plan.locator('#planner-save-alert'), said = plan.locator('#planner-alert-status'), go = plan.locator('#planner-alert-form');
+  await expect(plan.locator('#planner-alert-preview')).toContainText(es ? '2 paradas' : '2 stops'); await expect(go).toHaveCount(0);
+  await save.focus(); await page.keyboard.press('Enter');
+  await expect(said).toHaveText(es ? /^No se guardó nada: este sería tu viaje gratis con vigilancia completa\./ : /^Nothing was saved: this would be your free watched trip\./);
+  await expect(go).toHaveText(es ? 'Abrir el formulario con este viaje' : 'Open the form with this trip'); expect(posts).toHaveLength(1); expect(posts[0]).not.toHaveProperty('carries');
+  await v2.a11y(`planner-to-form-${lang}`, '#planner-alert'); await picture(page, isMobile, `planner-1-refused-${lang}`, '#planner-alert-form');
+  await go.focus(); await page.keyboard.press('Enter');
+  const form = page.locator('#save-alert'), carries = page.locator('#trip-carries');
+  await expect(form.locator('input[value=boat]')).toBeChecked(); await expect(form.locator('[name=date]')).toHaveValue(date); await expect(form.locator('[name=start_hour]')).toHaveValue('7'); await expect(form.locator('[name=end_hour]')).toHaveValue('13');
+  for (const [name, value] of [['wind_limit', '11'], ['gust_limit', '16'], ['sea_limit', '4.5']] as const) await expect(form.locator(`[name=${name}]`)).toHaveValue(value);
+  await expect(form.locator('[name=point]')).toHaveValue(String(posts[0]!.point)); await expect(carries).toContainText(es ? 'Este es tu viaje gratis con vigilancia completa.' : 'This is your free watched trip.');
+  await expect(page.locator('#trip-planned')).toHaveText(es ? /^Este es tu viaje del planificador\./ : /^This is your trip from the planner\./);
+  await v2.a11y(`form-from-planner-${lang}`, '#trip-alerts'); await picture(page, isMobile, `planner-2-form-${lang}`, '#trip-planned');
+  // Closed without a save, the planner is there with his stops, and the focus on its button.
+  await page.keyboard.press('Escape'); await expect(form).toHaveCount(0); await expect(save).toBeFocused(); await expect(said).toHaveText(''); await expect(go).toHaveCount(0); await expect(plan.locator('#planner-alert-preview')).toContainText(es ? '2 paradas' : '2 stops');
+  await page.keyboard.press('Enter'); await go.click();
+  await form.locator('[name=launch_point]').selectOption('port-san-luis-launch'); await form.locator('[name=start_hour]').fill('6'); await form.locator('button[type=submit]').click();
+  await expect.poll(() => posts.length).toBe(3); expect(posts[2]).toMatchObject({carries: 'first', travel_mode: 'boat', date, start_hour: 6, end_hour: 13, wind_limit: 11, gust_limit: 16, sea_limit: 4.5, launch_point: 'port-san-luis-launch'});
+  const sent = posts[2]!.plan as {spots: unknown; legs: unknown; window: unknown}, was = posts[0]!.plan as typeof sent; expect([sent.spots, sent.legs]).toEqual([was.spots, was.legs]); expect(sent.window).toEqual({depart: '06:00', return_by: '13:00', hours: [6, 7, 8, 9, 10, 11, 12]});
+  await expect(page.locator('#alert-status')).toContainText(es ? 'Viaje guardado' : 'Trip saved'); await expect(page.locator('#trip-planned')).toHaveCount(0);
+  // Without the limits the planner saves it itself, as ever.
+  next = undefined; await page.keyboard.press('Escape'); await save.click(); await expect.poll(() => posts.length).toBe(4); await expect(said).toHaveText(es ? /^Viaje guardado/ : /^Trip saved with this plan/); await expect(go).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); expect(pageErrors).toEqual([]);
 });

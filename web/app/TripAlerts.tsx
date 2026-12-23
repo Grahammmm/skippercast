@@ -28,7 +28,7 @@ import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
 import {DELETED, DELETED_KEY, dropDeleted, kept} from '../account.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
-import {briefAlertPrefill} from './brief-alert-prefill.ts';
+import {briefAlertPrefill, plannedPrefill, withPlan} from './brief-alert-prefill.ts';
 import {TripForm, type FoundProblem} from './TripForm.tsx';
 import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, numbersOnly, tripRequest, typedLimit, type DraftField, type TripDraft} from '../trip-form.ts';
 import {
@@ -346,13 +346,15 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const [privacyBusy, setPrivacyBusy] = useState<'exporting' | 'deleting' | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [prefillNotes, setPrefillNotes] = useState<StringId[]>([]);
+  /** The planner's trip while the form holds it: until it is saved, or he starts from another one. */
+  const [planned, setPlanned] = useState(seed?.planned ?? null);
   // The lazy body is keyed by the opening request, not by language or a background read.
   useEffect(() => {
     // K-11: the trip he began on the home page, until it is saved.
     const begun = seed ? null : keptWatch();
     if (begun?.region === region.id) { fill(watchFields(begun), {date: begun.date}); focusField('date'); }
     if (!seed) return;
-    const prefill = briefAlertPrefill(seed, region);
+    const prefill = seed.planned ? plannedPrefill(seed.planned, seed.profile, region) : briefAlertPrefill(seed, region);
     fill(prefill.fields, {date: prefill.date});
     setPrefillNotes(prefill.notes);
     focusField('date');
@@ -378,7 +380,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const useAgain = (trip: SavedTrip) => {
     const r = reuseTrip(trip, region);
     fill(r.fields, r.species === null ? {} : {species: r.species});
-    setPrefillNotes([]); setProblem(null); setStatus(null);
+    setPrefillNotes([]); setProblem(null); setStatus(null); setPlanned(null);
     setReuse({omitted: r.omitted, date: trip.date, copied: LIMIT_KEYS.some(key => r.fields[key] !== undefined)});
     focusField('date');
   };
@@ -446,10 +448,10 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     if (sendingTrip.peek() || deletingAccount.peek()) return;
     sendingTrip.value = true; ++saves.current;
     setStatus(null); // the same answer twice is said twice
-    const trip = tripRequest(draft, region) as SavedTrip;
+    const trip = withPlan(tripRequest(draft, region), planned) as SavedTrip;
     try {
       const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...told, ...(inTheWay.length ? {replace: inTheWay} : {})})});
-      dropWatch();
+      dropWatch(); setPlanned(null);
       // The lists from here on name it: its card stays as long as the server still offers it.
       savedOffer.current = saved.offer ?? '';
       if (live.current) setOffer(saved.offer ?? null);
@@ -581,6 +583,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
         <TripForm region={region} lang={lang} draft={draft} change={change} onSubmit={e => void save(e)} range={range} species={choice.options} problem={problem} disabled={unavailable} form={formRef}
           before={carried ? <p id="trip-carries" class="trip-wide" role="status"><strong>{carried}</strong>{inTheWay.length ? ' ' + COVER_COPY[lang].way(inTheWay.map(nameOf).filter(Boolean), draft.date && dayOf(draft.date)) : ''}</p> : null}
           saveLabel={inTheWay.length ? COVER_COPY[lang].replace : warned ? COVER_COPY[lang].save : undefined} />
+        {planned ? <p class="small" id="trip-planned">{COVER_COPY[lang].planned}</p> : null}
         {offer && Card ? <Card.c trip={offer} /> : null}
         {seed ? <p class="small" role="status">{prefillNotes.map(id => t(id, lang)).join(' ')}</p> : null}
         <p id="reuse-status" role="status" class="small">{reuse ? reuseStatus(reuse.omitted, lang) : ''}</p>

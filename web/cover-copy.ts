@@ -21,6 +21,7 @@ const en = {
   changed: 'Nothing was saved. What this trip would carry has changed. Read it above the button, then save again.',
   mark: {'first free trip': 'Your free watched trip.', free: "Official warnings only. We aren't checking your limits.", unwatched: "Not watched. Your cover has ended, and an earlier trip comes first."} as Partial<Record<TripCover, string>>,
   word: 'official warnings only',
+  planned: 'This is your trip from the planner. Its stops and distances are saved with it.',
 };
 export type CoverCopy = typeof en;
 const es: CoverCopy = {
@@ -33,6 +34,7 @@ const es: CoverCopy = {
   changed: 'No se guardó nada. Cambió lo que recibirías para este viaje. Léelo encima del botón y guarda otra vez.',
   mark: {'first free trip': 'Tu viaje gratis con vigilancia completa.', free: 'Solo avisos oficiales. No estamos revisando tus límites.', unwatched: 'Sin vigilancia. Tu cobertura terminó y tienes otro viaje antes.'},
   word: 'solo avisos oficiales',
+  planned: 'Este es tu viaje del planificador. Sus paradas y distancias se guardan con él.',
 };
 export const COVER_COPY: Record<'en' | 'es', CoverCopy> = {en, es};
 /** What the form says above its button of this trip, or null: nothing is different for him. `day` writes a date in his language. */

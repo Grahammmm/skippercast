@@ -38,6 +38,7 @@ export const MSG = {
   auth: 'Sign in again to save trip alerts.',
   terms: 'Accept the terms in Saved-trip alerts first, then save this trip again.',
   cover: 'Nothing was saved: this trip would carry official warnings only. Save it in Saved-trip alerts, which says what a trip carries and what is in its way.',
+  first: 'Nothing was saved: this would be your free watched trip. Save it in Saved-trip alerts, which says what that trip carries.',
   ends: 'Nothing was saved: your cover ends before this trip does. Save it in Saved-trip alerts, which says what the trip carries then.',
   unknown: 'Could not confirm this trip was saved. Check Saved-trip alerts before trying again.',
   again: 'This plan is already saved. Change the plan, date or limits to save another.',
@@ -121,11 +122,14 @@ export function buildAlertPlan(i: AlertInput): AlertPlan {
   return {ok: true, body, preview: {date: i.date, area: area.name, target: target.id, groupNote: target.grouped ? GROUP_NOTE : '', hours: '07:00–13:00', limits, boat: own ? 'Limits from your Boat limits, unscaled' : '', stops: spots.length, legs: legs.length, legList}};
 }
 
+/** `form`: the saved-trip form has to say something first, and takes this trip over. */
+export type SaveResult = {ok: boolean; message: string; form?: true};
 /** The sentence for a finished request: only a 201 with a nonempty id is success. */
-export function resultMessage(status: number, data: unknown): {ok: boolean; message: string} {
+export function resultMessage(status: number, data: unknown): SaveResult {
   const id = (data as {id?: unknown} | null)?.id;
   if (status === 201) return typeof id === 'string' && id ? {ok: true, message: MSG.done} : {ok: false, message: MSG.unknown};
-  if (status === 409 && (data as {carries?: unknown} | null)?.carries) return {ok: false, message: (data as {carries?: unknown}).carries === 'ends' ? MSG.ends : MSG.cover};
+  const carries = status === 409 && (data as {carries?: unknown} | null)?.carries;
+  if (carries) return {ok: false, form: true, message: carries === 'ends' ? MSG.ends : carries === 'first' ? MSG.first : MSG.cover};
   if (status === 409) return {ok: false, message: MSG.conflict};
   if (status === 400) return {ok: false, message: MSG.invalid};
   if (status === 428) return {ok: false, message: MSG.terms};
@@ -134,7 +138,7 @@ export function resultMessage(status: number, data: unknown): {ok: boolean; mess
 }
 
 /** One POST /api/trips, same origin, no cache, aborted after 20 s or when `ctl` is; never retried (a timeout may have saved). Server text is never shown. */
-export async function postTrip(body: unknown, fetchFn: typeof fetch, ctl: AbortController): Promise<{ok: boolean; message: string}> {
+export async function postTrip(body: unknown, fetchFn: typeof fetch, ctl: AbortController): Promise<SaveResult> {
   let status = 0;
   const tracked: typeof fetch = async (input, init) => { const r = await fetchFn(input, init); status = r.status; return r; };
   const timer = setTimeout(() => ctl.abort(), 20000);

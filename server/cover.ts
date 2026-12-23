@@ -24,7 +24,7 @@ export interface Person {
   /** He pays (K-12). */ paid:TripMember|null; exempt:boolean; /** Null: no limits now. */ from:string|null;
   /** The trip that holds his free first one. */ first:{trip:string;began:boolean;given:boolean}|null;
   /** The next trip he saves would be watched in full, free. */ mayHaveFirst:boolean;
-  /** His trips ahead that carry warnings only, the next one first. */ ahead:string[]; /** His trips since that day that are over, for the SQL below. */ over:{since:string;trips:string[]}; /** He has an email address here. */ mail:boolean}
+  /** His trips ahead that carry warnings only, the next one first. */ ahead:string[]; /** His trips since that day that are over, for the SQL below. */ over:{since:string;trips:[id:string,window:string|null][]}; /** He has an email address here. */ mail:boolean}
 
 /** The free limits and the offer are for the regions whose own settings say `active`. */
 const watchedHere=(region:string)=>regionById(region)?.status==='active';
@@ -47,9 +47,11 @@ export const scheduled=(env:Env,now=Date.now()):boolean=>plugs.memberOf!==null||
 /**
  * The trip in `t` is watched and has not ended. When a trip ends is worked out in one place, tripSpan in trips.ts, and never here: a plan's minutes, a night and the days
  * the clocks change are its business. personOf asks it for his trips of the last days, and the SQL leaves out those that are over. One saved since then is not among them,
- * so it counts as ahead. Bound: Person.over, the day and the ids.
+ * so it counts as ahead, and so does one whose plan has other hours by now than those it was over by. Bound: Person.over, the day and the trips with those hours.
  */
-const AHEAD=(t:string)=>`(${t}.enabled=1 AND ${t}.date>=? AND ${t}.id NOT IN (SELECT value FROM json_each(?)))`;
+const AHEAD=(t:string)=>`(${t}.enabled=1 AND ${t}.date>=? AND NOT EXISTS (SELECT 1 FROM json_each(?) o WHERE json_extract(o.value,'$[0]')=${t}.id AND json_extract(o.value,'$[1]') IS ${HOURS(t)}))`;
+/** The hours of a trip's plan, as stored. Nothing else that moves its end can be changed once it is saved. */
+const HOURS=(t:string)=>`(CASE WHEN json_valid(${t}.plan) THEN json_extract(${t}.plan,'$.window') END)`;
 const overOf=({over}:Person):[string,string]=>[over.since,JSON.stringify(over.trips)];
 /** numbersOnly() of web/trip-form.ts. */
 const PLAIN=(t:string)=>`(COALESCE(${t}.travel_mode,'boat')<>'boat' OR ${t}.wind_limit IS NULL AND ${t}.gust_limit IS NULL AND ${t}.sea_limit IS NULL)`;
@@ -71,12 +73,12 @@ export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
   // A trip of the day before yesterday is over, overnight or not, in every zone.
   const since=nextDay(dateInZone(now,PACIFIC),-2),[who,recent]=await db(env).batch<unknown>([
     db(env).prepare(`SELECT (SELECT created_at FROM users WHERE id=o.owner) AS created_at,EXISTS (SELECT 1 FROM account_email WHERE user_id=o.owner) AS mail,f.trip_id,f.began_at,f.given,${USED_UP} AS used FROM (SELECT ? AS owner) o LEFT JOIN free_trip f ON f.owner=o.owner`).bind(owner),
-    db(env).prepare(`SELECT t.id,t.region,t.date,t.start_hour,t.end_hour,t.travel_mode,t.plan,${WARNINGS_ONLY('t')} AS warned FROM trips t WHERE t.owner=? AND t.enabled=1 AND t.date>=? ORDER BY t.date,t.start_hour,t.created_at,t.id`).bind(owner,from,owner,since)]);
+    db(env).prepare(`SELECT t.id,t.region,t.date,t.start_hour,t.end_hour,t.travel_mode,t.plan,${HOURS('t')} AS hours,${WARNINGS_ONLY('t')} AS warned FROM trips t WHERE t.owner=? AND t.enabled=1 AND t.date>=? ORDER BY t.date,t.start_hour,t.created_at,t.id`).bind(owner,from,owner,since)]);
   const row=who!.results[0] as {created_at:string|null;mail:number;trip_id:string|null;began_at:string|null;given:number|null;used:number|null},opened=Date.parse(row.created_at??'');
-  const his=recent!.results as (TripRow&{warned:number})[],over=his.filter(t=>now>tripEnd(t,regionById(t.region)?.timezone??PACIFIC,now)),ahead=his.filter(t=>!over.includes(t));
+  const his=recent!.results as (TripRow&{warned:number;hours:string|null})[],over=his.filter(t=>now>tripEnd(t,regionById(t.region)?.timezone??PACIFIC,now)),ahead=his.filter(t=>!over.includes(t));
   const may=!row.used&&!ahead.some(t=>t.id===row.trip_id)&&!(plugs.freeTripUsed&&await asked(()=>plugs.freeTripUsed!(env,owner),'Whether a number has had its free trip could not be read'));
   return {paid,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
-    ahead:ahead.filter(t=>t.warned).map(t=>t.id),over:{since,trips:over.map(t=>t.id)},mail:Boolean(row.mail)};
+    ahead:ahead.filter(t=>t.warned).map(t=>t.id),over:{since,trips:over.map(t=>[t.id,t.hours])},mail:Boolean(row.mail)};
 }
 /** The same for whoever only shows or saves something. Without limits nobody has to be asked who he is there: all is as before, also while that can't be found out. */
 export const personShown=async(env:Env,owner:string,now:number):Promise<Person>=>limitsFrom(env,now)===null?AS_BEFORE:personOf(env,owner,now);
@@ -121,6 +123,17 @@ export async function begin(env:Env,person:Person,trip:TripRow,now:number):Promi
 export function mayBeSaved(person:Person,owner:string,knows:boolean,replace:string[]):{sql:string;values:(string|number)[]}{
   return {sql:`(?=1 AND ${MAY_HAVE_IT} OR ?=1 AND NOT EXISTS (SELECT 1 FROM trips w WHERE ${WARNINGS_ONLY('w')} AND ${AHEAD('w')} AND w.id NOT IN (SELECT value FROM json_each(?))))`,
     values:[Number(person.mayHaveFirst),owner,...overOf(person),Number(knows),owner,person.from!,...overOf(person),JSON.stringify(replace)]};
+}
+/**
+ * What must hold in the statement that changes a trip's plan, `row` into `after`, and its values. Null: nothing. The only change that can bring a trip ahead again is its plan's
+ * return: its day, hours, limits and way of going are fixed at the save, and a watch that was stopped stays so. One that would carry warnings only may not while another such
+ * trip is ahead: that one or this would go unwatched without a word. A trip that is ahead anyway may be changed freely, as long as it is still the one that was read.
+ */
+export function mayComeAhead(person:Person,row:TripRow,after:TripRow,now:number):{sql:string;values:(string|number|null)[]}|null{
+  const zone=regionById(row.region)?.timezone??PACIFIC;
+  if(person.from===null||person.paid||person.exempt||now>tripEnd(after,zone,now))return null;
+  return {sql:`(trips.enabled=0 OR NOT (${WARNINGS_ONLY('trips')}) OR ?=1 AND ${HOURS('trips')} IS (SELECT ${HOURS('r')} FROM (SELECT ? AS plan) r) OR NOT EXISTS (SELECT 1 FROM trips w WHERE ${WARNINGS_ONLY('w')} AND ${AHEAD('w')} AND w.id<>trips.id))`,
+    values:[row.owner,person.from,Number(now<=tripEnd(row,zone,now)),row.plan,row.owner,person.from,...overOf(person)]};
 }
 /** After the trip is in, in the same transaction: it takes the free first one if he may have it, and one that was given again is settled. */
 export function claimFirst(env:Env,person:Person,owner:string,trip:string,now:number):D1PreparedStatement[]{

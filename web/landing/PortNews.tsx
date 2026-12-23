@@ -1,5 +1,5 @@
 // "Tell me when this covers [port]" (K-11), for a port whose region is not active yet: an email address, never a trip. It loads only where email sign-in is on
-// (GET /api/session `email_link`), with its own words.
+// and the free limits count (GET /api/session `email_link` and `watch_by`), with its own words.
 import {useState} from 'preact/hooks';
 import type {TargetedSubmitEvent} from 'preact';
 import {Button} from '../ui/Button.tsx';

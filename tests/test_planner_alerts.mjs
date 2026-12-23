@@ -197,6 +197,16 @@ test('planner_alert_post_refusals_are_words_and_never_retried', async () => {
   h.planner.edit({date: '2026-10-14'}); await h.save(); await settle(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].body.date, '2026-10-14'); h.planner.dispose();
 });
 
+test('planner_alert_leads_to_the_form where the form has something to say first, for that very plan, and only there', async () => {
+  for (const [carries, message] of [['first', /this would be your free watched trip/], ['warnings', /official warnings only/], ['ends', /your cover ends before/]]) {
+    const h = harness({reply: n => n === 1 ? ok(409, {error: 'SECRET', carries}) : ok(201, {id: 't'})}); assert.equal(h.planner.alertForm.value, ''); await h.save(); await settle();
+    assert.match(h.planner.alertStatus.value, message); assert.equal(h.planner.alertForm.value, JSON.stringify(h.calls[0].body)); assert.equal(h.planner.alertSaved.value, '');
+    h.planner.edit({date: '2026-10-14'}); assert.notEqual(h.planner.alertForm.value, JSON.stringify(h.preview().body), 'another plan has not been asked for yet'); assert.equal(h.planner.draft.value.ids.length, 2, 'his plan stays');
+    h.planner.alertTaken(); assert.deepEqual([h.planner.alertForm.value, h.planner.alertStatus.value], ['', '']); await h.save(); await settle(); assert.equal(h.planner.alertForm.value, ''); h.planner.dispose();
+  }
+  for (const reply of [() => ok(409, {error: 'Limit of 20 active trips'}), () => ok(201, {id: 't'}), () => ok(500, {carries: 'first'})]) { const h = harness({reply}); await h.save(); await settle(); assert.equal(h.planner.alertForm.value, ''); h.planner.dispose(); }
+});
+
 test('planner_alert_session_and_revision_lifecycle: signed out is unchanged and nothing is sent without a click', async () => {
   globalThis.document = {addEventListener() {}, removeEventListener() {}, dispatchEvent() {}};
   try {
