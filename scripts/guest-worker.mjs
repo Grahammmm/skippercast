@@ -104,10 +104,11 @@ function lacksWarning(old,next){
 }
 `);
 
-  // A page compares its own early reply with the last accepted copy.
+  // A page compares its own early reply with the last accepted copy. On a first visit there is none yet: say so with an
+  // empty answer. WebKit reports Response.error() as an error on the page, even though the page catches it.
   at('    const saved = await checked(path,await cache.match(scoped(path)));\n    // Surveys belong',
     `    const saved = await checked(path,await cache.match(scoped(path)));
-    if(req.headers?.has('X-SC-Accepted'))return saved || Response.error();
+    if(req.headers?.has('X-SC-Accepted'))return saved || new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
     // Surveys belong`);
 
   // One at a time under the first lock, however long that takes. The page compares and draws under the second,

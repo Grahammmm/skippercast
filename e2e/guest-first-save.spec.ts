@@ -1,0 +1,255 @@
+// AGE-5688 (J209, J219): on a first visit "Saved on this device. Reopens before departure." stood over the hourly chart while
+// nothing was stored that could open the trip, and a visitor who then lost the signal had nothing. These start at the built
+// home page, as a new visitor does, and run the guest's real service worker on the loopback site of e2e/guest-home.spec.ts.
+import type {BrowserContext, Page} from '@playwright/test';
+import {test as base, expect} from './fixtures.ts';
+import {guestEdition, guestOrigin, type GuestOrigin} from './guest-edition.ts';
+
+const test = base.extend<{site: GuestOrigin}>({
+  site: async ({}, use) => { const site = await guestOrigin(); await use(site); await site.close(); },
+  baseURL: async ({site}, use) => { await use(site.origin); },
+});
+test.use({serviceWorkers: 'allow'});
+
+const WAIT = 'Trip saved, but not offline yet. Stay online.', CUT = 'Reconnect to finish saving your trip and map.';
+const FAILED = 'Couldn’t finish the offline copy. Try again.', READY = 'Trip & map saved offline';
+const CLOSE = 'Trip saved, but not offline yet. Close all SkipperCast tabs, then reopen while online.';
+const NONE = 'Trip saved. It needs a connection to open. No app update yet, so try again later.';
+const SURVEY = 'depth/morro-bay-fine.json';
+interface Notice {text: string; covers: number}
+
+/** Keep requests for one file waiting until the returned function is called. */
+function hold(site: GuestOrigin, file: string): () => void {
+  let go = () => {};
+  const gate = new Promise<void>(done => { go = done; });
+  site.hold = address => address.endsWith('/' + file) ? gate : undefined;
+  return () => { site.hold = null; go(); };
+}
+
+/** The worker of an earlier release: its own store, and an earlier app file than the page names. */
+async function earlierWorker(): Promise<(source: string) => string> {
+  const {staticFiles} = await guestEdition(), apps = staticFiles.filter(file => /^app\.\w{16}\.js$/.test(file));
+  const [before, now] = apps.slice(-2);
+  return source => {
+    const older = source.replace("'/" + now + "'", "'/" + before + "'").replace(/(const name = prefix \+ ')\w{16}/, '$1' + '0'.repeat(16));
+    expect(older).toContain("'/" + before + "'");
+    expect(older).not.toContain(now);
+    return older;
+  };
+}
+
+/** A new visitor picks Morro Bay on the home page, then the second day at 1 pm, so that nothing restored can be a default. */
+async function firstVisit(page: Page, context: BrowserContext, site: GuestOrigin, home = '/') {
+  // Keep every text of the status line, however short, and how much of the hourly chart it hides.
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const notices: Notice[] = [], line = document.getElementById('status')!;
+    Object.assign(window, {notices});
+    new MutationObserver(() => {
+      const plot = document.querySelector('.plot')?.getBoundingClientRect(), box = line.getBoundingClientRect();
+      const shown = line.textContent && getComputedStyle(line).clipPath !== 'inset(100%)';
+      const covers = plot && shown ? Math.max(0, Math.min(box.right, plot.right) - Math.max(box.left, plot.left)) * Math.max(0, Math.min(box.bottom, plot.bottom) - Math.max(box.top, plot.top)) : 0;
+      if (line.textContent) notices.push({text: line.textContent, covers});
+    }).observe(line, {childList: true});
+  }));
+  await page.goto(home, {waitUntil: 'load'});
+  await page.locator('[data-do="choose:morro-bay"]:visible').first().click();
+  await expect(page).toHaveURL(url => url.pathname === site.scope && url.searchParams.get('place') === 'morro-bay');
+  const act = (action: string) => page.locator(`[data-do="${action}"]:visible`).first(), dates = page.locator('[data-do^="day:"]');
+  const day = (await dates.nth(1).getAttribute('data-do'))!, next = (await dates.nth(2).getAttribute('data-do'))!;
+  await act(day).click();
+  await act('window').click();
+  await act('slot:13').click();
+  await expect(page).toHaveURL(url => url.hash.endsWith(`:${day.slice(4)}:13:reef-fish`));
+  return {page, context, site, act, day, next, strip: page.locator('.snapshot'), line: page.locator('.snapshot .saving'), ready: page.locator('.snapshot').getByText(/^(Trip & map saved offline|Salida y mapa guardados sin conexión)$/).filter({visible: true}),
+    notices: () => page.evaluate(() => (window as unknown as {notices: Notice[]}).notices),
+    async save() {
+      await act('saveTrip').click();
+      await act('pinTrip').click();
+      await expect(act('saveTrip')).toHaveAttribute('aria-pressed', 'true');
+    },
+    async signal(on: boolean) { site.down = !on; await context.setOffline(!on); }};
+}
+type Visit = Awaited<ReturnType<typeof firstVisit>>;
+
+/** Without a signal, only the worker can answer a new tab. */
+async function opensOffline({context}: Visit, address: string, day: string) {
+  const page = await context.newPage(), response = await page.goto(address);
+  expect(response?.fromServiceWorker()).toBe(true);
+  await expect(page.locator(`[data-do="${day}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.chips .time')).toHaveText('1 pm');
+  await expect(page.getByRole('main')).toContainText('Offline forecast');
+  await page.locator('[data-do="view:map"]:visible').click();
+  await expect(page.locator('#chart[data-tiles]'), 'the map is drawn').toBeVisible();
+  await expect(page.locator('#legend')).toContainText('Reef fish');
+  await page.close();
+}
+
+test.describe('first saved trip', () => {
+  test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
+
+  test('a trip saved before the app is stored says so, and finishes when the signal returns', async ({page, context, site}) => {
+    const arrive = hold(site, 'sw.js'), visit = await firstVisit(page, context, site), {line, ready} = visit;
+    await visit.save();
+    await expect(line).toHaveText(WAIT);
+    await expect(line, 'where the visitor just pressed Save').toBeInViewport({ratio: 1});
+    // Playwright finishes going offline only when the held request ends, so wait for the page to know first.
+    const gone = context.setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
+    site.down = true;
+    arrive();
+    await gone;
+    await expect(line).toHaveText(CUT);
+    await expect(ready).toBeHidden();
+    const early = await context.newPage();
+    expect(await early.goto(page.url()).catch(() => null), 'nothing is stored that could open it').toBeNull();
+    await early.close();
+    await visit.signal(true);
+    await expect(ready).toBeVisible();
+    const said = (await visit.notices()).map(n => n.text);
+    expect(said.filter(text => text === READY)).toHaveLength(1);
+    expect(said.indexOf(CUT)).toBeLessThan(said.indexOf(READY));
+    await visit.signal(false);
+    await opensOffline(visit, page.url(), visit.day);
+    await opensOffline(visit, site.scope, visit.day);
+  });
+
+  test('a slow map leaves the hourly chart clear, and only the saved departure is called ready', async ({page, context, site}) => {
+    const arrive = hold(site, SURVEY), visit = await firstVisit(page, context, site), {act, line, ready, day, next} = visit;
+    await visit.save();
+    await page.locator('.plot').evaluate(el => el.scrollIntoView({block: 'end'}));
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+    await expect.poll(async () => (await visit.notices()).map(n => n.text), 'a screen reader hears it').toContain(WAIT);
+    await expect(line).toHaveText(WAIT);
+    await act('view:map').click();
+    await expect(page.locator('#key-panel .saving')).toHaveText(WAIT);
+    await act('view:trip').click();
+    // Another departure was not saved. Back on the saved one, the line returns.
+    await act(next).click();
+    await expect(line).toBeEmpty();
+    await act(day).click();
+    await expect(line).toHaveText(WAIT);
+    // Another tab saves a different departure. This tab stops speaking for its own.
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await other.locator(`[data-do="${next}"]`).click();
+    await other.locator('[data-do="saveTrip"]:visible').first().click();
+    await other.locator('[data-do="pinTrip"]').click();
+    await expect(other.locator('.snapshot .saving')).toHaveText(WAIT);
+    await expect(line).toBeEmpty();
+    arrive();
+    await expect(other.locator('.snapshot .saving')).toHaveText(READY);
+    await expect(visit.strip).toHaveAttribute('data-saved', 'true');
+    const notices = await visit.notices();
+    expect(notices.map(n => n.text)).not.toContain(READY);
+    expect(notices.filter(n => n.covers > 0), 'over the chart').toEqual([]);
+    await visit.signal(false);
+    await opensOffline(visit, site.scope, next);
+    await expect(ready, 'another departure is the saved one').toBeHidden();
+  });
+
+  for (const file of [SURVEY, 'art/skipper.svg']) {
+    test(`a lost ${file} stops the promise until a retry brings it`, async ({page, context, site}) => {
+      site.lose = address => address.endsWith('/' + file);
+      const visit = await firstVisit(page, context, site), {line, ready} = visit;
+      await visit.save();
+      await expect(line).toHaveText(FAILED);
+      await expect(ready).toBeHidden();
+      site.lose = null;
+      await page.getByRole('button', {name: 'Retry saving the trip and map offline'}).click();
+      await expect(ready).toBeVisible();
+      expect((await visit.notices()).filter(n => n.covers > 0), 'over the chart').toEqual([]);
+      await visit.signal(false);
+      await opensOffline(visit, page.url(), visit.day);
+    });
+  }
+
+  // The worker of the last release stays until its tabs close, and it answers for the map alone.
+  test('a worker that lost the app’s own page is not believed', async ({page, context, site}) => {
+    const visit = await firstVisit(page, context, site), {act, line, ready, next} = visit;
+    await visit.save();
+    await expect(ready).toBeVisible();
+    expect(await page.evaluate(async scope => {
+      const name = (await caches.keys()).find(key => !key.includes('-regions-'))!;
+      return (await caches.open(name)).delete(scope);
+    }, site.scope)).toBe(true);
+    await act(next).click();
+    await visit.save();
+    await expect(line).toHaveText(FAILED);
+    await expect(ready).toBeHidden();
+  });
+
+  // During a release a new page can still receive the earlier worker, which stores that page beside its own app files.
+  test('a copy crossed by a release says how to finish, and is confirmed only by the next worker', async ({page, context, site}) => {
+    site.worker = await earlierWorker();
+    const visit = await firstVisit(page, context, site), {line, ready} = visit, address = page.url();
+    const retry = page.getByRole('button', {name: 'Retry saving the trip and map offline'});
+    const asked = () => site.requests.filter(url => url.endsWith('/sw.js')).length;
+    await visit.save();
+    await expect(line).toHaveText(FAILED);
+    // The site has no other worker yet. One press asks once.
+    let before = asked();
+    await retry.click();
+    await expect(line).toHaveText(NONE);
+    expect(asked()).toBe(before + 1);
+    site.worker = null;
+    before = asked();
+    await retry.click();
+    await expect(line).toHaveText(CLOSE);
+    await expect.poll(async () => (await visit.notices()).at(-1)?.text, 'a screen reader hears it').toBe(CLOSE);
+    expect(asked()).toBe(before + 1);
+    // The next worker waits, and its complete store proves nothing for this tab.
+    const workers = () => page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      return [!!reg?.waiting, reg?.active === navigator.serviceWorker.controller];
+    });
+    expect(await workers()).toEqual([true, true]);
+    await expect(ready).toBeHidden();
+    const other = await context.newPage();
+    await other.goto(address);
+    await expect(other.locator('.snapshot .saving'), 'without a retry').toHaveText(CLOSE);
+    await page.reload();
+    await expect(line).toHaveText(CLOSE);
+    expect(await workers(), 'one open tab keeps the earlier worker').toEqual([true, true]);
+    await other.close();
+    await page.close();
+    const again = await context.newPage();
+    await again.goto(address);
+    await expect(again.locator('.snapshot .saving')).toHaveText(READY);
+    await visit.signal(false);
+    await opensOffline(visit, address, visit.day);
+    await opensOffline(visit, site.scope, visit.day);
+  });
+
+  test('a browser that cannot store the app never promises it', async ({page, context, site}) => {
+    await context.addInitScript(() => { delete (Navigator.prototype as {serviceWorker?: unknown}).serviceWorker; });
+    const visit = await firstVisit(page, context, site);
+    await visit.save();
+    await expect(visit.line).toHaveText('Trip saved. It needs a connection to open.');
+    await expect(visit.ready).toBeHidden();
+  });
+
+  test('a Spanish page keeps its Spanish and marks the new words as English', async ({page, context, site}) => {
+    const arrive = hold(site, SURVEY), visit = await firstVisit(page, context, site, '/?lang=es');
+    await visit.save();
+    await expect(visit.line.locator('[lang=en]')).toHaveText(WAIT);
+    arrive();
+    await expect(visit.ready).toHaveText('Salida y mapa guardados sin conexión');
+    await expect(visit.line.locator('[lang=en]')).toHaveCount(0);
+    // The failure has Spanish words, so a screen reader must not read them as English.
+    expect(await page.evaluate(async scope => {
+      const name = (await caches.keys()).find(key => !key.includes('-regions-'))!;
+      return (await caches.open(name)).delete(scope);
+    }, site.scope)).toBe(true);
+    site.lose = address => address.endsWith('/sw.js');
+    await visit.act(visit.next).click();
+    await visit.act('saveTrip').click();
+    await visit.act('pinTrip').click();
+    await expect(visit.line).toHaveText(/^No se pudo guardar toda la copia/);
+    await visit.act('retrySave').click();
+    await expect(page.locator('#status .sr')).toHaveText(/^No se pudo guardar toda la copia/);
+    await expect(page.locator('#status [lang=en]')).toHaveCount(0);
+    site.lose = null;
+    await visit.act('retrySave').click();
+    await expect(visit.line.locator('[lang=en]')).toHaveText(NONE);
+  });
+});
