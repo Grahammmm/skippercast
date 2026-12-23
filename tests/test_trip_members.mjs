@@ -360,9 +360,9 @@ test('told last and the day before: what the walk over every order (tests/test_t
   });
   await t.test('a free alert that was in the app counts from then on, not from when it was read', async t => {
     const s = world(t, pacific(THU, 12), {}); s.member('pat'); s.sql.exec('DELETE FROM subscriptions'); await s.tick(); assert.deepEqual(s.said('pat').map(e => e.status), ['in-app']); assert.deepEqual(fields(s), [iso(pacific(THU, 12)), null]);
-    s.people = {pat: {channels: ['email']}}; s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); s.set(pacific(THU, 13)); await checkOwnerTrips(s.env, 'pat', s.now);
+    s.people = {pat: {channels: ['email']}}; s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); s.set(pacific(THU, 13)); await assert.rejects(checkOwnerTrips(stopping(s, ANSWERS)[0], 'pat', s.now), /stopped/); assert.deepEqual(fields(s), [iso(pacific(THU, 12)), null]);
     s.set(pacific(THU, 14)); assert.equal((await call(s, 'pat', 'POST', '/api/events/ack', {id: s.sql.prepare('SELECT id FROM alert_events').get().id})).status, 200);
-    await tripReceipt(s.env, {channel: 'email', id: 'mail-made-up-late'}, 'accepted', s.now); assert.deepEqual(fields(s), [iso(pacific(THU, 13)), null]);
+    await tripReceipt(s.env, {channel: 'email', id: 'mail-made-up-late', ref: s.rows()[0].id}, 'accepted', s.now); assert.deepEqual(fields(s), [iso(pacific(THU, 13)), null]);
   });
   await t.test('a day-before message of the free alerts that is still on its way keeps its words', async t => {
     const s = world(t, pacific(FRI, 12), {pat: {channels: ['email']}}); s.member('pat'); s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); await s.tick();
