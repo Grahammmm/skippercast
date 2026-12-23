@@ -114,7 +114,7 @@
        output.innerHTML=String(html`${route.comparison && html`<p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${caution}</p>`}
 --- a/reasons.js
 +++ b/reasons.js
-@@ -1 +1,144 @@
+@@ -1 +1,159 @@
 +// Why this trip has its scores, in one or two plain sentences. These read a
 +// finished rating and name only what set it. They never change a number, call
 +// a trip safe or promise fish. The app loads them after the first screen.
@@ -135,7 +135,8 @@
 +const feels=word=>tr('Expect it to feel {0}.',tr(word));
 +const bulletins=warnings=>inSentence([...new Set(warnings.map(w=>w.name))].map(hazard).join(' · '));
 +const unchecked='Marine alerts need a fresh check.',unread='Some hours or readings are missing.';
-+const unrated=reason=>tr('No comfort score doesn’t mean calm water.')+' '+tr(reason);
++const unrated=reason=>tr(reason).includes('. ')?tr('No comfort score · {0}',tr(reason)):
++  tr('No comfort score doesn’t mean calm water.')+' '+tr(reason);
 +
 +// The readings past a limit. A height or gust can be the ECMWF one, but its
 +// period and direction are NOAA's. Unless only NOAA was read, say whose they
@@ -177,8 +178,13 @@
 +  // Without a score, a rough reading still counts. A quiet one proves nothing.
 +  if(score==null)return r.start+10800<=now?unrated('Choose a future departure to compare conditions.'):warnings.length || !some?unrated(r.reason):
 +    tr(offline?'This saved copy can’t check for new marine alerts.':r.checked?unread:unchecked)+' '+poor(false);
-+  if(warnings.length)return boat?r.reason+(!some?'':' '+(bad.fog?capital(bad.parts[0])+'.':tr('{0} will feel rough too.',capital(listed(bad.parts))))):
-+    tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+r.reason;
++  if(warnings.length){
++    if(!boat)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+r.reason;
++    if(!some || r.reason.includes('. '))return r.reason;
++    // With wind, waves and fog together, keep the bulletin and the visibility.
++    if(bad.fog || bad.parts.length>2)return r.reason+' '+capital(bad.parts.at(-1))+'.';
++    return r.reason+' '+tr('{0} will feel rough too.',capital(listed(bad.parts)));
++  }
 +  if(some)return poor();
 +  if(e){
 +    // The other limits need every reading, so an estimate checks only these two.
@@ -247,21 +253,30 @@
 +  const causes=[seas && 'Seas',d?.waves && (d.feet>=(mode==='Shore'?3:2) || !windy && !d.rainCost) && 'Waves',windy && 'Wind',d?.rainCost && 'Rain',
 +    f.fog && 'low visibility',f.partial && 'missing or old readings',f.reports<0 && 'Recent reports'];
 +  const gains=[f.tide>0 && 'tide timing',f.light>0 && (hour(r.start)<12?'morning light':'late daylight'),f.reports>0 && 'Recent reports'];
-+  const step=(key,n,words)=>{
-+    const names=words.filter(Boolean).map(w=>tr(w).toLowerCase()),points=Math.round(n*10)/10;
-+    return points>0 && names.length?tr(key,decimal(points),listed(names)):'';
-+  };
 +  const fish=card?mapName(card).replace('dungeness','Dungeness'):tr('this fish');
-+  // The points add up to the score, but a score never goes below 1.
-+  const sum=f.base+f.tide+f.light+f.reports-f.deduction;
++  const month=format(r.start,{month:'long'});
++  const names=words=>listed(words.filter(Boolean).map(w=>tr(w).toLowerCase()));
++  const more=names(gains),less=names(causes);
++  // The three hourly scores are rounded and capped before the window is
++  // averaged. Explain effects in words if the displayed tenths don't add up.
++  const plus=Math.round(10*(f.tide+f.light+Math.max(0,f.reports)));
++  const minus=Math.round(10*(f.deduction-Math.min(0,f.reports)));
++  const sum=Math.round(f.base*10)+plus-minus;
++  if(Math.max(10,sum)!==Math.round(f.score*10) || (plus && !more) || (minus && !less)){
++    if(plus && more && minus && less)return tr('For {1} in {0}, the outlook improves with {2} but drops with {3}.',month,fish,more,less);
++    if(minus && less)return tr('For {1} in {0}, the outlook drops with {2}.',month,fish,less);
++    if(plus && more)return tr('For {1} in {0}, the outlook improves with {2}.',month,fish,more);
++    return tr('The outlook for {0} averages the three hourly scores.',fish);
++  }
 +  return tr(f.kind==='neutral'?'With little seasonal data for {1}, the starting score is {2}':
-+    'For {1} in {0}, the starting score is {2}',format(r.start,{month:'long'}),fish,decimal(f.base))+
-+    step(', plus {0} for {1}',f.tide+f.light+Math.max(0,f.reports),gains)+step(', minus {0} for {1}',f.deduction-Math.min(0,f.reports),causes)+
-+    (f.score===1 && sum<.9?tr(', with a minimum score of 1.'):'.');
++    'For {1} in {0}, the starting score is {2}',month,fish,decimal(f.base))+
++    (plus?tr(', plus {0} for {1}',decimal(plus/10),more):'')+
++    (minus?tr(', minus {0} for {1}',decimal(minus/10),less):'')+
++    (sum<10?tr(', with a minimum score of 1.'):'.');
 +}
 --- a/spanish.js
 +++ b/spanish.js
-@@ -1733,2 +1733,64 @@
+@@ -1733,2 +1733,69 @@
    "No forecast · season guide": "Sin pronóstico · guía de temporada",
 +  // AGE-5688 · Why a trip has its scores, from its own readings.
 +  "north": "norte",
@@ -325,6 +340,11 @@
 +  ", with a minimum score of 1.": ", con una puntuación mínima de 1.",
 +  "Missing readings limit fishing to {0}/10.": "Faltan datos y eso limita la pesca a {0}/10.",
 +  "A pending alert check limits fishing to {0}/10.": "La revisión de alertas pendiente limita la pesca a {0}/10.",
++  "For {1} in {0}, the outlook improves with {2} but drops with {3}.": "Para {1} en {0}, el pronóstico mejora con {2} pero empeora con {3}.",
++  "For {1} in {0}, the outlook drops with {2}.": "Para {1} en {0}, el pronóstico empeora con {2}.",
++  "For {1} in {0}, the outlook improves with {2}.": "Para {1} en {0}, el pronóstico mejora con {2}.",
++  "The outlook for {0} averages the three hourly scores.": "El pronóstico para {0} se basa en el promedio de las tres puntuaciones por hora.",
++  "No comfort score · {0}": "Sin calificación de comodidad · {0}",
    // End of guest copy.
 --- a/spot-info.js
 +++ b/spot-info.js

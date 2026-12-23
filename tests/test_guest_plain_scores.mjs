@@ -142,6 +142,22 @@ test('a missing reading, check or forecast never sounds calm', () => {
   }
 });
 
+test('a missed shore warning check and an old watch keep the instructions in two sentences', () => {
+  const shore = trip(all({}), {mode: 'Shore', target: 'surfperch', change: pack => { pack.shore[0].checked = null; }});
+  assert.equal(comfort(shore), 'No comfort score · Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.');
+  const watch = trip(all({wind: 16, gust: 22, seas: 4.1, period: 17, vis: 300}), {models: 'NOAA', alerts: ['Gale Watch']});
+  assert.match(comfort(watch), /Gale Watch.+poor time.+Visibility down to 0\.2 mi\./);
+  assert.ok(comfort(watch).split(/\s+/).length <= 35);
+});
+
+test('when rounded points would explain a different number, name the drivers without adding them up', () => {
+  const ctx = trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]);
+  const {score, base, tide, light, deduction} = ctx.r.fishing;
+  assert.equal(score, 3.4);
+  assert.equal(Math.round((base + tide + light - deduction) * 10), 35);
+  assert.equal(fishing(ctx), 'For reef fish in December, the outlook improves with morning light but drops with seas and wind.');
+});
+
 test('fishing names the limit that decides it, or what these hours take away', () => {
   const said = (hours, options) => fishing(trip(hours, options));
   assert.equal(said(all({}), {alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) limits fishing to 1/10.');
@@ -162,9 +178,15 @@ test('fishing names the limit that decides it, or what these hours take away', (
   assert.match(fishing(low), /minus [\d.]+ for seas and wind\.$/);
   for (const mode of ['Boat', 'Charter']) for (const target of ['reef-fish', 'halibut', 'lingcod', 'dungeness']) {
     const ctx = trip(rough, {mode, target}), f = ctx.r.fishing;
+    const projected = Math.round(f.base * 10) + Math.round((f.tide + f.light) * 10) - Math.round(f.deduction * 10);
+    if (projected !== Math.round(f.score * 10)) {
+      const effect = f.light > 0 ? 'improves with morning light but drops' : 'drops';
+      assert.ok(fishing(ctx).endsWith('the outlook ' + effect + ' with seas and wind.'), fishing(ctx));
+      continue;
+    }
     // The numbers in the sentence are the factors of this score, and add up to it.
     const [, base, plus = 0, minus = 0] = fishing(ctx).match(/starting score is ([\d.]+)(?:, plus ([\d.]+) for [^,]+)?(?:, minus ([\d.]+) for .+)?\.$/);
-    assert.ok(Math.abs(+base + +plus - minus - f.score) < .15, fishing(ctx) + ' ' + f.score);
+    assert.equal(Math.round((+base + +plus - minus) * 10), Math.round(f.score * 10), fishing(ctx));
     assert.equal(+(fishing(ctx).match(/minus ([\d.]+)/)?.[1] ?? 0), f.deduction, mode + ' ' + target);
     assert.equal(+(fishing(ctx).match(/plus ([\d.]+)/)?.[1] ?? 0), Math.round((f.tide + f.light) * 10) / 10);
   }
@@ -220,7 +242,7 @@ test('the same reasons explain a spot, a port highlight and a boat plan over the
   const list = text(options(ctx, {picks: [{...spot, distance: 5000}], name: () => 'Reef'}, [0, 0, 1, 1]));
   assert.match(list, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
   const id = leaders(ctx)[0].id, sheet = text(spotlight(ctx, id));
-  assert.match(sheet, /starting score is [\d.]+, .*minus [\d.]+ for seas and wind\./);
+  assert.match(sheet, /Fishing outlook 1\.6\/10 For rockfish in December, the outlook improves with morning light but drops with seas and wind\./);
   assert.match(sheet, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
   // The boat day reads each hour on its own.
   const {tripHours} = await load('itinerary'), hour = tripHours(ctx)({...ctx.place, rating: null}, ctx.r.start + HOUR);
@@ -237,7 +259,9 @@ test('every reason has its Spanish, and says the same', () => {
     trip([{}, null, {}]), trip(all({wind: 9, gust: 19})), trip(all({seas: 9}), {alerts: ['Gale Warning']}), trip(rough, {mode: 'Charter'}), trip(all({}), {mode: 'Charter', alerts: ['Gale Warning']}), trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'})];
   try {
     ui.useSpanish({copy, hazards: spanish.hazards});
+    samples.push(trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]));
     const read = samples.map(ctx => { const es = {...ctx, r: day.outlook(ctx)}; missed.clear(); return [comfort(es), fishing(es), [...missed]]; });
+    assert.equal(read.at(-1)[1], 'Para peces de arrecife en diciembre, el pronóstico mejora con la luz de la mañana pero empeora con oleaje y viento.');
     assert.equal(read[0][0], 'A las 8:00, la NOAA prevé olas del noroeste cada 12 segundos. Con oleaje de 6.6 ft y ráfagas de 18 kt, el viaje se sentirá agitado.');
     assert.equal(read[0][1], 'Para peces de arrecife en diciembre, la puntuación inicial es 3.7, más 0.2 por la luz de la mañana, menos 2.3 por oleaje y viento.');
     for (const [a, b, gaps] of read) {
