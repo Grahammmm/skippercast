@@ -399,7 +399,7 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
     if (!post || !startable.includes(post.status)) return {outcome: 'skipped', error: post ? `the post is ${post.status}` : 'the post no longer exists'};
     kind = post.kind;
     // Before anything else, which could write to the post: one that says a hidden boat can belong to a boat under a legal demand (fleet/erase.ts).
-    const barred = async (): Promise<boolean> => (await closedPosts(db)).includes(post.id);
+    const barred = async (): Promise<boolean> => (await closedPosts(db, post.id)).includes(post.id);
     const refuse = async (): Promise<PublishResult> => { outcome = 'refused'; error = BARRED; await sayBarred(db, post.id); advisorLog('warn', 'advisor_publish_refused', {kind: post.kind, reason: 'may show an erased boat'}); return {outcome, error}; };
     if (await barred()) return await refuse();
     const ids = mediaIdsOf(post);

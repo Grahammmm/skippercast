@@ -510,6 +510,19 @@ dbTest('a post and a saved answer from before a boat was hidden or removed do no
   await check('hidden by hand', s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}}), false);
 });
 
+dbTest('a closed boat is found by its name in capitals, with accents, and in the words of the picture; a part of a word is no name', async t => {
+  const {closedPosts} = await import('../server/fleet/erase.ts'), {storedDaily} = await import('../server/advisor/answers/reports.ts');
+  const s = setup(t), day = new Date(NOW - 7 * 3600000).toISOString().slice(0, 10); everywhere(s); s.sql.prepare("UPDATE advisor_boats SET name='Ñandú' WHERE id='adv-1'").run();
+  const post = (id, caption, lines) => { insert(s.sql, 'advisor_posts', {id, kind: 'daily', region: 'morro-bay', media_json: '[]', caption, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
+    if (lines) insert(s.sql, 'job_state', {key: `advisor.graphic.${id}`, value: JSON.stringify({kind: 'daily', status: 'done', lines, keys: {}}), updated_at: T0}); };
+  post('capitals', 'Yesterday\nÑANDÚ: 3 lingcod'); post('plain', 'Yesterday\nNandu: 3 lingcod'); post('picture', 'A calm day', ['Ñandú: 3 lingcod']); post('part', 'Yesterday\nÑandúes: 3 lingcod', ['12 lingcod']);
+  const answer = text => s.sql.prepare("INSERT OR REPLACE INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,'x',?,'h',?)").run(`morro-bay:${day}`, text, T0);
+  await STATES['removed by a tap'](s);
+  assert.deepEqual((await closedPosts(s.db)).filter(id => ['capitals', 'plain', 'picture', 'part'].includes(id)).sort(), ['capitals', 'picture', 'plain']);
+  assert.deepEqual([(await closedPosts(s.db, 'picture')).includes('picture'), (await closedPosts(s.db, 'part')).includes('part')], [true, false]);
+  answer('ÑANDÚ: 3 lingcod.'); assert.equal(await storedDaily(s.db, 'morro-bay', NOW), null); answer('Ñandúes: 3 lingcod.'); assert.deepEqual(Object.keys(await storedDaily(s.db, 'morro-bay', NOW)), ['text_en', 'text_es']);
+});
+
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {
   const s = setup(t, {yes: false}), path = `operators/${OP}`, C = {id: 'c'.repeat(32), slug: 'late-example', name: 'Late Example'};
   boat(s.sql, B);

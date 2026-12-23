@@ -78,12 +78,20 @@ export const textingPageSql = (b = 'b'): string => `(${b}.status='verified' AND 
  */
 const CLOSED = "(v.profile_status='hidden' OR v.removal_requested_at IS NOT NULL)";
 export const mayNameSql = (b = 'b'): string => `NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND ${CLOSED})`;
+/** Only the words of a text, without accents, capitals or signs. */
+const plainWords = (text: string): string => ` ${text.replace(/\\[nrt]/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 /**
- * SQL: words that were saved at `at` for `where` (a condition on the boat `b`) name a boat that was hidden or removed since. Words made after that
+ * Asks whether words that were saved at `at` for a port or region name a boat of it that was hidden or removed since. Words made after that
  * don't count: they were made without it, and a boat can be called like a fish.
  */
-export const namesClosedSql = (words: string[], at: string, where: string): string => `EXISTS (SELECT 1 FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id
-  WHERE ${where} AND ${CLOSED} AND julianday(v.updated_at)>=julianday(${at}) AND (${words.map(w => `instr(lower(${w}),lower(b.name))>0`).join(' OR ')}))`;
+export async function closedNames(db: D1Database): Promise<(words: string, at: string, place: {port?: string; region?: string}) => boolean> {
+  const boats = (await db.prepare(`SELECT b.name,b.port,b.region,v.updated_at AS at FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id WHERE ${CLOSED}`).all<{name: string; port: string; region: string; at: string}>()).results
+    .map(b => ({...b, name: plainWords(b.name), at: Date.parse(b.at)}));
+  return (words, at, {port, region}) => {
+    const near = boats.filter(b => (port === undefined || b.port === port) && (region === undefined || b.region === region) && b.name.trim() && !(b.at < Date.parse(at))), text = near.length ? plainWords(words) : '';
+    return near.some(b => text.includes(b.name));
+  };
+}
 
 /**
  * SQL: a picture of the texting boat with this id is not served. A boat that stands in the registry has its pictures shown while it has a page, or while

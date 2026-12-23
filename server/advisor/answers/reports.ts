@@ -24,7 +24,7 @@ import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
 import {publishedReports} from '../data/records.ts';
-import {namesClosedSql} from '../../fleet/display.ts';
+import {closedNames} from '../../fleet/display.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
@@ -334,7 +334,7 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   const key = `${port}:${date}`;
   const inputs = await dailyInputs(env, port, date, deps, now);
   const hash = await hashInputs(inputs);
-  const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=? AND NOT '+namesClosed()).bind(key).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
+  const row = await savedAnswer(db, port, date);
   // Stored or model-written words stand, but they never decide whether to say that the alerts were not checked or that the forecast is old.
   // Said at every read, so an outage is told even when the stored answer is from before it. A stored answer read while the forecast
   // feed is down may hold wind and seas of any age (its row can also be a late write from older inputs), so that is said too.
@@ -367,8 +367,11 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: at, source: made ? 'model' : 'composed'};
 }
 
-/** SQL: a saved answer names a boat of its port that was hidden or removed since; then it is as if there were none. */
-const namesClosed = (): string => namesClosedSql(['text_en', 'text_es'], 'generated_at', "b.port=substr(key,1,instr(key,':')-1)");
+/** The saved answer; none when it names a boat of its port that was hidden or removed since. */
+async function savedAnswer(db: D1Database, port: string, date: string): Promise<{text_en: string; text_es: string; inputs_hash: string; generated_at: string} | null> {
+  const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(`${port}:${date}`).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
+  return row && !(await closedNames(db))(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
+}
 
 /** The ports whose answers the 05:30 slot pre-generates: every catalog/home-ports.json port of a region with status 'active'. */
 export function activePorts(): string[] {
@@ -449,5 +452,6 @@ export const DAILY_FLOWS: readonly Flow[] = [{name: 'daily', run: dailyFlow}];
 /** The day's stored answer for a port, if one exists (the situation brief; no regeneration). */
 export async function storedDaily(db: D1Database, port: string, now: number): Promise<{text_en: string; text_es: string} | null> {
   const tz = regionConfig(portRegion(port))?.timezone ?? PACIFIC;
-  return db.prepare('SELECT text_en,text_es FROM advisor_daily_answers WHERE key=? AND NOT '+namesClosed()).bind(`${port}:${localDate(now, tz)}`).first<{text_en: string; text_es: string}>();
+  const row = await savedAnswer(db, port, localDate(now, tz));
+  return row && {text_en: row.text_en, text_es: row.text_es};
 }

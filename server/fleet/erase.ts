@@ -48,7 +48,7 @@ import {body, json} from '../http.ts';
 import {degradedUnavailable, recordReads} from '../cost-ceiling.ts';
 import {randomId} from '../advisor/ids.ts';
 import {clearClosed} from './page-requests.ts';
-import {mayNameSql, namesClosedSql} from './display.ts';
+import {closedNames, mayNameSql} from './display.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 import {PAGES_VERSION_KEY, pagesVersionWrite} from '../advisor/intake/reports.ts';
 import {GRAPHIC_PREFIX} from '../advisor/media.ts';
@@ -748,10 +748,13 @@ export async function barredPosts(db: D1Database): Promise<string[]> {
     for (const id of (await plan(db, v))?.saying ?? []) out.add(id);
   return [...out];
 }
-/** Those, and the posts of a boat that is hidden or that somebody asked us to remove, with a photo of it, or that name it (K-26). None is published, and its picture is not served; an admin may still change or reject the second kind. */
-export async function closedPosts(db: D1Database): Promise<string[]> {
-  const named = await all<{id: string}>(db, `SELECT p.id FROM advisor_posts p WHERE EXISTS (SELECT 1 FROM advisor_boats b WHERE NOT ${mayNameSql()} AND (b.id=p.boat_id OR b.id IN (SELECT m.boat_id FROM json_each(CASE WHEN json_valid(p.media_json) THEN p.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value))) OR ${namesClosedSql(['p.caption'], 'p.created_at', 'b.region=p.region')}`);
-  return [...new Set([...await barredPosts(db), ...named.map(r => r.id)])];
+/** Those, and the posts of a boat that is hidden or that somebody asked us to remove, with a photo of it, or that name it in their words or their picture (K-26). `only`: asks for one post, also when it is out. None is published, and its picture is not served; an admin may still change or reject the second kind. */
+export async function closedPosts(db: D1Database, only: string | null = null): Promise<string[]> {
+  const posts = await all<{id: string; region: string; at: string; words: string; shows: number}>(db, `SELECT p.id,p.region,p.created_at AS at,p.caption||' '||coalesce((SELECT value FROM job_state WHERE key='advisor.graphic.'||p.id),'') AS words,
+    EXISTS (SELECT 1 FROM advisor_boats b WHERE NOT ${mayNameSql()} AND (b.id=p.boat_id OR b.id IN (SELECT m.boat_id FROM json_each(CASE WHEN json_valid(p.media_json) THEN p.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value))) AS shows
+    FROM advisor_posts p WHERE CASE WHEN ?1 IS NULL THEN p.status NOT IN ('posted','rejected') ELSE p.id=?1 END`, only);
+  const named = await closedNames(db);
+  return [...new Set([...await barredPosts(db), ...posts.filter(p => p.shows || named(p.words, p.at, {region: p.region})).map(p => p.id)])];
 }
 /** Why a post stays as it is and does not go out. */
 export const BARRED = 'this post may show a boat that was erased, hidden or removed: it is not published before somebody has looked at it (Fleet, the boat and the list of erased boats)';
