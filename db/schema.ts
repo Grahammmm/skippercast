@@ -20,6 +20,8 @@ export const trips=sqliteTable('trips',{
   travelMode:text('travel_mode'),
   // 0027: the random id of the trip's page, /t/<id> (server/trip-page.ts). Made when a link is first asked for.
   pageId:text('page_id'),
+  // 0027: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
+  pageKept:text('page_kept'),
 },t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.

@@ -5142,6 +5142,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "page_kept": {
+          "name": "page_kept",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

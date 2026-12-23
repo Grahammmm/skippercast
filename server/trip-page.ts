@@ -1,9 +1,11 @@
 // The trip page's data (GET /t/{id}, PRODUCT 15.1): what a saved trip's page may say, the page's own id and the owner's cancel.
 // Reading it writes nothing and asks NWS nothing: the alerts and the bar report are what the 15-minute checks last kept.
-import {advisoryApplies,dateInZone,finite,tripHours,windowInstants} from './alert-policy.ts';
+import {dateInZone,finite,saidResult,tripHours,windowInstants} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
-import {assess,hoursAhead,lastTold,tripSpan,WATCH_MS} from './trips.ts';
+import {assess,hoursAhead,tripSpan,WATCH_MS} from './trips.ts';
 import type {Checked} from './trips.ts';
+import {allHours,hasNumber,readKept,warningsOf} from './trip-kept.ts';
+import type {KeptHour,Warning} from './trip-kept.ts';
 import {marineZone,storedZones} from './trip-zones.ts';
 import {storedBarState} from './bar-report-read.ts';
 import {entranceLine} from './bar-report.ts';
@@ -70,41 +72,55 @@ async function buoyReading(region:Region,point:ForecastPoint|undefined,now:numbe
   return best;
 }
 
-export interface Warning {event:string|null;from:number|null;until:number|null}
 const moment=(v:unknown):number|null=>typeof v==='string'&&Number.isFinite(Date.parse(v))?Date.parse(v):null;
 
 /** `early`: more than 72 hours before launch, so nothing is checked yet. `over`: the trip has ended. */
 export type PageState='early'|'watching'|'over'|'stopped';
 export interface TripPageData {
   state:PageState; date:string; launch:number|null; end:number|null; overnight:boolean; zone:string; water:string; area:string; marineZone:string;
-  /** The last check. Null once the trip is over or stopped: only the last message is stored then, and when that went out can depend on the limits. */
+  /** The last check. Null: none, or stopped. */
   checkedAt:number|null; mode:string|null; numbersOnly:boolean;
   /** As checked now. Null once the trip is over or stopped. `entrance` and `heldForAll` are the same whatever the boat and the limits are. */
   now:{assessment:Checked;hours:SeenHour[];warnings:Warning[];alertsRead:boolean;forecastRead:boolean;entrance:Assessment['entrance']|null;/** No boat and no limits could be called "within". */ heldForAll:boolean}|null;
-  /** What the last message that reached someone said. */ sent:Checked|null; buoy:BuoyReading|null; reviewedAt:number|null; withdrawn:boolean;
+  /** Once the trip is over: what was kept of its hours while it was out, and the hours nothing was kept of. The same whatever the boat and the limits are. */
+  kept:{hours:KeptHour[];missing:number[];warnings:Warning[];alertsRead:boolean}|null;
+  /** The last message that reached someone. */ told:Told|null; buoy:BuoyReading|null; reviewedAt:number|null; withdrawn:boolean;
 }
 const parse=(text:string|null):Checked|null=>{try{const value=JSON.parse(text??'null');return value&&typeof value==='object'?value:null;}catch{return null;}};
 const WITHIN=new Set(['within','within-until']);
+/** What a message said of the limits, in its own words, and when it went out. */
+export interface Told {words:string;within:boolean;at:number}
+/** The last message that reached someone: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
+async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
+  const row=await db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
+    .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
+  return said?{...said,at:Date.parse(row.went_out)}:null;
+}
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
 const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
 export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Promise<TripPageData>{
-  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment),sent=lastTold(stored);
+  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment);
   const state:PageState=!trip.enabled?'stopped':now>tripEnd(trip,region.timezone,now)?'over':span&&now<span.launch-WATCH_MS?'early':'watching';
   const data:TripPageData={state,date:trip.date,launch:span?.launch??null,end:span?.end??null,overnight:trip.end_hour<=trip.start_hour,zone:region.timezone,
     water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
-    now:null,sent,buoy:null,reviewedAt:null,withdrawn:false};
+    now:null,kept:null,told:null,buoy:null,reviewedAt:null,withdrawn:false};
   if(state==='stopped')return data;
-  data.buoy=await buoyReading(region,point,now);
-  if(state==='over')return data;
+  // Without a result there is nothing to compare a message with.
+  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip)]);
+  if(state==='over'){
+    const kept=readKept(trip.page_kept),times=allHours(trip,region.timezone),hours=(kept?.hours??[]).filter(h=>times.includes(h.t)&&hasNumber(h));
+    data.checkedAt=kept?.at??null;
+    data.kept={hours,missing:times.filter(t=>!hours.some(h=>h.t===t)),warnings:kept?.warnings??[],alertsRead:kept?.read??false};
+    return data;
+  }
   const read=(url:string)=>readFeed(url).catch(()=>null) as Promise<ExternalJSON>;
   const [intel,daily,zones,bar]=await Promise.all([read(region.intelligence_feed),read(region.daily_feed),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,region.timezone,now):trip,hours:SeenHour[]=[];
   const assessment=assess(judged,region,intel,daily,zones,bar,stored,now,hours);
   const window=tripHours(judged),times=windowInstants(trip.date,region.timezone,window.start,window.end,(judged as {from?:number}).from);
-  const warnings:Warning[]=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null))
-    .map(a=>({event:typeof a?.event==='string'?a.event:null,from:moment(a?.onset),until:moment(a?.ends)??moment(a?.expires)}));
+  const warnings=warningsOf(zones.alerts,times);
   data.checkedAt=zones.readAt;
   data.reviewedAt=moment(daily?.regulations?.reviewed_at);
   // A shore trip never gets entrance lines.
@@ -113,11 +129,11 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   const entrance=assessment.entrance?{...entranceLine(bar,null,now),estimate:assessment.entrance.estimate}:null;
   const heldForAll=warnings.length>0||zones.unread||!hours.length||hours.some(h=>h.wind===null&&h.gust===null&&h.sea===null)
     ||entrance!==null&&(entrance.estimate.hazardous!==null||entranceLine(bar,Infinity,now).blocks);
-  data.now={assessment,hours,warnings:[...new Map(warnings.map(w=>[JSON.stringify(w),w])).values()],alertsRead:!zones.unread,
+  data.now={assessment,hours,warnings,alertsRead:!zones.unread,
     forecastRead:hours.some(h=>h.wind!==null||h.gust!==null||h.sea!==null),
     entrance,heldForAll};
   if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
-    data.withdrawn=WITHIN.has(sent?.call?.result??'')||sent?.status==='within limits'
+    data.withdrawn=data.told?.within
       ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first());
   }
   return data;

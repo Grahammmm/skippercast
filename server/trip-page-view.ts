@@ -8,7 +8,8 @@ import type {Html} from './advisor/pages/render.ts';
 import {callWords} from './trip-call.ts';
 import type {HourNames,TripCall} from './trip-call.ts';
 import {says} from './bar-report.ts';
-import type {Checked} from './trips.ts';
+import {answerWords} from './alert-policy.ts';
+import type {KeptHour} from './trip-kept.ts';
 import type {TripPageData} from './trip-page.ts';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
 import type {TripCopy,TripLanguage} from '../web/trip-page-copy.ts';
@@ -39,10 +40,10 @@ function words(zone:string,copy:TripCopy){
 const nwsLink=(copy:TripCopy,zone:string)=>html`<a href="https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=${zone}" rel="noopener noreferrer">${copy.nws}</a>`;
 
 function warnings(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html{
-  const now=data.now;
+  const now=data.now??data.kept;
   const list=(now?.warnings??[]).map(w=>html`<li><strong>${w.event??copy.unreadableNotice}</strong>${w.from===null?'':' '+copy.from(say.stamp(w.from))}${w.until===null?'':' '+copy.until(say.stamp(w.until))}</li>`);
   return html`<h2>${copy.warnings}</h2>
-${list.length?html`<ul class="gap trip-warnings">${list}</ul>`:''}${!now||data.state==='early'?'':!now.alertsRead?html`<p class="gap">${copy.alertsUnread}</p>`:list.length?'':html`<p>${copy.noWarnings}</p>`}
+${list.length?html`<ul class="gap trip-warnings">${list}</ul>`:''}${!now||data.state==='early'?'':!now.alertsRead?html`<p class="gap">${data.kept?copy.alertsUnreadThen:copy.alertsUnread}</p>`:list.length?'':html`<p>${copy.noWarnings}</p>`}
 <p>${nwsLink(copy,data.marineZone)}</p>`;
 }
 
@@ -94,32 +95,31 @@ function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>
 
 /** The limits left blank, named with a result: "within" speaks only for the ones that are set. */
 export interface Blank {wind:boolean;gust:boolean;sea:boolean}
+const blankNote=(blank:Blank,copy:TripCopy):Html|string=>{const missing=(['wind','gust','sea'] as const).filter(key=>blank[key]).map(key=>copy.blankNames[key]);return missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:'';};
 function resultWords(call:TripCall,copy:TripCopy,say:ReturnType<typeof words>,blank:Blank):Html{
-  const missing=(['wind','gust','sea'] as const).filter(key=>blank[key]).map(key=>copy.blankNames[key]);
   const lines=callWords(call,say.names,copy.phrases);
   // "Above" beside a warning or a restriction: both are said.
   if(call.blocks.length&&!lines.includes(copy.phrases.cannot))lines.push(copy.phrases.cannot);
-  return html`${lines.map(line=>html`<p><strong>${line}</strong></p>`)}${missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:''}`;
+  return html`${lines.map(line=>html`<p><strong>${line}</strong></p>`)}${blankNote(blank,copy)}`;
 }
 
 /**
- * What the last message said, when it is not what the page says now. A forecast that got better is not sent, so the page can be milder than the
- * message that led here. An assessment stored before the hour rule has only its status.
+ * What the last message said, in its own words, when the page says something else. A forecast that got better is not sent, so the page can be milder
+ * than the message that led here. The result has changed when a message sent now would say another thing; "close" may only be said finer here.
  */
-function lastMessage(sent:Checked|null,call:TripCall,copy:TripCopy,say:ReturnType<typeof words>,now:number):Html|string{
-  if(!sent)return '';
-  const p=copy.phrases,of=(c:TripCall)=>callWords(c,say.names,p).map(line=>line.replace(/\.$/,'')).join('. ');
-  const said=sent.call?of(sent.call):sent.status==='above limits'?p.above:sent.status==='within limits'?p.within:p.cannot;
-  return said===of(call)?'':html`<p class="gap">${copy.lastMessage(say.recent(Date.parse(sent.checked_at),now),said)}</p>`;
+function lastMessage({told,now:checked}:TripPageData,copy:TripCopy,say:ReturnType<typeof words>,now:number):Html|string{
+  if(!told||!checked)return '';
+  const same=answerWords(checked.assessment)===told.words;
+  return same&&(!told.within||checked.assessment.call?.result==='within')?'':html`<p class="gap">${copy.lastMessage(say.recent(told.at,now),copy.quote(told.words))}${same?'':' '+copy.changedSince}</p>`;
 }
 
 const one=(n:number|null)=>n===null?null:n.toFixed(1),whole=(n:number|null)=>n===null?null:String(Math.round(n));
-const highest=({sent}:TripPageData,copy:TripCopy):Html|string=>sent?.values?html`<p>${copy.highest(whole(sent.values.wind)??copy.noReading,whole(sent.values.gust)??copy.noReading,one(sent.values.sea)??copy.noReading)}</p>`:'';
 
 export interface ResultGate {ticked:boolean;asked:boolean;blank:Blank}
 function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate,now:number):Html|string{
-  const call=data.state==='watching'?data.now?.assessment.call:data.state==='over'?data.sent?.call:undefined;
-  if(data.numbersOnly||!call)return '';
+  // Once the trip is over there is only what was last sent.
+  const call=data.state==='watching'?data.now?.assessment.call:undefined,sent=data.state==='over'?data.told:null;
+  if(data.numbersOnly||!call&&!sent)return '';
   if(!gate.ticked){
     const terms=TRIP_TERMS[view.language];
     return html`<h2 id="result">${copy.result}</h2>
@@ -131,20 +131,21 @@ ${gate.asked?html`<p class="gap" role="alert">${copy.tickFirst}</p>`:''}<label c
 </form>`;
   }
   return html`<h2 id="result">${copy.result}</h2>
-<article>${data.state==='over'?html`<p>${copy.lastSent(say.stamp(Date.parse(data.sent!.checked_at)))}</p>`:lastMessage(data.sent,call,copy,say,now)}${resultWords(call,copy,say,gate.blank)}${data.state==='over'?highest(data,copy):''}
+<article>${call?html`${lastMessage(data,copy,say,now)}${resultWords(call,copy,say,gate.blank)}`:html`<p>${copy.lastSent(say.stamp(sent!.at))}</p><p><strong>${copy.quote(sent!.words)}</strong></p>${blankNote(gate.blank,copy)}`}
 <p>${copy.planningAid} ${nwsLink(copy,data.marineZone)}</p></article>`;
 }
 
 function numbers(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html|string{
-  // Which message was the last one, and so its numbers, can depend on the limits: with a result they stand in it, behind the tick.
-  if(data.state==='over')return data.numbersOnly&&data.sent?html`<h2>${copy.lastNumbers}</h2>${highest(data,copy)}`:'';
-  const now=data.now;
+  const {now,kept}=data;
+  if(kept)return html`<h2>${copy.hourly}</h2>${kept.hours.length?html`${table(kept.hours,copy,say)}<p class="small">${copy.asKept}</p>`:''}${kept.missing.length?html`<p class="gap">${copy.notKept(say.spans(kept.missing))}</p>`:''}`;
   if(!now)return '';
-  if(!now.forecastRead)return html`<h2>${copy.hourly}</h2><p>${copy.noForecast}</p>`;
+  return html`<h2>${copy.hourly}</h2>${now.forecastRead?table(now.hours,copy,say):html`<p>${copy.noForecast}</p>`}`;
+}
+function table(hours:KeptHour[],copy:TripCopy,say:ReturnType<typeof words>):Html{
   const c=copy.columns,cell=(value:string|null,none=copy.noReading)=>value??html`<span class="small">${none}</span>`;
-  return html`<h2>${copy.hourly}</h2>
+  return html`
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${copy.hourly}"><table class="trip-hours"><thead><tr><th scope="col">${c.hour}</th><th scope="col">${c.wind}</th><th scope="col">${c.gust}</th><th scope="col">${c.sea}</th><th scope="col">${c.chop}</th></tr></thead><tbody>
-${now.hours.map(h=>html`<tr><th scope="row">${say.clock(h.t*1000)}</th><td>${cell(whole(h.wind))}</td><td>${cell(whole(h.gust))}</td><td>${cell(one(h.sea))}${h.sea!==null&&h.period!==null?html`<br><span class="small">${copy.period(Math.round(h.period))}</span>`:''}</td><td>${cell(one(h.chop),copy.noChop)}</td></tr>`)}
+${hours.map(h=>html`<tr><th scope="row">${say.clock(h.t*1000)}</th><td>${cell(whole(h.wind))}</td><td>${cell(whole(h.gust))}</td><td>${cell(one(h.sea))}${h.sea!==null&&h.period!==null?html`<br><span class="small">${copy.period(Math.round(h.period))}</span>`:''}</td><td>${cell(one(h.chop),copy.noChop)}</td></tr>`)}
 </tbody></table></div>
 <p class="small">${copy.higher}</p>`;
 }
@@ -202,7 +203,7 @@ const heading=(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Htm
 export interface TripPageOptions {gate:ResultGate;viewer:'owner'|'signed-out'|'signed-in';signIn:string|null;closes:string;now:number}
 export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,closes,now}:TripPageOptions):string{
   const copy=TRIP_COPY[view.language],say=words(data.zone,copy),url=`${view.origin}/t/${view.id}`,open=data.state==='early'||data.state==='watching';
-  const checked=!open?'':html`<p class="small">${data.checkedAt===null?copy.neverChecked:copy.lastChecked(say.stamp(data.checkedAt))}</p>`;
+  const checked=!open&&!(data.kept&&data.checkedAt!==null)?'':html`<p class="small">${data.checkedAt===null?copy.neverChecked:copy.lastChecked(say.stamp(data.checkedAt))}</p>`;
   const state=data.state==='stopped'?html`<div class="gap"><h2>${copy.stopped}</h2><p>${copy.stoppedText}</p></div>`:data.state==='over'?html`<p class="scope">${copy.over}</p>`
     :data.state==='early'?html`<p class="scope">${copy.early}</p>`:'';
   const notOwn=data.numbersOnly&&data.state!=='stopped'?html`<p class="gap">${data.mode==='kayak'?copy.kayak:copy.notOwnBoat}</p>`:'';
@@ -215,7 +216,7 @@ export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,clo
   const content=html`${heading(data,copy,say)}
 ${checked}
 ${state}
-${data.state==='stopped'?html`<p>${nwsLink(copy,data.marineZone)}</p>`:html`${data.state==='over'?'':warnings(data,copy,say)}
+${data.state==='stopped'?html`<p>${nwsLink(copy,data.marineZone)}</p>`:html`${warnings(data,copy,say)}
 ${gate.ticked&&data.withdrawn&&!data.numbersOnly?html`<p class="gap"><strong>${copy.withdrawn}</strong></p>`:''}
 ${entrance(data,copy,say)}
 ${season(data,copy,say)}

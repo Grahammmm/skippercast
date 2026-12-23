@@ -265,7 +265,7 @@ export function alertDecision(previous:Assessment|null,current:Assessment,{final
 
 const SEASON:Record<string,string>={closed:'Season closed',restricted:'Season restricted'};
 /** The conditions answer in words. An hour nobody could read is named, also when another hour is over a limit. */
-function answerWords(a:Assessment):string{
+export function answerWords(a:Assessment):string{
   if(a.status!=='unverified')return a.status+(a.unchecked?`. Not checked: ${a.unchecked}`:'');
   if(a.unchecked)return 'Could not check '+a.unchecked;
   return Object.values(a.values).some(finite)?"We can't call this trip within your limits":'Could not check this trip';
@@ -278,6 +278,8 @@ function holdWords({warnings,entrance}:Assessment,zone:string):string{
 }
 /** The chop an alert named, read from the numbers line below. Null: it named none. */
 export const saidChop=(message:string):number|null=>{const said=/; chop (\d+\.\d) ft\.$/m.exec(message);return said?Number(said[1]):null;};
+/** What an alert said of the trip's limits, in its own words, read from the line below that ends in the window. Null: it has no such line. The trip page quotes it; when the messages change, change it here. */
+export const saidResult=(message:string):{words:string;within:boolean}|null=>{const words=/^(.+)\. Window \d+:00–\d+:00 /m.exec(message)?.[1];return words?{words,within:/^within/i.test(words)}:null;};
 export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,kind:string):string{
   const value=(v:number|null,u:string,none='unavailable')=>finite(v)?v.toFixed(1)+' '+u:none;
   const point=region.forecast_points.find(p=>p.id===trip.point),name=point?.name||trip.point,{values:v}=assessment;

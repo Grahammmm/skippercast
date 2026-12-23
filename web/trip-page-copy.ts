@@ -25,6 +25,7 @@ const en = {
   warnings: 'Official warnings',
   noWarnings: 'No NWS warning or advisory was posted for this trip at the last check.',
   alertsUnread: 'Could not check NWS alerts: no full reading in the last hour.',
+  alertsUnreadThen: 'We have no full reading of the NWS alerts from the end of this trip.',
   unreadableNotice: 'A notice we could not read',
   from: (when: string) => `from ${when}`,
   until: (when: string) => `until ${when}`,
@@ -100,10 +101,13 @@ const en = {
   stopped: "We've stopped watching this trip",
   stoppedText: "It isn't checked any more. Read the NWS marine forecast before you go.",
   over: 'This trip is over. We have stopped checking it.',
-  lastSent: (when: string) => `What we last sent, ${when} Pacific`,
-  lastNumbers: 'The numbers in our last message',
-  lastMessage: (when: string, said: string) => `Our last message, ${when}, said: ${said}. The result has changed since.`,
-  highest: (wind: string, gust: string, sea: string) => `Highest forecast then: wind ${wind} kt, gusts ${gust} kt, seas ${sea} ft.`,
+  asKept: 'This is the forecast from our last checks, not what happened.',
+  notKept: (hours: string) => `We have no forecast for these hours: ${hours}.`,
+  lastSent: (when: string) => `What we last sent, ${when} Pacific:`,
+  lastMessage: (when: string, said: string) => `Our last message, ${when}, said: ${said}.`,
+  changedSince: 'The result has changed since.',
+  /** The words of a message, which is in English. */
+  quote: (said: string): string => said,
   early: 'We start checking this trip 72 hours before launch. Nothing is sent before then.',
 
   share: 'Share with crew',
@@ -165,6 +169,7 @@ const es: TripCopy = {
   warnings: 'Avisos oficiales',
   noWarnings: 'En la última revisión, el NWS no tenía publicado ningún aviso para este viaje.',
   alertsUnread: 'No se pudieron revisar los avisos del NWS: no hay una lectura completa en la última hora.',
+  alertsUnreadThen: 'No tenemos una lectura completa de los avisos del NWS del final de este viaje.',
   unreadableNotice: 'Un aviso que no pudimos leer',
   from: when => `desde ${when}`,
   until: when => `hasta ${when}`,
@@ -240,10 +245,15 @@ const es: TripCopy = {
   stopped: 'Dejamos de vigilar este viaje',
   stoppedText: 'Ya no se revisa. Lee el pronóstico marino del NWS antes de salir.',
   over: 'Este viaje ya terminó. Dejamos de revisarlo.',
-  lastSent: when => `Lo último que enviamos, ${when}, hora del Pacífico`,
-  lastNumbers: 'Los números de nuestro último mensaje',
-  lastMessage: (when, said) => `Nuestro último mensaje, ${when}, decía: ${said.replace(/\.$/, '')}. El resultado ha cambiado desde entonces.`,
-  highest: (wind, gust, sea) => `Lo más alto del pronóstico entonces: viento ${wind} kt, ráfagas ${gust} kt, oleaje ${sea} pies.`,
+  asKept: 'Este es el pronóstico de nuestras últimas revisiones, no lo que ocurrió.',
+  notKept: hours => `No tenemos pronóstico para estas horas: ${hours.replace(/\.$/, '')}.`,
+  lastSent: when => `Lo último que enviamos, ${when}, hora del Pacífico:`,
+  lastMessage: (when, said) => `Nuestro último mensaje, ${when}, decía: ${said.replace(/\.$/, '')}.`,
+  changedSince: 'El resultado ha cambiado desde entonces.',
+  // Words it does not know stay as they were sent.
+  quote: said => said.replace('above limits', 'por encima de los límites').replace('within limits', 'dentro de los límites').replace("We can't call this trip within your limits", 'No podemos decir que este viaje esté dentro de tus límites')
+    .replace('Could not check this trip', 'No se pudo revisar este viaje').replace('Could not check', 'No se pudo revisar').replace('Not checked:', 'No revisado:')
+    .replace(/(\d) ([ap])m/g, '$1 $2. m.').replaceAll('midnight', 'medianoche').replaceAll('noon', 'mediodía').replaceAll(' to ', ' a '),
   early: 'Empezamos a revisar este viaje 72 horas antes de salir. Antes de eso no se envía nada.',
 
   share: 'Compartir con la tripulación',

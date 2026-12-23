@@ -11,6 +11,8 @@ const {app} = await import('../server/app.ts');
 const {tripPageLink} = await import('../server/trip-page.ts');
 const {checkTrip} = await import('../server/trips.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
+const {TRIP_COPY} = await import('../web/trip-page-copy.ts');
+const {alertMessage, answerWords, saidResult} = await import('../server/alert-policy.ts');
 
 /** The readable shell as the build writes it: attributes before href, and the stylesheet under assets/. */
 const SHELL = readFileSync(new URL('../dist/coast-readable.html', import.meta.url), 'utf8').replace(/<link rel="stylesheet" href="[^"]*tokens\.css">\n/, '')
@@ -20,7 +22,7 @@ const at = text => Date.parse(text);
 const FRIDAY = at('2027-04-02T19:00:00Z'), DAY = '2027-04-03';
 const ZONE = 'PZZ645', TICK = `__Host-sc_terms=${TRIP_TERMS.version}`;
 /** Words that answer a trip against its limits. None may show before the tick. */
-const ANSWERS = /WITHIN|CLOSE to|ABOVE|nears or passes|DENTRO de|CERCA de|POR ENCIMA|se acerca/;
+const ANSWERS = /WITHIN|CLOSE to|ABOVE|nears or passes|DENTRO de|CERCA de|POR ENCIMA|se acerca|(?:within|above) limits|(?:dentro|encima) de los límites/;
 
 const live = now => {
   const row = (ago, extra) => ({time: new Date(now - ago * HOUR).toISOString(), WSPD: null, GST: null, WVHT: null, DPD: null, WTMP: null, ...extra});
@@ -306,7 +308,7 @@ test('every kind of block is said to everyone, and no result says "within" or "c
     const out = text((await s.get()).body);
     assert.match(out, /Could not check the forecast\./);
     assert.match(out, /No forecast for this day yet\./);
-    assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /said: WITHIN your limits all trip\. The result has changed since\. (?!.*(?:WITHIN your|CLOSE to)).*We can't call this trip/);
+    assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /said: within limits\. The result has changed since\. (?!.*(?:WITHIN your|CLOSE to)).*We can't call this trip/);
   });
   await t.test('a kayak trip has numbers and warnings only', async t => {
     const s = await world(t, {travel_mode: 'kayak'});
@@ -379,11 +381,11 @@ test('before 72 hours, out on the water, and after the trip', async t => {
     s.set(at('2027-04-04T02:00:00Z'));
     const out = await s.get(), ticked = text((await s.get(s.path, {Cookie: TICK})).body);
     assert.match(text(out.body), /This trip is over\. We have stopped checking it\./);
-    // When the last message went out, and with which numbers, can depend on the limits.
-    assert.doesNotMatch(text(out.body), /last sent|Last checked|Highest forecast/);
+    // What the last message said, and when it went out, can depend on the limits.
+    assert.doesNotMatch(text(out.body), /last sent/);
     assert.doesNotMatch(out.body, ANSWERS);
-    assert.match(ticked, /What we last sent, .* WITHIN your limits all trip Highest forecast then: wind 5 kt, gusts 7 kt, seas 2\.0 ft\./);
-    assert.doesNotMatch(ticked, /Stop watching|Official warnings/);
+    assert.match(ticked, /What we last sent, Fri, Apr 2, 6 pm Pacific: within limits Planning aid\./);
+    assert.doesNotMatch(ticked, /Stop watching/);
   });
 });
 
@@ -423,18 +425,21 @@ function justBefore(s, pattern, act, nth = 1) {
 const secondPhone = s => s.sql.exec("INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) SELECT 'sub-pat-2',owner,endpoint||'-2',p256dh,auth,created_at FROM subscriptions WHERE id='sub-pat'");
 const FRIDAY_6PM = at('2027-04-03T01:00:00Z');
 
-test('a result that is not what the last message said stands beside that message, better or worse, in both languages', async t => {
+test('the last message is quoted in its own words with the time it went out, and one that reached nobody is not quoted', async t => {
   const ticked = async (s, query = '') => text((await s.get(s.path + query, {Cookie: TICK})).body);
+  /** The words the page quotes stand in the message the phone got. */
+  const inMessage = (s, words) => assert.ok(s.said('pat').some(e => e.status === 'delivered' && e.message.includes(`\n${words}. Window 6:00–13:00 `)), words);
   await t.test('better after the evening message: nothing is sent, and the page says both', async t => {
     const s = await world(t, {}, {set: s => { s.wind = () => 15; }});
     await s.run(FRIDAY_6PM);
     assert.match(await ticked(s), /Result against the trip limits ABOVE your limits from about 6 am/, 'the same answer is said once');
+    inMessage(s, 'above limits');
     const sent = s.said('pat').length;
     s.wind = () => 5;
     await s.run(FRIDAY_6PM + HOUR);
     assert.equal(s.said('pat').length, sent, 'no new alert');
-    assert.match(await ticked(s), /Result against the trip limits Our last message, Fri 6 pm, said: ABOVE your limits from about 6 am\. The result has changed since\. WITHIN your limits all trip/);
-    assert.match(await ticked(s, '?lang=es'), /Nuestro último mensaje, vie 6 p\. m\., decía: POR ENCIMA de tus límites desde aprox\. 6 a\. m\. El resultado ha cambiado desde entonces\. DENTRO de tus límites todo el viaje/);
+    assert.match(await ticked(s), /Result against the trip limits Our last message, Fri 6 pm, said: above limits\. The result has changed since\. WITHIN your limits all trip/);
+    assert.match(await ticked(s, '?lang=es'), /Nuestro último mensaje, vie 6 p\. m\., decía: por encima de los límites\. El resultado ha cambiado desde entonces\. DENTRO de tus límites todo el viaje/);
     const before = await s.get();
     assert.doesNotMatch(before.body, ANSWERS);
     assert.doesNotMatch(before.body, /last message|has changed/);
@@ -442,18 +447,142 @@ test('a result that is not what the last message said stands beside that message
   await t.test('worse, before the next check has sent it', async t => {
     const s = await world(t);
     s.wind = () => 15;
-    assert.match(await ticked(s), /Our last message, Fri noon, said: WITHIN your limits all trip\. The result has changed since\. ABOVE your limits from about 6 am/);
+    inMessage(s, 'within limits');
+    assert.match(await ticked(s), /Our last message, Fri noon, said: within limits\. The result has changed since\. ABOVE your limits from about 6 am/);
   });
-  await t.test('an evening message that reached nobody is not the last message', async t => {
+  await t.test('"within limits" was sent and the page says CLOSE: both, and not that it has changed', async t => {
+    const s = await world(t, {}, {set: s => { s.wind = () => 10; }});
+    inMessage(s, 'within limits');
+    assert.match(await ticked(s), /Our last message, Fri noon, said: within limits\. CLOSE to your limits from about 6 am/);
+  });
+  await t.test('a late delivery: the message before it until then, and then the time it was delivered, also after the trip', async t => {
     const s = await world(t, {}, {set: s => { s.wind = () => 15; }});
     s.wind = () => 5; s.pushStatus = 503;
     await s.tick(FRIDAY_6PM);
-    assert.equal(s.stored('pat').unsent, true);
-    assert.match(await ticked(s), /Our last message, Fri noon, said: ABOVE your limits from about 6 am\. The result has changed since\. WITHIN/);
+    assert.equal(s.said('pat').at(-1).status, 'pending');
+    assert.match(await ticked(s), /Our last message, Fri noon, said: above limits\. The result has changed since\. WITHIN/);
     s.pushStatus = 201;
-    await s.tick(FRIDAY_6PM + HOUR / 4);
-    assert.deepEqual(['unsent' in s.stored('pat'), 'before' in s.stored('pat')], [false, false]);
-    assert.doesNotMatch(await ticked(s), /Our last message/);
+    await s.tick(FRIDAY_6PM + 3 * HOUR / 4);
+    assert.deepEqual([s.said('pat').at(-1).status, s.said('pat').at(-1).at], ['delivered', FRIDAY_6PM], 'made at 6 pm');
+    assert.doesNotMatch(await ticked(s), /Our last message/, 'the same answer');
+    s.wind = () => 15;
+    assert.match(await ticked(s), /Our last message, Fri 6:45 pm, said: within limits\. The result has changed since\. ABOVE/);
+    s.set(at('2027-04-04T19:00:00Z'));
+    assert.match(await ticked(s), /What we last sent, Fri, Apr 2, 6:45 pm Pacific: within limits/);
+    assert.match(await ticked(s, '?lang=es'), /Lo último que enviamos, vie 2 de abr, 6:45 p\. m\., hora del Pacífico: dentro de los límites/);
+  });
+  await t.test('no message ever got out: no such line, during the trip and after it', async t => {
+    const s = await world(t, {}, {set: s => { s.pushStatus = 400; }});
+    assert.deepEqual(s.said('pat').map(e => e.status), ['held']);
+    assert.match(await ticked(s), /Result against the trip limits WITHIN your limits all trip/);
+    await s.run(at('2027-04-03T20:00:00Z'));
+    assert.ok(s.said('pat').every(e => e.status === 'held'));
+    s.set(at('2027-04-04T19:00:00Z'));
+    for (const query of ['', '?lang=es']) {
+      const page = await s.get(s.path + query, {Cookie: TICK});
+      assert.doesNotMatch(page.body, ANSWERS);
+      assert.doesNotMatch(page.body, /last message|last sent|último mensaje|Lo último|id="result"/);
+      assert.equal(page.body.match(/<th scope="row">/g).length, 8, 'the numbers are there all the same');
+    }
+  });
+  await t.test('without a phone it went out when it was put in the app, not when it was read', async t => {
+    const s = await world(t, {}, {start: FRIDAY - 73 * HOUR}), owner = await signIn(s, 'pat');
+    s.sql.exec('DELETE FROM subscriptions');
+    await s.tick(FRIDAY);
+    assert.equal(s.said('pat').at(-1).status, 'in-app');
+    s.wind = () => 15;
+    assert.match(await ticked(s), /Our last message, Fri noon, said: within limits\./);
+    s.set(FRIDAY + 2 * HOUR);
+    const {id} = s.sql.prepare('SELECT id FROM alert_events').get();
+    await app.fetch(new Request('https://skippercast.com/api/events/ack', {method: 'POST', headers: {Cookie: owner, Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}, body: JSON.stringify({id})}), s.env);
+    assert.equal(s.said('pat').at(-1).status, 'read');
+    assert.match(await ticked(s), /Our last message, Fri noon, said: within limits\./);
+  });
+  await t.test('every answer a message can give is read back whole, and has its Spanish', async t => {
+    const trip = {point: 'central', date: DAY, species: 'reef', start_hour: 6, end_hour: 13}, none = {wind: null, gust: null, sea: null, chop: null};
+    for (const [answer, within, spanish] of [
+      [{status: 'within limits'}, true, 'dentro de los límites'], [{status: 'above limits'}, false, 'por encima de los límites'],
+      [{status: 'above limits', unchecked: '6 am to 9 am, noon'}, false, 'por encima de los límites. No revisado: 6 a. m. a 9 a. m., mediodía'],
+      [{status: 'unverified', unchecked: '6 am to 1 pm'}, false, 'No se pudo revisar 6 a. m. a 1 p. m.'],
+      [{status: 'unverified', values: {...none, wind: 5}}, false, 'No podemos decir que este viaje esté dentro de tus límites'], [{status: 'unverified'}, false, 'No se pudo revisar este viaje'],
+    ]) {
+      const assessment = {values: none, legal: 'closed', rules: ['Outside the reviewed species season.'], warnings: ['Gale Warning'], issues: [], checked_at: '', runs: {}, ...answer};
+      const said = saidResult(alertMessage(trip, REGIONS['morro-bay'], assessment, 'update'));
+      assert.deepEqual(said, {words: answerWords(assessment), within});
+      assert.equal(TRIP_COPY.es.quote(said.words), spanish);
+    }
+    assert.equal(saidResult("We've stopped watching Sat, Apr 3, off Morro Bay, 6am-1pm."), null);
+  });
+});
+
+test("the day after, everyone reads the forecast numbers and the official warnings of the trip's hours without the tick", async t => {
+  const SATURDAY = at('2027-04-03T12:00:00Z'), row = (hour, wind) => new RegExp(`<th scope="row">${hour}</th><td>${wind}</td>`);
+  const rows = body => (body.match(/<th scope="row">/g) ?? []).length;
+  /** Sunday noon: the feed starts at 5 pm on Saturday, and somebody else's trip has had NWS read again. */
+  const sunday = async s => { s.alerts = {}; s.wind = () => 29; s.trip('sam', '2027-04-05', 6, 13); await s.tick(at('2027-04-04T19:00:00Z')); };
+  await t.test('a day trip, both languages', async t => {
+    const s = await world(t, {}, {start: SATURDAY, set: s => { s.alerts[ZONE] = [notice('Small Craft Advisory', ZONE, SATURDAY, SATURDAY + 4 * HOUR), notice('Gale Watch', ZONE, SATURDAY + 6 * HOUR, SATURDAY + 20 * HOUR), notice('Storm Watch', ZONE, SATURDAY + 40 * HOUR, SATURDAY + 60 * HOUR)]; }});
+    // At 10 am the advisory has run out, the watch is a warning, and the forecast for the hours ahead is another one.
+    await s.run(at('2027-04-03T20:00:00Z'), now => { if (now >= SATURDAY + 5 * HOUR) { s.alerts[ZONE] = [notice('Gale Warning', ZONE, SATURDAY + 6 * HOUR, SATURDAY + 20 * HOUR)]; s.wind = when => when < SATURDAY + 5 * HOUR ? null : 11; } });
+    await sunday(s);
+    const page = await s.get(), read = text(page.body);
+    assert.equal(rows(page.body), 8);
+    assert.match(page.body, row('6 am', 5)); assert.match(page.body, row('9 am', 5)); assert.match(page.body, row('10 am', 11)); assert.match(page.body, row('1 pm', 11));
+    assert.match(read, /Last checked Sat, Apr 3, 1 pm Pacific\. This trip is over\. We have stopped checking it\. Official warnings Small Craft Advisory from Sat, Apr 3, 5 am until Sat, Apr 3, 9 am Gale Watch from [^.]* Gale Warning from Sat, Apr 3, 11 am until Sun, Apr 4, 1 am Read the NWS/);
+    assert.match(read, /This is the forecast from our last checks, not what happened\./);
+    assert.doesNotMatch(read, /Storm Watch|We have no forecast/);
+    assert.doesNotMatch(page.body, ANSWERS);
+    const es = await s.get(s.path + '?lang=es');
+    assert.equal(rows(es.body), 8);
+    assert.match(text(es.body), /Avisos oficiales Small Craft Advisory desde sáb 3 de abr, 5 a\. m\. .*Este es el pronóstico de nuestras últimas revisiones, no lo que ocurrió\./);
+    assert.doesNotMatch(es.body, ANSWERS);
+  });
+  await t.test('no warning, and no full reading of them', async t => {
+    for (const deaf of [false, true]) await t.test(String(deaf), async t => {
+      const s = await world(t, {}, {start: SATURDAY, set: s => { if (deaf) s.deaf.add(ZONE); }});
+      await s.run(at('2027-04-03T20:00:00Z'));
+      s.set(at('2027-04-04T19:00:00Z'));
+      const read = text((await s.get()).body), es = text((await s.get(s.path + '?lang=es')).body);
+      assert.equal(/No NWS warning or advisory was posted for this trip at the last check\./.test(read), !deaf);
+      assert.equal(/We have no full reading of the NWS alerts from the end of this trip\./.test(read), deaf);
+      assert.equal(/No tenemos una lectura completa de los avisos del NWS del final de este viaje\./.test(es), deaf);
+    });
+  });
+  await t.test('over 5 pm, where the feed drops the hours before it: they are kept', async t => {
+    const s = await world(t, {}, {start: at('2027-04-03T20:00:00Z'), hours: [14, 19]});
+    await s.run(at('2027-04-04T02:00:00Z'));
+    await sunday(s);
+    const page = await s.get();
+    assert.equal(rows(page.body), 6); assert.match(page.body, row('2 pm', 5)); assert.match(page.body, row('7 pm', 5));
+  });
+  await t.test('overnight: the hours after midnight, which no check reads, are named', async t => {
+    const s = await world(t, {travel_mode: 'boat'}, {start: at('2027-04-04T01:00:00Z'), hours: [20, 4]});
+    await s.run(at('2027-04-04T06:00:00Z'));
+    await sunday(s);
+    const page = await s.get();
+    assert.equal(rows(page.body), 4); assert.match(page.body, row('8 pm', 5)); assert.match(page.body, row('11 pm', 5));
+    assert.match(text(page.body), /We have no forecast for these hours: midnight – 4 am\./);
+    assert.match(text((await s.get(s.path + '?lang=es')).body), /No tenemos pronóstico para estas horas: medianoche – 4 a\. m\. /);
+  });
+  await t.test('no check ran while it was out: every hour is named, and nothing is claimed of the warnings', async t => {
+    const s = await world(t);
+    await sunday(s);
+    const page = await s.get(), read = text(page.body);
+    assert.equal(rows(page.body), 0);
+    assert.match(read, /We have no full reading of the NWS alerts from the end of this trip\..*We have no forecast for these hours: 6 am – 1 pm\./);
+    assert.doesNotMatch(read, /No NWS warning|Last checked/);
+  });
+  await t.test('keeping them costs no D1 query, and the app does not get them', async t => {
+    const s = await world(t), owner = await signIn(s, 'pat'), quiet = () => { const n = s.runs.filter(r => r.what === 'consumer').at(-1).queries; assert.equal(s.said('pat').length, 2, 'no news'); return n; };
+    await s.run(FRIDAY_6PM + HOUR);
+    const ahead = quiet();
+    assert.equal(s.sql.prepare('SELECT page_kept FROM trips').get().page_kept, null, 'not out yet');
+    await s.run(at('2027-04-03T14:00:00Z'));
+    assert.equal(JSON.parse(s.sql.prepare('SELECT page_kept FROM trips').get().page_kept).hours.length, 8);
+    assert.equal(quiet(), ahead);
+    const list = await (await app.fetch(new Request('https://skippercast.com/api/trips', {headers: {Cookie: owner}}), s.env)).json();
+    assert.equal(list.trips.length, 1);
+    assert.ok(!('page_kept' in list.trips[0]));
   });
 });
 
@@ -540,9 +669,9 @@ test('outside the result the page is the same whatever the boat, the limits and 
     const s = await world(t, {boat_length_ft: 40}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', '30 FT'); }}), read = async () => text((await s.get(s.path, {Cookie: TICK})).body);
     assert.match(await read(), /Result against the trip limits WITHIN your limits all trip/);
     s.sql.exec('UPDATE trips SET boat_length_ft=30,last_assessment=NULL');
-    assert.match(await read(), /Result against the trip limits We can't call this trip within your limits/);
+    assert.match(await read(), /Result against the trip limits Our last message, Fri noon, said: within limits\. The result has changed since\. We can't call this trip within your limits/);
     s.sql.exec('UPDATE trips SET wind_limit=1');
-    assert.match(await read(), /Result against the trip limits ABOVE your limits from about 6 am We can't call this trip within your limits/);
+    assert.match(await read(), /Result against the trip limits Our last message, Fri noon, said: within limits\. The result has changed since\. ABOVE your limits from about 6 am We can't call this trip within your limits/);
   });
   await t.test('a restriction, and no report file for a day', async t => {
     const s = await world(t, {}, {start: FRIDAY - 24 * HOUR, set: s => { s.bar = bars(FRIDAY - 25 * HOUR, 'Restrictions', '30 FT'); }});
@@ -563,20 +692,26 @@ test('outside the result the page is the same whatever the boat, the limits and 
     assert.doesNotMatch(luis, /Morro Bay entrance|Coast Guard, /);
     assert.equal(luis, morro.replace(/Morro Bay entrance Coast Guard, .*? at Morro Bay\. (?:Our own entrance estimate [^.]*\. )?/, ''));
   });
-  await t.test('after the trip: a message in the night, which only the lower limits had, does not show', async t => {
-    const pages = [];
-    for (const wind_limit of [30, 12]) await t.test(`wind limit ${wind_limit}`, async t => {
-      const s = await world(t, {wind_limit, gust_limit: 35});
+  await t.test('after the trip: messages that only some limits and boats had do not show, and the numbers and warnings are the same', async t => {
+    const pages = [], sent = new Set();
+    for (const [wind_limit, gust_limit, sea_limit] of [[30, 40, 10], [12, 35, 10], [1, 1, .5]]) for (const boat_length_ft of [23, 40, null]) await t.test(`${wind_limit} kt, ${boat_length_ft} ft`, async t => {
+      const s = await world(t, {wind_limit, gust_limit, sea_limit, boat_length_ft}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', '30 FT'); }});
       await s.run(FRIDAY_6PM);
-      const sent = s.said('pat').length;
-      s.wind = () => 15;
-      await s.run(FRIDAY_6PM + 4 * HOUR);
-      assert.equal(s.said('pat').length - sent, wind_limit === 12 ? 1 : 0);
-      s.set(at('2027-04-04T02:00:00Z'));
-      pages.push((await s.get()).body.replaceAll(s.id, 'ID'));
-      assert.match(text((await s.get(s.path, {Cookie: TICK})).body), wind_limit === 12 ? /What we last sent, Fri, Apr 2, 6:15 pm Pacific ABOVE/ : /What we last sent, Fri, Apr 2, 6 pm Pacific WITHIN/);
+      s.alerts[ZONE] = [notice('Small Craft Advisory', ZONE, FRIDAY + 20 * HOUR, FRIDAY + 30 * HOUR)];
+      await s.run(at('2027-04-03T20:00:00Z'), now => { if (now >= FRIDAY_6PM + 4 * HOUR) s.wind = () => 15; });
+      sent.add(s.said('pat').length + ' ' + s.said('pat').at(-1).at);
+      for (const later of ['2027-04-04T02:00:00Z', '2027-04-04T19:00:00Z']) {
+        s.set(at(later));
+        const before = (await s.get()).body, after = (await s.get(s.path, {Cookie: TICK})).body;
+        assert.doesNotMatch(before, ANSWERS);
+        assert.match(text(before), /Small Craft Advisory from Sat, Apr 3, 8 am until Sat, Apr 3, 6 pm/);
+        assert.equal(before.match(/<th scope="row">/g).length, 8);
+        assert.match(text(after), /What we last sent, /);
+        pages.push([later, before, outside(after)].map(body => body.replaceAll(s.id, 'ID')));
+      }
     });
-    assert.equal(pages[1], pages[0]);
+    assert.ok(sent.size > 1, 'the messages were not the same');
+    for (const page of pages) assert.deepEqual(page, pages.find(([later]) => later === page[0]));
   });
 });
 

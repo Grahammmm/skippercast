@@ -5,6 +5,7 @@ import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
+import {allHours,keep,readKept} from './trip-kept.ts';
 import type {FeedCache,TravelMode,ZoneReading} from './trip-zones.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
@@ -156,7 +157,7 @@ const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=?
 // A late success never turns a held event back: its trip has been reported as missed.
 const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status NOT IN ('read','held','delivered')";
 /** SQL: the words stored with a day-before message have reached someone. */
-export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent','$.before') ELSE last_assessment END";
+export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END";
 /** The event delivered, what it said (the next check compares with that) and, for a final or its missed report, that it is out: written together, so a check that stops halfway can't say it twice. */
 function recordDelivered(env:Env,event:AlertEventRow,now:number,said:string|null){
   const written=[db(env).prepare(DELIVERED).bind(new Date().toISOString(),event.id)];
@@ -263,9 +264,11 @@ const DUE=`enabled=1 AND (date BETWEEN ? AND ? OR EXISTS (
 const utcDay=(t:number)=>new Date(t).toISOString().slice(0,10);
 const dueValues=(now:number)=>[utcDay(now-86400000),utcDay(now+WATCH_MS+86400000),retryCutoff(now)];
 
-async function visibleRetries(env:Env,trip:TripRow,now:number):Promise<AlertEventRow[]>{
-  return (await db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
-    .bind(trip.owner,trip.id,retryCutoff(now)).all<AlertEventRow>()).results;
+/** `along`: a write that goes in the same batch, which D1 counts as one query. */
+async function visibleRetries(env:Env,trip:TripRow,now:number,along:D1PreparedStatement|null):Promise<AlertEventRow[]>{
+  const read=db(env).prepare(`SELECT e.* FROM alert_events e WHERE e.owner=? AND e.trip_id=? AND ${VISIBLE_RETRY} ORDER BY e.created_at,e.id LIMIT 5`)
+    .bind(trip.owner,trip.id,retryCutoff(now));
+  return (along?(await db(env).batch<AlertEventRow>([read,along]))[0]!:await read.all<AlertEventRow>()).results;
 }
 type SlotTrip=Pick<TripRow,'date'|'created_at'|'final_delivered_at'>;
 /** Saved before its date in the region zone, so a day-before final slot existed. An unparsable created_at counts as saved before. */
@@ -297,10 +300,8 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
   const minutes=(key:'depart'|'return_by')=>Number(JSON.parse(trip.plan!).window[key].slice(3))*60000;
   return {launch:times[0]!*1000+(hours.depart===hours.start?minutes('depart'):0),end:times.at(-1)!*1000+(hours.ret===hours.end?minutes('return_by'):0)};
 }
-/** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. `before`: what the last message that did reach someone said. */
-export type Checked=Assessment&{unsent?:boolean;before?:Checked};
-/** What the last message that reached someone said. Null: none did. */
-export const lastTold=(stored:Checked|null):Checked|null=>stored?.unsent?stored.before??null:stored;
+/** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. */
+export type Checked=Assessment&{unsent?:boolean};
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
 /** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
 export function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number,seen?:SeenHour[]):Checked{
@@ -353,6 +354,15 @@ export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map
   return out;
 }
 
+/** While the trip is out: the write of what its page shows afterwards (server/trip-kept.ts). Null: not out. */
+async function keeping(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<D1PreparedStatement|null>{
+  const span=tripSpan(trip,region.timezone);
+  if(!span||now<span.launch||now>span.end)return null;
+  const [intel,zones]=await Promise.all([publicFeed(feeds,region.intelligence_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds)]);
+  const seen:SeenHour[]=[];assessTrip(trip,region,intel,null,null,now,null,null,seen);
+  return db(env).prepare('UPDATE trips SET page_kept=? WHERE id=?').bind(JSON.stringify(keep(readKept(trip.page_kept),seen,zones,allHours(trip,region.timezone),now)),trip.id);
+}
+
 /**
  * Assess one saved trip and deliver its alert when the decision changed. Safe
  * to run more than once for the same inputs (a retried queue message, the
@@ -361,7 +371,7 @@ export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map
  */
 export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache,spare=()=>true):Promise<{outcome:TripOutcome;created:boolean}>{
   // Read before the check, so a phone that fails in it waits for the next one. Sent after it, while the run has room: the news of now comes first.
-  const retries=regions[trip.region]?await visibleRetries(env,trip,now):[],result=await checkNow(env,trip,now,feeds);
+  const region=regions[trip.region],retries=region?await visibleRetries(env,trip,now,await keeping(env,trip,region,now,feeds)):[],result=await checkNow(env,trip,now,feeds);
   for(const event of retries){if(!spare())break;await deliver(env,event,now,true);}
   return result;
 }
@@ -396,7 +406,6 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
   const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
-  const heard=lastTold(previous);
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
   const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
@@ -411,7 +420,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const message=alertMessage(trip,region,assessment,kind);
   const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
-  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true,...(heard?{before:heard}:{})}),trip.id,id,values[5],message);
+  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true}),trip.id,id,values[5],message);
   // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
   // is held (deliver() claims nothing for a held event) and the report is written. Otherwise neither happens, so the
   // angler never gets both, whichever caller comes first.
