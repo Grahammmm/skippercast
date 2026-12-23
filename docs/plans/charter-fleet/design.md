@@ -461,14 +461,19 @@ processor state (last processed time per MMSI, open trips, run log).
 | Run directories, HTTP cache (Hermes) | 90 days |
 
 **Erasing a boat (K-17).** When an owner asks, an admin erases the boat with one action that asks twice
-(`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks run details and scores that name
-it, takes its name out of what people wrote about somebody else (chats, notes, posts about several boats) and out of the change log,
+(`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks scores that name
+it, takes its name out of the details of runs and out of what people wrote about somebody else (chats, notes, posts about several boats) and out of the change log,
 facts and reviews of other boats, which stay, writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
 store outside D1. The erase is finished when every job has its receipt. A second boat of the operator keeps
 its rows; the operator row goes only with its last boat. Of the notes on the operator only those about the erased boat alone go; one that
-also names another boat of his loses the name, and one that names no boat goes with his last boat. A text is changed only while it still
+also names another boat loses the name, and one that names no boat goes with his last boat. A text is changed only while it still
 says what was read. One that somebody edits meanwhile is read again, three times; after that the erase stays open with the line "notes and
-messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. A name of one word can be a fish or a
+messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. **Another boat's
+rows are never deleted.** A radio number, a call sign and a state registration can pass to another boat: a row goes by one of them only when no
+other boat has it and the row says no other (`byRadio` and `DoNotCollect.whose`, the same functions in the erase and in every later sweep). A row
+with another boat's id stays as it is; the line "records of another boat, or perhaps of one" names it for a person. Such a number does not go
+on the do-not-collect list, so the other boat is still collected; what the box holds under it stays too. A longer name that no boat has ("New
+Sea Example") is a doubt, and stays. A name of one word can be a fish or a
 place: in a text it goes only when it stands alone or behind a word like "aboard", and any other text with it is on the line "texts that may
 name the boat" for a person. `tests/test_fleet_erase.mjs` reads the schema and
 fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
@@ -486,7 +491,11 @@ fails for a new table with a boat, MMSI or operator column until `RULES` says wh
 A job for the box names the regions the boat can be in (its own, and any where its radio was heard; all of them when the region is not
 known). A run signs for its own region only, and the store is done with the last one. In JSON, CSV and SQLite files a record goes when its own
 fields say the boat (`DoNotCollect.whose`: a listed number, or a listed name with no number beside it) and no record of another boat stands
-in it, at any depth (`erase.py` `_another`, one check for all three); in another boat's row only the name goes. In a text (a note, a log, a
+in it, at any depth (`erase.py` `_another`, one check for all three; a nested record with only a name is one, unless it is a trip, a person
+or a place); in another boat's row only the name goes. A radio number beside another boat's id or name stays, and so do the bare rows of a
+number or a trip that the same file gives to two boats. A labelling worksheet goes when its trip id is made from the boat's radio number; one that
+no known radio makes is for a person. A cached page loses the name, and the collectors fetch it again. Results counted with the boat's rows (the
+private map, the classifier's report) go only when no boat stands in them. In a text (a note, a log, a
 page) only the name and the numbers go, wherever they stand: no line, no section and no file. In doubt it is the same, and a person sees
 what is left. `<FLEET_VAR>/<REGION>/erase-by-hand.json` lists those files with the lines that lost the name, before they change and until
 somebody has signed for the store in the admin. A listed name beside a number the list lacks, a name that can be part of a longer one or a
@@ -499,7 +508,7 @@ it on every job write, and every fleet collector checks the box's copy before it
 without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 `tests/fixtures/fleet/do-not-collect/cases.json`). The daily job on GitHub has no copy: it keeps no landing report
 without one, and its forum reader (`scripts/collect_recent_intel.py`) does not check the list yet. A new name or radio number beside a listed document number is
-refused and added. A name alone refuses a row unless the row has a document number or hull id of its own. The
+refused and added; one beside a listed state registration only when the row says no other boat. A name alone refuses a row unless the row has a document number or hull id of its own. The
 hashes are private: a nine-digit number can be guessed from its hash. A copy in private storage and the one on
 the box survive a D1 restore, and the Worker compares the hashes themselves at every request that can show a boat. So those pages need private
 storage: while it is down they answer 503. After a restore the boats are erased again first. A mark in `job_state` (`fleet.erase.sweep`) is

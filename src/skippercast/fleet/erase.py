@@ -16,10 +16,16 @@ a listed name and no number at all) and no record of another boat stands in it, 
 file). In another boat's row only the name goes. In a text (a note, a log, a page) only the name and the numbers go, wherever they stand:
 no line, no section and no file. In doubt, too, only they go, and the rest is for a person.
 
+**Another boat's data is never deleted.** A radio number, a call sign and a state registration can pass to another boat. A row with one of them
+and with another boat's id, document, hull number or name stays with its number (``mixed``), and so do the bare rows of a number, or of a trip,
+that the same file gives to another boat. A nested record that says another boat with nothing but a name is another boat's record.
+A labelling worksheet goes when its trip id is made from a listed radio number (``_sheets``). A file goes only when it is the boat's own
+record, when only the boat's records were in it, or when it is a result without any boat in it that was counted with the boat's rows.
+
 **A person's list** is ``<FLEET_VAR>/<region>/erase-by-hand.json`` (0600), with the path of each file, how many places it has, and the lines of
 a text that lost the name (``[erased boat]`` stands there now). A file is on it from before it changes until somebody has signed for its store
 in the admin. Also on it, and left as they are: a listed name beside a number the list lacks (a namesake, or the boat under a new number?), a
-name that may be part of a longer one or a common word, a file no program can search, and a file whose own name says the boat. Such a file
+name that may be part of a longer one or a common word, a worksheet whose radio nobody knows, a file no program can search, and a file whose own name says the boat. Such a file
 goes only when nothing but this boat's records was in it. They are counted in the receipt, which then clears nothing. The radio listener puts
 numbers there too (``ais/store.py``): they stay until the registry has matched them to a boat.
 
@@ -28,7 +34,7 @@ numbers there too (``ais/store.py``): they stay until the registry has matched t
                     ``state.sqlite``, ``watch.json``, labelled trips under ``validation/``. Every season the
                     processor holds is then built again, so the map cells no longer count the boat.
 ``box-archive``     ``$SKIPPERCAST_FLEET_ARCHIVE/<region>`` and ``<region>-backfill``
-``box-registry``    ``runs/``, ``inputs/``, ``confirmations/``, the page cache, the practice registry, and every other
+``box-registry``    ``runs/``, ``inputs/``, ``confirmations/``, the page cache (a page that names the boat loses the name; the collectors then fetch it again), the practice registry, and every other
                     file of the region or under ``osint/`` that is in no store of its own
 ``box-private-map`` all of ``grounds/``: daily counts and their copies, boat pages, and the zone maps built from them (removed; the next
                     ``grounds zones`` run builds them again)
@@ -66,8 +72,12 @@ BY_HAND = do_not_collect.BY_HAND
 GONE = "[erased boat]"
 _DROP: Any = object()
 _SIDECARS = ("-wal", "-shm", "-journal")
+IDENTITY = ("vessel_id", "subject_id", "uscg_doc", "official_number", "official_no", "hull_id", "hin")   # columns that give a row to one boat for good
 _TEXT = {".md", ".log", ".txt", ".html"}
 _PAPERS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
+_BOATS = re.compile(r"(?<![\w.])(?:\d{9}|[0-9a-f]{32})(?!\w)")   # a radio number or an id: the results below hold neither
+# Records inside a boat's record that have a name and are no boat.
+_THINGS = frozenset("offerings offering captains captain crew operator owner port ports landing landings species region source sources method".split())
 _NUMBER = re.compile(r"\d{6,7}|\d{9}|[A-Z]{3}[A-Z0-9]{9}|[0-9a-f]{32}")   # an official number, a radio number, a hull id, a registry id
 
 
@@ -101,6 +111,8 @@ class _Look:
             new = self.scrub(inside, other, own)
             return new if new is _DROP else value if new == inside else json.dumps(new, ensure_ascii=False)
         whole = self.listed.whole(value)
+        if whole == "number" and str(value).strip() in own:
+            return value   # this boat has that number now
         if whole == "name" and do_not_collect.name_norm(_spaced(value)) in own:
             return value
         if whole == "name" and len(re.findall(r"[^\W_]+", str(value))) == 1:
@@ -118,12 +130,17 @@ class _Look:
     def _row(self, row: Mapping[str, Any], other: bool, own: frozenset[str], *, doubt: bool = False) -> Any:
         """One record. It goes when its own fields say the boat and no record of another boat stands in it. ``doubt``: it may not go."""
         whose = self.listed.whose(row)
-        if whose == "listed" and not doubt and not _another(list(_nested(row)), self.listed):
+        if whose is None and self.listed.sheet and "minutes" in row and row.get("trip_id"):
+            whose = self.listed.sheet(row)
+        if whose == "listed" and not doubt and not any(_another(v, self.listed, under=k) or isinstance(_loads(v), Mapping) and _called(k, self.listed) for k, v in _nested(row)):
             return _DROP
         if whose == "ask" and not doubt:
             self.asked += 1
             return dict(row)
-        doubt = doubt or whose in ("listed", "mixed")
+        if whose == "mixed" and not doubt:   # another boat has the number, or may have it: the row keeps it, and a person looks
+            self.asked += 1
+            other, own = True, own | self.listed.names_of(row) | {str(row[f]).strip() for f in do_not_collect.NUMBERS if row.get(f) not in (None, "")}
+        doubt = doubt or whose == "listed"
         self.doubts += doubt
         if whose == "other":
             other, own = True, own | self.listed.names_of(row)
@@ -134,7 +151,7 @@ class _Look:
                 about = "listed" if key != "name" else self.listed.whose({**(v if isinstance(v, Mapping) else {}), "name": _spaced(k)})
                 if about in ("listed", "mixed") and (key != "name" or len(re.findall(r"[^\W_]+", str(k))) > 1):
                     self.gone += 1
-                    if about == "mixed" or _another(v, self.listed) or isinstance(v, str) and " " in v.strip():   # more than a value of the boat
+                    if about == "mixed" or _another(v, self.listed) or _prose(v):   # more than a value of the boat
                         self.doubts += 1
                         out[_free(out)] = self._row(v, other, own, doubt=True) if isinstance(v, Mapping) else self.scrub(v, True, own)
                     continue
@@ -160,30 +177,55 @@ def _free(row: Mapping[str, Any]) -> str:
     return next(k for n in range(1, len(row) + 2) if (k := GONE if n == 1 else f"{GONE} {n}") not in row)
 
 
-def _nested(row: Mapping[str, Any]) -> Iterable[Any]:
-    """What a record holds besides its own fields. A candidate's ``keys`` and ``facts`` say the record's own boat; what a fact holds is looked at."""
+def _prose(value: Any) -> bool:
+    """True when a text of more than one word stands in it, at any depth."""
+    if isinstance(value, (list, Mapping)):
+        return any(map(_prose, value.values() if isinstance(value, Mapping) else value))
+    return isinstance(value, str) and " " in value.strip()
+
+
+def _nested(row: Mapping[str, Any]) -> Iterable[tuple[str, Any]]:
+    """What a record holds besides its own fields, each under its field's name. A candidate's ``keys`` and ``facts`` say the record's own boat; what a fact holds is looked at."""
     for k, v in row.items():
         if k == "facts" and isinstance(v, list):
-            yield from (x for f in v if isinstance(f, Mapping) for x in f.values())
+            yield from ((str(f.get("field") or "") if x is f.get("value") else str(n), x) for f in v if isinstance(f, Mapping) for n, x in f.items())
         elif k == "keys" and isinstance(v, Mapping):
-            yield from v.values()
+            yield from v.items()
         else:
-            yield v
+            yield str(k), v
 
 
-def _another(value: Any, listed: DoNotCollect, mine: frozenset[str] = frozenset()) -> bool:
+def _another(value: Any, listed: DoNotCollect, mine: frozenset[str] = frozenset(), under: str = "", names: bool = True) -> bool:
     """True when the record of another boat stands in it, at any depth: the one question before a file, a table row or a JSON record goes.
 
-    A text that holds JSON is opened. An ``id`` is a boat's only beside a ``slug`` or in a registry operation, and a bare ``name`` can be
-    a trip's. ``mine``: radio numbers that a listed number has given away."""
+    A text that holds JSON is opened. An ``id`` is a boat's only beside a ``slug`` or in a registry operation. A bare ``name`` is a boat's
+    unless it is a kind of trip, or the field it stands ``under`` says that it is a trip, a person or a place. So is a key that is no field's
+    name with a record under it. ``mine``: radio numbers that a listed number has given away. ``names``: false for a program's own results,
+    whose keys are ports and seasons."""
     value = _loads(value)
     if isinstance(value, list):
-        return any(_another(v, listed, mine) for v in value)
+        return any(_another(v, listed, mine, under, names) for v in value)
     if not isinstance(value, Mapping):
         return False
-    row = {k: v for k, v in value.items() if not (isinstance(v, str) and k in ("name", "name_norm")) and (k != "id" or "slug" in value or value.get("op") == "vessel.upsert")
-           and not (k == "mmsi" and str(v) in mine)}
-    return listed.whose(row) in ("other", "mixed") or any(_another(v, listed, mine) for v in value.values())
+    thing = not names or re.sub(r"(?:_json|\[\])$", "", under) in _THINGS
+    row = {k: v for k, v in value.items() if not (k in ("name", "name_norm") and isinstance(v, str) and (thing or do_not_collect.is_trip(v)))
+           and (k != "id" or "slug" in value or value.get("op") == "vessel.upsert") and not (k == "mmsi" and str(v) in mine)}
+    return listed.whose(row) in ("other", "mixed") or any(_another(v, listed, mine, str(k), names) or names and isinstance(_loads(v), Mapping) and _called(str(k), listed) for k, v in value.items())
+
+
+def _called(key: str, listed: DoNotCollect) -> bool:
+    """True when a key can be the name of another boat: words with capitals or blanks, or a site's name for it; no field, date or id."""
+    return bool(re.search(r"^[A-Z]| |[a-z]-[a-z]", key)) and not listed.whole(key) and not do_not_collect.is_trip(key) and not re.fullmatch(r"[0-9TZ:. -]+", key)
+
+
+def _passed(value: Any, listed: DoNotCollect) -> set[tuple[str, str]]:
+    """Listed numbers that a record in it, at any depth, gives to another boat."""
+    value = _loads(value)
+    if isinstance(value, list):
+        return set().union(*(_passed(v, listed) for v in value))
+    if not isinstance(value, Mapping):
+        return set()
+    return (listed.passing(value) if listed.assigned(value) else set()).union(*(_passed(v, listed) for v in value.values()))
 
 
 def _spaced(value: Any) -> str:
@@ -239,6 +281,7 @@ def scrub_json(path: Path, listed: DoNotCollect, dry: bool) -> int:
     lines = path.suffix == ".jsonl"
     rows = [json.loads(line) for line in text.splitlines() if line.strip()] if lines else json.loads(text)
     look, named = _Look(listed), _named(path, listed)
+    listed.passed = _passed(rows, listed)
     kept = look.scrub(rows)
     if kept is _DROP or named and look.gone and not look.asked and not look.doubts and _nothing(kept):
         return _remove(path, listed, dry)
@@ -254,14 +297,19 @@ def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
     rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig"), newline="")))
     look, kept, named = _Look(listed), [], _named(path, listed)
     head = [] if not rows or any(listed.whole(c) or listed.found(c) for c in rows[0]) else rows[0]   # else the first row is a boat
-    for n, row in enumerate(rows):
-        if n == 0 and head:
-            kept.append(row)
-            continue
+
+    def named_cells(row: list[str]) -> dict[str, str]:
         fields: dict[str, str] = {}
         for i, cell in enumerate(row):
             field = re.sub(r"[^a-z0-9]+", "_", head[i].lower()).strip("_") if i < len(head) else ""
             fields[field if field and field not in fields else f"column {i}"] = cell
+        return fields
+    listed.passed = _passed([named_cells(r) for r in rows[bool(head):]], listed)
+    for n, row in enumerate(rows):
+        if n == 0 and head:
+            kept.append(row)
+            continue
+        fields = named_cells(row)
         if listed.whose(fields) is None and any(_NUMBER.fullmatch(c.strip()) and not listed.whole(c) for c in row) and any(
                 listed.whole(c) == "name" or listed.found(c) for c in row) and not any(listed.whole(c) == "number" for c in row):
             look.asked += 1   # a number in a column we don't know
@@ -321,8 +369,10 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
     Columns are read as distinct values, so a day of positions costs one look per vessel; only the rows with a value that says
     something about a listed boat are then judged one by one, each as the dict of its columns (``_Look._row``). A row with a listed number
     beside a radio number the list does not have yet gives that number away: that vessel's rows in the file go too, except one in which
-    another boat's record stands. A name alone does not."""
+    another boat's record stands. A name alone does not. A radio number or a trip that a row of the file gives to another boat takes no row
+    with it: those that say nothing else stay, for a person."""
     look = _Look(listed)
+    listed.passed = set()
     with closing(sqlite3.connect(path.resolve().as_uri() + ("?mode=ro" if dry else "?mode=rw"), uri=True, timeout=60)) as db:
         tables = {t: db.execute(f'PRAGMA table_info("{t}")').fetchall()
                   for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()}
@@ -351,6 +401,32 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
                 where = " AND ".join(f"{_q(k)} IS ?" for k in key(table))
                 changes.append((f'UPDATE "{table}" SET {", ".join(f"{_q(c)}=?" for c in put)} WHERE {where}', (*put.values(), *ident)))
             stays[table].add(ident)
+
+        def own_row(row: dict[str, Any]) -> dict[str, Any]:
+            """A row with the fields of the records its columns hold: whose it is may stand there (``events.row``). Not of one with a radio of its own."""
+            inside = [x for v in row.values() if isinstance(v, str) and isinstance(x := _loads(v), Mapping) and str(x.get("mmsi") or row.get("mmsi")) == str(row.get("mmsi"))]
+            return {k: v for x in (*inside, row) for k, v in x.items() if v is not None}
+
+        def says(info: list, fields: Iterable[str] = (*do_not_collect.NUMBERS - {"mmsi"}, *do_not_collect.NAMES, "subject_id")) -> str:
+            """Which rows of a table can say a boat besides a radio number: a text that holds JSON, or one of these columns."""
+            texts = [c[1] for c in info if (c[2] or "").upper() in ("TEXT", "")]
+            return " OR ".join([*(f"substr(ltrim({_q(c)}),1,1) IN ('[','{{','\"')" for c in texts), *(f"{_q(c[1])} IS NOT NULL" for c in info if c[1] in fields)]) or "0"
+        shared: dict[Any, bool] = {}
+
+        def both(v: Any) -> bool:
+            """True when a row of the file, or the registry, gives this radio number to another boat."""
+            if v not in shared:
+                shared[v] = str(v).isdigit() and int(v) in listed.watched and not listed.whole(str(v)) or any(
+                    listed.assigned(own_row(row)) for table, info in tables.items() if any(c[1] == "mmsi" for c in info)
+                    for _, row in rows(table, f"mmsi=? AND ({says(info, IDENTITY)})", (v,)))
+                if shared[v]:
+                    listed.passed |= listed.passing({"mmsi": str(v)})
+            return shared[v]
+        for table, info in tables.items():   # first, so that every row is judged knowing it
+            for (v,) in db.execute(f'SELECT DISTINCT mmsi FROM "{table}" WHERE mmsi IS NOT NULL').fetchall() if any(c[1] == "mmsi" for c in info) else ():
+                if listed.whole(str(v)):
+                    look.asked += both(v)   # both boats' rows, and nothing says whose the bare ones are
+                    radios |= set() if both(v) else {v}
         for table, info in tables.items():
             seen = set()
             for column, kind in ((c[1], (c[2] or "").upper()) for c in info):
@@ -358,8 +434,6 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
                     continue
                 for (v,) in db.execute(f'SELECT DISTINCT "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL').fetchall():
                     if column == "mmsi":
-                        if listed.whole(str(v)):
-                            radios.add(v)
                         continue
                     if not _says(_loads(f"{v:09d}" if isinstance(v, int) else v), listed):
                         continue
@@ -370,7 +444,7 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
                         new = look.scrub(row)
                         if new is _DROP:
                             changes.append((f'DELETE FROM "{table}" WHERE {" AND ".join(f"{_q(k)} IS ?" for k in key(table))}', ident))
-                            radios.update({row["mmsi"]} if row.get("mmsi") is not None else ())
+                            radios.update({row["mmsi"]} if row.get("mmsi") is not None and not both(row["mmsi"]) else ())
                             trips.update({row["trip_id"]} if row.get("trip_id") is not None else ())
                         elif new != row:
                             change(table, ident, row, new)
@@ -378,12 +452,19 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
             if {"mmsi", "trip_id"} <= {c[1] for c in info}:
                 trips.update(t for v in radios for (t,) in db.execute(f'SELECT DISTINCT trip_id FROM "{table}" WHERE mmsi=? AND trip_id IS NOT NULL', (v,)))
         mine, by_radio = frozenset(map(str, radios)), []
+        for v in list(trips):   # a trip that another boat ran too: its bare rows can be that one's
+            if any(listed.whose({k: x for k, x in own_row(row).items() if k != "name" or not do_not_collect.is_trip(x)}) in ("other", "mixed")
+                   for table, info in tables.items() if any(c[1] == "trip_id" for c in info) for _, row in rows(table, f"trip_id=? AND ({says(info)})", (v,)) if row.get("mmsi") not in radios):
+                trips.discard(v)
+                look.asked += 1
         for table, info in tables.items():
-            texts = [c[1] for c in info if (c[2] or "").upper() in ("TEXT", "")]
-            may = " OR ".join([*(f"substr(ltrim({_q(c)}),1,1) IN ('[','{{','\"')" for c in texts), *(f"{_q(c[1])} IS NOT NULL" for c in info if c[1] in (*do_not_collect.NUMBERS - {"mmsi"}, "subject_id"))]) or "0"
+            may = says(info)
             for column, v in ((c, v) for c, vs in (("mmsi", radios), ("trip_id", trips)) if any(i[1] == c for i in info) for v in vs):
                 for ident, row in rows(table, f'"{column}"=? AND ({may})', (v,)):   # a row that can say another boat too
-                    if ident not in stays[table] and _another({k: x for k, x in row.items() if k != "mmsi"}, listed, mine):
+                    if ident not in stays[table] and listed.whose(row) == "mixed":   # another name on the radio: the row stays as it is
+                        look.asked += 1
+                        stays[table].add(ident)
+                    elif ident not in stays[table] and _another({k: x for k, x in row.items() if k != "mmsi"}, listed, mine):
                         change(table, ident, row, {**look._row(row, False, frozenset(), doubt=True), **({"mmsi": None} if "mmsi" in row else {})})
                 if stays[table]:
                     changes += [(f'DELETE FROM "{table}" WHERE {" AND ".join(f"{_q(k)} IS ?" for k in key(table))}', ident) for ident, _ in rows(table, f'"{column}"=?', (v,)) if ident not in stays[table]]
@@ -469,12 +550,61 @@ def clear_files(paths: Iterable[Path], listed: DoNotCollect, dry: bool) -> int:
     return gone
 
 
-def _empty(folder: Path, dry: bool) -> int:
-    """Delete every file in a cache of pages; it is fetched again when needed."""
-    files = list(_files(folder))
-    for path in files if not dry else ():
-        path.unlink(missing_ok=True)
-    return len(files)
+def _results(files: Iterable[Path], listed: DoNotCollect) -> None:
+    """Delete results that were counted with the boat's rows and hold no boat: no radio number, no id and no record of one. Any other stays, for a person."""
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+            if not _BOATS.search(text) and (path.suffix == ".md" or not _another(json.loads(text), listed, names=False)):
+                path.unlink()
+                continue
+        except FileNotFoundError:
+            continue
+        except ValueError:   # not what the program writes
+            pass
+        _changing(path, listed, int(path not in listed.changed))
+
+
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
+
+
+def _sheets(ais: Path, listed: DoNotCollect) -> Callable[[Mapping[str, Any]], str]:
+    """Whose a labelling worksheet is (``ais/label.py`` ``export``). It has no number, but its trip id is made from the radio number, the
+    departure and the source, so it is tried with every radio number the files of the region hold. "ask": none of them makes it, or the
+    number is another boat's too."""
+    radios: dict[str, set[str]] = {}   # what the rows of each radio number say; read when the first worksheet is met
+
+    def note(row: Mapping[str, Any]) -> None:
+        said, whose = radios.setdefault(str(row["mmsi"]), set()), listed.whose(row)
+        if whose != "other" or any(v not in (None, "") for k, v in row.items() if k != "mmsi"):   # a bare number that is not listed says nothing
+            said.add(whose or "other")
+
+    def read(path: Path) -> None:
+        try:
+            if path.suffix in (".sqlite", ".sqlite3", ".db"):
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=60)) as db:
+                    for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+                        cols = [c[1] for c in db.execute(f'PRAGMA table_info("{table}")') if c[1] in (*do_not_collect.NUMBERS, *do_not_collect.NAMES)]
+                        for row in db.execute(f'SELECT DISTINCT {", ".join(map(_q, cols))} FROM "{table}" WHERE mmsi IS NOT NULL').fetchall() if "mmsi" in cols else ():
+                            note(dict(zip(cols, row)))
+            elif path.suffix == ".json" and path.name in ("watch.json", "labels.json"):
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                for m in doc.get("watched") or ():
+                    note({"mmsi": str(m)})
+                for t in doc.get("trips") or ():
+                    if t.get("mmsi"):
+                        note(t)
+        except (AttributeError, TypeError, ValueError, sqlite3.DatabaseError):   # the step that clears it says so
+            pass
+    from .ops import id32
+
+    def whose(sheet: Mapping[str, Any]) -> str:
+        for path in _files(ais) if not radios else ():
+            read(path)
+        at, source = str(sheet.get("departed_at")), str(sheet.get("source"))
+        found = next((said for mmsi, said in radios.items() if id32(mmsi, at, source) == sheet["trip_id"]), None) if _ISO.fullmatch(at) else None
+        return "ask" if found is None or len(found) > 1 else next(iter(found), "other") if not found & {"mixed"} else "ask"
+    return whose
 
 
 # ---------------------------------------------------------------- the stores
@@ -485,31 +615,39 @@ def _ais(root: Path, listed: DoNotCollect, dry: bool) -> int:
         if (ais / "state.sqlite").is_file():
             _rebuild(ais / "state.sqlite", root.name)
         if checks.is_dir() and _all(checks.glob("*.json"), listed, True):
-            for name in ("report.json", "report.md"):   # measured over the boat's trips too
-                (checks / name).unlink(missing_ok=True)
+            _results((checks / "report.json", checks / "report.md"), listed)   # measured over the boat's trips too
     known = (ais / "raw", ais / "open-waters", ais / "backfill")
-    gone = _all(_files(*known), listed, dry)
+    own = {ais / "state.sqlite", ais / "watch.json"}
+    # The worksheets first: the radio numbers in the other files say whose they are.
+    listed.sheet = _sheets(ais, listed) if ais.is_dir() else None
+    try:
+        gone = _all_sheets((p for p in _files(ais) if p not in own and not any(f in p.parents for f in (*known, checks))), listed, dry)
+    finally:
+        listed.sheet = None
+    gone += _all(_files(*known), listed, dry)
     for name in ("state.sqlite", "watch.json"):
         if (ais / name).is_file():
             gone += scrub_file(ais / name, listed, dry)
-    # A labelling worksheet has a trip id and no number to find the boat by: they all go, and are exported again.
-    sheets = [p for p in ais.rglob("*.json") if p.stem == _sheet(p)] if ais.is_dir() else []
-    gone += len(sheets)
-    for path in sheets if not dry else ():
-        path.unlink()
     for path in checks.glob("*.sqlite") if checks.is_dir() else ():   # one labelled trip each
         gone += scrub_sqlite(path, listed, dry, own=True)
     gone += _all(checks.glob("*.json"), listed, dry) if checks.is_dir() else 0
-    own = {ais / "state.sqlite", ais / "watch.json"}
-    return gone + clear_files((p for p in _files(ais) if p not in own and not any(f in p.parents for f in (*known, checks)) and (not dry or p not in sheets)), listed, dry)
+    return gone + clear_files((p for p in _files(checks) if p.parent != checks or p.suffix not in (".sqlite", ".json")), listed, dry)
 
 
-def _sheet(path: Path) -> str | None:
-    """The trip id of a labelling worksheet (``ais/label.py`` ``export``), or None for any other file."""
-    if not re.fullmatch(r"[0-9a-f]{32}", path.stem):
-        return None
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    return doc.get("trip_id") if isinstance(doc, dict) and "minutes" in doc else None
+def _all_sheets(paths: Iterable[Path], listed: DoNotCollect, dry: bool) -> int:
+    """Worksheets and whatever else was left under ``ais``. A JSON file that cannot be read can be a worksheet: it stays, for a person."""
+    gone = 0
+    for path in paths:
+        if path.suffix in (".json", ".jsonl"):
+            try:
+                gone += scrub_json(path, listed, dry)
+            except FileNotFoundError:
+                continue
+            except ValueError:
+                _ask(path, listed, 1)
+        else:
+            gone += clear_files([path], listed, dry)
+    return gone
 
 
 def _rebuild(state_path: Path, region: str) -> None:
@@ -561,24 +699,32 @@ def _registry(root: Path, listed: DoNotCollect, dry: bool) -> int:
         theirs = [home / name for name in ("runs", "inputs", "confirmations", "http-cache", "ais", "grounds", "schedule-evidence")]
         found += clear_files((p for p in _files(home, var / "osint") if not any(f in p.parents for f in theirs)
                         and p.name not in ("do-not-collect.json", BY_HAND)), listed, dry)
-        # A cached page names the boat in its text, where hashes cannot find every spelling: the cache goes whole.
-        gone += found + _empty(home / "http-cache", dry)
+        # A cached page can be about many boats. One that loses the name no longer has its checksum, so no collector reads it again.
+        gone += found + clear_files(_files(home / "http-cache"), listed, dry)
     return gone
 
 
 def _private_map(root: Path, listed: DoNotCollect, dry: bool) -> int:
-    grounds, slugs = root / "grounds", set()
+    grounds, slugs, shared = root / "grounds", set(), set()
     if not grounds.is_dir():
         return 0
     maps = [p for p in grounds.glob("zones*") if p.is_dir()]   # and the copies kept before a new one was built
     if not dry and _private_map(root, listed, True):   # the maps first: a run that dies after them finds the counts again
-        for folder in maps:
-            _empty(folder, False)
+        _results((p for folder in maps for p in _files(folder) if re.fullmatch(r"zones-.*\.(?:json|geojson)", p.name)), listed)
     # A boat page's file name can carry the site's suffix ("sea-example-sh"); only the count rows say whose it is, so it goes first.
     for path in grounds.rglob("counts-*.jsonl"):
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        slugs |= {r["boat_slug"] for r in rows if r.get("boat_slug") and listed.whose(r) == "listed"}
-    gone = 0
+        for r in rows:
+            if r.get("boat_slug"):
+                (slugs if (whose := listed.whose(r)) == "listed" else shared if whose else set()).add(r["boat_slug"])
+    gone, both = 0, slugs & shared   # the site gave one page to two boats
+    slugs -= shared
+    for path in grounds.rglob("*.json") if both and not dry else ():
+        try:
+            if isinstance(known := json.loads(path.read_text(encoding="utf-8")), dict) and both & known.keys():
+                _changing(path, listed, int(path not in listed.changed))   # a later look finds no count row that says so
+        except ValueError:
+            continue
     for path in grounds.rglob("*.json") if slugs else ():   # boat pages, and any other table by the site's name of the boat
         try:
             known = json.loads(path.read_text(encoding="utf-8"))
@@ -590,8 +736,7 @@ def _private_map(root: Path, listed: DoNotCollect, dry: bool) -> int:
                 more = [known[k] for k in sorted(its) if _another(known[k], listed)]   # another boat's record stands in the entry: only the name goes
                 _changing(path, listed, len(more))
                 _write(path, json.dumps({**{k: v for k, v in known.items() if k not in its}, **{f"{GONE} {n}": v for n, v in enumerate(more, 1)}}, indent=1, sort_keys=True) + "\n")
-    cache = grounds / "http-cache"
-    return gone + clear_files((p for p in _files(grounds) if cache not in p.parents and not any(m in p.parents for m in maps)), listed, dry) + _empty(cache, dry)
+    return gone + clear_files(_files(grounds), listed, dry)
 
 
 def _schedules(root: Path, listed: DoNotCollect, dry: bool) -> int:

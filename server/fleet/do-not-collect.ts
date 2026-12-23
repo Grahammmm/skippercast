@@ -72,6 +72,23 @@ export class DoNotCollect {
     return null;
   }
 
+  /**
+   * Whose row this is when an erase looks at it (do_not_collect.py `whose` is the same rule). A vessel id, a document and a hull number stay with
+   * a boat for good: "listed". A radio number, a call sign and a state registration can pass to another boat: "listed" only when nothing in the
+   * row says another one (its id, document or hull number, another name), else "doubt". A listed name is "listed" with no number at all, "doubt"
+   * beside one the list lacks, and a namesake's beside another id, document or hull number: null, like a row that says nothing of the boat.
+   */
+  async whose(who: Identity): Promise<'listed' | 'doubt' | null> {
+    if (this.empty) return null;
+    const hits = new Map<Kind, string>(), names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), given = STRONG.filter(k => who[k as 'doc']);
+    for (const kind of given) { const s = await this.subjectOf(kind, who[kind as 'doc']); if (s) hits.set(kind, s); }
+    if (['vessel', ...PERMANENT].some(k => hits.has(k as Kind))) return 'listed';
+    const named = (await Promise.all(names.map(n => this.subjectOf('name', n)))).filter((s): s is string => !!s);
+    const another = (subjects: Iterable<string>): boolean => (['vessel', ...PERMANENT] as Kind[]).some(k => given.includes(k) && [...subjects].every(s => this.#kinds.get(s)!.has(k)));
+    if (hits.size) return another(hits.values()) || (names.length > 0 && !named.length) ? 'doubt' : 'listed';
+    return !named.length || another(named) ? null : given.length ? 'doubt' : 'listed';
+  }
+
   /** Whether a JSON value says a listed boat for certain: in a text of any length (found), in a number or in a key. */
   async mentions(value: unknown): Promise<boolean> {
     if (this.empty || value === null || value === undefined || typeof value === 'boolean') return false;
@@ -109,8 +126,6 @@ export class DoNotCollect {
     const cased = /\p{Ll}/u.test(text) && /\p{Lu}/u.test(text);
     /** What stands before word i when it can hold one name together: blanks, or one hyphen; else ''. */
     const gap = (i: number): string => { const between = i > 0 && i < words.length ? text.slice(words[i - 1]!.to, words[i]!.from) : ''; return /^(?:[ \t]+|[-_])$/.test(between) ? between : ''; };
-    const upper = (w: string): boolean => /^\p{Lu}/u.test(w);
-    const joins = (w: string, between: string): boolean => between !== '' && !/^\p{N}/u.test(w) && ('-_'.includes(between) || (!BESIDE.has(w.toLowerCase()) && !BOAT.has(w.toLowerCase()) && (upper(w) || !cased)));
     for (let i = 0, step = 1; i < words.length; i += step) {
       step = 1;
       const names = words[i]!.w.toLowerCase() === 'the' ? [] : phrases(words.map(x => x.w), i);
@@ -123,15 +138,15 @@ export class DoNotCollect {
         }
         const subject = await this.#named(names[n - 1]!);
         if (!subject) continue;
-        const ahead = gap(i), behind = gap(i + n), before = ahead ? words[i - 1]!.w : '', after = behind ? words[i + n]!.w : '', last = !gap(i + n + 1);
-        const numeral = /^(?:[ivx]+|\d+|jr)$/i.test(after) && !(/^\d+$/.test(after) && after.length > 1);
-        if ((numeral && (last || after.length > 1)) || (FIRM.has(after.toLowerCase()) && ('-_'.includes(behind) || upper(after) || !cased))) {
+        const ahead = gap(i), behind = gap(i + n), before = ahead ? words[i - 1]!.w : '', after = behind ? words[i + n]!.w : '';
+        const near = beside({before, ahead, after, behind, last: !gap(i + n + 1), cased});
+        if (near.other) {
           out.push({word: text.slice(words[i]!.from, words[i + n]!.to), subject, number: false, sure: false, other: true}); step = n + 1; break;
         }
         const said = before.toLowerCase() === 'the' && gap(i - 1) ? words[i - 2]!.w : before;   // "aboard the Halibut"
         const alone = n === 1 && !BOAT.has(said.toLowerCase()) && whole !== phrase;
         if (alone && cased && /^\p{Ll}/u.test(phrase)) break;   // a common word
-        const [a, b] = [joins(before, ahead) ? i - 1 : i, numeral || joins(after, behind) ? i + n : i + n - 1], sure = !alone && a === i && b === i + n - 1;
+        const [a, b] = [near.before ? i - 1 : i, near.after ? i + n : i + n - 1], sure = !alone && a === i && b === i + n - 1;
         out.push({word: text.slice(words[a]!.from, words[b]!.to).replace(/['’]s$/, ''), subject, number: false, sure});   // not certain: with the word beside it
         step = n; break;
       }
@@ -144,6 +159,17 @@ export interface Spot {word: string; subject: string; number: boolean; sure: boo
 // Words beside a name that are not part of it, words that say a boat follows, and words that make it a firm's name (do_not_collect.py has the same).
 const BESIDE = new Set('a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday'.split(' '));
 const BOAT = new Set('aboard boat captain capt fv mv v vessel'.split(' ')), FIRM = new Set('adventures charter charters fishing inc landing llc sportfishers sportfishing'.split(' '));
+/**
+ * What the words beside a listed name make of it. `ahead` and `behind`: what stands between, when that can hold one name together (blanks, or one
+ * hyphen), else ''. `other`: a longer name that is another boat's or a firm's for certain. `before`, `after`: that word may be part of the name,
+ * so the place is a doubt. The one rule for the hashed list (found) and for the erase, which knows the name (erase.ts finder).
+ */
+export function beside({before, ahead, after, behind, last, cased}: {before: string; ahead: string; after: string; behind: string; last: boolean; cased: boolean}): {other: boolean; before: boolean; after: boolean} {
+  const upper = (w: string): boolean => /^\p{Lu}/u.test(w);
+  const joins = (w: string, between: string): boolean => between !== '' && !/^\p{N}/u.test(w) && ('-_'.includes(between) || (!BESIDE.has(w.toLowerCase()) && !BOAT.has(w.toLowerCase()) && (upper(w) || !cased)));
+  const numeral = /^(?:[ivx]+|\d+|jr)$/i.test(after) && !(/^\d+$/.test(after) && after.length > 1);
+  return {other: (numeral && (last || after.length > 1)) || (FIRM.has(after.toLowerCase()) && ('-_'.includes(behind) || upper(after) || !cased)), before: joins(before, ahead), after: numeral || joins(after, behind)};
+}
 const MAX_NAME = 120;   // characters of a boat's name in the registry
 /** The comparison form of words i, i to i+1, and so on, as far as one name may reach. */
 function phrases(words: readonly string[], i: number): string[] {
@@ -205,8 +231,11 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
     const hit = await list.refuses(identityOf(op));
     if (!hit) continue;
     if (text(op.id)) gone.add(op.id as string);
+    // What is learned here is erased later, so a row in doubt teaches nothing: its radio or registration may have passed to this boat. Nor does a
+    // boat the registry has already, known by its name alone.
+    if (await list.whose({...identityOf(op), vessel: null}) !== 'listed') continue;
     if (hit.documented) Object.assign(learn, await learned(list, op, hit.subject));
-    else if (text(op.id)) learn[await listKey('vessel', op.id as string)] = ['vessel', hit.subject];   // later batches name only the id
+    else if (text(op.id) && !await db.prepare('SELECT 1 AS x FROM fleet_vessels WHERE id=?').bind(op.id as string).first()) learn[await listKey('vessel', op.id as string)] = ['vessel', hit.subject];   // later batches name only the id
   }
   for (const [i, raw] of ops.entries()) {
     const op = row(raw), vessel = text(op.op === 'vessel.upsert' ? op.id : op.op === 'review.open' ? op.subject_id : op.vessel_id);

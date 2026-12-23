@@ -18,7 +18,7 @@ import pytest
 from skippercast import http
 from skippercast.fleet import agent, cli, confirm, do_not_collect as dnc, erase, ingest
 from skippercast.fleet.adapters import Candidate, RunContext
-from skippercast.fleet.ais import archive, process, validate
+from skippercast.fleet.ais import archive, events, process, validate
 from skippercast.fleet.ais.process import State, VesselRef
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
 from skippercast.fleet.ais.store import AisStore
@@ -85,6 +85,11 @@ def write_json(path, doc):
     path.write_text("".join(json.dumps(r) + "\n" for r in doc) if path.suffix == ".jsonl" else json.dumps(doc), encoding="utf-8")
 
 
+def sheet(boat, at=AT, **extra):
+    """A labelling worksheet as ``ais/label.py`` ``export`` writes it: a trip id and minutes, no radio number."""
+    return {"trip_id": events.trip_id(boat["mmsi"], T0 if at == AT else 0, "aisstream"), "region": "CA", "source": "aisstream", "departed_at": at, "columns": ["t", "sog_kn"], "minutes": [[at, 5]], **extra}
+
+
 def fill(var: Path, tmp: Path) -> None:
     """At least one row of both boats in every file a collector keeps."""
     ca, ais = var / "CA", var / "CA" / "ais"
@@ -104,7 +109,8 @@ def fill(var: Path, tmp: Path) -> None:
     write_json(ais / "validation" / "report.json", {"trips": 2})
     for b in (A, B):
         validate._copy(ais / "validation" / f"{id32(b['slug'])}.sqlite", [fix(b)])
-    write_json(ais / "sheets" / f"{id32('sheet')}.json", {"trip_id": id32("sheet"), "minutes": [[AT, 5]]})
+    for b in (A, B):
+        write_json(ais / "sheets" / f"{sheet(b)['trip_id']}.json", sheet(b))
     run = ca / "runs" / "20261005T090000Z-aaaaaa"
     write_json(run / "candidates.jsonl", [{"source_id": "s", "name": b["name"], "keys": {"uscg_doc": b["doc"]}, "facts": []} for b in (A, B)])
     write_json(run / "ingest-ops.jsonl", [{"op": "vessel.upsert", "id": b["id"], "name": b["name"]} for b in (A, B)])
@@ -191,7 +197,7 @@ def test_every_store_on_the_box_is_cleared_and_the_other_boat_stays(box, tmp_pat
             assert path in after and any(w in after[path] for w in (str(B["mmsi"]), B["id"], "t-" + B["slug"], B["doc"])), path
     ais = box / "CA" / "ais"
     assert len(list(AisStore(ais).read_positions(0, T0 * 2))) == 3
-    assert not list((ais / "sheets").iterdir()) and not list((box / "CA" / "grounds" / "zones").iterdir()), "built from the boat too"
+    assert [p.stem for p in (ais / "sheets").iterdir()] == [sheet(B)["trip_id"]] and not list((box / "CA" / "grounds" / "zones").iterdir()), "built from the boat too"
     state = State(ais / "state.sqlite")
     assert state.aggregate_rebuilds() == {"2026": "grid"}, "the season's cells are counted again without it"
     state.close()
@@ -578,6 +584,11 @@ HELD = [   # what stands inside a record of the boat, and whether another boat's
     ({"near": [{"deep": {"deeper": [OTHER]}}]}, True),
     ({"near": [{"boat": B["name"], "count": 9}]}, True),
     ({"text": json.dumps({"near": OTHER})}, True),
+    # The fourth review: a record that names another boat with nothing but a name; trips, people and places are none.
+    ({"beside": {"name": "Other Boat", "notes": "slow, ask Pat"}}, True),
+    ({"beside": {"Other Boat": {"notes": "slow"}}}, True),
+    ({"beside": [{"name": "Sea Example Too", "notes": "slow"}]}, True),
+    ({"offerings": [{"name": "Rockfish Special"}], "captains": [{"name": "Pat Doe"}], "port": {"name": "Example Bay"}, "days": {"2026-10-04": {"count": 3}}}, False),
 ]
 
 
@@ -609,7 +620,7 @@ def test_third_review_2_one_check_for_json_csv_and_sqlite_before_a_record_goes(b
         assert {name for _, name in by_hand(box)} == {"rows.jsonl", "one.json", "rows.csv", "rows.sqlite"}
         kept = {"uscg_doc": None, "name": "[erased boat]", "note": "the [erased boat] left at six", "more": inside}
         assert lines[0] == kept and json.loads((folder / "one.json").read_text()) == kept and json.loads(table[0][3]) == inside, "the other boat's record is as it was"
-        assert table[0][0].startswith("[erased boat] ") and table[0][1:3] == (None, kept["note"]) and B["name"] in sheet[1]
+        assert table[0][0].startswith("[erased boat] ") and table[0][1:3] == (None, kept["note"]) and any(n in sheet[1] for n in (B["name"], "Other Boat", "Sea Example Too"))
 
 
 def test_third_review_2_a_radio_number_that_passed_to_another_boat_does_not_take_its_row(box):
@@ -619,8 +630,8 @@ def test_third_review_2_a_radio_number_that_passed_to_another_boat_does_not_take
     (folder / "rows.csv").write_text(",".join(row) + "\n" + ",".join(row.values()) + "\n", encoding="utf-8")
     for _ in range(2):
         done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
-        assert json.loads((folder / "rows.json").read_text()) == [{**row, "mmsi": None}]
-        assert (folder / "rows.csv").read_text().splitlines()[1] == ",".join({**row, "mmsi": ""}.values())
+        assert json.loads((folder / "rows.json").read_text()) == [row], "it is that boat's number now"
+        assert (folder / "rows.csv").read_text().splitlines()[1] == ",".join(row.values())
         assert (done["remaining"], done["undecided"]) == (0, 2) and by_hand(box) == {("box-registry", "rows.json"): 1, ("box-registry", "rows.csv"): 1}
 
 
@@ -647,10 +658,112 @@ def test_third_review_2_rows_that_go_by_a_radio_number_or_a_trip_are_asked_the_s
         db.close()
         db = sqlite3.connect(evidence)
         assert [json.loads(r) for (r,) in db.execute("SELECT evidence_json FROM checks")] == [{"beside": OTHER}]
-        assert db.execute("SELECT vessel_id FROM seen").fetchall() == [(B["id"],), (B["id"],)] and db.execute("SELECT COUNT(*) FROM seen WHERE mmsi=?", (A["mmsi"],)).fetchone() == (0,), "a radio number passes from one boat to the other"
+        assert db.execute("SELECT mmsi,vessel_id,call_sign FROM seen").fetchall() == [(A["mmsi"], None, None), (A["mmsi"], B["id"], None), (NEW_MMSI, None, None), (NEW_MMSI, B["id"], None)], "both boats had the number: nothing says whose the bare rows are"
         db.close()
         assert {s: (r["remaining"], r["undecided"] > 0) for s, r in done.items()} == {"box-ais": (0, True), "box-schedules": (0, True)}
     assert {name for _, name in by_hand(box)} == {"state.sqlite", "evidence.sqlite3"}
+
+
+# ---------------------------------------------------------------- the fourth independent review (AGE-7726): never another boat's data
+
+def test_fourth_review_2_only_a_worksheet_of_the_boat_goes(box):
+    ais, worker = box / "CA" / "ais", Unsigned(stores=["box-ais"])
+    AisStore(ais).write([fix(A), fix(B), fix(NAMESAKE)], [], [static(A), static(B), static(A, NEW_MMSI, call_sign=A["cs"])])
+    write_json(ais / "validation" / "labels.json", {"trips": [{"id": "t", "vessel_id": B["id"], "mmsi": str(NAMESAKE["mmsi"])}]})
+    unknown = {"mmsi": 366999444}
+    folder, named = ais / "agent-labels", lambda b, **x: (sheet(b, **x)["trip_id"] + ".json", sheet(b, **x))
+    docs = dict([named(A), named({"mmsi": NEW_MMSI}), named(B), named(unknown), ("batch.json", {"trips": [sheet(A), sheet(B), sheet(unknown)]}), ("both.json", {**sheet(A), "beside": {"name": "Other Boat", "notes": "slow"}}),
+                 (id32("no departure") + ".json", {"trip_id": sheet(A)["trip_id"], "minutes": [[AT, 5]]})])
+    for name, doc in docs.items():
+        write_json(folder / name, doc)
+    (folder / f"{id32('broken')}.json").write_text('{"trip_id": "Sea Example', encoding="utf-8")
+    left = {k: v for k, v in docs.items() if k not in (named(A)[0], named({"mmsi": NEW_MMSI})[0])}
+    left["batch.json"] = {"trips": [sheet(B), sheet(unknown)]}
+    asked = {named(unknown)[0]: 1, "batch.json": 1, "both.json": 1, id32("no departure") + ".json": 1, id32("broken") + ".json": 1}
+    for _ in range(2):
+        done = erase.run("CA", worker, settle=0)["stores"]["box-ais"]
+        assert {p.name: json.loads(p.read_text()) for p in folder.iterdir() if p.stem != id32("broken")} == left
+        assert (folder / f"{id32('broken')}.json").read_text() == '{"trip_id": "Sea Example', "a file nobody can read is untouched"
+        assert {name: n for (_, name), n in by_hand(box).items()} == asked and (done["remaining"], done["undecided"]) == (0, sum(asked.values()))
+
+
+def test_fourth_review_2_a_worksheet_of_a_radio_two_boats_had_stays(box):
+    ais = box / "CA" / "ais"
+    write_json(ais / "identity" / "evidence.json", [])
+    with sqlite3.connect(ais / "identity" / "seen.sqlite") as db:
+        db.execute("CREATE TABLE seen(mmsi INTEGER, vessel_id TEXT)")
+        db.executemany("INSERT INTO seen VALUES(?,?)", [(A["mmsi"], A["id"]), (A["mmsi"], B["id"])])
+    db.close()
+    path = ais / "sheets" / f"{sheet(A)['trip_id']}.json"
+    write_json(path, sheet(A))
+    erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
+    assert json.loads(path.read_text()) == sheet(A) and set(by_hand(box)) == {("box-ais", path.name), ("box-ais", "seen.sqlite")}
+
+
+def test_fourth_review_a_number_beside_another_name_or_in_a_file_of_both_boats_takes_no_row(box):
+    folder, number = box / "CA" / "inputs", str(A["mmsi"])
+    write_json(folder / "name.json", [{"boat": "Other Boat", "mmsi": number, "note": "bought the radio from Sea Example"}, {"boat": A["name"], "mmsi": number}, {"mmsi": number}])
+    write_json(folder / "both.json", [{"vessel_id": B["id"], "mmsi": number}, {"mmsi": number, "count": 3}, {"vessel_id": A["id"], "mmsi": number}])
+    (folder / "both.csv").write_text(f"vessel_id,mmsi,count\n{B['id']},{number},1\n,{number},2\n{A['id']},{number},3\n", encoding="utf-8")
+    for _ in range(2):
+        erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
+        assert json.loads((folder / "name.json").read_text()) == [{"boat": "Other Boat", "mmsi": number, "note": "bought the radio from [erased boat]"}]
+        assert json.loads((folder / "both.json").read_text()) == [{"vessel_id": B["id"], "mmsi": number}, {"mmsi": number, "count": 3}]
+        assert (folder / "both.csv").read_text().splitlines()[1:] == [f"{B['id']},{number},1", f",{number},2"]
+        assert by_hand(box) == {("box-registry", "name.json"): 1, ("box-registry", "both.json"): 2, ("box-registry", "both.csv"): 2}
+
+
+def test_fourth_review_a_radio_or_a_trip_of_two_boats_in_a_database_takes_no_bare_row(box):
+    folder = box / "CA" / "schedule-evidence"
+    folder.mkdir(parents=True)
+    with sqlite3.connect(folder / "e.sqlite") as db:
+        db.executescript("CREATE TABLE seen(id INTEGER PRIMARY KEY, trip_id TEXT, boat_name TEXT); CREATE TABLE checks(trip_id TEXT, n INTEGER); CREATE TABLE statics(mmsi INTEGER, name TEXT, call_sign TEXT); CREATE TABLE positions(mmsi INTEGER, lat REAL)")
+        db.executemany("INSERT INTO seen(trip_id,boat_name) VALUES(?,?)", [("t1", A["name"]), ("t2", A["name"]), ("t2", "Other Boat")])   # another boat ran the second trip in the end
+        db.executemany("INSERT INTO checks VALUES(?,?)", [("t1", 1), ("t2", 2)])
+        db.executemany("INSERT INTO statics VALUES(?,?,?)", [(A["mmsi"], "SEA EXAMPLE", A["cs"]), (A["mmsi"], "OTHER BOAT", None), (NAMESAKE["mmsi"], "SEA EXAMPLE", A["cs"])])
+        db.executemany("INSERT INTO positions VALUES(?,?)", [(A["mmsi"], 35), (NAMESAKE["mmsi"], 36)])
+    db.close()
+    write_json(box / "CA" / "ais" / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [NAMESAKE["mmsi"]]})   # the registry gives that radio to another boat
+    for _ in range(2):
+        done = erase.run("CA", FakeWorker(stores=["box-schedules"]), settle=0)["stores"]["box-schedules"]
+        db = sqlite3.connect(folder / "e.sqlite")
+        assert db.execute("SELECT trip_id,boat_name FROM seen").fetchall() == [("t2", "Other Boat")] and db.execute("SELECT * FROM checks").fetchall() == [("t2", 2)]
+        assert db.execute("SELECT * FROM statics").fetchall() == [(A["mmsi"], "OTHER BOAT", None), (NAMESAKE["mmsi"], "SEA EXAMPLE", A["cs"])] and db.execute("SELECT * FROM positions").fetchall() == [(NAMESAKE["mmsi"], 36.0)]
+        db.close()
+        assert done["remaining"] == 0 and done["undecided"] >= 2 and set(by_hand(box)) == {("box-schedules", "e.sqlite")}
+
+
+def test_fourth_review_cached_pages_and_results_of_others_stay(box):
+    ca = box / "CA"
+    for cache in (ca / "http-cache", ca / "grounds" / "http-cache"):
+        cache.mkdir(parents=True)
+        (cache / "b.body").write_text("<p>Other Boat has 3 lingcod</p>", encoding="utf-8")
+        (cache / "a.body").write_text("<p>Sea Example</p>\n<p>Other Boat has 3 lingcod</p>", encoding="utf-8")
+    counts = ca / "grounds" / "counts"
+    write_json(counts / "counts-1.jsonl", [{"boat": A["name"], "boat_slug": "sea-example-sh"}, {"boat": A["name"], "boat_slug": "shared-sh"}, {"boat": "Other Boat", "boat_slug": "shared-sh"}])
+    write_json(counts / "boat-pages.json", {"sea-example-sh": {"length_ft": 40}, "shared-sh": {"length_ft": 50}, "other-sh": {"length_ft": 60}})
+    zones, checks = ca / "grounds" / "zones", ca / "ais" / "validation"
+    write_json(zones / "zones-x.json", {"zones": [{"fleet": {"boats": 3}}], "by_port": {"morro-bay": {"n": 1}}})
+    write_json(zones / "zones-y.json", {"zones": [{"mmsi": B["mmsi"]}]})
+    write_json(zones / "notes.json", {"remark": "call Pat"})
+    write_json(checks / "labels.json", {"trips": [{"vessel_id": A["id"], "mmsi": str(A["mmsi"])}]})
+    write_json(checks / "report.json", {"trips": 2, "by_port": {"morro-bay": {"precision": 0.812345678}}})
+    (checks / "report.md").write_text(f"trip {id32('of another boat')}: 0.8\n", encoding="utf-8")
+    for _ in range(2):
+        erase.run("CA", Unsigned(stores=["box-ais", "box-private-map", "box-registry"]), settle=0)
+        for cache in (ca / "http-cache", ca / "grounds" / "http-cache"):
+            assert (cache / "b.body").read_text() == "<p>Other Boat has 3 lingcod</p>" and (cache / "a.body").read_text() == "<p>[erased boat]</p>\n<p>Other Boat has 3 lingcod</p>"
+        assert json.loads((counts / "boat-pages.json").read_text()) == {"shared-sh": {"length_ft": 50}, "other-sh": {"length_ft": 60}}
+        assert sorted(p.name for p in zones.iterdir()) == ["notes.json", "zones-y.json"] and sorted(p.name for p in checks.iterdir()) == ["labels.json", "report.md"]
+        assert {name for _, name in by_hand(box)} == {"a.body", "zones-y.json", "report.md", "boat-pages.json"}
+
+
+def test_fourth_review_a_registration_that_passed_teaches_the_list_nothing():
+    keys = {**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT)}
+    for who, names, learned in (({"reg": "CF1234ZZ", "doc": B["doc"], "mmsi": str(B["mmsi"])}, [B["name"]], False), ({"reg": "CF1234ZZ", "mmsi": str(B["mmsi"])}, [B["name"]], False),
+                                ({"reg": "CF1234ZZ", "mmsi": str(NEW_MMSI)}, [A["name"]], True), ({"doc": A["doc"], "mmsi": str(NEW_MMSI)}, ["Quiet Harbor"], True)):
+        listed = dnc.DoNotCollect(keys)
+        assert listed.refuses(names=names, **who) and bool(listed.learned) == learned, who
 
 
 # ---------------------------------------------------------------- each collector is fed the boat again
