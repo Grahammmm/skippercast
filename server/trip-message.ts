@@ -1,5 +1,5 @@
 // The words of a watched trip's messages: the state of a trip goes in, two forms come out. Pure: nothing here sends, stores, schedules or reads a clock.
-// `full` (email, push, the trip page) always carries everything. `text` fits two segments: it leaves things out in one fixed order and is never cut.
+// `full` (email, push, the trip page) always carries everything. `text` aims at two segments: over that it leaves things out in one fixed order, and only what may never go takes it further. It is never cut.
 // The result comes from trip-call.ts and the entrance from bar-report.ts, in their own words. Every other word is in EN, so Spanish can stand beside it.
 import {finite, localHour, tripHours} from './alert-policy.ts';
 import type {AlertTrip, Assessment, Values} from './alert-policy.ts';
@@ -29,8 +29,11 @@ export interface MessageOptions {/** What the last message was built from. Null:
   /** A missed message: which one, and the sentence that says what we do about it. The caller has the terms, this file does not. */ missed?:{which:'evening'|'morning'; remedy:string|null}}
 /** What a text left out, in the order it goes. */
 export type Dropped='rules'|'number'|'chop'|'nears'|'first number';
-export interface TripMessage {full:string; text:string; dropped:Dropped[]; /** Characters over two segments, with everything left out that may be. 0: it fits. */ over:number}
+export interface TripMessage {full:string; text:string; dropped:Dropped[]; /** How many segments the text is sent and counted as. */ segments:number}
+/** Two segments. Over this a text starts to leave things out. */
 export const TEXT_MAX=306;
+/** One text holds 160 plain characters; a longer one is sent in parts of 153. */
+const segments=(text:string)=>text.length<=160?1:Math.ceil(text.length/153);
 
 const EN={
   locale:'en-US', brand:'SkipperCast: ', stop:'Reply STOP to end',
@@ -54,6 +57,10 @@ const EN={
   treat:'Treat this trip as unchecked and read the NWS marine forecast.', willTell:"We'll message you when we can check.", again:'We can check again.',
   stopped:(trip:string)=>`We've stopped watching ${trip}.`, noMore:'Any earlier call is withdrawn, and no more messages will come about this trip.',
   missed:(which:string,trip:string)=>`We missed your ${which} message for ${trip}.`, evening:'evening', morning:'morning', sorry:"We're sorry.",
+  allTrip:' all trip', rest:' for the rest of the trip',
+  stopReply:"You're unsubscribed and will get no more texts.", onBy:{email:'email',push:'phone notification'}, goesOn:(by:string)=>`Trip alerts still come by ${by}.`, noneLeft:'Alerts by email and phone notification are off too, so no trip alert will reach you.',
+  notCancelled:(at:string)=>`If you have a membership, it isn't cancelled. Manage it at ${at}.`, start:'Reply START to get texts again.',
+  helpReply:'we check the forecast and official warnings for the fishing trips you save, and text you about them. Msg frequency varies. Msg & data rates may apply.', helpAt:(at:string)=>`Help: ${at}.`, cancel:'Reply STOP to cancel.',
 };
 
 // ---- hours and numbers ----------------------------------------------------------------
@@ -151,8 +158,9 @@ function notChecking(s:TripState):string{
   return sentence(words+(mode==='kayak'?EN.surf:!s.warningsOnly&&(!mode||mode==='boat')?EN.noneSet:''));
 }
 /** The sentences of the result. `nearing`, that the forecast nears a limit, stands apart: a text may leave it out. It is the one that goes when there is no passing hour. */
-function callParts(call:TripCall,names:HourNames):{words:string[];nearing:string[]}{
-  const words=callWords(call,names),without=callWords({...call,passing:null},names);
+function callParts({trip,assessment:{call}}:TripState,names:HourNames):{words:string[];nearing:string[]}{
+  // On the water only the hours ahead are judged, so nothing is said of the whole trip.
+  const words=callWords(call,names).map(w=>trip.from===undefined?w:w.replace(EN.allTrip,EN.rest)),without=callWords({...call,passing:null},names);
   return words.length>1&&!without.includes(words.at(-1)!)?{words:words.slice(0,-1),nearing:words.slice(-1)}:{words,nearing:[]};
 }
 
@@ -178,7 +186,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const season=a.legal==='reviewed season'?[]:[full&&a.rules?.length?EN.seasonFull(EN.season[a.legal]??EN.unconfirmed,a.rules.map(r=>r.replace(/\.$/,'')).join('; ')):EN.cdfw(EN.season[a.legal]??EN.unconfirmed)];
   const weather=[...s.fogAt===null?[]:[EN.fog(names.hour(s.fogAt))],...s.stormAt===null?[]:[EN.storm(names.hour(s.stormAt))]],signs=weather.length?[EN.weather(weather.join(', '))]:[];
 
-  const {words,nearing}=callParts(call,names);
+  const {words,nearing}=callParts(s,names);
   if(call.blocks.includes('unchecked')&&call.result===null){
     // "We could NOT check" has led with it.
     if(kind==='could-not-check')words.shift();else if(!call.unchecked.length)words[0]+=': '+why(s);
@@ -214,7 +222,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
     case 'warning':{
       const fresh=newNotices(said,s),old=s.notices.filter(n=>!fresh.includes(n)),lead=EN.covers(noticeNames(s,fresh,false),new Set(fresh.map(n=>n.event)).size>1,trip);
       if(full)return [lead,...rest()];
-      const {words,nearing}=callParts(call,hourNames(s.zone));
+      const {words,nearing}=callParts(s,hourNames(s.zone));
       return [lead,...old.length?[EN.also(noticeNames(s,old,false))]:[],...restricted(s)&&!(said&&restricted(said))?[s.assessment.entrance!.text]:[],...unwatched?[notChecking(s),EN.read]:[...words.map(sentence),...room.nears?nearing.map(sentence):[],EN.read,EN.aid]];
     }
     case 'restriction-out':{const line=s.assessment.entrance!.text;return [...full?[trip+'.']:[],line,EN.harborOut,...full?rest().filter(other=>other!==line&&other!==EN.harbor):[]];}
@@ -223,7 +231,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
       if(s.warningsOnly)return [...nws,EN.couldNotWarnings(trip),...full?rest():[notChecking(s),EN.read],EN.willTell];
       // An hour over a limit is said, also when others could not be checked.
       if(call.result==='above'){
-        const {words,nearing}=callParts(call,hourNames(s.zone)),list=numbers(s,false).slice(0,room.numbers).join(', ');
+        const {words,nearing}=callParts(s,hourNames(s.zone)),list=numbers(s,false).slice(0,room.numbers).join(', ');
         return [...nws,EN.couldNotAll(trip),...full?rest():[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...room.nears?nearing.map(sentence):[],EN.read],EN.willTell];
       }
       return [...nws,EN.couldNot(trip,why(s)),...isPlain(s)?full?rest():[notChecking(s),EN.read]:[EN.treat,...full?rest():[]],EN.willTell];
@@ -237,7 +245,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
   }
 }
 
-/** Both forms of one message. A text that is over with everything left out that may be says so in `over`; it is whole, and the caller decides. */
+/** Both forms of one message. A text over TEXT_MAX has nothing left that may go. When three or more things meet, that can be more than three segments: `segments` says so, and the text is whole. */
 export function tripMessage(kind:MessageKind,state:TripState,options:MessageOptions={}):TripMessage{
   const text=(room:Room)=>EN.brand+[...sentences(kind,state,options,room),state.link,EN.stop].join(' ').replace(/^We(?=[ '])/,'we');
   const room:Room={full:false,rules:true,numbers:numbers(state,false).length,chop:true,nears:true},dropped:Dropped[]=[];
@@ -250,5 +258,18 @@ export function tripMessage(kind:MessageKind,state:TripState,options:MessageOpti
   drop('rules',{rules:false});
   while(out.length>TEXT_MAX&&room.numbers>1)drop('number',{numbers:room.numbers-1});
   drop('chop',{chop:false});drop('nears',{nears:false});drop('first number',{numbers:0});
-  return {full:[...sentences(kind,state,options,{full:true,rules:true,numbers:Infinity,chop:true,nears:true}),state.link].join('\n'),text:out,dropped,over:Math.max(0,out.length-TEXT_MAX)};
+  return {full:[...sentences(kind,state,options,{full:true,rules:true,numbers:Infinity,chop:true,nears:true}),state.link].join('\n'),text:out,dropped,segments:segments(out)};
 }
+
+// ---- the replies ----------------------------------------------------------------------
+
+/** An address the caller must know: an empty one would send people nowhere. */
+function given(name:string,value:string):string{if(!value.trim())throw new Error(name+' is empty');return value.trim();}
+const reply=(...parts:string[])=>{const text=EN.brand+parts.join(' ');return {text,segments:segments(text)};};
+/** The one answer to STOP. `email`, `push`: which other alerts are on. `manageAt`: where the membership is managed. */
+export function stopReply({email,push,manageAt}:{email:boolean;push:boolean;manageAt:string}):{text:string;segments:number}{
+  const by=[...email?[EN.onBy.email]:[],...push?[EN.onBy.push]:[]].join(EN.and);
+  return reply(EN.stopReply,by?EN.goesOn(by):EN.noneLeft,EN.notCancelled(given('manageAt',manageAt)),EN.start);
+}
+/** The one answer to HELP. `helpAt`: where a person can be reached. */
+export const helpReply=({helpAt}:{helpAt:string}):{text:string;segments:number}=>reply(EN.helpReply,EN.helpAt(given('helpAt',helpAt)),EN.cancel);

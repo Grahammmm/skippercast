@@ -1,7 +1,7 @@
 // The words of a watched trip's messages: the examples word for word, every text at its longest, what may never be said and what may never be left out. Made-up trips only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KINDS, TEXT_MAX, messageFor, tripMessage} from '../server/trip-message.ts';
+import {KINDS, helpReply, messageFor, stopReply, tripMessage} from '../server/trip-message.ts';
 import {CASES, assess, region} from './fixtures/hour-rule/trips.mjs';
 import * as policy from '../server/alert-policy.ts';
 import {DAY, DAY_TRIP, ENTRANCES, EXTRAS, FRIDAY_6PM, LAND_NOTICES, LONG_DAY, LONG_LINK, NIGHT_TRIP, NOTICES, RESULTS, SATURDAY_4AM, bar, longest, pacific, state} from './fixtures/trip-message/states.mjs';
@@ -30,7 +30,7 @@ const EXAMPLES = [
 ];
 
 test('the ten examples, word for word; three differ from the draft, each in one sentence', () => {
-  for (const [name, kind, s, options, text] of EXAMPLES) { const m = tripMessage(kind, s, options); assert.equal(m.text, text, name); assert.deepEqual([m.dropped, m.over], [[], 0], name); }
+  for (const [name, kind, s, options, text] of EXAMPLES) { const m = tripMessage(kind, s, options); assert.equal(m.text, text, name); assert.deepEqual([m.dropped, m.segments], [[], 2], name); }
   for (const [name, , , , text, change] of EXAMPLES) if (change) assert.equal(text.split(change[0]).length, 2, name + ': the changed words stand once');
   assert.equal(EXAMPLES.filter(e => e[5]).length, 3);
 });
@@ -46,17 +46,19 @@ const SAID = {none: null, within: build({}), close: build({result: 'close'})}, U
 const merge = (a, b) => ({...a, ...b, extras: [...a.extras ?? [], ...b.extras ?? []]});
 
 /** A case per kind, result, day or overnight trip, last message and what is added. Kinds that need a reason get it. */
-function* watched(added, {nights = [false, true], saids = Object.keys(SAID), results = Object.keys(RESULTS)} = {}) {
-  for (const name of WATCH) for (const [what, extra] of Object.entries(added)) for (const result of results) for (const night of nights) for (const last of saids) {
-    const kind = name.split(',')[0], given = {...merge({}, extra), result, night, morning: kind === 'morning'};
+function* watched(added, {nights = [false, true], saids = Object.keys(SAID), results = Object.keys(RESULTS), names = WATCH, out = false} = {}) {
+  for (const name of names) for (const [what, extra] of Object.entries(added)) for (const result of results) for (const night of nights) for (const last of saids) {
+    const kind = name.split(',')[0], given = {...merge({}, extra), result, night, out, morning: kind === 'morning'};
     if (kind === 'first' ? last !== 'none' : ['changed', 'worse', 'resumed'].includes(kind) && last === 'none' || kind === 'resumed' && last === 'close') continue;
     if (kind === 'warning') given.notices ??= NOTICES.one;
     if (kind.startsWith('restriction') && !BLOCKING.includes(given.entrance)) given.entrance = 'length';
     if (kind === 'could-not-check') given.extras = [...new Set([...given.extras, 'hours missing'])];
     const options = {said: kind === 'resumed' ? UNREAD : SAID[last], noOvernight: name !== kind}, s = build(given);
-    yield {name, kind, what, result, s, options, given, m: tripMessage(kind, s, options), label: [name, what, result, night ? 'overnight' : 'day', last].join(' | ')};
+    yield {name, kind, what, result, s, options, given, m: tripMessage(kind, s, options), label: [name, what, result, night ? 'overnight' : 'day', last, out ? 'on the water' : 'ashore'].join(' | ')};
   }
 }
+/** What `messageFor` can call for on the water. */
+const AT_SEA = {names: ['first', 'resumed', 'warning', 'restriction-out', 'could-not-check'], out: true};
 const MODES = {kayak: {mode: 'kayak'}, shore: {mode: 'shore'}, dive: {mode: 'dive'}, charter: {mode: 'charter'}, 'no limit set': {limits: {}}, 'warnings only': {warningsOnly: true}};
 /** The trips without a result, numbers or only warnings: with every entrance, or with one or two notices. */
 function* unjudged() {
@@ -68,51 +70,53 @@ function* unjudged() {
     yield {name, kind, what: group + ', ' + thing, s, options, given: {entrance}, m: tripMessage(kind, s, options), label: [name, what, entrance, count, night].join(' | ')};
   }
 }
-const SINGLE = [...watched(ADDED)], PLAIN_MODES = [...unjudged()];
+const SINGLE = [...watched(ADDED), ...watched(ADDED, AT_SEA)], PLAIN_MODES = [...unjudged()];
 const FIXED = ['stopped', 'missed'].flatMap(kind => [false, true].flatMap(night => ['evening', 'morning'].map(which => { const s = build({night}), options = {missed: {which, remedy: 'x'.repeat(44) + '.'}}; return {name: kind, kind, what: which, s, options, given: {}, m: tripMessage(kind, s, options), label: kind + which}; })));
 // Two things at once, on the overnight trip that was called within: for what is said, not for how long it is.
 const names = Object.keys(ADDED).slice(1), PAIRS = {};
 for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) if (!(a.startsWith('entrance') && b.startsWith('entrance')) && !(a.includes('warning') && b.includes('warning')) && !(a.startsWith('season') && b.startsWith('season')) && !(a.includes('blank') && (b.includes('blank') || b === 'chop not reported'))) PAIRS[a + ' + ' + b] = merge(ADDED[a], ADDED[b]);
-const DOUBLE = [...watched(PAIRS, {nights: [true], saids: ['none', 'within'], results: ['within', 'until, above', 'close, above', 'above']})];
+const SOME = {nights: [true], saids: ['none', 'within'], results: ['within', 'until, above', 'close, above', 'above']}, DOUBLE = [...watched(PAIRS, SOME), ...watched(PAIRS, {...SOME, ...AT_SEA})];
 const ALL = [...SINGLE, ...DOUBLE, ...PLAIN_MODES, ...FIXED];
 
-/**
- * What cannot fit: the sentences that may never go are longer than two segments together. The most characters over, per kind and added thing.
- * Every other text at its longest fits. A line that moves here is a change of what people get, so it is looked at, not adjusted.
- */
-const CANNOT_FIT = {
-  'first': {'entrance: no length held': 4, 'entrance: unreadable': 2, 'numbers only, two warnings': 14, 'numbers only, entrance: length': 15, 'numbers only, entrance: no length held': 32, 'numbers only, entrance: all boats': 7, 'numbers only, entrance: unreadable': 30, 'warnings only, entrance: another length': 15, 'warnings only, entrance: no length held': 5, 'warnings only, entrance: unreadable': 3},
-  'evening': {'entrance: another length': 4, 'entrance: no length held': 13, 'entrance: unreadable': 11, 'numbers only, two warnings': 14, 'numbers only, entrance: length': 15, 'numbers only, entrance: no length held': 32, 'numbers only, entrance: all boats': 7, 'numbers only, entrance: unreadable': 30, 'warnings only, entrance: another length': 15, 'warnings only, entrance: no length held': 5, 'warnings only, entrance: unreadable': 3},
-  'evening, no overnight texts': {'entrance: not checked': 1, 'entrance: another length': 40, 'entrance: length': 43, 'entrance: no length held': 60, 'entrance: all boats': 35, 'entrance: closed': 14, 'entrance: unreadable': 58, 'two warnings': 17, 'season closed': 23, 'season not confirmed': 30, 'season restricted': 27, 'one limit blank': 14, 'two limits blank': 21, 'long swell': 28, 'fog and storms forecast': 30, 'our estimate hazardous': 45, 'no estimate': 18, 'hours missing': 6, 'alerts not read': 21, 'numbers only, a warning': 8, 'numbers only, two warnings': 50, 'numbers only, entrance: another length': 11, 'numbers only, entrance: length': 51, 'numbers only, entrance: no length held': 68, 'numbers only, entrance: all boats': 43, 'numbers only, entrance: closed': 22, 'numbers only, entrance: unreadable': 66, 'warnings only, two warnings': 4, 'warnings only, entrance: another length': 32, 'warnings only, entrance: length': 5, 'warnings only, entrance: no length held': 22, 'warnings only, entrance: unreadable': 20},
-  'morning': {'entrance: another length': 35, 'entrance: length': 27, 'entrance: no length held': 44, 'entrance: all boats': 19, 'entrance: unreadable': 42, 'a warning': 2, 'two warnings': 26, 'season closed': 18, 'season not confirmed': 25, 'season restricted': 22, 'one limit blank': 9, 'two limits blank': 16, 'long swell': 23, 'fog and storms forecast': 25, 'our estimate hazardous': 29, 'no estimate': 13, 'hours missing': 15, 'alerts not read': 30},
-  'changed': {'entrance: another length': 13, 'entrance: length': 5, 'entrance: no length held': 22, 'entrance: unreadable': 20, 'two warnings': 4, 'season not confirmed': 3, 'long swell': 1, 'fog and storms forecast': 3, 'our estimate hazardous': 7, 'alerts not read': 8},
-  'worse': {'entrance: another length': 13, 'entrance: length': 5, 'entrance: no length held': 22, 'entrance: unreadable': 20, 'two warnings': 4, 'season not confirmed': 3, 'long swell': 1, 'fog and storms forecast': 3, 'our estimate hazardous': 7, 'alerts not read': 8},
-  'resumed': {'entrance: another length': 9, 'entrance: length': 7, 'entrance: no length held': 24, 'entrance: unreadable': 22, 'two warnings': 6, 'our estimate hazardous': 9, 'alerts not read': 5, 'numbers only, two warnings': 34, 'numbers only, entrance: length': 35, 'numbers only, entrance: no length held': 52, 'numbers only, entrance: all boats': 27, 'numbers only, entrance: closed': 6, 'numbers only, entrance: unreadable': 50, 'warnings only, two warnings': 7, 'warnings only, entrance: another length': 35, 'warnings only, entrance: length': 8, 'warnings only, entrance: no length held': 25, 'warnings only, entrance: unreadable': 23},
-  'warning': {'entrance: length': 28, 'entrance: no length held': 45, 'entrance: all boats': 20, 'entrance: unreadable': 43},
-  'restriction': {'entrance: no length held': 4, 'entrance: unreadable': 2, 'a warning': 46, 'two warnings': 70, 'season closed': 14, 'season not confirmed': 21, 'season restricted': 18, 'one limit blank': 5, 'two limits blank': 12, 'long swell': 19, 'fog and storms forecast': 21, 'our estimate hazardous': 43, 'no estimate': 9, 'hours missing': 25, 'alerts not read': 44, 'numbers only, entrance: length': 15, 'numbers only, a warning': 56, 'numbers only, two warnings': 98, 'numbers only, entrance: no length held': 32, 'numbers only, entrance: all boats': 7, 'numbers only, entrance: unreadable': 30, 'warnings only, a warning': 29, 'warnings only, two warnings': 71, 'warnings only, entrance: no length held': 5, 'warnings only, entrance: unreadable': 3},
-  'could-not-check': {'a warning': 13, 'two warnings': 37, 'numbers only, a warning': 10, 'numbers only, two warnings': 40, 'warnings only, two warnings': 3},
-};
-
-test('every text at its longest fits two segments, but for the listed ones, which are whole and say so', t => {
-  const over = {}, seen = {};
-  for (const {name, what, m, label} of [...SINGLE, ...PLAIN_MODES, ...FIXED]) {
-    assert.equal(m.over, Math.max(0, m.text.length - TEXT_MAX), label);
+/** Counted here on its own: one text holds 160 characters, a part of a longer one 153. */
+const counted = n => n <= 160 ? 1 : n <= 306 ? 2 : n <= 459 ? 3 : 4;
+test('two segments, and a third only when nothing is left that may go; never more, with one or two things on top of a plain trip', t => {
+  const seen = {}, thirds = list => list.filter(c => c.m.segments === 3).length;
+  for (const {name, m, label} of ALL) {
+    assert.ok(m.text.length <= 459, `${label}: ${m.text.length}\n${m.text}`);
+    assert.equal(m.segments, counted(m.text.length), label);
     seen[name] = (seen[name] ?? 0) + 1;
-    if (m.over) { over[name] ??= {}; over[name][what] = Math.max(over[name][what] ?? 0, m.over); }
   }
-  assert.deepEqual(over, CANNOT_FIT);
   assert.ok(Object.values(seen).every(n => n >= 4) && new Set(ALL.map(c => c.kind)).size === KINDS.length, 'every kind is there');
-  t.diagnostic(`${SINGLE.length + PLAIN_MODES.length + FIXED.length} longest texts, ${[...SINGLE, ...PLAIN_MODES].filter(c => c.m.over).length} over; ${DOUBLE.length} more with two things at once`);
+  assert.ok(thirds(ALL) > 1000, 'the third segment is really tried');
+  t.diagnostic(`${ALL.length} longest texts, ${thirds(ALL)} take a third segment; of the ${DOUBLE.length} with two things at once ${thirds(DOUBLE)}. The longest has ${Math.max(...ALL.map(c => c.m.text.length))} characters`);
 });
 
-test('a text that is over has given up everything that may go, and only then', () => {
+test('the count of segments turns at 160, 306 and 459 characters, and a text gives something up at 307', () => {
+  const missed = n => tripMessage('missed', calm, {missed: {which: 'evening', remedy: 'x'.repeat(n)}}), base = missed(1).text.length - 1;
+  for (const [length, segments] of [[306, 2], [307, 3], [459, 3], [460, 4]]) { const m = missed(length - base); assert.equal(m.text.length, length); assert.equal(m.segments, segments, String(length)); }
+  const help = n => helpReply({helpAt: 'x'.repeat(n)}), start = help(1).text.length - 1;
+  for (const [length, segments] of [[306, 2], [307, 3]]) assert.deepEqual([help(length - start).text.length, help(length - start).segments], [length, segments]);
+  const short = n => tripMessage('restriction-out', state({...CALM, now: pacific(DAY, 10, 15), out: true, bar: bar(pacific(DAY, 10), 'Closed'), link: 'x'.repeat(n)})), least = short(1).text.length - 1;
+  for (const [length, segments] of [[160, 1], [161, 2]]) assert.deepEqual([short(length - least).text.length, short(length - least).segments], [length, segments]);
+  const evening = n => tripMessage('evening', state({...CALM, link: 'x'.repeat(n)})), plain = evening(1).text.length - 1;
+  assert.deepEqual([evening(306 - plain).text.length, evening(306 - plain).dropped], [306, []]); assert.deepEqual(evening(307 - plain).dropped, ['rules']);
+});
+
+test('more at once than three segments hold: whole and counted, nothing that may never go is lost', () => {
+  const s = build({night: true, result: 'above', entrance: 'no length held', notices: NOTICES.two, extras: ['our estimate hazardous', 'season not confirmed', 'fog and storms forecast', 'two limits blank']}), {text, segments, dropped} = tripMessage('evening', s, {noOvernight: true});
+  for (const words of [...NOTICES.two.map(n => n.event), s.assessment.entrance.text, 'HAZARDOUS', 'NOT CONFIRMED', 'Forecast fog', 'ABOVE', 'Not judged: gusts, chop.', 'No overnight texts', LONG_LINK, 'Reply STOP to end']) assert.ok(text.includes(words), words);
+  assert.ok(text.length > 459 && segments === Math.ceil(text.length / 153) && dropped.includes('first number'), text);
+});
+
+test('a text over two segments has given up everything that may go, and only then', () => {
   const ORDER = ['rules', 'number', 'chop', 'nears', 'first number'], signs = {rules: /Rules: open/, chop: /chop not reported/i, nears: /Forecast nears/, 'first number': /\(yours [\d.]+\)(?! at)|\d kt|\d ft \(/};
   for (const {m, label, s, kind} of ALL) {
     assert.deepEqual(m.dropped, ORDER.filter(x => m.dropped.includes(x)), label);
     const body = m.text.replaceAll(s.assessment.entrance?.text ?? '-', '').replace(/Buoy [^.]*(?:\.\d[^.]*)*\./, '');
     for (const [what, sign] of Object.entries(signs)) {
       if (m.dropped.includes(what)) assert.doesNotMatch(body, sign, label);
-      if (m.over && !['restriction-out', 'stopped', 'missed'].includes(kind)) assert.doesNotMatch(body, sign, label + ': over, and still has ' + what);
+      if (m.text.length > 306 && !['restriction-out', 'stopped', 'missed'].includes(kind)) assert.doesNotMatch(body, sign, label + ': a third segment, and still has ' + what);
     }
   }
   // Nothing goes while there is room, and no more than needed.
@@ -258,6 +262,36 @@ test('the morning message: changed or not, the buoy and how the entrance stands'
 test('an overnight trip names the day it comes back, a trip that is out is not told what to do before it', () => {
   assert.match(tripMessage('evening', state({start: 20, end: 4})).text, /: Sat Apr 3, off Estero Bay, 8pm-4am Sun\. /);
   for (const kind of ['resumed', 'worse', 'warning', 'could-not-check']) for (const words of both(tripMessage(kind, state({at: {12: {wind: 14}}, now: pacific(DAY, 9), out: true, notices: kind === 'warning' ? [SCA] : []}), {said: calm}))) assert.doesNotMatch(words, /before you go/, kind);
+});
+
+test('on the water no text speaks of the whole trip: "for the rest of the trip"', () => {
+  const now = pacific(DAY, 9, 5), at = set => state({...CALM, now, out: true, ...set}), blind = at({forecast: false});
+  assert.equal(tripMessage('resumed', at({}), {said: blind}).text, 'SkipperCast: we can check again. Sat Apr 3, off Estero Bay, 6am-1pm. WITHIN your limits for the rest of the trip: wind 9 kt (yours 12), seas 4.5 ft (yours 6). No Coast Guard bar report yet today. Fog not checked. Planning aid: check NWS. skippercast.com/t/8Kq2 Reply STOP to end');
+  let n = 0;
+  for (const s of [at({}), at({at: {12: {wind: 11}}}), at({notices: [SCA]}), blind, at({alertsRead: false}), at({at: {10: {wind: null}, 11: {wind: 20}}}), at({mode: 'kayak'}), at({warningsOnly: true})]) for (const kind of KINDS) for (const said of [null, calm, blind]) {
+    if (kind.startsWith('restriction')) continue;
+    for (const words of both(tripMessage(kind, s, {said}))) { n++; assert.doesNotMatch(words, /all trip/i, kind); }
+  }
+  assert.ok(n > 400);
+  for (const {m, s, label} of ALL) if (s.trip.from !== undefined) for (const words of both(m)) assert.doesNotMatch(words, /all trip/i, label);
+  for (const words of both(tripMessage('evening', calm))) assert.match(words, /WITHIN your limits all trip:/, 'before launch it is the whole trip');
+});
+
+test('the reply to STOP: no more texts, what still comes, the membership, and START', () => {
+  const at = {manageAt: '[where to manage]'}, reply = (email, push) => stopReply({email, push, ...at}).text, end = " If you have a membership, it isn't cancelled. Manage it at [where to manage]. Reply START to get texts again.", lead = "SkipperCast: You're unsubscribed and will get no more texts. ";
+  assert.equal(reply(true, true), lead + 'Trip alerts still come by email and phone notification.' + end);
+  assert.equal(reply(true, false), lead + 'Trip alerts still come by email.' + end); assert.equal(reply(false, true), lead + 'Trip alerts still come by phone notification.' + end);
+  assert.equal(reply(false, false), lead + 'Alerts by email and phone notification are off too, so no trip alert will reach you.' + end);
+});
+
+test('the reply to HELP: who we are, what the texts are, where help is, and STOP', () => {
+  assert.equal(helpReply({helpAt: '[where to get help]'}).text, 'SkipperCast: we check the forecast and official warnings for the fishing trips you save, and text you about them. Msg frequency varies. Msg & data rates may apply. Help: [where to get help]. Reply STOP to cancel.');
+});
+
+test('both replies: two segments with a blank of 45 characters, plain words, no price, and never an empty blank', () => {
+  const x = 'x'.repeat(45), all = [helpReply({helpAt: x}), ...[true, false].flatMap(email => [true, false].map(push => stopReply({email, push, manageAt: x})))];
+  for (const {text, segments} of all) { assert.ok(text.length <= 306, text); assert.equal(segments, 2); assert.match(text, /^[A-Za-z0-9 .,:&']+$/); assert.doesNotMatch(text, /\b(?:go|safe|safely|clear)\b|[$\d]/i); }
+  for (const blank of ['', '  ']) { assert.throws(() => helpReply({helpAt: blank}), /helpAt is empty/); assert.throws(() => stopReply({email: true, push: true, manageAt: blank}), /manageAt is empty/); }
 });
 
 test('a new warning names the new ones first, an unreadable notice counts, and a missed message says what the caller promises', () => {

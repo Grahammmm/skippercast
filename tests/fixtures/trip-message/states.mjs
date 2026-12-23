@@ -68,12 +68,13 @@ export const EXTRAS = {
   'one limit blank': {limits: {...LIMITS, chop: null}}, 'two limits blank': {limits: {...LIMITS, gust: null, chop: null}}, 'long swell': {period: 18}, 'fog and storms forecast': {fog: true}, 'chop not reported': {base: {chop: null}},
   'our estimate hazardous': {hazard: true}, 'no estimate': {judged: false}, 'hours missing': {gap: true}, 'alerts not read': {alertsRead: false},
 };
-/** One longest state. `extras`: names from EXTRAS. */
-export function longest({trip = DAY_TRIP, result = 'within', entrance = 'no restrictions', notices = [], extras = [], morning = false, ...rest} = {}) {
-  const {hours, ...when} = trip, set = Object.assign({}, ...extras.map(name => EXTRAS[name])), {fog, hazard, gap, base, ...more} = set, has = entrance !== 'not at Morro Bay', day = morning ? D : EVE, {today, ...line} = ENTRANCES[entrance];
+/** One longest state. `extras`: names from EXTRAS. `out`: in its first hour on the water, with every hour of the trip still ahead. */
+export function longest({trip = DAY_TRIP, result = 'within', entrance = 'no restrictions', notices = [], extras = [], morning = false, out = false, ...rest} = {}) {
+  const {hours, ...when} = trip, set = Object.assign({}, ...extras.map(name => EXTRAS[name])), {fog, hazard, gap, base, ...more} = set, has = entrance !== 'not at Morro Bay', day = morning || out ? D : EVE, {today, ...line} = ENTRANCES[entrance], now = pacific(day, out ? trip.start : morning ? 10 : 18, 57);
+  if (out && line.bar) line.bar = {...line.bar, readAt: now};
   const at = RESULTS[result](hours);
   if (gap) at[hours.mid] = {...at[hours.mid], sea: null};
-  return state({...when, water: 'Point Estero', limits: LIMITS, base: {wind: 18, gust: 20, sea: 9, chop: 5, ...base}, at, notices, now: pacific(day, morning ? 10 : 18, 57), link: LONG_LINK, reviewedAt: pacific('2027-09-25', 12), ...line, ...today ? {bar: bar(pacific(day, 10, 55), today)} : {},
+  return state({...when, water: 'Point Estero', limits: LIMITS, base: {wind: 18, gust: 20, sea: 9, chop: 5, ...base}, at, notices, now, out, link: LONG_LINK, reviewedAt: pacific('2027-09-25', 12), ...line, ...today ? {bar: bar(pacific(day, 10, 55), today)} : {},
     ...morning ? {buoy: {name: 'Diablo Canyon', at: pacific(D, 10, 30), seas: 10.9, period: 13, wind: null, gust: null}} : {},
     ...fog ? {fogAt: hours.early, stormAt: hours.near, fogUnchecked: false} : {}, ...hazard && has ? {hazardousAt: hours.early} : {}, ...more, ...rest});
 }
