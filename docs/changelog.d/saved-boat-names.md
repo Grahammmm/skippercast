@@ -1,0 +1,1 @@
+- A phone that saved a region before the vessel-name audit and charter catch files were withheld no longer shows them offline. The saved region, its maps, tides and rules still open, and saving Morro Bay does not report the audit as missing.
