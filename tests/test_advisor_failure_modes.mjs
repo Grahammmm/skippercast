@@ -630,6 +630,23 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
     }
   }
 
+  // Refused in one try and held in the next, which has another answer, or a link in place of the file: that is what goes out.
+  const file = {type: 'send_file', name: 'SkipperCast.vcf', mime: 'text/vcard', inlineBytes: 'QkVHSU4=', caption: 'My card:', fallbackUrl: 'https://skippercast.com/contact.vcf'};
+  for (const [before, after, wanted] of [[{type: 'send_text', text: 'Seas 4 ft.'}, {type: 'send_text', text: 'Seas 6 ft.'}, 'Seas 6 ft.'], [file, file, 'My card: https://skippercast.com/contact.vcf']]) {
+    const l = await mac(true), id = await l.text('seas?');
+    l.state('up');
+    l.twilio = async () => refuse();
+    await l.turn(id, 1, {handler: says(before)});
+    assert.equal(l.out(id).at(-1).status, 'failed');
+    l.sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id=?").run(id);
+    l.twilio = null;
+    l.state('down');
+    await l.turn(id, 2, {handler: says(after)});
+    l.state('up');
+    await l.tick();
+    assert.deepEqual(l.handset, [wanted]);
+  }
+
   // One tick is still handing the 911 text to the relay when the next one starts: that one waits for it.
   const slow = await mac(true), asked = gate(), go = gate();
   await slow.caught();

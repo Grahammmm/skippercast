@@ -312,7 +312,7 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  *   none -> 'held' while the relay is down, or while the 911 text of the same message is not out (AGE-6621), whatever the caller
  *           knew: sent later by releaseHeld, after that text; never for a send the private preview refuses
  *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (another delivery is sending it, or died doing so) -> skipped;
- *   'failed' -> sent again, or 'held' like a new one.
+ *   'failed' -> sent again, or 'held' like a new one, with this try's text.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  * `insteadUntil`: this text names 911 itself and has reserved the message's 911 text until then (reserveDanger), its own time limit too.
  */
@@ -322,7 +322,7 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   // Only the turn that confirms a STOP sends with 'stopped' in hand: its text goes last.
   if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
   const at = iso(deps), until = content.insteadUntil || clock(deps) + SEND_MS;
-  const body = content.text == null ? null : content.text.slice(0, MAX_BODY);
+  const body = content.text == null ? null : content.text.slice(0, MAX_BODY), media = content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null;
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
   const existing = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
   if (existing && existing.status !== 'failed') return false;
@@ -331,14 +331,14 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
     : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, inId) ? '911-first' : null;
   if (existing) {
     // Refused before: a second delivery may send it again while the cron is still sending the 911 text.
-    if (held) await db.prepare("UPDATE advisor_messages SET status='held',error=? WHERE id=? AND status='failed'").bind(held, id).run();
+    if (held) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=? WHERE id=? AND status='failed'").bind(held, body, media, id).run();
     if (held || !await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
     const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until)
       SELECT ?,?,'out',?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
+      .bind(id, contact.id, contact.channel, body, media, held ? 'held' : 'sending', held, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return false;   // a concurrent delivery got there first, or the contact is gone
     if (held) { advisorLog('warn', 'advisor_send_held', {reason: held}); return false; }
   }
