@@ -183,6 +183,9 @@ test('never checked: gone after 90 days, and gone when it is deleted; checked: i
   assert.deepEqual([s.rows('trips').map(r => r.id), s.rows('kept_records')], [[p.trip], []]);
   // PRODUCT 6.3: only the message that the watch ended is still to be sent.
   assert.deepEqual(s.rows('alert_events', 'trip_id=?', early).map(r => r.kind), ['stopped']);
+  // Cancelled on its page before the first check: that message alone doesn't make it a checked trip.
+  const off = await p.save({date: '2027-04-21'}), {stopWatching} = await import('../server/trip-page.ts'); await stopWatching(s.env, s.rows('trips', 'id=?', off)[0], s.now);
+  assert.equal(s.rows('alert_events', 'trip_id=?', off).length, 1); await p.remove(off); assert.deepEqual([s.rows('kept_records'), s.rows('alert_events', 'trip_id=?', off)], [[], []]);
   const again = await p.save({date: '2027-04-20'}); s.sql.prepare('UPDATE trips SET enabled=0 WHERE id=?').run(again);
   await prune(s.env, at('2027-04-20') + 91 * DAYS); assert.deepEqual(s.rows('trips').map(r => r.id), [p.trip]);
   s.set(FRIDAY); const n = s.rows('alert_events', 'trip_id=?', p.trip).length;
