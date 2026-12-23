@@ -73,13 +73,20 @@ export const hasPage = async (db: D1Database, vesselId: string): Promise<boolean
 export const textingPageSql = (b = 'b'): string => `(${b}.status='verified' AND EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND ${hasPageSql()}))`;
 
 /**
+ * SQL: the texting boat `b` may be named in answers and posts. Its skipper texts us his reports for that, so it needs no page; but a boat that
+ * we hid, or that somebody asked us to remove, is named nowhere.
+ */
+export const mayNameSql = (b = 'b'): string => `NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND (v.profile_status='hidden' OR v.removal_requested_at IS NOT NULL))`;
+
+/**
  * SQL: a picture of the texting boat with this id is not served. A boat that stands in the registry has its pictures shown while it has a page, or while
- * its owner's own yes to photos (by text, advisor/social) stands; neither when the boat may not be shown, or he said no or took a yes back. A boat that is
- * not in the registry never has a page; its pictures follow that yes alone, as those of no boat do.
+ * its owner's own yes to photos (by text, advisor/social) stands; neither when the boat may not be shown, or he said no or took a yes back. A page he gives up
+ * for a narrower yes doesn't take the photos with it. A boat that is not in the registry never has a page; its pictures follow that yes alone,
+ * as those of no boat do.
  */
 export const pictureClosedSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b WHERE b.id=${boatId} AND b.fleet_vessel_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM fleet_vessels v LEFT JOIN fleet_operators p ON p.id=v.operator_id WHERE v.id=b.fleet_vessel_id AND (${hasPageSql()} OR ${publicVesselSql('v')}
-    AND b.consent_photos_at IS NOT NULL AND b.consent_revoked_at IS NULL AND p.consent_revoked_at IS NULL AND COALESCE(p.consent_status,'')<>'declined')))`;
+  AND NOT EXISTS (SELECT 1 FROM fleet_vessels v LEFT JOIN fleet_operators p ON p.id=v.operator_id WHERE v.id=b.fleet_vessel_id AND b.consent_revoked_at IS NULL AND (${hasPageSql()} OR ${publicVesselSql('v')}
+    AND b.consent_photos_at IS NOT NULL AND p.consent_revoked_at IS NULL AND COALESCE(p.consent_status,'')<>'declined')))`;
 
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */
 export const FLEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;

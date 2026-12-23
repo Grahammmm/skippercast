@@ -28,6 +28,7 @@ import {portName, portRegion} from '../links.ts';
 import {regionConfig} from '../data/regions.ts';
 import {addDays, localDate, PACIFIC} from '../answers/time.ts';
 import {activePorts, conditionsText, dailyInputs} from '../answers/reports.ts';
+import {mayNameSql} from '../../fleet/display.ts';
 import type {DailyDeps, DailyInputs} from '../answers/reports.ts';
 import {countsOf} from '../intake/reports.ts';
 import {consentActive} from '../intake/skippers.ts';
@@ -125,7 +126,7 @@ export interface DailyPostData {
 /** The previous local day's published reports from verified boats in the region, one per boat (its latest), most fish first. */
 export async function dailyReports(db: D1Database, region: string, date: string): Promise<DailyBoat[]> {
   const rows = (await db.prepare(`SELECT r.id,r.boat_id,r.port,r.anglers,r.counts_json,r.updated_at,b.name AS boat FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
-      WHERE r.region=? AND r.report_date=? AND r.status='published' AND r.verified=1 AND b.status='verified' ORDER BY r.updated_at DESC, r.id`)
+      WHERE r.region=? AND r.report_date=? AND r.status='published' AND r.verified=1 AND b.status='verified' AND ${mayNameSql()} ORDER BY r.updated_at DESC, r.id`)
     .bind(region, date).all<DailyReportRow>()).results;
   const seen = new Set<string>(), boats: DailyBoat[] = [];
   for (const r of rows) {

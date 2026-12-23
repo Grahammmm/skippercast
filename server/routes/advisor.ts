@@ -821,6 +821,11 @@ advisorPublic.get('/boats/:slug', c => servePage(c, 0, async (env, language, set
   return place && boatPage(env, place, language, settings, pagesDeps);
 }));
 
+/** One answer for a second tap on "remove", for a page that has just gone, and for an address that nobody ever had: it says nothing of a boat, and no task is made. */
+function fixGone(c: Context<AppEnv>): Response {
+  const language = pageLanguage(new URL(c.req.url), c.req.header('accept-language')), settings = pageSettings(c.env);
+  return pageResponse(notFoundPage(language, settings, new URL(c.req.url).pathname, settings.enabled, PAGES_COPY[language].fix.gone), {status: 404, language});
+}
 /** "Fix or remove" (fleet/page-requests.ts): the form, and what it sends. */
 async function answerFix(c: Context<AppEnv>, place: BoatPlace): Promise<Response> {
   const env = c.env, language = pageLanguage(new URL(c.req.url), c.req.header('accept-language'));
@@ -835,18 +840,14 @@ async function answerFix(c: Context<AppEnv>, place: BoatPlace): Promise<Response
   if (sender !== null && sender > SENDER_DAY) return show({show: 'enough'}, 429);
   const cf = (c.req.raw as {cf?: Record<string, unknown>}).cf ?? {};
   const from = [cf.city, cf.region, cf.country].filter(v => typeof v === 'string' && v).join(', ').slice(0, 120) || null;
-  await addRequest(env.DB!, place.vessel.id, {...form, kind}, {source: place.draft ? 'draft' : 'page', place: from, sender}, now);
-  return show({show: kind});
+  return await addRequest(env.DB!, place.vessel.id, {...form, kind}, {source: place.draft ? 'draft' : 'page', place: from, sender}, now) ? show({show: kind}) : fixGone(c);
 }
 advisorPublic.on(['GET', 'POST'], '/boats/:slug/fix', async c => {
   const env = c.env, slug = c.req.param('slug');
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-page:' + clientIP(c.req.raw))) return tooManyRequests();
   const place = await publishedBoat(env, slug);
-  if (place) return answerFix(c, place);
-  const language = pageLanguage(new URL(c.req.url), c.req.header('accept-language')), settings = pageSettings(env);
-  // One answer for a second tap on "remove" and for an address that nobody ever had: it says nothing of a boat, and no task is made.
-  return pageResponse(notFoundPage(language, settings, new URL(c.req.url).pathname, settings.enabled, PAGES_COPY[language].fix.gone), {status: 404, language});
+  return place ? answerFix(c, place) : fixGone(c);
 });
 
 // The draft of a boat's page, for the admin's own phone. Anybody else goes on to what an address that does not exist answers.

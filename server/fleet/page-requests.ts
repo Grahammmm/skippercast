@@ -55,15 +55,18 @@ export async function countSender(db: D1Database, ip: string, now: number): Prom
   return row!.count;
 }
 
-/** Opens the task; "remove" also takes the page down, in the same batch. The same request sent twice is one task. From the public page it counts only while there is one. */
-export async function addRequest(db: D1Database, vesselId: string, {kind, what, reach}: PageRequest, {source, place, sender}: Origin, now: number): Promise<void> {
+/** Opens the task; "remove" also takes the page down, in the same batch. The same request sent twice is one task. From the public page it counts only while there is one: false when it has just gone, and then nothing changes. */
+export async function addRequest(db: D1Database, vesselId: string, {kind, what, reach}: PageRequest, {source, place, sender}: Origin, now: number): Promise<boolean> {
   const at = new Date(now).toISOString(), boat = `EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=?${source === 'page' ? ` AND ${hasPageSql()}` : ''})`, row = [vesselId, kind, what || null, reach || null];
-  await db.batch([
+  const [counts] = await db.batch([
+    // Changes nothing: that it finds the boat says the request counts, in the same transaction.
+    db.prepare(`UPDATE fleet_vessels SET updated_at=updated_at WHERE id=? AND ${boat}`).bind(vesselId, vesselId),
     db.prepare(`INSERT INTO fleet_page_requests(id,vessel_id,kind,what,reach,source,place,sender_n,created_at,due_at) SELECT ?,?,?,?,?,?,?,?,?,?
       WHERE ${boat} AND NOT EXISTS (SELECT 1 FROM fleet_page_requests WHERE vessel_id=? AND kind=? AND what IS ? AND reach IS ? AND closed_at IS NULL)`)
       .bind(randomId(), ...row, source, place, sender, at, new Date(now + DUE_HOURS * HOUR).toISOString(), vesselId, ...row),
-    ...(kind === 'remove' ? [db.prepare('UPDATE fleet_vessels SET removal_requested_at=COALESCE(removal_requested_at,?),updated_at=? WHERE id=?').bind(at, at, vesselId)] : []),
+    ...(kind === 'remove' ? [db.prepare(`UPDATE fleet_vessels SET removal_requested_at=COALESCE(removal_requested_at,?),updated_at=? WHERE id=? AND ${boat}`).bind(at, at, vesselId, vesselId)] : []),
   ]);
+  return counts!.meta.changes > 0;
 }
 
 /** GET /api/admin/fleet/page-requests. `late`: not answered within the 24 hours. */

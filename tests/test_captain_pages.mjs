@@ -463,6 +463,29 @@ dbTest('his yes to photos by text shows pictures without a page, until the boat 
   await check('the yes to photos taken back', async s => { await STATES['nothing on record'](s); s.sql.prepare('UPDATE advisor_boats SET consent_revoked_at=?').run(T0); }, []);
 });
 
+dbTest('a yes to photos taken back closes the pictures, though the page stands', async t => {
+  const s = setup(t); everywhere(s); s.sql.prepare('UPDATE advisor_boats SET consent_photos_at=?,consent_revoked_at=?').run(T0, T0);
+  const now = await places(s); assert.deepEqual(Object.keys(now).filter(k => !now[k]), PICTURES);
+});
+
+dbTest('a boat that is hidden or removed is not named in answers or in the daily post; one that only has no page still is', async t => {
+  const {publishedReports, verifiedBoats, verifiedBoatCount} = await import('../server/advisor/data/records.ts'), {dailyReports} = await import('../server/advisor/social/daily-post.ts');
+  const check = (state, bring, named) => t.test(state, async t => {
+    const s = setup(t); everywhere(s); await bring(s);
+    const report = s.sql.prepare("SELECT port,region,report_date AS day FROM advisor_reports WHERE status='published' AND boat_id='adv-1'").get() ?? {port: 'morro-bay', region: 'morro-bay', day: '2026-09-28'};
+    s.sql.exec("UPDATE advisor_reports SET verified=1 WHERE boat_id='adv-1'");
+    const here = {port: report.port, today: '2026-12-31', limit: 12};
+    assert.deepEqual({
+      reports: (await publishedReports(s.db, {port: report.port, from: '2026-01-01', to: '2026-12-31', limit: 20, order: 'id'})).some(r => r.boat_slug === 'sea-example-text'),
+      trips: (await verifiedBoats(s.db, here)).some(b => b.slug === 'sea-example-text'), counted: await verifiedBoatCount(s.db, report.port) > 0,
+      post: (await dailyReports(s.db, report.region, report.day)).length > 0,
+    }, {reports: named, trips: named, counted: named, post: named});
+  });
+  await check('it has a page', () => {}, true);
+  for (const state of ['he said no', 'taken back', 'nothing on record', 'no owner']) await check(state, STATES[state], true);
+  for (const state of ['hidden', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
+});
+
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {
   const s = setup(t, {yes: false}), path = `operators/${OP}`, C = {id: 'c'.repeat(32), slug: 'late-example', name: 'Late Example'};
   boat(s.sql, B);
@@ -521,9 +544,13 @@ dbTest('nobody keeps the sitemap with the boats: no cache of ours, none of their
 
 dbTest('a removal that comes in while the page goes down opens no task', async t => {
   const s = setup(t), {addRequest} = await import('../server/fleet/page-requests.ts');
-  s.sql.exec("UPDATE fleet_vessels SET profile_status='hidden'");
-  await addRequest(s.db, A.id, {kind: 'remove', what: '', reach: ''}, {source: 'page', place: null, sender: 1}, NOW);
-  assert.deepEqual(await s.requests(), []);
+  // The page goes down after the form was read and before the task is written.
+  const {batch} = s.env.DB, down = () => s.sql.exec("UPDATE fleet_vessels SET profile_status='hidden'"), removed = () => s.sql.prepare('SELECT removal_requested_at AS at FROM fleet_vessels WHERE id=?').get(A.id).at;
+  s.env.DB.batch = async list => { down(); return batch.call(s.env.DB, list); };
+  const send = async slug => { const r = await s.send('POST', `/boats/${slug}/fix`, {form: {kind: 'remove'}}); return [r.status, (await r.text()).replaceAll(slug, 'SLUG')]; }, late = await send(A.slug);
+  s.env.DB.batch = batch; assert.deepEqual(late, await send('nobody-had-this')); assert.deepEqual([await s.requests(), removed()], [[], null]);
+  assert.equal(await addRequest(s.db, A.id, {kind: 'remove', what: '', reach: ''}, {source: 'page', place: null, sender: 1}, NOW), false);
+  assert.deepEqual([await s.requests(), removed()], [[], null]);
   await addRequest(s.db, A.id, {kind: 'remove', what: '', reach: ''}, {source: 'draft', place: null, sender: null}, NOW);
   assert.equal((await s.requests()).length, 1, 'the draft needs no page');
 });
