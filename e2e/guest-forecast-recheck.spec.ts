@@ -28,7 +28,7 @@ test.describe('guest forecast recheck', () => {
       feed.asked++;
       const {saved} = feed;
       if (saved === null) return route.fulfill({status: 503});
-      const point = {seaAt: saved, windAt: saved, hours: Array.from({length: 24}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      const point = {seaAt: saved, windAt: saved, second: {seaAt: saved, windAt: saved, missing: []}, hours: Array.from({length: 24}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], zones: feed.zones, tides: {}}});
     });
     await page.goto(scope + '?place=morro-bay');

@@ -1,0 +1,1 @@
+- The trip planner now opens at skippercast.com itself. Choosing a port opens your trip at its own address, where its forecast and map are saved for use offline, and coming back to skippercast.com reopens your saved trip or usual port.

@@ -1,6 +1,7 @@
 # Runbook: move the Text Advisor's number to Twilio
 
 **When:** the Mac relay cannot be kept running ([relay down](advisor-relay-down.md#when-to-stop-fixing-the-relay) says when to escalate). Step 0 is done earlier, at TA-O3, so that a port is possible at short notice.
+**Launching on a new number instead?** Use [Twilio setup](advisor-twilio-setup.md); it needs no port.
 **This is one-way.** After the port the number is SMS/MMS only, for good: it can never be an iMessage handle again, and `ADVISOR_CHANNEL` never goes back to `bluebubbles` for this number.
 **Owner:** repository owner. Every step needs the owner's carrier, Apple, Twilio or GitHub accounts. An agent can check results (`relay-check.mjs --twilio`, `GET /api/advisor/health`, the D1 queries below) and update the docs.
 **Background:** [03 · Channels](../../plans/text-advisor/03-channels.md) § The one number and § Twilio adapter. The adapter is `server/advisor/channels/twilio.ts`; its inbound and status webhooks are always mounted, so nothing is lost while a port is in progress.
@@ -80,7 +81,7 @@ Twilio's console shows the port **Completed** and the number under Active Number
   ```
   with the same token as the BlueBubbles webhook. Keep `#rc=3&rp=all` at the end: when the Worker cannot store a text it answers `503`, and without that ending Twilio tries again only when it could not connect at all, so the text is lost, and with it an opt-out in words Twilio does not know ([connection overrides](https://www.twilio.com/docs/usage/webhooks/webhooks-connection-overrides), read 2026-12-22). Twilio leaves the ending out of its signature, and a text that arrives twice is stored once. Use exactly `https://skippercast.com` (no `www`, no trailing slash): Twilio signs the URL it calls, and the Worker rebuilds it from `ADVISOR_PUBLIC_BASE`, so any other spelling fails the signature check with `401`. In the Messaging Service's **Integration** settings, choose **Defer to sender's webhook** (or put the same URL there): exactly one place should point Twilio at this URL.
 - [ ] **No status callback in the console.** The Worker sets `StatusCallback` on every message it sends (`/api/advisor/inbound/twilio-status/<token>`); leave the console's status callback fields empty.
-- [ ] **HELP auto-reply.** In the Messaging Service's **Opt-Out Management** (Advanced Opt-Out), set the HELP reply to the engine's help wording (keep the two identical; [§ HELP and STOP wording](#help-and-stop-wording)). Add Spanish under the language-specific keywords: opt-out `ALTO` and `PARAR`, opt-in `EMPEZAR`, help `AYUDA`, each with the engine's Spanish reply. Do not add `CANCELAR` (it withdraws a catch report). Remove `YES` from the opt-in keywords: people answer YES to confirm a report. Keep every default opt-out keyword, `REVOKE` included. Turning Advanced Opt-Out on is one-way; only Twilio support can turn it off. Leave Twilio's STOP handling on: it is what carriers require, and the Worker relies on Twilio's error 21610 to stop a contact who opted out through Twilio.
+- [ ] **HELP auto-reply.** In the Messaging Service's **Opt-Out Management** (Advanced Opt-Out), set the HELP and STOP replies to the engine's `help` and `stop_done` wording (keep them identical; [§ HELP and STOP wording](#help-and-stop-wording)). For its own STOP words Twilio's reply is the only one people get. Add Spanish under the language-specific keywords: opt-out `ALTO` and `PARAR`, opt-in `EMPEZAR`, help `AYUDA`, each with the engine's Spanish reply. Do not add `CANCELAR` (it withdraws a catch report). Remove `YES` from the opt-in keywords: people answer YES to confirm a report. Keep every default opt-out keyword, `REVOKE` included. Turning Advanced Opt-Out on is one-way; only Twilio support can turn it off. Leave Twilio's STOP handling on: it is what carriers require, and the Worker relies on Twilio's error 21610 to stop a contact who opted out through Twilio.
 - [ ] **Set the sender secret:** `gh secret set TWILIO_FROM` and paste the number in E.164 (`+1` and ten digits). It reaches the Worker with the deploy below.
 - [ ] **Outbound check** from your laptop:
   ```bash
@@ -124,28 +125,27 @@ If something goes wrong after the switch, do not set `ADVISOR_CHANNEL` back (the
 
 ## 10DLC package
 
-Paste-ready text for the brand and campaign forms (step 0). Keep the wording true: if SkipperCast starts sending anything not described here (alerts, briefs, any promotion), update the campaign first.
+Paste-ready text for the brand and campaign forms (step 0). It describes the launch settings: invitations off (`ADVISOR_COLD_INVITES`), the web chat private, no Instagram inbox. Keep the wording true: before turning on any of those, or sending anything else not described here (alerts, briefs, any promotion), update the campaign.
 
 **Brand description**
 
-> SkipperCast (skippercast.com) is a free fishing-conditions and catch-report website for California's Central Coast, starting with Morro Bay. People text SkipperCast to ask about conditions, fishing rules and recent catches, and charter skippers text their daily catch counts and photos.
+> SkipperCast (skippercast.com) is a fishing-conditions and catch-report website for the California coast. People text SkipperCast to ask about conditions, fishing rules and recent catches, and charter skippers text their daily catch counts and photos.
 
-**Campaign use case:** Low Volume Standard: **Mixed**, with the sub-use cases **Customer Care**, **Account Notification** and **Two-Factor Authentication**. Sole Proprietor: the form offers one use case; use the same description.
+**Campaign use case:** Low Volume Standard: **Mixed**, with the sub-use cases **Customer Care** and **Account Notification**. Sole Proprietor: the form offers one use case; use the same description.
 
 **Campaign description**
 
-> SkipperCast answers fishing questions by text for anglers and charter skippers on California's Central Coast. A person texts our number first, or taps "Text SkipperCast" on skippercast.com, which opens their messaging app with a message to send. We reply to what they ask: sea and weather conditions for a trip, current fishing rules with a link to the official source, recent catch reports, and fish identification from a photo. Charter skippers text their daily catch counts and photos; we confirm the report back to them before it is published. A charter skipper who has agreed in person to send reports may receive one registration invite from us, and a skipper can add a crew member, who receives one text saying so; both texts say how to opt out. A website visitor who asks to continue a conversation by text receives a one-time code. We do not send marketing or promotions. Messages are replies to the person's own texts, a confirmation of their own report, a code they asked for, or the single invite described above.
+> SkipperCast answers fishing questions by text for anglers and charter skippers on the California coast. A person texts our number first, or taps "Text SkipperCast" on skippercast.com, which opens their messaging app with a message to send. We reply to what they ask: sea and weather conditions for a trip, current fishing rules with a link to the official source, recent catch reports, and fish identification from a photo. Charter skippers text their daily catch counts and photos; we confirm the report back to them before it is published. We text only people who have texted us first. We do not send marketing or promotions. Every message is a reply to the person's own text or a confirmation of their own report. Replies are automated and written in English or Spanish, matching the person.
 
 **Sample messages** (variables in brackets)
 
 1. > SkipperCast here. Ask me about conditions, rules or recent catches for [port], or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
 2. > [Port] tomorrow: NW wind 10–15 kt, rising to 20 kt after 1 pm; seas 5 ft at 9 seconds. Morning looks best. Current rules: skippercast.com/ports/[port]
 3. > Got it: [boat], [date], [anglers] anglers, [count] rockfish, [count] lingcod. Reply Y to publish or send a correction.
-4. > Your SkipperCast code is [6 digits]. If you didn't ask for it, ignore this text.
 
 **Opt-in (how people consent)**
 
-> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com or our Instagram, which opens their messaging app with a pre-filled message they choose to send. A website visitor can also type their own number into skippercast.com to continue a chat by text; they receive one code and must type it back. Our first reply says who we are, that message and data rates may apply, and how to get help or stop. A charter skipper who agrees in person to send reports, or a crew member a skipper adds, receives one text naming SkipperCast (and the skipper and boat, for crew), with STOP instructions, and gets nothing more unless they reply.
+> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com, which opens their messaging app with a pre-filled message they choose to send. Beside the link the site says that replies are automated, message frequency varies, message and data rates may apply, how to use STOP and HELP, and that texters must be 18 or older, with links to the terms and privacy pages. Our first reply says who we are, that message and data rates may apply, and how to get help or stop. We never collect numbers any other way.
 
 **Opt-out and help keywords**
 
@@ -154,7 +154,7 @@ Paste-ready text for the brand and campaign forms (step 0). Keep the wording tru
 
 **Message flow summary**
 
-> 1. A person texts SkipperCast or taps a Text SkipperCast link that opens their messaging app with a pre-filled message. 2. SkipperCast replies with an introduction, "Msg & data rates may apply", and HELP/STOP instructions. 3. Each later message from us answers a message they sent, confirms a catch report they sent, or is a one-time code they requested. Message frequency varies with how often they text. 4. STOP ends all messages immediately; START resumes. HELP returns a description of the service and how to reach us.
+> 1. A person texts SkipperCast or taps a Text SkipperCast link that opens their messaging app with a pre-filled message. 2. SkipperCast replies with an introduction, "Msg & data rates may apply", and HELP/STOP instructions. 3. Each later message from us answers a message they sent, or confirms a catch report they sent. Message frequency varies with how often they text. 4. STOP ends all messages immediately; START resumes. HELP returns a description of the service and how to reach us.
 
 ### HELP and STOP wording
 
