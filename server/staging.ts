@@ -151,10 +151,11 @@ export interface ProductionWorker {
 interface OwnersBody {owners?: unknown[]; owner?: unknown; slot?: unknown}
 const ownersOf = (body: unknown): unknown[] => { const {owners, owner} = (body ?? {}) as OwnersBody; return Array.isArray(owners) ? owners : [owner]; };
 /**
- * Production's consumer, watched from outside: a made-up person counts as checked when the message with his name was
- * acknowledged and he wasn't sent on or sent again. One row a person and quarter hour in staging_checks (seed.sql),
- * the proof that nobody is left out. Never a reason for a check to fail.
+ * Production's consumer, watched from outside, for one made-up person with one trip: the quarter hour is written down
+ * when the message with his name was acknowledged and he wasn't sent on or sent again. The app leaves a trip out by
+ * itself only outside its watch, so scripts/staging/seed.sql counts no row outside those 72 hours. Never a reason for a check to fail.
  */
+const CLOCK = 'staging-clock';
 async function watchedQueue(production: ProductionWorker, batch: MessageBatch<never>, env: Env): Promise<void> {
   const checked: {owner: unknown; slot: unknown}[] = [], again = new Set<unknown>(), queue = env.TRIP_QUEUE as Queue<unknown> | undefined;
   const sending = queue && {send: (body: unknown, options?: QueueSendOptions) => queue.send(body, options),
@@ -164,7 +165,7 @@ async function watchedQueue(production: ProductionWorker, batch: MessageBatch<ne
   // The consumer tells its two queues apart by production's names (server/trip-queue.ts).
   await production.queue({queue: batch.queue.replace(/-staging$/, ''), messages, metadata: batch.metadata,
     ackAll: () => batch.ackAll(), retryAll: (options?: QueueRetryOptions) => batch.retryAll(options)} as unknown as MessageBatch<never>, {...env, ...sending && {TRIP_QUEUE: sending}} as Env);
-  const rows = checked.filter(row => typeof row.owner === 'string' && row.owner.startsWith('staging-') && !again.has(row.owner) && typeof row.slot === 'string');
+  const rows = checked.filter(row => row.owner === CLOCK && !again.has(CLOCK) && typeof row.slot === 'string');
   // The dead-letter queue is acknowledged too, and nobody was checked there.
   if (rows.length && env.DB && !batch.queue.includes('-dlq')) await env.DB.prepare("INSERT OR IGNORE INTO staging_checks(owner,slot,at) SELECT json_extract(value,'$.owner'),json_extract(value,'$.slot'),? FROM json_each(?)")
     .bind(new Date().toISOString(), JSON.stringify(rows)).run().catch(() => console.error('A trip check was not counted'));

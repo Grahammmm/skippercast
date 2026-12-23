@@ -180,7 +180,7 @@ test("the timer and both queues reach the production code under production's que
   assert.ok(asked.every(a => Object.keys(a.env).length === 0));
 });
 
-test('a made-up person counts as checked once a quarter hour, and only when the check went through', {skip: sqliteUnavailable || false}, async () => {
+test('the clock person is written down once a quarter hour, and only when the check went through', {skip: sqliteUnavailable || false}, async () => {
   const {sql, db} = advisorDatabase(); sql.exec(readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'));
   const sent = [], TRIP_QUEUE = {async sendBatch(list) { sent.push(...list); }};
   const slot = '2026-12-23T08:00:00.000Z', later = '2026-12-23T08:15:00.000Z';
@@ -190,18 +190,35 @@ test('a made-up person counts as checked once a quarter hour, and only when the 
   };
   const rows = () => sql.prepare('SELECT owner,slot FROM staging_checks ORDER BY owner,slot').all().map(r => [r.owner, r.slot]);
   const all = async batch => { for (const m of batch.messages) { assert.equal(m.attempts, 2); m.ack(); } };
-  // A tester's own passkey person is never written down. The same quarter hour twice is one.
+  // Nobody else is written down: only his one trip fits one message. The same quarter hour twice is one.
   assert.deepEqual(await run(all, [{owners: ['staging-clock', 'a-tester'], slot}, {owners: ['staging-clock'], slot}, {owner: 'staging-person-1', slot}]), ['ack', 'ack', 'ack']);
-  assert.deepEqual(rows(), [['staging-clock', slot], ['staging-person-1', slot]]);
+  assert.deepEqual(rows(), [['staging-clock', slot]]);
   // Retried, sent again alone, or on the dead-letter queue: not checked.
   assert.deepEqual(await run(async batch => { batch.messages[0].retry(); }, [{owners: ['staging-clock'], slot: later}]), ['retry']);
   await run(async (batch, env) => { await env.TRIP_QUEUE.sendBatch([{body: {owners: ['staging-clock'], slot: later, tried: 2}}]); batch.messages[0].ack(); }, [{owners: ['staging-person-2', 'staging-clock'], slot: later}]);
   assert.deepEqual(sent.map(m => m.body.owners), [['staging-clock']], 'it is really sent');
-  await run(all, [{owners: ['staging-person-3'], slot: later}], {queue: QUEUES[1]});
-  await assert.rejects(run(async batch => { batch.messages[0].ack(); throw Error('stopped'); }, [{owners: ['staging-person-3'], slot: later}]), /stopped/);
-  assert.deepEqual(rows(), [['staging-clock', slot], ['staging-person-1', slot], ['staging-person-2', later]]);
+  await run(all, [{owners: ['staging-clock'], slot: later}], {queue: QUEUES[1]});
+  await assert.rejects(run(async batch => { batch.messages[0].ack(); throw Error('stopped'); }, [{owners: ['staging-clock'], slot: later}]), /stopped/);
+  assert.deepEqual(rows(), [['staging-clock', slot]]);
   // The count is no reason for a check to fail.
   assert.deepEqual(await run(all, [{owners: ['staging-clock'], slot: later}], {DB: {prepare: () => ({bind: () => ({run: async () => { throw Error('full'); }})})}}), ['ack']);
+});
+
+test('the clock test counts against the 288 quarter hours known beforehand', {skip: sqliteUnavailable || false}, () => {
+  const {sql} = advisorDatabase(); sql.exec(readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'));
+  const stands = () => ({...sql.prepare('SELECT * FROM staging_clock').get()}), text = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+  assert.deepEqual([stands().over, stands().checked, stands().first_missing], [0, 0, null], 'its watch begins later');
+  // The start is at 7 in the morning, Pacific: 15:00 UTC. Move it so that the watch is over.
+  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), start = Date.parse(`${day}T15:00:00Z`), first = start - 72 * 3600000, slot = n => new Date(first + n * 900000).toISOString();
+  sql.prepare("UPDATE trips SET date=? WHERE id='staging-clock-1'").run(day);
+  const add = n => sql.prepare("INSERT INTO staging_checks VALUES('staging-clock',?,'x')").run(slot(n));
+  for (let n = 1; n < 287; n++) if (n !== 100) add(n);
+  // Before the watch, after the start and somebody else's: none of them counts.
+  add(-1); add(288); sql.prepare("INSERT INTO staging_checks VALUES('staging-person-1',?,'x')").run(slot(0));
+  assert.deepEqual(stands(), {over: 288, checked: 285, first_missing: text(first), starts: text(first)});
+  add(0); assert.deepEqual([stands().checked, stands().first_missing], [286, text(first + 100 * 900000)]);
+  add(100); assert.deepEqual([stands().checked, stands().first_missing], [287, text(first + 287 * 900000)], 'the last one is missed too');
+  add(287); assert.deepEqual([stands().over, stands().checked, stands().first_missing], [288, 288, null]);
 });
 
 test('the seed is made-up people and trips a skipper could save, and running it again only moves the dates', {skip: sqliteUnavailable || false}, () => {

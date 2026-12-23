@@ -136,5 +136,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           node scripts/staging/account.mjs computing
-          # Checks and quarter hours are the same number when nobody was left out.
-          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --command "SELECT owner, count(*) AS checks, CAST(round((julianday(max(slot))-julianday(min(slot)))*96)+1 AS INTEGER) AS quarter_hours, min(slot) AS first, max(slot) AS last FROM staging_checks GROUP BY owner"
+          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --command "SELECT * FROM staging_clock"
