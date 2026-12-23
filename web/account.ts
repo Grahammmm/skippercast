@@ -9,6 +9,7 @@
 import {signal} from '@preact/signals';
 import {language, t, type Language} from './i18n.ts';
 import {accountOptions} from './account-copy.ts';
+import type {Say} from './app/TripAlerts.tsx';
 
 /** dist/account.js's key: after sign in or close it restores this hash. */
 export const RETURN_KEY = 'skippercast-account-return';
@@ -35,6 +36,20 @@ export function readAdmin(data: unknown, ok = true): boolean {
   const d = data as {signIn?: unknown; signedIn?: unknown; is_admin?: unknown} | null;
   return ok && !!d && typeof d === 'object' && !!d.signIn && !!d.signedIn && d.is_admin === true;
 }
+/**
+ * The answer to a Save or a deletion in the alerts sheet that came when its sheet was gone: said once, to the same person, by the
+ * open or next sheet. In this page only. A trip that was deleted has no words: the sheet only reads the list again.
+ * `user: null`: the page before this one deleted an account and nobody had read so. That is for a signed-out sheet only.
+ */
+export const kept = signal<{user: string | null | undefined; say: Say} | null>(null);
+export const DELETED: Say = {id: 'alerts.status.deleted'};
+/** Written just before that reload: one plain mark, with nothing about the person. It leaves storage here, as the next page starts. */
+export const DELETED_KEY = 'skippercast-account-deleted-v1';
+try {
+  if (sessionStorage.getItem(DELETED_KEY)) { sessionStorage.removeItem(DELETED_KEY); kept.value = {user: null, say: DELETED}; }
+} catch { /* storage blocked, or no browser */ }
+/** Someone is signed in: the deletion before this page is not theirs, nor anyone's after them. */
+export const dropDeleted = (): void => { if (kept.peek()?.user === null) kept.value = null; };
 let sessionRequest: Promise<Session> | null = null;
 let sessionGeneration = 0;
 
@@ -69,6 +84,7 @@ export function refreshSession(fetchFn: typeof fetch = fetch): Promise<Session> 
       return readSession(data, response.ok);
     } catch { return {state: 'offline'}; }
   })().then(next => {
+    if (next.state === 'signed-in') dropDeleted();
     if (generation === sessionGeneration) { session.value = next; sessionAdmin.value = admin && next.state === 'signed-in'; }
     return next;
   }).finally(() => {

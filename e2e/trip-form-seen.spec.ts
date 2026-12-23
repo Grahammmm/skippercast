@@ -547,21 +547,82 @@ for (const request of ['save', 'trip', 'account'] as const) for (const ok of [tr
   });
 }
 
-test('a finished account deletion crosses the reload as one plain mark, for the signed-out sheet only', async ({page, v2}) => {
-  const {close, open, start, end, status, who, deleted} = await answers(page, v2);
+// The session can be gone before the deletion's answer: the sheet that opened then is a signed-out one.
+test("one answer: the account's deletion, yes, sheet closed and open again, already signed out", async ({page, v2}) => {
+  const {close, open, start, end, status, who, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
+  await start.account();
+  await close();
+  who.id = null;
+  await open();
+  await expect(status).toBeEmpty();
+  await end('account', true);
+  await expect(status).toHaveText(deleted);
+  expect(await seen(status)).toBe('seen');
+  await page.waitForTimeout(700); // time to read it
+  await expect(status).toHaveText(deleted, {timeout: 1});
+  await loaded;
+  await open();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+});
+
+test("one answer: the account's deletion, no, sheet closed and open again, already signed out", async ({page, v2}) => {
+  const {close, open, start, end, status, who} = await answers(page, v2);
+  await start.account();
+  await close();
+  who.id = null;
+  await open();
+  await end('account', false);
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty(); // nobody is signed in: the reason waits for the person who asked
+  await close();
+  who.id = 'made-up-1';
+  await open();
+  await expect(status).toHaveText('Account kept');
+});
+
+test('the mark of a finished account deletion is out of storage as soon as the reloaded page starts', async ({page, v2}) => {
+  const {close, open, start, end, status, deleted} = await answers(page, v2);
   const stored = () => page.evaluate(() => JSON.stringify({...sessionStorage}));
-  const before = await stored(), loaded = page.waitForEvent('load');
+  // What the reloaded page finds, before any of its own code.
+  await page.addInitScript(() => { (window as unknown as {found: string}).found = JSON.stringify({...sessionStorage}); });
+  const before = JSON.parse(await stored()), loaded = page.waitForEvent('load');
   await start.account();
   await close();
   await end('account', true);
   await loaded;
-  expect(JSON.parse(await stored())).toEqual({...JSON.parse(before), 'skippercast-account-deleted-v1': '1'});
-  // Someone is signed in when the next sheet opens: it is not their account, and the mark goes.
-  who.id = 'made-up-2';
+  expect(JSON.parse(await page.evaluate(() => (window as unknown as {found: string}).found))).toEqual({...before, 'skippercast-account-deleted-v1': '1'});
+  await expect.poll(async () => JSON.parse(await stored())).toEqual(before);
+  await open(); // and still said, from that page's memory
+  await expect(status).toHaveText(deleted);
+});
+
+for (const how of ['loads the page signed in and out again', 'is signed in when the page starts', 'is signed in when a sheet opens', 'is signed in when a sheet opens without its region'] as const) test(`a finished account deletion is not said after someone else ${how}`, async ({page, v2}) => {
+  const {close, open, start, end, status, who, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
+  const trigger = page.locator('.app-account-top-trigger');
+  await start.account();
+  await close();
+  await end('account', true);
+  if (how === 'is signed in when the page starts') who.id = 'made-up-2';
+  if (how === 'is signed in when a sheet opens without its region') await page.route('**/regions/morro-bay/region.json', r => r.fulfill({status: 503, body: ''}));
+  await loaded;
+  if (how === 'loads the page signed in and out again') {
+    for (who.id of ['made-up-2', null]) { await page.reload(); await expect(trigger).toHaveAttribute('title', who.id ? 'Skipper' : say('accountMenu.signIn', 'en')); }
+  } else if (how === 'is signed in when the page starts') await expect(trigger).toHaveAttribute('title', 'Skipper');
+  else {
+    await expect(trigger).toHaveAttribute('title', say('accountMenu.signIn', 'en'));
+    who.id = 'made-up-2';
+    if (how === 'is signed in when a sheet opens') { await open(); await page.waitForTimeout(300); await expect(status).toBeEmpty(); }
+    else {
+      await menu(page, say('accountMenu.alertsAction', 'en'));
+      await expect(page.locator('#trip-alerts')).toHaveText(say('alerts.err.region', 'en'));
+    }
+    await close();
+  }
+  who.id = null;
   await open();
   await page.waitForTimeout(300);
   await expect(status).toBeEmpty();
-  expect(await stored()).not.toContain('account-deleted');
   await expect(page.getByText(deleted)).toHaveCount(0);
 });
 
@@ -582,17 +643,17 @@ test('a sheet opened between the account deletion and the reload says it, with t
 });
 
 for (const how of ['blocked', 'full'] as const) test(`${how} storage stops neither the account deletion nor the reload`, async ({page, v2, pageErrors}) => {
-  const {close, open, start, end, status, deleted} = await answers(page, v2);
-  await page.evaluate(kind => {
+  const {close, open, start, end, status} = await answers(page, v2);
+  const refuse = (kind: string) => {
     if (kind === 'blocked') Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('Denied', 'SecurityError'); }});
     else Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
-  }, how);
+  };
+  await page.evaluate(refuse, how);
+  await page.addInitScript(refuse, how); // the reloaded page starts all the same
   const loaded = page.waitForEvent('load');
   await start.account();
   await close();
-  await open();
   await end('account', true);
-  await expect(status).toHaveText(deleted); // and not the storage's own error
   await loaded;
   await open();
   await expect(status).toBeEmpty();

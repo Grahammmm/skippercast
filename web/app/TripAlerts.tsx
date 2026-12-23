@@ -22,6 +22,7 @@ import {language, t, type Language, type StringId} from '../i18n.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
 import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
+import {DELETED, DELETED_KEY, dropDeleted, kept} from '../account.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import {briefAlertPrefill} from './brief-alert-prefill.ts';
 import {TripForm, type FoundProblem} from './TripForm.tsx';
@@ -35,7 +36,7 @@ type SessionAnswer = {signedIn?: boolean; user?: {id?: string} | null; signIn?: 
 type TripRegion = RegionAlerts & RulesRegion;
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
-type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {literal: string} | null;
+export type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {literal: string} | null;
 type Loaded =
   | {state: 'loading'} | {state: 'error'; say: Say} | {state: 'offline'} | {state: 'disabled'}
   | {state: 'signed-out'; href: string}
@@ -45,23 +46,12 @@ type Loaded =
 const deletingAccount = signal(false);
 /** A Save or a trip's deletion is on its way. Of these and the account's deletion one runs at a time, so no answer takes another's place. */
 const sendingTrip = signal(false);
-/** The answer of one of those three that came when its sheet was gone: said once, to the same person, by the next sheet. In this page only.
- *  A trip that was deleted has no words: the next sheet only reads the list again. */
-const kept = signal<{user: string | undefined; say: Say} | null>(null);
-/** The account is deleted and nobody has read so: the page reloads, so this one plain mark, with nothing about the person, waits in the tab. */
-const DELETED_KEY = 'skippercast-account-deleted-v1';
 let reloading: ReturnType<typeof setTimeout> | undefined;
-/** Leaves time to read the answer. */
-const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => location.reload(), 1200); };
-/** Whether the mark was there; it is gone now. Read in the page that is still to reload, the reload waits for the reader. */
-const takeDeleted = (): boolean => {
-  try {
-    if (!sessionStorage.getItem(DELETED_KEY)) return false;
-    sessionStorage.removeItem(DELETED_KEY);
-  } catch { return false; /* storage blocked */ }
-  if (deletingAccount.peek()) reloadSoon();
-  return true;
-};
+/** After the account's deletion. Leaves time to read the answer; if nobody has, the next page is told (web/account.ts). */
+const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => {
+  if (kept.peek()?.say === DELETED) try { sessionStorage.setItem(DELETED_KEY, '1'); } catch { /* storage blocked or full */ }
+  location.reload();
+}, 1200); };
 /** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
 const ownLength = (): string => {
   const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
@@ -87,6 +77,7 @@ async function load(regionId: string): Promise<Loaded> {
     const href = signInHref(session.signIn);
     return href ? {state: 'signed-out', href} : {state: 'disabled'};
   }
+  dropDeleted();
   const response = await sharedFetch(`regions/${encodeURIComponent(regionId)}/region.json`);
   if (!response.ok) return {state: 'error', say: {id: 'alerts.err.region'}};
   return {state: 'signed-in', session, region: await response.json() as TripRegion};
@@ -94,7 +85,12 @@ async function load(regionId: string): Promise<Loaded> {
 
 function SignedOut({href}: {href: string}) {
   const lang = language.value, line = useRef<HTMLParagraphElement>(null), [deleted, setDeleted] = useState(false);
-  useEffect(() => { if (line.current?.closest('dialog[open]') && takeDeleted()) setDeleted(true); }, []);
+  useEffect(() => {
+    if (kept.value?.say !== DELETED || !line.current?.closest('dialog[open]')) return;
+    kept.value = null;
+    setDeleted(true);
+    if (deletingAccount.peek()) reloadSoon();
+  }, [kept.value]);
   return (
     <>
       <details class="insight-card" open>
@@ -414,12 +410,12 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
   useEffect(() => {
     if (!sheetOpen()) return;
-    takeDeleted(); // said below, or it was the account before this one
     const last = kept.value;
     if (!last) return;
     kept.value = null;
     if (last.user !== session.user?.id) return;
     if (last.say) settle(last.say);
+    if (last.say === DELETED) reloadSoon();
     void refresh(last.say ? () => {} : fail); // the list may have been read before the trip was saved or deleted
   }, [kept.value]);
   const exportRecords = async () => {
@@ -455,9 +451,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setConfirming(false);
     try {
       await api('privacy', {method: 'DELETE'});
+      settle(DELETED);
       reloadSoon();
-      if (!sheetOpen()) try { sessionStorage.setItem(DELETED_KEY, '1'); } catch { /* storage blocked or full */ }
-      settle({id: 'alerts.status.deleted'});
     } catch (error) {
       privacyWork.current = null;
       deletingAccount.value = false;
