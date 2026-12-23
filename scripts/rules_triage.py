@@ -14,8 +14,10 @@ pull request and the normal review.
     python scripts/rules_triage.py --archive var/rules-archive [--reader 'some-model-cli --file {prompt}']
 """
 import argparse
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from difflib import unified_diff
+import fcntl
 import json
 from pathlib import Path
 import re
@@ -74,14 +76,35 @@ def fetch_receipt(region, now):
     return Client(now).get(f'{FEED}/regions/{region}/regulations-health.json', as_json=True)
 
 
+@contextmanager
+def _one_run(archive):
+    """One run at a time on an archive: a second one waits, then sees what the first wrote."""
+    archive.mkdir(parents=True, exist_ok=True)
+    with open(archive / '.lock', 'w') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def _whole(target):
+    """A folder to fill that appears at ``target`` only once it is complete; a stopped run leaves nothing there."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    building = Path(tempfile.mkdtemp(prefix='.building-', dir=target.parent))
+    try:
+        yield building
+        building.rename(target)
+    finally:
+        if building.exists():
+            shutil.rmtree(building)
+
+
 def _keep(archive, watch, source_id, fetch, now):
     with tempfile.TemporaryDirectory() as folder:
         digest = fetch(watch, source_id, Path(folder), now)
-        if digest:
-            target = archive / 'pages' / digest
-            target.mkdir(parents=True, exist_ok=True)
-            for saved in Path(folder).glob(source_id + '.*'):
-                shutil.copyfile(saved, target / ('page' + saved.suffix))
+        if digest and not (archive / 'pages' / digest).is_dir():
+            with _whole(archive / 'pages' / digest) as target:
+                for saved in Path(folder).glob(source_id + '.*'):
+                    shutil.copyfile(saved, target / ('page' + saved.suffix))
     return digest
 
 
@@ -123,14 +146,15 @@ def read_state(jurisdictions, receipt, now):
                 continue
             row = documents.setdefault(spec['url'], {
                 'watch': jurisdiction['watches'][source_id], 'source_id': source_id, 'approved': set(),
-                'changed': set(), 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
+                'changed': {}, 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
             approved = spec.get('approved_content_sha256')
             if approved:
                 row['approved'].add(approved)
                 if check['status'] == 'unchanged':
                     row['matching'].add(approved)  # today's page is the approved one, so it can be copied
             if check['status'] == 'changed' and check.get('content_sha256') != approved:
-                row['changed'].add(check['content_sha256'])
+                # Each jurisdiction's own reviewed copy: two may have approved different versions of one page.
+                row['changed'].setdefault(check['content_sha256'], {})[ident] = approved
                 row['used_by'].append(f'{ident}:{source_id}')
                 row['affected'] |= affected.get(source_id, set())
                 row['registries'].append(registry)
@@ -161,12 +185,24 @@ def _records(row):
                                 ensure_ascii=False) for key, where in cited.items())
 
 
-def _prompt(url, row, old, latest):
-    if old is not None and latest is not None:
-        heading = 'DIFFERENCE FROM THE REVIEWED PAGE TO TODAY (- reviewed, + today):'
-        text = _diff(old, latest)
-    else:
-        heading, text = "TODAY'S PAGE (no copy of the reviewed page is held):", latest or '(no text could be extracted)'
+def _versions(archive, approvals):
+    """The reviewed copies to compare with, as (approved hash, text or None, jurisdictions that approved it)."""
+    by_hash = {}
+    for ident, approved in sorted(approvals.items()):
+        by_hash.setdefault(approved, []).append(ident)
+    return [(approved, _text(archive, approved), who) for approved, who in by_hash.items()]
+
+
+def _prompt(url, row, versions, latest):
+    parts = []
+    for _, old, who in versions:
+        if old is not None and latest is not None:
+            parts.append((f"DIFFERENCE FROM THE PAGE {', '.join(who)} REVIEWED TO TODAY (- reviewed, + today):", _diff(old, latest)))
+    missing = [ident for _, old, who in versions if old is None for ident in who]
+    if missing or latest is None:
+        label = f"TODAY'S PAGE (no copy of the reviewed page is held for {', '.join(missing)}):" if missing else "TODAY'S PAGE:"
+        parts.append((label, latest or '(no text could be extracted)'))
+    heading, text = parts[0][0], '\n\n'.join([parts[0][1], *(f'{title}\n{body}' for title, body in parts[1:])])
     if len(text) > PAGE_LIMIT:
         text = text[:PAGE_LIMIT] + '\n[cut off here: say so in "why" and do not conclude that nothing changed]'
     return PROMPT.format(url=url, heading=heading, text=text, records=_records(row))
@@ -178,6 +214,8 @@ def check_answer(answer, latest):
     proposal = json.loads(answer[start:end + 1])
     if not isinstance(proposal.get('rule_change'), bool) or not isinstance(proposal.get('changes'), list):
         raise ValueError('answer lacks rule_change or changes')
+    if not all(isinstance(c, dict) and all(isinstance(v, str) for v in c.values()) for c in proposal['changes']):
+        raise ValueError('a change is not an object of text fields')
     page = ' '.join((latest or '').split())
     for change in proposal['changes']:
         quote = ' '.join(str(change.get('quote') or '').split())
@@ -233,6 +271,11 @@ def review_due(jurisdictions, now):
 
 
 def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None):
+    with _one_run(archive):
+        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader)
+
+
+def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
     fetched, bundles = 0, []
     for url, row in sorted(documents.items()):
@@ -244,26 +287,31 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
                 problems.append(f'{url}: could not be fetched for its copy')
         for digest in sorted(new):
             if not (archive / 'pages' / digest).is_dir():
-                continue  # the page moved on since the receipt; tomorrow's receipt names the new copy
-            old = next((t for t in (_text(archive, d) for d in sorted(row['approved'])) if t is not None), None)
+                # Once, this is a page that moved on after the daily check. Every day, it is a change nobody would see.
+                problems.append(f'{url}: the page no longer matches the daily check; no bundle yet, tried again next run')
+                continue
+            versions = _versions(archive, row['changed'][digest])
             latest = _text(archive, digest)
             folder = archive / 'proposals' / digest[:16]
-            folder.mkdir(parents=True)
-            if old is not None:
-                (folder / 'old.txt').write_text(old)
-            if latest is not None:
-                (folder / 'new.txt').write_text(latest)
-            if old is not None and latest is not None:
-                (folder / 'diff.txt').write_text(_diff(old, latest) + '\n')
             meta = {'url': url, 'content_sha256': digest, 'used_by': sorted(set(row['used_by'])),
-                    'affected': sorted(row['affected']), 'approved_copy': old is not None,
+                    'affected': sorted(row['affected']), 'approved_copy': all(old is not None for _, old, _ in versions),
+                    'without_approved_copy': sorted(i for _, old, who in versions if old is None for i in who),
                     'found_at': now.isoformat(timespec='seconds')}
-            page = _html(archive, digest)
-            if row['source_id'] == cdfw_groundfish.SOURCE_ID and page:
-                meta['groundfish_tables'] = {r['jurisdiction_id']: cdfw_groundfish.assess(r, page)
-                                             for r in row['registries']}
-            (folder / 'prompt.md').write_text(_prompt(url, row, old, latest))
-            atomic_json(folder / 'meta.json', meta, indent=2)
+            with _whole(folder) as building:
+                for approved, old, _ in versions:
+                    suffix = '' if len(versions) == 1 else '-' + str(approved)[:16]
+                    if old is not None:
+                        (building / f'old{suffix}.txt').write_text(old)
+                        if latest is not None:
+                            (building / f'diff{suffix}.txt').write_text(_diff(old, latest) + '\n')
+                if latest is not None:
+                    (building / 'new.txt').write_text(latest)
+                page = _html(archive, digest)
+                if row['source_id'] == cdfw_groundfish.SOURCE_ID and page:
+                    meta['groundfish_tables'] = {r['jurisdiction_id']: cdfw_groundfish.assess(r, page)
+                                                 for r in row['registries']}
+                (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
+                atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))
     calls, proposals = 0, []
     if reader:

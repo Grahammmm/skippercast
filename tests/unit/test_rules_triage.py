@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import threading
+import time
 
 import pytest
 
@@ -168,3 +170,70 @@ def test_a_stopped_daily_job_or_a_missing_receipt_is_a_problem_not_a_quiet_day(t
     def gone(region, now):
         raise OSError('offline')
     assert run(official, tmp_path, gone)['problems'] == ['morro-bay: receipt unreadable (OSError)']
+
+
+def test_each_jurisdiction_is_compared_with_the_copy_it_approved(tmp_path):
+    older = 'Season opens March 1.\n'
+    jurisdictions = deepcopy(JURISDICTIONS)
+    second = deepcopy(jurisdictions[0])
+    second[2].update(jurisdiction_id='california-northern', reviewed_regions=[{'id': 'crescent-city'}],
+                     sources={'rules-area': {'url': URL, 'approved_content_sha256': sha(older)}})
+    jurisdictions.append(('california-northern', second[1], second[2]))
+    held = tmp_path / 'pages' / sha(older)
+    held.mkdir(parents=True)
+    (held / 'page.txt').write_text(older)
+    official = Official(NEW)
+    triage(jurisdictions, tmp_path, NOW, official.receipt, official.fetch, pause=lambda seconds: None)
+    bundle = tmp_path / 'proposals' / sha(NEW)[:16]
+    assert '-Season opens March 1.' in (bundle / f'diff-{sha(older)[:16]}.txt').read_text()
+    assert not (bundle / f'diff-{sha(OLD)[:16]}.txt').exists()
+    prompt = (bundle / 'prompt.md').read_text()
+    assert 'PAGE california-northern REVIEWED' in prompt and 'no copy of the reviewed page is held for california-central' in prompt
+    meta = json.loads((bundle / 'meta.json').read_text())
+    assert meta['approved_copy'] is False and meta['without_approved_copy'] == ['california-central']
+
+
+def test_a_page_that_no_longer_matches_the_receipt_is_reported_and_tried_again(tmp_path):
+    official = Official(NEW)
+
+    def moved(watch, source_id, folder, now):
+        (folder / (source_id + '.txt')).write_text('Season opens June 1.\n')
+        return sha('Season opens June 1.\n')
+    first = triage(JURISDICTIONS, tmp_path, NOW, official.receipt, moved, pause=lambda seconds: None)
+    assert first['new_bundles'] == [] and 'no longer matches the daily check' in first['problems'][0]
+    assert len(run(official, tmp_path)['new_bundles']) == 1
+
+
+@pytest.mark.parametrize('changes', ['[null]', '["text"]', '[{"quote": 3}]'])
+def test_a_malformed_change_is_a_reading_failure_not_a_crash(tmp_path, changes):
+    result = run(Official(NEW), tmp_path, reader=lambda prompt: '{"rule_change": true, "changes": ' + changes + '}')
+    assert result['proposals'] == [] and 'reading failed (ValueError)' in result['problems'][0]
+
+
+def test_a_run_stopped_while_writing_leaves_no_bundle_and_the_next_one_makes_it(tmp_path, monkeypatch):
+    official = Official(NEW)
+
+    def full_disk(*args, **kwargs):
+        raise OSError('no space left')
+    with monkeypatch.context() as patched:
+        patched.setattr('scripts.rules_triage.atomic_json', full_disk)
+        with pytest.raises(OSError):
+            run(official, tmp_path)
+    assert list((tmp_path / 'proposals').iterdir()) == []
+    [folder] = run(official, tmp_path)['new_bundles']
+    assert (Path(folder) / 'prompt.md').is_file() and (Path(folder) / 'meta.json').is_file()
+
+
+def test_two_runs_at_once_ask_about_a_change_once(tmp_path):
+    official, asked, results = Official(NEW), [], []
+
+    def slow(prompt):
+        asked.append(prompt)
+        time.sleep(0.3)
+        return '{"rule_change": false, "changes": []}'
+    threads = [threading.Thread(target=lambda: results.append(run(official, tmp_path, reader=slow))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert len(asked) == 1 and sorted(r['model_calls'] for r in results) == [0, 1]
