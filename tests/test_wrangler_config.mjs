@@ -153,7 +153,7 @@ test('queues are added only when ENABLE_QUEUES is "true" (any case), and their b
   const [main, dlq] = config.queues.consumers;
   assert.equal(main.queue, 'skippercast-trip-checks');
   assert.equal(main.dead_letter_queue, 'skippercast-trip-checks-dlq');
-  assert.equal(main.max_batch_size, 25);
+  assert.equal(main.max_batch_size, 1);
   assert.equal(main.max_retries, 3);
   assert.equal(dlq.queue, 'skippercast-trip-checks-dlq');
   const env = readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8');

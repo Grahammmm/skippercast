@@ -9,12 +9,20 @@ export const trips=sqliteTable('trips',{
   lastAssessment:text('last_assessment'),finalDeliveredAt:text('final_delivered_at'),
   // Saved boat when the trip was saved (dist/boat-handling.js factors); null = reference boat.
   boatName:text('boat_name'),boatSea:real('boat_sea'),boatWind:real('boat_wind'),boatChopPeriod:real('boat_chop_period'),
+  // Feet, for the length a Coast Guard restriction names (server/bar-report.ts); null = not given, so every length counts.
+  boatLengthFt:real('boat_length_ft'),
   // The planned trip (server/trips.ts validateTripPlan): where it launches, the
   // target species beyond the primary one, and the JSON plan of spots, legs, the
   // window and the exports taken. Null on trips saved before the planner.
   launchPoint:text('launch_point'),targets:text('targets'),plan:text('plan'),
   status:text('status').notNull().default('planned'),updatedAt:text('updated_at'),
-},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
+  // 0026: how they go (server/trip-zones.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
+  travelMode:text('travel_mode'),
+  // 0027: the random id of the trip's page, /t/<id> (server/trip-page.ts). Made when a link is first asked for.
+  pageId:text('page_id'),
+  // 0027: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
+  pageKept:text('page_kept'),
+},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
 export const catchLog=sqliteTable('catch_log',{
@@ -29,6 +37,12 @@ export const savedSpots=sqliteTable('saved_spots',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),name:text('name').notNull(),
   lat:real('lat').notNull(),lon:real('lon').notNull(),note:text('note'),createdAt:text('created_at').notNull(),
 },t=>[index('saved_spots_owner').on(t.owner,t.createdAt)]);
+// The Coast Guard's bar report, one row per bar (server/bar-report-read.ts): the newest report and the one whose
+// restriction is in force, both JSON, whether the last file lacked our entry, and when our entry was last read.
+export const barReports=sqliteTable('bar_reports',{
+  bar:text('bar').primaryKey(),report:text('report'),restriction:text('restriction'),
+  missing:integer('missing').notNull().default(0),readAt:text('read_at').notNull(),
+});
 export const subscriptions=sqliteTable('subscriptions',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),endpoint:text('endpoint').notNull(),
   p256dh:text('p256dh').notNull(),auth:text('auth').notNull(),createdAt:text('created_at').notNull(),

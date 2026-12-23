@@ -55,6 +55,8 @@ function intelligence(nowMs,sea={}){
 async function scenario(run,{owners=['alice'],subscribe=true}={}){
   const {sql,adapter}=database(),original=globalThis.fetch,env={DB:adapter,...await vapid()};
   const state={sea:{},tides:TIDES,push:201,now:T0,fetched:[],pushes:0};
+  // The Coast Guard's file was read and restricts nothing: a report never read would hold the trip (tests/test_trip_clock_bar.mjs).
+  sql.prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,NULL,0,?)').run('morro-bay',JSON.stringify({at:T0,status:'No Restrictions',restrictions:null}),new Date(T0).toISOString());
   for(const owner of owners){
     sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-'+owner,owner,'morro-bay',region.forecast_points[0].id,'reef',DAY,7,13,30,40,20,'2026-11-10T20:00:00.000Z');
     if(subscribe){const k=await pushKeys();sql.prepare('INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?,?)').run('sub-'+owner,owner,PUSH+owner,k.p256dh,k.auth,'2026-11-10T20:00:00.000Z');}
@@ -85,17 +87,18 @@ test('bar_check_trip_delivery_and_cache: appearance, repeat, changed hour, clear
   assert.equal(events()[0].message.includes('Hazard note'),false,'a complete calm window says nothing about the bar');
   assert.equal('hazards' in stored(),false);
   advance();assert.equal((await check()).changes,0,'calm repeat');
-  // 6 ft at 10 s from 07:00 to 13:00 is mid-ebb from 08:00; the numerical status stays within limits
+  // 6 ft at 10 s from 07:00 to 13:00 is mid-ebb from 08:00: the numbers stay inside the limits, and the trip is held
   state.sea=range(7,13,[6,10]);advance();
   const before=stored().checked_at;
   assert.equal((await check()).changes,1);
-  const e1=events();assert.deepEqual(e1.map(x=>x.kind),['initial','update']);
+  const e1=events();assert.deepEqual(e1.map(x=>x.kind),['initial','retraction']);
+  assert.ok(e1[1].message.split('\n')[1]==='ENTRANCE: our estimate reads hazardous at Morro Bay at 8 am. Ask Harbor Patrol or VHF 16.',e1[1].message);
   assert.ok(e1[1].message.includes('\nHazard note: '+HAZARD('8 am')+'\n'),e1[1].message);
-  assert.ok(e1[1].message.includes('\nwithin limits.'),'status is not changed by the bar');
-  assert.deepEqual(stored().hazards,[HAZARD('8 am')]);assert.equal(stored().status,'within limits');assert.deepEqual(stored().issues,[]);
+  assert.ok(e1[1].message.includes("\nWe can't call this trip within your limits.")&&!/within limits/i.test(e1[1].message),'never within while the entrance reads hazardous');
+  assert.deepEqual(stored().hazards,[HAZARD('8 am')]);assert.equal(stored().status,'unverified');assert.deepEqual(stored().issues,[]);
   // the event identity is derived from the persisted material, hazards included
   const s=stored(),material={status:s.status,issues:s.issues,values:Object.fromEntries(Object.entries(s.values).map(([k,v])=>[k,v===null?null:Math.round(v*10)/10])),hazards:s.hazards};
-  assert.equal(e1[1].id,await hash('trip-alice:update:'+before+':'+JSON.stringify(material)));
+  assert.equal(e1[1].id,await hash('trip-alice:retraction:'+before+':'+JSON.stringify(material)));
   advance();assert.equal((await check()).changes,0,'the identical note does not repeat');
   state.sea=range(9,13,[6,10]);advance();
   assert.equal((await check()).changes,1,'a different earliest hour is a change');assert.ok(events().at(-1).message.includes(HAZARD('9 am')));
@@ -119,11 +122,11 @@ test('bar_check_trip_delivery_and_cache: no new request is made for the bar, and
   await check();
   const allowed=u=>u===region.intelligence_feed||u===region.daily_feed||u.startsWith('https://api.weather.gov/alerts/active?zone=');
   const reads=state.fetched.filter(u=>!u.startsWith(PUSH));
-  assert.equal(reads.length,4,'intelligence, daily and the two advisory zones, once per check');
-  assert.ok(reads.every(allowed));assert.equal(new Set(reads).size,4);
+  assert.equal(reads.length,3,'intelligence, daily and the trip’s own alert zone, once per check');
+  assert.ok(reads.every(allowed));assert.equal(new Set(reads).size,3);
   state.sea=range(7,13,[6,10]);advance();state.fetched.length=0;
   await check();
-  assert.equal(state.fetched.filter(u=>!u.startsWith(PUSH)).length,4,'a hazard adds no request');
+  assert.equal(state.fetched.filter(u=>!u.startsWith(PUSH)).length,3,'a hazard adds no request');
   assert.ok(state.fetched.every(u=>allowed(u)||u.startsWith(PUSH)));
 }));
 
@@ -140,14 +143,14 @@ test('bar_check_trip_delivery_and_cache: a push that keeps failing gives distinc
   await check();const base=sql.prepare('SELECT last_assessment FROM trips').get().last_assessment;
   state.push=503;state.sea=range(7,13,[6,10]);advance();
   const first=await check();assert.equal(first.changes,1);assert.equal(first.held,1);
-  const key=()=>events().filter(e=>e.kind==='update').map(e=>e.id);
+  const key=()=>events().filter(e=>e.kind==='retraction').map(e=>e.id);
   assert.equal(key().length,1);assert.equal(sql.prepare('SELECT last_assessment FROM trips').get().last_assessment,base,'held delivery keeps the previous assessment');
   advance();assert.equal((await check()).changes,0,'same input, same key: no second event');assert.equal(key().length,1);
   state.sea=range(9,13,[6,10]);advance();
   assert.equal((await check()).changes,1,'a different earliest hour is a different key');assert.equal(new Set(key()).size,2);
   state.push=201;advance();assert.equal((await check()).delivered,1);
   assert.deepEqual(stored().hazards,[HAZARD('9 am')],'the delivered assessment carries the note');
-  assert.equal(events().filter(e=>e.kind==='update'&&e.message.includes(HAZARD('9 am'))).length,1);
+  assert.equal(events().filter(e=>e.kind==='retraction'&&e.message.includes(HAZARD('9 am'))).length,1);
   advance();assert.equal((await check()).changes,0,'delivered once, quiet afterwards');
 }));
 
@@ -156,7 +159,7 @@ test('bar_check_trip_delivery_and_cache: owners are isolated',()=>scenario(async
   state.sea=range(7,13,[6,10]);advance();
   assert.equal((await check('alice')).changes,1);
   assert.equal(events('bob').length,1,'bob has not been checked since');
-  assert.deepEqual(events('alice').map(e=>e.kind),['initial','update']);
+  assert.deepEqual(events('alice').map(e=>e.kind),['initial','retraction']);
   assert.equal((await check('bob')).changes,1);
   const a=events('alice').at(-1),b=events('bob').at(-1);
   assert.notEqual(a.id,b.id);assert.ok(a.message.includes(HAZARD('8 am'))&&b.message.includes(HAZARD('8 am')));

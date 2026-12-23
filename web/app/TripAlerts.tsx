@@ -163,6 +163,12 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
     const when = e && (at === null ? t('alerts.timeUnavailable', lang) : <time dateTime={e.created_at}>{at}</time>);
     return <><br /><span class="small">{savedTripLimits(trip, lang)} · {e ? <>{eventLine(e, lang)} · {when}</> : t('alerts.noRecent', lang)}</span></>;
   };
+  // A trip more than 72 hours ahead is not checked yet: it shows what the forecast says now.
+  const early = (trip: SavedTrip) => {
+    if (trip.forecast === undefined) return null;
+    const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
+    return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
+  };
   const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
@@ -191,7 +197,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
       <h3>{t('alerts.upcoming', lang)}</h3>
       {rules === 'failed' ? <p class="small" role="status">{t('alerts.rules.failed', lang)}</p> : null}
       {recaps.upcoming.map(trip => {
-        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{standing(trip)}</p>;
+        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{standing(trip)}{early(trip)}</p>;
         const plan = planOf(trip);
         const reading = rules && rules !== 'failed' ? <SavedTripRules trip={trip} rules={rules} lang={lang} now={now} /> : null;
         return plan || reading ? <div key={trip.id}>{row}{reading}{plan}</div> : row;

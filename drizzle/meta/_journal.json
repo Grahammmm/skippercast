@@ -176,6 +176,27 @@
       "when": 1797898832061,
       "tag": "0024_advisor_send_until",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797977018586,
+      "tag": "0025_bar_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797980324697,
+      "tag": "0026_trip_travel_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797986108510,
+      "tag": "0027_trip_page_id",
+      "breakpoints": true
     }
   ]
 }
