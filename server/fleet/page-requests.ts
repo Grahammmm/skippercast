@@ -98,11 +98,15 @@ export async function putBack(db: D1Database, id: string, input: Record<string, 
   if (!boat.removal_requested_at) return {status: 'conflict', error: 'nobody asked for this page to come down'};
   if (boat.asked) return {status: 'conflict', error: 'a request to remove this page is still open: close it first'};
   if (boat.held || boat.profile_status !== 'listed') return {status: 'conflict', error: 'this boat is hidden for another reason; see its own page here'};
-  await db.batch([
-    db.prepare('UPDATE fleet_vessels SET removal_requested_at=NULL,updated_at=? WHERE id=? AND removal_requested_at=?').bind(now, id, boat.removal_requested_at),
-    ...(boat.operator_id ? [db.prepare("INSERT INTO fleet_outreach(id,operator_id,kind,channel,body,status,created_by,created_at) VALUES(?,?,'note',NULL,?,'logged',?,?)")
-      .bind(randomId(), boat.operator_id, `${boat.name}: page put back by hand. ${why}`, by, now)] : []),
-  ]);
+  // Asked again in the write: a legal demand, a hide or a new request can come in between.
+  const still = `EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=? AND v.removal_requested_at=? AND v.profile_status='listed' AND NOT EXISTS (SELECT 1 FROM fleet_page_requests r WHERE r.vessel_id=v.id AND r.kind='remove' AND r.closed_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM fleet_legal_holds h WHERE h.vessel_id=v.id AND h.released_at IS NULL))`, was = [id, boat.removal_requested_at];
+  const done = (await db.batch([
+    ...(boat.operator_id ? [db.prepare(`INSERT INTO fleet_outreach(id,operator_id,kind,channel,body,status,created_by,created_at) SELECT ?,?,'note',NULL,?,'logged',?,? WHERE ${still}`)
+      .bind(randomId(), boat.operator_id, `${boat.name}: page put back by hand. ${why}`, by, now, ...was)] : []),
+    db.prepare(`UPDATE fleet_vessels SET removal_requested_at=NULL,updated_at=? WHERE id=? AND ${still}`).bind(now, id, ...was),
+  ])).at(-1)!;
+  if (!done.meta.changes) return {status: 'conflict', error: 'something about this boat changed just now: look at it again'};
   return {status: 'ok', value: await listRequests(db, now)};
 }
 

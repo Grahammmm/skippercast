@@ -561,6 +561,17 @@ dbTest('an unpin that was on its way when another admin hid the boat leaves the 
   for (const more of [{fields: {operator_id: null}, unpin: ['profile_status']}, {unpin: ['profile_status', 'slug']}]) { assert.equal((await s.admin('POST', `vessels/${A.id}`, more)).status, 400); assert.deepEqual(row(), before); }
 });
 
+dbTest('what comes in while a page is put back wins: a legal demand, a hide, a new request', async t => {
+  for (const [what, bring] of [['a legal demand', s => legalDemand(s.db, A.id, {reason: 'Letter (synthetic)'}, ADMIN, new Date(NOW).toISOString())], ['a hide', async s => { s.sql.prepare("UPDATE fleet_vessels SET profile_status='hidden' WHERE id=?").run(A.id); }],
+    ['a new request', async s => { insert(s.sql, 'fleet_page_requests', {id: 'asked-2', vessel_id: A.id, kind: 'remove', source: 'page', created_at: T0, due_at: T0}); }], ['nothing', async () => {}]]) await t.test(what, async t => {
+    const s = setup(t), {batch} = s.env.DB, state = () => ({at: s.sql.prepare('SELECT removal_requested_at AS at FROM fleet_vessels WHERE id=?').get(A.id).at, notes: s.sql.prepare("SELECT COUNT(*) AS n FROM fleet_outreach WHERE kind='note' AND body LIKE '%put back%'").get().n});
+    s.sql.prepare('UPDATE fleet_vessels SET removal_requested_at=? WHERE id=?').run(T0, A.id);
+    s.env.DB.batch = async list => { s.env.DB.batch = batch; await bring(s); return batch.call(s.env.DB, list); };
+    const r = await s.admin('POST', `vessels/${A.id}/put-back`, {why: 'He asked for it again (synthetic).'}); s.env.DB.batch = batch;
+    assert.deepEqual([r.status, state()], what === 'nothing' ? [200, {at: null, notes: 1}] : [409, {at: T0, notes: 0}], JSON.stringify(r.body).slice(0, 200));
+  });
+});
+
 dbTest('a graphic that was made with a photo of a boat follows that boat, also when the post has other photos by now', async t => {
   const {closedPosts} = await import('../server/fleet/erase.ts');
   const check = (state, bring, served) => t.test(state, async t => {
