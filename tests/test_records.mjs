@@ -449,6 +449,8 @@ test('the server refuses a deletion that leaves a record until he has confirmed 
   s.sql.prepare('UPDATE trips SET last_assessment=NULL WHERE id=?').run(early); assert.equal((await p.call('DELETE', '/api/trips', {id: early})).status, 200, 'nothing stays, so nothing is asked');
   assert.equal((await p.call('DELETE', '/api/trips', {id: 'nothing'})).status, 200);
   await p.remove(p.trip); await p.close(); assert.deepEqual(s.rows('users').map(u => u.id), ['admin']);
+  // The tick alone is a record too.
+  const r2 = s.person('rae'); await refused('/api/privacy', {}, r2); await r2.close();
   // An account without a tick, a checked trip or a hold leaves nothing. One with a hold on it does.
   const q = s.person('quinn', {ticked: false}); s.old('quinn'); const h = await hold(admin, {account: 'quinn'}); await refused('/api/privacy', {}, q); await lift(admin, h);
   assert.equal((await q.call('DELETE', '/api/privacy')).status, 200); assert.ok(!s.rows('users').some(u => u.id === 'quinn'));

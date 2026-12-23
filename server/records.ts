@@ -156,9 +156,8 @@ export function pruneRecords(d:D1Database,now:number):Statement[]{
     ...[...TRIP_RECORDS].reverse().map(r=>d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.at}<? AND NOT ${HELD(r.trip,r.owner)}`
       +` AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=${r.trip} AND ${young('t')}))`).bind(cutoff,today)),
     d.prepare(`UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND ${over('trips')})`).bind(day,today),
-    // Earlier attempts at a message of a trip that is still in the list go with the trip.
-    d.prepare(`DELETE FROM kept_records WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=kept_records.trip_id AND ${over('trips')})`).bind(day,today),
     d.prepare(`DELETE FROM trips WHERE ${over('trips')}`).bind(day,today),
+    // An earlier attempt at a message stays as long as its trip is in the list.
     d.prepare(`DELETE FROM kept_records WHERE keep_until<? AND NOT ${HELD('kept_records.trip_id','kept_records.account')} AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=kept_records.trip_id)`).bind(today),
     // Proof about a closed account also waits for a hold on one of its trips.
     ...ACCOUNT_RECORDS.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString().slice(0,10))),
