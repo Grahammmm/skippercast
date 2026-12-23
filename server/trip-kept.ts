@@ -24,9 +24,10 @@ export const hasNumber=(h:KeptHour):boolean=>h.wind!==null||h.gust!==null||h.sea
  * before the one that wrote `before` only adds what is missing there. */
 export function keep(before:Kept|null,seen:SeenHour[],zones:ZoneReading,times:number[],now:number):Kept{
   const hours=new Map((before?.hours??[]).map(h=>[h.t,h])),current=warningsOf(zones.alerts,times),late=before!==null&&before.at>now;
-  for(const {t,wind,gust,sea,chop,period} of seen){
-    const old=hours.get(t);if(old&&(late||(t+3600)*1000<=now))continue;
-    const hour={t,wind:wind??old?.wind??null,gust:gust??old?.gust??null,sea:sea??old?.sea??null,chop:chop??old?.chop??null,period:period??old?.period??null};
+  for(const mine of seen){
+    const {t}=mine,old=hours.get(t);if(old&&(t+3600)*1000<=now)continue;
+    const [first,then]=late&&old?[old,mine]:[mine,old];
+    const hour={t,wind:first.wind??then?.wind??null,gust:first.gust??then?.gust??null,sea:first.sea??then?.sea??null,chop:first.chop??then?.chop??null,period:first.period??then?.period??null};
     if(hasNumber(hour))hours.set(t,hour);
   }
   const list=[...hours.values()].sort((a,b)=>a.t-b.t);

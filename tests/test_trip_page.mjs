@@ -542,11 +542,16 @@ test("the day after, everyone reads the forecast numbers and the official warnin
     for (const ahead of [-1, 1]) await t.test(ahead < 0 ? 'the other began before' : 'the other began after', async t => {
       const s = await world(t, {}, {start: SATURDAY}), stored = () => JSON.parse(s.sql.prepare('SELECT page_kept FROM trips').get().page_kept);
       await s.run(at('2027-04-03T15:00:00Z'));
-      const other = {...stored(), at: at('2027-04-03T15:30:00Z') + ahead * 60_000, warnings: [{event: 'Dense Fog Advisory', from: SATURDAY, until: SATURDAY + 9 * HOUR}]};
-      const met = justBefore(s, /^UPDATE trips SET page_kept/, () => s.sql.prepare('UPDATE trips SET page_kept=?').run(JSON.stringify(other)));
+      const full = stored().hours.at(-1); assert.ok(full.sea !== null && full.wind !== null);
+      const other = {...stored(), hours: [...stored().hours.slice(0, -1), {...full, wind: full.wind + 1, sea: null}], at: at('2027-04-03T15:30:00Z') + ahead * 60_000, warnings: [{event: 'Dense Fog Advisory', from: SATURDAY, until: SATURDAY + 9 * HOUR}]};
+      const put = value => s.sql.prepare('UPDATE trips SET page_kept=?').run(JSON.stringify(value));
+      const met = justBefore(s, /^UPDATE trips SET page_kept/, () => put(other));
+      // A third check writes before the second try.
+      const again = justBefore(s, /^UPDATE trips SET page_kept/, () => put({...other, warnings: [...other.warnings, {event: 'High Surf Advisory', from: SATURDAY, until: SATURDAY + 9 * HOUR}]}), 2);
       s.alerts[ZONE] = [notice('Gale Warning', ZONE, SATURDAY + 6 * HOUR, SATURDAY + 20 * HOUR)];
       await s.tick(at('2027-04-03T15:30:00Z'));
-      assert.ok(met()); assert.deepEqual(stored().warnings.map(w => w.event).sort(), ['Dense Fog Advisory', 'Gale Warning']);
+      assert.ok(met() && again()); assert.deepEqual(stored().warnings.map(w => w.event).sort(), ['Dense Fog Advisory', 'Gale Warning', 'High Surf Advisory']);
+      const last = stored().hours.at(-1); assert.equal(last.sea, full.sea, 'a number only one of them had'); assert.equal(last.wind, full.wind + (ahead < 0 ? 0 : 1), 'the newer check goes first');
       assert.equal(stored().hours.length, 8); assert.equal(stored().at, Math.max(other.at, at('2027-04-03T15:30:00Z')));
     });
   });

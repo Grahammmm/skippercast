@@ -270,10 +270,11 @@ async function visibleRetries(env:Env,trip:TripRow,now:number,along:((stored:str
     .bind(trip.owner,trip.id,retryCutoff(now));
   if(!along)return (await read.all<AlertEventRow>()).results;
   const [events,write]=await db(env).batch<AlertEventRow>([read,along(trip.page_kept??null)]);
-  // Another check of this trip wrote in between: once more, on top of what that one kept.
-  if(!write!.meta.changes){
+  // Another check of this trip wrote in between: again, on top of what that one kept. Checks of one trip that meet are few.
+  for(let changed=write!.meta.changes,left=5;!changed&&left;left--){
     const row=await db(env).prepare('SELECT page_kept FROM trips WHERE id=?').bind(trip.id).first<{page_kept:string|null}>();
-    if(row)await along(row.page_kept).run();
+    if(!row)break;
+    changed=(await along(row.page_kept).run()).meta.changes;
   }
   return events!.results;
 }
