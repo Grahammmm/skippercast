@@ -3,7 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect} from './fixtures.ts';
-import {serveGuest} from './guest-edition.ts';
+import {serveDraftBoats, serveGuest} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 
@@ -48,7 +48,8 @@ test.describe('guest links', () => {
     await expect(page.getByText('No encontramos ese lugar. Elige uno de la lista.')).toBeVisible();
   });
 
-  test('a fare for a day that is over is marked as past', async ({page}) => {
+  test('a fare for a day that is over is marked as past on a withheld draft', async ({page}) => {
+    await serveDraftBoats(page);
     const fare = page.locator('a.card[href$="boats/avenger"] small').first();
     await page.clock.setFixedTime(new Date('2026-12-20T07:30:00Z')); // Dec 19, 11:30 pm PT
     await page.goto(scope + 'boats/all');
