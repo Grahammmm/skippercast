@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c19ee62b-45b6-43fa-a669-35f613ed1258",
+  "id": "04367934-1731-4735-a9a6-e33a8bb8c97c",
   "prevId": "ef1a7e09-c5a4-406b-b13e-57216e8ac637",
   "tables": {
     "advisor_boats": {
@@ -1890,6 +1890,13 @@
         "restriction_seen": {
           "name": "restriction_seen",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "restriction_past": {
+          "name": "restriction_past",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

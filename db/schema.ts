@@ -47,7 +47,7 @@ export const savedSpots=sqliteTable('saved_spots',{
 export const barReports=sqliteTable('bar_reports',{
   bar:text('bar').primaryKey(),report:text('report'),restriction:text('restriction'),
   missing:integer('missing').notNull().default(0),readAt:text('read_at').notNull(),
-  restrictionSince:integer('restriction_since'),restrictionSeen:integer('restriction_seen'),
+  restrictionSince:integer('restriction_since'),restrictionSeen:integer('restriction_seen'),restrictionPast:text('restriction_past'),
 });
 export const subscriptions=sqliteTable('subscriptions',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),endpoint:text('endpoint').notNull(),

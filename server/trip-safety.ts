@@ -1,8 +1,11 @@
 // The safety stop: when a message to a member was wrong or never came, nobody is told "within" or "close" any more and nothing is sold, until an admin starts again.
 //
 // Two checks run with every check of a member's trip (trip-members.ts), before anything is sent:
-//   launch        what he was told last says "within" or "close", and the trip begins under a warning, a restriction for his boat or our hazardous reading
-//   restriction   45 minutes after a restriction for his boat was issued, no way has accepted a message that names it; for whoever has a way switched on
+//   launch        at the launch hour a warning, a restriction for his boat or our hazardous reading is in force, and what he was told last says "within" or "close"
+//   restriction   45 minutes after a restriction for his boat was issued it is in force, and no way has accepted a message that names it; for whoever has a way switched on
+// A check comes up to a quarter hour after its moment, or later, and judges that moment all the same. What was in force then is told by the bar report, which keeps
+// the restrictions that are over (`past`), and by the log of each NWS zone. What was so of him then, by the row of a restriction: it is written when the restriction
+// is first seen for his trip, and follows his ways and his trip until the 45 minutes are over.
 // What each found is one row in safety_check, and a failure opens the one row in safety_stop, in the same transaction. A check that can't be made is neither: it
 // is written down, made again with the next check of the trip, and is a failure after an hour.
 //
@@ -14,11 +17,13 @@ import type {Assessment} from './alert-policy.ts';
 import {promises} from './trip-call.ts';
 import {restriction} from './trip-message.ts';
 import type {Found} from './trip-message.ts';
+import {entranceLine} from './bar-report.ts';
 import {nextTexts,texting} from './trip-schedule.ts';
 import type {Channel,Sent} from './trip-schedule.ts';
 import {plugs} from './trip-plugs.ts';
 import {db, hash} from './http.ts';
-import type {BarState} from './bar-report.ts';
+import type {BarState,PastRestriction} from './bar-report.ts';
+import {ZONE_MEMORY_MS} from './trip-zones.ts';
 import type {FeedCache, ZoneReading} from './trip-zones.ts';
 import type {Env} from './env.ts';
 
@@ -30,7 +35,7 @@ const CANNOT_MS=HOUR;
 /** A trip that is over is still looked at for this long: what was issued in its last minutes has its 45, and a check that can't be made its hour. */
 const AFTER_MS=2*HOUR;
 /** The file is read every quarter hour. A restriction that we first read later than this after its own time came to us late. */
-const SOURCE_LATE_MS=15*MINUTE;
+const READ_EVERY_MS=15*MINUTE,SOURCE_LATE_MS=READ_EVERY_MS;
 
 /** `ended`: we stop judging limits for good. `id` null: it can't be read whether a stop stands, and then one does. */
 export interface Stop {id:string|null; kind:'stopped'|'ended'; at:number; seen:string; told_at:number|null; told:number;
@@ -64,14 +69,21 @@ export async function readingStop<T>(env:Env,feeds:FeedCache,trips:D1PreparedSta
 
 // ---- the two checks ---------------------------------------------------------------------------
 
-export interface CheckRow {id:string; trip_id:string; which:'launch'|'restriction'|'check'; state:'fine'|'again'|'cannot'|'failed'; first_at:number; /** Thing to its time of issue, as first read. */ issued:string|null}
-export const CHECK_ROWS='SELECT id,trip_id,which,state,first_at,issued FROM safety_check WHERE trip_id IN (SELECT value FROM json_each(?))';
+export interface CheckRow {id:string; trip_id:string; which:'launch'|'restriction'|'check'; state:'fine'|'again'|'cannot'|'failed'; first_at:number; seen:string;
+  /** Of a launch, what was in force and its time of issue. Of a restriction, `Watched`. */ issued:string|null}
+export const CHECK_ROWS='SELECT id,trip_id,which,state,first_at,seen,issued FROM safety_check WHERE trip_id IN (SELECT value FROM json_each(?))';
 export interface Looked {
-  trip:{id:string; /** What toldNow (trip-members.ts) wrote: the one word on what reached him last. */ last_assessment:string|null}; /** Trip saved, or member since, epoch ms. */ savedAt:number;
+  trip:{id:string; /** What toldNow (trip-members.ts) wrote: the one word on what reached him last. */ last_assessment:string|null}; /** Trip saved, or member since, epoch ms. */ savedAt:number; memberSince:number;
+  /** Null: no length held. */ boatFt:number|null; /** The trip goes through the Morro Bay entrance. */ entrance:boolean;
   /** The ways he has switched on, also one that has no sender here. */ ways:readonly Channel[]; /** Bad news by text at any hour. */ anyHour:boolean;
-  span:{launch:number;end:number}; now:number; /** Nothing withheld. */ assessment:Assessment; /** The hours still judged, Unix seconds. */ times:number[]; zones:ZoneReading; bar:BarState|null;
+  span:{launch:number;end:number}; now:number; /** All its hours judged by what is known now, nothing withheld. */ whole:()=>Assessment; /** When that forecast was built, epoch ms. */ built:number; /** All its hours, Unix seconds. */ times:number[]; zones:ZoneReading; bar:BarState|null;
   /** Every try at a message about this trip, oldest first. */ sent:readonly Sent[]; rows:readonly CheckRow[]}
-type Verdict={state:'fine'}|{state:'again';issued:Record<string,number>}|{state:'cannot';why:string}|{state:'failed';seen:string;late?:number|null};
+/**
+ * A restriction for his boat, as the last check before his 45 minutes were over saw him. Its row stays `again` while nothing is wrong. `due`: when they are over; null while there is
+ * no way or no trip that it could be for. `saved`: the trip it was seen for. `ways`: since when each counts, 0 for one that was there when the restriction was first seen.
+ */
+interface Watched {since:number; words:string; due:number|null; saved:number; ways:Record<string,number>}
+type Verdict={state:'fine'}|{state:'again';issued:Record<string,number>|Watched}|{state:'cannot';why:string;issued?:Watched}|{state:'failed';seen:string;late?:number|null};
 /** The messages that say something of the trip as a check found it. */
 const tellsOf=(sent:readonly Sent[])=>sent.filter(r=>!['missed','stopped','withdrawn','ended'].includes(r.kind));
 interface Finding {id:string; which:'launch'|'restriction'; first:number; verdict:Verdict}
@@ -85,70 +97,147 @@ export function toldLast({trip,sent}:Pick<Looked,'trip'|'sent'>):Assessment|null
 }
 /** It said "within" or "close". A free alert says "within limits" by its status, and never "close". */
 export const promised=(a:Assessment|null):boolean=>a!==null&&(promises(a.call)||a.status==='within limits');
-
-function atLaunch(look:Looked,prior:CheckRow|undefined):Verdict{
-  const {now,assessment:{entrance,call,values},zones,bar,times,sent}=look;
-  let last:Assessment|null;try{last=toldLast(look);}catch{return {state:'cannot',why:'what the member was told last'};}
-  if(!promised(last))return {state:'fine'};
-  // What is in force, and since when. On a later look only what was there on the first one counts, by the time read then: NWS issues the same warning anew.
-  const before:Record<string,number>|null=prior?.state==='again'?JSON.parse(prior.issued!):null,force:Record<string,number>={},add=(name:string,at:number)=>{force[name]=name in force?Math.min(force[name]!,at):at;};
-  for(const a of zones.alerts)if(advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null))add('NWS '+(typeof a?.event==='string'?a.event:'notice we could not read'),Date.parse(a?.sent));
-  if(entrance?.kind==='restricted'&&entrance.blocks)add('Coast Guard restriction at Morro Bay',bar?.since??entrance.report!.at);
-  // Our own reading has no time of issue. The first message we made with it has, since the last one without: it is made at the check that first reads it.
-  if(entrance&&entrance.estimate.hazardous!==null){
-    const tells=tellsOf(sent),calm=tells.findLastIndex(r=>(r.found.assessment.entrance?.estimate.hazardous??null)===null);
-    add('hazardous reading of our entrance estimate',tells[calm+1]?.at??now);
-  }
-  const held=Object.entries(before??force).filter(([name])=>name in force),old=held.filter(([,at])=>now-at>=IN_TIME_MS).map(([name])=>name);
-  if(old.length)return {state:'failed',seen:`A trip began on ${said(look.span.launch)}, with this in force: ${old.join(', ')}. Our last message to the member said "within" or "close".`};
-  if(held.some(([,at])=>!Number.isFinite(at)))return {state:'cannot',why:'when a notice was issued'};
-  if(held.length)return {state:'again',issued:Object.fromEntries(held)};
-  // Nothing is known to be in force. Was everything read?
-  if(zones.unread)return {state:'cannot',why:'the NWS alerts'};
-  if(entrance?.kind==='not-checked'&&entrance.blocks)return {state:'cannot',why:'the Coast Guard\'s report'};
-  if(entrance&&(!call||Object.values(values).every(v=>v===null)))return {state:'cannot',why:'the forecast, for our entrance estimate'};
-  return {state:'fine'};
+/** The same at an earlier moment. When something reached him after it, or his trip was changed, the messages tell; without one from before it isn't known, and that throws. */
+function toldBy(look:Looked,by:number):Assessment|null{
+  const last=toldLast(look);if(look.savedAt<=by&&!(Date.parse(last?.checked_at??'')>by))return last;
+  const before=look.sent.filter(r=>r.kind!=='missed'&&r.kind!=='stopped'&&r.at<=by&&Object.values(r.channels).some(s=>s==='accepted'||s==='open'&&!r.sending)).at(-1);
+  if(!before)throw Error('What he was told then is not known');
+  return (before.found as Found&{warningsOnly?:boolean}).warningsOnly?null:before.found.assessment;
+}
+/** His trip was there at the launch hour. One that was changed since had a promise before it. */
+function wasWatched(look:Looked):boolean{
+  if(look.savedAt<=look.span.launch)return true;
+  try{return promised(toldBy(look,look.span.launch));}catch{return false;}
 }
 
-function named({assessment,bar,span,savedAt,ways,anyHour,sent,now}:Looked):{issued:number;verdict:Verdict}|null{
-  const entrance=assessment.entrance;if(!ways.length||entrance?.kind!=='restricted'||!entrance.blocks)return null;
-  const issued=bar?.since??entrance.report!.at;
-  if(!Number.isFinite(issued))return {issued:0,verdict:{state:'cannot',why:'when the restriction was issued'}};
-  // A trip saved later, or not watched yet, has its 45 minutes from then.
-  const from=Math.max(issued,savedAt,span.launch-72*HOUR);let due=from+IN_TIME_MS;
-  // Text is his only way and he wants none at night: when the 45 minutes meet the night they count from 5 am. A trip that is over by then has no text to come.
-  if(ways.every(c=>c==='text')&&!anyHour&&!(texting(from)&&texting(due-1))){const five=nextTexts(from);if(five>span.end)return null;due=five+IN_TIME_MS;}
-  if(issued>span.end||now<due)return null;
-  const words=restriction(assessment as Found['assessment']),names=(r:Sent)=>restriction(r.found.assessment)===words;
-  const accepted=tellsOf(sent).filter(r=>r.at<=due&&Object.values(r.channels).includes('accepted'));
-  // Named since it was issued, or by the last message before: reported again in the same words it is no news.
-  if(accepted.some(r=>r.at>=issued&&names(r))||accepted.length&&names(accepted.at(-1)!))return null;
-  const late=bar?.seen!=null&&bar.seen-issued>SOURCE_LATE_MS?Math.round((bar.seen-issued)/MINUTE):null;
-  return {issued,verdict:{state:'failed',late,seen:`The Coast Guard restricted the Morro Bay entrance on ${said(issued)}, for a member's boat too, and 45 minutes later none of his ways had accepted a message that names it.${late===null?'':` The source was late: we first read that report on ${said(bar!.seen!)}, ${late} minutes after its own time.`}`}};
+/** A reading that comes this soon after the launch hour is the one of the launch hour. */
+const AT_ONCE_MS=MINUTE;
+const NWS='NWS ',label=(a:Notice)=>NWS+(typeof a?.event==='string'?a.event:'notice we could not read');
+type Notice=ZoneReading['alerts'][number];
+/** The NWS notices on this trip in force at `at`, each to its time of issue, and whether that can be told: `sure`. */
+function noticesAt({zones,times}:Looked,at:number):{force:[string,number][];sure:boolean}{
+  const applies=(a:Notice)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null),force:[string,number][]=[];let sure=zones.logs!==undefined||!zones.unread;
+  // Known now, and issued by then.
+  for(const a of zones.alerts)if(applies(a)&&!(Date.parse(a?.sent)>at))force.push([label(a),Date.parse(a?.sent)]);
+  for(const log of zones.logs??[]){
+    const i=log.findLastIndex(r=>r.from<=at+AT_ONCE_MS),was=log[i],next=log[i+1];
+    // Not read in the hour before.
+    if(!was||at-was.to>=ZONE_MEMORY_MS){sure=false;if(!was)continue;}
+    for(const a of was.alerts){
+      const name=label(a),ends=Date.parse(a?.ends??a?.expires);if(!applies(a)||Date.parse(a?.sent)>at||ends<=at)continue;
+      // Gone at the first reading after the launch: it ran out by itself since, or nobody knows when it was taken back.
+      if(was.to<at&&next&&!next.alerts.some(b=>label(b)===name)&&!(ends<=next.from)){if(!force.some(([other])=>other===name))sure=false;continue;}
+      // NWS issues the same warning anew: it counts from its first time.
+      for(let j=i;j>=0;j--){const same=log[j]!.alerts.filter(b=>label(b)===name);if(!same.length||j<i&&log[j+1]!.from-log[j]!.to>=ZONE_MEMORY_MS)break;for(const b of same)force.push([name,Date.parse(b?.sent)]);}
+    }
+  }
+  return {force,sure};
+}
+/** The restrictions of the last two days, oldest first; the one in force has no end. */
+const restrictionsOf=(bar:BarState|null):PastRestriction[]=>bar?[...bar.past??[],...bar.restriction?[{report:bar.restriction,since:bar.since??bar.restriction.at,seen:bar.seen??null,until:Infinity}]:[]]:[];
+/** What a restriction says to his boat, without its hour. Null: it isn't for him. */
+function wordsOf(r:PastRestriction,{entrance,boatFt,now}:Looked):string|null{
+  return entrance?restriction({entrance:entranceLine({report:r.report,restriction:r.report,missing:false,readAt:now},boatFt,now)} as Found['assessment']):null;
+}
+
+const GUARD='the Coast Guard\'s report';
+/** Judged is what was in force at the launch hour. What was issued less than 45 minutes before it is looked at again when they are over: `prior` holds what it was. */
+function atLaunch(look:Looked,prior:CheckRow|undefined):Verdict{
+  const {span:{launch},now,bar,sent}=look,force:Record<string,number>={},add=(name:string,at:number)=>{force[name]=name in force?Math.min(force[name]!,at):at;};let why:string|null=null;
+  try{
+    if(prior?.state==='again')Object.assign(force,JSON.parse(prior.issued!));
+    else{
+      if(!promised(toldBy(look,launch)))return {state:'fine'};
+      const nws=noticesAt(look,launch),{entrance,call,values}=look.whole();
+      for(const [name,at] of nws.force)add(name,at);
+      if(!nws.sure)why='the NWS alerts';
+      for(const r of restrictionsOf(bar))if(r.since<=launch&&r.until>launch&&wordsOf(r,look)!==null)add('Coast Guard restriction at Morro Bay',r.since);
+      if(entrance){
+        // Our own reading has no time of issue. The first message we made with it has, since the last one without: it is made at the check that first reads it.
+        const hazard='hazardous reading of our entrance estimate',rough=(r:Sent|undefined)=>(r?.found.assessment.entrance?.estimate.hazardous??null)!==null;
+        const tells=tellsOf(sent),first=tells[tells.findLastIndex(r=>!rough(r))+1]?.at??Infinity,later=look.built>launch+AT_ONCE_MS;
+        if(entrance.estimate.hazardous!==null){if(!later||first<=launch)add(hazard,Math.min(first,launch));else if(!tells.length)why??='our entrance estimate';}
+        // The forecast of now came after the launch, and the one before it was hazardous.
+        else if(later&&rough(tells.findLast(r=>r.at<=launch)))why??='our entrance estimate';
+        // It was out at the launch hour, and what is there now is from after it.
+        if(entrance.kind==='not-checked'&&entrance.blocks||prior?.seen===GUARD&&!(bar?.report&&bar.report.at<=launch))why??=GUARD;
+        if(!call||Object.values(values).every(v=>v===null))why??='the forecast, for our entrance estimate';
+      }
+    }
+    const broken=Object.entries(force).filter(([,at])=>now-at>=IN_TIME_MS&&promised(toldBy(look,Math.max(launch,at+IN_TIME_MS)))).map(([name])=>name);
+    if(broken.length)return {state:'failed',seen:`A trip began on ${said(launch)}, with this in force: ${broken.join(', ')}. Our last message to the member said "within" or "close".`};
+  }catch{return {state:'cannot',why:'what the member was told last'};}
+  if(Object.values(force).some(at=>!Number.isFinite(at)))return {state:'cannot',why:'when a notice was issued'};
+  if(why)return {state:'cannot',why};
+  const wait=Object.entries(force).filter(([,at])=>now-at<IN_TIME_MS);
+  return wait.length?{state:'again',issued:Object.fromEntries(wait)}:{state:'fine'};
+}
+
+/** Accepted by `due` and naming it: since it was issued, or by the last message before. Reported again in the same words it is no news. */
+function heardOf({sent}:Looked,words:string,since:number,due:number):boolean{
+  const accepted=tellsOf(sent).filter(r=>r.at<=due&&Object.values(r.channels).includes('accepted')),names=(r:Sent)=>restriction(r.found.assessment)===words;
+  return accepted.some(r=>r.at>=since&&names(r))||accepted.length>0&&names(accepted.at(-1)!);
+}
+/** One restriction, 45 minutes after it was issued. Null: there is nothing to write down. What came after those 45 minutes, to it, to his ways or to his trip, changes nothing. */
+function named(look:Looked,r:PastRestriction,prior:CheckRow|undefined):Verdict|null{
+  const {bar,span,savedAt,ways,anyHour,now}=look,was=prior?.issued?JSON.parse(prior.issued) as Watched:null;
+  let w=was;
+  if(!was||was.due===null||now<was.due||savedAt!==was.saved&&savedAt<was.due){
+    // His time isn't over, or no check has seen him in it: he is taken as he is now.
+    const words=r.since>span.end?null:wordsOf(r,look);if(words===null)return was&&{state:'again',issued:{...was,due:null,saved:savedAt}};
+    // A trip saved later, or not watched yet, has its 45 minutes from then. So has a way that he switched on since the restriction was first seen.
+    const from=Math.max(r.since,savedAt,span.launch-72*HOUR),on:Record<string,number>={};let due=Infinity;
+    for(const c of ways){
+      const night=c==='text'&&!anyHour,key=night?'text by day':c,start=Math.max(from,on[key]=was?was.ways[key]??now:0);
+      // Text, and he wants none at night: when the 45 minutes meet the night they count from 5 am. A trip that is over by then has no text to come.
+      const five=night&&!(texting(start)&&texting(start+IN_TIME_MS-1))?nextTexts(start):null;
+      due=Math.min(due,five===null?start+IN_TIME_MS:five>span.end?Infinity:five+IN_TIME_MS);
+    }
+    w={since:r.since,words,due:Number.isFinite(due)?due:null,saved:savedAt,ways:on};
+  }
+  const {words,due}=w!,again:Verdict={state:'again',issued:w!};
+  // Over before his time was.
+  if(r.until<(due??Infinity)||r.until===due)return was&&{state:'fine'};
+  if(due===null)return again;
+  if(heardOf(look,words,r.since,due))return was&&again;
+  if(now<due)return again;
+  // The file was not read since: it may have been lifted before. The next quarter hour reads it.
+  if(r.until===Infinity&&bar!.readAt<due)return now-bar!.readAt<=READ_EVERY_MS?again:{state:'cannot',why:'whether the restriction was still in force',issued:w!};
+  const late=r.seen!==null&&r.seen-r.since>SOURCE_LATE_MS?Math.round((r.seen-r.since)/MINUTE):null;
+  return {state:'failed',late,seen:`The Coast Guard restricted the Morro Bay entrance on ${said(r.since)}, for a member's boat too, and 45 minutes later none of his ways had accepted a message that names it.${r.until===Infinity?'':` It was lifted or replaced on ${said(r.until)}, after that.`}${late===null?'':` The source was late: we first read that report on ${said(r.seen!)}, ${late} minutes after its own time.`}`};
 }
 
 /** Both checks of one trip. It writes only what is new, and returns the stop that a failure has opened or found open. */
 export async function safetyChecks(env:Env,look:Looked):Promise<Stop|null>{
-  const {trip,span,now,savedAt,rows}=look,found:Finding[]=[];
+  const {trip,span,now,bar}=look,found:Finding[]=[],rows=look.rows.filter(r=>r.trip_id===trip.id);
   if(now>span.end+AFTER_MS)return null;
-  if(now>=span.launch&&savedAt<=span.launch){
+  const add=(which:Finding['which'],id:string,prior:CheckRow|undefined,verdict:Verdict)=>found.push({id,which,first:prior?.state===verdict.state||prior?.state==='cannot'?prior.first_at:now,verdict});
+  if(now>=span.launch&&look.memberSince<=span.launch){
     const id=await hash(`${trip.id}:launch:${span.launch}`),prior=rows.find(r=>r.id===id);
-    if(prior?.state!=='fine'&&prior?.state!=='failed')found.push({id,which:'launch',first:prior?.state==='cannot'?prior.first_at:now,verdict:atLaunch(look,prior)});
+    if(prior?.state!=='fine'&&prior?.state!=='failed'&&(prior||wasWatched(look)))add('launch',id,prior,atLaunch(look,prior));
   }
-  const restricted=named(look);
-  if(restricted){const id=await hash(`${trip.id}:restriction:${restricted.issued}`),prior=rows.find(r=>r.id===id);if(prior?.state!=='failed')found.push({id,which:'restriction',first:prior?.first_at??now,verdict:restricted.verdict});}
+  const known=new Set<string>();
+  for(const r of restrictionsOf(bar)){
+    const id=await hash(`${trip.id}:restriction:${r.since}`),prior=rows.find(p=>p.id===id);known.add(id);
+    const verdict=prior?.state==='fine'||prior?.state==='failed'?null:named(look,r,prior);if(verdict)add('restriction',id,prior,verdict);
+  }
+  // One that he was watched for, and nothing can be read of it now: whether it was in force when his time was over isn't known.
+  for(const prior of rows)if(prior.which==='restriction'&&prior.state!=='fine'&&prior.state!=='failed'&&!known.has(prior.id)){
+    const w=JSON.parse(prior.issued!) as Watched;if(w.due!==null&&now>=w.due&&!heardOf(look,w.words,w.since,w.due))add('restriction',prior.id,prior,{state:'cannot',why:'whether the restriction was still in force',issued:w});
+  }
   const writes:D1PreparedStatement[]=[];
   for(const f of found){
     if(f.verdict.state==='cannot'&&now-f.first>=CANNOT_MS)f.verdict={state:'failed',seen:`A safety check of a member's trip could not be made for an hour. What could not be read: ${f.verdict.why}.`};
     const v=f.verdict,failure=v.state==='failed',seen=v.state==='failed'?v.seen:v.state==='cannot'?v.why:'';
     // The same as before.
-    if(!failure&&rows.some(r=>r.id===f.id&&r.state===v.state))continue;
+    const issued=v.state!=='fine'&&v.state!=='failed'&&v.issued?JSON.stringify(v.issued):null;
+    if(!failure&&rows.some(r=>r.id===f.id&&r.state===v.state&&r.issued===issued))continue;
     // One transaction: no failure without its stop. While one stands, a further failure is written under it.
     if(failure)writes.push(db(env).prepare("INSERT OR IGNORE INTO safety_stop(id,kind,open,at,seen,trip_id) SELECT ?,'stopped','stopped',?,?,? WHERE NOT EXISTS (SELECT 1 FROM safety_stop WHERE open IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM safety_check WHERE id=? AND state='failed')")
       .bind(crypto.randomUUID(),now,seen,trip.id,f.id));
     writes.push(db(env).prepare(`INSERT INTO safety_check(id,trip_id,which,state,first_at,at,seen,issued,source_late,stop_id) VALUES(?,?,?,?,?,?,?,?,?,${failure?'(SELECT id FROM safety_stop WHERE open IS NOT NULL ORDER BY kind LIMIT 1)':'NULL'})
       ON CONFLICT(id) DO UPDATE SET state=excluded.state,first_at=excluded.first_at,at=excluded.at,seen=excluded.seen,issued=excluded.issued,source_late=excluded.source_late,stop_id=excluded.stop_id WHERE safety_check.state NOT IN ('failed','fine')`)
-      .bind(f.id,trip.id,f.which,v.state,f.first,now,seen,v.state==='again'?JSON.stringify(v.issued):null,v.state==='failed'?v.late??null:null));
+      .bind(f.id,trip.id,f.which,v.state,f.first,now,seen,issued,v.state==='failed'?v.late??null:null));
   }
   // Both could be made again.
   if(rows.some(r=>r.trip_id===trip.id&&r.which==='check'&&r.state==='cannot'))writes.push(db(env).prepare("UPDATE safety_check SET state='fine',at=? WHERE trip_id=? AND which='check' AND state='cannot'").bind(now,trip.id));

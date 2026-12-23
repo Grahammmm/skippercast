@@ -29,6 +29,8 @@ const signing = await key('sign'), device = await key('deriveBits');
 const VAPID = {VAPID_PUBLIC_KEY: await jwk(signing.publicKey), VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey('jwk', signing.privateKey)).d};
 const p256dh = await jwk(device.publicKey);
 
+const MIGRATIONS = read('../../drizzle/meta/_journal.json').entries.map(({tag}) => readFileSync(new URL(`../../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
+
 /** One NWS notice, as api.weather.gov writes it. */
 export const notice = (event, zone, onset, ends) => ({properties: {status: 'Actual', messageType: 'Alert', event, geocode: {UGC: [zone]},
   onset: new Date(onset).toISOString(), effective: new Date(onset).toISOString(), ends: new Date(ends).toISOString(), expires: new Date(ends).toISOString()}});
@@ -37,12 +39,13 @@ export const notice = (event, zone, onset, ends) => ({properties: {status: 'Actu
 export function clock(t, start) {
   t.mock.timers.enable({apis: ['Date'], now: start});
   const sql = new DatabaseSync(':memory:'), queued = [], delays = [], logs = [];
-  for (const {tag} of read('../../drizzle/meta/_journal.json').entries) sql.exec(readFileSync(new URL(`../../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
+  for (const migration of MIGRATIONS) sql.exec(migration);
   // One batch at a time, whole, as D1 runs them.
   let last = Promise.resolve(), used = null;   // `used`: D1 queries of the Worker run that is going on
   const call = () => { if (used !== null && ++used > D1_QUERIES) throw Error('Too many API requests by single Worker invocation'); };
   const invoke = async (what, run) => { used = 0; try { await run(); } finally { s.runs.push({what, queries: used}); used = null; } };
-  const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow: () => /^SELECT/.test(query) ? {results: statement.all(...args), meta: {changes: 0}} : {meta: {changes: Number(statement.run(...args).changes)}},
+  const statements = new Map(), prepared = query => { if (!statements.has(query)) statements.set(query, sql.prepare(query)); return statements.get(query); };
+  const DB = {prepare(query) { let args = []; const statement = prepared(query); return {query, bind(...a) { args = a; return this; }, runNow: () => /^SELECT/.test(query) ? {results: statement.all(...args), meta: {changes: 0}} : {meta: {changes: Number(statement.run(...args).changes)}},
     async first() { call(); return statement.get(...args) ?? null; }, async all() { call(); return {results: statement.all(...args)}; }, async run() { call(); return this.runNow(); }}; },
   async batch(list) { call(); return last = last.catch(() => {}).then(() => { sql.exec('BEGIN'); try { const out = list.map(q => q.runNow()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }); }};
   const s = {

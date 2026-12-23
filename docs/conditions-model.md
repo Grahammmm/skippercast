@@ -258,7 +258,8 @@ four boats and holds its counts; its data and their sources are in
 `server/bar-report.ts` reads the Morro Bay entry of the Coast Guard's bar
 reports, as NWS Portland publishes them (`AllBars.xml`; US Government work).
 `server/bar-report-read.ts` fetches the file and keeps one row in `bar_reports`:
-the newest report, the restriction in force and when the file was last read.
+the newest report, the restriction in force, those of the last two days that are over,
+each with the time of the report that ended it, and when the file was last read.
 `assessTrip` returns the line for a trip as `entrance`. The file is read every 15
 minutes, before the trips are checked. These rules hold for a trip from Morro Bay, and for one with no
 launch saved unless its water is Avila. A trip from Port San Luis has none, nor has a

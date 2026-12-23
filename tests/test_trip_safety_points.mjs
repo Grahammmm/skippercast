@@ -158,7 +158,7 @@ test('a land warning keeps its own time of issue, or the time we first read it',
   for (const at of [pacific(FRI, 13), pacific(FRI, 13, 15), pacific(FRI, 15)]) assert.deepEqual(await read(at), [['High Surf Advisory', iso(pacific(FRI, 13))]], 'first read at 1 pm');
   s.alerts[BEACH] = []; await read(pacific(FRI, 16)); s.alerts[BEACH] = [{properties: bare}]; assert.deepEqual(await read(pacific(FRI, 17)), [['High Surf Advisory', iso(pacific(FRI, 17))]], 'one that comes back is a new one');
   // What the launch check makes of it: 45 minutes, and no "can't be read".
-  const within = {checked_at: '', status: 'within limits', call: {result: 'within', blocks: []}, values: {}}, look = now => ({trip: {id: 't', last_assessment: JSON.stringify(within)}, savedAt: 0, ways: ['push'], anyHour: true, span: {launch: pacific(DAY, 7), end: pacific(DAY, 13)}, now, assessment: within, times: [pacific(DAY, 7) / 1000, pacific(DAY, 12) / 1000], bar: null, sent: [], rows: []});
+  const within = {checked_at: '', status: 'within limits', call: {result: 'within', blocks: []}, values: {}}, look = now => ({trip: {id: 't', last_assessment: JSON.stringify(within)}, savedAt: 0, memberSince: 0, boatFt: null, entrance: false, built: now, whole: () => within, ways: ['push'], anyHour: true, span: {launch: pacific(DAY, 7), end: pacific(DAY, 13)}, now, times: [pacific(DAY, 7) / 1000, pacific(DAY, 12) / 1000], bar: null, sent: [], rows: []});
   s.alerts[BEACH] = [{properties: {...bare, sent: iso(pacific(DAY, 6, 30))}}]; s.set(pacific(DAY, 7)); const zones = await tripZones(s.env, region, point, 'kayak', s.now, new Map()); await safetyChecks(s.env, {...look(s.now), zones}); assert.deepEqual(s.checks().map(c => c.state), ['again']);
 });
 

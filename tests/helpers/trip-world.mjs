@@ -6,6 +6,7 @@ const {app} = await import('../../server/app.ts');
 const {plugs} = await import('../../server/trip-plugs.ts');
 const {STAGED} = await import('../../server/trip-safety.ts');
 const {useBucket} = await import('../../server/feeds.ts');
+const {refreshBarReport} = await import('../../server/bar-report-read.ts');
 
 export const pacific = (date, hour, minute = 0) => Date.parse(`${date}T00:00:00-07:00`) + hour * HOUR + minute * MINUTE;
 export const THU = '2027-04-01', FRI = '2027-04-02', DAY = '2027-04-03', SUN = '2027-04-04', ZONE = 'PZZ645', ALL = ['push', 'email', 'text'];
@@ -32,9 +33,13 @@ export function world(t, start, people = {pat: {}, sam: {}}) {
   s.rows = (owner = 'pat') => s.sql.prepare('SELECT * FROM trip_message WHERE owner=? ORDER BY at,rowid').all(owner);
   s.short = (owner, from = 0) => s.rows(owner).filter(r => r.at >= from).map(r => `${clockOf(r.at)} ${r.kind} ${ALL.filter(c => r[c]).map(c => r[c] === 'accepted' ? c : `${c}:${r[c]}`).join('+')}`);
   s.kinds = (owner, from = 0) => s.rows(owner).filter(r => r.at >= from).map(r => r.kind);
-  s.checks = () => s.sql.prepare("SELECT which,state,at,seen,source_late,stop_id,trip_id FROM safety_check WHERE state<>'fine' ORDER BY rowid").all().map(r => ({...r}));
+  /** What a check found. Not the row of a restriction that he is only watched for. */
+  s.checks = () => s.sql.prepare("SELECT which,state,at,seen,source_late,stop_id,trip_id FROM safety_check WHERE state<>'fine' AND NOT (which='restriction' AND state='again') ORDER BY rowid").all().map(r => ({...r}));
   s.stops = () => s.sql.prepare('SELECT * FROM safety_stop ORDER BY rowid').all().map(r => ({...r}));
-  s.again = async (now = s.now, owner = 'pat') => { s.set(now); s.queued.push({owners: [owner], slot: 'again'}); await s.deliver(); };
+  /** The Coast Guard's file is read, as the timer does. */
+  s.read = async (now = s.now) => { s.set(now); await refreshBarReport(s.env, now); };
+  /** The Coast Guard's file is read and one member is checked, at any minute. */
+  s.again = async (now = s.now, owner = 'pat') => { await s.read(now); s.queued.push({owners: [owner], slot: 'again'}); await s.deliver(); };
   /** Nothing of one member's arrives, or nothing of anybody's. */
   s.deafen = owner => { const none = {text: {status: 'failed'}, email: {status: 'failed'}}; if (owner) { s.answer[owner] = none; s.sql.prepare('DELETE FROM subscriptions WHERE owner=?').run(owner); } else { Object.assign(s.answer, none); s.pushStatus = 400; } };
   s.stop = (at = s.now) => s.sql.prepare("INSERT INTO safety_stop(id,kind,open,at,seen,told) VALUES('stop-1','stopped','stopped',?,'Made up.',1)").run(at);

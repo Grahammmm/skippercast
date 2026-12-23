@@ -7,9 +7,12 @@ export interface BarReport {at:number; status:string; restrictions:string|null}
 export interface BarRead {report:BarReport|null}
 export interface BarState {/** The newest report read. */ report:BarReport|null; /** The report whose restriction is in force. */ restriction:BarReport|null;
   /** The last file had no entry of ours that could be read. */ missing:boolean; /** When our entry was last read, epoch ms. */ readAt:number;
-  /** Of the restriction in force, epoch ms: the time of the first report that made it, however often it was reported again since, and when we first read it. */ since?:number|null; seen?:number|null}
+  /** Of the restriction in force, epoch ms: the time of the first report that made it, however often it was reported again since, and when we first read it. */ since?:number|null; seen?:number|null;
+  /** The restrictions before it that ended in the last two days, oldest first. */ past?:PastRestriction[]}
+/** `report`: the last one that named it. `until`: the time of the report that lifted it or put another in its place, epoch ms. */
+export interface PastRestriction {report:BarReport; since:number; seen:number|null; until:number}
 
-const ZONE='America/Los_Angeles',HOUR=3600000,FILE_OUT_HOURS=24;
+const ZONE='America/Los_Angeles',HOUR=3600000,FILE_OUT_HOURS=24,PAST_HOURS=48;
 
 const plain=(s:string)=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim().slice(0,300);
 function field(block:string,tag:string):string|null{const m=new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(block);return m?plain(m[1]!):null;}
@@ -69,11 +72,14 @@ export function nextBarState(state:BarState|null,read:BarRead|null,now:number):B
   return {report,restriction:said==='lifts'?null:said==='nothing'?held.restriction:report,missing:false,readAt:now};
 }
 
-/** `since` and `seen` of the restriction in `next`, read `now` on top of `state`. */
-export function restrictionTimes(state:BarState|null,next:BarState,now:number):{since:number|null;seen:number|null}{
+/** `since` and `seen` of the restriction in `next`, read `now` on top of `state`, and those that are over. */
+export function restrictionTimes(state:BarState|null,next:BarState,now:number):{since:number|null;seen:number|null;past?:PastRestriction[]}{
   const old=state?.restriction,is=next.restriction,same=(r:BarReport)=>r.status+'|'+(r.restrictions??'');
-  if(!is)return {since:null,seen:null};
-  return old&&same(old).toLowerCase()===same(is).toLowerCase()?{since:state!.since??old.at,seen:state!.seen??null}:{since:is.at,seen:now};
+  const stays=Boolean(old&&is&&same(old).toLowerCase()===same(is).toLowerCase()),before=(state?.past??[]).filter(p=>now-p.until<PAST_HOURS*HOUR);
+  if(old&&!stays)before.push({report:old,since:state!.since??old.at,seen:state!.seen??null,until:next.report!.at});
+  const past=before.length?{past:before}:{};
+  if(!is)return {since:null,seen:null,...past};
+  return stays?{since:state!.since??old!.at,seen:state!.seen??null,...past}:{since:is.at,seen:now,...past};
 }
 
 /** `restricted`: a restriction is in force, for this boat when `blocks`. `none-yet-today`: the last "No Restrictions" is from an earlier day. */

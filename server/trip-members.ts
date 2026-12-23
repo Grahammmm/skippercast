@@ -13,7 +13,7 @@
 import {assess,hoursAhead,inputsOf,keepForPage,pushConfigured,sendPush,tripSpan} from './trips.ts';
 import type {FeedCache,TripOutcome} from './trips.ts';
 import {dateInZone,finite,localHour,saidResult,tripTimes,withheld} from './alert-policy.ts';
-import type {SeenHour} from './alert-policy.ts';
+import type {Assessment,SeenHour} from './alert-policy.ts';
 import {tripSchedule,WATCH_MS} from './trip-schedule.ts';
 import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
@@ -137,7 +137,9 @@ async function looked(env:Env,trip:TripRow,region:Region,span:{launch:number;end
   let stop=await stopOf(env,feeds);
   // What he has been told until now. If it can't be written down, the messages still go, and the next check makes it again.
   if(!to.made.has(trip.id)){
-    try{const opened=await safetyChecks(env,{trip:await heard(env,trip),savedAt,ways:to.ways,anyHour:member.anyHour,span,now,assessment:judgement,times:tripTimes(judged,zone),zones,bar,sent:mine,rows:to.checks});if(opened){stop=opened;feeds.set('stop',Promise.resolve(stop));}}
+    // The launch is judged by all its hours, also when this check comes later. A forecast that no longer has the first ones is read for the hours ahead.
+    const whole=():Assessment=>{const all=judged===trip?judgement:assess(trip,region,intel,daily,zones,bar,null,now);return Object.values(all.values).every(v=>v===null)?judgement:all;};
+    try{const opened=await safetyChecks(env,{trip:await heard(env,trip),savedAt,memberSince:member.since||0,boatFt:finite(trip.boat_length_ft)?trip.boat_length_ft:null,ways:to.ways,anyHour:member.anyHour,span,now,whole,entrance:judgement.entrance!==undefined,built:Date.parse(intel?.completed_at),times:tripTimes(trip,zone),zones,bar,sent:mine,rows:to.checks});if(opened){stop=opened;feeds.set('stop',Promise.resolve(stop));}}
     catch(error){console.error('A safety check could not be written down',{reason:String((error as Error)?.message).slice(0,200)});await without(env,[trip],{member,ways:to.ways},now);}
     to.made.add(trip.id);
   }

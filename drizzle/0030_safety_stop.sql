@@ -38,4 +38,5 @@ CREATE TABLE `safety_test` (
 );
 --> statement-breakpoint
 ALTER TABLE `bar_reports` ADD `restriction_since` integer;--> statement-breakpoint
-ALTER TABLE `bar_reports` ADD `restriction_seen` integer;
+ALTER TABLE `bar_reports` ADD `restriction_seen` integer;--> statement-breakpoint
+ALTER TABLE `bar_reports` ADD `restriction_past` text;

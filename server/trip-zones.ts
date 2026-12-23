@@ -10,12 +10,22 @@ import type {ExternalJSON,ForecastPoint,Region} from './types.ts';
 const FROM_THE_BEACH=new Set<string|null|undefined>(['kayak','shore','dive']);
 
 /** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. */
-export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean}
+export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean; /** Of each zone, what was read when: `zoneLog`. */ logs?:ZoneRead[][]}
+/** Full readings that all said the same, from the first to the last of them, epoch ms. Never more than ZONE_MEMORY_MS between two. */
+export interface ZoneRead {from:number; to:number; alerts:ExternalJSON[]}
 /** Parsed public inputs, shared by the trips of one check run (or queue batch). */
 export type FeedCache=Map<string,Promise<ExternalJSON>>;
-const KEY='nws_alerts.',ALERTS='https://api.weather.gov/alerts/active?zone=';
+const KEY='nws_alerts.',LOG='nws_log.',ALERTS='https://api.weather.gov/alerts/active?zone=';
 /** An hour, less the five minutes readFeed may hold an answer. */
 export const ZONE_MEMORY_MS=55*60000;
+/** The log of a zone goes back this far, and holds no more readings than this that differ. */
+const LOG_MS=48*3600000,LOG_MOST=60;
+/** One full reading more in the log of its zone, oldest first (trip-safety.ts asks it what was in force at a launch). It goes in the batch that keeps the reading, so it costs no query. */
+const zoneLog=(env:Env,zone:string,at:number,alerts:ExternalJSON[]):D1PreparedStatement=>db(env).prepare(`INSERT INTO job_state(key,value,updated_at) VALUES(?,json_array(json(?)),?)
+  ON CONFLICT(key) DO UPDATE SET value=CASE WHEN json_extract(job_state.value,'$[#-1].alerts')=json_extract(excluded.value,'$[0].alerts') AND json_extract(excluded.value,'$[0].to')-json_extract(job_state.value,'$[#-1].to')<${ZONE_MEMORY_MS}
+      THEN json_set(job_state.value,'$[#-1].to',json_extract(excluded.value,'$[0].to'))
+      ELSE json_insert(CASE WHEN json_array_length(job_state.value)>=${LOG_MOST} OR json_extract(excluded.value,'$[0].to')-json_extract(job_state.value,'$[0].to')>${LOG_MS} THEN json_remove(job_state.value,'$[0]') ELSE job_state.value END,'$[#]',json(json_extract(excluded.value,'$[0]'))) END,
+    updated_at=excluded.updated_at WHERE excluded.updated_at>job_state.updated_at`).bind(LOG+zone,JSON.stringify({from:at,to:at,alerts}),new Date(at).toISOString());
 
 /**
  * Each notice with the time it was issued. A source that has none: the time we first read a notice of that name on this zone, kept with it from then on. A time
@@ -28,12 +38,13 @@ async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],n
   const old=()=>db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>();
   if(at!==null){
     if(alerts.some(a=>a&&a.sent==null))alerts=dated(alerts,JSON.parse((await old())?.value??'[]'),at);
-    await db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE excluded.updated_at>job_state.updated_at')
-      .bind(KEY+zone,JSON.stringify(alerts),new Date(at).toISOString()).run();
-    return {alerts,unread:false};
+    const [,,log]=await db(env).batch<{value:string}>([db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE excluded.updated_at>job_state.updated_at')
+      .bind(KEY+zone,JSON.stringify(alerts),new Date(at).toISOString()),zoneLog(env,zone,at,alerts),db(env).prepare('SELECT value FROM job_state WHERE key=?').bind(LOG+zone)]);
+    return {alerts,unread:false,logs:[JSON.parse(log!.results[0]!.value)]};
   }
-  const kept=await old(),before:ExternalJSON[]=JSON.parse(kept?.value??'[]');
-  return {alerts:[...before,...dated(alerts,before,now)],unread:!kept||!(now-Date.parse(kept.updated_at)<ZONE_MEMORY_MS)};
+  const rows=(await db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?)').bind(KEY+zone,LOG+zone).all<{key:string;value:string;updated_at:string}>()).results;
+  const kept=rows.find(r=>r.key===KEY+zone),before:ExternalJSON[]=JSON.parse(kept?.value??'[]');
+  return {alerts:[...before,...dated(alerts,before,now)],unread:!kept||!(now-Date.parse(kept.updated_at)<ZONE_MEMORY_MS),logs:[JSON.parse(rows.find(r=>r.key===LOG+zone)?.value??'[]')]};
 }
 /** What the policy reads of a notice. One that is not an object stays, as null: it applies. */
 const notice=(f:ExternalJSON)=>{
@@ -51,7 +62,7 @@ interface LandZone {zone:string; checked:number|null; events:{name:string;from:n
  */
 async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
   const zones=landZones.get(region)??[];
-  if(!zones.length)return {alerts:[],unread:true};
+  if(!zones.length)return {alerts:[],unread:true,logs:[[]]};
   // The shared reader also asks for the forecast and the marine zones. Only the land request leaves here.
   const url=ALERTS+[...zones].sort().join(','),answers:ExternalJSON[]=[];
   // Its events leave out when NWS issued them, so that is taken from the same answer.
@@ -65,7 +76,7 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
     const row=pack?.shore?.find(z=>z.zone===zone);
     return settle(env,zone,row?.checked?row.checked*1000:null,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires),sent:issued(zone,e)})),now);
   }));
-  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
+  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),logs:readings.flatMap(r=>r.logs??[])};
 }
 /** The marine zone of a trip's water. */
 export const marineZone=(region:Region,point:ForecastPoint|undefined):string=>(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
@@ -85,5 +96,5 @@ export async function tripZones(env:Env,region:Region,point:ForecastPoint|undefi
   const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read().catch(error=>{cache.delete(key);throw error;}));return cache.get(key)!;};
   const zone=marineZone(region,point);
   const readings=await Promise.all([once('marine:'+zone,()=>marine(env,zone,now)),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
-  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
+  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),logs:readings.flatMap(r=>r.logs??[])};
 }

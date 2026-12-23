@@ -208,7 +208,7 @@ test('of two overlapping reads the first to write counts, and a database that fa
   await fetching(t, REAL, () => refreshBarReport(env, NOW));
   // Another call stores the newer report between this one's look at the table and its write.
   let raced = false;
-  const slow = {DB: {...DB, prepare(query) { const s = DB.prepare(query); if (!query.startsWith('INSERT') || raced) return s; raced = true; return {bind: (...a) => ({run: async () => { await DB.prepare(query).bind('morro-bay', JSON.stringify(readBars(newer, NOW).report), null, 0, new Date(NOW + 1).toISOString(), null, null, new Date(NOW).toISOString()).run(); return s.bind(...a).run(); }})}; }}};
+  const slow = {DB: {...DB, prepare(query) { const s = DB.prepare(query); if (!query.startsWith('INSERT') || raced) return s; raced = true; return {bind: (...a) => ({run: async () => { await DB.prepare(query).bind('morro-bay', JSON.stringify(readBars(newer, NOW).report), null, 0, new Date(NOW + 1).toISOString(), null, null, null, new Date(NOW).toISOString()).run(); return s.bind(...a).run(); }})}; }}};
   assert.equal((await fetching(t, REAL, () => refreshBarReport(slow, NOW + HOUR))).restriction, null); assert.equal((await storedBarState(env)).report.status, 'No Restrictions');
   t.mock.method(console, 'error', () => {});
   assert.equal(await storedBarState({DB: {prepare() { throw Error('no such table'); }}}), null);
