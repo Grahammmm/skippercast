@@ -36,8 +36,8 @@ function hourRule(launch:number,near:number|null,passing:number|null):TripResult
   return passing>near?'close-then-above':'above';
 }
 
-/** `hours` in time order, launch to trip end. A blank limit is not judged. A limit counts wherever its number is known, also in an hour that lacks another. */
-export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;conditions:TripConditions},names:HourNames):TripCall{
+/** `hours` in time order, launch to trip end. `blank`: the limits the skipper was asked for and left blank; without it, those of wind, gusts and seas. A blank limit is not judged. A limit counts wherever its number is known, also in an hour that lacks another. */
+export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;blank?:readonly (keyof Values)[];conditions:TripConditions},names:HourNames):TripCall{
   const {launch,hours,limits,conditions}=trip;
   const numbersOnly=conditions.numbersOnly||NUMBERS.every(k=>!known(limits[k]));
   // The wave model leaves chop out where it finds only swell, so a blank chop is "not reported" and never makes an hour unchecked.
@@ -52,7 +52,7 @@ export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;c
   const result=numbersOnly?null:open&&passing!==null?'above':blocks.length&&rule!=='above'?null:rule;
   const call={result,launch,near,passing,unchecked,blocks};
   // A limit left blank is named with the answer: "within" speaks only for the limits that are set.
-  const blank=numbersOnly?[]:NUMBERS.filter(k=>!known(limits[k])).map(k=>({wind:'wind',gust:'gusts',sea:'seas'})[k]);
+  const blank=numbersOnly?[]:(trip.blank??NUMBERS.filter(k=>!known(limits[k]))).map(k=>({wind:'wind',gust:'gusts',sea:'seas',chop:'chop'})[k]);
   return {...call,say:[...callWords(call,names),...blank.length?['Not judged, no limit set: '+blank.join(', ')]:[]]};
 }
 

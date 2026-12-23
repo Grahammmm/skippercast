@@ -30,6 +30,13 @@ function blankLimits(keys: unknown, lang: Language): string {
   return names.length ? t('digest.blank', lang, {names: names.join(', ')}) : '';
 }
 
+/** What a trip without limits gets: the highest number of each kind. One nobody has is said to be missing. */
+function highest(values: unknown, lang: Language): string {
+  const {wind, gust, sea} = (values && typeof values === 'object' ? values : {}) as Record<string, unknown>;
+  const number = (value: unknown, unit: string) => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)} ${unit}` : t('digest.value.none', lang);
+  return t('digest.values', lang, {wind: number(wind, 'kt'), gust: number(gust, 'kt'), sea: number(sea, 'ft')});
+}
+
 /** Valid stored notes survive one bad entry; `complete` is false when any entry (or the list itself) was unusable. A well-formed empty list is complete. */
 function storedNotes(hazards: unknown): {notes: string[]; complete: boolean} {
   if (hazards === undefined || hazards === null) return {notes: [], complete: true};
@@ -46,18 +53,22 @@ function statusWord(trip: DigestTrip, lang: Language): string {
   try {
     const assessment: unknown = JSON.parse(trip.last_assessment ?? 'null');
     if (assessment && typeof assessment === 'object' && !Array.isArray(assessment)) {
-      const {status, hazards, legal, rules, unchecked, notes: open, not_judged} = assessment as Record<string, unknown>;
+      const {status, hazards, legal, rules, unchecked, notes: open, not_judged, warnings, alerts_unread, values} = assessment as Record<string, unknown>;
       if (typeof status === 'string' && status) {
         const {notes, complete} = storedNotes(hazards), season = storedNotes(rules), gaps = storedNotes(open), hours = storedNotes(unchecked == null ? unchecked : [unchecked]);
         const word = ![season, gaps, hours].every(list => list.complete) || !complete ? t(ASSESSMENT_WORD.unverified, lang)
           : Object.hasOwn(ASSESSMENT_WORD, status) ? t(ASSESSMENT_WORD[status as keyof typeof ASSESSMENT_WORD], lang) : statusLabel(status, lang);
         const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
+        // Warnings come before everything else. A list that can't be read is not "no warning".
+        const nws = storedNotes(warnings), unread = !nws.complete || alerts_unread === true;
+        const warned = (nws.notes.length ? `NWS: ${nws.notes.join(', ')}. ` : '') + (unread ? t('digest.nws.unread', lang) + ' ' : '');
         const said = [
+          ...status === 'numbers only' ? [highest(values, lang)] : [],
           ...season.notes.length ? [t(Object.hasOwn(SEASON_WORD, String(legal)) ? SEASON_WORD[legal as keyof typeof SEASON_WORD] : 'digest.unconfirmed', lang) + ' ' + list(season.notes, '; ')] : [],
           ...hours.notes.map(text => t('digest.unchecked', lang) + ' ' + text),
           ...gaps.notes.length ? [list(gaps.notes, '. ')] : [],
         ];
-        return word + blankLimits(not_judged, lang) + (said.length ? '. ' + said.join('. ') + '.' : '') + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
+        return warned + word + blankLimits(not_judged, lang) + (said.length ? '. ' + said.join('. ') + '.' : '') + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
       }
     }
   } catch { /* A missing or malformed assessment is not a verdict. */ }

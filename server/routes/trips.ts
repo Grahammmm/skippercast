@@ -5,6 +5,7 @@ import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
+import {usesMorroBayEntrance} from '../../web/trip-form.ts';
 import type {AppEnv} from '../env.ts';
 import type {AlertEventRow, TripRow} from '../types.ts';
 
@@ -46,6 +47,8 @@ trips.patch('/api/trips', async c => {
   if (!sent.length) throw new ClientError(`send ${PLAN_COLUMNS.join(', ')} (at least one)`);
   const current = publicTrip(row);
   const next = validateTripPlan({launch_point: sent.includes('launch_point') ? input.launch_point : current.launch_point, targets: sent.includes('targets') ? input.targets : current.targets, plan: sent.includes('plan') ? input.plan : current.plan, status: sent.includes('status') ? input.status : row.status}, region, row.species);
+  // A new launch can't go around the question for the boat's length.
+  if (row.travel_mode === 'boat' && row.boat_length_ft === null && usesMorroBayEntrance({travel_mode: row.travel_mode, launch_point: next.launch_point, point: row.point}, row.region)) throw new ClientError('boat length required at Morro Bay');
   // Only the sent columns are written (names come from PLAN_COLUMNS, never from the request), so a
   // concurrent change to an omitted field survives; the answer is the row as stored after the write.
   const values = {launch_point: next.launch_point, targets: JSON.stringify(next.targets), plan: next.plan ? JSON.stringify(next.plan) : null, status: next.status};

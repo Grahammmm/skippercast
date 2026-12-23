@@ -78,7 +78,8 @@ export function TripForm({region, lang, draft, change, onSubmit, range, species,
           {LIMITS.map(({key, label, blank, step, met, highs}) => {
             const limit = typedLimit(draft, key), id = `trip-${key}-note`;
             return <div key={key}><label>{t(label, lang)}<input {...field(key, id)} type="number" inputMode="decimal" min={LIMIT_RANGE[key][0]} max={LIMIT_RANGE[key][1]} step={step} autocomplete="off" /></label>
-              {note(id, !draft[key].trim() ? t(blank, lang) : limit !== null && met && highs && region.id === buoys.region ? <Mornings limit={limit} title={met} highs={highs} lang={lang} /> : null)}</div>;
+              {note(id, !draft[key].trim() ? t(blank, lang) : limit !== null && met && highs && region.id === buoys.region ? <Mornings limit={limit} title={met} highs={highs} lang={lang} />
+                : key === 'chop_limit' && region.id === buoys.region ? t('alerts.met.chop', lang) : null)}</div>;
           })}
           {region.id === buoys.region ? <p class="small">{t('alerts.met.source', lang)}</p> : null}
           {blankAll ? <p id="trip-numbers-only"><strong>{t('alerts.blank.all', lang)}</strong></p> : null}

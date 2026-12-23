@@ -125,7 +125,7 @@ test('a blank wind limit with a gale forecast is never "within your limits" by s
   const a = assess(policy, [t, gale]), message = policy.alertMessage(t, region, a, 'initial');
   assert.deepEqual([a.status, a.call.result, a.not_judged], ['within limits', 'within', ['wind', 'chop']]);
   assert.match(message, /^.*\nwithin limits for gusts and seas\. Wind and chop not judged: no limit set\. Window/); assert.match(message, /Wind 34\.0 kt/);
-  assert.ok(a.call.say.includes('Not judged, no limit set: wind'), 'the paid text can\'t leave it out either');
+  assert.ok(a.call.say.includes('Not judged, no limit set: wind, chop'), 'the paid text can\'t leave it out either');
   assert.match(policy.alertMessage(t, region, assess(policy, [{...t, sea_limit: 1}, gale]), 'update'), /above limits\. Wind and chop not judged: no limit set/);
   const saved = {...t, id: 'a', region: region.id, date: '2027-01-23', last_assessment: JSON.stringify(a)}, names = alerts.alertNames(region);
   assert.match(weekendDigest([saved], names, '2027-01-20').days[0].lines[0], /within your saved limits \(wind, chop not judged: no limit set\)/);
@@ -267,4 +267,47 @@ test('the table takes a blank limit without moving a trip: rows, alerts and rece
   assert.deepEqual(before.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='trips' AND sql IS NOT NULL ORDER BY name").all().map(r => r.name), ['trip_due', 'trip_owner']);
   assert.deepEqual(Object.values(before.prepare('SELECT chop_limit,morning_hour FROM trips LIMIT 1').get()), [null, null], 'nothing is made up for a trip from before');
   before.prepare('UPDATE trips SET wind_limit=NULL,gust_limit=NULL,sea_limit=NULL WHERE id=?').run('t0');
+});
+
+// From the first independent review of the form.
+test('an edit cannot bring a boat without a length to the Morro Bay entrance', async () => {
+  const sql = database(Infinity), call = api(sql), save = more => call('POST', {...body(boat({wind_limit: '12', ...more})), date: tomorrow});
+  const [, {id}] = await save({launch_point: form.PORT_SAN_LUIS_LAUNCH, boat_length_ft: ''}), launch = () => sql.prepare('SELECT launch_point FROM trips WHERE id=?').get(id).launch_point;
+  assert.deepEqual(await call('PATCH', {id, launch_point: form.MORRO_BAY_LAUNCH}), [400, {error: 'boat length required at Morro Bay'}]);
+  assert.equal(launch(), form.PORT_SAN_LUIS_LAUNCH); assert.equal((await call('PATCH', {id, status: 'done'}))[0], 200);
+  const [, long] = await save({launch_point: form.PORT_SAN_LUIS_LAUNCH, boat_length_ft: '26'});
+  assert.equal((await call('PATCH', {id: long.id, launch_point: form.MORRO_BAY_LAUNCH}))[0], 200);
+});
+
+test('the opening time of the second day counts on an overnight trip', () => {
+  const night = {...trip, travel_mode: 'boat', date: '2026-11-12', start_hour: 20, end_hour: 5}, on = (t, ...windows) => assess(policy, [t, feed(), [], {...rules, species: {rockfish: {source_ids: [], windows}}}]).legal;
+  const before = {start: '2026-11-01', end: '2026-11-12'}, opens = hour => ({start: '2026-11-13', end: '2026-12-01', start_at: `2026-11-13T0${hour}:00:00-08:00`});
+  assert.deepEqual([on(night, before, opens(6)), on(night, before, opens(0))], ['closed', 'reviewed season']);
+  // One window for both days: its opening time is the first evening's.
+  const one = hour => ({start: '2026-11-12', end: '2026-12-01', start_at: `2026-11-12T${hour}:00:00-08:00`});
+  assert.deepEqual([on(night, one(21)), on(night, one(20)), on(trip, one('07')), on(trip, one('06'))], ['closed', 'reviewed season', 'closed', 'reviewed season']);
+});
+
+test('the hour rule names a blank chop limit where the skipper was asked for one', () => {
+  const say = t => assess(policy, [{...trip, ...t}, feed()]).call.say.filter(line => line.startsWith('Not judged'));
+  assert.deepEqual([say({travel_mode: 'boat', chop_limit: null}), say({travel_mode: 'boat', chop_limit: null, gust_limit: null}), say({travel_mode: 'boat', chop_limit: 2}), say({})],
+    [['Not judged, no limit set: chop'], ['Not judged, no limit set: gusts, chop'], [], []], 'an old trip was never asked');
+});
+
+test('the weekend list gives a trip without limits its numbers, and says every warning first', () => {
+  const names = alerts.alertNames(region), line = (row, a, lang = 'en') => weekendDigest([{...trip, id: 'a', region: region.id, date: '2027-01-23', ...row, last_assessment: JSON.stringify(a)}], names, '2027-01-20', lang).days[0].lines[0].split(' — ')[1];
+  const gale = feed([[WIND, 'wind_speed_10m', 'all', 34], [WAVE, 'wave_height', 'all', null]]);
+  for (const mode of OTHERS) {
+    const row = {...BLANK, travel_mode: mode, launch_point: form.LAUNCH_ELSEWHERE}, a = assess(policy, [{...trip, ...row}, gale]);
+    assert.match(line(row, {...a, warnings: ['Beach Hazards Statement', 'Gale Warning']}), /^NWS: Beach Hazards Statement, Gale Warning\. numbers only, no limits checked\. Highest: wind 34\.0 kt, gusts 34\.0 kt, seas not available\. Not checked: /, mode);
+    assert.match(line(row, {...a, warnings: ['Gale Warning']}, 'es'), /^NWS: Gale Warning\. solo números, sin comprobar límites\. Máximo: viento 34\.0 kt, ráfagas 34\.0 kt, oleaje sin dato\. /, mode);
+    assert.match(line(row, assess(policy, [{...trip, ...row}, feed(), null])), /^NWS warnings could not be checked\. numbers only/, mode);
+    assert.doesNotMatch(line(row, a), /NWS/);
+  }
+  const own = assess(policy, [trip, feed(), [{}]]);
+  assert.match(line({}, {...own, warnings: ['Gale Warning']}), /^NWS: Gale Warning\. check incomplete/); assert.doesNotMatch(line({}, own), /Highest/, 'a trip with limits keeps its answer');
+});
+
+test('a chop limit gets no count, and the form says why', () => {
+  assert.ok(text(draw(boat({chop_limit: '2'}))).includes(say('alerts.met.chop', 'en'))); assert.ok(!text(draw(boat({}))).includes(say('alerts.met.chop', 'en')), 'a blank one says that it is not judged');
 });

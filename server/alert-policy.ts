@@ -18,7 +18,7 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** What was not looked at. */ notes?: string[]; /** Longest wave period of the trip, from 15 s. */ swell_period?: number;
   /** The hour rule: within, close or above, and from which hour. No text or status reads it yet. */ call?: TripCall;
   /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
-  /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]}
+  /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]; /** The NWS alerts could not be read. */ alerts_unread?: true}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 // Making a formatter costs far more than using it, and its memory is freed late: one trip check made 114 of them, about 3 MB. One per time zone is kept.
 const perZone=(locale:string,parts:Intl.DateTimeFormatOptions)=>{
@@ -139,10 +139,13 @@ function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[
     if(!window){legal='closed';notes.push('Outside the reviewed species season');}
     else if(window.restriction){legal='restricted';notes.push(window.restriction);}
     else if(window.requires_opening_review){legal='unverified';notes.push('Scheduled opening needs review');}
-    if(window?.start_at){
+    // Each day's hours against the opening time of that day's own window.
+    for(const [i,day] of days.entries()){
+      const window=found[i];
+      if(!window?.start_at||i&&window===found[0])continue;
       const opening=Date.parse(window.start_at);
       if(!/T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(window.start_at)||!finite(opening)||dateInZone(opening,region.timezone)!==window.start){legal='unverified';notes.push('Season opening time is invalid or unavailable');}
-      else if(times.some(t=>t*1000<opening)){legal='closed';notes.push('The saved fishing window starts before the legal season opening time');}
+      else if(times.some(t=>t*1000<opening&&(window===found[0]||dateInZone(t*1000,region.timezone)===day))){legal='closed';notes.push('The saved fishing window starts before the legal season opening time');}
     }
     if(p.source_ids.some((s:string)=>{const c=rules.checks?.[s];return c?.status!=='unchanged'||c.source_status!=='ok'||c.content_sha256!==rules.sources?.[s]?.approved_content_sha256||!finite(Date.parse(c.data_retrieved_at))||now-Date.parse(c.data_retrieved_at)>36*3600000;})){
       legal='unverified';notes.push('Rules changed or need a fresh source check');
@@ -173,11 +176,12 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const callOf=(readings:HourReading[]):TripCall=>{
     // Launch is the minute the plan gives; without one, the first hour of the window.
     const minutes=hours.depart===hours.start?Number(planWindow(trip).depart!.slice(3)):0;
-    return tripCall({launch:(times[0]??0)+minutes*60,hours:readings,limits,conditions:{nws:advised,coastGuard:entrance?.blocks===true,entrance:ramp!==null&&ramp.hit!==null,unchecked:!Array.isArray(advisories),numbersOnly:plain}},
+    return tripCall({launch:(times[0]??0)+minutes*60,hours:readings,limits,blank:notJudged,conditions:{nws:advised,coastGuard:entrance?.blocks===true,entrance:ramp!==null&&ramp.hit!==null,unchecked:!Array.isArray(advisories),numbersOnly:plain}},
       {hour:t=>hourWords(localHour(t,region.timezone)),hours:ts=>hourSpans(ts,region.timezone)});
   };
   // Only the four regulated harbours have a bar note; any other region keeps its old assessment shape.
-  const early=(message:string):Assessment=>({status:plain?'numbers only':'unverified',legal:'unverified',issues:[message],values,checked_at:new Date(now).toISOString(),runs:{},...(notJudged.length?{not_judged:notJudged}:{}),...(bar.notes.length?{hazards:bar.notes}:{}),call:callOf([]),...(entrance?{entrance}:{})});
+  const unread=Array.isArray(advisories)?{}:{alerts_unread:true as const};
+  const early=(message:string):Assessment=>({...unread,status:plain?'numbers only':'unverified',legal:'unverified',issues:[message],values,checked_at:new Date(now).toISOString(),runs:{},...(notJudged.length?{not_judged:notJudged}:{}),...(bar.notes.length?{hazards:bar.notes}:{}),call:callOf([]),...(entrance?{entrance}:{})});
   if(point<0||intelligence?.region_id!==region.id)return early('Regional forecast unavailable');
   const expectedPoints=region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]);
   if(JSON.stringify(intelligence.forecast?.requested_points)!==JSON.stringify(expectedPoints))return early('Forecast locations do not match this regional release');
@@ -238,7 +242,7 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const notes=unchecked.length===times.length?[]:[...open.fog?['Fog not checked']:[],...open.storm?['Thunderstorms not checked']:[],...open.period?['Swell period not reported']:[],
     ...open.chop&&values.chop!==null?[CHOP_GAPS]:[],...longest?['Long swell: watch shallow reef']:[]];
   const season=tripRules(trip,region,rules,times,now);
-  return {status,legal:season.legal,values,...(limits.chop===null?{}:{chop_limit:limits.chop}),...(notJudged.length?{not_judged:notJudged}:{}),...(legs?{legs}:{}),issues:[...new Set(issues)],checked_at:new Date(now).toISOString(),
+  return {...unread,status,legal:season.legal,values,...(limits.chop===null?{}:{chop_limit:limits.chop}),...(notJudged.length?{not_judged:notJudged}:{}),...(legs?{legs}:{}),issues:[...new Set(issues)],checked_at:new Date(now).toISOString(),
     runs:Object.fromEntries(Object.entries(models).map(([id,m]:[string,ExternalJSON])=>[id,m.meta?.last_run_initialisation_time??null])),...(hazards.length?{hazards}:{}),
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings),...(entrance?{entrance}:{})};
 }
