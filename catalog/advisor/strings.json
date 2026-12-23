@@ -510,6 +510,10 @@
       "en": "Nice shot. Want me to ID a fish, or can we share this with credit?",
       "es": "Buena foto. ¿Quieres que identifique un pez, o la compartimos con crédito?"
     },
+    "fishid_nice_shot_id": {
+      "en": "Nice shot. Want me to ID a fish? Reply ID.",
+      "es": "Buena foto. ¿Quieres que identifique un pez? Responde ID."
+    },
     "fishid_choose_action": {
       "en": "Which would you like? Reply ID to identify a fish or SHARE to let us share the photo with credit.",
       "es": "¿Qué prefieres? Responde ID para identificar un pez o COMPARTIR para que compartamos la foto con crédito."
