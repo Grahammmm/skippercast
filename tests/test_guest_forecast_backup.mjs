@@ -506,3 +506,161 @@ test('with nothing to show, the page says so', async () => {
     assert.doesNotMatch(page, /Peak wind|ECMWF (IFS|WAM)/);
   }
 });
+
+// Edition 125. The file lists a backup when NOAA lacks any later hour of the week. Before, that list alone headed a trip with a
+// complete main forecast "Backup forecast", dated it "Saved" and took its source and age away.
+const LATER = m => { for (const {hourly} of m[WAVE].data) hourly.wave_height[hourly.time.indexOf(start + 20 * HOUR)] = null; };
+const MODES = ['Boat', 'Charter', 'Shore', 'Spearfishing'], ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
+/** Every place that names the forecast, for `ctx` with `changes`. */
+async function screens(ctx, changes = {}) {
+  const c = {...ctx, ...changes};
+  c.styleGuide = c.mode === 'Boat' ? undefined : await load('conditions');
+  c.r = day.outlook(c);
+  const part = (html, open, close) => { const from = html.indexOf(open); return from < 0 ? '' : html.slice(from, html.indexOf(close, from)); };
+  const html = String(views.trip(c)), port = String(views.shell({...c, view: 'port'}, {})), strip = page => part(page, '<div class="snapshot', 'data-do="retrySave"');
+  return {c, r: c.r, page: text(html), hero: text(part(html, '<section class="decision"', '</section>')), stamp: text(strip(html)), held: strip(html).startsWith('<div class="snapshot held"'),
+    port: text(strip(port)), portPage: text(port), hours: text(views.panel('hours', c)), about: text(views.panel('sources', c))};
+}
+const listed = ctx => ctx.pack.points[ctx.place.point];
+const withPoint = (ctx, change) => ({pack: {...ctx.pack, points: {...ctx.pack.points, [ctx.place.point]: {...listed(ctx), ...change}}}});
+/** The same file without its list of backup readings. */
+const unlisted = ctx => ({...ctx, ...withPoint(ctx, {backup: undefined})});
+const ratings = ({title, reason, comfort, comfortScore, estimate, fishing, metrics, warnings, checked}) => ({title, reason, comfort, comfortScore, estimate, fishing, metrics, warnings, checked});
+const unread = ctx => ({pack: {...ctx.pack, zones: ctx.pack.zones.map(z => ({...z, checked: null}))}});
+const recovered = ctx => ({pack: {...unread(ctx).pack, recovery: true}});
+const BOTH = 'NOAA GFS \\+ ECMWF · oldest run 2h old';
+
+test('a complete main forecast names its source and age beside the backup list, in every style', async () => {
+  for (const id of [home.region, 'san-diego']) for (const mode of MODES) {
+    const {ctx} = await region(id, {edit: LATER})(), label = id + ' ' + mode, [both, main] = [await screens(ctx, {mode}), await screens(unlisted(ctx), {mode})];
+    assert.ok(both.r.backup && !main.r.backup, label);
+    assert.deepEqual(ratings(both.r), ratings(main.r), label);
+    for (const {hero, stamp, held, port, hours, about} of [both, main]) {
+      assert.match(hero, /^ ?Should I go\?/, label);
+      for (const line of [stamp, port]) assert.match(line, new RegExp('^ ?Forecast · [^·]+ PT ' + BOTH), label);
+      assert.doesNotMatch(hero + stamp + port, /Backup|Saved/, label);
+      assert.equal(held, false, label);
+      assert.match(about, /All times are Pacific\. Forecast · [^.]+ PT\. The trip and map are not yet saved together on this device\./, label);
+      if (mode === 'Boat' || mode === 'Charter') assert.match(hours, new RegExp('Forecast · [^·]+ PT ' + BOTH), label);
+    }
+    // The list stays for reference, with its own runs, and so does the direct check.
+    assert.match(both.stamp, /Check again/, label);
+    for (const place of [both.portPage, both.about]) assert.match(place, /Backup forecast .*ECMWF WAM · [^·]+ · 2h old .*For reference only\. Check current marine bulletins\./, label);
+    if (mode !== 'Boat' && mode !== 'Charter') continue;
+    assert.match(both.page, /Backup forecast .*For reference only\. Check current marine bulletins\..*Peak wind and seas · shortest period/, label);
+    assert.match(both.hours, /The hourly table below shows only the main forecast\./, label);
+    assert.doesNotMatch(both.page, /See the backup forecast for this window/, label);
+  }
+});
+
+test('offline or recovered, a complete forecast says so and still names its source and age', async () => {
+  const {ctx} = await region(undefined, {edit: LATER})();
+  for (const mode of MODES) for (const [name, change, heading, dated, about] of [
+    ['offline', () => ({offline: true}), 'Offline forecast', 'Saved', 'Saved'], ['recovered', recovered, 'Backup forecast', 'Backup ·', 'Last check']]) {
+    const label = mode + ' ' + name, plain = unlisted(ctx), [both, main] = [await screens(ctx, {mode, ...change(ctx)}), await screens(plain, {mode, ...change(plain)})];
+    assert.ok(both.r.backup && !main.r.backup, label);
+    assert.deepEqual(ratings(both.r), ratings(main.r), label);
+    for (const seen of [both, main]) {
+      assert.match(seen.hero, new RegExp('^ ?' + heading), label);
+      assert.match(seen.stamp, new RegExp('^ ?' + dated + ' [^·]+ PT ' + BOTH + ' .*Check again'), label);
+      assert.match(seen.port, new RegExp(heading + ' ' + dated + ' [^·]+ PT ' + BOTH + ' .*Check again'), label);
+      assert.match(seen.about, new RegExp('All times are Pacific\\. ' + about + ' [^.]+ PT\\.'), label);
+      assert.equal(seen.held, true, label);
+      assert.equal(seen.r.comfort, null, label);
+      if (mode === 'Charter') assert.equal(seen.r.comfortScore, null, label);
+    }
+  }
+});
+
+test('a gap, an old run or a future time keeps the backup heading and dates the readings that stand in', async () => {
+  const {ctx} = await region(undefined, {edit: LATER})(), point = listed(ctx), main = change => withPoint(ctx, change);
+  const cell = (n, value) => main({hours: point.hours.map(h => h[0] === start + HOUR ? h.with(n, value) : h)});
+  const cases = {
+    'a missing hour': main({hours: point.hours.filter(h => h[0] !== start + HOUR)}), 'no hours': main({hours: []}), 'no wind': cell(1, null), 'no seas': cell(4, null), 'no swell': cell(6, null),
+    'an old wind run': main({windAt: now - 18 * HOUR - 1}), 'an old wave run': main({seaAt: now - 18 * HOUR - 1}), 'a future run': main({seaAt: now + 1}), 'no run time': main({windAt: null}),
+    'a future ECMWF run': main({second: {...point.second, seaAt: now + 1}})};
+  for (const mode of ['Boat', 'Charter']) for (const offline of [false, true]) for (const [name, change] of Object.entries(cases)) {
+    const seen = await screens({...ctx, mode, offline}, change), label = [mode, offline ? 'offline' : 'online', name].join(' ');
+    assert.ok(seen.r.backup, label);
+    assert.match(seen.hero, offline ? /Saved backup forecast/ : /Backup forecast/, label);
+    // "Saved" is for a page without a live answer. Online, nothing was saved.
+    const dated = offline && name !== 'no hours' ? 'Saved' : 'Checked', runs = seen.r.backup.runs.map(run => run.name + ' · 2h old').join(' ');
+    for (const line of [seen.stamp, seen.port]) assert.match(line, new RegExp(dated + ' [^·]+ PT ' + runs + ' .*Check again'), label);
+    assert.doesNotMatch(seen.stamp + seen.port, /oldest run|Forecast ·/, label);
+    assert.equal(seen.held, true, label);
+    assert.match(seen.page, /See the backup forecast for this window/, label);
+    assert.match(seen.about, new RegExp('Pacific\\. ' + (dated === 'Saved' ? 'Saved' : 'Last check') + ' [^.]+ PT\\.'), label);
+    assert.ok(seen.r.comfort === null && (mode === 'Boat' || seen.r.comfortScore === null), label);
+  }
+  // Without the list, no age is given for a run dated in the future.
+  assert.doesNotMatch((await screens(unlisted({...ctx, ...cases['a future ECMWF run']}))).stamp, /NOAA|oldest run/);
+});
+
+test('a missing bulletin check, one model or an advisory keeps its caution and the direct check', async () => {
+  const {ctx} = await region(undefined, {edit: LATER})(), {second} = listed(ctx), why = await load('reasons');
+  const ecmwf = change => withPoint(ctx, {second: {...second, ...change}});
+  for (const mode of ['Boat', 'Charter']) for (const [name, change, line] of [
+    ['no check', unread(ctx), 'NOAA GFS + ECMWF · oldest run 2h old'], ['no ECMWF hour', ecmwf({missing: [start]}), 'NOAA GFS + ECMWF · oldest run 2h old'],
+    ['an old ECMWF run', ecmwf({seaAt: now - 22 * HOUR}), 'NOAA GFS + ECMWF · oldest run 22h old'], ['no ECMWF run', ecmwf({windAt: null, seaAt: null}), 'NOAA GFS · oldest run 2h old']]) {
+    const [both, main] = [await screens({...ctx, mode}, change), await screens(unlisted({...ctx, mode, ...change}))], label = mode + ' ' + name;
+    assert.deepEqual(ratings(both.r), ratings(main.r), label);
+    assert.deepEqual([both.r.comfort, both.r.comfortScore], [null, null], label);
+    assert.ok(both.stamp.includes(line) && both.stamp.includes('Check again') && !both.stamp.includes('Saved'), label);
+    assert.doesNotMatch(both.hero, /Backup forecast/, label);
+    if (name === 'no check' && mode === 'Charter') assert.match(text(why.comfortWhy(both.r, both.c)), /Marine bulletins need a fresh check\. .*Check again/);
+  }
+  const alert = (await region(undefined, {edit: LATER, events: ['Small Craft Advisory']})()).ctx;
+  for (const mode of ['Boat', 'Charter']) {
+    const seen = await screens(alert, {mode});
+    assert.match(seen.hero, /Small Craft Advisory/, mode);
+    assert.equal(seen.r.comfortScore, 1, mode);
+    assert.match(seen.stamp, /oldest run 2h old .*Check again/, mode);
+  }
+});
+
+test('the stamp names ECMWF when either its wind or its waves feed the readings, and only then', async () => {
+  // Through the regional reader. The older ECMWF run dates the stamp, so its name must stand beside that age.
+  const age = {[IFS]: 5 * HOUR, [WAM]: 13 * HOUR};
+  const edit = m => { LATER(m); for (const {hourly} of m[WAM].data) hourly.wave_height.fill(3); };
+  for (const [name, down, times, peaks, line] of [
+    ['both', [], [5, 13], [6, 3], 'NOAA GFS + ECMWF · oldest run 13h old'], ['waves only', [IFS], [null, 13], [4, 3], 'NOAA GFS + ECMWF · oldest run 13h old'],
+    ['wind only', [WAM], [5, null], [6, 2.3], 'NOAA GFS + ECMWF · oldest run 5h old'], ['neither', EUROPE, [null, null], [4, 2.3], 'NOAA GFS · oldest run 2h old']]) {
+    const {ctx} = await region(undefined, {age, edit})(down), {second, hours} = listed(ctx);
+    assert.deepEqual([second.windAt, second.seaAt], times.map(h => h && now - h * HOUR), name);
+    if (down.length) assert.deepEqual(second.missing, hours.map(([t]) => t), name + ': every hour lacks a model');
+    for (const mode of ['Boat', 'Charter']) for (const offline of [false, true]) for (const list of [ctx, unlisted(ctx)]) {
+      const seen = await screens(list, {mode, offline}), label = [name, mode, offline ? 'offline' : 'online', list === ctx ? 'listed' : 'unlisted'].join(' ');
+      for (const place of [seen.stamp, seen.port, seen.hours]) assert.ok(place.includes(' PT ' + line), label + ': ' + place);
+      assert.deepEqual([seen.r.metrics.wind, seen.r.metrics.wave], peaks, label);
+      // One model alone gives no Charter ride score and calls no Boat hour calm. Online, its 3 ft seas still count as bumpy.
+      if (down.length) assert.equal(seen.r.comfortScore ?? null, mode === 'Boat' && !offline && peaks[1] === 3 ? 5 : null, label);
+    }
+  }
+});
+
+test('a rougher backup still warns beside a complete main forecast, in every style', async () => {
+  const {ctx} = await region(undefined, {edit: LATER})(), point = listed(ctx);
+  const rougher = (key, value, change = {}) => withPoint(ctx, {...change, backup: point.backup.map(run => run.key === key ? {...run, values: run.values.map(([t, v]) => [t, t === start + HOUR ? value : v])} : run)});
+  for (const mode of MODES) for (const [key, value] of [['seas', 6.6], ['wind', 14]]) for (const offline of [false, true]) {
+    const seen = await screens(ctx, {mode, offline, ...rougher(key, value)}), label = [mode, key, offline].join(' ');
+    assert.ok(seen.hero.includes(ROUGHER), label);
+    assert.match(seen.stamp, new RegExp(BOTH + ' .*Check again'), label);
+    // The number stays the main forecast's own.
+    const calm = await screens(ctx, {mode, offline});
+    assert.deepEqual([seen.r.comfortScore, seen.r.fishing.score], [calm.r.comfortScore, calm.r.fishing.score], label);
+    if (mode === 'Boat') { assert.equal(seen.r.title, 'Above comfort limits', label); continue; }
+    assert.ok(seen.port.includes(ROUGHER) && seen.held, label);
+    if (mode === 'Charter') assert.ok(seen.hours.includes(ROUGHER) && seen.page.includes('For reference only.'), label);
+  }
+  // At the limits, or no rougher than the readings the score already uses, there is nothing to add.
+  const heavy = {hours: point.hours.map(h => h.with(4, 6.6).with(1, 14).with(2, 18))};
+  for (const change of [rougher('seas', 4), rougher('wind', 10), rougher('seas', 6.6, heavy), rougher('wind', 14, heavy)])
+    assert.match((await screens(ctx, {mode: 'Charter', ...change})).hero, /^ ?Should I go\?/);
+});
+
+test('an open page is drawn again when the age it shows changes', async () => {
+  const {ctx} = await region(undefined, {age: {[GFS]: 3 * HOUR - 60}, edit: LATER})(), {r} = await screens(ctx);
+  assert.ok(r.backup);
+  const clock = t => views.forecastClock({...r, backup: {...r.backup, runs: []}}, t);
+  assert.notEqual(clock(now), clock(now + 60));
+});
