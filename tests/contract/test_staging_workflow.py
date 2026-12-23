@@ -91,7 +91,7 @@ COMMIT = 'a' * 40
 @pytest.fixture
 def site():
     """Staging and the live site as one made-up server: `run` is what each says its forecast run is."""
-    run = {'/feeds/conditions/latest.json': 'run-1', '/live': 'run-1'}
+    run = {'/feeds/conditions/latest.json': 'run-1', '/live': 'run-1', 'test_feeds': False}
 
     class Answer(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -99,7 +99,7 @@ def site():
             if path in run:
                 body, kind = json.dumps({'run_id': run[path], 'generated_at': '2026-12-23T05:44:35Z'}), 'application/json'
             elif path == '/deploy.json':
-                body, kind = json.dumps({'staging': True, 'commit': COMMIT}), 'application/json'
+                body, kind = json.dumps({'staging': True, 'commit': COMMIT, 'test_feeds': run['test_feeds']}), 'application/json'
             elif path == '/api/session':
                 body, kind = '{}', 'application/json'
             else:
@@ -130,7 +130,14 @@ def test_the_read_back_passes_only_with_the_live_sites_own_forecast(site):
     done = read_back(address)
     assert done.returncode == 0, done.stdout + done.stderr
     assert 'the same run as skippercast.com' in done.stdout
-    # A made-up forecast left in staging's bucket, with a good date in it, is no proof. Neither is one without a run.
+    # With made-up feeds switched on even the live site's own run is no proof: the file can say so and hold something else.
+    for switch in (True, None):
+        run['test_feeds'] = switch
+        done = read_back(address)
+        assert done.returncode == 1
+        assert 'made-up feeds are switched on' in done.stdout
+    run['test_feeds'] = False
+    # Another run, or a forecast without one, is not the live site's.
     for planted in ('made-up', None):
         run['/feeds/conditions/latest.json'] = planted
         done = read_back(address)

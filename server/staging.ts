@@ -3,7 +3,8 @@
 //
 //   - it hands the Worker only the bindings, variables and secrets named below, so a push, text or social
 //     key added by hand in the dashboard is never seen: staging can't send anything to anyone;
-//   - it reads the live public feeds over https (GET, no credentials) where staging's own bucket has no copy;
+//   - it reads the live public feeds over https (GET, no credentials). Staging's own bucket counts only while
+//     TEST_FEEDS is in it: so R2 is read about once a minute, and every other forecast is surely the live one;
 //   - every page says it is a test copy, every answer tells search engines to stay away, and VERSION_PATH
 //     answers with the commit that is running.
 import type {Env} from './env.ts';
@@ -54,13 +55,26 @@ async function liveObject(key: string, method: 'GET' | 'HEAD', options: R2GetOpt
     arrayBuffer: () => body.arrayBuffer(), text: () => body.text(), json: () => body.json(), blob: () => body.blob()} as unknown as R2ObjectBody;
 }
 
-/** Staging's own bucket, with the live public feeds behind it for reads. Every write goes to the own bucket. */
+/** The switch for made-up feeds: while an object with this name is in staging's bucket, a file there is read before the live one. */
+export const TEST_FEEDS = 'staging/test-feeds-on';
+const SWITCH_MS = 60_000;
+const seen = new WeakMap<object, {at: number; on: Promise<boolean>}>();
+/** Whether the switch is on: looked at once a minute for each bucket and Worker instance. When R2 doesn't answer, it is off. */
+export function testFeeds(own: Bucket, now = Date.now()): Promise<boolean> {
+  const last = seen.get(own);
+  if (last && now - last.at < SWITCH_MS && now >= last.at) return last.on;
+  const on = own.head(TEST_FEEDS).then(Boolean, () => false);
+  seen.set(own, {at: now, on});
+  return on;
+}
+
+/** What the app sees as its bucket: the live public feeds, or made-up ones while the switch is on. The app itself writes and lists nothing in R2. */
 export function stagingFeeds(own: Bucket, fetcher: Fetcher_ = (url, init) => fetch(url, init)): Bucket {
   return new Proxy(own, {get(target, name) {
-    if (name === 'get') return async (key: string, options?: R2GetOptions) => await target.get(key, options as R2GetOptions) ?? liveObject(key, 'GET', options, fetcher);
-    if (name === 'head') return async (key: string) => await target.head(key) ?? liveObject(key, 'HEAD', undefined, fetcher);
-    const value = Reflect.get(target, name, target);
-    return typeof value === 'function' ? value.bind(target) : value;
+    if (name === 'get') return async (key: string, options?: R2GetOptions) => (await testFeeds(target) ? await target.get(key, options as R2GetOptions) : null) ?? liveObject(key, 'GET', options, fetcher);
+    if (name === 'head') return async (key: string) => (await testFeeds(target) ? await target.head(key) : null) ?? liveObject(key, 'HEAD', undefined, fetcher);
+    if (typeof name === 'string' && ['put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload'].includes(name)) return async () => { throw Error(`Staging's app may not ${name} in R2`); };
+    return Reflect.get(target, name, target);
   }});
 }
 
@@ -117,7 +131,7 @@ export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) 
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
       const url = new URL(request.url), read = request.method === 'GET' || request.method === 'HEAD';
       const own = (body: string, type: string) => marked(new Response(request.method === 'HEAD' ? null : body, {headers: {'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}}), request.method, url.origin);
-      if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null}) + '\n', 'application/json');
+      if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null, test_feeds: env.FEEDS ? await testFeeds(env.FEEDS) : false}) + '\n', 'application/json');
       if (read && url.pathname === '/robots.txt') return own('User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8');
       // Map tiles are large files read in pieces: passed straight through from the live site.
       const tile = url.pathname.slice('/feeds/'.length);

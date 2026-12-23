@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {BANNER, LIVE_SITE, stagingEnv, stagingFeeds, stagingWorker} from '../server/staging.ts';
+import {BANNER, LIVE_SITE, TEST_FEEDS, stagingEnv, stagingFeeds, stagingWorker, testFeeds} from '../server/staging.ts';
 import {createFeedReader, serveFeed, useBucket, RAW} from '../server/feeds.ts';
 import {QUEUES, PRODUCTION_SETTINGS} from '../scripts/staging/plan.mjs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
@@ -16,9 +16,10 @@ const root = new URL('../', import.meta.url);
 /** An own bucket that records its writes, and a live site that records its reads. */
 function world(files = {}, live = {}) {
   const store = new Map(Object.entries(files)), writes = [], reads = [];
+  const asked = [];
   const own = {
-    async get(key) { return store.has(key) ? {key, httpEtag: '"own"', size: store.get(key).length, json: async () => JSON.parse(store.get(key))} : null; },
-    async head(key) { return store.has(key) ? {key} : null; },
+    async get(key) { asked.push(key); return store.has(key) ? {key, httpEtag: '"own"', size: store.get(key).length, json: async () => JSON.parse(store.get(key))} : null; },
+    async head(key) { asked.push(key); return store.has(key) ? {key} : null; },
     async put(key, value) { writes.push(['put', key]); store.set(key, value); },
     async delete(key) { writes.push(['delete', key]); store.delete(key); },
   };
@@ -31,7 +32,7 @@ function world(files = {}, live = {}) {
     if (range) return new Response(body.slice(+range[1], +range[2] + 1), {status: 206, headers: {ETag: '"live"', 'Content-Range': `bytes ${range[1]}-${range[2]}/${body.length}`}});
     return new Response(init.method === 'HEAD' ? null : body, {headers: {ETag: '"live"', 'Content-Length': String(body.length)}});
   };
-  return {own, fetcher, writes, reads, feeds: stagingFeeds(own, fetcher)};
+  return {own, fetcher, writes, reads, asked, feeds: stagingFeeds(own, fetcher)};
 }
 
 test('a feed is read from the live site over https, with GET and no credentials', async () => {
@@ -43,14 +44,22 @@ test('a feed is read from the live site over https, with GET and no credentials'
   assert.deepEqual(writes, []);
 });
 
-test("a feed put in staging's own bucket is read before the live one, and nothing is ever written to the live site", async () => {
-  const {feeds, reads, writes} = world({}, {'conditions/latest.json': '{"run_id":"live"}'});
-  await feeds.put('conditions/latest.json', '{"run_id":"planted"}');
-  assert.deepEqual(await (await feeds.get('conditions/latest.json')).json(), {run_id: 'planted'});
-  await feeds.delete('conditions/latest.json');
-  assert.deepEqual(await (await feeds.get('conditions/latest.json')).json(), {run_id: 'live'});
-  assert.deepEqual(writes, [['put', 'conditions/latest.json'], ['delete', 'conditions/latest.json']]);
-  assert.ok(reads.length === 1 && reads.every(r => ['GET', 'HEAD'].includes(r.method)));
+test("a made-up feed in staging's own bucket counts only while the switch is on, and the app can write or list nothing", async t => {
+  let now = 1_800_000_000_000; t.mock.method(Date, 'now', () => now);
+  const {own, feeds, reads, writes, asked} = world({'conditions/latest.json': '{"run_id":"planted"}'}, {'conditions/latest.json': '{"run_id":"live"}'});
+  const run = async () => (await (await feeds.get('conditions/latest.json')).json()).run_id;
+  // Off: the planted file is never even looked at. R2 is asked for the switch once a minute, however many visitors come.
+  assert.deepEqual(await Promise.all(Array.from({length: 50}, run)), Array(50).fill('live'));
+  assert.deepEqual(asked, [TEST_FEEDS]); assert.equal((await feeds.head('conditions/latest.json')).size, 17);
+  now += 59_000; assert.equal(await run(), 'live'); assert.equal(asked.length, 1);
+  await own.put(TEST_FEEDS, 'on'); assert.equal(await run(), 'live');
+  now += 1_000; assert.equal(await run(), 'planted'); assert.equal(await testFeeds(own), true);
+  await own.delete(TEST_FEEDS); now += 60_000; assert.equal(await run(), 'live'); assert.equal(await testFeeds(own), false);
+  // R2 doesn't answer: off, and the live feed is read.
+  own.head = async () => { throw Error('down'); }; now += 60_000; assert.equal(await run(), 'live');
+  const before = writes.length;
+  for (const name of ['put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload']) await assert.rejects(async () => feeds[name]('conditions/latest.json', 'x'), /may not/, name);
+  assert.equal(writes.length, before); assert.ok(reads.every(r => ['GET', 'HEAD'].includes(r.method)));
 });
 
 test('a live feed answers ranges, revalidation, a missing file and an outage the way a bucket does', async () => {
@@ -99,7 +108,7 @@ test('every page source in the repository has a place for the line', () => {
 
 test('one address answers with the running commit, without asking the production code', async () => {
   const {get, asked} = site(() => html(''));
-  assert.deepEqual(await (await get('/deploy.json?try=1')).json(), {service: 'SkipperCast test copy', staging: true, commit: COMMIT});
+  assert.deepEqual(await (await get('/deploy.json?try=1')).json(), {service: 'SkipperCast test copy', staging: true, commit: COMMIT, test_feeds: false});
   assert.equal(asked.length, 0);
 });
 
