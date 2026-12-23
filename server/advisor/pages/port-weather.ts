@@ -14,6 +14,7 @@ import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOU
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
 import {weights} from '../../../web/fishing-score.ts';
 import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
+import {tideHole} from './tide-gap.ts';
 import type {PageDeps} from './data.ts';
 
 const HOUR = 3600000;
@@ -248,6 +249,8 @@ export async function portWeather(region: Region, port: string, date: string, no
     extrema.set(when, [when, type, conflict ? NaN : heightFt]);
   }
   const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
+  // The next low tide is only the next one if no turn before it is lost.
+  const holed = tideHole(turns, now / 1000, (observations.low?.at ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
   const hourly = blocks.flatMap(block => [0, 1].map(i => {
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;
@@ -274,7 +277,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
   // A page that says "no alert" must also know of one that starts after the last block, such as tonight.
   const later = alerts.after(through).sort((a, b) => a.start - b.start);
-  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+  return {forecastZone, now, checked, turns, tideHole: holed, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
