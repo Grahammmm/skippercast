@@ -32,7 +32,7 @@
    }));
  }
  export function firstWindow(t) {
-@@ -296,7 +312,7 @@
+@@ -311,7 +327,7 @@
    const coastal=backup || previous?null:zone;
    const tides = matching?.tides;
    const listed = tides && fresh(tides.checked, now, 36) ? tides.turns : [], turns = listed.filter(t => dateKey(t[0]) === day);

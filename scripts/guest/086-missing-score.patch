@@ -1,19 +1,19 @@
 --- a/conditions.js
 +++ b/conditions.js
-@@ -244,7 +244,11 @@
+@@ -254,7 +254,11 @@
    const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} in of rain',inches(rain));
    const reason=land?portWarning(state,mode):unread?tr('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
-     windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.'));
--  return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
+     windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.')+' '+offshoreSeas(offshore));
+-  return {...data,offshore,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
 +  // Fishing counts a missing reading as the worst it could be, never as
 +  // nothing. Waves count only where this mode reads a wave point.
 +  const waved=station(ctx.place) && (shore || !ctx.place.id.startsWith('coast-'));
 +  const gap=!ctx.pack?0:(Number.isFinite(wind)?0:5)+(wet?0:3)+(waved && !surf?10:0);
-+  return {...data,cost,gap,windCost,rainCost,waves,partial,comfortScore,title,reason,
++  return {...data,offshore,cost,gap,windCost,rainCost,waves,partial,comfortScore,title,reason,
      diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
      land?'Coastal alert':comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
  }
-@@ -253,7 +257,7 @@
+@@ -263,7 +267,7 @@
    if(!style || mode==='Charter')return h;
    const partial=style.partial || !Number.isFinite(style.wind);
    const cap=Math.min(h.alert?h.cap:10,partial || !h.checked?4:10);

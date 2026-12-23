@@ -45,7 +45,7 @@
  export function firstWindow(t) {
    const day=dateKey(t), slot = slots.find(h => windowStart(day,h) >= t);
    return {day:slot ? day : shift(day,1), slot:slot || slots[0]};
-@@ -285,7 +295,8 @@
+@@ -300,7 +310,8 @@
      ? old : null;
    const coastal=backup || previous?null:zone;
    const tides = matching?.tides;
@@ -55,7 +55,7 @@
    if((coastal || previous) && !r.warnings.length && context.mode==='Boat' &&
        ['No current forecast','Forecast out of date'].includes(r.title)){
      r.title=coastal && !coastal.heldAt?'Coastal forecast only':'Saved forecast only';
-@@ -302,7 +313,7 @@
+@@ -317,7 +328,7 @@
      }
    }
    const estimate=estimateRide(context,r,current,numeric);
@@ -66,7 +66,7 @@
  
 --- a/views.js
 +++ b/views.js
-@@ -208,6 +208,7 @@
+@@ -214,6 +214,7 @@
      <div class="section-line"><h2>${tr('Tide turns')}</h2>${icon('tide')}</div>
      ${r.turns.length && ref ? html`<p class="caption">${tr('Reference station')} · ${ref.name} · ${ref.station}<br>${tr('Local timing may differ.')}</p>
        <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${tr(kind==='H'?'High':'Low')}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>

@@ -1,0 +1,22 @@
+--- a/style.css
++++ b/style.css
+@@ -944,3 +944,19 @@
+ @keyframes splash-bar{to{background-position:-150% 0}}
+ @media (prefers-reduced-motion:reduce){.splash::after,.splash p::after{animation:none}}
+ .map-saved{margin:0 0 6px;font-size:13px;font-weight:600}
++
++/* The next link sits in its own paragraph, and its tap area reached over these words. */
++.access>a.external{display:flex;align-items:center;gap:5px;width:fit-content;min-height:44px;padding-block:0}
++.access>a.external+p{margin-top:16px}
++/* Two columns until a score no longer fits its half, then one above the other. Larger text on a phone
++   changes the drawn size and not em, so only the words themselves can decide. */
++.scores{display:flex;flex-wrap:wrap;row-gap:12px}
++.score{flex:1 1 50%;min-width:max-content}
++.score>:is(span:first-child,small){width:0;min-width:100%;text-align:left}
++.number{white-space:nowrap}
++/* Beside the map tools a sideways phone has room for the place or for the word Share, and the date button has
++   room to spare. The Share button keeps its name. */
++@media(min-width:480px) and (max-width:759px) and (max-height:490px){
++  .screen-map{--head:clamp(244px,100vw - var(--rail) - env(safe-area-inset-right) - 270px,308px)}
++  .screen-map .share-plan span{display:none}
++}

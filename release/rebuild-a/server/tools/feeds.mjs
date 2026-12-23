@@ -26,11 +26,12 @@ function point(feed, name, place, specs, now) {
       || !Number.isInteger(issue) || issue <= 0 || issue > now || stamp(model.meta.cycle_iso) !== issue
       || (data.utc_offset_seconds!==undefined && data.utc_offset_seconds!==0)
       || data.hourly_units?.time !== 'unixtime' || !Array.isArray(data.hourly?.time)) return;
-  const times = data.hourly.time;
+  const times = data.hourly.time, end = model.meta.data_end_time;
   const values = new Map();
   for (const [i, time] of times.entries()) {
     if (!Number.isInteger(time) || time % 3600 || (i && time <= times[i - 1])) return;
-    if (time < now - 86400 || time > now + 7 * 86400 || time < issue) continue;
+    if (time < now - 86400 || time > now + 7 * 86400 || time < issue
+        || (Number.isFinite(end) && time > end)) continue;
     values.set(time, specs.map(([field, unit, cap]) => {
       const vector = data.hourly[field];
       return data.hourly_units[field] === unit && Array.isArray(vector) && vector.length === times.length
@@ -62,8 +63,17 @@ export function selectSeries(region,variable,candidates,now,rank=option=>option.
   return chosen;
 }
 
+// The port and place pages read the higher of the NOAA and ECMWF models
+// (server/advisor/answers/conditions.ts readHour, web/score.ts rateComfort).
+// Do the same here, once, for every reader of these rows. The second model
+// can only add height or wind: a missing NOAA value stays missing.
+const higher=(first,second)=>first===null?null:Math.max(first,second??0);
+// A gust below its own steady wind is not a usable reading.
+const gustOf=row=>row && row[0]!==null && row[1]!==null && row[1]>=row[0]?row[1]:null;
+
 // Wind speed and combined seas are useful when full hourly inputs fail.
 // Never put a borrowed value into the rows used for ratings or watches.
+// Where both models have the hour, the backup keeps the higher one too.
 function backup(feed,place,now,wind,sea){
   const fields=[
     ['wind',windFields[0],'NOAA GFS',wind,'ECMWF IFS','ecmwf_ifs025'],
@@ -74,8 +84,10 @@ function backup(feed,place,now,wind,sea){
   for(const [key,spec,primary,run,alternate,id] of fields){
     const other=point(feed,id,place,[spec],now);
     const chosen=selectSeries(place.region,spec[0],[{name:primary,run},{name:alternate,run:other}],now);
-    for(const [t,{priority,issued,name,value}] of chosen){
-      if(priority)needed=true;
+    const second=selectSeries(place.region,spec[0],[{name:alternate,run:other}],now);
+    for(const [t,first] of chosen){
+      if(first.priority)needed=true;
+      const {priority,issued,name,value}=second.get(t)?.value>first.value?{...second.get(t),priority:1}:first;
       if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,km:(priority?other:run).km,values:[]});
       series.get(name).values.push([t,value]);
     }
@@ -108,21 +120,33 @@ function nearestColor(src,place,area,now){
 function models(feed, place, now) {
   const wind = point(feed, 'gfs_global', place, [...windFields,['precipitation','mm',250]], now);
   const sea = point(feed, 'ncep_gfswave016', place, [...seaFields,['wave_direction','°',360]], now);
+  const otherWind = point(feed, 'ecmwf_ifs025', place, windFields.slice(0,2), now);
+  const otherSea = point(feed, 'ecmwf_wam', place, seaFields.slice(0,1), now);
   // Source direction only. Do not shift the columns older clients read.
   const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
     values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
+  const missing=[];
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
-    return [t,speed,gust,direction,...sea?.values.get(t)?.slice(0,4) || [null,null,null,null],visibility];
+    const [height,...swell]=sea?.values.get(t)?.slice(0,4) || [null,null,null,null];
+    const air=otherWind?.values.get(t),water=otherSea?.values.get(t)?.[0]??null;
+    // A usable gust also proves its wind. Each model needs one, as on the port pages.
+    if([gustOf([speed,gust]),gustOf(air),water].includes(null))missing.push(t);
+    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),...swell,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)
   const coast=wind && Array.from(wind.values).flatMap(([t,[speed]])=>{
     const end=wind.values.get(t+3600);
-    return end && speed!==null ? [[t,speed,end[1],end[4]]]:[];
+    return end && speed!==null ? [[t,higher(speed,otherWind?.values.get(t)?.[0]),higher(end[1],gustOf(otherWind?.values.get(t+3600))),end[4]]]:[];
   });
-  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+  // Which hours lack a usable wind, gust or sea height from either model, and how old the second runs are.
+  // A reader must not call an hour calm on one model alone.
+  const second={windAt:otherWind?.issue ?? null,seaAt:otherSea?.issue ?? null,missing,
+    coast:coast?.map(([t])=>t).filter(t=>[otherWind?.values.get(t)?.[0]??null,
+      ...[wind,otherWind].map(run=>gustOf(run?.values.get(t+3600))??null)].includes(null))};
+  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:backup(feed,place,now,wind,sea) };
 }
 
 export function advisories(source, zone, now) {
