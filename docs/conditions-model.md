@@ -160,8 +160,9 @@ Four things never change that answer; the message says each beside it:
 
 A gap that opens is news: an hour that can't be checked any more, or fog,
 thunderstorms or the swell period no longer looked at, sends an alert update. A
-note that goes away doesn't, and the chop note never does, because the wave model
-names chop for more or fewer hours from run to run. The weekend list on the saved
+note that goes away doesn't. Chop counts as such a gap when the last answer had it
+for every hour and the trip has a chop limit. Between some hours and none nothing
+is news, because that changes from run to run. The weekend list on the saved
 trips page shows the season line, the hours not checked and these notes beside the
 answer.
 
