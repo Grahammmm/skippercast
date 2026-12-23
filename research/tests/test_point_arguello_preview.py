@@ -42,8 +42,11 @@ class PointArguelloPreview(unittest.TestCase):
                          {'Vandenberg SMR', 'Point Conception SMR'})
         self.assertIn('PZZ673', region['marine_zones'].values())
         self.assertEqual(region['map']['region_notice_ids'], ['vandenberg-conception'])
-        self.assertIn('access-vandenberg-maritime', rules['review_required'])
-        self.assertIsNone(rules['sources']['access-vandenberg-maritime']['approved_content_sha256'])
+        # The reviewed source is the standing legal rule. Nothing here says whether a launch closure is in force today.
+        self.assertIn('/title-33/', rules['sources']['access-vandenberg-maritime']['url'])
+        access = region['coverage']['harbor-access']
+        self.assertEqual(access['status'], 'research')
+        self.assertIn('No automatic clearance is established', access['reason'])
 
 
 if __name__ == '__main__':
