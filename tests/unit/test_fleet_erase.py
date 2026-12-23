@@ -145,7 +145,7 @@ def fill(var: Path, tmp: Path) -> None:
     (ca / "reports").mkdir()
     (ca / "reports" / "fleet.md").write_text(f"- {A['name']}\n", encoding="utf-8")
     (var / "osint").mkdir()
-    (var / "osint" / "notes.json").write_text(f'not json\n"{A["name"]}"\n', encoding="utf-8")
+    write_json(var / "osint" / "notes.json", [A["name"]])
     (var / "osint" / "run.stdout").write_text(f"{A['name']}\n", encoding="utf-8")
     evidence = ca / "schedule-evidence" / "evidence.sqlite3"
     evidence.parent.mkdir()
@@ -681,15 +681,19 @@ def test_fourth_review_2_only_a_worksheet_of_the_boat_goes(box):
                  (id32("no departure") + ".json", {"trip_id": sheet(A)["trip_id"], "minutes": [[AT, 5]]})])
     for name, doc in docs.items():
         write_json(folder / name, doc)
-    (folder / f"{id32('broken')}.json").write_text('{"trip_id": "Sea Example', encoding="utf-8")
     left = {k: v for k, v in docs.items() if k not in (named(A)[0], named({"mmsi": NEW_MMSI})[0])}
     left["batch.json"] = {"trips": [sheet(B), sheet(unknown)]}
-    asked = {named(unknown)[0]: 1, "batch.json": 1, "both.json": 1, id32("no departure") + ".json": 1, id32("broken") + ".json": 1}
+    asked = {named(unknown)[0]: 1, "batch.json": 1, "both.json": 1, id32("no departure") + ".json": 1}
     for _ in range(2):
         done = erase.run("CA", worker, settle=0)["stores"]["box-ais"]
-        assert {p.name: json.loads(p.read_text()) for p in folder.iterdir() if p.stem != id32("broken")} == left
-        assert (folder / f"{id32('broken')}.json").read_text() == '{"trip_id": "Sea Example', "a file nobody can read is untouched"
+        assert {p.name: json.loads(p.read_text()) for p in folder.iterdir()} == left
         assert {name: n for (_, name), n in by_hand(box).items()} == asked and (done["remaining"], done["undecided"]) == (0, sum(asked.values()))
+    # The sixth review, 3: one that is damaged stays as it is, and so does every other sheet until it is mended.
+    broken = folder / f"{id32('broken')}.json"
+    broken.write_text('{"trip_id": "Sea Example', encoding="utf-8")
+    write_json(folder / named(A)[0], sheet(A))
+    erase.run("CA", worker, settle=0)
+    assert broken.read_text() == '{"trip_id": "Sea Example' and (folder / named(A)[0]).exists() and by_hand(box)[("box-ais", broken.name)] == 1
 
 
 def test_fourth_review_2_a_worksheet_of_a_radio_two_boats_had_stays(box):
@@ -849,6 +853,140 @@ def test_fourth_review_a_registration_that_passed_teaches_the_list_nothing():
         assert listed.refuses(names=names, **who) and bool(listed.learned) == learned, who
 
 
+# ---------------------------------------------------------------- the sixth independent review (AGE-7726): asked with everything that is known
+
+NUMBER = str(A["mmsi"])
+
+
+@pytest.mark.parametrize("name, damaged", [
+    ("seen.json", '[{"boat": "Other Boat", "mmsi": "' + NUMBER),
+    ("seen.jsonl", '{"count": 1}\n{"boat": "Other Boat", "mmsi": "' + NUMBER + '\n{"count": 2}\n'),   # one line of three
+    ("seen.csv", 'boat,mmsi\nCalm,1\n"Other Boat,' + NUMBER + "\nCalm,2\n"),   # an open quote makes one value of the rows behind it
+    ("short.csv", "boat,mmsi,count\nCalm,1,2\nOther Boat,3669\n"),   # cut off in the last row
+    ("inside.json", json.dumps([{"count": 1, "row_json": '{"boat": "Other Boat", "mmsi": "' + NUMBER}])),   # a damaged record in a sound file
+    ("seen.sqlite", "not a database, Other Boat " + NUMBER),
+])
+def test_sixth_review_3_a_damaged_file_is_a_file_nobody_can_read(box, name, damaged):
+    """Bare rows of the radio, a row with the name alone and the number in a text stay until it is mended. The person's list names the file."""
+    ais, path, texts = AisStore(box / "CA" / "ais"), box / "CA" / "reports" / name, box / "CA" / "inputs"
+    ais.write([fix(A), fix(B)], [], [])
+    write_json(texts / "rows.json", [{"boat": A["name"], "count": 3}, {"vessel_id": A["id"], "count": 4}])
+    (texts / "note.txt").write_text(f"radio {NUMBER} was quiet\n", encoding="utf-8")
+    path.parent.mkdir()
+    path.write_text(damaged, encoding="utf-8")
+    for _ in range(2):
+        done = erase.run("CA", FakeWorker(stores=["box-ais", "box-registry"]), settle=0)["stores"]
+        assert {p.mmsi for p in ais.read_positions(0, T0 * 2)} == {A["mmsi"], B["mmsi"]} and all(r["remaining"] == 0 and r["undecided"] for r in done.values())
+        assert json.loads((texts / "rows.json").read_text()) == [{"boat": A["name"], "count": 3}] and NUMBER in (texts / "note.txt").read_text(), "its own id proves the second row"
+        assert {("box-ais", name), ("box-registry", name)} <= set(by_hand(box)) and (path.read_text() == damaged or name == "inside.json")
+    path.unlink()
+    erase.run("CA", FakeWorker(stores=["box-ais", "box-registry"]), settle=0)
+    assert {p.mmsi for p in ais.read_positions(0, T0 * 2)} == {B["mmsi"]} and json.loads((texts / "rows.json").read_text()) == [], "it goes when every file can be read"
+    assert set(by_hand(box)) == {("box-registry", "note.txt")}
+
+
+def test_sixth_review_3_a_damaged_table_is_not_judged_row_by_row_and_an_empty_file_says_nothing(box):
+    """The open quote puts the row of the other boat into the last value of the erased boat's row."""
+    ais, path = AisStore(box / "CA" / "ais"), box / "CA" / "reports" / "boats.csv"
+    ais.write([fix(A)], [], [])
+    write_json(path.parent / "empty.json", {})
+    (path.parent / "empty.json").write_text("", encoding="utf-8")   # a session that was stopped
+    erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
+    assert not list(ais.read_positions(0, T0 * 2))
+    path.write_text(f'name,uscg_doc,note\n{A["name"]},{A["doc"]},"calm\nOther Boat,{B["doc"]},fast\n', encoding="utf-8")
+    erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
+    assert f"Other Boat,{B['doc']},fast" in path.read_text() and A["name"] not in path.read_text() and by_hand(box)[("box-registry", "boats.csv")]
+
+
+def test_sixth_review_4_the_research_run_deletes_no_page_and_asks_with_the_files_of_the_region(listed):
+    osint, run, pages = script("run_osint"), Run("CA"), listed / "CA" / "http-cache" / "agent"
+    pages.mkdir(parents=True)
+    page = f"<h1>{A['name']}</h1>\n<p>Other Boat has 3 lingcod</p>"
+    (pages / "both.html").write_text(page, encoding="utf-8")
+    write_json(run.dir / "profiles" / f"{A['id']}.json", {"vessel_id": A["id"], "name": A["name"]})
+    write_json(run.dir / "profiles" / "found.json", [{"mmsi": NUMBER, "length_ft": 40}, {"uscg_doc": A["doc"], "length_ft": 41}])
+    write_json(listed / "CA" / "inputs" / "theirs.json", {"boat": "Other Boat", "mmsi": NUMBER})   # not a file of this run
+    osint.forget_listed("CA", run.dir)
+    assert (pages / "both.html").read_text() == page, "the page of both boats is left to the erase"
+    assert [p.name for p in (run.dir / "profiles").iterdir()] == ["found.json"] and json.loads((run.dir / "profiles" / "found.json").read_text()) == [{"mmsi": NUMBER, "length_ft": 40}]
+    erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
+    assert (pages / "both.html").read_text() == page.replace(A["name"], "[erased boat]") and ("box-registry", "both.html") in by_hand(listed)
+
+
+@pytest.mark.parametrize("row, whose", [
+    ({"boat": A["name"], "keys": {"state_reg": "CF1234ZZ"}, "facts": [{"field": "uscg_doc", "value": B["doc"]}]}, "mixed"),
+    ({"boat": A["name"], "keys": {"state_reg": "CF1234ZZ"}, "facts": [{"field": "state_reg", "value": "CF5678ZZ"}]}, "mixed"),   # a second one of a kind
+    ({"keys": {"uscg_doc": A["doc"]}, "facts": [{"field": "uscg_doc", "value": B["doc"]}]}, "mixed"),
+    ({"keys": {"mmsi": NUMBER}, "name": A["name"], "facts": [{"field": "name", "value": "Other Boat"}]}, "mixed"),
+    ({"keys": json.dumps({"mmsi": NUMBER}), "facts": json.dumps([{"field": "hull_id", "value": "ZZZ00002B123"}])}, "mixed"),   # as a table has them
+    ({"mmsi": [NUMBER], "uscg_doc": [B["doc"]]}, "mixed"),
+    ({"boat": A["name"], "radio": str(B["mmsi"])}, "ask"),   # a number in a field nobody knows
+    ({"mmsi": NUMBER, "second radio": B["mmsi"]}, "ask"),
+    ({"boat": A["name"], "keys": {"uscg_doc": A["doc"]}, "facts": [{"field": "mmsi", "value": NUMBER}]}, "listed"),
+    ({"boat": A["name"], "count": 366, "day": "2026-10-04"}, "listed"),
+])
+def test_sixth_review_sibling_a_record_is_judged_by_every_value_it_holds(row, whose):
+    assert dnc.DoNotCollect({**KEYS, dnc.key("reg", "CF1234ZZ"): ("reg", SUBJECT)}).whose(row) == whose
+
+
+@pytest.mark.parametrize("name, doc", [
+    ("by-radio.json", {NUMBER: {"name": "Other Boat"}}),   # the radio number is the key
+    ("by-document.json", {B["doc"]: {"mmsi": NUMBER}}),
+    (f"{B['doc']}.json", {"mmsi": NUMBER}),   # or the name of the file
+    (f"{NUMBER}.json", [{"boat": "Other Boat"}]),
+])
+def test_sixth_review_sibling_a_number_that_is_a_key_or_a_file_name_counts(box, name, doc):
+    ais = AisStore(box / "CA" / "ais")
+    ais.write([fix(A)], [], [])
+    write_json(box / "CA" / "reports" / name, doc)
+    erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
+    assert len(list(ais.read_positions(0, T0 * 2))) == 1 and by_hand(box)
+
+
+@pytest.mark.parametrize("near", [{str(B["mmsi"]): {"count": 3}}, {B["doc"]: {"length_ft": 50}}, '{"boat": "Other Boat", "len'])
+def test_sixth_review_sibling_what_stands_in_a_record_under_a_number_or_damaged_stays(box, near):
+    path = box / "CA" / "inputs" / "rows.json"
+    write_json(path, [{"vessel_id": A["id"], "uscg_doc": A["doc"], "near": near}])
+    erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
+    assert [r["near"] for r in json.loads(path.read_text())] == [near] and by_hand(box)
+
+
+@pytest.mark.parametrize("path", [f"inputs/{B['doc']}.json", f"reports/{B['mmsi']}.json", f"runs/r1/profiles/{B['id']}.json"])
+def test_sixth_review_sibling_a_file_named_after_another_boat_stays(box, path):
+    """Nothing in it but the name, which a namesake has too."""
+    doc = {"name": A["name"], "length_ft": 50}
+    write_json(box / "CA" / path, doc)
+    erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
+    assert json.loads((box / "CA" / path).read_text()) == doc and by_hand(box) == {("box-registry", Path(path).name): 1}
+
+
+def test_sixth_review_sibling_a_trip_is_asked_with_every_column(box):
+    """One column of the row says the erased boat, the other one another boat."""
+    folder = box / "CA" / "schedule-evidence"
+    folder.mkdir(parents=True)
+    with sqlite3.connect(folder / "e.sqlite") as db:
+        db.executescript("CREATE TABLE seen(trip_id TEXT, was TEXT, now TEXT); CREATE TABLE boats(trip_id TEXT, boat_name TEXT); CREATE TABLE checks(trip_id TEXT, n INTEGER)")
+        db.execute("INSERT INTO seen VALUES('t1',?,?)", (json.dumps({"vessel_id": B["id"]}), json.dumps({"vessel_id": A["id"]})))
+        db.execute("INSERT INTO boats VALUES('t1',?)", (A["name"],))
+        db.execute("INSERT INTO checks VALUES('t1',1)")
+    db.close()
+    erase.run("CA", FakeWorker(stores=["box-schedules"]), settle=0)
+    assert rows_of(folder / "e.sqlite", "checks") == [("t1", 1)] and by_hand(box)
+
+
+def test_sixth_review_sibling_a_copy_of_the_feeds_is_judged_by_what_the_region_knows(box, tmp_path):
+    dnc.add("CA", KEYS)
+    rows = [{"boat": A["name"], "count": 3}, {"boat": A["name"], "uscg_doc": A["doc"]}]
+    write_json(tmp_path / "feeds" / "day.json", rows)
+    write_json(box / "CA" / "inputs" / "namesake.json", {"boat": NAMESAKE["name"], "uscg_doc": NAMESAKE["doc"]})
+    assert erase.main(["--region", "CA", "--feeds", str(tmp_path / "feeds")]) == 1
+    assert json.loads((tmp_path / "feeds" / "day.json").read_text()) == rows[:1] and by_hand(box) == {("feed-history", "day.json"): 1}
+    # On a computer that has only the list nobody knows whether there is a namesake.
+    listed = dnc.DoNotCollect(KEYS)
+    erase.look_through(erase._region_files(tmp_path / "elsewhere" / "CA"), listed)
+    assert listed.blind and listed.whose({"boat": A["name"]}) == "ask"
+
+
 # ---------------------------------------------------------------- each collector is fed the boat again
 
 @pytest.fixture
@@ -877,7 +1015,7 @@ def test_the_ais_store_keeps_nothing_under_any_number(listed):
     store.write([fix(A), fix(B)], [fix(A, 2), fix(unnamed, 2)], [static(A), static(B), static(A, NEW_MMSI, call_sign=A["cs"]), static(B, 366999777, "OTHER", A["cs"])])
     store.write([], [fix(unnamed, 3), fix({"mmsi": 366999777}, 3)])
     kept = [*store.read_positions(0, T0 * 2), *store.read_positions(0, T0 * 2, table="discovery"), *store.read_statics(0, T0 * 2)]
-    assert [r.mmsi for r in kept if r.mmsi != B["mmsi"]] == [NEW_MMSI], "what came before the call sign stays for a person: another boat sends that call sign too"
+    assert [r.mmsi for r in kept if r.mmsi != B["mmsi"]] == [NEW_MMSI], "what came before the call sign stays, for a person"
 
 
 def test_second_review_the_listener_deletes_nothing_for_a_name_alone(listed):
@@ -905,13 +1043,13 @@ def test_second_review_the_listener_deletes_nothing_for_a_name_alone(listed):
     assert by_hand_path.read_text() == "{"
 
 
-def test_fifth_review_the_listener_deletes_no_radio_that_said_another_name_too(listed):
+def test_sixth_review_sibling_the_listener_deletes_nothing_itself(listed):
     store, radio, by_hand_path = AisStore(listed / "CA" / "ais"), {"mmsi": NEW_MMSI}, listed / "CA" / erase.BY_HAND
     left = lambda: [r.mmsi for r in store.read_positions(0, T0 * 2, table="discovery")]
     store.write([], [fix(radio, 1), fix({"mmsi": 366999777}, 1)], [static(B, NEW_MMSI, "OTHER")])   # yesterday it was another boat's
     store.write([], [fix(radio, 2), fix({"mmsi": 366999777}, 2)], [static(A, NEW_MMSI, call_sign=A["cs"]), static(A, 366999777, "SEA EXAMPLE", A["cs"])])
-    assert left() == [NEW_MMSI], "what is stored of it stays and nothing new comes in; a radio that never said another name goes"
-    assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI]
+    assert sorted(left()) == [NEW_MMSI, 366999777], "what is stored stays and nothing new comes in: only an erase knows what the other files of the region say"
+    assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI, 366999777]
 
 
 def test_a_watched_namesake_is_another_boat(listed):
@@ -1066,7 +1204,7 @@ def test_the_agent_runner_and_the_by_hand_ais_check_leave_it_out(listed, tmp_pat
     for b, extra in ((A, {}), (B, {"remark": f"often beside the {A['name']}"})):
         write_json(run.dir / "profiles" / f"{b['id']}.json", {"vessel_id": b["id"], "name": b["name"], **extra})
     osint.forget_listed("CA", run.dir)
-    assert not page.exists() and (run.dir / "summaries" / "batch-001.md").read_text() == f"- [erased boat]: 40 ft\n- {B['name']}: 50 ft\n"
+    assert page.exists() and (run.dir / "summaries" / "batch-001.md").read_text() == f"- [erased boat]: 40 ft\n- {B['name']}: 50 ft\n"
     assert [json.loads(p.read_text()) for p in (run.dir / "profiles").iterdir()] == [{"vessel_id": B["id"], "name": B["name"], "remark": "often beside the [erased boat]"}], "another boat's profile stays"
     targets = tmp_path / "targets.json"
     write_json(targets, {"A": A["mmsi"]})

@@ -5,7 +5,8 @@ The Worker erases a boat from the database and opens one job per store it cannot
 a job for the box names its region it clears each store below, looks again, and posts a receipt for that region for a
 store in which the second look finds nothing. Only a GitHub job has the identity the Worker asks for, so by hand on the box
 this command works with ``--all`` or ``--feeds``, with the copy of the list the last ``ais process`` run left. A store that cannot be read (an archive disk
-that is not mounted, a locked file) gives no receipt, so the erase stays open and the next run tries again.
+that is not mounted, a locked file) gives no receipt, so the erase stays open and the next run tries again. One that is damaged, as a whole or in
+part, is a file nobody can read: it can say anything of another boat, so it is on the person's list until it is mended or gone.
 
 The box never learns a name: a boat is found by hashing what the files hold and comparing with the list
 (``do_not_collect``). So the same command clears a box restored from its own backup: ``--all`` does it with no job open.
@@ -27,7 +28,7 @@ a text that lost the name (``[erased boat]`` stands there now). A file is on it 
 in the admin. Also on it, and left as they are: a listed name beside a number the list lacks (a namesake, or the boat under a new number?), a
 name that may be part of a longer one or a common word, a worksheet whose radio nobody knows, a file no program can search, and a file whose own name says the boat. Such a file
 goes only when nothing but this boat's records was in it. They are counted in the receipt, which then clears nothing. The radio listener puts
-numbers there too (``ais/store.py``): they stay until the registry has matched them to a boat.
+numbers there too (``ais/store.py``) and deletes nothing itself: they stay until the registry has matched them to a boat.
 
 ==================  =========================================================================================
 ``box-ais``         all of ``ais/``: raw day files (the listener's, Open Waters', the backfill's and its day records),
@@ -210,7 +211,9 @@ def _another(value: Any, listed: DoNotCollect, mine: frozenset[str] = frozenset(
     unless it is a kind of trip, or the field it stands ``under`` says that it is a trip, a person or a place. So is a key that is no field's
     name with a record under it. ``mine``: radio numbers that a listed number has given away. ``names``: false for a program's own results,
     whose keys are ports and seasons."""
-    value = _loads(value)
+    if _broken(value):
+        return True   # nobody knows what it said
+    value = _keyed(_loads(value), under)
     if isinstance(value, list):
         return any(_another(v, listed, mine, under, names) for v in value)
     if not isinstance(value, Mapping):
@@ -219,6 +222,17 @@ def _another(value: Any, listed: DoNotCollect, mine: frozenset[str] = frozenset(
     row = {k: v for k, v in value.items() if not (k in ("name", "name_norm") and isinstance(v, str) and (thing or do_not_collect.is_trip(v)))
            and (k != "id" or "slug" in value or value.get("op") == "vessel.upsert") and not (k == "mmsi" and str(v) in mine)}
     return listed.whose(row) in ("other", "mixed") or any(_another(v, listed, mine, str(k), names) or names and isinstance(_loads(v), Mapping) and _called(str(k), listed) for k, v in value.items())
+
+
+def _keyed(value: Any, under: str) -> Any:
+    """A record with the radio or document number that it stands under, as the key or as the name of the file."""
+    field = {9: "mmsi", 7: "uscg_doc"}.get(len(under)) if re.fullmatch(r"\d+", under) else None
+    return {field: under, **value} if field and isinstance(value, Mapping) else value
+
+
+def _broken(value: Any) -> bool:
+    """True for a text that begins as a JSON record or list does and cannot be read."""
+    return isinstance(value, str) and bool(re.match(r'\s*(?:\{\s*"|\[\s*[\[{"])', value)) and _loads(value) is value
 
 
 def _called(key: str, listed: DoNotCollect) -> bool:
@@ -231,8 +245,8 @@ def _spaced(value: Any) -> str:
 
 
 def _ask(path: Path, listed: DoNotCollect, places: int) -> None:
-    """Put the file on the list for a person, or take it off. One that lost only the name stays there until he has signed."""
-    if places := places + listed.changed.get(path, (0, []))[0]:
+    """Put the file on the list for a person, or take it off. One that lost only the name stays there until he has signed, one nobody can read until it is mended."""
+    if places := places + listed.changed.get(path, (0, []))[0] or int(path in listed.unread):
         listed.by_hand[path] = places
     else:
         listed.by_hand.pop(path, None)
@@ -291,8 +305,14 @@ def scrub_json(path: Path, listed: DoNotCollect, dry: bool) -> int:
 
 
 def _csv(path: Path, listed: DoNotCollect) -> tuple[list[str], list[list[str]]]:
-    """The first row, when it has the names of the columns and no boat, and the other rows."""
-    rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig"), newline="")))
+    """The first row, when it has the names of the columns and no boat, and the other rows. Raises for a file that is cut off or has a row of
+    another length: one open quote makes one value of all the rows behind it."""
+    try:
+        rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig"), newline=""), strict=True))
+    except csv.Error as error:
+        raise ValueError(str(error)) from None
+    if len({len(row) for row in rows if row}) > 1:
+        raise ValueError("rows of different lengths")
     head = [] if not rows or any(listed.whole(c) or listed.found(c) for c in rows[0]) else rows[0]
     return head, rows[bool(head):]
 
@@ -450,10 +470,11 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool, own: bool = False)
                 trips.update(t for v in radios for (t,) in db.execute(f'SELECT DISTINCT trip_id FROM "{table}" WHERE mmsi=? AND trip_id IS NOT NULL', (v,)))
         mine, by_radio = frozenset(map(str, radios)), []
         for v in list(trips):   # a trip that another boat ran too, or may have run: its bare rows can be that one's
-            if any(listed.whose({k: x for k, x in _own_row(row).items() if k != "name" or not do_not_collect.is_trip(x)}) in ("other", "mixed", "ask")
-                   for table, info in tables.items() if any(c[1] == "trip_id" for c in info) for _, row in rows(table, f"trip_id=? AND ({says(info, 'mmsi')})", (v,)) if row.get("mmsi") not in radios):
+            if any(listed.whose({k: x for k, x in said.items() if k != "name" or not do_not_collect.is_trip(x)}) in ("other", "mixed", "ask")
+                   for table, info in tables.items() if any(c[1] == "trip_id" for c in info) for _, row in rows(table, f"trip_id=? AND ({says(info, 'mmsi')})", (v,)) if row.get("mmsi") not in radios
+                   for said in (_own_row(row), *map(_loads, row.values())) if isinstance(said, Mapping)):   # and what each of its columns says
                 trips.discard(v)
-                look.asked += 1
+                look.doubts += 1   # the row that gave the trip away goes, so a later look cannot see this
         for table, info in tables.items():
             may = says(info)
             for column, v in ((c, v) for c, vs in (("mmsi", radios), ("trip_id", trips)) if any(i[1] == c for i in info) for v in vs):
@@ -502,10 +523,21 @@ def _says(value: Any, listed: DoNotCollect) -> bool:
     return bool(listed.whole(value) or isinstance(value, str) and listed.found(value))
 
 
+def _from_name(path: Path) -> dict[str, str]:
+    """The number a file is named after: a radio or document number, or the boat's id for a profile (elsewhere such an id is a trip's)."""
+    return {"vessel_id": path.stem} if path.parent.name == "profiles" and re.fullmatch(r"[0-9a-f]{32}", path.stem) else _keyed({}, path.stem)
+
+
 def scrub_file(path: Path, listed: DoNotCollect, dry: bool) -> int:
     """One file by its kind. A file nobody can read is an error or a person's job, never a clean file."""
     if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock":
         return 0
+    if not listed.blind and listed.whose(_from_name(path)) == "other":   # its name is another boat's number: only an id proves anything in it
+        listed.blind = True
+        try:
+            return scrub_file(path, listed, dry)
+        finally:
+            listed.blind = False
     if path.suffix in (".sqlite", ".sqlite3", ".db"):
         return scrub_sqlite(path, listed, dry)
     if path.suffix in (".json", ".jsonl", ".geojson"):
@@ -593,6 +625,8 @@ def _records(path: Path, listed: DoNotCollect) -> Iterable[Any]:
     elif path.suffix == ".csv":
         head, rows = _csv(path, listed)
         yield from (_cells(head, row) for row in rows)
+    elif path.suffix in (".json", ".geojson", ".jsonl") and not path.read_bytes().strip():
+        return   # an empty file says nothing
     elif path.suffix == ".jsonl":
         yield from (json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
     elif path.suffix in (".json", ".geojson"):
@@ -602,13 +636,16 @@ def _records(path: Path, listed: DoNotCollect) -> Iterable[Any]:
 _WHO = (do_not_collect.NAMES | do_not_collect.NUMBERS | {"subject_id"}) - {"mmsi", "call_sign", "ais_call_sign", "callsign", "state_reg", "substitute_vessel"}
 
 
-def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}) -> None:
+def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}, under: str = "") -> None:
     """Every record in it, at any depth. A record that does not say itself which boat it is, is the one's it stands in (``above``), or whose name
-    is the key above it. That counts only against the erased boat, never for it."""
-    value = _loads(value)
+    is the key above it. That counts only against the erased boat, never for it. ``under``: the key or the file's name, which can be a boat's
+    number. Raises for a text that was JSON and is damaged."""
+    if _broken(value):
+        raise ValueError("a damaged record")
+    value = _keyed(_loads(value), under)
     if isinstance(value, list):
         for v in value:
-            _note(v, listed, above)
+            _note(v, listed, above, under)
     if not isinstance(value, Mapping):
         return
     says = {k: v for k, v in value.items() if k in _WHO and isinstance(v, (str, int)) and v != ""}
@@ -616,29 +653,32 @@ def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}) -> No
     above = says if says and listed.whose(says) == "other" else {} if says else above
     for k, v in value.items():
         if isinstance(v, (Mapping, list, str)):
-            _note(v, listed, {"name": str(k)} if isinstance(_loads(v), Mapping) and _called(str(k), listed) else above)
+            _note(v, listed, {"name": str(k)} if isinstance(_loads(v), Mapping) and _called(str(k), listed) else above, str(k))
 
 
 def look_through(paths: Iterable[Path], listed: DoNotCollect) -> None:
     """Read all files of an erase once before the first one is judged: a number or a name that any of them gives to another boat proves nothing in
-    the others (``DoNotCollect.shared``). A file that cannot be read now can say so too, so until it can no such number or name is a proof."""
-    listed.shared, listed.radios, listed.gives, listed.blind = set(), set(), [], False
+    the others (``DoNotCollect.shared``). A file that cannot be read, or not all of it, can say so too, so until it can no such number or name is a proof."""
+    listed.shared, listed.radios, listed.gives, listed.unread = set(), set(), [], set()
     for path in paths:
         if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock" or path.name in ("do-not-collect.json", BY_HAND):
             continue
         try:
             for record in _records(path, listed):
-                _note(record, listed)
-        except (FileNotFoundError, ValueError, sqlite3.DatabaseError) as error:   # not what its name says: it is read as a text, or an error of its store
-            listed.blind |= isinstance(error, sqlite3.OperationalError)   # locked, or a disk that fails
-        except OSError:
-            listed.blind = True
+                _note(record, listed, _from_name(path), path.stem)
+        except FileNotFoundError:   # retention or a finished run removed it meanwhile
+            continue
+        except (OSError, ValueError, sqlite3.Error):   # locked, damaged, or a disk that fails
+            listed.unread.add(path)
+    listed.blind = bool(listed.unread)
 
 
 def _region_files(root: Path) -> Iterable[Path]:
     """Every file that the stores of a region clear, whichever of them has a job now."""
     from .ais.archive import ENV, STORES as KEPT
     var, archive = root.parent, os.environ.get(ENV, "").strip()
+    if not root.is_dir():
+        yield root / "not there.sqlite"   # the same for the region itself: a copy of the feeds on another computer
     if archive and not Path(archive).expanduser().is_dir():
         yield Path(archive).expanduser() / "not there.sqlite"   # look_through: it cannot be read, so it may say another boat
     yield from _files(root, _practice(var) / root.name, var / "osint", _practice(var) / "osint")
@@ -809,12 +849,24 @@ def _begin(root: Path, listed: DoNotCollect) -> None:
     listed.changed = {Path(f["path"]): (int(f["changed"]), list(f.get("lines") or ())) for f in do_not_collect.files_by_hand(root / BY_HAND) if f.get("changed")}
 
 
+def _look_at_region(root: Path, listed: DoNotCollect, *more: Path) -> None:
+    """What the registry and every file of the region say, before anything is judged. ``more``: files that are in none of its stores."""
+    listed.watched = _watched(root)
+    look_through((*_region_files(root), *more), listed)
+    _begin(root, listed)
+
+
+def clear_run(root: Path, files: Iterable[Path], listed: DoNotCollect) -> None:
+    """Take the listed boats out of what a research run wrote, by what the whole region says. The files that lose only the name are on the person's list."""
+    _look_at_region(root, listed)
+    listed.noting = partial(_on_list, root, "box-registry", listed)
+    clear_files(files, listed, False)
+
+
 def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, dict]:
     """Clear each store and look again. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
     out, places = {}, {}
-    listed.watched = _watched(root)
-    look_through(_region_files(root), listed)
-    _begin(root, listed)
+    _look_at_region(root, listed)
     for store in stores:
         listed.noting = partial(_on_list, root, store, listed)
         try:
@@ -824,8 +876,9 @@ def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, 
             places[store] = dict(listed.by_hand)
         except (OSError, ValueError, sqlite3.Error) as error:
             out[store] = {"removed": 0, "remaining": None, "undecided": 0, "error": type(error).__name__}
-    # A store that could not be read keeps what was on the list for it.
-    _by_hand(root, lambda f: f.get("store") not in places, [_entry(listed, store, p, n) for store, found in places.items() for p, n in sorted(found.items())])
+    # A store that could not be read keeps what was on the list for it. A file nobody can read is named for every store that waits for it.
+    unread = [{"store": store, "path": str(p), "places": 0, "unreadable": True} for store in out if out[store]["undecided"] or out[store]["remaining"] is None for p in sorted(listed.unread) if p not in places.get(store, {})]
+    _by_hand(root, lambda f: f.get("store") not in places and not (f.get("unreadable") and f.get("store") in out), [*(_entry(listed, store, p, n) for store, found in places.items() for p, n in sorted(found.items())), *unread])
     return out
 
 
@@ -869,7 +922,8 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--feeds is not a folder")
             listed = do_not_collect.load(args.region)
             files, home = [p for p in _files(args.feeds) if ".git" not in p.parts], do_not_collect.list_path(args.region).parent
-            look_through(files, listed)
+            from .runs import fleet_var
+            _look_at_region(fleet_var() / args.region, listed, *files)   # the copy alone does not say what the region knows of other boats
             _begin(home, listed)
             listed.noting = partial(_on_list, home, "feed-history", listed)
             removed = _all(files, listed, False)

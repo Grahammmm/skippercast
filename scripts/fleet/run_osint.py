@@ -82,7 +82,7 @@ if str(ROOT / "src") not in sys.path:
 from skippercast import http, validate  # noqa: E402
 from skippercast.fleet import profile  # noqa: E402
 from skippercast.fleet.do_not_collect import load as load_list, screen  # noqa: E402
-from skippercast.fleet.erase import clear_files, look_through  # noqa: E402
+from skippercast.fleet.erase import clear_run  # noqa: E402
 from skippercast.fleet.runs import RUN_ID, fleet_var  # noqa: E402
 
 CLAUDE_CODE_VERSION = "2.1.289"  # npm @anthropic-ai/claude-code; flags below verified against this version
@@ -529,18 +529,15 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
 
 
 def forget_listed(region: str, run_dir: Path) -> None:
-    """Delete the page copies of this run that name a boat on the do-not-collect list, and take it out of the profiles and summaries.
+    """Take the boats on the do-not-collect list out of this run's profiles and summaries.
 
-    A summary is about many boats, and a profile of another boat can mention this one: those lose only its name (``fleet/erase.py``)."""
+    A summary is about many boats, and a profile of another boat can mention this one: those lose only its name (``fleet/erase.py``). The page
+    copies stay as they are: a page can be about many boats, so an erase clears them, with a person's list."""
     listed = load_list(region)
     if not listed:
         return
-    for path in (run_dir.parents[1] / "http-cache" / "agent").rglob("*"):
-        if path.is_file() and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
-            path.unlink()
     files = [p for folder in (run_dir / "profiles", run_dir / "summaries") for p in sorted(folder.rglob("*")) if p.is_file()]
-    look_through(files, listed)
-    clear_files(files, listed, False)
+    clear_run(run_dir.parents[1], files, listed)
 
 
 def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEFAULT_PARALLEL,

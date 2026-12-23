@@ -23,10 +23,11 @@ A record goes to the file of the UTC day of its ``ts``. Which vessels are
 written is the listener's decision, with one exception: ``write`` keeps nothing of a
 boat on the do-not-collect list (``do_not_collect``), and writes nothing at all
 without that list. An unwatched vessel that sends a listed call sign is
-refused from then on, and what it sent before is deleted. One that only sends a
-listed name can be a namesake: nothing stored is deleted, nothing more is written
-while it sends that name, and its number goes on the list for a person
-(``erase-by-hand.json``), which also keeps it refused after a restart. When the
+refused from then on. One that only sends a listed name can be a namesake: nothing
+more is written while it sends that name. Either number goes on the list for a person
+(``erase-by-hand.json``), which also keeps it refused after a restart. Nothing stored
+is deleted here: another file of the region can say that the number is another boat's,
+and only an erase reads them all. What stays goes by its age (Retention). When the
 registry has matched the number to a boat, it is that boat's and is written again.
 
 Retention (``thresholds.retention``: ``raw_days``, ``discovery_days``,
@@ -271,27 +272,13 @@ class AisStore:
                 watched = frozenset()
             signed, named = signed - watched, named - watched - signed
             self._barred |= signed
-            proved = self._proved(listed, watched, signed, statics) if signed else set()
-            for day in self.days() if proved else ():
-                with closing(self.connect(day)) as conn, conn:
-                    for table in TABLES:
-                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in proved])
-            if doubts := (named | signed - proved) - self._namesakes:
+            if doubts := (named | signed) - self._namesakes:
                 do_not_collect.by_hand(by_hand, radios=doubts)
             # Refused while it sends that name: a vessel that says another one now is collected again.
             self._namesakes = (self._namesakes - watched - {s.mmsi for s in statics if s.name}) | named
         refused = self._barred | self._namesakes
         kept = [[r for r in rows if r.mmsi not in refused and not listed.refuses(mmsi=str(r.mmsi))] for rows in given]
         return kept[0], kept[1], kept[2]
-
-    def _proved(self, listed: do_not_collect.DoNotCollect, watched: Iterable[int], signed: set[int], statics: list[AisStatic]) -> set[int]:
-        """Of the radios that send the listed call sign, those that are the boat's (``DoNotCollect.whose``): no report, new or stored, says another name."""
-        asked = do_not_collect.DoNotCollect(listed.keys)
-        asked.watched = frozenset(watched)
-        for s in (*statics, *self.read_statics(0, 1 << 62)):
-            if s.mmsi in signed or listed.refuses(cs=s.call_sign):
-                asked.note({"mmsi": str(s.mmsi), "call_sign": s.call_sign, "ais_name": s.name})
-        return {m for m in signed if asked.radio(m) == "listed"}
 
     def read_positions(self, start_ms: int, end_ms: int, mmsis: Iterable[int] | None = None,
                        table: str = "positions") -> Iterator[AisPosition]:

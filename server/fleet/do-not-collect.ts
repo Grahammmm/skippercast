@@ -38,8 +38,8 @@ export const normal = (kind: Kind, value: string): string => kind === 'name' ? n
 export const sign = (kind: Kind, value: string): string => `${kind} ${normal(kind, value)}`;
 export const listKey = (kind: Kind, value: string): Promise<string> => sha256(`do-not-collect|${kind}|${normal(kind, value)}`);
 
-/** What a row says about which boat it is. */
-export interface Identity {vessel?: string | null; doc?: string | null; reg?: string | null; hin?: string | null; mmsi?: string | null; cs?: string | null; names?: readonly (string | null | undefined)[]}
+/** What a row says about which boat it is. `more`: every further number that it holds, also a second one of a kind (a candidate's facts, a boat's facts). */
+export interface Identity {more?: readonly (readonly [Kind, string])[]; vessel?: string | null; doc?: string | null; reg?: string | null; hin?: string | null; mmsi?: string | null; cs?: string | null; names?: readonly (string | null | undefined)[]}
 type Row = Record<string, unknown>;
 const text = (v: unknown): string | null => typeof v === 'string' && v !== '' ? v : null;
 
@@ -63,7 +63,7 @@ export class DoNotCollect {
     if (this.empty) return null;
     let found: string | null = null;
     for (const kind of [...DOCUMENTED, ...STRONG]) {
-      const subject = await this.subjectOf(kind, who[kind as keyof Omit<Identity, 'names'>] as string | null | undefined);
+      const subject = await this.subjectOf(kind, who[kind as keyof Omit<Identity, 'names' | 'more'>] as string | null | undefined);
       found ??= subject;
     }
     if (found) return {subject: found};
@@ -77,7 +77,7 @@ export class DoNotCollect {
   /**
    * THE ONE PLACE that says what proves a thing to be a listed boat's own. Everything in the Worker that deletes or teaches the list asks here
    * (do_not_collect.py `whose` is the same for the files on our computer). "listed", so it may go, is only:
-   *   1. the boat's vessel id, document or hull number: these stay with a boat for good;
+   *   1. the boat's vessel id, document or hull number, when no second one of that kind stands beside it: these stay with a boat for good;
    *   2. its radio number, call sign or state registration, which can pass to another boat, when nothing says another boat beside it: not the
    *      row (an id, document, hull number or registration that the list lacks, or another name), and not the registry (`shared`, the signs it
    *      also gives to another boat or another name);
@@ -87,12 +87,14 @@ export class DoNotCollect {
    */
   async whose(who: Identity, shared: ReadonlySet<string> = NONE): Promise<'listed' | 'doubt' | null> {
     if (this.empty) return null;
-    const names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), given = STRONG.filter(k => who[k as 'doc']), hits: Kind[] = [];
-    for (const kind of given) if (await this.subjectOf(kind, who[kind as 'doc'])) { if (OWN.includes(kind)) return 'listed'; hits.push(kind); }
+    const names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), said = [...STRONG.map(k => [k, who[k as 'doc'] ?? ''] as const), ...who.more ?? []].filter(([k, v]) => normal(k, v));
+    const hits: (typeof said)[number][] = [], strangers = new Set<Kind>(), given = said.map(([k]) => k);
+    for (const [kind, value] of said) if (await this.subjectOf(kind, value)) hits.push([kind, value]); else strangers.add(kind);
+    const sure = OWN.filter(k => hits.some(([kind]) => kind === k)); if (sure.length) return sure.some(k => strangers.has(k)) ? 'doubt' : 'listed';
     const named = (await Promise.all(names.map(n => this.subjectOf('name', n)))).filter((s): s is string => !!s);
     if (!hits.length && (!named.length || OWN.some(k => given.includes(k) && named.every(s => this.#kinds.get(s)!.has(k))))) return null;
-    const another = named.length < names.length || given.some(k => (hits.length ? [...OWN, 'reg'] : STRONG).includes(k) && !hits.includes(k));
-    const signs = hits.length ? hits.map(k => sign(k, who[k as 'doc']!)) : names.map(n => sign('name', n));
+    const another = named.length < names.length || [...strangers].some(k => (hits.length ? [...OWN, 'reg'] : STRONG).includes(k));
+    const signs = hits.length ? hits.map(([k, v]) => sign(k, v)) : names.map(n => sign('name', n));
     return another || signs.some(s => shared.has(s)) ? 'doubt' : 'listed';
   }
 
