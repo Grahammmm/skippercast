@@ -14,10 +14,11 @@ const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 export const journal = () => JSON.parse(read('../drizzle/meta/_journal.json'));
 export const migrationSql = tag => read(`../drizzle/${tag}.sql`);
 
-/** {sql, db}: the raw DatabaseSync for assertions and the D1-shaped adapter for code under test. */
-export function advisorDatabase() {
-  const sql = new DatabaseSync(':memory:');
-  for (const {tag} of [...journal().entries].sort((a, b) => a.idx - b.idx)) sql.exec(migrationSql(tag));
+/** {sql, db}: the raw DatabaseSync for assertions and the D1-shaped adapter for code under test. `file`: a database that has its tables already. */
+export function advisorDatabase(file) {
+  const sql = new DatabaseSync(file ?? ':memory:');
+  if (file) sql.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF');
+  else for (const {tag} of [...journal().entries].sort((a, b) => a.idx - b.idx)) sql.exec(migrationSql(tag));
   const db = {
     prepare(query) {
       let args = []; const statement = sql.prepare(query);

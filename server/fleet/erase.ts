@@ -26,7 +26,7 @@
 // that the database gives to another boat too cannot be confirmed. His word is about this boat only: when a boat erased before had the same number or
 // name, what nothing else ties to a boat goes only when he said so of both (`agreed` in do-not-collect.ts). What is open deletes nothing: its rows stay, no page shows them, nobody collects them,
 // and the line 'open-numbers' names it until he confirms it there (confirmNumber) or signs that the rows stay. A confirmed one still leaves a row that
-// says another boat; that is on the line 'unsure-rows'. A number or name that another boat has too does not go on the do-not-collect list.
+// says another boat; that is on the line 'unsure-rows'. A number or name that another boat has too is not refused: the list has it as 'shared', with this boat's open answer.
 //
 // The stored graphic and the pictures of a post go only with a post that is the boat's alone. A roundup or a post of another boat keeps them, and
 // is not published, nor its picture shown, while the line 'shared-posts' is open (barredPosts): the picture may still say the boat.
@@ -234,7 +234,7 @@ function withoutBoat(text: string | null, words: ReturnType<typeof finder>, whol
 interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; calls: string[]; regs: string[]; regions: string[]}
 /** A number or name that can be another boat's too, with what the database knows of it: how many rows, the other names and boats seen with it, since when. `other_boat`: the database gives it to another boat, so nobody can confirm it. */
 export interface Weak {key: string; kind: Kind; value: string; rows: number; seen: string[]; since: string | null; other_boat: boolean; confirmed: boolean}
-interface Plan {who: Identity; subject: string; off: string[]; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; naming: string[]; losing: string[]; saying: string[]; shared: string[]; radios: string[]; unsure: string[]; stays: string[]; numbers: Weak[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
+interface Plan {who: Identity; subject: string; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; naming: string[]; losing: string[]; saying: string[]; shared: string[]; radios: string[]; unsure: string[]; stays: string[]; numbers: Weak[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
 
 type Fields = Record<string, unknown>;
 const FIELDS = Object.entries({vessel: ['vessel_id'], doc: ['uscg_doc', 'official_number', 'official_no'], reg: ['state_reg'], hin: ['hull_id', 'hin'], mmsi: ['mmsi'], cs: ['call_sign', 'ais_call_sign', 'callsign']}) as [Kind, string[]][];
@@ -283,15 +283,8 @@ async function othersOf(said: readonly Held[], list: DoNotCollect, mine: readonl
 }
 /** How a row that gives a number to another boat is named on the person's list. Its radios are named by `byRadio`. */
 const rowOf = (r: Held, key: string): string[] => { const number = key.slice(key.indexOf(' ') + 1); return r.table === 'fleet_vessels' ? [`fleet_vessels ${r.id}`] : r.table === 'fleet_trips' ? [`fleet_trips: ${r.n} of boat ${r.id} with radio ${number}`] : r.table === 'fleet_ais_watch' ? [] : [`${r.table}: ${number} of boat ${r.id}`]; };
-/**
- * Everybody's answer for a number: this boat's, those on the list, and a "no" for each boat erased while another one had the number too. That one is
- * not on the list; the line 'open-numbers' of its erase keeps the hash (`shared`), also after he signed.
- */
-async function answering(db: D1Database, list: DoNotCollect): Promise<(key: string, kind: Kind, subject: string, yes: boolean) => Entry> {
-  const open = new Map<string, string[]>();
-  for (const {s, k} of await all<{s: string; k: string}>(db, "SELECT json_extract(detail_json,'$.subject') AS s,j.value AS k FROM fleet_erasure_jobs, json_each(detail_json,'$.shared') j WHERE store='open-numbers'")) open.set(k, [...open.get(k) ?? [], s]);
-  return (key, kind, subject, yes) => (open.get(key) ?? []).reduce((e, s) => joined(e, [kind, s, false]), joined([kind, subject, yes], list.keys.get(key)));
-}
+/** Everybody's answer for a number: this boat's, and those on the list, also of a boat that was erased while another one had the number too ('shared'). */
+const answer = (list: DoNotCollect, key: string, kind: Kind, subject: string, yes: boolean): Entry => joined([kind, subject, yes], list.keys.get(key));
 /** The subject under which the list has these boats already, by what stays with a boat for good. */
 async function listedAs(list: DoNotCollect, boats: readonly Boat[]): Promise<string | null> {
   for (const b of boats) for (const [kind, value] of [['vessel', b.id], ['doc', b.uscg_doc], ['hin', b.hull_id]] as const) { const s = await list.subjectOf(kind, value); if (s) return s; }
@@ -356,8 +349,8 @@ const postsIn = (unsure: readonly string[]): string[] => unsure.flatMap(u => ['a
 async function plan(db: D1Database, id: string, list?: DoNotCollect, confirm: readonly string[] = [], as?: string): Promise<Plan | null> {
   const [first] = HEX32.test(id) ? await all<Boat>(db, `SELECT ${BOAT} FROM fleet_vessels WHERE id=?`, id) : [];
   if (!first) return null;
-  const known = list ??= await loadList(db), subject = await listedAs(known, [first]) ?? as ?? randomId(), answer = await answering(db, known), said = await sayings(db);
-  const own = new DoNotCollect(await Promise.all(([['vessel', first.id], ['doc', first.uscg_doc], ['reg', first.state_reg], ['hin', first.hull_id], ['name', first.name]] as [Kind, string | null][]).filter(([k, v]) => v && normal(k, v)).map(async ([k, v]) => { const key = await listKey(k, v!), e = known.keys.get(key); return [key, [k, 'own', agreed(answer(key, k, subject, confirm.includes(sign(k, v!)) || (!!e && boatsOf(e)[subject] === true)))]] as const; })));
+  const known = list ??= await loadList(db), subject = await listedAs(known, [first]) ?? as ?? randomId(), said = await sayings(db);
+  const own = new DoNotCollect(await Promise.all(([['vessel', first.id], ['doc', first.uscg_doc], ['reg', first.state_reg], ['hin', first.hull_id], ['name', first.name]] as [Kind, string | null][]).filter(([k, v]) => v && normal(k, v)).map(async ([k, v]) => { const key = await listKey(k, v!), e = known.keys.get(key); return [key, [k, 'own', agreed(answer(known, key, k, subject, confirm.includes(sign(k, v!)) || (!!e && boatsOf(e)[subject] === true)))]] as const; })));
   const same = await all<Boat>(db, `SELECT ${BOAT} FROM fleet_vessels WHERE id=? OR uscg_doc=? OR state_reg=? OR hull_id=? ORDER BY id<>?,id`, id, first.uscg_doc, first.state_reg, first.hull_id, id), boats: Boat[] = [];
   for (const b of same) if (await isListed(db, own, b, said) === 'listed') boats.push(b);
   const V = boats.map(b => b.id), vessel = (col = 'vessel_id') => IN(col, V);
@@ -407,7 +400,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
   const norms = new Set(names.map(n => normal('name', n)).filter(Boolean)), lone = O.filter(o => !others.some(v => v.operator_id === o));   // operators with no other boat
   // Its numbers and names that can be another boat's, each with every way it is written. `yes`: confirmed for this boat, now or on the list. `goes`: and for every other
   // erased boat that has it, so it proves something.
-  const known = as ?? await listedAs(list, boats) ?? undefined, answer = await answering(db, list);
+  const known = as ?? await listedAs(list, boats) ?? undefined;
   const account = (a: {instagram: string | null}): string => a.instagram?.replace(/^@/, '') ?? '', weak = new Map<string, {kind: Kind; value: string; words: string[]; handles: string[]; yes: boolean; goes: boolean; rows: number; seen: string[]}>();
   const kindsOf = (kind: Kind): readonly Kind[] => V.length || kind === 'name' ? [kind] : KINDS;   // without its row nobody knows which kind of number it is
   const add = async (kind: Kind, value: string | null, words: string[] = [], handles: string[] = []): Promise<void> => {
@@ -429,7 +422,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
     ...every.flatMap(w => kindsOf(w.kind).flatMap(kind => (kind === 'name' ? w.words.map(spoken) : [w.value]).map((v): [Kind, string, typeof w] => [kind, v, w])))];
   const hashed = await Promise.all(entries.filter(([kind, value]) => value && normal(kind, value)).map(async ([kind, value, w]) => ({key: await listKey(kind, value!), kind, w})));
   const subjects = new Set(hashed.map(({key}) => list.keys.get(key)?.[1]).filter(s => s !== undefined)), subject = known ?? (V.length ? null : [...subjects][0]) ?? randomId();
-  for (const w of every) w.goes = w.yes && (!V.length || hashed.every(h => h.w !== w || agreed(answer(h.key, h.kind, subject, true))));
+  for (const w of every) w.goes = w.yes && (!V.length || hashed.every(h => h.w !== w || agreed(answer(list, h.key, h.kind, subject, true))));
   // Of the list only what it says of this boat: another erased one can have the same name.
   const theirKeys = [...list.keys].flatMap(([key, e]): [string, Entry][] => { const has = boatsOf(e), s = V.length ? subject : [...subjects].find(s => s in has); return s && s in has ? [[key, V.length ? [e[0], s, agreed(e)] : e]] : []; });
   const its = new DoNotCollect([...theirKeys, ...hashed.map(({key, kind, w}) => [key, [kind, subject, !!w?.goes]] as const)]);
@@ -570,11 +563,11 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
   ];
 
   // The list entries. An id already listed (a restored database) keeps its subject.
-  const keys: Keys = {}, shared: string[] = [];
-  // A number or name that another boat in our records has too gets no entry. On the list it would refuse every row under it, so that boat could not be
-  // collected any more. What the erased one leaves under it stays and is on the person's list ('unsure-rows'), no page shows the erased boat, and its
-  // line keeps the hash (`answering`). An entry that an earlier erase made stays; there only this boat goes beside it, not confirmed.
-  for (const {key, kind, w} of hashed) if (w && theirs.has(w) && !list.keys.has(key)) shared.push(key); else keys[key] = answer(key, kind, subject, (!!w?.yes && !theirs.has(w)) || keys[key]?.[2] === true);
+  const keys: Keys = {};
+  // A number or name that another boat in our records has too gets an entry that refuses nothing ('shared'). A real one would refuse every row under it,
+  // so that boat could not be collected any more. What the erased one leaves under it stays and is on the person's list ('unsure-rows'), and no page shows
+  // the erased boat. An entry that an earlier erase made keeps its kind; there only this boat goes beside it, not confirmed.
+  for (const {key, kind, w} of hashed) keys[key] = answer(list, key, w && theirs.has(w) ? 'shared' : kind, subject, (!!w?.yes && !theirs.has(w)) || keys[key]?.[2] === true);
 
   // An export is a copy made for one person, who can have a new one at once. So it goes whole, and nobody's data is lost, also when a chat in it
   // names another boat. That of somebody who is with another boat too goes after a week (FIXED_TIME).
@@ -583,7 +576,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
   const both = new Set((await all<{c: string}>(db, `SELECT owner_contact_id AS c FROM advisor_boats WHERE owner_contact_id IS NOT NULL AND NOT ${IN('id', B).sql} UNION SELECT contact_id FROM advisor_crew WHERE NOT ${ofBoat.sql}
     UNION SELECT id FROM advisor_contacts WHERE boat_id IS NOT NULL AND NOT ${ofBoat.sql}`, J(B), ...ofBoat.args, ...ofBoat.args)).map(p => p.c));
   const held = (await all(db, `SELECT 1 AS x FROM fleet_legal_holds WHERE ${vessel().sql} AND released_at IS NULL`, J(V))).length > 0 || others.some(v => v.held && v.operator_id && O.includes(v.operator_id));
-  const p: Plan = {who, subject, off: shared, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...alone.map(p => `advisor/posts/${p}/`), ...people.filter(p => !both.has(p.c)).map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), naming: posts.map(p => p.id), losing: posts.map(p => p.id).filter(p => ids(posting).includes(p)), saying: saying(), shared: saying().filter(p => !alone.includes(p)).sort(), radios: [...new Set(radios)].sort(), unsure: [...new Set(unsure)].sort(), stays: [...new Set(stays)].sort(),
+  const p: Plan = {who, subject, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...alone.map(p => `advisor/posts/${p}/`), ...people.filter(p => !both.has(p.c)).map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), naming: posts.map(p => p.id), losing: posts.map(p => p.id).filter(p => ids(posting).includes(p)), saying: saying(), shared: saying().filter(p => !alone.includes(p)).sort(), radios: [...new Set(radios)].sort(), unsure: [...new Set(unsure)].sort(), stays: [...new Set(stays)].sort(),
     numbers: every.map(w => ({key: sign(w.kind, w.value), kind: w.kind, value: w.value, rows: w.rows, seen: w.seen, since: null, other_boat: theirs.has(w), confirmed: w.yes && !theirs.has(w)})),
     lookAlikes: [...unlinked.filter(b => norms.has(normal('name', b.name))), ...others.filter(v => norms.has(v.name_norm) || (v.mmsi && M.includes(v.mmsi)) || (v.call_sign && boats.some(b => b.call_sign === v.call_sign))).map(({id: other, name, region}) => ({id: other, name, region}))]};
   weigh(p, said);
@@ -598,8 +591,9 @@ const due = (store: string, at: number): string => new Date(at + OUTSIDE[store]!
 const change = ({table, set}: Step): string => set ? `UPDATE ${table} SET ${set}` : `DELETE FROM ${table}`;
 /** So many as a person can go through from one line; it says when there are more. */
 const some = (texts: readonly string[]): string[] => texts.length > 200 ? [...texts.slice(0, 200), `and ${texts.length - 200} more`] : [...texts];
+type OpenLine = {who: Identity; numbers: Weak[]; subject: string};
 const openNumbers = (p: Plan): Weak[] => p.numbers.filter(w => !w.confirmed);
-const storageJobs = (p: Plan): Record<string, unknown> => ({...(openNumbers(p).length ? {'open-numbers': {who: p.who, numbers: openNumbers(p), subject: p.subject, shared: p.off}} : {}), ...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {}), ...(p.radios.length ? {'unmatched-radios': {radios: p.radios}} : {}), ...(p.unsure.length ? {'unsure-texts': {texts: some(p.unsure)}} : {}), ...(p.stays.length ? {'unsure-rows': {texts: some(p.stays)}} : {}), ...(p.shared.length ? {'shared-posts': {texts: p.shared}} : {})});
+const storageJobs = (p: Plan): Record<string, unknown> => ({...(openNumbers(p).length ? {'open-numbers': {who: p.who, numbers: openNumbers(p), subject: p.subject}} : {}), ...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {}), ...(p.radios.length ? {'unmatched-radios': {radios: p.radios}} : {}), ...(p.unsure.length ? {'unsure-texts': {texts: some(p.unsure)}} : {}), ...(p.stays.length ? {'unsure-rows': {texts: some(p.stays)}} : {}), ...(p.shared.length ? {'shared-posts': {texts: p.shared}} : {})});
 /** The open jobs 'hidden-boat' of these boats (one JSON list of ids). */
 const HIDDEN = "store='hidden-boat' AND done_at IS NULL AND EXISTS (SELECT 1 FROM json_each(detail_json,'$.boats') b WHERE b.value IN (SELECT value FROM json_each(?)))";
 /** How many records under a legal demand hold the boat. */
@@ -680,7 +674,7 @@ export async function eraseVessel(env: Env, id: string, input: Record<string, un
 export async function confirmNumber(env: Env, id: string, input: Record<string, unknown>, now: string): Promise<AdminOutcome<Record<string, unknown>>> {
   const db = env.DB!, key = input.only_this_boats;
   if (typeof key !== 'string' || Object.keys(input).length !== 1) return {status: 'invalid', error: 'only_this_boats: one number or name of the line'};
-  const [job] = await all<{d: string}>(db, "SELECT detail_json AS d FROM fleet_erasure_jobs WHERE erasure_id=? AND store='open-numbers' AND done_at IS NULL", id), detail = job && JSON.parse(job.d) as {who: Identity; numbers: Weak[]; subject: string; shared: string[]};
+  const [job] = await all<{d: string}>(db, "SELECT detail_json AS d FROM fleet_erasure_jobs WHERE erasure_id=? AND store='open-numbers' AND done_at IS NULL", id), detail = job && JSON.parse(job.d) as OpenLine;
   if (!detail?.numbers.some(w => w.key === key)) return {status: 'conflict', error: 'this erase has no such open number'};
   const p = await build(db, detail.who, await loadList(db), [key], detail.subject);   // as the database is now
   const found = p.numbers.find(w => w.key === key);
@@ -692,16 +686,28 @@ export async function confirmNumber(env: Env, id: string, input: Record<string, 
     await db.prepare("UPDATE fleet_erasure_jobs SET detail_json=? WHERE erasure_id=? AND store='open-numbers' AND detail_json=?").bind(J(detail), id, job!.d).run();
     return {status: 'conflict', error: MORE};
   }
-  const again = db.prepare(`UPDATE fleet_erasure_jobs SET done_at=NULL,due_at=?,detail_json=CASE WHEN store='list-copy' THEN NULL ELSE ? END WHERE erasure_id=? AND ${IN('store', []).sql}`).bind(due('list-copy', Date.parse(now)), J({regions: detail.who.regions, undecided: {}}), id, J([...BOX, 'list-copy']));
   const numbers = detail.numbers.filter(w => w.key !== key);
-  await db.batch([...addKeys(db, Object.fromEntries(Object.entries(p.keys).filter(([, v]) => v[2]))), again,
-    db.prepare("UPDATE fleet_erasure_jobs SET done_at=NULL,due_at=?,detail_json=NULL WHERE erasure_id=? AND store='feed-history'").bind(due('feed-history', Date.parse(now)), id),
+  await db.batch([...addKeys(db, Object.fromEntries(Object.entries(p.keys).filter(([, v]) => v[2]))), ...lookAgain(db, id, detail.who.regions, now),
     db.prepare("UPDATE fleet_erasure_jobs SET detail_json=? WHERE erasure_id=? AND store='open-numbers' AND detail_json=?").bind(J({...detail, numbers}), id, job!.d)]);
   const {removed, held, edited} = await clearAgain(db, detail.who, id, now, await loadList(db));
   // The line goes with its last number. One that is signed for stays, and the text for the owner then says that something is kept.
   await db.batch([db.prepare('UPDATE fleet_erasures SET rows_n=rows_n+? WHERE id=?').bind(removed, id), ...(held ? [openJob(db, id, 'held-records', detail.who, now)] : []), ...(edited ? [openJob(db, id, 'edited-texts', detail.who, now)] : []), ...(numbers.length ? [] : [db.prepare("DELETE FROM fleet_erasure_jobs WHERE erasure_id=? AND store='open-numbers'").bind(id)])]);
   await settle(env, now);
   return {status: 'ok', value: (await listErasures(db, now)).erasures.find(e => e.id === id)! as unknown as Record<string, unknown>};
+}
+
+/** Everything that was cleared by the list is looked through again: a number or name has been confirmed. */
+const lookAgain = (db: D1Database, id: string, regions: string[], now: string): D1PreparedStatement[] => [
+  db.prepare(`UPDATE fleet_erasure_jobs SET done_at=NULL,due_at=?,detail_json=CASE WHEN store='list-copy' THEN NULL ELSE ? END WHERE erasure_id=? AND ${IN('store', []).sql}`).bind(due('list-copy', Date.parse(now)), J({regions, undecided: {}}), id, J([...BOX, 'list-copy'])),
+  db.prepare("UPDATE fleet_erasure_jobs SET done_at=NULL,due_at=?,detail_json=NULL WHERE erasure_id=? AND store='feed-history'").bind(due('feed-history', Date.parse(now)), id)];
+/** After a restore: what he has confirmed since the old copy was made. The line that came back does not ask it again, and goes with its last number. */
+async function confirmedSince(db: D1Database, now: string): Promise<void> {
+  const list = await loadList(db);
+  for (const {id, d} of await all<{id: string; d: string}>(db, "SELECT erasure_id AS id,detail_json AS d FROM fleet_erasure_jobs WHERE store='open-numbers' AND done_at IS NULL")) {
+    const line = JSON.parse(d) as OpenLine, numbers: Weak[] = [];
+    for (const w of line.numbers) { const e = list.keys.get(await listKey(w.kind, w.value)); if (!e || !boatsOf(e)[line.subject]) numbers.push(w); }
+    if (numbers.length < line.numbers.length) await db.batch([...lookAgain(db, id, line.who.regions, now), numbers.length ? db.prepare("UPDATE fleet_erasure_jobs SET detail_json=? WHERE erasure_id=? AND store='open-numbers'").bind(J({...line, numbers}), id) : db.prepare("DELETE FROM fleet_erasure_jobs WHERE erasure_id=? AND store='open-numbers'").bind(id)]);
+  }
 }
 
 /** Nothing public shows these boats (one JSON list of ids) any more; an advisor page of theirs answers 404. */
@@ -797,9 +803,9 @@ export async function listErasures(db: D1Database, now: string): Promise<{erasur
     ...(j.store === 'hidden-boat' && j.detail_json ? {posts: (JSON.parse(j.detail_json) as {posts?: string[]}).posts} : {})}))}))};
 }
 
-/** Done, and what the line said of the boat goes. A line of open numbers keeps the hashes that are not on the list (`answering`). */
+/** Done, and what the line said of the boat goes. */
 const receipt = (db: D1Database, erasure: string, store: string, removed: number, now: string): D1PreparedStatement =>
-  db.prepare("UPDATE fleet_erasure_jobs SET done_at=?,removed_n=?,detail_json=CASE WHEN json_array_length(detail_json,'$.shared')>0 THEN json_object('subject',json_extract(detail_json,'$.subject'),'shared',json_extract(detail_json,'$.shared')) END WHERE erasure_id=? AND store=? AND done_at IS NULL").bind(now, removed, erasure, store);
+  db.prepare("UPDATE fleet_erasure_jobs SET done_at=?,removed_n=?,detail_json=NULL WHERE erasure_id=? AND store=? AND done_at IS NULL").bind(now, removed, erasure, store);
 const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1e12;
 
 /**
@@ -898,7 +904,7 @@ export async function sweep(env: Env, now: string, list?: DoNotCollect): Promise
     if (!hit || is !== 'listed') continue;
     let p = await plan(db, b.id, list, [], hit.subject);
     if (p && !p.held) {
-      if (await commit(db, p, 'restore-check', now)) { out.boats++; continue; }
+      if (await commit(db, p, 'restore-check', now)) { out.boats++; list = list.with((await loadList(db)).keys); continue; }   // its rows can say a number that nobody has answered for it yet
       p = await plan(db, b.id, list, [], hit.subject);   // a legal demand came in meanwhile, or another run was faster
     }
     if (!p) continue;   // it went with an earlier row of the same boat
@@ -1049,8 +1055,8 @@ export async function settle(env: Env, now: string): Promise<{open: number; over
 export const SWEEPING = 'fleet.erase.sweep';
 /** True when the database has exactly the keys of the copy, each confirmed or not as there, and no sweep is under way. */
 async function whole(db: D1Database, bucket: Bucket): Promise<boolean> {
-  const [rows, {keys}] = await Promise.all([all<{k: string | null; c: number; s: string; o: string | null}>(db, "SELECT key AS k,confirmed AS c,subject AS s,others AS o FROM fleet_do_not_collect UNION ALL SELECT NULL,0,'',NULL FROM job_state WHERE key=?", SWEEPING), readCopy(bucket)]);
-  return rows.length === Object.keys(keys).length && rows.every(r => r.k !== null && Object.hasOwn(keys, r.k) && alike(keys[r.k]!, ['name', r.s, r.c === 1, parse(r.o) as Record<string, number> ?? undefined]));
+  const [rows, {keys}] = await Promise.all([all<{k: string | null; kind: Kind; c: number; s: string; o: string | null}>(db, "SELECT key AS k,kind,confirmed AS c,subject AS s,others AS o FROM fleet_do_not_collect UNION ALL SELECT NULL,'',0,'',NULL FROM job_state WHERE key=?", SWEEPING), readCopy(bucket)]);
+  return rows.length === Object.keys(keys).length && rows.every(r => r.k !== null && Object.hasOwn(keys, r.k) && alike(keys[r.k]!, [r.kind, r.s, r.c === 1, parse(r.o) as Record<string, number> ?? undefined]));
 }
 
 /**
@@ -1069,6 +1075,7 @@ export async function reapply(env: Env, now: string): Promise<number> {
       env.DB.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(value AS INTEGER)+1,CAST(excluded.value AS INTEGER)) AS TEXT),updated_at=excluded.updated_at').bind(PAGES_VERSION_KEY, String(Math.floor(Date.parse(now) / 1000)), now)]);
     await sweep(env, now, new DoNotCollect([...list.keys, ...missing]));
     for (let i = 0; i < missing.length; i += 100) await env.DB.batch(addKeys(env.DB, Object.fromEntries(missing.slice(i, i + 100))));
+    await confirmedSince(env.DB, now);
     await env.DB.prepare('DELETE FROM job_state WHERE key=? AND value=?').bind(SWEEPING, mine).run();
   }
   await writeCopy(env.DB, bucket);   // a number a collector reported since, or one the sweep has learned

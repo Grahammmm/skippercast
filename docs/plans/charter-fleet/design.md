@@ -487,8 +487,8 @@ boat's id and stays. A row
 with another boat's id stays as it is; the line "records of another boat, or perhaps of one" names it for a person. The graphic and pictures of a
 post go only when the post is the boat's alone: no other boat in its words, no account beside it that is not its own, and every photo is known to be of this boat. A
 roundup, a post whose graphic was drawn with a photo of the boat, or another boat's post keeps them, and is neither published nor shown until a person has
-signed for the line "posts that also show another boat" (`barredPosts`). A number or name that another boat has too does not go
-on the do-not-collect list, so the other boat is still collected; the erase's line keeps its hash, so that a later erase of the other boat knows of the open answer. What the box holds under it stays too. A longer name that no boat has ("New
+signed for the line "posts that also show another boat" (`barredPosts`). A number or name that another boat has too is
+on the do-not-collect list only as `shared`: that refuses nothing, so the other boat is still collected, and a later erase of the other boat knows of the open answer, also after a restore. What the box holds under it stays too. A longer name that no boat has ("New
 Sea Example") is a doubt, and stays. A name of one word can be a fish or a
 place: in a text it goes only when it stands alone or behind a word like "aboard", and any other text with it is on the line "texts that may
 name the boat" for a person. `tests/test_fleet_erase.mjs` reads the schema and
@@ -527,7 +527,7 @@ writing a number that sends the listed call sign, or the name while it sends it,
 without it means no, and only the Worker's list can say yes). His word is about that one boat: when two erased boats had the same name or number, the entry keeps
 an answer for each (`others`), and what only that name or number ties to a boat goes when both are yes, in every erase and sweep. When the Worker's list
 and the box's copy are joined, every boat of both stays and only the Worker's list can say yes. `tests/test_fleet_erase_walk.mjs` and
-`tests/unit/test_fleet_erase_walk.py` walk every combination of two boats and one number or name. Whether something is refused does not depend on that. The Worker checks
+`tests/unit/test_fleet_erase_walk.py` walk every combination of two boats and one number or name, and a backup from every moment of such a history. Whether something is refused does not depend on that. The Worker checks
 it on every job write, and every fleet collector checks the box's copy before it stores or sends anything and stops
 without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 `tests/fixtures/fleet/do-not-collect/cases.json`). The daily job on GitHub has no copy: it keeps no landing report

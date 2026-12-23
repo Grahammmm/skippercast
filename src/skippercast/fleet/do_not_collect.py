@@ -16,7 +16,8 @@ the list as well: then it is another boat with the same name.
 An erase goes by the same list but may delete nothing on a guess (``whose``). An entry is ``[kind, subject, confirmed]``: ``confirmed`` says that a
 person knows this radio number, call sign, registration or name to be only this boat's. Without it, as in an old copy of the list, it deletes
 nothing. Only the Worker's list can say so; whether a row is refused does not depend on it. It is said of that boat only: a fourth value holds the
-other erased boats with the same number or name, each with the answer of its own erase, and all of them must say so (``_agreed``).
+other erased boats with the same number or name, each with the answer of its own erase, and all of them must say so (``_agreed``). An entry of the
+kind "shared" refuses nothing: a boat that is not erased had the number too, and the entry only keeps the open answer of the erased one.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ __all__ = ["DoNotCollect", "DoNotCollectError", "KINDS", "add", "current", "guar
 
 ENV = "SKIPPERCAST_DO_NOT_COLLECT"
 BY_HAND = "erase-by-hand.json"   # in the region's folder: what only a person can decide
-KINDS = ("vessel", "doc", "reg", "hin", "mmsi", "cs", "name", "operator")
+KINDS = ("vessel", "doc", "reg", "hin", "mmsi", "cs", "name", "operator", "shared")
 DOCUMENTED, PERMANENT = ("doc", "reg", "hin"), ("doc", "hin")
 OWN, PASSING = ("vessel", *PERMANENT), ("mmsi", "cs", "reg")   # what stays with a boat for good, and what can pass to another one
 STRONG = (*DOCUMENTED, "vessel", "mmsi", "cs")
@@ -175,8 +176,9 @@ def _agreed(entry: Entry) -> bool:
 
 
 def _joined(mine: Entry | None, theirs: Entry | None) -> Entry:
-    """Two copies of an entry as one: every boat of both. Only ``theirs`` says what is confirmed, so a boat that it lacks is not."""
+    """Two copies of an entry as one: every boat of both, on the list when either is. Only ``theirs`` says what is confirmed, so a boat that it lacks is not."""
     kind, subject, *_ = theirs or mine
+    kind = mine[0] if mine and kind == "shared" else kind
     boats = {**dict.fromkeys(_boats(mine) if mine else (), False), **(_boats(theirs) if theirs else {})}
     own = boats.pop(subject)
     return (kind, subject, own, *([{s: int(yes) for s, yes in boats.items()}] if boats else []))
@@ -639,7 +641,7 @@ def sync(region: str, worker: Any, var: Path | None = None) -> tuple[DoNotCollec
     theirs = _parse(reply)
     keys, missing = add(region, theirs, var, whole=True), {}
     for k, entry in keys.items():
-        if lacks := [s for s in _boats(entry) if k not in theirs or s not in _boats(theirs[k])]:
+        if lacks := [s for s in _boats(entry) if k not in theirs or s not in _boats(theirs[k]) or entry[0] != theirs[k][0]]:
             missing[k] = [entry[0], lacks[0], *([False, dict.fromkeys(lacks[1:], 0)] if lacks[1:] else [])]
     if missing:
         worker.post("do-not-collect", {"keys": missing})

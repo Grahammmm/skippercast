@@ -39,6 +39,16 @@
   "2a84cc8b07ea1879401e83007e07f2d3c017a7befb98ea37ac1bb99541f27220": [
    "mmsi",
    "subject-example-02"
+  ],
+  "19ba4ddeb7eeddc2f9507003364de4050432ef3db9c13afa6ceec4052184fde7": [
+   "shared",
+   "subject-example-01",
+   false
+  ],
+  "4fc9b5397ec86e1907ecf8cd777842d72dd86273acfabcfdd0b723e5fda39327": [
+   "shared",
+   "subject-example-01",
+   false
   ]
  },
  "hashes": [
@@ -200,6 +210,16 @@
    "who": {
     "names": [
      null
+    ]
+   },
+   "refused": false
+  },
+  {
+   "why": "a radio number and a name that a boat not erased had too",
+   "who": {
+    "mmsi": "366999888",
+    "names": [
+     "Shared Lantern"
     ]
    },
    "refused": false

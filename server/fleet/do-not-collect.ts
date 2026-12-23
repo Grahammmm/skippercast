@@ -13,6 +13,9 @@
 // It is said of that boat only. `others` are the erased boats that have the same number or name too, by subject, each 1 when it was confirmed in
 // that boat's own erase, else 0. What only such a number or name ties to a boat goes when all of them are confirmed (`agreed`), in every erase and sweep.
 //
+// An entry of the kind 'shared' refuses nothing. It is a number or name that a boat not erased had too when this one was erased: on the list it would
+// refuse that boat. It only keeps the open answer, for a later erase of the other boat, and gets its real kind when it comes on the list after all.
+//
 // The list holds hashes only. A nine-digit number can be found from its hash by trying them all, so
 // the list is private like the registry: job identities and admins only, never a public file.
 //
@@ -25,19 +28,20 @@ import {sha256} from '../advisor/ids.ts';
 import {nameNorm} from './pairing.ts';
 import type {Env} from '../env.ts';
 
-export const KINDS = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs', 'name', 'operator'] as const;
+export const KINDS = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs', 'name', 'operator', 'shared'] as const;
 export type Kind = typeof KINDS[number];
 export type Entry = readonly [Kind, string, boolean?, Record<string, number>?];
 export type Keys = Record<string, Entry>;
 /** Every erased boat that has a listed number or name, and whether it was confirmed in that boat's erase. */
 export const boatsOf = (e: Entry): Record<string, boolean> => ({[e[1]]: e[2] === true, ...Object.fromEntries(Object.entries(e[3] ?? {}).map(([s, yes]) => [s, yes === 1]))});
 export const agreed = (e: Entry): boolean => Object.values(boatsOf(e)).every(Boolean);
-/** Two copies of an entry as one: every boat of both, and no confirmation lost. */
+/** Two copies of an entry as one: every boat of both, no confirmation lost, and on the list when either is. */
 export function joined(e: Entry, other: Entry | undefined): Entry {
   const {[e[1]]: own, ...rest} = Object.entries(other ? boatsOf(other) : {}).reduce((all, [s, yes]) => ({...all, [s]: yes || all[s] === true}), boatsOf(e));
-  return Object.keys(rest).length ? [e[0], e[1], own, Object.fromEntries(Object.entries(rest).map(([s, yes]) => [s, Number(yes)]))] : [e[0], e[1], own];
+  const kind = e[0] === 'shared' && other ? other[0] : e[0];
+  return Object.keys(rest).length ? [kind, e[1], own, Object.fromEntries(Object.entries(rest).map(([s, yes]) => [s, Number(yes)]))] : [kind, e[1], own];
 }
-export const alike = (a: Entry, b: Entry): boolean => { const [x, y] = [a, b].map(e => JSON.stringify(Object.entries(boatsOf(e)).sort())); return x === y; };
+export const alike = (a: Entry, b: Entry): boolean => { const [x, y] = [a, b].map(e => JSON.stringify([e[0], Object.entries(boatsOf(e)).sort()])); return x === y; };
 const STRONG: readonly Kind[] = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs'];
 const PERMANENT: readonly Kind[] = ['doc', 'hin'];
 export const OWN: readonly Kind[] = ['vessel', ...PERMANENT], NONE: ReadonlySet<string> = new Set();   // OWN: what stays with a boat for good
@@ -65,6 +69,8 @@ export class DoNotCollect {
     for (const e of this.keys.values()) for (const subject of Object.keys(boatsOf(e))) this.#kinds.set(subject, (this.#kinds.get(subject) ?? new Set()).add(e[0]));
   }
   get empty(): boolean { return this.keys.size === 0; }
+  /** This list and another one as one. */
+  with(more: Iterable<readonly [string, Entry]>): DoNotCollect { const keys = new Map(this.keys); for (const [key, e] of more) keys.set(key, joined(e, keys.get(key))); return new DoNotCollect(keys); }
 
   async #entry(kind: Kind, value: string | null | undefined): Promise<Entry | null> {
     const hit = value && normal(kind, value) ? this.keys.get(await listKey(kind, value)) : undefined;
@@ -244,10 +250,11 @@ async function learned(list: DoNotCollect, op: Row, subject: string): Promise<Ke
   return out;
 }
 
-/** What happens to a key the list has already: it keeps its subject, another boat goes beside it (`others`), and a confirmation is added, never taken away. */
-export const KEEPS = `ON CONFLICT(key) DO UPDATE SET confirmed=CASE subject WHEN excluded.subject THEN excluded.confirmed ELSE confirmed END,
-  others=CASE subject WHEN excluded.subject THEN others ELSE json_set(coalesce(others,'{}'),'$."'||excluded.subject||'"',excluded.confirmed) END
-  WHERE excluded.confirmed>CASE subject WHEN excluded.subject THEN confirmed ELSE coalesce(json_extract(others,'$."'||excluded.subject||'"'),-1) END`;
+const WAS = `CASE subject WHEN excluded.subject THEN confirmed ELSE coalesce(json_extract(others,'$."'||excluded.subject||'"'),-1) END`;
+/** What happens to a key the list has already: it keeps its subject, another boat goes beside it (`others`), a confirmation is added, never taken away, and a 'shared' one can get its real kind. */
+export const KEEPS = `ON CONFLICT(key) DO UPDATE SET kind=CASE kind WHEN 'shared' THEN excluded.kind ELSE kind END,confirmed=CASE subject WHEN excluded.subject THEN max(confirmed,excluded.confirmed) ELSE confirmed END,
+  others=CASE subject WHEN excluded.subject THEN others ELSE json_set(coalesce(others,'{}'),'$."'||excluded.subject||'"',max(${WAS},excluded.confirmed)) END
+  WHERE excluded.confirmed>${WAS} OR (kind='shared' AND excluded.kind<>'shared')`;
 export const addKeys = (db: D1Database, keys: Keys): D1PreparedStatement[] => Object.entries(keys).flatMap(([key, entry]) => Object.entries(boatsOf(entry)).map(([subject, yes]) =>
   db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,?,?,?) ${KEEPS}`).bind(key, entry[0], subject, Number(yes))));
 

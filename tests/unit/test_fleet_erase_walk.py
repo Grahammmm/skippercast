@@ -166,3 +166,73 @@ def test_a_name_of_two_erased_boats_is_a_namesakes_only_when_both_have_a_documen
         keys = {dnc.key("name", name): ["name", a["subject"], True, {b["subject"]: 1}], dnc.key("doc", a["doc"]): ["doc", a["subject"], False], **({dnc.key("doc", b["doc"]): ["doc", b["subject"], False]} if documented else {})}
         listed = dnc.DoNotCollect(keys)
         assert listed.refuses(names=[name], doc="9900444") is not documented and listed.whose({"name": name, "uscg_doc": "9900444"}) == ("other" if documented else "ask")
+
+
+# ---- the Worker's own words, before and after its database came back ------------------------------------------------------------------------------
+
+TOLD = json.loads((Path(__file__).parents[1] / "fixtures/fleet/do-not-collect/histories.json").read_text(encoding="utf-8"))
+
+
+def reply_of(number):
+    """What the Worker sent, as the other walk wrote it down: its list, and the jobs of its erases."""
+    keys, jobs = TOLD["replies"][number]
+    return {"schema_version": 1, "keys": dict(TOLD["entries"][n] for n in keys), "open": [TOLD["jobs"][n] for n in jobs]}
+
+
+class Told(Worker):
+    """The Worker at one moment of a history."""
+
+    def __init__(self, reply):
+        self.reply, self.keys, self.sent_back = reply, json.loads(json.dumps(reply["keys"])), {}
+
+    def get(self, _path):
+        return self.reply
+
+    def post(self, path, body):
+        self.sent_back.update(body.get("keys", {}))
+        return super().post(path, body)
+
+
+def courses(kind):
+    """Each course of events once, however many histories lead to it: every step until the backup, those since, the restored Worker, the other erase, the late answers."""
+    return {json.dumps(course): label for label, course in TOLD["courses"].items() if label.startswith(kind + " ")}
+
+
+@pytest.mark.parametrize("missed", (False, True))
+@pytest.mark.parametrize("kind", ("mmsi", "name"))
+def test_the_worker_was_restored_from_every_moment_of_a_history(kind, missed, tmp_path, monkeypatch):
+    """This computer ran after every step, or it ``missed`` those since the backup. Its own files are never restored. A call sign and a registration are
+    read as a radio number is, once they stand on the list; the walk above has them."""
+    monkeypatch.setenv("SKIPPERCAST_FLEET_VAR", str(tmp_path))
+    monkeypatch.delenv(dnc.ENV, raising=False)
+    monkeypatch.delenv("SKIPPERCAST_FLEET_ARCHIVE", raising=False)
+    wrong, walked, k = [], 0, dnc.key(kind, X[kind][1])
+    for n, (course, label) in enumerate(courses(kind).items()):
+        root, loose = tmp_path / str(n), [1, 1]
+        monkeypatch.setenv("SKIPPERCAST_FLEET_VAR", str(root))
+        fill(root, kind)
+        dnc.add("CA", {})
+        folder, steps = root / "CA" / "inputs", json.loads(course)
+        rows = [2, 2 if dnc.key("doc", BOATS[1]["doc"]) in reply_of(steps[-1][1])["keys"] else 1]   # in every other history nobody knew boat B's document number
+        (folder / "b.json").write_text(json.dumps(json.loads((folder / "b.json").read_text())[:rows[1]]), encoding="utf-8")
+        for at, reply, state, refused in steps:
+            if missed and at == "since":
+                continue
+            boats = [dict(zip(("erased", "has", "yes"), (c == "1" for c in one))) for one in state.split()]
+            for boat, b, name in zip(BOATS, boats, ("a.json", "b.json")):   # what a boat that is not erased has now
+                if not b["erased"]:
+                    (folder / f"x-{name}").write_text(json.dumps([row_of(boat, kind, "vessel")[0]] if b["has"] else []), encoding="utf-8")
+            want, server = oracle(boats), Told(reply_of(reply))
+            erase.run("CA", server, settle=0)
+            walked += 1
+            if want["loose rows go"]:
+                loose = [0, 0]
+            got, listed = left(root, None, False), dnc.load("CA")
+            theirs = [len(json.loads(p.read_text())) if (p := folder / f"x-{name}").exists() else 0 for name in ("a.json", "b.json")]
+            said = [sorted((i, yes) for i, b in enumerate(BOATS) for s, yes in (dnc._boats(dnc._entry(keys[k])) if k in keys else {}).items() if s == b["subject"]) for keys in (listed.keys, server.keys)]
+            for sentence, is_, should in ((1, got["own"], [0 if gone else n for gone, n in zip(want["own rows go"], rows)]), (2, got["loose"], loose), (4, theirs, [int(b["has"] and not b["erased"]) for b in boats]),
+                                          (3, listed.refuses(names=[X[kind][1]]) if kind == "name" else listed.refuses(**{kind: X[kind][1]}), refused), (6, said, [want["answers"]] * 2), (6, server.sent_back, {})):
+                if is_ != should:
+                    wrong.append(f"{sentence} | {label} | {at}: {is_}, not {should}")
+    assert not wrong, f"{len(wrong)} wrong in {walked}:\n" + "\n".join(wrong)
+    assert walked > 100
