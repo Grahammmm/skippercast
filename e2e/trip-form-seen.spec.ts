@@ -534,9 +534,11 @@ async function holdReload(page: Page) {
     Object.assign(window, {heldReloads: held});
   });
   type Held = {heldReloads: Map<number, () => void>};
+  // The app plans it once it has worked through the answer, together with what it does when the page goes.
+  const due = () => page.waitForFunction(() => (window as unknown as Held).heldReloads.size > 0);
   return {
-    planned: () => page.evaluate(() => [...(window as unknown as Held).heldReloads.keys()]),
-    release: () => page.evaluate(() => { for (const run of (window as unknown as Held).heldReloads.values()) run(); }),
+    planned: async () => { await due(); return page.evaluate(() => [...(window as unknown as Held).heldReloads.keys()]); },
+    release: async () => { await due(); await page.evaluate(() => { for (const run of (window as unknown as Held).heldReloads.values()) run(); }); },
   };
 }
 
@@ -691,6 +693,7 @@ test('a finished account deletion is said once, also when he comes back to a pag
   await close();
   const reload = await holdReload(page);
   await end('account', true);
+  expect(await reload.planned()).toHaveLength(1);
   // He leaves and comes back before our reload: the kept page goes on where it was.
   await page.evaluate(() => { for (const kind of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(kind, {persisted: true})); });
   let said = 0;
