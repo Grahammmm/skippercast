@@ -340,19 +340,21 @@ test('chop that goes over the limit while an older message about missing chop is
 });
 
 test('a chop reading that was never said is not what the next one is compared with', async t => {
-  const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 2.6}); await s.tick();
-  let chop = .5, gone = []; const all = [7, 8, 9, 10, 11, 12, 13], get = s.env.FEEDS.get;
-  s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
-    for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.time.map(e => gone.includes(new Date(e * 1000 - 8 * HOUR).getUTCHours()) ? null : chop);
-    return v; }}; };
-  // 0.5 ft was said. A message with 0.9 ft for some hours is still open when every reading goes missing; then it gets out.
-  s.pushStatus = 503; chop = .9; gone = [9]; await s.run(s.now + 2 * TICK);
-  s.pushStatus = 201; gone = all; await s.run(s.now + 4 * TICK);
-  assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]); assert.match(s.said('alice')[1].message, /chop 0\.9 ft/);
-  await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, 2, 'the gap is told once');
-  chop = 2; gone = [9]; await s.run(s.now + 2 * TICK);
-  assert.equal(s.said('alice').length, 3); assert.equal(s.said('alice')[2].kind, 'update'); assert.match(s.said('alice')[2].message, /within limits[^]*chop 2\.0 ft/);
-  await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, 3);
+  for (const [name, next, own] of [['higher', 2, true], ['half a foot under the 0.9 ft that was said', .4, true], ['near the 0.9 ft that was said, half a foot over the one before', 1, false]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 2.6}); await s.tick();
+    let chop = .5, gone = []; const all = [7, 8, 9, 10, 11, 12, 13], get = s.env.FEEDS.get;
+    s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+      for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.time.map(e => gone.includes(new Date(e * 1000 - 8 * HOUR).getUTCHours()) ? null : chop);
+      return v; }}; };
+    // 0.5 ft was said. A message with 0.9 ft for some hours is still open when every reading goes missing; then it gets out.
+    s.pushStatus = 503; chop = .9; gone = [9]; await s.run(s.now + 2 * TICK);
+    s.pushStatus = 201; gone = all; await s.run(s.now + 4 * TICK);
+    assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'delivered']]); assert.match(s.said('alice')[1].message, /chop 0\.9 ft/);
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, 2, 'the gap is told once');
+    chop = next; gone = [9]; await s.run(s.now + 2 * TICK);
+    assert.equal(s.said('alice').length, own ? 3 : 2); if (own) { assert.equal(s.said('alice')[2].kind, 'update'); assert.ok(s.said('alice')[2].message.includes(`chop ${next.toFixed(1)} ft`)); }
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, own ? 3 : 2);
+  });
 });
 
 test('a missed report that is read in the app is told: the next check does not start again', async t => {
