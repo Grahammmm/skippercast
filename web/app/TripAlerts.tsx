@@ -427,7 +427,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     catch (error) { if (!ask || (error as {status?: number}).status !== 409) throw error; ask(); return; }
     void refresh();
   });
-  const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
+  const ack = ({id, created_at}: AlertEvent) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id, created_at})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
   const exportRecords = async () => {
@@ -574,7 +574,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
               <article key={e.id}>
                 <strong>{eventLine(e, lang)}</strong>
                 <p lang={only} style={{whiteSpace: 'pre-line'}}>{e.message}</p>
-                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e.id)}>{t('alerts.markRead', lang)}</Button> : null}
+                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e)}>{t('alerts.markRead', lang)}</Button> : null}
               </article>
             ))}
           </details>

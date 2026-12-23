@@ -19,8 +19,9 @@ export const RECORD_STAYS = {error: 'A record of this stays. Reload this page to
 export const RETIRED_AREA = "This trip's area is no longer offered; its plan cannot be changed. Save a new trip.";
 // Rows store the planner fields as JSON text; clients get them parsed.
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
-// What is kept for the trip's page stays there.
-export const publicTrip = ({page_kept: _kept, terms_version: _terms, ...row}: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
+// What is kept for the trip's page stays there, and so does what an earlier attempt at a message said (`arrived`, server/trips.ts).
+const shownAssessment = (text: string | null) => { if (!text?.includes('"arrived"')) return text; const {arrived: _arrived, ...assessment} = (parse(text) ?? {}) as Record<string, unknown>; return JSON.stringify(assessment); };
+export const publicTrip = ({page_kept: _kept, terms_version: _terms, ...row}: TripRow) => ({...row, last_assessment: shownAssessment(row.last_assessment), targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
 // Both ways to save a trip ask for the terms first.
 trips.on(['POST', 'PATCH'], '/api/trips', requireTerms);
 trips.get('/api/trips', async c => {
@@ -30,7 +31,7 @@ trips.get('/api/trips', async c => {
   const events = (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all<Pick<AlertEventRow, 'id' | 'trip_id' | 'kind' | 'message' | 'status' | 'created_at'>>()).results;
   // `record_stays`: deleting this trip leaves its record (server/records.ts); the app says so before.
   // Until the terms are ticked: everything but a "within" or "close", and `terms_needed` for the app to ask.
-  return json({trips: rows.map(row => ({...publicTrip(row), record_stays: Boolean(row.record_stays), ...(ticked ? {} : {last_assessment: assessmentUntilTicked(row.last_assessment)}), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})),
+  return json({trips: rows.map(row => ({...publicTrip(row), record_stays: Boolean(row.record_stays), ...(ticked ? {} : {last_assessment: assessmentUntilTicked(shownAssessment(row.last_assessment))}), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})),
     events: ticked ? events : events.map(e => ({...e, message: untilTicked(e.message)})), ...(ticked ? {} : {terms_needed: TRIP_TERMS.version})});
 });
 trips.post('/api/trips', async c => {
@@ -79,12 +80,15 @@ trips.delete('/api/trips', async c => {
 trips.post('/api/events/ack', async c => {
   const owner = c.var.owner, d = db(c.env);
   // Event ids are SHA-256 hex digests; never bind an unchecked value.
-  const {id} = await body(c.req.raw); if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new ClientError('event id required');
+  const {id, created_at: seen} = await body(c.req.raw); if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new ClientError('event id required');
+  if (seen !== undefined && (typeof seen !== 'string' || !seen || seen.length > 40)) throw new ClientError('invalid created_at');
   const event = await d.prepare('SELECT * FROM alert_events WHERE id=? AND owner=?').bind(id, owner).first<AlertEventRow>();
   if (!event) return json({error: 'Not found'}, 404);
+  // The message was tried again since his list was read: he saw the words before these. The new ones stay unread, and are still sent.
+  if (seen !== undefined && seen !== event.created_at) { await lateEvent(d, {...event, created_at: seen}, 'read', new Date().toISOString()).run(); return json({read: true}); }
   // A repeated ack writes nothing; a first ack keeps any earlier delivery time.
   if (event.status === 'read') return json({read: true});
-  const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', at, id, owner);
+  const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=? AND created_at=?').bind('read', at, id, owner, event.created_at);
   const late = lateEvent(d, event, 'read', at);
   if (!['final', 'missed-final'].includes(event.kind)) await d.batch([read, late]);
   // Read is told: the next check compares with these words. A day-before message that was later reported as missed no longer has them; the report does.

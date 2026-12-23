@@ -292,11 +292,8 @@ test('every attempt at a message is a record: a failed message that is tried aga
   await prune(s.env, at('2031-04-04')); assert.deepEqual(s.rows('kept_records'), []);
 });
 
-test('a failed message of a trip whose record does not stay is tried again as before, and nothing is kept of it', async t => {
-  const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'), first = s.rows('alert_events')[0]; s.sql.exec('UPDATE trips SET terms_version=NULL');
-  await s.tick(s.now + 45 * 60000);
-  assert.notEqual(s.rows('alert_events')[0].created_at, first.created_at); assert.deepEqual([s.rows('kept_records'), s.count('delivery_receipts')[0]], [[], 1]);
-  // Kept for a hold only: once that is lifted, deleting the trip takes the earlier try with it.
+test('an attempt that only a hold had kept goes with its trip once the hold is lifted', async t => {
+  const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'); s.sql.exec('UPDATE trips SET terms_version=NULL');
   const admin = s.person('admin', {role: 'admin'}), h = await hold(admin, {trip: p.trip}); await s.tick(s.now + 45 * 60000); assert.equal(s.kept('alert_events').length, 1);
   await lift(admin, h); await p.remove(p.trip); assert.deepEqual(s.rows('kept_records'), []);
 });
@@ -335,6 +332,134 @@ test('the answer of a push that was on its way during a deletion is written into
     s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith('SELECT * FROM alert_events WHERE id=? AND owner=?')) { const {first} = statement; statement.first = async function () { const row = await first.call(this); if (waiting) { waiting = false; await p.remove(p.trip); } return row; }; } return statement; };
     assert.equal((await p.call('POST', '/api/events/ack', {id: event.id})).status, 200); assert.ok(!waiting);
     assert.deepEqual(bodies(s, 'alert_events').map(e => [e.id, e.status, e.delivered_at]), [[event.id, 'read', event.delivered_at]]);
+  });
+});
+
+/** The next push gets no answer until `answer(status)`; null: none ever came. `sent`: it is out. */
+const slowPush = () => {
+  const {fetch} = globalThis; let out, answer, waiting = true; const sent = new Promise(r => { out = r; }), reply = new Promise(r => { answer = r; });
+  globalThis.fetch = async (...args) => {
+    if (!waiting || !String(args[0].url ?? args[0]).includes('fcm.googleapis')) return fetch(...args);
+    waiting = false; out(); const status = await reply; if (status === null) throw new DOMException('timed out', 'TimeoutError'); return new Response(null, {status});
+  };
+  return {sent, answer};
+};
+const QUARTER = 15 * 60000, WORD = {201: 'accepted', 500: 'failed', null: 'uncertain'};
+/** A message whose first push hangs; the checks after it give it up and open it again, and the push of that one hangs too. */
+async function twoAttempts(s, phones = 1) {
+  const p = s.person('pat'); p.trip = await p.save(); s.phone('pat');
+  if (phones === 2) s.sql.prepare("INSERT INTO subscriptions SELECT 'sub-two',owner,endpoint||'-two',p256dh,auth,created_at FROM subscriptions").run();
+  const old = slowPush(); s.pushStatus = 400; old.done = s.tick(s.now + QUARTER); await old.sent;
+  const [first] = s.rows('alert_events'); await s.tick(s.now + QUARTER); assert.equal(s.rows('alert_events')[0].status, 'held');
+  const next = slowPush(); next.done = s.tick(s.now + QUARTER); await next.sent;
+  const [second] = s.rows('alert_events'); assert.deepEqual([second.id, second.status], [first.id, 'pending']); assert.notEqual(second.created_at, first.created_at); assert.notEqual(second.message, first.message);
+  return {p, old, next, first, second, late: async status => { old.answer(status); await old.done; }, anew: async status => { next.answer(status); await next.done; }};
+}
+const LEDGER = ['trips', 'alert_events', 'delivery_receipts'];
+
+test('a late answer belongs to its own attempt: it goes into the kept copy and changes nothing about the attempt that took its place', async t => {
+  for (const status of [201, 500, null]) for (const phones of [1, 2]) for (const order of ['before', 'after', 'delivered', 'trip', 'account']) await t.test(`${WORD[status]}, ${phones} phone(s), ${order === 'delivered' ? 'after a yes to the new one' : order === 'before' || order === 'after' ? order + ' the new answer' : 'the ' + order + ' deleted in between, ' + (order === 'trip' ? 'the old answer first' : 'the new answer first')}`, async t => {
+    const s = world(t), {p, late, anew, first, second} = await twoAttempts(s, phones), now = () => LEDGER.map(x => s.rows(x));
+    // What is kept of the first attempt: the push that hung, and the refusal of the second phone.
+    const old = (row = {}) => s.kept('delivery_receipts').map(r => r.body).filter(r => r.attempt_at < second.created_at && (row.http_status === undefined || r.http_status === row.http_status)), words = made => bodies(s, 'alert_events').find(e => e.created_at === made);
+    assert.deepEqual(old().map(r => r.status), ['sending', 'failed'].slice(0, phones)); assert.equal(words(first.created_at).status, 'held');
+    if (order === 'after') { s.pushStatus = 503; await anew(503); assert.equal(s.rows('alert_events')[0].status, 'pending', 'it has tries left'); }
+    if (order === 'delivered') { s.pushStatus = 201; await anew(201); assert.deepEqual([s.rows('alert_events')[0].status, s.count('delivery_receipts')[0]], ['delivered', phones]); }
+    if (order === 'trip') await p.remove(p.trip); if (order === 'account') { await p.close(); await anew(500); }
+    const before = now(), pushes = s.pushes.length;
+    await late(status);
+    assert.deepEqual(old().map(r => [r.status, r.http_status]), [[WORD[status], status], ['failed', 400]].slice(0, phones)); assert.equal(s.pushes.length, pushes, 'the old words go to nobody any more');
+    assert.deepEqual([words(first.created_at).status, Boolean(words(first.created_at).delivered_at)], status === 201 ? ['delivered', true] : ['held', false]);
+    assert.deepEqual(now(), before, 'the open attempt, and what the trip knows');
+    if (order === 'before') { s.pushStatus = 201; await anew(201); assert.equal(s.pushes.length, pushes + phones - 1, 'the new words go to every phone'); const [event] = s.rows('alert_events'); assert.deepEqual([event.status, event.created_at], ['delivered', second.created_at]); assert.equal(s.count('delivery_receipts')[0], phones); assert.ok(s.rows('trips')[0].last_assessment); }
+    if (order === 'after') { s.pushStatus = 201; await s.tick(s.now + QUARTER); assert.equal(s.pushes.length, pushes + phones, 'and it is tried again as before'); assert.equal(s.rows('alert_events')[0].status, 'delivered'); }
+    if (order === 'trip' || order === 'account') {
+      if (order === 'trip') await anew(500); const mine = s.kept('delivery_receipts').map(r => r.body).filter(r => r.attempt_at >= second.created_at);
+      assert.deepEqual(mine.map(r => [r.status, r.http_status]), [['failed', 500]], 'the new answer goes to the new one'); assert.equal(words(second.created_at).status, 'pending');
+      assert.equal(old().length, phones); assert.deepEqual(s.count('delivery_receipts', 'trips'), [0, 0]);
+    }
+    assert.equal(s.kept('alert_events').filter(r => r.body.created_at === first.created_at).length, 1);
+  });
+});
+
+test('an old message that did arrive leaves the open one open, and what it said is taken back when it no longer holds', async t => {
+  for (const later of ['the same', 'back to before']) await t.test(later, async t => {
+    const s = world(t), p = s.person('pat'), over = () => 20, fine = () => 5; await p.save(); s.phone('pat'); s.wind = over; await s.tick(s.now + QUARTER);
+    const told = s.rows('trips')[0].last_assessment; assert.equal(JSON.parse(told).status === 'within limits', false);
+    s.wind = fine; const old = slowPush(); s.pushStatus = 400; const done = s.tick(s.now + QUARTER); await old.sent; await s.tick(s.now + QUARTER); await s.tick(s.now + QUARTER);
+    const open = s.rows('alert_events').at(-1); assert.equal(open.status, 'held'); assert.equal(s.kept('alert_events').length, 1);
+    old.answer(201); await done; assert.deepEqual(s.rows('alert_events').at(-1), open);
+    const {arrived, ...was} = JSON.parse(s.rows('trips')[0].last_assessment); assert.deepEqual(was, JSON.parse(told)); assert.equal(arrived.status, 'within limits');
+    assert.ok(!(await p.call('GET', '/api/trips')).text.includes('arrived'), 'not for the app');
+    s.pushStatus = 201; const n = s.pushes.length;
+    if (later === 'the same') { await s.tick(s.now + 2 * QUARTER); const again = s.rows('alert_events').at(-1); assert.deepEqual([again.id, again.status], [open.id, 'delivered']); }
+    // On his phone stands "within". The trip is as it was before that, and he has to hear it.
+    else { s.wind = over; await s.tick(s.now + QUARTER); const last = s.rows('alert_events').at(-1); assert.deepEqual([last.kind, last.status], ['retraction', 'delivered']); }
+    assert.equal(s.pushes.length, n + 1); assert.equal(JSON.parse(s.rows('trips')[0].last_assessment).arrived, undefined);
+    await s.tick(s.now + QUARTER); assert.equal(s.pushes.length, n + 1, 'once');
+  });
+});
+
+test('a late answer of an older message does not say that its words were the last ones', async t => {
+  await t.test('a newer message is out', async t => {
+    const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent;
+    s.wind = () => 20; await s.tick(s.now + QUARTER); const told = s.rows('trips')[0].last_assessment; assert.equal(s.rows('alert_events').at(-1).status, 'delivered');
+    old.answer(201); await done; assert.equal(s.rows('trips')[0].last_assessment, told); assert.equal(s.rows('alert_events')[0].status, 'delivered', 'it did arrive');
+    // The weather is again what the old message said: he read the newer one last.
+    s.wind = () => 5; const n = s.pushes.length; await s.tick(s.now + QUARTER); assert.equal(s.pushes.length, n + 1);
+  });
+  await t.test('the day-before message was reported as missed, and the report is not out', async t => {
+    const s = world(t, at(DAY, '00:45')), p = s.person('pat'); await p.save(); s.phone('pat'); const old = slowPush(), done = s.tick(at(DAY, '01:00')); await old.sent; assert.equal(s.rows('alert_events')[0].kind, 'final');
+    s.pushStatus = 400; await s.tick(at(DAY, '07:15')); assert.deepEqual(s.rows('alert_events').map(e => [e.kind, e.status]), [['final', 'held'], ['missed-final', 'held']]);
+    old.answer(201); await done; assert.equal(JSON.parse(s.rows('trips')[0].last_assessment).unsent, true, 'nobody has read the report');
+    s.pushStatus = 201; await s.tick(at(DAY, '07:30')); assert.deepEqual([s.rows('alert_events').at(-1).kind, s.rows('alert_events').at(-1).status], ['initial', 'delivered']);
+  });
+});
+
+test('"Mark read" is for the words he saw, not for the ones that took their place', async t => {
+  for (const how of ['an old list', 'opened again while he sends it']) await t.test(how, async t => {
+    const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'), [seen] = (await p.call('GET', '/api/trips')).data.events, {prepare} = s.env.DB; let waiting = how !== 'an old list';
+    const again = () => s.tick(s.now + 3 * QUARTER); if (!waiting) await again();
+    s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith('SELECT * FROM alert_events WHERE id=? AND owner=?')) { const {first} = statement; statement.first = async function () { const row = await first.call(this); if (waiting) { waiting = false; await again(); } return row; }; } return statement; };
+    assert.equal((await p.call('POST', '/api/events/ack', {id: seen.id, created_at: seen.created_at})).status, 200);
+    const [open] = s.rows('alert_events'); assert.notEqual(open.created_at, seen.created_at); assert.deepEqual([open.status, bodies(s, 'alert_events').map(e => e.status)], ['held', ['read']]);
+    s.pushStatus = 201; const n = s.pushes.length; await again(); assert.equal(s.pushes.length, n + 1, 'the new words still go out');
+    const [now] = (await p.call('GET', '/api/trips')).data.events; assert.equal((await p.call('POST', '/api/events/ack', {id: now.id, created_at: now.created_at})).status, 200); assert.equal(s.rows('alert_events')[0].status, 'read');
+    for (const bad of [5, '', 'x'.repeat(41)]) assert.equal((await p.call('POST', '/api/events/ack', {id: now.id, created_at: bad})).status, 400);
+  });
+});
+
+test('a push service that says "gone" late takes away the phone it was asked about, not the one switched on since', async t => {
+  for (const how of ['trip', 'test']) for (const since of [false, true]) await t.test(`${how} message, ${since ? 'switched on again' : 'still the same'}`, async t => {
+    const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); const {endpoint, p256dh} = s.rows('subscriptions')[0]; s.sql.exec('DELETE FROM subscriptions');
+    const on = letter => p.call('POST', '/api/subscription', {endpoint, keys: {p256dh, auth: letter.repeat(22)}}); assert.equal((await on('a')).status, 200);
+    const push = slowPush(), done = how === 'trip' ? s.tick(s.now + QUARTER) : p.call('POST', '/api/subscription/test', {endpoint}); await push.sent;
+    if (since) { assert.equal((await p.call('DELETE', '/api/subscription', {endpoint})).status, 200); assert.equal((await on('A')).status, 200); }
+    push.answer(410); await done; assert.deepEqual(s.rows('subscriptions').map(r => r.auth), since ? ['A'.repeat(22)] : []);
+  });
+});
+
+test('an earlier attempt of a trip from before the terms is kept while the trip is in the list, and what happens then decides', async t => {
+  const failed = async (t, extra) => { const s = world(t); s.pushStatus = 400; const p = await s.watched('pat', extra); s.sql.exec('UPDATE trips SET terms_version=NULL'); const first = eventKept(s.rows('alert_events')[0]), sent = receiptKept(s.rows('delivery_receipts')[0]); await s.tick(s.now + 3 * QUARTER); assert.deepEqual([bodies(s, 'alert_events'), bodies(s, 'delivery_receipts')], [[first], [sent]]); return {s, p, first, sent}; };
+  await t.test('changed after the terms, then deleted: four years', async t => {
+    const {s, p, first, sent} = await failed(t); assert.equal((await p.call('PATCH', '/api/trips', {id: p.trip, launch_point: null})).status, 200); assert.ok(s.rows('trips')[0].terms_version);
+    assert.equal((await p.call('DELETE', '/api/trips', {id: p.trip})).status, 409); await p.remove(p.trip);
+    assert.deepEqual([bodies(s, 'alert_events')[0], bodies(s, 'delivery_receipts')[0]], [first, sent]); assert.deepEqual([...new Set(s.rows('kept_records').map(r => r.keep_until))], ['2031-04-03']);
+  });
+  await t.test('changed after the terms and never deleted: as long as the trip', async t => {
+    const {s, p} = await failed(t); await p.call('PATCH', '/api/trips', {id: p.trip, launch_point: null});
+    await prune(s.env, at('2031-04-03', '23:59')); assert.deepEqual(s.count('trips', 'kept_records'), [1, 2]); await prune(s.env, at('2031-04-04')); assert.deepEqual(s.count('trips', 'kept_records'), [0, 0]);
+  });
+  for (const how of ['90 days', 'trip', 'account']) await t.test(`never changed: gone with the trip, ${how}`, async t => {
+    const {s, p} = await failed(t); s.sql.exec('DELETE FROM terms_acceptance');
+    if (how === '90 days') { await prune(s.env, at(DAY) + 90 * DAYS); assert.deepEqual(s.count('trips', 'kept_records'), [1, 2]); await prune(s.env, at(DAY) + 91 * DAYS); }
+    // Nothing stays, so nothing is asked.
+    else assert.equal((await (how === 'trip' ? p.call('DELETE', '/api/trips', {id: p.trip}) : p.call('DELETE', '/api/privacy', {}))).status, 200);
+    assert.deepEqual(s.count('trips', 'kept_records'), [0, 0]); if (how === 'account') assert.ok(!s.dump().includes(p.trip));
+  });
+  await t.test('its late answer after the deletion writes nothing', async t => {
+    const s = world(t), {p, late, anew} = await twoAttempts(s); s.sql.exec('UPDATE trips SET terms_version=NULL'); assert.equal(s.count('kept_records')[0], 2);
+    assert.equal((await p.call('DELETE', '/api/trips', {id: p.trip})).status, 200); await late(201); await anew(201); assert.deepEqual(s.count('kept_records', 'delivery_receipts'), [0, 0]);
   });
 });
 

@@ -1,6 +1,6 @@
 // Web Push subscriptions (allow-listed push services, five devices per person).
 import {Hono} from 'hono';
-import {validateSubscription, pushConfigured, sendPush} from '../trips.ts';
+import {dropPhone, validateSubscription, pushConfigured, sendPush} from '../trips.ts';
 import type {SubscriptionRow} from '../types.ts';
 import {json, body, db, hash, budget} from '../http.ts';
 import {ClientError} from '../errors.ts';
@@ -67,7 +67,7 @@ subscriptions.post('/api/subscription/test', async c => {
   const {status} = await sendPush(c.env, row, {title: 'SkipperCast', body: 'SkipperCast test notification. Trip alerts will arrive like this.', eventId: 'test:' + crypto.randomUUID(), url: '/map#alerts'});
   if (status === 'accepted') return json({sent: true});
   if (status === 'expired') {
-    await d.prepare('DELETE FROM subscriptions WHERE id=? AND owner=?').bind(row.id, owner).run();
+    await dropPhone(c.env, row);
     return json({error: 'This device is no longer subscribed. Press Enable to set it up again.'}, 410);
   }
   return json({error: 'The push service did not accept the test notification. Try again later.'}, 502);
