@@ -212,15 +212,31 @@ test('the newest check of a zone stands, also on another day of the plan and rig
   await plan(t, 'after', clear, {later: async tick => {
     const {reads} = await tick(3), page = await tick(4, later(posted, 4), true, 'online');
     assert.equal(page.reads, reads + 1); assert.match(top(page.html), /High Surf Advisory/);
-    // Another answer of the same second is an all-clear only when it knows the same notices.
-    let notice = top((await tick(15, later(clear, 4))).html);
+    assert.ok(!top((await tick(14.5, later(posted, 4))).html).includes(unchecked), 'the same check again is still a check');
+    // Another answer of the same second is an all-clear only when it knows the same notices, with the same end.
+    let notice = top((await tick(25, later(clear, 4))).html);
     assert.match(notice, /High Surf Advisory/); assert.ok(notice.includes(unchecked));
-    assert.ok(!top((await tick(26, later(posted, 4))).html).includes(unchecked), 'the same reading again is still a check');
+    await tick(26, later(posted, 26));
+    const short = later(posted, 26); short.shore = short.shore.map(z => ({...z, events: z.events.map(e => ({...e, until: now + 3600}))}));
+    notice = top((await tick(36.5, short)).html);
+    assert.match(notice, /Coastal Flood Advisory · High Surf Advisory/, 'a shorter end from the same second does not lift it'); assert.ok(notice.includes(unchecked));
     // The read fails, and fails again for another hour chosen on the page: the notice stays.
-    await tick(37, Error('offline'));
-    notice = top((await tick(37.5, Error('offline'), true, '2026-12-23')).html);
+    await tick(38, later(posted, 38)); await tick(48.5, Error('offline'));
+    notice = top((await tick(49, Error('offline'), true, '2026-12-23')).html);
     assert.match(notice, /Coastal Flood Advisory/); assert.ok(notice.includes(unchecked));
+    // Then the reading from before the failed one comes back: it is not a new check. A newer one is.
+    assert.ok(top((await tick(51, later(posted, 38), true, '2026-12-22')).html).includes(unchecked), 'an old check after a failed one');
+    assert.ok(!top((await tick(52.5, later(posted, 52))).html).includes(unchecked), 'read again after a minute');
   }});
+  // One zone of two that cannot be read is never an all-clear, on the first reading or a later one.
+  for (const broken of [{zone: 'CAZ346', checked: now, events: {}}, {zone: 'CAZ346', checked: now}, null]) {
+    const part = {...structuredClone(clear), shore: [clear.shore[0], broken]};
+    assert.ok(top(await plan(t, 'after', part)).includes(unchecked), JSON.stringify(broken));
+    await plan(t, 'after', clear, {later: async tick => {
+      const next = later(clear, 10); next.shore.push(broken);
+      assert.ok(top((await tick(10, next)).html).includes(unchecked), JSON.stringify(broken));
+    }});
+  }
   // The phone is back online while a read is still under way, and that read then fails: the next one starts at once.
   await plan(t, 'after', clear, {later: async tick => {
     let fail; const {reads} = await tick(3), slow = new Promise((_, reject) => { fail = reject; });
