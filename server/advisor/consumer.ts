@@ -1224,11 +1224,12 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   // An opt-out stays one, also when a slower copy of this turn read the text differently: a late START goes by it (contacts.ts applyStart).
   // Their YES may be handled while this turn asks for it, and then did not see this text waiting: it is answered now (AGE-6621).
   const [, missed] = await db.batch([
-    db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' THEN intent ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
-      .bind(contact.terms_minor_at && isStop(row) ? 'stop' : intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id),   // TA-C4: mediaError, else NULL
+    db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' OR (? AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_minor_at IS NOT NULL)) THEN 'stop' ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
+      .bind(isStop(row) ? 1 : 0, intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id),   // TA-C4: mediaError, else NULL
     ...(intent === 'terms.wait' ? [db.prepare(`UPDATE advisor_messages SET status='queued' WHERE id=?
       AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_agreed_at IS NOT NULL)`).bind(id)] : []),
-    // Whatever this turn was about: safety advice, a limit, a command. A STOP keeps that it was one, for a late START.
+    // Whatever this turn was about: safety advice, a limit, a command. A STOP keeps that it was one, for a late START;
+    // both writes ask the database, because the text that says it may have come in during this turn.
     ...(awaitsTerms(contact, row) ? eraseMinor(db, contact.id, id) : []),
   ]);
   if (intent === 'terms.wait' && missed?.meta.changes) await requeue(env, deps, id);

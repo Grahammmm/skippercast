@@ -190,15 +190,16 @@ export async function applyStart(db: D1Database, contactId: string, messageId: s
 
 /**
  * What somebody under 18 sent, erased (AGE-6621), for the batch that ends the turn of `messageId`; nothing for anybody else. The rows stay,
- * for the daily limit. A text not handled yet keeps its words, they may be a call for help, and its own turn erases them. So does another
- * one from while they were stopped, which a late START may still have to read (applyStart); retention.ts erases what is left.
+ * for the daily limit. A text not handled yet keeps its words, they may be a call for help, and its own turn erases them. While they are
+ * stopped, so does another one that may be a STOP with no saved intent, also one whose turn failed: a late START still has to read it
+ * (applyStart). retention.ts erases what is left.
  * No photo is fetched before a YES, so a media row holds only the provider's reference.
  */
 export function eraseMinor(db: D1Database, contactId: string, messageId: string): D1PreparedStatement[] {
   const minor = 'EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_minor_at IS NOT NULL)';
   return [
     db.prepare(`UPDATE advisor_messages SET body=NULL,media_json=NULL WHERE contact_id=? AND direction='in' AND status NOT IN ('queued','processing')
-      AND (id=? OR intent IS NOT 'stopped') AND ${minor}`).bind(contactId, messageId),
+      AND (id=? OR COALESCE(intent,'stopped')<>'stopped' OR EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.status='active')) AND ${minor}`).bind(contactId, messageId),
     db.prepare(`DELETE FROM advisor_media WHERE contact_id=? AND r2_key='' AND message_id IN (SELECT id FROM advisor_messages WHERE contact_id=? AND media_json IS NULL) AND ${minor}`).bind(contactId, contactId),
   ];
 }

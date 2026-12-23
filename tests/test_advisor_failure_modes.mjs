@@ -296,6 +296,32 @@ dbTest('what somebody under 18 sends is erased, photo and all, whatever else the
   await tells.say('im 15');
   await tells.run(first_start);
   assert.equal(tells.contact().status, 'stopped');
+  // And with their age during the turn of the second STOP: after each of its database steps, handled at once or later. Then with that turn failed.
+  for (const at_once of [true, false]) for (let step = 0, more = true; more; step++) {
+    const l = stranger();
+    await l.say(QUESTION);
+    await l.say('STOP');
+    const early = await l.text('START'), second = await l.text('STOP');
+    let n = 0, age = null;
+    l.after = async () => { if (n++ === step) { l.after = null; age = await l.text('im 15'); if (at_once) await l.run(age); } };
+    await l.run(second);
+    more = !l.after;
+    l.after = null;
+    if (!more) { assert.ok(step > 3, `${step} steps`); break; }
+    if (!at_once) await l.run(age);
+    await l.run(early);
+    assert.equal(l.contact().status, 'stopped', `after step ${step}`);
+  }
+  const fails = stranger();
+  await fails.say(QUESTION);
+  await fails.say('STOP');
+  const waiting = await fails.text('START'), failed = await fails.text('STOP');
+  fails.sql.prepare("UPDATE advisor_messages SET status='failed' WHERE id=?").run(failed);
+  await fails.say('im 15');
+  await fails.run(waiting);
+  assert.equal(fails.contact().status, 'stopped');
+  await fails.say('START');
+  gone(fails, 'texting again: nothing is left to read');
 
   // A call for help that waits in the queue keeps its words until its own turn.
   const waits = stranger();
