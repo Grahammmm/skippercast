@@ -325,6 +325,21 @@ test('a sign-in link from before an account took the address no longer opens tha
   assert.equal((await stranger.form(await s.link(stranger))).status, 303); assert.equal((await stranger.get('/api/session')).data.user.id, b.id);
 });
 
+test('a stranger who adds an address to his own account again and again uses up none of its owner\'s sign-in letters', async t => {
+  const s = world(t), owner = await s.joined(), stranger = await s.skipper('Stranger'), phone = s.browser();
+  for (let i = 0; i < 5; i++) assert.equal((await stranger.json('/api/email-link', {email: PAT, add: true})).status, 202);
+  assert.equal(s.mails.length, 1 + 3, 'three of them at most');
+  assert.equal((await phone.form(await s.link(phone))).status, 303); assert.equal((await phone.get('/api/session')).data.user.id, owner.id);
+});
+
+test('using a link and finding its account is one transaction: nothing can come in between', async t => {
+  const s = world(t), b = s.browser(), path = await s.link(b), DB = s.env.DB, seen = [];
+  s.env.DB = {prepare: q => { if (/email_links|account_email/.test(q)) seen.push(q); return DB.prepare(q); }, batch: list => { seen.push(list.length); return DB.batch(list); }};
+  const {signInByLink} = await import('../server/email-sign-in.ts');
+  assert.ok(await signInByLink(s.env, path.split('/').at(-1))); assert.equal(seen.filter(x => typeof x === 'number').length, 1); assert.equal(typeof seen.at(-1), 'number', 'and nothing is read after it');
+  assert.equal(await signInByLink(s.env, path.split('/').at(-1)), null);
+});
+
 test('a request to add an address that ends after the account is gone stores no address and sends nothing', async t => {
   const s = world(t), {makeLink} = await import('../server/email-sign-in.ts');
   assert.equal(await makeLink(s.env, PAT, 'made-up-and-gone', ORIGIN, 'en'), null);
