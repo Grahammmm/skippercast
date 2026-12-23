@@ -21,7 +21,11 @@ export const trips=sqliteTable('trips',{
   travelMode:text('travel_mode'),
   // 0027: the local hour of the morning message, before launch; from 7 pm on it may be the evening before (web/trip-form.ts morningDay). Null = not asked.
   morningHour:integer('morning_hour'),
-},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
+  // 0028: the random id of the trip's page, /t/<id> (server/trip-page.ts). Made when a link is first asked for.
+  pageId:text('page_id'),
+  // 0028: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
+  pageKept:text('page_kept'),
+},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
 export const catchLog=sqliteTable('catch_log',{

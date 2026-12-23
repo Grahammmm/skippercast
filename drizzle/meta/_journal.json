@@ -197,6 +197,13 @@
       "when": 1797983414433,
       "tag": "0027_trip_own_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1798024953217,
+      "tag": "0028_trip_page_id",
+      "breakpoints": true
     }
   ]
 }

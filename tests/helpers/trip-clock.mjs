@@ -42,7 +42,7 @@ export function clock(t, start) {
   let last = Promise.resolve(), used = null;   // `used`: D1 queries of the Worker run that is going on
   const call = () => { if (used !== null && ++used > D1_QUERIES) throw Error('Too many API requests by single Worker invocation'); };
   const invoke = async (what, run) => { used = 0; try { await run(); } finally { s.runs.push({what, queries: used}); used = null; } };
-  const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow: () => ({meta: {changes: Number(statement.run(...args).changes)}}),
+  const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow: () => /^SELECT/.test(query) ? {results: statement.all(...args), meta: {changes: 0}} : {meta: {changes: Number(statement.run(...args).changes)}},
     async first() { call(); return statement.get(...args) ?? null; }, async all() { call(); return {results: statement.all(...args)}; }, async run() { call(); return this.runNow(); }}; },
   async batch(list) { call(); return last = last.catch(() => {}).then(() => { sql.exec('BEGIN'); try { const out = list.map(q => q.runNow()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }); }};
   const s = {
@@ -52,11 +52,12 @@ export function clock(t, start) {
     /** The forecast is built every half hour until it stops; null: it can't be read at all. */ built: undefined, readable: true,
     /** How far ahead the models reach, hours, and how old their run is. */ reach: 120, runAge: 6,
     wind: () => 5, sea: () => 2,
+    /** The published daily feed (season rules) and live feed (buoy readings). */ daily: {}, live: null,
     /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), pushStatus: 201,
   };
   const FEEDS = {async get(k) {
     const build = s.built ?? Math.floor(s.now / (30 * MINUTE)) * 30 * MINUTE, url = RAW + k;
-    const value = url === region.daily_feed ? {} : !s.readable ? null : url === region.intelligence_feed ? intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
+    const value = url === region.daily_feed ? s.daily : url === region.conditions_feed ? s.live : !s.readable ? null : url === region.intelligence_feed ? intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
     return value && {json: async () => value};
   }};
   function intelligence(build) {

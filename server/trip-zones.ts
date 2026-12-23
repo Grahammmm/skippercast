@@ -54,10 +54,23 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
   }));
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
 }
+/** The marine zone of a trip's water. */
+export const marineZone=(region:Region,point:ForecastPoint|undefined):string=>(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
+/**
+ * What the checks last kept of a trip's zones, for the trip page: nothing is asked of NWS and nothing is written. `readAt` is the oldest
+ * of those reads, null when a zone has none. The same hour-old rule as a check decides `unread`.
+ */
+export async function storedZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number):Promise<ZoneReading&{readAt:number|null}>{
+  const beach=FROM_THE_BEACH.has(mode)?landZones.get(region.id)??[]:[],zones=[marineZone(region,point),...beach];
+  const kept=await Promise.all(zones.map(zone=>db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>()));
+  const times=kept.map(row=>row?Date.parse(row.updated_at):NaN),complete=times.every(Number.isFinite);
+  return {alerts:kept.flatMap(row=>row?JSON.parse(row.value):[]),
+    unread:!complete||times.some(at=>!(now-at<ZONE_MEMORY_MS))||FROM_THE_BEACH.has(mode)&&!beach.length,readAt:complete?Math.min(...times):null};
+}
 /** Every alert zone of one trip. A zone is read once per check run; after an error, again for the next trip. */
 export async function tripZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number,cache:FeedCache):Promise<ZoneReading>{
   const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read().catch(error=>{cache.delete(key);throw error;}));return cache.get(key)!;};
-  const zone=(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
+  const zone=marineZone(region,point);
   const readings=await Promise.all([once('marine:'+zone,()=>marine(env,zone,now)),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
 }
