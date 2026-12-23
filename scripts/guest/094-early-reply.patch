@@ -1,6 +1,6 @@
 --- a/app.js
 +++ b/app.js
-@@ -134,6 +134,25 @@
+@@ -142,6 +142,25 @@
  }
  const bulletins=pack=>JSON.stringify([pack?.zones,pack?.shore]);
  const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
@@ -26,7 +26,7 @@
  let setup, ahead;
  if (sw) {
    // The guest worker may take control later.
-@@ -737,10 +756,13 @@
+@@ -766,10 +785,13 @@
    held.clear(); // Never answer a later choice or check with these.
    const data=await Promise.all([guideRead,forecast,planner])
      .catch(error=>{if (!choice.signal.aborted) throw error;});
@@ -41,7 +41,7 @@
    if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
    // Weather and alerts stand without the fish guide. Its rules, access and
    // catch notes stay out, and the page says so.
-@@ -1321,7 +1343,9 @@
+@@ -1351,7 +1373,9 @@
      if(bulletins(c.pack)!==seen)update(true);
    }
    if(!pack && active() && (check.refresh || !check.save && !check.quiet))pack=await recovery(place);
@@ -51,7 +51,7 @@
    checking=undefined;
    const held=c.pack,before=bulletins(held);
    // An answer with older weather can still carry the later bulletins. It is a
-@@ -1332,7 +1356,7 @@
+@@ -1362,7 +1386,7 @@
      if(held.saved!==asked?.saved)return;
      pack=null;
    }
