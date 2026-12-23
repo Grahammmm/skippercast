@@ -281,7 +281,8 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   (BlueBubbles `GET /api/v1/message/:guid`, Twilio message status) before any retry.
 - The DLQ consumer logs counts and acks; the contact gets one apology text
   ("Sorry, something went wrong on my end. Please send that again.") at most
-  once per hour, recorded in `advisor_contacts.last_error_notice_at`.
+  once per hour, recorded in `advisor_contacts.last_error_notice_at`. A text that
+  may mean danger gets it even within that hour, since it names 911 (AGE-6621).
 - The relay watchdog (`cron.ts`): every 15 minutes `GET {BLUEBUBBLES_URL}/api/v1/ping`;
   three consecutive failures write `job_state` key `advisor.relay` = `down`, log an error
   line (Cloudflare alerting picks it up like the trip watchdog), and the
@@ -295,6 +296,11 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   held rows oldest first through the contact's current adapter. So a held row
   goes out through BlueBubbles on recovery, or through Twilio once the owner
   has switched; one still held after 6 hours is failed either way.
+  AGE-6621: while a message's 911 text is not out, `sendOnce` holds every other
+  text about that message to the same person, even if the relay comes back
+  meanwhile, and `releaseHeld` sends the 911 text before the others. While the
+  relay refuses it, they all wait for the next tick. A retry of the message
+  sends it as soon as the relay is back, without waiting for the cron.
 
 ## Security notes (summary; threat-model task has the full list)
 
