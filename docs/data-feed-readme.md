@@ -10,6 +10,8 @@ This branch contains automatically collected public facts. Application source an
 - `noaa-federal-areas.json`: NOAA's dated West Coast groundfish-area GIS geometry and source receipts. It includes Groundfish Exclusion Areas, Cowcod Conservation Areas and individual Yelloweye Rockfish Conservation Areas. The GIS is approximate; the linked 50 CFR text governs exact boundaries and applicability. A retained snapshot preserves its original retrieval time and is not current clearance.
 - `recent-intel.json`, `source-access.json`, `coastal/` and `regions/<id>/`: the recent-discussion candidate feed, per-source access results, statewide coastal browse data and each region's daily files.
 
+- `regions/<id>/latest-trips.json`: the season rules, source checks and tides of `latest.json`, for the saved-trip checks. `of` lists the digests by which the `latest.json` it was made of is published (its SHA-256, its MD5 and the ETag the site gives it); `sum` is the SHA-256 of the rest of the file as compact JSON.
+
 Research inventories (NOAA BAG download checks, ENC hazard snapshots, USGS map-block, CSMP and DOI metadata audits) are no longer published here.
 
 The [daily workflow](https://github.com/Grahammmm/skippercast/actions/workflows/daily-data.yml) requests a refresh at 4:17 a.m. America/Los_Angeles. The hourly freshness check asks for another when the feed is over 4.5 hours old. GitHub can delay scheduled jobs and disables inactive public-repository schedules after 60 days. No machine needs to stay awake. Workflow failures are visible in Actions and stale data is labeled in the app. A successful job can still have degraded optional sources; inspect health.

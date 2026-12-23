@@ -120,13 +120,14 @@ test('bar_check_trip_delivery_and_cache: appearance, repeat, changed hour, clear
 
 test('bar_check_trip_delivery_and_cache: no new request is made for the bar, and the daily feed reaches the policy whole',()=>scenario(async({check,advance,state})=>{
   await check();
-  const allowed=u=>u===region.intelligence_feed||u===region.daily_feed||u.startsWith('https://api.weather.gov/alerts/active?zone=');
+  // A check first looks for the small file of each feed (server/trip-feed.ts). None is published here, so it reads the whole one.
+  const allowed=u=>[region.intelligence_feed,region.daily_feed].some(whole=>u===whole||u===whole.replace('.json','-trips.json'))||u.startsWith('https://api.weather.gov/alerts/active?zone=');
   const reads=state.fetched.filter(u=>!u.startsWith(PUSH));
-  assert.equal(reads.length,3,'intelligence, daily and the trip’s own alert zone, once per check');
-  assert.ok(reads.every(allowed));assert.equal(new Set(reads).size,3);
+  assert.equal(reads.length,5,'intelligence and daily, small and whole, and the trip’s own alert zone, once per check');
+  assert.ok(reads.every(allowed));assert.equal(new Set(reads).size,5);
   state.sea=range(7,13,[6,10]);advance();state.fetched.length=0;
   await check();
-  assert.equal(state.fetched.filter(u=>!u.startsWith(PUSH)).length,3,'a hazard adds no request');
+  assert.equal(state.fetched.filter(u=>!u.startsWith(PUSH)).length,5,'a hazard adds no request');
   assert.ok(state.fetched.every(u=>allowed(u)||u.startsWith(PUSH)));
 }));
 

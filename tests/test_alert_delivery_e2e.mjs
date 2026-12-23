@@ -132,6 +132,8 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     if (u === OIDC + '/.well-known/jwks') return Response.json({keys: [jwk]});
     if (u === REGION.intelligence_feed) return Response.json(intelligence(date, wind, Date.now()));
     if (u === REGION.daily_feed) return Response.json({});
+    // The small files a check looks for first (server/trip-feed.ts): not published here.
+    if ([REGION.intelligence_feed, REGION.daily_feed].some(whole => u === whole.replace('.json', '-trips.json'))) return new Response(null, {status: 404});
     if (u.startsWith('https://api.weather.gov/alerts/active?zone=')) return Response.json({features: []});
     if (u === ENDPOINT) { pushes.push({headers: new Headers(init.headers), body: new Uint8Array(await new Response(init.body).arrayBuffer())}); return new Response(null, {status: 201}); }
     if (u === 'https://www.weather.gov/source/pqr/barcams/AllBars.xml') return new Response('no', {status: 503}); // the Coast Guard's file is not there: the trip is checked all the same
