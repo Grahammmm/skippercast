@@ -16,7 +16,8 @@ const GUIDE = 'The dated guide lists a health closure. Check CDFW notices.';
 const GUIDE_LINK = 'Health closure in the dated guide';
 const GALE = {name: 'Gale Warning', from: START - 3600, until: START + 6 * 3600, expires: START + 6 * 3600};
 
-async function serveWeek(page: Page, events: object[] = []): Promise<string> {
+/** The marine zones have `events`, the first land zone `land`. Chart files named in `lost` answer 404. */
+async function serveWeek(page: Page, events: object[] = [], land: object[] = [], lost?: RegExp): Promise<string> {
   const scope = await serveGuest(page), {directory} = await guestEdition();
   await page.clock.setFixedTime(new Date(NOW * 1000));
   await page.route('**/feeds/**', route => route.fulfill({status: 404}));
@@ -25,8 +26,9 @@ async function serveWeek(page: Page, events: object[] = []): Promise<string> {
     if (!area) return route.fallback();
     const point = {windAt: NOW, seaAt: NOW, hours: Array.from({length: 180}, (_, i) => [NOW + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
     return route.fulfill({json: {id: region, saved: NOW, buoys: [], tides: {}, points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)].map(p => [p.point, point])),
-      zones: area.zones.map(zone => ({zone, checked: NOW, events})), shore: [{zone: 'CAZ529', checked: NOW, events: []}]}});
+      zones: area.zones.map(zone => ({zone, checked: NOW, events})), shore: [{zone: 'CAZ529', checked: NOW, events: land}]}});
   });
+  if (lost) await page.route(lost, route => route.fulfill({status: 404}));
   await page.addInitScript(() => {
     // Nothing leaves the page. Keep the copied link, and what each picture really draws: its text alternative is written separately.
     const drawn = new WeakMap<HTMLCanvasElement, object[]>(), draw = CanvasRenderingContext2D.prototype.fillText;
@@ -215,5 +217,59 @@ test.describe('guest dive target', () => {
     await act(page, 'saveTrip');
     await pictures(page, [spanish]);
     expect(await sideScroll(page)).toBe(false);
+  });
+
+  // J230: the card and the link of Corona del Mar said it is inside a mapped restriction. Its Post and Story did not.
+  const LIMIT = 'Mapped restriction · check limits', STOP = ' · no dive recommendation.', LIMIT_ES = 'Restricción en el mapa · comprueba los límites';
+  const land = (name: string) => ({...GALE, name});
+  const open = async (page: Page, pin: string) => {
+    await page.locator('#spots .spot-pin', {hasText: pin}).click();
+    await expect(page.getByRole('dialog').locator('[data-do="shareSpot"]')).toBeVisible();
+  };
+
+  test('both pictures of a restricted spot say so, and not those of the next spot or of the day', async ({page}) => {
+    const scope = await serveWeek(page), sheet = page.getByRole('dialog'), map = scope + '?place=newport-beach&view=map&layer=species' + trip('kelp-bass', 'Spearfishing', 'map');
+    await page.goto(map);
+    await open(page, '1');
+    await reads(sheet, LIMIT);
+    await act(page, 'shareSpot');
+    await pictures(page, [LIMIT, '1 · Corona del Mar'], [STOP]);
+    await act(page, 'dismiss');
+    // The same page moves on to a port whose first entry is on the same chart, outside its restrictions.
+    await page.locator('.top .place').click();
+    await page.locator('#search').fill('dana point');
+    await page.locator('.coast-results').getByText('Dana Point').first().click();
+    await expect(page.locator('.top .place')).toContainText('Dana Point');
+    await page.getByRole('navigation').getByRole('button', {name: 'Map'}).click();
+    await open(page, '1');
+    await expect(sheet).not.toContainText(LIMIT);
+    await act(page, 'shareSpot');
+    await pictures(page, ['1 · '], [LIMIT, 'Corona del Mar', STOP]);
+    await act(page, 'dismiss');
+    // Back at Corona del Mar. Once its card is closed, the day shared from Trip is not about that spot.
+    await page.goto(map);
+    await open(page, '1');
+    await act(page, 'dismiss');
+    await page.getByRole('navigation').getByRole('button', {name: 'Trip'}).click();
+    await share(page);
+    await pictures(page, ['Newport Beach'], [LIMIT, 'Corona del Mar', STOP]);
+  });
+
+  test('the restriction stays whole beside several notices, the target check and a lost bottom survey', async ({page}) => {
+    const four = ['Coastal Flood Warning', 'High Surf Warning', 'Coastal Flood Advisory', 'Beach Hazards Statement'];
+    // The bottom survey is lost. The closed areas come in their own small file.
+    const scope = await serveWeek(page, [], four.map(land), /\.habitat\.json$/), sheet = page.getByRole('dialog');
+    const spot = (target: string, lang = 'en') => scope + `?place=newport-beach&view=map&layer=species&lang=${lang}` + trip(target, 'Spearfishing', 'map');
+    for (const [target, lang, says] of [['kelp-bass', 'en', [LIMIT, ...four]], ['lobster', 'en', [LIMIT, LOBSTER, ...four]],
+      ['kelp-bass', 'es', [LIMIT_ES, 'no se da ninguna recomendación de buceo.']]] as const) {
+      await page.goto(spot(target, lang));
+      await open(page, '1');
+      // The picture leads with the notice that leads the card.
+      const first = await sheet.locator('[data-notices] strong').first().innerText();
+      expect(first).toContain(lang === 'es' ? 'no se da ninguna' : STOP);
+      await act(page, 'shareSpot');
+      await pictures(page, [first, ...says], target === 'kelp-bass' ? [TARGET, GUIDE] : []);
+      await act(page, 'dismiss');
+    }
   });
 });
