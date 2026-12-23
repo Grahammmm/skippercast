@@ -9,17 +9,16 @@ import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {runInNewContext} from 'node:vm';
-import {transform} from 'esbuild';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
+import {printEntry} from './helpers/guest-entry.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = original, origin = 'https://sc.test';
-let dist, root, edition;
+let dist, root, edition, entryText;
 const file = id => edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = id => import(pathToFileURL(join(root, file(id))));
-// The entry ships without its spaces. Print it again, so that a case can find and run one function of it.
-const printed = async () => (await transform(await readFile(join(root, file('app')), 'utf8'), {format: 'esm', target: 'es2022', charset: 'utf8'})).code;
+const printed = async () => printEntry(entryText, await readFile(join(root, file('app')), 'utf8'));
 const data = async id => JSON.parse(await readFile(new URL('client' + scope + 'data/' + id + '.json', kit), 'utf8'));
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -31,7 +30,7 @@ before(async () => {
   await cp(new URL('client' + scope, kit), root, {recursive: true,
     filter: path => !extname(path) || path.endsWith('.js') || path.endsWith('/style.css') || path.endsWith('/how-we-score.html')});
   await addChartNames(dist);
-  await addGuestEditions(dist);
+  ({entryText} = await addGuestEditions(dist));
   edition = (await import(pathToFileURL(join(dist, 'server/edition.mjs')))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });

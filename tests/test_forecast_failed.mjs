@@ -14,7 +14,7 @@ import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import montereyDaily from './fixtures/brief/monterey-daily.json' with {type: 'json'};
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const INFO = {id: 'monterey-point-sur', name: 'Monterey', center: [36.62, -121.9], timezone: 'America/Los_Angeles'};
+const INFO = {id: 'monterey-point-sur', name: 'Monterey', center: [36.62, -121.9], timezone: 'America/Los_Angeles', marineZones: ['PZZ565', 'PZZ576']};
 const NOW = new Date('2026-10-08T21:00:00Z');
 const TOMORROW = new Date('2026-10-09T12:00:00Z'); // 5 am PDT, the morning still ahead
 const PAGE = 'https://skippercast.test/map';

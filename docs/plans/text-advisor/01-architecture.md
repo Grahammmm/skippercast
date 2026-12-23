@@ -300,9 +300,11 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   held rows oldest first through the contact's current adapter. So a held row
   goes out through BlueBubbles on recovery, or through Twilio once the owner
   has switched; one still held after 6 hours is failed either way.
-  AGE-6621: once a message's 911 text is held, every later text of that turn is
-  held too, even if the relay comes back meanwhile, and `releaseHeld` sends the
-  911 text before the others. While the relay refuses it, they wait.
+  AGE-6621: while a message's 911 text is not out, `sendOnce` holds every other
+  text about that message to the same person, even if the relay comes back
+  meanwhile, and `releaseHeld` sends the 911 text before the others. While the
+  relay refuses it, they all wait for the next tick. A retry of the message
+  sends it as soon as the relay is back, without waiting for the cron.
 
 ## Security notes (summary; threat-model task has the full list)
 

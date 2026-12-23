@@ -291,9 +291,11 @@ and the web chat route). Where the code differs from the text above:
     it, the answer waits (50 s at most). Refused: tried again, three times before
     the answer. May have arrived (a 5xx, or its sender died): once more under the
     next key (`danger-again`, `danger-last`), since twice is better than never.
-    Still not out: no answer goes, the queue tries the message again, and after
-    its last try the apology names 911. While the relay is down both wait, in
-    this order. An answer that says the same text, as the prompt asks, is sent
+    Still not out: no answer goes and the queue tries the message again. "Still
+    working" and the apology wait for one more round of tries of the 911 text;
+    refused again, they go without it, since both name 911. While the relay is
+    down the answer and the apology wait behind it, and "Still working" is not
+    sent. An answer that says the same text, as the prompt asks, is sent
     without it. The web chat shows it with the answer, when the turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
