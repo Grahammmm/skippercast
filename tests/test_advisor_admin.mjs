@@ -342,7 +342,7 @@ dbTest('skipper: verify sets verified, verified_at and verified_by and texts the
   const boat = sql.prepare("SELECT status,verified_at,verified_by FROM advisor_boats WHERE id='b1'").get();
   assert.deepEqual([boat.status, boat.verified_by], ['verified', ADMIN]);
   assert.ok(boat.verified_at);
-  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified. Your page: skippercast.com/boats/sea-example']]);
+  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified.']]);   // K-26: he has no page before his written yes
   const out = sql.prepare("SELECT * FROM advisor_messages WHERE direction='out' AND contact_id='c1'").get();
   assert.deepEqual([out.status, out.created_by, out.in_reply_to, out.id], ['sent', ADMIN, v, await outboundId(v, 'admin.skipper')]);
   assert.equal((await (await decide(v, {decision: 'approve'})).json()).repeated, true);

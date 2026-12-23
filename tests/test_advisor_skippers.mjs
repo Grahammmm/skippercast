@@ -217,7 +217,7 @@ dbTest('consumer: completion creates the pending boat, makes the contact its ski
   const toAdmin = ch.sent.filter(x => x.to === 'ENC-ADMIN').map(x => x.text);
   assert.deepEqual(toAdmin, [`New skipper review (new_skipper). Reply OK ${code} to approve or NO ${code} to reject.`]);
   const toSkipper = ch.sent.filter(x => x.to === 'ENC').map(x => x.text);
-  assert.match(toSkipper[0], /skippercast\.com\/boats\/sea-example-2 once the team confirms/);
+  assert.match(toSkipper[0], /^Got it\. Sea Example is set up\. The team confirms/); assert.ok(!toSkipper[0].includes('/boats/'), 'no page is promised (K-26)');
   assert.match(toSkipper[1], /^One more thing: OK for SkipperCast to post your photos/);
   // The same message again (a redelivery): no second boat, no second text.
   sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id=?").run(m.id);
@@ -659,7 +659,7 @@ dbTest('register_boat: starts the flow with what the model heard, completes at o
 // ---- verification (05 § Verification) ------------------------------------------------------------
 
 dbTest('ok <code> from the admin-test contact verifies the boat and texts the skipper; no <code> rejects and says the team will reach out', async () => {
-  for (const [word, status, reply] of [['ok', 'verified', 'Sea Example is verified. Your page: skippercast.com/boats/sea-example'], ['no', 'rejected', "We couldn't confirm Sea Example yet. Someone from the SkipperCast team will reach out."]]) {
+  for (const [word, status, reply] of [['ok', 'verified', 'Sea Example is verified.'], ['no', 'rejected', "We couldn't confirm Sea Example yet. Someone from the SkipperCast team will reach out."]]) {
     const {sql, env} = setup({contact: {role: 'skipper', boat_id: 'b1'}, env: {ADVISOR_ADMIN_CONTACT_ID: ADMIN_ID}});
     addContact(sql, {id: ADMIN_ID, phone_hash: 'ha', phone_enc: 'ENC-ADMIN', role: 'admin-test'});
     addBoat(sql, {id: 'b1', slug: 'sea-example', name: 'Sea Example', owner: 'c1'});
@@ -675,8 +675,9 @@ dbTest('ok <code> from the admin-test contact verifies the boat and texts the sk
 });
 
 dbTest('the unverified contract: publicBoat names only verified boats; get_trips lists only verified ones', async () => {
-  assert.deepEqual(sk.publicBoat({name: 'Sea Example', slug: 'sea-example', verified: true}), {boat: 'Sea Example', verified: true, boat_link: '{{link:boat:sea-example}}'});
-  assert.deepEqual(sk.publicBoat({name: 'Sea Example', slug: 'sea-example', verified: false}), {boat: 'a boat', verified: false});
+  assert.deepEqual(sk.publicBoat({name: 'Sea Example', slug: 'sea-example', verified: true, page: true}), {boat: 'Sea Example', verified: true, boat_link: '{{link:boat:sea-example}}'});
+  assert.deepEqual(sk.publicBoat({name: 'Sea Example', slug: 'sea-example', verified: true, page: false}), {boat: 'Sea Example', verified: true});
+  assert.deepEqual(sk.publicBoat({name: 'Sea Example', slug: 'sea-example', verified: false, page: true}), {boat: 'a boat', verified: false});
   assert.ok(sk.isVerified('verified') && !sk.isVerified('pending') && !sk.isVerified('rejected'));
   const {sql, db, env} = setup();
   addBoat(sql, {id: 'b1', slug: 'sea-example', name: 'Sea Example', status: 'verified'});
@@ -705,7 +706,7 @@ test('every TA-I1 string has English and Spanish, and the 05 wording is exact', 
   assert.equal(t('en', 'register_ask_landing'), 'Which landing? (skip if none)');
   assert.equal(t('en', 'register_ask_instagram'), "Your boat's Instagram handle, so we can tag you? (skip if none)");
   assert.equal(t('en', 'register_ask_booking'), 'A booking link or phone for the boat page? (skip)');
-  assert.equal(t('en', 'register_done', {name: 'Sea Example', slug: 'sea-example'}), "Got it. Sea Example is set up. Your reports will show on skippercast.com/boats/sea-example once the team confirms the boat, usually same day. Text me a photo of today's count board whenever you're in.");
+  assert.equal(t('en', 'register_done', {name: 'Sea Example'}), "Got it. Sea Example is set up. The team confirms the boat, usually same day. Text me a photo of today's count board whenever you're in.");
   assert.equal(t('en', 'consent_ask', {name: 'Sea Example'}), 'One more thing: OK for SkipperCast to post your photos and videos on our Instagram and Facebook, always credited and tagged to Sea Example? Reply YES.');
   assert.equal(t('en', 'crew_invite', {skipper: 'Dave', boat: 'Sea Example'}), 'SkipperCast here. Dave invited you to join Sea Example as crew: your count boards and catch photos would post under the boat. Reply YES to join or NO to decline. Reply STOP to opt out.');
   assert.match(t('es', 'crew_invite', {skipper: 'Dave', boat: 'Sea Example'}), /Responde SÍ para unirte o NO para rechazar\. Responde STOP para darte de baja\.$/, 'the Spanish invite asks for SÍ and keeps the STOP line');

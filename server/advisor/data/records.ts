@@ -9,11 +9,14 @@
 import type {Env} from '../../env.ts';
 // TA-I1: only verified boats are listed (05 § Verification); pending and rejected ones never are.
 import {VERIFIED} from '../intake/skippers.ts';
+import {textingPageSql} from '../../fleet/display.ts';
 
 /** A published skipper report with its boat (advisor_reports joined to advisor_boats). */
 export interface PublishedReportRow {
   id: string; version: number; report_date: string; trip_type: string | null; anglers: number | null; counts_json: string;
   verified: number; notes: string | null; published_at: string | null; boat_name: string; boat_slug: string;
+  /** 1 while the boat has a page now (K-26); only then may its link go out. */
+  has_page: number;
 }
 
 /**
@@ -23,17 +26,17 @@ export interface PublishedReportRow {
  */
 export async function publishedReports(db: D1Database, args: {port: string; from: string; to: string; limit: number; order: 'published' | 'id'}): Promise<PublishedReportRow[]> {
   const tie = args.order === 'id' ? 'r.id' : 'r.published_at DESC';
-  return (await db.prepare(`SELECT r.id,r.version,r.report_date,r.trip_type,r.anglers,r.counts_json,r.verified,r.notes,r.published_at,b.name AS boat_name,b.slug AS boat_slug
+  return (await db.prepare(`SELECT r.id,r.version,r.report_date,r.trip_type,r.anglers,r.counts_json,r.verified,r.notes,r.published_at,b.name AS boat_name,b.slug AS boat_slug,${textingPageSql()} AS has_page
       FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id WHERE r.port=? AND r.status='published' AND r.report_date>=? AND r.report_date<=?
       ORDER BY r.report_date DESC, ${tie} LIMIT ?`).bind(args.port, args.from, args.to, args.limit).all<PublishedReportRow>()).results;
 }
 
 /** A verified boat of a port with the date of its latest published report up to `today` (or null). */
-export interface VerifiedBoatRow {id: string; slug: string; name: string; landing: string | null; booking_url: string | null; last_report: string | null}
+export interface VerifiedBoatRow {id: string; slug: string; name: string; landing: string | null; booking_url: string | null; last_report: string | null; has_page: number}
 
 /** A port's verified boats, most recent report first (never ranked), then by name, at most `limit`. */
 export async function verifiedBoats(db: D1Database, args: {port: string; today: string; limit: number}): Promise<VerifiedBoatRow[]> {
-  return (await db.prepare(`SELECT b.id,b.slug,b.name,b.landing,b.booking_url,
+  return (await db.prepare(`SELECT b.id,b.slug,b.name,b.landing,b.booking_url,${textingPageSql()} AS has_page,
       (SELECT MAX(r.report_date) FROM advisor_reports r WHERE r.boat_id=b.id AND r.status='published' AND r.report_date<=?) AS last_report
       FROM advisor_boats b WHERE b.port=? AND b.status=? ORDER BY last_report IS NULL, last_report DESC, b.name LIMIT ?`)
     .bind(args.today, args.port, VERIFIED, args.limit).all<VerifiedBoatRow>()).results;

@@ -191,7 +191,7 @@ test('acceptance 4: consent changes record who and when, need a note, and revoca
     assert.equal((await post(db, path, {consent_status: 'content-sharing'})).status, 400, 'a note is required');
     assert.equal((await post(db, path, {consent_status: 'friends', consent_note: 'x'})).status, 400);
     assert.equal((await post(db, path, {consent_status: 'partner', consent_scope: ['billboards'], consent_note: 'x'})).status, 400);
-    const granted = await post(db, path, {consent_status: 'content-sharing', consent_scope: ['profile', 'photos'], consent_note: 'Email reply, synthetic.', written_on: '2026-01-02', written_how: 'email'});
+    const granted = await post(db, path, {consent_status: 'content-sharing', consent_scope: ['profile', 'photos'], consent_note: 'Email reply, synthetic.', written_on: '2026-01-02', written_how: 'email', consent_boats: [vid(1)]});
     assert.equal(granted.status, 200, JSON.stringify(granted.body));
     const op = granted.body.operator;
     assert.equal(op.consent_status, 'content-sharing'); assert.equal(op.consent_recorded_by, ADMIN);
@@ -206,7 +206,7 @@ test('acceptance 4: consent changes record who and when, need a note, and revoca
     const history = sql.prepare("SELECT body,created_by,status FROM fleet_outreach WHERE operator_id=? AND kind='note' ORDER BY created_at,body").all(OP_A).map(r => ({...r}));
     assert.equal(history.length, 2);
     assert.ok(history.every(h => h.created_by === ADMIN && h.status === 'logged'));
-    assert.match(history.map(h => h.body).join('\n'), /Consent unknown -> content-sharing; scope: profile, photos; in writing on 2026-01-02 \(email\)\. Email reply/);
+    assert.match(history.map(h => h.body).join('\n'), /Consent unknown -> content-sharing; scope: profile, photos; in writing on 2026-01-02 \(email\) for Test Boat 1\. Email reply/);
     assert.match(history.map(h => h.body).join('\n'), /Consent revoked \(was content-sharing\)\. Phoned to withdraw\./);
     assert.equal((await post(db, path, {unknown: 1})).status, 400);
   } finally { sql.close(); }

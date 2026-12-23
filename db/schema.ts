@@ -301,6 +301,8 @@ export const fleetVessels=sqliteTable('fleet_vessels',{
   pinnedJson:text('pinned_json').notNull().default('{}'),completeness:real('completeness').notNull().default(0),
   firstSeenAt:text('first_seen_at').notNull(),lastSeenAt:text('last_seen_at').notNull(),lastProfiledAt:text('last_profiled_at'),
   createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),
+  // The operator whose written yes to a page names this boat (K-26). It counts only while that operator is the boat's own (server/fleet/display.ts hasPageSql).
+  pageYesOperatorId:text('page_yes_operator_id'),
 },t=>[uniqueIndex('fv_slug').on(t.slug),index('fv_region_port').on(t.region,t.portId),index('fv_mmsi').on(t.mmsi),
   index('fv_doc').on(t.uscgDoc),index('fv_state_reg').on(t.stateReg),index('fv_name').on(t.region,t.nameNorm),
   index('fv_operator').on(t.operatorId)]);

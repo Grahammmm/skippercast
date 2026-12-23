@@ -32,6 +32,7 @@
 import {advisorSettings} from '../settings.ts';
 import {t} from '../strings.ts';
 import {resolveLinks} from '../links.ts';
+import {publishedBoat} from '../../fleet/published.ts';
 import {sha256} from '../ids.ts';
 import {advisorLog} from '../log.ts';
 import {bumpPagesVersion, pagesVersionWrite, prepareReportDecision, cleanFields} from '../intake/reports.ts';
@@ -280,9 +281,14 @@ async function boatOwner(db: D1Database, boatId: string, status?: string) {
     WHERE b.id=? AND c.status='active' AND (? IS NULL OR b.status=?)`).bind(boatId, status ?? null, status ?? null)
     .first<AdvisorContactRow & {boat_name: string; boat_slug: string}>();
 }
+/** What the owner is told; the address of his page only while he has one (K-26). */
+export async function boatOwnerText(env: Env, owner: {language: string; boat_name: string; boat_slug: string}, ok: boolean): Promise<string> {
+  const key = !ok ? 'boat_rejected' : await publishedBoat(env, owner.boat_slug) ? 'boat_verified' : 'boat_verified_no_page';
+  return resolveLinks(t(owner.language, key, {name: owner.boat_name, slug: owner.boat_slug}), advisorSettings(env).publicBase).text;
+}
 async function notifyBoat(env: Env, boatId: string, ok: boolean, text: (owner: AdvisorContactRow, body: string) => Promise<void>, checkStatus = false): Promise<void> {
   const owner = await boatOwner(env.DB!, boatId, checkStatus ? (ok ? 'verified' : 'rejected') : undefined);
-  if (owner) await text(owner, resolveLinks(t(owner.language, ok ? 'boat_verified' : 'boat_rejected', {name: owner.boat_name, slug: owner.boat_slug}), advisorSettings(env).publicBase).text);
+  if (owner) await text(owner, await boatOwnerText(env, owner, ok));
 }
 
 /**

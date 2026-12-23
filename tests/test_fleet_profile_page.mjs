@@ -50,9 +50,9 @@ const get = (path, env, headers = {}) => worker.fetch(new Request(ORIGIN + path,
 
 // ---- Registry fixtures (synthetic) -------------------------------------------------------
 const VESSEL_AT = iso(NOW - 10 * DAY);
-const vessel = (sql, id, slug, name, extra = {}) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,vessel_class,year_built,passengers_max,length_ft,
-    website,booking_url,phone_business,status,profile_status,removal_requested_at,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-  .run(id, 'CA', slug, name, name.toUpperCase().replace(/[^A-Z0-9]/g, ''), extra.operator ?? null, 'morro-bay', extra.vesselClass ?? 'inspected-party', extra.year ?? 1998,
+const vessel = (sql, id, slug, name, extra = {}) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,page_yes_operator_id,port_id,vessel_class,year_built,passengers_max,length_ft,
+    website,booking_url,phone_business,status,profile_status,removal_requested_at,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  .run(id, 'CA', slug, name, name.toUpperCase().replace(/[^A-Z0-9]/g, ''), extra.operator ?? null, extra.operator ?? null, 'morro-bay', extra.vesselClass ?? 'inspected-party', extra.year ?? 1998,
     extra.passengers ?? 24, extra.length ?? 42, extra.website ?? `https://${slug}.example.com/`, extra.booking ?? `https://book.example.com/${slug}?trip=1`,
     extra.phone ?? '+18055550142', extra.status ?? 'active', extra.profile ?? 'listed', extra.removal ?? null, VESSEL_AT, VESSEL_AT, VESSEL_AT, VESSEL_AT);
 let factN = 0;

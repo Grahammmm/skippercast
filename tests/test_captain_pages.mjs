@@ -15,14 +15,20 @@ globalThis.SHELLS = {'/': '/index.0123456789.html', '/admin.html': '/admin.01234
 globalThis.BUILD_ID = 'build-test';
 const {default: deployed} = await import('../server/index.ts');
 const {pagesDeps} = await import('../server/routes/advisor.ts');
-const {eraseCron, eraseVessel, previewErase} = await import('../server/fleet/erase.ts');
+const {eraseCron, eraseVessel, legalDemand, previewErase} = await import('../server/fleet/erase.ts');
+const {applyRegistry, validateRegistry} = await import('../server/fleet/registry.ts');
+const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
+const {draftActions} = await import('../server/advisor/intake/reports.ts');
+const {advisorSettings} = await import('../server/advisor/settings.ts');
+const {boatOwnerText} = await import('../server/advisor/admin/decisions.ts').then(m => m, () => ({}));
+const {openBoatLinks} = await import('../server/fleet/published.ts').then(m => m, () => ({}));
 const worker = withSessions(deployed);
 
 const ORIGIN = 'https://skippercast.com', ADMIN = 'admin-fleet-1', MEMBER = 'member-1', HOUR = 3600e3;
 const NOW = Date.parse('2026-09-28T19:00:00Z');   // noon in Morro Bay, on the feed fixtures' day
 const T0 = '2026-09-01T00:00:00.000Z', OP = 'operator-example-0001';
 const A = {id: 'a'.repeat(32), slug: 'sea-example', name: 'Sea Example'}, B = {id: 'b'.repeat(32), slug: 'blue-example', name: 'Blue Example'};
-const YES = {consent_status: 'content-sharing', consent_scope: ['profile'], consent_note: 'Signed at the dock (synthetic).', written_on: '2026-09-20', written_how: 'signed paper'};
+const YES = {consent_status: 'content-sharing', consent_scope: ['profile'], consent_boats: [A.id], consent_note: 'Signed at the dock (synthetic).', written_on: '2026-09-20', written_how: 'signed paper'};
 const book = b => `https://book.example.com/${b.slug}?trip=1`;
 
 const {intel: INTEL, deps} = planningWeather(NOW), DAILY = await deps.feeds('daily');
@@ -38,6 +44,8 @@ function boat(sql, b, more = {}) {
     status: 'active', profile_status: 'listed', first_seen_at: T0, last_seen_at: T0, created_at: T0, updated_at: T0, ...more});
   fact(sql, b, 'length_ft', 42); fact(sql, b, 'passengers_max', 24); fact(sql, b, 'landing', 'Pier Example Landing'); fact(sql, b, 'booking_url', book(b));
 }
+/** The paper with this owner's yes names these boats. */
+const named = (sql, ...boats) => { for (const b of boats) sql.prepare('UPDATE fleet_vessels SET page_yes_operator_id=? WHERE id=?').run(OP, b.id); };
 /** What we know of a boat and must never stand on its page. */
 function secrets(sql, b) {
   fact(sql, b, 'reputation.google_rating', 4.7, {source_url: 'https://www.google.com/maps/place/?q=place_id:example', rights: 'api-terms', retrieved_at: '2026-09-27T00:00:00.000Z'});
@@ -61,6 +69,7 @@ function setup(t, {yes = true} = {}) {
   insert(sql, 'fleet_operators', {id: OP, region: 'CA', slug: 'example-charters', name: 'Example Charters', created_at: T0, updated_at: T0,
     ...(yes ? {consent_status: 'content-sharing', consent_scope_json: JSON.stringify({scope: ['profile'], note: 'Signed (synthetic).', written_on: '2026-09-01', written_how: 'letter'}), consent_recorded_at: T0, consent_recorded_by: ADMIN} : {})});
   boat(sql, A);
+  if (yes) named(sql, A);
   const env = {DB: db, FLEET_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', PUBLIC_PAGES_ENABLED: 'true', ASSETS: {fetch: async request => new Response('asset ' + new URL(request.url).pathname.replace(/[ab]{32}/, 'ID'), {status: 404})}};
   const send = (method, path, {who = null, json, form, headers = {}, ip = '192.0.2.1', cf} = {}) => {
     const request = new Request(ORIGIN + path, {method, headers: {'cf-connecting-ip': ip, ...(who ? {'x-test-owner': who} : {}), ...(method === 'GET' ? {} : {Origin: ORIGIN}),
@@ -88,7 +97,7 @@ dbTest('spec check 1: a captain page can\'t publish without a stored written yes
   assert.deepEqual(await ways(s), OUT, 'nothing on record');
   const wrong = {
     'no day': {written_on: undefined}, 'an empty day': {written_on: ''}, 'no such day': {written_on: '2026-02-30'}, 'not a day': {written_on: 'yesterday'}, 'a day with a time': {written_on: '2026-09-20T10:00:00Z'},
-    'tomorrow': {written_on: '2026-09-29'}, 'not how': {written_how: undefined}, 'by phone': {written_how: 'phone'}, 'no note': {consent_note: ' '}, 'a status that is no yes': {consent_status: 'contacted'}, 'declined': {consent_status: 'declined'},
+    'tomorrow': {written_on: '2026-09-29'}, 'not how': {written_how: undefined}, 'by phone': {written_how: 'phone'}, 'no note': {consent_note: ' '}, 'no boat named': {consent_boats: undefined}, 'an empty list of boats': {consent_boats: []}, 'a boat that is not his': {consent_boats: [A.id, B.id]}, 'the same boat twice': {consent_boats: [A.id, A.id]}, 'boats that are no list': {consent_boats: A.id}, 'a status that is no yes': {consent_status: 'contacted'}, 'declined': {consent_status: 'declined'},
   };
   for (const [why, part] of Object.entries(wrong)) {
     const r = await s.admin('POST', path, {...YES, ...part});
@@ -96,7 +105,7 @@ dbTest('spec check 1: a captain page can\'t publish without a stored written yes
   }
   assert.equal((await s.admin('POST', path, {consent_status: 'content-sharing', consent_scope: ['photos'], consent_note: 'By phone, for photos (synthetic).'})).status, 200, 'a yes by phone is still a note');
   assert.deepEqual(await ways(s), OUT, 'by phone');
-  assert.equal((await s.admin('POST', path, {...YES, consent_scope: ['photos']})).status, 200);
+  assert.equal((await s.admin('POST', path, {...YES, consent_scope: ['photos'], consent_boats: undefined})).status, 200);
   assert.deepEqual(await ways(s), OUT, 'in writing, but not for a page');
   const saved = await s.admin('POST', path, YES);
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
@@ -107,10 +116,10 @@ dbTest('spec check 1: a captain page can\'t publish without a stored written yes
   // Each part of the record is needed, whoever wrote the row.
   const good = {...s.sql.prepare('SELECT * FROM fleet_operators').get()}, scope = JSON.parse(good.consent_scope_json);
   const set = (column, value) => s.sql.prepare(`UPDATE fleet_operators SET ${column}=?`).run(value);
-  for (const [column, value] of [['consent_recorded_by', null], ['consent_recorded_at', null], ['consent_status', 'contacted'], ['consent_revoked_at', T0], ['consent_scope_json', null], ['consent_scope_json', '{"scope":["profile"'],
-    ...[{written_on: undefined}, {written_on: '2026-02-30'}, {written_on: '2026-09-29'}, {written_on: 20260920}, {written_how: undefined}, {written_how: 'phone'}, {scope: ['photos']}].map(part => ['consent_scope_json', JSON.stringify({...scope, ...part})])]) {
+  for (const [column, value] of [['consent_recorded_by', null], ['consent_recorded_by', ''], ['consent_recorded_by', '  '], ['consent_recorded_at', null], ['consent_recorded_at', ''], ['consent_recorded_at', 'soon'], ['consent_recorded_at', '2026-99-99T00:00:00.000Z'], ['consent_status', 'contacted'], ['consent_revoked_at', T0], ['consent_scope_json', null], ['consent_scope_json', '{"scope":["profile"'],
+    ...[{written_on: undefined}, {written_on: '2026-02-30'}, {written_on: '2026-09-29'}, {written_on: 20260920}, {written_how: undefined}, {written_how: 'phone'}, {scope: ['photos']}, {scope: 'profile'}, {scope: {a: 'profile'}}, {scope: undefined}].map(part => ['consent_scope_json', JSON.stringify({...scope, ...part})])]) {
     set(column, value);
-    assert.deepEqual({...await ways(s), sitemap: false}, OUT, `${column} ${value}`);
+    assert.deepEqual(await ways(s), OUT, `${column} ${value}`);
     set(column, good[column]);
   }
   assert.equal(await s.status(`/boats/${A.slug}`), 200, 'control: the whole record');
@@ -202,7 +211,7 @@ dbTest('spec check 3: the draft opens only for the admin; a stranger and a signe
   assert.ok(!(await (await s.get('/sitemap-advisor.xml')).text()).includes('/admin'));
   assert.deepEqual(await ways(s), OUT, 'opening a draft publishes nothing');
   // The same page otherwise: only the note, the two addresses and noindex differ.
-  s.sql.prepare('UPDATE fleet_operators SET consent_status=?,consent_scope_json=?,consent_recorded_at=?,consent_recorded_by=?').run('partner', JSON.stringify({scope: ['profile'], written_on: '2026-09-01', written_how: 'email'}), T0, ADMIN);
+  s.sql.prepare('UPDATE fleet_operators SET consent_status=?,consent_scope_json=?,consent_recorded_at=?,consent_recorded_by=?').run('partner', JSON.stringify({scope: ['profile'], written_on: '2026-09-01', written_how: 'email'}), T0, ADMIN); named(s.sql, A);
   assert.equal(text.replace(/ ?Draft\. Not published[^.]*\. ?/, ' ').replace(/\s+/g, ' ').trim(), visible(await (await s.get(`/boats/${A.slug}`)).text()).trim());
   const live = await s.get(path, ADMIN);
   assert.deepEqual([live.status, live.headers.get('Location')], [302, `/boats/${A.slug}`], 'a published page is no draft');
@@ -214,7 +223,7 @@ dbTest('spec check 3: the draft opens only for the admin; a stranger and a signe
 dbTest('the draft\'s booking link opens the site and counts nothing; the sitemap lists boats by address, A to Z', async t => {
   const s = setup(t, {yes: false});
   assert.ok((await (await s.get(`/admin/drafts/${A.id}`, ADMIN)).text()).includes(`href="${book(A)}"`));
-  boat(s.sql, B); await s.admin('POST', `operators/${OP}`, YES);
+  boat(s.sql, B); await s.admin('POST', `operators/${OP}`, {...YES, consent_boats: [A.id, B.id]});
   insert(s.sql, 'advisor_boats', {id: 'adv-1', slug: 'zebra-example', name: A.name, port: 'morro-bay', region: 'morro-bay', status: 'verified', fleet_vessel_id: A.id, created_at: T0, updated_at: T0});
   assert.deepEqual([...(await (await s.get('/sitemap-advisor.xml')).text()).matchAll(/<loc>[^<]*\/boats\/([^<]+)</g)].map(m => m[1]), ['blue-example', 'zebra-example']);
 });
@@ -245,7 +254,7 @@ dbTest('spec check 2: a "fix or remove" tap opens a task with a one-day deadline
   assert.equal((await s.admin('POST', `page-requests/${task.id}`, {done: 'again'})).status, 409);
   assert.equal((await s.admin('POST', `page-requests/${'0'.repeat(32)}`, {done: 'x'})).status, 404);
   // Open ones first, the next deadline at the top.
-  boat(s.sql, B);
+  boat(s.sql, B); named(s.sql, B);
   await s.send('POST', `/boats/${B.slug}/fix`, {form: {kind: 'fix', what: 'first'}}); t.mock.timers.setTime(NOW + 25 * HOUR); await s.fix({kind: 'fix', what: 'second'});
   assert.deepEqual((await s.requests()).map(r => r.what), ['first', 'second', 'We carry <b>six</b>, not 24']);
   for (const who of [null, MEMBER]) assert.notEqual((await s.get('/api/admin/fleet/page-requests', who)).status, 200);
@@ -257,12 +266,10 @@ dbTest('"remove" takes the page down before anybody has looked, twice is once, a
   const first = await s.fix({kind: 'remove'}), words = visible(await first.text());
   assert.equal(first.status, 200); assert.match(words, /down/); assert.match(words, /still in our records/);
   assert.deepEqual(await ways(s), OUT);
-  const second = await s.fix({kind: 'remove'});
-  assert.equal(second.status, 200, 'a double tap is answered the same'); assert.equal(visible(await second.text()), words);
-  let tasks = await s.requests();
+  const second = await s.fix({kind: 'remove'}), again = await second.text();
+  assert.equal(second.status, 404, 'a second tap is answered as an address nobody ever had'); assert.match(visible(again), /asked us to remove it, it is down/); assert.ok(!again.includes(A.name));
+  const tasks = await s.requests();
   assert.equal(tasks.length, 1); assert.equal(tasks[0].page_down, true);
-  t.mock.timers.setTime(NOW + 2 * HOUR);
-  assert.equal((await s.fix({kind: 'remove'})).status, 404, 'later the address is unknown');
   // Nothing brings it back by itself: not closing the task, not a new yes.
   assert.equal((await s.admin('POST', `vessels/${A.id}/put-back`, {why: 'It was a prank (synthetic).'})).status, 409, 'the task is still open');
   await s.admin('POST', `page-requests/${tasks[0].id}`, {done: 'Asked him: he did not send it (synthetic).'});
@@ -330,9 +337,22 @@ dbTest('what he wrote goes 90 days after the task is closed, and an open one sta
   assert.deepEqual(await left(91), ['open']);
 });
 
+dbTest('a legal demand keeps the requests of its boat past the 90 days, and when it is lifted the ordinary time counts', async t => {
+  const s = setup(t), at = new Date(NOW).toISOString();
+  boat(s.sql, B); named(s.sql, B);
+  await s.fix({kind: 'fix', what: 'held'}); await s.send('POST', `/boats/${B.slug}/fix`, {form: {kind: 'fix', what: 'free'}});
+  for (const r of await s.requests()) await s.admin('POST', `page-requests/${r.id}`, {done: 'Done.'});
+  const left = async days => { await eraseCron(s.env, NOW + days * 24 * HOUR); return s.sql.prepare('SELECT what FROM fleet_page_requests').all().map(r => r.what); };
+  assert.equal((await legalDemand(s.db, A.id, {reason: 'Letter (synthetic)'}, ADMIN, at)).status, 'ok');
+  assert.deepEqual(await left(91), ['held']); assert.deepEqual(await left(400), ['held']);
+  assert.equal((await legalDemand(s.db, A.id, {release: true}, ADMIN, at)).status, 'ok');
+  assert.deepEqual(await left(89), ['held'], 'not before its own 90 days');
+  assert.deepEqual(await left(91), []);
+});
+
 dbTest('the erase of a boat takes its open tasks, and its name out of another boat\'s', async t => {
   const s = setup(t);
-  boat(s.sql, B);
+  boat(s.sql, B); named(s.sql, B);
   await s.fix({kind: 'fix', what: 'Call me about Sea Example', reach: 'sam@example.com'});
   await s.send('POST', `/boats/${B.slug}/fix`, {form: {kind: 'fix', what: 'Not the boat Sea Example', reach: 'aboard Sea Example'}});
   const preview = await previewErase(s.db, A.id);
@@ -347,7 +367,7 @@ dbTest('the erase of a boat takes its open tasks, and its name out of another bo
 // ---- 5. his taps ---------------------------------------------------------------------------
 dbTest('the operators screen counts the taps on his booking link by month, as /go/ counts them', async t => {
   const s = setup(t);
-  boat(s.sql, B);
+  boat(s.sql, B); named(s.sql, B);
   const tap = (path, method = 'GET') => s.send(method, path);
   await tap(`/go/${A.slug}?t=booking&p=profile`); await tap(`/go/${A.slug}?t=booking&p=map`); await tap(`/go/${A.slug}?t=booking`, 'HEAD'); await tap(`/go/${B.slug}?t=booking&p=profile`); await s.get(`/boats/${A.slug}`);
   insert(s.sql, 'fleet_link_clicks', {vessel_id: A.id, target: 'website', placement: 'profile', day: '2026-09-02', count: 50});
@@ -355,4 +375,144 @@ dbTest('the operators screen counts the taps on his booking link by month, as /g
   insert(s.sql, 'fleet_link_clicks', {vessel_id: 'c'.repeat(32), target: 'booking', placement: 'profile', day: '2026-09-02', count: 90});
   assert.deepEqual((await s.admin('GET', `operators/${OP}`)).body.taps, [
     {month: '2026-09', vessel_id: B.id, name: B.name, count: 1}, {month: '2026-09', vessel_id: A.id, name: A.name, count: 2}, {month: '2026-08', vessel_id: A.id, name: A.name, count: 7}]);
+});
+
+// ---- one question: has this boat a page now? -------------------------------------------------
+const LINK = /\/boats\/|link:boat/;
+/** Texts, tools and pictures: the boat texts too, and its owner is `owner-1`. */
+function everywhere(s) {
+  secrets(s.sql, A);
+  insert(s.sql, 'advisor_contacts', {id: 'owner-1', channel: 'sms', role: 'skipper', boat_id: 'adv-1', last_seen_at: T0, created_at: T0, updated_at: T0});
+  s.sql.exec("UPDATE advisor_boats SET owner_contact_id='owner-1',auto_publish=1");
+  const post = (id, more) => { insert(s.sql, 'advisor_posts', {id, kind: 'roundup', region: 'morro-bay', media_json: '[]', caption: 'x', targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0, ...more});
+    insert(s.sql, 'job_state', {key: `advisor.graphic.${id}`, value: JSON.stringify({kind: 'roundup', status: 'done', keys: {public: `advisor/posts/${id}/roundup.jpg`}}), updated_at: T0}); };
+  post('of-boat', {boat_id: 'adv-1'}); post('with-photo', {media_json: '["media-1"]'});
+  insert(s.sql, 'fleet_page_requests', {id: 'asked-1', vessel_id: A.id, kind: 'fix', what: 'x', source: 'draft', created_at: T0, due_at: T0});
+  s.env.ADVISOR_MEDIA = {get: async key => /do-not-collect/.test(key) ? null : {body: 'x', size: 1, json: async () => null}, head: async () => ({size: 1}), put: async () => ({}), delete: async () => {}, list: async () => ({objects: [], truncated: false})};
+}
+/** Every place that shows a boat or leads to its page, and whether it does so now. */
+async function places(s) {
+  const {env, db} = s, open = async path => { const r = await s.get(path); return r.status === 200 || r.status === 302; };
+  const map = await (await s.get('/sitemap-advisor.xml')).text(), settings = advisorSettings(env);
+  const contact = s.sql.prepare("SELECT * FROM advisor_contacts WHERE id='owner-1'").get(), ctx = {env, db, contact, message: {id: 'in-1'}, deps: {feeds: async () => null}, language: 'en', settings, now: NOW};
+  const tool = async name => LINK.test(JSON.stringify((await TOOL_BY_NAME.get(name).run({port: 'morro-bay'}, ctx)).result).replaceAll('link:port', ''));
+  const texting = s.sql.prepare("SELECT *,'owner' AS relation FROM advisor_boats WHERE id='adv-1'").get();
+  const fields = {report_date: '2026-09-28', trip_type: null, anglers: 9, counts: [{species_key: 'lingcod', label: 'lingcod', kept: 3, released: null}], notes: null};
+  const posted = texting ? (await draftActions({env, db, settings, contact, boat: texting, messageId: 'in-1', language: 'en', now: NOW, fields, source: 'text', mediaId: null})).actions : [];
+  const list = async (path, pick) => { const r = await s.admin('GET', path); return r.status === 200 && Boolean(pick(r.body)); };
+  const draft = await s.get(`/admin/drafts/${A.id}`, ADMIN);
+  return {
+    'the page': await open(`/boats/${A.slug}`), 'the Spanish page': await open(`/boats/${A.slug}?lang=es`), 'the page at its texting address': await open('/boats/sea-example-text'),
+    'the form': await open(`/boats/${A.slug}/fix`), 'the form at its texting address': await open('/boats/sea-example-text/fix'),
+    'the booking link': await open(`/go/${A.slug}?t=booking&p=profile`), 'the sitemap': /\/boats\/sea-example/.test(map),
+    'a picture': await open('/media/media-1.jpg'), 'a Story picture': await open('/media/media-1.story.jpg'), 'a post\'s picture': await open('/media/post/of-boat/roundup.jpg'), 'a post made with its photo': await open('/media/post/with-photo/roundup.jpg'),
+    'the list of trips': await tool('get_trips'), 'the reports of a port': await tool('get_port_report'),
+    'any answer with its link': openBoatLinks ? LINK.test(await openBoatLinks(env, 'See {{link:boat:sea-example-text}} or {{link:boat:sea-example}}.')) : true,
+    'the text after a report': posted.some(a => LINK.test(a.text ?? '')),
+    'the text that it is verified': boatOwnerText ? LINK.test(await boatOwnerText(env, {language: 'en', boat_name: A.name, boat_slug: 'sea-example-text'}, true)) : true,
+    'the owner\'s screen': await list(`operators/${OP}`, b => b.vessels.find(v => v.id === A.id)?.has_page), 'the list of requests': await list('page-requests', b => b.requests.find(r => r.vessel_id === A.id)?.has_page),
+    'the boat\'s own screen': await list(`vessels/${A.id}`, b => b.vessel.has_page), 'the draft\'s way to the page': draft.status === 302,
+  };
+}
+const run = (sql, ...args) => s => { s.sql.prepare(sql).run(...args); };
+const yes = part => s => { const row = s.sql.prepare('SELECT consent_scope_json AS j FROM fleet_operators WHERE id=?').get(OP); s.sql.prepare('UPDATE fleet_operators SET consent_scope_json=? WHERE id=?').run(JSON.stringify({...JSON.parse(row.j), ...part}), OP); };
+const OTHER = 'operator-example-0002';
+/** A second owner, with a whole yes of his own. */
+const other = s => insert(s.sql, 'fleet_operators', {id: OTHER, region: 'CA', slug: 'other-charters', name: 'Other Charters', created_at: T0, updated_at: T0, consent_status: 'partner', consent_scope_json: JSON.stringify({scope: ['profile'], written_on: '2026-09-01', written_how: 'email'}), consent_recorded_at: T0, consent_recorded_by: ADMIN});
+const STATES = {
+  'no status': run("UPDATE fleet_operators SET consent_status='unknown'"), 'a status that is no yes': run("UPDATE fleet_operators SET consent_status='contacted'"), 'he said no': s => s.admin('POST', `operators/${OP}`, {consent_status: 'declined', consent_note: 'Said no (synthetic).'}),
+  'nothing on record': run('UPDATE fleet_operators SET consent_scope_json=NULL'), 'a record that is no JSON': run("UPDATE fleet_operators SET consent_scope_json='{\"scope\":[\"profile\"'"), 'a record that is a list': run("UPDATE fleet_operators SET consent_scope_json='[\"profile\"]'"),
+  'no day': yes({written_on: undefined}), 'no such day': yes({written_on: '2026-02-30'}), 'a day after the record': yes({written_on: '2026-09-02'}), 'a day that is a number': yes({written_on: 20260901}),
+  'no word on how': yes({written_how: undefined}), 'by phone': yes({written_how: 'phone'}), 'it covers something else': yes({scope: ['photos']}), 'the cover is a word, not a list': yes({scope: 'profile'}), 'the cover is no list': yes({scope: {a: 'profile'}}),
+  'nobody recorded it': run('UPDATE fleet_operators SET consent_recorded_by=NULL'), 'recorded by an empty name': run("UPDATE fleet_operators SET consent_recorded_by=''"), 'recorded by a blank': run("UPDATE fleet_operators SET consent_recorded_by=' '||char(9)"),
+  'no day of recording': run('UPDATE fleet_operators SET consent_recorded_at=NULL'), 'a day of recording that is none': run("UPDATE fleet_operators SET consent_recorded_at='soon'"),
+  'taken back': s => s.admin('POST', `operators/${OP}`, {revoke_consent: true, consent_note: 'He phoned (synthetic).'}),
+  'the paper names no boat': run('UPDATE fleet_vessels SET page_yes_operator_id=NULL'),
+  'a newer paper names only another boat of his': s => { boat(s.sql, B); return s.admin('POST', `operators/${OP}`, {...YES, consent_boats: [B.id]}); },
+  'it went to an owner who said yes for his own boats': s => { other(s); s.sql.prepare('UPDATE fleet_vessels SET operator_id=? WHERE id=?').run(OTHER, A.id); },
+  'only another owner\'s paper names it': s => { other(s); s.sql.prepare('UPDATE fleet_vessels SET page_yes_operator_id=? WHERE id=?').run(OTHER, A.id); },
+  'no owner': run('UPDATE fleet_vessels SET operator_id=NULL'), 'its owner is gone from the list': run('DELETE FROM fleet_operators'),
+  'hidden': run("UPDATE fleet_vessels SET profile_status='hidden'"), 'sold': run("UPDATE fleet_vessels SET status='sold'"), 'out of service': run("UPDATE fleet_vessels SET status='inactive'"),
+  'removed by a tap': s => s.fix({kind: 'remove'}), 'removed by the admin': s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}, removal_requested: true}),
+  'a legal demand': s => legalDemand(s.db, A.id, {reason: 'Letter (synthetic)'}, ADMIN, new Date(NOW).toISOString()),
+  'erased': async s => { const p = await previewErase(s.db, A.id), r = await eraseVessel(s.env, A.id, {confirm_name: A.name, cannot_be_undone: true, only_this_boats: p.numbers.filter(k => !k.other_boat).map(k => k.key)}, ADMIN, new Date(NOW).toISOString()); assert.equal(r.status, 'ok', JSON.stringify(r)); },
+};
+dbTest('every place shows a boat whose yes is whole and names it', async t => {
+  const s = setup(t); everywhere(s);
+  const now = await places(s); assert.deepEqual(now, Object.fromEntries(Object.keys(now).map(k => [k, true])));
+});
+for (const [state, bring] of Object.entries(STATES)) dbTest(`no place shows a boat, or leads to its page: ${state}`, async t => {
+  const s = setup(t); everywhere(s); await bring(s);
+  const tasks = s.sql.prepare('SELECT COUNT(*) AS n FROM fleet_page_requests').get().n, now = await places(s);
+  assert.deepEqual(Object.keys(now).filter(k => now[k]), []);
+  // A request to an address without a page: the answer for one nobody ever had, and no task.
+  const answer = async slug => { const r = await s.send('POST', `/boats/${slug}/fix`, {form: {kind: 'fix', what: 'x'}}); return [r.status, (await r.text()).replaceAll(slug, 'SLUG')]; };
+  const unknown = await answer('nobody-had-this'); assert.equal(unknown[0], 404);
+  for (const slug of [A.slug, 'sea-example-text']) assert.deepEqual(await answer(slug), unknown);
+  assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM fleet_page_requests').get().n, tasks);
+});
+
+dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {
+  const s = setup(t, {yes: false}), path = `operators/${OP}`, C = {id: 'c'.repeat(32), slug: 'late-example', name: 'Late Example'};
+  boat(s.sql, B);
+  const saved = await s.admin('POST', path, {...YES, consent_boats: [A.id]});
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.vessels.map(v => [v.name, v.named, v.has_page]), [[B.name, false, false], [A.name, true, true]]);
+  assert.match(saved.body.outreach.map(o => o.body).join('\n'), /in writing on 2026-09-20 \(signed paper\) for Sea Example\./, 'the log says which');
+  assert.deepEqual([await ways(s), await ways(s, B)], [SHOWN, OUT]);
+  boat(s.sql, C); assert.deepEqual(await ways(s, C), OUT, 'a boat that he gets later');
+  // A change of the status alone keeps the boats; a new paper has to name them again.
+  assert.equal((await s.admin('POST', path, {consent_status: 'partner', consent_note: 'Now a partner (synthetic).'})).status, 200); assert.deepEqual(await ways(s), SHOWN);
+  for (const part of [{written_on: '2026-09-21', written_how: 'email'}, {consent_boats: [B.id]}]) assert.equal((await s.admin('POST', path, {consent_note: 'x', ...part})).status, 400, JSON.stringify(part));
+  assert.equal((await s.admin('POST', path, {consent_scope: ['photos'], consent_boats: [A.id], consent_note: 'x'})).status, 400, 'boats without a page');
+  assert.equal((await s.admin('POST', path, {...YES, consent_boats: [B.id, C.id]})).status, 200);
+  assert.deepEqual([await ways(s), await ways(s, B), await ways(s, C)], [OUT, SHOWN, SHOWN]);
+  // Sold on, by the admin's hand or by a job: the next owner has not said yes, whatever he said for his own boats. The old paper is spent, also when the boat comes back.
+  other(s);
+  const job = async operator_id => {
+    const request = {region: 'CA', runId: 'run-1', ops: [{op: 'vessel.upsert', id: C.id, slug: C.slug, name: C.name, name_norm: 'LATEEXAMPLE', operator_id, status: 'active', profile_status: 'listed', first_seen_at: T0, last_seen_at: new Date(NOW).toISOString()}]};
+    const {rows, errors} = await validateRegistry(s.db, request); assert.ok(rows?.length, JSON.stringify(errors));
+    await applyRegistry(s.db, request, rows, new Date(NOW).toISOString());
+  };
+  await job(OP); assert.deepEqual(await ways(s, C), SHOWN, 'seen again with the same owner');
+  await job(OTHER); assert.equal(s.sql.prepare('SELECT operator_id AS o FROM fleet_vessels WHERE id=?').get(C.id).o, OTHER); assert.deepEqual(await ways(s, C), OUT);
+  await job(OP); assert.deepEqual(await ways(s, C), OUT, 'back again');
+  const move = async operator_id => assert.equal((await s.admin('POST', `vessels/${B.id}`, {fields: {operator_id}})).status, 200);
+  await move(OP); assert.deepEqual(await ways(s, B), SHOWN, 'the same owner');
+  await move(OTHER); assert.deepEqual(await ways(s, B), OUT);
+  await move(OP); assert.deepEqual(await ways(s, B), OUT, 'back again'); await move(OTHER);
+  assert.deepEqual(await ways(s, B), OUT);
+  assert.equal((await s.admin('POST', path, {...YES, consent_boats: [B.id]})).status, 400, 'not his any more');
+  assert.equal((await s.admin('POST', `operators/${OTHER}`, {...YES, consent_boats: [B.id]})).status, 200); assert.deepEqual(await ways(s, B), SHOWN);
+});
+
+dbTest('an erase takes the boat out of the note on the yes, and the owner out of a boat that is nobody\'s now', async t => {
+  const s = setup(t, {yes: false}); boat(s.sql, B);
+  await s.admin('POST', `operators/${OP}`, {...YES, consent_boats: [A.id, B.id]});
+  s.sql.prepare('UPDATE fleet_vessels SET operator_id=NULL WHERE id=?').run(B.id);
+  const p = await previewErase(s.db, A.id), done = await eraseVessel(s.env, A.id, {confirm_name: A.name, cannot_be_undone: true, only_this_boats: p.numbers.filter(k => !k.other_boat).map(k => k.key)}, ADMIN, new Date(NOW).toISOString());
+  assert.equal(done.status, 'ok', JSON.stringify(done));
+  const all = ['fleet_outreach', 'fleet_operators', 'fleet_vessels'].map(table => JSON.stringify(s.sql.prepare(`SELECT * FROM ${table}`).all())).join('\n');
+  assert.doesNotMatch(all, /Sea Example|a{32}/); assert.ok(!all.includes(OP), 'the owner had no other boat: nothing says who he was');
+});
+
+dbTest('nobody keeps the sitemap with the boats: no cache of ours, none of theirs', async t => {
+  const s = setup(t), store = new Map();
+  globalThis.caches = {default: {match: async r => store.get(r.url)?.clone(), put: async (r, response) => { store.set(r.url, response.clone()); }}};
+  t.after(() => { delete globalThis.caches; });
+  const map = async () => { const r = await s.get('/sitemap-advisor.xml'); return [r.headers.get('Cache-Control'), (await r.text()).includes('/boats/')]; };
+  assert.deepEqual(await map(), ['no-store', true]); assert.equal(store.size, 0);
+  s.sql.exec("UPDATE fleet_vessels SET profile_status='hidden'");   // no time stamp moves
+  assert.deepEqual(await map(), ['no-store', false]);
+  s.env.FLEET_ENABLED = 'false';
+  assert.deepEqual(await map(), ['public, max-age=3600', false], 'without boats it is saved as before'); assert.equal(store.size, 1);
+});
+
+dbTest('a removal that comes in while the page goes down opens no task', async t => {
+  const s = setup(t), {addRequest} = await import('../server/fleet/page-requests.ts');
+  s.sql.exec("UPDATE fleet_vessels SET profile_status='hidden'");
+  await addRequest(s.db, A.id, {kind: 'remove', what: '', reach: ''}, {source: 'page', place: null, sender: 1}, NOW);
+  assert.deepEqual(await s.requests(), []);
+  await addRequest(s.db, A.id, {kind: 'remove', what: '', reach: ''}, {source: 'draft', place: null, sender: null}, NOW);
+  assert.equal((await s.requests()).length, 1, 'the draft needs no page');
 });

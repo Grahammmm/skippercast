@@ -59,7 +59,7 @@ function seed() {
     .run('r1', 'b1', 'morro-bay', 'morro-bay', '2026-09-27', 'full-day', 5, '[]', 'count-text', 'published', 1, 1, T0, T0, T0);
   const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,consent_recorded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, WRITTEN_YES, 'admin-example', T0, T0, T0);
   operator('op-yes', 'content-sharing'); operator('op-no', 'unknown');
-  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, T0, T0, T0, T0);
+  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,page_yes_operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, op, T0, T0, T0, T0);
   vessel('fleet-yes', 'op-yes'); vessel('fleet-no', 'op-no');
   return {sql, db};
 }

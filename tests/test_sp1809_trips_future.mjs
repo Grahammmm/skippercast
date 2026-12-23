@@ -134,7 +134,7 @@ const cases = [
     const out = await trips(db, {port: 'MB'});
     assert.equal(out.port, 'morro-bay'); assert.equal(out.port_name, 'Morro Bay');
     assert.deepEqual(out.boats.map(b => [b.name, b.booking_url]), [['https', 'https://example.com/book'], ['insecure', null], ['none', null]]);
-    assert.equal(out.boats[0].boat_page, '{{link:boat:https}}');
+    assert.equal(out.boats[0].boat_page, null);
     assert.equal(out.boats[0].landing, 'Example Landing');
     assert.equal(out.few, false); assert.match(out.note, /not ranked/);
     assert.match(out.note, /Never recommend one boat over another/);

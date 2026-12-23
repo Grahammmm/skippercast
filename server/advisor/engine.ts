@@ -40,6 +40,7 @@ import type {Command} from './intents.ts';
 import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
+import {openBoatLinks} from '../fleet/published.ts';
 import {resolvePort} from './answers/resolve.ts';
 import {modeLabel} from './answers/audience.ts';
 import {systemPrompt, REFUSAL_EN, ABUSE_EN} from './prompts/system.ts';
@@ -721,7 +722,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const whole = reply, resolved = resolveLinks(reply, settings.publicBase);
+  const whole = reply, resolved = resolveLinks(await openBoatLinks(env, reply, db), settings.publicBase);   // K-26: no link to a boat without a page
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.

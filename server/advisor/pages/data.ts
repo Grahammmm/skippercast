@@ -8,7 +8,8 @@ import {html, layout, countLines, countsText, shortDate, copyFor} from './render
 import type {Html, SiteSettings} from './render.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
-import {publicVesselSql, hasPageSql, displayableFact, displayableLink, factValue} from '../../fleet/display.ts';
+import {displayableFact, displayableLink, factValue} from '../../fleet/display.ts';
+import type {FleetVesselRow} from '../../fleet/published.ts';
 import type {FactRow} from '../../fleet/display.ts';
 
 /** What a page read can be given in tests: the feed reader (data/feeds.ts) and the clock. */
@@ -79,26 +80,16 @@ export function reportsTable(rows: readonly ReportRow[], language: PageLanguage)
 </table></div>`;
 }
 
-/** The HTML not-found page (an unknown port, species or boat); `advisor` false drops the advisor's call to action (CF-33). */
-export function notFoundPage(language: PageLanguage, settings: SiteSettings, path: string, advisor = true): string {
+/** The HTML not-found page (an unknown port, species or boat); `advisor` false drops the advisor's call to action (CF-33). `note`: one more sentence. */
+export function notFoundPage(language: PageLanguage, settings: SiteSettings, path: string, advisor = true, note = ''): string {
   const copy = copyFor(language);
   return layout({language, kind: 'missing', path, title: `${copy.notFoundTitle} · SkipperCast`, description: copy.notFoundBody, crumbs: [{name: copy.notFoundTitle, path: null}],
-    noindex: true, body: html`<h1>${copy.notFoundTitle}</h1>\n<p>${copy.notFoundBody}</p>\n<p><a class="adv-button" href="/">${copy.openMap}</a></p>`, advisor}, settings);
+    noindex: true, body: html`<h1>${copy.notFoundTitle}</h1>\n<p>${copy.notFoundBody}</p>\n${note && html`<p>${note}</p>\n`}<p><a class="adv-button" href="/">${copy.openMap}</a></p>`, advisor}, settings);
 }
 
 // ---- CF-33: the charter fleet registry on /boats/<slug> (charter-fleet design § 13) ----------
 // Everything below reads only what server/fleet/display.ts allows in public: facts with display-compatible
 // rights, confidence ≥ 0.6, current, never AIS. No AIS table is read here.
-
-export interface FleetVesselRow {
-  id: string; region: string; slug: string; name: string; port_id: string | null; passengers_max: number | null; length_ft: number | null;
-  website: string | null; booking_url: string | null; phone_business: string | null;
-}
-export const VESSEL_COLUMNS = 'id,region,slug,name,port_id,passengers_max,length_ft,website,booking_url,phone_business';
-
-/** The fleet vessel by slug or id if its page is published: public, with its owner's written yes. Else null. */
-export const publishedVessel = (db: D1Database, by: 'slug' | 'id', key: string): Promise<FleetVesselRow | null> =>
-  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels v WHERE v.${by === 'slug' ? 'slug' : 'id'}=? AND ${publicVesselSql('v')} AND ${hasPageSql()}`).bind(key).first<FleetVesselRow>();
 
 /** What the page shows of a vessel; every value already passed the display rules. */
 export interface FleetProfile {vessel: FleetVesselRow; landing: string | null; lengthFt: number | null; passengers: number | null; booking: URL | null; website: URL | null; phone: string | null}

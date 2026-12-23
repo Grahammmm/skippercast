@@ -24,6 +24,7 @@ export const REQUESTS_LABEL = COPY.heading;
 
 interface PageRequest {id: string; vessel_id: string; name: string; kind: string; what: string | null; reach: string | null; source: string; place: string | null; sender_n: number | null;
   created_at: string; due_at: string; closed_at: string | null; closed_by: string | null; outcome: string | null; page_down: boolean; has_page: boolean; late: boolean}
+const TICK_MS = 10_000;
 type Run = (path: string, body: Record<string, unknown>) => Promise<boolean>;
 
 const span = (ms: number): string => { const minutes = Math.floor(Math.abs(ms) / 60000); return COPY.hours(Math.floor(minutes / 60), minutes % 60); };
@@ -33,6 +34,9 @@ export function FleetRequestsView() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The time left runs on, and a request turns late by itself, while the list stays open.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const clock = setInterval(() => setNow(Date.now()), TICK_MS); return () => clearInterval(clock); }, []);
   useEffect(() => { getFleet<{requests: PageRequest[]}>('page-requests').then(r => setRows(r.requests), () => setRows('failed')); }, []);
   const run: Run = async (path, body) => {
     if (busy) return false;
@@ -44,7 +48,7 @@ export function FleetRequestsView() {
   const waiting = new Set(open.filter(r => r.kind === 'remove').map(r => r.vessel_id));
   // One "put back" for each boat, on its newest request.
   const first = new Set(list.filter((r, i) => list.findIndex(x => x.vessel_id === r.vessel_id) === i).map(r => r.id));
-  const cards = (some: PageRequest[]) => <ol class="admin-queue">{some.map(r => <li key={r.id}><Card r={r} busy={busy} run={run} back={r.page_down && first.has(r.id)} waiting={waiting.has(r.vessel_id)} /></li>)}</ol>;
+  const cards = (some: PageRequest[]) => <ol class="admin-queue">{some.map(r => <li key={r.id}><Card r={r} now={now} busy={busy} run={run} back={r.page_down && first.has(r.id)} waiting={waiting.has(r.vessel_id)} /></li>)}</ol>;
   return (
     <section class="admin-view" aria-labelledby="fleet-requests-heading">
       <h1 id="fleet-requests-heading" tabIndex={-1}>{COPY.heading}</h1>
@@ -60,13 +64,13 @@ export function FleetRequestsView() {
   );
 }
 
-function Card({r, busy, run, back, waiting}: {r: PageRequest; busy: boolean; run: Run; back: boolean; waiting: boolean}) {
-  const title = `request-${r.id}`;
+function Card({r, now, busy, run, back, waiting}: {r: PageRequest; now: number; busy: boolean; run: Run; back: boolean; waiting: boolean}) {
+  const title = `request-${r.id}`, left = Date.parse(r.due_at) - now, late = left <= 0;
   return (
     <article class="admin-card" aria-labelledby={title}>
       <div class="admin-card-head">
         <h3 id={title}>{COPY.kinds[r.kind] ?? r.kind}: {r.name}</h3>
-        {r.closed_at ? null : <span class={`admin-reason${r.late ? ' is-due' : ''}`}>{(r.late ? COPY.late : COPY.left)(span(Date.parse(r.due_at) - Date.now()))}</span>}
+        {r.closed_at ? null : <span class={`admin-reason${late ? ' is-due' : ''}`}>{(late ? COPY.late : COPY.left)(span(left))}</span>}
       </div>
       <dl class="admin-fields">
         <dt>{COPY.what}</dt><dd>{r.what ?? COPY.noWhat}</dd>

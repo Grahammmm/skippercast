@@ -196,7 +196,7 @@ dbTest('verify and reject: the open new_skipper review is decided with the text;
   assert.deepEqual([boatOf(sql, 'b1').status, boatOf(sql, 'b1').verified_by], ['verified', ADMIN]);
   const r = sql.prepare('SELECT status,decided_by,note FROM advisor_reviews WHERE id=?').get(review);
   assert.deepEqual({...r}, {status: 'approved', decided_by: ADMIN, note: 'skippers view'}, 'the registration review is closed by the same decision');
-  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified. Your page: skippercast.com/boats/sea-example']]);
+  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified.']]);   // K-26: he has no page before his written yes
   assert.equal(sql.prepare("SELECT id FROM advisor_messages WHERE direction='out'").get().id, await outboundId(review, 'admin.skipper'), 'the queue’s outbound id: never texted twice across views');
   const repeat = await call(worker, env, 'POST', '/api/admin/boats/b1', {status: 'verified'});
   assert.deepEqual([repeat.status, JSON.parse(repeat.text).sends, ch.sent.length], [200, 0, 1], 'verifying a verified boat (the review closed) texts nothing more');

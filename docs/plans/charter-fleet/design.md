@@ -1219,8 +1219,9 @@ when either flag is on. Lookup: `advisor_boats` by slug (with its
 `fleet_vessel_id`), else `fleet_vessels` by slug with `status='active'` and
 `profile_status='listed'`. Either way the boat's operator must have said yes in
 writing to a page (K-17): a sharing status, not revoked, with `profile` in
-`consent_scope_json.scope` and the day of the written yes in its `written_on`. The
-operators form does not take `written_on` yet, so no boat has a page. With `FLEET_ENABLED` it adds: class, landing and
+`consent_scope_json.scope`, the day of the written yes in its `written_on` and how it
+came in `written_how`, and his paper must name the boat (`page_yes_operator_id` is its
+present operator). `hasPageSql` (`server/fleet/display.ts`) is the one rule. With `FLEET_ENABLED` it adds: class, landing and
 port, length, passengers, year, active offerings (price "as listed on <host>
 on <date>"), booking and website links through `/go/`, business phone, photo
 links with attribution (linked, not embedded) and a "Sources" list with dates.

@@ -18,7 +18,7 @@ const DNC_EXCLUDED = /outreach_status\s*(<>|!=)\s*'do-not-contact'|NOT EXISTS \(
 const CONSENT_READ = /^SELECT consent_status, ?consent_revoked_at FROM fleet_operators WHERE id=\?$/;
 
 const CLASS = Object.freeze({
-  'server/advisor/pages/data.ts': ['public', '/boats/<slug> profile: vessel via publicVesselSql, operator consent only'],
+  'server/fleet/published.ts': ['public', '/boats/<slug> profile, its form and the texts that link to it: the boat with a page now'],
   'server/advisor/pages/sitemap.ts': ['public', 'sitemap.xml lists public vessel slugs'],
   'server/fleet/display.ts': ['job', 'the display rules themselves: who has a page, whose yes was taken back; no contact columns'],
   'server/fleet/page-requests.ts': ['admin', 'the admin list of "fix or remove", the draft of a boat, and the write that takes a page down'],

@@ -561,6 +561,8 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
     {table: 'advisor_contacts', where: ofBoat, set: 'boat_id=NULL'}, {table: 'advisor_boats', where: IN('id', B)}, {table: 'fleet_vessels', where: vessel('id')},
     // After the boat: an operator with no boat left. The condition is read inside the batch, so a boat added meanwhile keeps its operator.
     {table: 'fleet_operators', where: and(IN('id', O), {sql: 'NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.operator_id=fleet_operators.id)', args: []})},
+    // And his id goes from a boat that his paper still names and that has no owner now.
+    {table: 'fleet_vessels', where: and(IN('page_yes_operator_id', lone), {sql: 'NOT EXISTS (SELECT 1 FROM fleet_operators o WHERE o.id=fleet_vessels.page_yes_operator_id)', args: []}, {sql: `id NOT IN (${HELD_BOATS})`, args: []}), set: 'page_yes_operator_id=NULL'},
   ];
 
   // The list entries. An id already listed (a restored database) keeps its subject.

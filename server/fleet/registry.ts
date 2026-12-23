@@ -33,6 +33,7 @@
 //     touches PURGE_KEY facts, so a purge cannot drop the identifier a source keeps.
 //   - Statements are multi-row and chunked so none binds more than D1's 100
 //     parameters; the request's statements run in one D1 batch (one transaction).
+import {yesAfterMoveSql} from './display.ts';
 import {canonicalJson, changeId, departureId, factId, reviewId, valueKey, vesselId} from './ids.ts';
 import type {JsonValue} from './ids.ts';
 
@@ -471,7 +472,8 @@ function upserts(db: D1Database, kind: UpsertKind, rows: Record<string, SqlValue
     let tail: string;
     if (table.nothing || !sets.length) tail = ' ON CONFLICT DO NOTHING';
     else {
-      const assignments = sets.map(([c, expr]) => `${c}=${expr}`);
+      const assignments = sets.map(([c, expr]) => `${c}=${expr}`), owner = kind === 'vessel.upsert' && sets.find(([c]) => c === 'operator_id');
+      if (owner) assignments.push(yesAfterMoveSql(`(${owner[1]})`));
       if (table.stamp === 'clock') assignments.push('updated_at=excluded.updated_at');
       const conditions = [table.where, `(${changed.join(' OR ')})`].filter(Boolean).join(' AND ');
       tail = ` ON CONFLICT(${table.conflict}) DO UPDATE SET ${assignments.join(',')} WHERE ${conditions}`;

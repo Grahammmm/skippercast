@@ -26,6 +26,7 @@
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {resolveLinks} from '../links.ts';
+import {publishedBoat} from '../../fleet/published.ts';
 import {exactSpecies, fold, resolveSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
@@ -644,6 +645,8 @@ export const onceKey = (what: string, id: string): string => `${what}.${id}`;
 const say = (settings: AdvisorSettings, language: Language, key: StringKey, vars: Record<string, string | number> = {}): Action =>
   ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings.publicBase).text});
 const text = (settings: AdvisorSettings, value: string): Action => ({type: 'send_text', text: resolveLinks(value, settings.publicBase).text});
+/** The boat's slug for the link in a text while it has a page, else '' and the text goes without a link (K-26). */
+const linked = async (env: Env, db: D1Database, slug: string): Promise<string> => await publishedBoat(env, slug, db) ? slug : '';
 const view = (boat: {name: string}, f: ReportFields): ReportView => ({...f, boat_name: boat.name});
 
 /** True when the one-time line `key` was said (within `withinMs` of `now` when given: the no-consent line repeats weekly). */
@@ -660,7 +663,7 @@ export async function contactBoat(db: D1Database, contact: Pick<AdvisorContactRo
   return (await boatsForContact(db, contact.id)).find(b => b.id === contact.boat_id) ?? null;
 }
 
-export interface DraftArgs {db: D1Database; settings: AdvisorSettings; contact: AdvisorContactRow; boat: ContactBoat; messageId: string; language: Language; now: number;
+export interface DraftArgs {env: Env; db: D1Database; settings: AdvisorSettings; contact: AdvisorContactRow; boat: ContactBoat; messageId: string; language: Language; now: number;
   fields: ReportFields; source: 'count-board' | 'text'; mediaId: string | null}
 
 /**
@@ -682,11 +685,11 @@ export async function draftActions(a: DraftArgs): Promise<{actions: Action[]; re
     const published = existing.status === 'published';
     const edit: Action = {type: 'report_edit', reportId: existing.id, fields, patch: patchOf(fieldsOf(existing), fields), ...(published ? {} : {reopen: true}), ...(auto && !published ? {publish: true} : {})};
     if (published) return {actions: [edit, text(settings, `${t(language, 'report_replaced')}\n${summaryText(view(boat, merged), language)}`)], reportId: existing.id, edited: true};
-    if (auto) return {actions: [edit, say(settings, language, 'report_auto_posted', {summary: oneLine(view(boat, merged), language), slug: boat.slug})], reportId: existing.id, edited: true};
+    if (auto) return {actions: [edit, say(settings, language, 'report_auto_posted', {summary: oneLine(view(boat, merged), language), slug: await linked(a.env, db, boat.slug)})], reportId: existing.id, edited: true};
     return {actions: [edit, text(settings, confirmationText(view(boat, merged), language))], reportId: existing.id, edited: true};
   }
   const report: NewReport = {id, boat_id: boat.id, source: a.source, media_id: a.mediaId, ...a.fields};
-  if (auto) return {actions: [{type: 'report_draft', report, publish: true}, say(settings, language, 'report_auto_posted', {summary: oneLine(view(boat, a.fields), language), slug: boat.slug})], reportId: id, edited: false};
+  if (auto) return {actions: [{type: 'report_draft', report, publish: true}, say(settings, language, 'report_auto_posted', {summary: oneLine(view(boat, a.fields), language), slug: await linked(a.env, db, boat.slug)})], reportId: id, edited: false};
   return {actions: [{type: 'report_draft', report}, text(settings, confirmationText(view(boat, a.fields), language))], reportId: id, edited: false};
 }
 
@@ -701,7 +704,7 @@ export async function correctionActions(db: D1Database, settings: AdvisorSetting
 
 /** The texts after a confirm: "Posted." with the boat link, and the SC-5 offer once when earned. */
 async function confirmActions(f: FlowContext, boat: ContactBoat, row: ReportRow): Promise<Action[]> {
-  const actions: Action[] = [{type: 'report_publish', reportId: row.id}, say(f.settings, f.language, 'report_posted', {slug: boat.slug})];
+  const actions: Action[] = [{type: 'report_publish', reportId: row.id}, say(f.settings, f.language, 'report_posted', {slug: await linked(f.env, f.db, boat.slug)})];
   const clean = boat.clean_reports + (row.status !== 'published' && row.version === 1 ? 1 : 0);
   const after = f.settings.autoPublishAfter;
   const key = onceKey('autopub', boat.id);
@@ -793,7 +796,7 @@ async function mediaTurn(f: FlowContext, boat: ContactBoat): Promise<EngineResul
       try { reading = await vision.readCountBoard(imageOf(f.env, row)); } catch (error) { advisorLog('warn', 'advisor_vision_failed', {name: (error as Error)?.name ?? 'Error'}); }
       if (!reading || !decideReadingUsable(reading)) { actions.push(say(f.settings, f.language, 'report_board_unreadable')); intent = 'report.board_unreadable'; continue; }
       const fields = draftFromBoard(reading, f.contact, boat, f.now);
-      const draft = await draftActions({db: f.db, settings: f.settings, contact: f.contact, boat, messageId: f.message.id, language: f.language, now: f.now, fields, source: 'count-board', mediaId: row.id});
+      const draft = await draftActions({env: f.env, db: f.db, settings: f.settings, contact: f.contact, boat, messageId: f.message.id, language: f.language, now: f.now, fields, source: 'count-board', mediaId: row.id});
       actions.push(...draft.actions);
       // 05 step 5: the board photo itself is Story material, queued only with consent.
       if (consentActive(boat)) { actions.push({type: 'media_queue', mediaId: row.id}); if (decideHold(c)) actions.push({type: 'review_open', kind: 'media', refId: row.id, reason: c.nsfw ? 'nsfw' : 'has_person'}); }
@@ -854,7 +857,7 @@ export async function reportFlow(f: FlowContext): Promise<EngineResult | null> {
     const parsed = looksLikeCountText(f.text) ? parseCountText(f.text) : null;
     const whole = parsed && parsed.counts.length > 0 && (!waiting || parsed.anglers !== null) ? parsed : null;
     if (whole) {
-      const draft = await draftActions({db: f.db, settings: f.settings, contact: f.contact, boat, messageId: f.message.id, language: f.language, now: f.now,
+      const draft = await draftActions({env: f.env, db: f.db, settings: f.settings, contact: f.contact, boat, messageId: f.message.id, language: f.language, now: f.now,
         fields: fieldsFromText(whole, boat, f.now), source: 'text', mediaId: null});
       return {actions: draft.actions, intent: 'report.text'};
     }

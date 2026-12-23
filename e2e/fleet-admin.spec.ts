@@ -223,9 +223,11 @@ test('a captain sees his draft, asks to remove it, says yes in writing, and a st
   const card = page.getByRole('article', {name: `Fix: ${name}`});
   await expect(card).toContainText('We carry five, not six.');
   await expect(card).toContainText(/23 h \d+ min left/);
-  await d1(`UPDATE fleet_page_requests SET due_at='2026-01-01T00:00:00.000Z' WHERE vessel_id='${vessel}';`);
+  // It turns late by itself while the list stays open: nothing is loaded again.
+  await d1(`UPDATE fleet_page_requests SET due_at='${new Date(Date.now() + 25_000).toISOString()}' WHERE vessel_id='${vessel}';`);
   await page.reload();
-  await expect(card).toContainText(/Late by/);
+  await expect(card).toContainText('0 min left');
+  await expect(card).toContainText(/Late by/, {timeout: 60_000});
   await checkA11y(page, 'fleet-requests', info.project.name);
   await card.getByLabel('What was done').fill('Changed to five.');
   await card.getByRole('button', {name: 'Close'}).press('Enter');
@@ -241,9 +243,16 @@ test('a captain sees his draft, asks to remove it, says yes in writing, and a st
   expect(await status(`/boats/${slug}`)).toBe(404);
   await page.getByLabel('How he gave it in writing').selectOption('signed paper');
   await page.getByLabel('Day of the written yes').fill('2026-01-05');
+  // His boats, none ticked: without the one the paper names the form does not go out.
+  const boat = page.getByRole('group', {name: 'Boats the paper names'}).getByRole('checkbox', {name, exact: true});
+  await expect(boat).not.toBeChecked();
+  await page.getByRole('button', {name: 'Record consent'}).click();
+  expect(await status(`/boats/${slug}`)).toBe(404);
+  await boat.focus();
+  await page.keyboard.press('Space');
   await checkA11y(page, 'fleet-operator-consent', info.project.name);
   await page.getByRole('button', {name: 'Record consent'}).click();
-  await expect(page.getByText('in writing on 2026-01-05 (signed paper)').first()).toBeVisible();
+  await expect(page.getByText(`in writing on 2026-01-05 (signed paper) for ${name}`).first()).toBeVisible();
 
   // A stranger finds the page and takes it down; only the admin puts it back.
   expect(await status(`/boats/${slug}`)).toBe(200);
@@ -254,6 +263,10 @@ test('a captain sees his draft, asks to remove it, says yes in writing, and a st
   await stranger.getByRole('radio', {name: /Remove this page/}).check();
   await stranger.getByRole('button', {name: 'Send'}).click();
   await expect(stranger.getByRole('status')).toContainText('Your page is down.');
+  await stranger.reload();   // the browser sends it again: the answer names no boat
+  await expect(stranger.getByRole('heading', {level: 1})).toHaveText('Page not found');
+  await expect(stranger.getByText('If you just asked us to remove it, it is down.')).toBeVisible();
+  await expect(stranger.getByText(name)).toHaveCount(0);
   expect(await status(`/boats/${slug}`)).toBe(404);
   await page.goto('/admin.html#fleet-requests');
   const removal = page.getByRole('article', {name: `Remove: ${name}`});

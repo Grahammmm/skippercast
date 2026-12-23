@@ -1020,7 +1020,7 @@ dbTest('the sitemap lists active ports, every species and verified boats only; r
   const response = await get('/sitemap-advisor.xml', {...ON, FLEET_ENABLED: 'true', DB: db});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'application/xml; charset=utf-8');
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=3600');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store', 'with the boats in it nobody keeps it (K-26)');
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace(ORIGIN, ''));
   assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), ['/ports/morro-bay', '/ports/port-san-luis'], 'active regions only');

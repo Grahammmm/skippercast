@@ -21,6 +21,7 @@
 // changing the value; the next resolver run may then replace it. completeness is the
 // resolver's to recompute. A null value clears the column and is recorded as an admin
 // fact whose value is null (the admin's "no value").
+import {hasPage, yesAfterMoveSql} from '../display.ts';
 import {canonicalJson, factId, valueKey} from '../ids.ts';
 import type {JsonValue} from '../ids.ts';
 import {checkVesselColumn} from '../registry.ts';
@@ -108,9 +109,9 @@ export async function editStatements(db: D1Database, vessel: string, cols: Recor
   let pins = 'pinned_json';
   const pinArgs: SqlValue[] = [];
   for (const col of names) { pins = `json_set(${pins},'$."${col}"',json(?))`; pinArgs.push(JSON.stringify({by, at: now, fact_id: facts[col]})); }
-  const sets = names.map(c => `${c}=?`).join(',');
+  const sets = [...names.map(c => `${c}=?`), ...(names.includes('operator_id') ? [yesAfterMoveSql('?')] : [])].join(',');
   statements.push(db.prepare(`UPDATE fleet_vessels SET ${sets},pinned_json=${pins},updated_at=? WHERE id=?${cond}`)
-    .bind(...names.map(c => cols[c]!), ...pinArgs, now, vessel, ...gargs));
+    .bind(...names.map(c => cols[c]!), ...(names.includes('operator_id') ? [cols.operator_id!] : []), ...pinArgs, now, vessel, ...gargs));
   return {statements, facts};
 }
 
@@ -190,7 +191,7 @@ const VALUE_COLUMNS = EDITABLE.filter(c => c !== 'map_display_consent');
 export async function vesselDetail(db: D1Database, id: string): Promise<Record<string, unknown> | null> {
   const row = await vesselRow(db, id);
   if (!row) return null;
-  const [facts, currentFacts, aliases, offerings, changes, watch, trips, boats, reviews, operator] = await Promise.all([
+  const [facts, currentFacts, aliases, offerings, changes, watch, trips, boats, reviews, operator, has_page] = await Promise.all([
     db.prepare(`SELECT id,field,value_json,source_id,source_url,method,confidence,rights,retrieved_at,first_seen_at,last_seen_at,superseded_at,superseded_by,run_id
       FROM fleet_vessel_facts WHERE vessel_id=? ORDER BY field,superseded_at IS NOT NULL,retrieved_at DESC,id LIMIT ?`).bind(id, DETAIL_LIMITS.facts + 1).all<FactRow>(),
     // Winning provenance is not a projection of the bounded history page. Keep
@@ -208,6 +209,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
     db.prepare('SELECT id,slug,name,port,status FROM advisor_boats WHERE fleet_vessel_id=? ORDER BY slug').bind(id).all(),
     db.prepare("SELECT id,kind,score,opened_at FROM fleet_reviews WHERE subject_id=? AND status='open' ORDER BY opened_at DESC,id").bind(id).all(),
     row.operator_id ? db.prepare('SELECT id,slug,name,consent_status,outreach_status FROM fleet_operators WHERE id=?').bind(row.operator_id).first() : Promise.resolve(null),
+    hasPage(db, id),
   ]);
   const pins = parse(row.pinned_json), pinAll = !pins || typeof pins !== 'object' || Array.isArray(pins);
   const pinOf = (col: string): unknown => pinAll ? true : (pins as Record<string, unknown>)[col] ?? null;
@@ -226,7 +228,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
   const claims = await tripActivityClaims(db, trips.results.map(trip => ({id: trip.id,
     identityConfirmed: !!row.mmsi && trip.mmsi === row.mmsi && !!(row.uscg_doc || row.state_reg)})));
   return {
-    vessel: {...vessel, waters: parse(waters_json as string | null), pinned: pinnedNames(pinned_json)},
+    vessel: {...vessel, has_page, waters: parse(waters_json as string | null), pinned: pinnedNames(pinned_json)},
     fields,
     facts: facts.results.slice(0, DETAIL_LIMITS.facts).map(({value_json, ...f}) => ({...f, value: parse(value_json)})),
     facts_truncated: facts.results.length > DETAIL_LIMITS.facts,

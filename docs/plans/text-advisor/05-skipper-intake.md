@@ -24,8 +24,7 @@ accepts `skip` for optional fields:
 
 On completion: `boat.create` action, `contact.role='skipper'`,
 `contact.boat_id`, a `review.skipper` item with reason `new_skipper` (SK-4),
-and the reply: "Got it. {name} is set up. Your reports will show on
-skippercast.com/boats/{slug} once the team confirms the boat, usually same
+and the reply: "Got it. {name} is set up. The team confirms the boat, usually same
 day. Text me a photo of today's count board whenever you're in."
 
 Then, immediately, the consent question (SK-2).
@@ -62,14 +61,15 @@ excluded from the daily answer, the daily social post and `get_trips` until
 verified. The admin queue item shows the boat fields, the contact's channel
 and first messages, and an "approve" button that sets `verified_at`,
 `verified_by`, re-renders the boat page and texts the skipper: "{name} is
-verified. Your page: skippercast.com/boats/{slug}". Admin can also "reject"
+verified.", with "Your page: skippercast.com/boats/{slug}" only while the boat has a
+page (K-26). Admin can also "reject"
 (boat `status='rejected'`; the column is in 02) and the contact is told the
 team will reach out.
 
 ## The boat page (SK-5)
 
 No boat has a page before its owner said yes in writing and that yes is on record
-(K-17; `writtenYes` in `server/advisor/pages/data.ts`). Until then the address answers
+(K-26; `hasPageSql` in `server/fleet/display.ts`). Until then the address answers
 as an unknown boat's does, and signing up by text is not a yes to a page.
 
 `GET /boats/<slug>` (08 § pages): name, landing, port, verified badge, the
@@ -108,7 +108,8 @@ value is bumped on publish, edit and verification, which is the purge).
 4. `y` → `status='published'`, `verified` frozen from the boat,
    `published_at`, boat `clean_reports += 1` (reset to 0 on any edit before
    confirm), page cache bump, and the daily answer for the port invalidated
-   (`inputs_hash` changes). Reply: "Posted. {{link:boat:<slug>}}".
+   (`inputs_hash` changes). Reply: "Posted.", with the link
+   to the boat's page while it has one (K-26).
 5. The count-board photo itself gets `publish_state='queued'` with a
    `post.draft` (09) only when consent exists; count boards are good Story
    material (SP-4).
@@ -246,7 +247,7 @@ from the text above:
   sets `removed_at` and clears the contact's `boat_id`, and a `crew` role goes
   back to `angler`. Both appliers re-check ownership.
 - **Verification.** `ok <code>` / `no <code>` (08 § text admin) now also text
-  the boat's owner: "{name} is verified. Your page: skippercast.com/boats/{slug}"
+  the boat's owner: "{name} is verified." (with his page's address while he has one)
   or "We couldn't confirm {name} yet. Someone from the SkipperCast team will
   reach out." The shared helpers are `boatsForContact`, `isVerified`,
   `publicBoat` (a verified boat by name with its page link, otherwise "a boat")

@@ -13,7 +13,7 @@ import type {ComponentChildren} from 'preact';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {FLEET_COPY as COPY} from './fleet-copy.ts';
 import {ApiError, MAP_CONSENTS, PROFILE_STATUSES, VESSEL_CLASSES, VESSEL_STATUSES, WATERS, editFleetVessel, getFleetVessel, getFleetVessels, httpsUrl,
-  valueText, vesselIsPublic, when} from './api.ts';
+  valueText, when} from './api.ts';
 import type {FleetFact, FleetFieldValue, FleetPin, FleetVesselDetail, FleetVesselEdit, FleetVesselQuery, FleetVesselRow} from './api.ts';
 import {fleetHref, fleetVesselHref} from './route.ts';
 import {JsonValue, Pair, RegionFilter} from './fleet-review.tsx';
@@ -287,7 +287,7 @@ function PublicState({detail, onEdit}: {detail: FleetVesselDetail; onEdit: OnEdi
     <section class="admin-card" aria-labelledby="fleet-public-heading">
       <h2 id="fleet-public-heading">{COPY.publicHeading}</h2>
       {v.removal_requested_at ? <p><span class="admin-reason is-due">{COPY.removalRequested(when(v.removal_requested_at))}</span></p>
-        : vesselIsPublic(v) ? <p>{COPY.publicShown(v.slug)}</p> : <p>{COPY.publicHidden}</p>}
+        : v.has_page ? <p>{COPY.publicShown(v.slug)}</p> : <p>{COPY.publicHidden}</p>}
       <dl class="admin-fields">
         <Pair label={COPY.fieldLabels.status!}>{shown('status', v.status)}</Pair>
         <Pair label={COPY.fieldLabels.profile_status!}>{shown('profile_status', v.profile_status)}</Pair>

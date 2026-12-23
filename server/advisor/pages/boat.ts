@@ -5,7 +5,7 @@
 // No verdict on the day, and no trip, catch, position, crew, fare, photo or rating: nothing a customer or a tracker told us, and
 // nothing that ties the boat to a date. A field we don't know is left out.
 //
-// No boat has a page before its owner said yes in writing and that yes is on record (fleet/display.ts writtenYesSql). Without it the
+// No boat has a page before its owner said yes in writing and that yes, which names it, is on record (fleet/display.ts hasPageSql). Without it the
 // address answers as an unknown boat's does. An admin can open the same page as a draft, at /admin/drafts/<vessel id>, to show it to
 // the owner first. A verified advisor boat linked to a registry vessel has that vessel's page at its own address too: signing up by
 // text, or a yes to its photos on social media, is not a yes to a page. All of it needs FLEET_ENABLED, where the yes, the counted
@@ -15,15 +15,14 @@ import {regionConfig} from '../data/regions.ts';
 import {portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
-import {publishedVessel, fleetProfile} from './data.ts';
-import type {FleetProfile, FleetVesselRow, PageDeps} from './data.ts';
+import {fleetProfile} from './data.ts';
+import type {FleetProfile, PageDeps} from './data.ts';
 import {portExists, rangeLabel} from './port.ts';
 import {portWeather} from './port-weather.ts';
 import {marineForecastURL} from './port-plan.ts';
-import {advisorPublicOn, advisorTextingOn} from '../gate.ts';
-import {fleetSettings} from '../../fleet/settings.ts';
+import {advisorPublicOn} from '../gate.ts';
 import {publicPagesSettings} from '../../pages-settings.ts';
-import {FLEET_SLUG} from '../../fleet/display.ts';
+import type {BoatPlace} from '../../fleet/published.ts';
 import {anyVessel, MAX_REACH, MAX_WHAT} from '../../fleet/page-requests.ts';
 import type {FormFault, Kind} from '../../fleet/page-requests.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
@@ -32,27 +31,9 @@ import type {Env} from '../../env.ts';
 /** "(805) 555-0123" for a US E.164 number; others as stored. */
 export const phoneText = (e164: string): string => { const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164); return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164; };
 
-/** A boat and where its page stands. `main`: false for a second address of a boat and for a draft, which stay out of search. */
-export interface BoatPlace {vessel: FleetVesselRow; path: string; draft: boolean; main: boolean}
-
-type Find = (db: D1Database, by: 'slug' | 'id', key: string) => Promise<FleetVesselRow | null>;
-/** The boat at an address: a verified advisor boat's vessel, else the registry vessel of that slug. */
-async function boatAt(env: Env, slug: string, find: Find): Promise<BoatPlace | null> {
-  if (!fleetSettings(env).enabled || !FLEET_SLUG.test(slug)) return null;
-  const db = env.DB!, texting = advisorTextingOn(env);
-  const boat = texting ? await db.prepare("SELECT fleet_vessel_id AS id FROM advisor_boats WHERE slug=? AND status='verified'").bind(slug).first<{id: string | null}>() : null;
-  const vessel = !boat ? await find(db, 'slug', slug) : boat.id ? await find(db, 'id', boat.id) : null;
-  if (!vessel) return null;
-  const second = !boat && texting && await db.prepare("SELECT 1 AS x FROM advisor_boats WHERE fleet_vessel_id=? AND status='verified' LIMIT 1").bind(vessel.id).first();
-  return {vessel, path: `/boats/${slug}`, draft: false, main: !second};
-}
-/** The boat whose page is published at this address, else null. */
-export const publishedBoat = (env: Env, slug: string): Promise<BoatPlace | null> => boatAt(env, slug, publishedVessel);
-/** The boat behind an address, published or not: only for the answer to a second tap on "remove". */
-export const boatBehind = (env: Env, slug: string): Promise<BoatPlace | null> => boatAt(env, slug, anyVessel);
 /** The draft of any boat in the registry. The route asks for the admin first. */
 export async function draftBoat(env: Env, id: string): Promise<BoatPlace | null> {
-  const vessel = /^[0-9a-f]{32}$/.test(id) ? await anyVessel(env.DB!, 'id', id) : null;
+  const vessel = /^[0-9a-f]{32}$/.test(id) ? await anyVessel(env.DB!, id) : null;
   return vessel && {vessel, path: `/admin/drafts/${id}`, draft: true, main: false};
 }
 

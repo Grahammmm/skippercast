@@ -16,15 +16,13 @@
 import {randomId} from '../advisor/ids.ts';
 import {hash} from '../http.ts';
 import {hasPageSql} from './display.ts';
-import {VESSEL_COLUMNS} from '../advisor/pages/data.ts';
-import type {FleetVesselRow} from '../advisor/pages/data.ts';
+import {VESSEL_COLUMNS} from './published.ts';
+import type {FleetVesselRow} from './published.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 export const DUE_HOURS = 24, KEEP_DAYS = 90, SENDER_DAY = 5;
 export const MAX_WHAT = 2000, MAX_REACH = 200;
-/** How long a second tap on "remove" gets the first one's answer instead of "not found". */
-const REPEAT_MS = HOUR;
 const LIST_LIMIT = 200;
 const SALT = 'fleet.page-requests.salt';
 export const KINDS = ['fix', 'remove'] as const;
@@ -34,9 +32,9 @@ export interface PageRequest {kind: Kind; what: string; reach: string}
 export type FormFault = 'kind' | 'what' | 'long';
 export interface Origin {source: 'page' | 'draft'; place: string | null; sender: number | null}
 
-/** A vessel whether it may be shown or not: for the admin's draft, and for the answer to a second tap on "remove". */
-export const anyVessel = (db: D1Database, by: 'slug' | 'id', key: string): Promise<FleetVesselRow | null> =>
-  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels WHERE ${by === 'slug' ? 'slug' : 'id'}=?`).bind(key).first<FleetVesselRow>();
+/** A vessel whether it has a page or not: for the admin's draft alone. */
+export const anyVessel = (db: D1Database, id: string): Promise<FleetVesselRow | null> =>
+  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels WHERE id=?`).bind(id).first<FleetVesselRow>();
 
 /** The form as sent, with its first fault. */
 export function readForm(fields: URLSearchParams): {form: Omit<PageRequest, 'kind'> & {kind: Kind | null}; fault: FormFault | null} {
@@ -57,21 +55,15 @@ export async function countSender(db: D1Database, ip: string, now: number): Prom
   return row!.count;
 }
 
-/** Opens the task; "remove" also takes the page down, in the same batch. The same request sent twice is one task. */
+/** Opens the task; "remove" also takes the page down, in the same batch. The same request sent twice is one task. From the public page it counts only while there is one. */
 export async function addRequest(db: D1Database, vesselId: string, {kind, what, reach}: PageRequest, {source, place, sender}: Origin, now: number): Promise<void> {
-  const at = new Date(now).toISOString(), row = [vesselId, kind, what || null, reach || null];
+  const at = new Date(now).toISOString(), boat = `EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=?${source === 'page' ? ` AND ${hasPageSql()}` : ''})`, row = [vesselId, kind, what || null, reach || null];
   await db.batch([
     db.prepare(`INSERT INTO fleet_page_requests(id,vessel_id,kind,what,reach,source,place,sender_n,created_at,due_at) SELECT ?,?,?,?,?,?,?,?,?,?
-      WHERE EXISTS (SELECT 1 FROM fleet_vessels WHERE id=?) AND NOT EXISTS (SELECT 1 FROM fleet_page_requests WHERE vessel_id=? AND kind=? AND what IS ? AND reach IS ? AND closed_at IS NULL)`)
+      WHERE ${boat} AND NOT EXISTS (SELECT 1 FROM fleet_page_requests WHERE vessel_id=? AND kind=? AND what IS ? AND reach IS ? AND closed_at IS NULL)`)
       .bind(randomId(), ...row, source, place, sender, at, new Date(now + DUE_HOURS * HOUR).toISOString(), vesselId, ...row),
     ...(kind === 'remove' ? [db.prepare('UPDATE fleet_vessels SET removal_requested_at=COALESCE(removal_requested_at,?),updated_at=? WHERE id=?').bind(at, at, vesselId)] : []),
   ]);
-}
-
-/** True when this boat's page came down a moment ago because somebody pressed "remove" on it. */
-export async function justRemoved(db: D1Database, vesselId: string, now: number): Promise<boolean> {
-  return Boolean(await db.prepare("SELECT 1 AS x FROM fleet_page_requests WHERE vessel_id=? AND kind='remove' AND source='page' AND closed_at IS NULL AND created_at>?")
-    .bind(vesselId, new Date(now - REPEAT_MS).toISOString()).first());
 }
 
 /** GET /api/admin/fleet/page-requests. `late`: not answered within the 24 hours. */
@@ -111,7 +103,7 @@ export async function putBack(db: D1Database, id: string, input: Record<string, 
   return {status: 'ok', value: await listRequests(db, now)};
 }
 
-/** The cron: what an owner wrote goes KEEP_DAYS after his request was closed. */
+/** The cron: what an owner wrote goes KEEP_DAYS after his request was closed; while a legal demand is on his boat, nothing goes. */
 export async function clearClosed(db: D1Database, now: number): Promise<void> {
-  await db.prepare('DELETE FROM fleet_page_requests WHERE closed_at<?').bind(new Date(now - KEEP_DAYS * DAY).toISOString()).run();
+  await db.prepare('DELETE FROM fleet_page_requests WHERE closed_at<? AND vessel_id NOT IN (SELECT vessel_id FROM fleet_legal_holds WHERE released_at IS NULL)').bind(new Date(now - KEEP_DAYS * DAY).toISOString()).run();
 }

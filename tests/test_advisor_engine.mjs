@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sayYes, sqliteUnavailable} from './_advisor_d1.mjs';
 import {memoryBucket} from './_advisor_r2.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -921,13 +921,14 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
 
 // TA-A5: a list of boats is the one reply that may run past three segments (04 LIST_INTENTS).
 dbTest('trips (TA-A5): get_trips lists the verified boats and the list reply is not cut at 480 characters', async () => {
-  const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}});
+  const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k', FLEET_ENABLED: 'true'}});
   seen(sql);
   const boat = (id, name, status) => sql.prepare(`INSERT INTO advisor_boats(id,slug,name,landing,port,region,booking_url,status,created_at,updated_at) VALUES(?,?,?,'Example Landing','morro-bay','morro-bay','https://example.com/book',?,?,?)`)
     .run(id, `slug-${id}`, name, status, iso(T0 - 86400000), iso(T0 - 86400000));
   boat('b1', 'Example Boat One', 'verified'); boat('b2', 'Example Boat Two', 'verified'); boat('b3', 'Example Pending Boat', 'pending');
+  sayYes(sql, 'b1');   // K-26: only the first has a page
   const message = (content, stop) => ({status: 200, body: {id: 'msg_fixture', type: 'message', role: 'assistant', model: 'claude-sonnet-5', content, stop_reason: stop, usage: {input_tokens: 10, output_tokens: 10}}});
-  const list = ['Boats out of Morro Bay I work with, by latest report, not a ranking.',
+  const list = ['Boats out of Morro Bay I work with, by latest report, not a ranking, see {{link:boat:slug-b2}}.',
     'Example Boat One, Example Landing: full-day and half-day rockfish and lingcod trips, with booking on its boat page {{link:boat:slug-b1}}.',
     'Example Boat Two, Example Landing: full-day rockfish trips, booked through the landing office by phone or at the window.',
     'Both run out of the harbor most days in season. Call the landing for open spots, gear rental and what to bring, and ask about the cutoff for the morning boat.',
@@ -943,6 +944,7 @@ dbTest('trips (TA-A5): get_trips lists the verified boats and the list reply is 
   assert.ok(reply.length > 480, 'a list is not capped');
   assert.ok(reply.endsWith('Ask me about conditions for the day you pick.'));
   assert.ok(reply.includes('https://skippercast.com/boats/slug-b1?s=txt'), 'the boat page placeholder resolves');
+  assert.ok(reply.startsWith('Boats out of Morro Bay I work with, by latest report, not a ranking. Example'), 'a link to a boat without a page goes, with its lead-in');
 });
 
 dbTest('the tool loop executes at most four rounds', () => { assert.equal(MAX_TOOL_ROUNDS, 4); });

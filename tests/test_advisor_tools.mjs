@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sayYes, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json')};
@@ -644,7 +644,7 @@ dbTest('get_port_report: the day\'s answer (composed when none is stored, never 
   const anon = out.skipper_reports.find(r => !r.verified);
   assert.deepEqual([anon.boat, anon.boat_link], ['a boat', undefined]);
   const named = out.skipper_reports.find(r => r.verified);
-  assert.deepEqual([named.boat, named.boat_link], ['Example Boat One', '{{link:boat:example-one}}']);
+  assert.deepEqual([named.boat, named.boat_link], ['Example Boat One', undefined]);
   assert.equal(out.skipper_reports[0].age, 'yesterday');
   assert.ok(!JSON.stringify(out).includes('Example Boat Two'), 'an unverified boat is never named');
   assert.ok(!out.skipper_reports.some(r => r.date === '2026-09-25' && r.trip_type === null), 'drafts are not reports');
@@ -946,7 +946,7 @@ dbTest('get_trips: verified boats only, by most recent report; trip types from 6
   assert.equal(out.few, false);
   const one = out.boats[0];
   assert.deepEqual(one.trip_types, ['full-day', 'half-day']);
-  assert.deepEqual([one.booking_url, one.boat_page, one.landing], ['https://example.com/book', '{{link:boat:example-one}}', 'Example Landing']);
+  assert.deepEqual([one.booking_url, one.boat_page, one.landing], ['https://example.com/book', null, 'Example Landing']);
   assert.deepEqual([out.boats[1].trip_types, out.boats[1].booking_url], [[], null], 'old trips and an http link are left out');
   assert.ok(!JSON.stringify(out).includes('Example Boat Two'), 'pending boats are not listed');
   const psl = (await tool.run({port: 'Avila'}, dataCtx({db}))).result;
@@ -994,8 +994,10 @@ dbTest('get_trips (06 § trips): verified boats only, with landing, https bookin
   // Landing, booking link (https only) and the boat page placeholder, which links.ts resolves to the boat page.
   assert.deepEqual([zulu.landing, alpha.landing, mike.landing], ['Other Landing', 'Example Landing', null]);
   assert.deepEqual([alpha.booking_url, zulu.booking_url], ['https://example.com/alpha', null]);
-  assert.equal(alpha.boat_page, '{{link:boat:slug-alpha}}');
-  assert.equal(resolveLinks(`Book or read more: ${alpha.boat_page}`, 'https://skippercast.com').text, 'Book or read more: https://skippercast.com/boats/slug-alpha?s=txt');
+  sayYes(sql, 'alpha');
+  const page = async env => (await TOOL_BY_NAME.get('get_trips').run({port: 'morro-bay'}, {...dataCtx({db}), env})).result.boats.map(b => b.boat_page);
+  assert.deepEqual([alpha.boat_page, await page({}), await page({FLEET_ENABLED: 'true'})], [null, [null, null, null], [null, '{{link:boat:slug-alpha}}', null]], 'only a boat with a page (K-26)');
+  assert.equal(resolveLinks('Book or read more: {{link:boat:slug-alpha}}', 'https://skippercast.com').text, 'Book or read more: https://skippercast.com/boats/slug-alpha?s=txt');
   // Trip types: distinct values from published reports of the last 60 days (the 60th day counts, the 61st does not; drafts and withdrawn reports never).
   assert.deepEqual(alpha.trip_types, ['full-day', 'overnight']);
   assert.deepEqual(zulu.trip_types, ['half-day']);

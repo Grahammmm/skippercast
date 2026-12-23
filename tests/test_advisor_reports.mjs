@@ -288,7 +288,7 @@ dbTest('count text -> pending report and the confirmation; Y publishes: verified
   assert.equal(pagesVersion(sql), null, 'nothing public yet');
   const y = await say(env, sql, 'Y', {at: T0 + 60000});
   assert.equal(y.intent, 'report.confirm');
-  assert.deepEqual(y.texts, ['Posted. https://skippercast.com/boats/sea-example?s=txt']);
+  assert.deepEqual(y.texts, ['Posted.']);
   const pub = report(sql);
   assert.deepEqual([pub.status, pub.verified, pub.confirmed_at, pub.published_at], ['published', 1, iso(T0 + 60000), iso(T0 + 60000)]);
   assert.equal(boatRow(sql).clean_reports, 1);
@@ -397,7 +397,7 @@ dbTest('clean_reports: + 1 per clean confirm, reset by an edit before confirm; t
   await say(env, sql, '20 anglers, 30 vermilion, 6 lings', {at: day(1)});
   const two = await say(env, sql, 'y', {at: day(1) + 1000});
   assert.equal(boatRow(sql).clean_reports, 2);
-  assert.deepEqual(two.texts, ['Posted. https://skippercast.com/boats/sea-example?s=txt', "You've had 2 clean reports. Want me to post your reports without asking? Reply AUTO."]);
+  assert.deepEqual(two.texts, ['Posted.', "You've had 2 clean reports. Want me to post your reports without asking? Reply AUTO."]);
   // Offered once: the next clean confirm does not repeat it.
   await say(env, sql, '18 anglers, 30 vermilion, 6 lings', {at: day(2)});
   const three = await say(env, sql, 'y', {at: day(2) + 1000});
@@ -428,7 +428,7 @@ dbTest('AUTO turns auto-publish on (owner only); a report then posts at once wit
   const on = await say(env, sql, 'AUTO', {at: T0 + 1000});
   assert.deepEqual([on.intent, boatRow(sql).auto_publish, on.texts], ['report.auto.on', 1, [t('en', 'auto_on')]]);
   const posted = await say(env, sql, '22 anglers, 45 vermilion, 12 lings', {at: T0 + 2000});
-  assert.deepEqual(posted.texts, ['Posted: Sea Example, Sat Oct 3, 22 anglers: 45 vermilion, 12 lings. Text me any fix. https://skippercast.com/boats/sea-example?s=txt']);
+  assert.deepEqual(posted.texts, ['Posted: Sea Example, Sat Oct 3, 22 anglers: 45 vermilion, 12 lings. Text me any fix.']);
   const row = report(sql);
   assert.deepEqual([row.status, row.confirmed_at, row.published_at], ['published', null, iso(T0 + 2000)], 'auto-published, not confirmed');
   assert.equal(boatRow(sql).clean_reports, 0, 'not a clean confirm');

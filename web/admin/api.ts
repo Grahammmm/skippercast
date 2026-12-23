@@ -277,7 +277,7 @@ export interface FleetFact {
 export interface FleetVesselDetail {
   legal_demand?: {reason: string; held_at: string} | null;
   vessel: Record<string, unknown> & {id: string; region: string; slug: string; name: string; status: string; profile_status: string;
-    map_display_consent: string; removal_requested_at: string | null; completeness: number | null; pinned: string[]};
+    map_display_consent: string; removal_requested_at: string | null; has_page: boolean; completeness: number | null; pinned: string[]};
   fields: Record<string, {value: unknown; pinned: FleetPin; fact_id: string | null}>;
   facts: FleetFact[];
   aliases: {alias: string; alias_norm: string; kind: string; source_url: string | null; first_seen_at: string; last_seen_at: string}[];
@@ -318,9 +318,6 @@ export const setLegalDemand = (id: string, change: {reason: string} | {release: 
 export const getFleetErasures = (): Promise<{erasures: FleetErasure[]}> => getFleet('erasures');
 export const postEraseReceipt = (id: string, store: string, removed: number): Promise<unknown> => postFleet(`erasures/${encodeURIComponent(id)}/receipt`, {store, removed});
 
-/** True when a vessel can appear on public pages (server/fleet/display.ts): active, listed and no removal request (Q15). */
-export const vesselIsPublic = (v: {status: string; profile_status: string; removal_requested_at: string | null}): boolean =>
-  v.status === 'active' && v.profile_status === 'listed' && !v.removal_requested_at;
 /** A source URL as a link target: plain https only (an admin:<id> source is never a link). */
 export function httpsUrl(url: unknown): string | null {
   if (typeof url !== 'string' || !url.startsWith('https://')) return null;

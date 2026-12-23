@@ -4,9 +4,9 @@
 // It redirects only to the vessel's own stored https URL: nothing in the request
 // (`url=`, `next=`, any other parameter, a header) can choose or change the
 // target, so the route is no open redirect. `t` picks which stored URL and `p`
-// only labels the placement in the count. Unknown slug, a vessel that is not
-// public (display.ts publicVesselSql: `status='active'`, `profile_status='listed'`,
-// no removal request), no written yes of its owner (K-17), no URL for `t`, a stored URL that is not plain https, or one that no
+// only labels the placement in the count. Unknown slug, a vessel that has
+// no page now (display.ts hasPageSql: hidden, sold, removed, or no written yes of its
+// owner that names it), no URL for `t`, a stored URL that is not plain https, or one that no
 // current displayable fact (display.ts displayableLink: exact value, field, rights,
 // confidence, not AIS, not superseded) still supports → 404. UTM tags are appended, keeping every existing
 // parameter (and any utm_* already there) as stored.
@@ -20,7 +20,7 @@ import type {Context} from 'hono';
 import {json} from '../http.ts';
 import {recordFleetClick} from '../analytics.ts';
 import {waitUntil} from '../routes/util.ts';
-import {publicVesselSql, safeTarget, displayableLink, writtenYes, type FactRow} from './display.ts';
+import {hasPageSql, safeTarget, displayableLink, type FactRow} from './display.ts';
 import type {AppEnv, Env} from '../env.ts';
 
 export const TARGETS = ['booking', 'website'] as const;
@@ -62,10 +62,9 @@ export async function fleetGo(c: Context<AppEnv>, now: () => Date = () => new Da
   const target = t as Target;
   const placement: Placement = p && (PLACEMENTS as readonly string[]).includes(p) ? p as Placement : 'other';
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
-  const vessel = await env.DB.prepare(`SELECT id,region,website,booking_url FROM fleet_vessels
-    WHERE slug=? AND ${publicVesselSql()}`).bind(slug).first<VesselLink>();
+  const vessel = await env.DB.prepare(`SELECT v.id,v.region,v.website,v.booking_url FROM fleet_vessels v WHERE v.slug=? AND ${hasPageSql()}`).bind(slug).first<VesselLink>();
   // No boat has a page without its owner's written yes (K-17), so an old saved link to its site answers as an unknown boat's does.
-  if (!vessel || !await writtenYes(env.DB, vessel.id)) return NOT_FOUND();
+  if (!vessel) return NOT_FOUND();
   // The profile's rule, applied again at click time: the stored URL must still be backed by a
   // current, displayable fact for the same field carrying exactly that value. An old link whose
   // fact was superseded or never qualified answers 404 and counts nothing.

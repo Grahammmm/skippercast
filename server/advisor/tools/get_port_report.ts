@@ -18,6 +18,7 @@ import type {LandingReport} from '../answers/confidence.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
 // TA-I1: the verified/unverified contract (05 § Verification) is shared with get_trips.
 import {publicBoat} from '../intake/skippers.ts';
+import {fleetSettings} from '../../fleet/settings.ts';
 // TA-A1: the day's answer.
 import {dailyAnswer, landingUnavailableText} from '../answers/reports.ts';
 import {t} from '../strings.ts';
@@ -55,7 +56,7 @@ export const getPortReport: AdvisorTool = {
     const rows = await publishedReports(ctx.db, {port, from: since, to: today, limit: MAX_SKIPPER_REPORTS, order: 'published'});
     const skipper = rows.map(r => ({
       date: r.report_date, day: weekday(r.report_date), age: ago(today, r.report_date),
-      ...publicBoat({name: r.boat_name, slug: r.boat_slug, verified: Boolean(r.verified)}),
+      ...publicBoat({name: r.boat_name, slug: r.boat_slug, verified: Boolean(r.verified), page: Boolean(r.has_page) && fleetSettings(ctx.env).enabled}),
       trip_type: r.trip_type, anglers: r.anglers, counts: counts(r.counts_json),
     }));
 

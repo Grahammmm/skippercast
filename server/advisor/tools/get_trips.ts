@@ -11,6 +11,7 @@ import {addDays, localDate} from '../answers/time.ts';
 // TA-I1: only verified boats are listed (05 § Verification); the door's boat endpoints read only those.
 import {boatTripTypes, verifiedBoatCount, verifiedBoats} from '../data/records.ts';
 import {t} from '../strings.ts';
+import {fleetSettings} from '../../fleet/settings.ts';
 
 export const TRIP_TYPE_DAYS = 60, MAX_BOATS = 12;
 
@@ -28,7 +29,7 @@ export const getTrips: AdvisorTool = {
     const types = await boatTripTypes(ctx.db, {boatIds: boats.map(b => b.id), since, today});
     const list = boats.map(b => ({
       name: b.name, landing: b.landing, booking_url: b.booking_url && /^https:\/\//.test(b.booking_url) ? b.booking_url : null,
-      boat_page: `{{link:boat:${b.slug}}}`, trip_types: types.filter(t => t.boat_id === b.id).map(t => t.trip_type), last_report: b.last_report,
+      boat_page: b.has_page && fleetSettings(ctx.env).enabled ? `{{link:boat:${b.slug}}}` : null, trip_types: types.filter(t => t.boat_id === b.id).map(t => t.trip_type), last_report: b.last_report,
     }));
     const few = list.length < 2;
     // RF1300-6: a full list counts the verified boats left out, so none drop off silently.

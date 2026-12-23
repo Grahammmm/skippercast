@@ -93,9 +93,9 @@ function records(kind, having, place, documented) {
   const {sql, db, close} = opened(empty ??= backup(advisorDatabase().sql));
   // Their owner said yes in writing, so a page that is missing was taken away by the erase. He has a third boat, so his own row never goes.
   insert(sql, 'fleet_operators', {id: 'owner-of-both', region: 'CA', slug: 'owner-of-both', name: 'Example Charters', consent_status: 'content-sharing', consent_scope_json: WRITTEN_YES, consent_recorded_by: 'x', consent_recorded_at: T0, ...times});
-  insert(sql, 'fleet_vessels', {id: id32('boat c'), operator_id: 'owner-of-both', region: 'CA', slug: 'third-example', name: 'Third Example', name_norm: 'THIRDEXAMPLE', port_id: 'morro-bay', profile_status: 'hidden', ...seen, ...times});
+  insert(sql, 'fleet_vessels', {id: id32('boat c'), operator_id: 'owner-of-both', page_yes_operator_id: 'owner-of-both', region: 'CA', slug: 'third-example', name: 'Third Example', name_norm: 'THIRDEXAMPLE', port_id: 'morro-bay', profile_status: 'hidden', ...seen, ...times});
   for (const [i, b] of BOATS.entries()) {
-    insert(sql, 'fleet_vessels', {id: b.id, operator_id: 'owner-of-both', region: 'CA', slug: b.slug, name: b.name, name_norm: norm(b.name), port_id: 'morro-bay', vessel_class: 'six-pack', uscg_doc: i && !documented ? null : b.doc, profile_status: 'listed', ...seen, ...times});
+    insert(sql, 'fleet_vessels', {id: b.id, operator_id: 'owner-of-both', page_yes_operator_id: 'owner-of-both', region: 'CA', slug: b.slug, name: b.name, name_norm: norm(b.name), port_id: 'morro-bay', vessel_class: 'six-pack', uscg_doc: i && !documented ? null : b.doc, profile_status: 'listed', ...seen, ...times});
     insert(sql, 'fleet_vessel_facts', {id: id32('length' + i), vessel_id: b.id, field: 'length_ft', value_json: '40', value_key: 'k', source_id: 's', source_url: 'https://example.com/x', method: 'page', confidence: 1, rights: 'facts-only', retrieved_at: T0, ...seen});
     if (!i || documented) byDocument(sql, i);
   }

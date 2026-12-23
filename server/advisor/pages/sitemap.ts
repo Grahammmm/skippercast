@@ -1,7 +1,7 @@
 // GET /sitemap-advisor.xml (08 § Public pages; TA-W1): the port pages of the
 // active regions, every species page, the two lists of them and the verified boats' pages, each in
 // English with its Spanish alternate, generated from D1 on request (the route
-// caches it for an hour). Served while the advisor or PUBLIC_PAGES_ENABLED is on (pagesGate);
+// caches it for an hour, but never with the boats in it). Served while the advisor or PUBLIC_PAGES_ENABLED is on (pagesGate);
 // robots.txt names it under the same switch. Only pages that answer 200 are listed.
 import {SPECIES_PAGE_KEYS} from './species.ts';
 import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
@@ -21,9 +21,9 @@ export const SITEMAP_PATH = '/sitemap-advisor.xml';
 const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b WHERE b.fleet_vessel_id=v.id AND b.status='verified')";
 
 /**
- * The sitemap's page paths: active ports, species, and, with `fleet` (FLEET_ENABLED), the boats' pages, all together in alphabetical order: verified advisor boats
+ * The sitemap's page paths: active ports, species, and, with `fleet` (FLEET_ENABLED), the boats' pages, in the order of their addresses. (The rule that captains stand in the order of their names is about lists that visitors see; only search engines read this one.) Verified advisor boats
  * (only with `advisor`, because their addresses answer 404 while it is off) and the registry profiles that may be
- * indexed. Both kinds only with the owner's written yes on record, as the page itself (display.ts writtenYesSql). With `advisor` on, a vessel a verified advisor boat links to is left out (that
+ * indexed. Both kinds only while the boat has a page (display.ts hasPageSql). With `advisor` on, a vessel a verified advisor boat links to is left out (that
  * boat's page is the main one and the registry page is noindex); with it off the boat's page
  * answers 404 and the registry page is indexable, so the linked vessel is listed.
  * `places` (PUBLIC_PAGES_ENABLED only) adds the English-only place pages.

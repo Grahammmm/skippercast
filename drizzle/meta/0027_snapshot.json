@@ -4795,6 +4795,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "page_yes_operator_id": {
+          "name": "page_yes_operator_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

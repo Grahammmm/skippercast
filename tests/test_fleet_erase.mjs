@@ -35,7 +35,7 @@ const insert = (sql, table, row) => sql.prepare(`INSERT INTO ${table}(${Object.k
 /** One row at least in every table for a boat, the way its writer stores it. */
 function fill(sql, b) {
   const n = b === A ? 'a' : 'b', times = {created_at: T0, updated_at: T0}, seen = {first_seen_at: T0, last_seen_at: T0}, season = b === A ? '2026' : '2025';
-  insert(sql, 'fleet_vessels', {id: b.id, region: 'CA', slug: b.slug, name: b.name, name_norm: b.norm, operator_id: OP, port_id: 'morro-bay', vessel_class: 'six-pack', uscg_doc: b.doc, state_reg: b.reg, hull_id: b.hin,
+  insert(sql, 'fleet_vessels', {id: b.id, region: 'CA', slug: b.slug, name: b.name, name_norm: b.norm, operator_id: OP, page_yes_operator_id: OP, port_id: 'morro-bay', vessel_class: 'six-pack', uscg_doc: b.doc, state_reg: b.reg, hull_id: b.hin,
     call_sign: b.cs, mmsi: b.mmsi, website: `https://${b.slug}.example.com/`, profile_status: 'listed', ...seen, ...times});
   insert(sql, 'fleet_vessel_facts', {id: id32('fact' + n), vessel_id: b.id, field: 'mmsi', value_json: JSON.stringify(b.mmsi), value_key: 'k', source_id: 'operator-site', source_url: `https://example.com/${b.slug}.html`, method: 'page', confidence: 1, rights: 'facts-only', retrieved_at: T0, ...seen});
   insert(sql, 'fleet_aliases', {vessel_id: b.id, alias_norm: b.alias.replace(' ', '').toUpperCase(), alias: b.alias, kind: 'former-name', ...seen});
@@ -621,6 +621,8 @@ test('third review, 3: while a restored boat is hidden the publishing cron refus
   assert.deepEqual((await barredPosts(db)).filter(p => p.startsWith('held')).sort(), Object.keys(before)); assert.ok(!(await barredPosts(db)).includes('other'));
   const [line] = (await listErasures(db, NOW)).erasures, store = line.stores.find(s => s.store === 'hidden-boat');
   assert.deepEqual([...store.posts].sort(), Object.keys(before)); assert.match(storeState(store, at => at), /^waits for the lawyer.*Posts that name it are not published \(held-/);
+  assert.equal((await call(site.env, 'GET', '/media/post/other/daily.jpg')).status, 404, 'it is made with a photo of boat B, which is hidden (K-26)');
+  sql.prepare("UPDATE advisor_posts SET media_json='[]' WHERE id='other'").run();
   assert.deepEqual([(await call(site.env, 'GET', '/media/post/other/daily.jpg')).status, (await call(site.env, 'GET', '/media/post/held-2/daily.jpg')).status], [200, 404], 'nor is its picture');
   const now = await call(site.env, 'POST', '/api/admin/posts/held-1/publish', {}); assert.equal(now.status, 409, JSON.stringify(now.body)); assert.deepEqual(row('held-1'), before['held-1'], 'nor does "post now" touch it');
   await cron(); assert.equal(site.out.length, 1); assert.equal(new Set((await listErasures(db, NOW)).erasures[0].stores[0].posts).size, 6);
@@ -966,7 +968,7 @@ const weak = sql => { const get = (table, id, column) => sql.prepare(`SELECT ${c
 
 test('seventh review, 1: with nothing confirmed the boat loses only what its id, document or hull number proves, is shown nowhere, and each number is named until he confirms it', {skip}, async () => {
   const {sql, db, bucket} = setup(), e = env(db, bucket), C = id32('c'), before = weak(sql), shown = async slug => (await call(e, 'GET', `/boats/${slug}`)).status;
-  boat(sql, C, A.name, {slug: 'sea-example-3', state_reg: A.reg, profile_status: 'listed', operator_id: OP}); radio(sql, 'WA', A.mmsi); radio(sql, 'CA', '366999080', {ais_call_sign: A.cs});
+  boat(sql, C, A.name, {slug: 'sea-example-3', state_reg: A.reg, profile_status: 'listed', operator_id: OP, page_yes_operator_id: OP}); radio(sql, 'WA', A.mmsi); radio(sql, 'CA', '366999080', {ais_call_sign: A.cs});
   insert(sql, 'advisor_posts', {id: 'daily-1', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `${A.name} did well`, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
   assert.equal(await shown('sea-example-3'), 200);
   const out = await erase(e, A, NOW, []), id = out.value.id; assert.equal(out.status, 'ok');

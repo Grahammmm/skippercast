@@ -27,7 +27,7 @@ export const readCountBoard: AdvisorTool = {
       return {result: {read: false, reason: error instanceof MediaTooLarge ? 'the photo is too large; offer send_upload_link' : 'photo reading is unavailable; ask them to text the numbers'}};
     }
     if (!decideReadingUsable(reading)) return {result: {read: false, reason: 'unreadable; ask for a clearer shot or the numbers as text'}};
-    const draft = await draftActions({db: ctx.db, settings: ctx.settings, contact: ctx.contact, boat, messageId: ctx.message.id, language: ctx.language, now: ctx.now,
+    const draft = await draftActions({env: ctx.env, db: ctx.db, settings: ctx.settings, contact: ctx.contact, boat, messageId: ctx.message.id, language: ctx.language, now: ctx.now,
       fields: draftFromBoard(reading, ctx.contact, boat, ctx.now), source: 'count-board', mediaId: row.id});
     return {result: {read: true, report_id: draft.reportId, updated_existing: draft.edited, note: 'The system has texted the draft and the confirmation question. Add one short line at most.'}, actions: draft.actions};
   },

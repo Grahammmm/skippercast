@@ -44,29 +44,40 @@ export const YES_STATUSES = ['content-sharing', 'partner'] as const;
 const listed = (values: readonly string[]): string => values.map(v => `'${v}'`).join(',');
 
 /**
- * SQL condition on the operator `o`: the owner said yes in writing to a page for the boat, and has not taken it back (K-17, K-26). All of it
- * must be on record: the status, `profile` in the scope, `written_on` (a real day, not after the day it was recorded), `written_how`, and who
- * recorded it. The admin form (server/fleet/admin/operators.ts) writes them.
+ * SQL condition on the operator `o`: he said yes in writing to a page, and has not taken it back (K-17, K-26). All of it must be on record,
+ * and whatever is unclear is a no: the status, a scope that is a list with `profile` in it, `written_on` (a real day, not after the day it was
+ * recorded, itself a real one), `written_how`, and who recorded it. Which boats he meant stands on the boats (hasPageSql). The admin form
+ * (server/fleet/admin/operators.ts) writes them.
  */
-export const writtenYesSql = (o = 'o'): string => { const day = `json_extract(${o}.consent_scope_json,'$.written_on')`; return `${o}.consent_status IN (${listed(YES_STATUSES)}) AND ${o}.consent_revoked_at IS NULL AND ${o}.consent_recorded_by IS NOT NULL
-  AND CASE WHEN json_valid(${o}.consent_scope_json) THEN ${day} GLOB '20[0-9][0-9]-[01][0-9]-[0-3][0-9]' AND date(${day})=${day} AND ${day}<=substr(${o}.consent_recorded_at,1,10)
-    AND json_extract(${o}.consent_scope_json,'$.written_how') IN (${listed(WRITTEN_HOW)}) AND EXISTS (SELECT 1 FROM json_each(${o}.consent_scope_json,'$.scope') WHERE value='profile') END`; };
+const writtenYesSql = (o: string): string => { const day = `json_extract(${o}.consent_scope_json,'$.written_on')`, recorded = `substr(${o}.consent_recorded_at,1,10)`; return `${o}.consent_status IN (${listed(YES_STATUSES)}) AND ${o}.consent_revoked_at IS NULL
+  AND trim(${o}.consent_recorded_by,' '||char(9,10,13))<>'' AND date(${recorded})=${recorded}
+  AND CASE WHEN json_valid(${o}.consent_scope_json) THEN ${day} GLOB '20[0-9][0-9]-[01][0-9]-[0-3][0-9]' AND date(${day})=${day} AND ${day}<=${recorded}
+    AND json_extract(${o}.consent_scope_json,'$.written_how') IN (${listed(WRITTEN_HOW)})
+    AND json_type(${o}.consent_scope_json,'$.scope')='array' AND EXISTS (SELECT 1 FROM json_each(${o}.consent_scope_json,'$.scope') WHERE value='profile') END`; };
 
-/** SQL: this vessel `v` has a public page now. */
-export const hasPageSql = (v = 'v'): string => `(${publicVesselSql(v)} AND EXISTS (SELECT 1 FROM fleet_operators o WHERE o.id=${v}.operator_id AND ${writtenYesSql()}))`;
+/**
+ * SQL: this vessel `v` has a public page now. The one rule for it (K-26). The page, its form, its links, its pictures, the sitemap, the texts
+ * and the admin's screens all ask this and decide nothing themselves. The boat may be shown, its owner's written yes stands, and that owner's
+ * paper names this boat: `page_yes_operator_id` is the owner it has now. So a boat he gets later has no page, nor has one that he sells on.
+ */
+export const hasPageSql = (v = 'v'): string => `(${publicVesselSql(v)} AND EXISTS (SELECT 1 FROM fleet_operators o WHERE o.id=${v}.operator_id AND o.id=${v}.page_yes_operator_id AND ${writtenYesSql('o')}))`;
 
-/** True when the owner of a public registry vessel said yes in writing to its page. For an advisor boat, ask about the vessel it is linked to. */
-export async function writtenYes(db: D1Database, vesselId: string | null): Promise<boolean> {
-  return vesselId !== null && Boolean(await db.prepare(`SELECT 1 AS yes FROM fleet_vessels v WHERE v.id=? AND ${hasPageSql()}`).bind(vesselId).first());
-}
+/** SQL for each write of `operator_id` to fleet_vessels: a boat that goes to another owner leaves the paper of the old one behind, also when it comes back. `next`: the new owner. */
+export const yesAfterMoveSql = (next: string): string => `page_yes_operator_id=CASE WHEN ${next}<>fleet_vessels.page_yes_operator_id THEN NULL ELSE fleet_vessels.page_yes_operator_id END`;
 
-/** SQL: the owner of the texting boat with this id took his yes back, or asked for the page to come down. Then its pictures are not served either. */
-export const takenBackSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id LEFT JOIN fleet_operators o ON o.id=v.operator_id
-  WHERE b.id=${boatId} AND (v.removal_requested_at IS NOT NULL OR o.consent_revoked_at IS NOT NULL))`;
+/** True when this registry vessel has a public page now. */
+export const hasPage = async (db: D1Database, vesselId: string): Promise<boolean> =>
+  Boolean(await db.prepare(`SELECT 1 AS yes FROM fleet_vessels v WHERE v.id=? AND ${hasPageSql()}`).bind(vesselId).first());
 
-/** Moves with every change to a boat or its owner's yes, so a saved site map never lists a page that has come down. */
-export const boatsVersion = async (db: D1Database): Promise<string> =>
-  (await db.prepare("SELECT coalesce((SELECT MAX(updated_at) FROM fleet_operators),'')||coalesce((SELECT MAX(updated_at) FROM fleet_vessels),'') AS v").first<{v: string}>())!.v;
+/** SQL: the texting boat `b` (advisor_boats) has its page at its own address now. */
+export const textingPageSql = (b = 'b'): string => `(${b}.status='verified' AND EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND ${hasPageSql()}))`;
+
+/**
+ * SQL: a picture of the texting boat with this id is not served: the boat stands in the registry and has no page now. A boat that is not in
+ * the registry never has a page; its pictures follow its own yes to photos (advisor/social), as those of no boat do.
+ */
+export const pictureClosedSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b WHERE b.id=${boatId} AND b.fleet_vessel_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=b.fleet_vessel_id AND ${hasPageSql()}))`;
 
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */
 export const FLEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;

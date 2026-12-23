@@ -536,7 +536,7 @@ export interface PageCopy {
   numbersHeading: (port: string) => string; numbersNote: string; gustName: string; seasName: string;
   warningsHeading: string; warningsNone: string; warningsChecked: (time: string) => string; warningEnds: (time: string) => string;
   draftNote: string; fixLink: string;
-  fix: Record<'question' | 'fixLabel' | 'fixHelp' | 'removeLabel' | 'removeHelp' | 'what' | 'reach' | 'erase' | 'privacy' | 'send' | 'enough' | 'fixSent' | 'removeSent' | 'draftRemoveSent', string>
+  fix: Record<'question' | 'fixLabel' | 'fixHelp' | 'removeLabel' | 'removeHelp' | 'what' | 'reach' | 'erase' | 'privacy' | 'send' | 'enough' | 'gone' | 'fixSent' | 'removeSent' | 'draftRemoveSent', string>
     & {title: (boat: string) => string; back: (boat: string) => string; faults: Record<'kind' | 'what' | 'long', string>};
   
   sourceChecked: (host: string, date: string) => string; sourceUpdated: (date: string) => string; questionsHeading: string;
@@ -737,6 +737,7 @@ const PAGES_EN: PageCopy = {
     fixSent: 'Thank you. We will deal with this within 24 hours.',
     removeSent: 'Your page is down. It stays down unless we put it back by hand. The boat is still in our records.',
     draftRemoveSent: 'Noted. This page stays unpublished. The boat is still in our records.',
+    gone: 'If you just asked us to remove it, it is down.',
     faults: {kind: 'Choose “Fix something” or “Remove this page”.', what: 'Tell us what should change.', long: 'That text is too long. Please shorten it.'},
   },
   sourceChecked: (host, date) => `${host}, checked ${date}`, sourceUpdated: date => `source updated ${date}`, questionsHeading: 'Common questions',
@@ -939,6 +940,7 @@ const PAGES_ES: PageCopy = {
     fixSent: 'Gracias. Lo atenderemos en 24 horas.',
     removeSent: 'Tu página ya no está publicada. Solo vuelve si nosotros la ponemos a mano. El barco sigue en nuestros registros.',
     draftRemoveSent: 'Anotado. Esta página queda sin publicar. El barco sigue en nuestros registros.',
+    gone: 'Si nos acabas de pedir que la quitemos, ya no está publicada.',
     faults: {kind: 'Elige “Corregir algo” o “Quitar esta página”.', what: 'Dinos qué hay que cambiar.', long: 'Ese texto es demasiado largo. Acórtalo, por favor.'},
   },
   sourceChecked: (host, date) => `${host}, revisado el ${date}`, sourceUpdated: date => `fuente actualizada el ${date}`, questionsHeading: 'Preguntas frecuentes',
