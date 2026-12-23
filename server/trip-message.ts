@@ -287,7 +287,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
     case 'restriction':{const line=s.assessment.entrance!.text;return [trip+'.',line,...rest().filter(other=>other!==line)];}
     case 'restriction-out':{
       const line=s.assessment.entrance!.text,told=[line,EN.harbor];
-      return full?[trip+'.',line,EN.harborOut,...rest().filter(other=>!told.includes(other))]:[line,EN.harborOut,...against(s,room,nws,[...told,cannot(s)])];
+      return full?[trip+'.',line,EN.harborOut,...rest().filter(other=>!told.includes(other))]:[line,EN.harborOut,...against(s,room,nws,[...told,cannot(s)]),...unwatched?[notChecking(s)]:[]];
     }
     case 'could-not-check':{
       // An hour over a limit is said, also when others could not be checked.

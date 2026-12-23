@@ -235,10 +235,11 @@ test('what may never go is in every text, and the full form has all of it', () =
     has(LONG_LINK, 'the link');
     if (!full) assert.ok(words.startsWith('SkipperCast: ') && words.endsWith(' Reply STOP to end'), label);
     for (const [what, part, less] of against(s)) assert.ok(found(words, part) >= 0 || !full && m.dropped.includes(less), `${label}\n${what}: ${part}\n${words}`);
+    if (s.warningsOnly || numbersOnly) has("We aren't checking your limits", 'nothing is judged');
     // The example on the water names neither the trip nor the call: he is out there.
     if (full || kind !== 'restriction-out') {
       has('Wed Oct 13, ' + (['kayak', 'shore', 'dive', 'charter'].includes(s.trip.travel_mode) ? '' : 'off ') + 'Point Estero', 'the trip');
-      if (s.warningsOnly || numbersOnly) has("We aren't checking your limits", 'nothing is judged');
+      if (s.warningsOnly || numbersOnly) { /* said above */ }
       else if (call.result === null) has(kind === 'could-not-check' && !full ? 'Treat this trip as unchecked' : CANNOT, 'why there is no result');
       else { has({within: 'WITHIN', until: 'WITHIN', 'until, above': 'WITHIN', 'until, then above': 'WITHIN', close: 'CLOSE', 'close, above': 'CLOSE', above: 'ABOVE'}[call.result === 'above' ? 'above' : result], 'the result');
         if (!call.blocks.includes('unchecked')) for (const key of hourly[result]) has('about ' + clock(given.night ? NIGHT_TRIP.hours[key] : DAY_TRIP.hours[key]), 'its hour');
@@ -312,6 +313,9 @@ test('could not check: why, which hours, and an hour over a limit is still said'
   assert.match(text({at: {10: {wind: null}, 11: {sea: null}}, alertsRead: false}), /: no forecast for 10-11am and we can't read the NWS alerts\. Treat/);
   assert.match(text({alertsRead: false}), /: we can't read the NWS alerts\. Treat/);
   assert.match(text({at: {9: {wind: 15}, 10: {wind: null}}}), /check all of Sat Apr 3.*ABOVE your limits from about 9am: wind 15 kt \(yours 12\)\. Not checked: 10am\. Read the NWS/);
+  const out = tripMessage('restriction-out', state({warningsOnly: true, ...RESTRICTED, out: true}), {said: state({warningsOnly: true})});
+  assert.match(out.text, /RESTRICTS boats 20 ft or less at Morro Bay \(yours 18\)\. Call Harbor Patrol or VHF 16 before coming in\. We aren't checking your limits\. skippercast/);
+  for (const words of both(out)) assert.equal(words.split("We aren't checking your limits").length, 2);
   assert.match(tripMessage('could-not-check', state({warningsOnly: true, alertsRead: false})).text, /we could NOT check official warnings for Sat Apr 3.*We aren't checking your limits\. Read/);
   assert.match(tripMessage('evening', state({warningsOnly: true, alertsRead: false})).text, /Could not check this trip: we can't read the NWS alerts\./); assert.doesNotMatch(tripMessage('evening', state({warningsOnly: true, alertsRead: false})).full, /has no warning/);
   const held = tripMessage('evening', state({warningsOnly: true, ...RESTRICTED})); assert.match(held.text, /1pm\. ENTRANCE: Coast Guard 2pm RESTRICTS/); assert.match(held.full, /As of 6pm, NWS has no warning[^]*ENTRANCE/);
