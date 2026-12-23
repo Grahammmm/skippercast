@@ -5,11 +5,8 @@ import {headersFile} from '../server/security-headers.ts';
 import {buildClient,advisorAssetPaths} from './client-build.mjs';
 import {fileURLToPath} from 'node:url';
 import {readBuildRevision} from './build-revision.mjs';
-import {attachGuest,sha256} from '../release/rebuild-a/attach-guest.mjs';
-import {addChartNames} from './guest-chart-names.mjs';
-import {addGuestEditions} from './guest-editions.mjs';
-import {addGuestBrand} from './guest-brand.mjs';
-import {addGuestBoats} from './guest-boats.mjs';
+import {sha256} from '../release/rebuild-a/attach-guest.mjs';
+import {addGuest,guestDigest,stagedGuestDigest} from './guest-build-id.mjs';
 
 // One build at a time in this folder, from the first file to the last. Two would mix their files, also between a check and
 // the write after it.
@@ -29,7 +26,7 @@ const deployment=JSON.parse(await readFile('deployments/production.json','utf8')
 // from their stable paths via SHELLS.
 // S4-48: the checkout's commit, read once here (never by the Worker); separate from the client content hash.
 const buildRevision=readBuildRevision(fileURLToPath(new URL('..',import.meta.url)));
-const {buildId,shells,manifest,made:client}=await buildClient({root:'dist',out:'dist/client',headers:headersFile()});
+const {buildId,shells,manifest,made:client,guest}=await buildClient({root:'dist',out:'dist/client',headers:headersFile(),guestDigest:stagedGuestDigest});
 // What this build made, for attachGuest: it refuses any other bytes.
 const made=Object.fromEntries(Object.entries(client).map(([name,text])=>['client/'+name,sha256(text)]));
 // FE-01 and FE-61: the site's shells (dist/landing.html at /, dist/app.html at /map;
@@ -51,10 +48,8 @@ const {outputFiles:[worker]}=await build({entryPoints:['server/index.ts'],outfil
   define:{REGIONS:JSON.stringify(regions),DEPLOYMENT:JSON.stringify(deployment),SHELLS:JSON.stringify(shells),BUILD_ID:JSON.stringify(buildId),ADVISOR_ASSETS:JSON.stringify(advisorAssets),NOT_FOUND_HTML:JSON.stringify(notFoundHtml),BUILD_REVISION:JSON.stringify(buildRevision)},sourcemap:false});
 made['server/index.js']=sha256(worker.contents);
 await mkdir('dist/server');await writeFile('dist/server/index.js',worker.contents);
-await attachGuest('dist',made);
-await addChartNames('dist');
-await addGuestEditions('dist');
-await addGuestBrand('dist');
-await addGuestBoats('dist');
+await addGuest('dist',made);
+// The id must name the guest app that is really here.
+if(await guestDigest('dist')!==guest)throw Error('The guest app differs from the one in the build id');
 console.log(`Built shared regional Worker and public assets (build ${buildId}).`);
 
