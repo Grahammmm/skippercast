@@ -520,6 +520,26 @@ async function answers(page: Page, v2: V2) {
   return {close, open, start, end, status, trips, who, deleted: say('alerts.status.deleted', 'en')};
 }
 
+/** Holds the reload the app plans after an account's deletion, which a slow computer would lose a race against. */
+async function holdReload(page: Page) {
+  await page.evaluate(() => {
+    const held = new Map<unknown, () => void>(), later = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms !== 1200 || !String(run).includes('reload')) return later(run, ms, ...rest);
+      const id = later(() => {}, 1);
+      held.set(id, run);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (id?: number) => { held.delete(id); clear(id); };
+    Object.assign(window, {heldReloads: held});
+  });
+  type Held = {heldReloads: Map<number, () => void>};
+  return {
+    planned: () => page.evaluate(() => [...(window as unknown as Held).heldReloads.keys()]),
+    release: () => page.evaluate(() => { for (const run of (window as unknown as Held).heldReloads.values()) run(); }),
+  };
+}
+
 // Every request, by its answer, by where the sheet is when the answer comes: what he sees, once.
 for (const request of ['save', 'trip', 'account'] as const) for (const ok of [true, false]) for (const at of ['open', 'closed', 'closed and open again'] as const) {
   test(`one answer: ${{save: 'Save', trip: "a trip's deletion", account: "the account's deletion"}[request]}, ${ok ? 'yes' : 'no'}, sheet ${at}`, async ({page, v2}) => {
@@ -630,12 +650,16 @@ test('a sheet opened between the account deletion and the reload says it, with t
   const {close, open, start, end, status, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
   await start.account();
   await close();
+  const reload = await holdReload(page);
   await end('account', true);
-  await page.waitForTimeout(500);
+  const [first, ...more] = await reload.planned();
+  expect(first).toBeDefined();
+  expect(more).toEqual([]);
   await open();
   await expect(status).toHaveText(deleted);
-  await page.waitForTimeout(900); // the reload was due by now
-  await expect(status).toHaveText(deleted, {timeout: 1});
+  // The first plan is dropped and its time starts again, so he can read it.
+  await expect.poll(async () => { const now = await reload.planned(); return now.length === 1 && now[0] !== first; }).toBe(true);
+  await reload.release();
   await loaded;
   await open();
   await page.waitForTimeout(300);
@@ -646,8 +670,9 @@ test('a finished account deletion is said once, also when he reloads the page hi
   const {close, open, start, end, status, deleted} = await answers(page, v2);
   await start.account();
   await close();
+  const reload = await holdReload(page);
   await end('account', true);
-  await page.waitForTimeout(200); // ours comes after 1.2 seconds
+  expect(await reload.planned()).toHaveLength(1);
   await page.reload();
   await open();
   await expect(status).toHaveText(deleted);
@@ -661,14 +686,15 @@ test('a finished account deletion is said once, also when he comes back to a pag
   const {close, open, start, end, status, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
   await start.account();
   await close();
+  const reload = await holdReload(page);
   await end('account', true);
-  await page.waitForTimeout(200);
   // He leaves and comes back before our reload: the kept page goes on where it was.
   await page.evaluate(() => { for (const kind of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(kind, {persisted: true})); });
   let said = 0;
   await open();
   await page.waitForTimeout(300);
   if (await status.textContent() === deleted) said++;
+  await reload.release();
   await loaded;
   for (let i = 0; i < 2; i++) {
     await open();
