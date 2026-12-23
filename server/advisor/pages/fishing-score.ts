@@ -30,16 +30,28 @@ export function fishingOutlook(ctx: Context, mode: Mode, target?: Target) {
   const warnings = weather.warnings.map(w => ({name: w.event}));
   const storm = weather.thunder || warnings.some(w => /gale|storm|hurricane/i.test(w.name));
   const entrance = !shore && weather.barAt !== undefined;
+  // A missing reading counts as the worst it could be, as in the guest app. Otherwise a day with no forecast scores
+  // higher than the same day with rough seas in it. The day-wide limits below need every hour still to come.
+  const rest = weather.hourly.filter(h => weather.next && h.at >= weather.next.from);
+  const stormUnread = rest.some(h => h.unread.sky);
+  const entranceUnread = !shore && weather.regulated && rest.some(h => h.unread.wind || h.unread.height || h.unread.period);
+  const rideUnread = (at: number) => weather.blocks.some(b => at >= b.from && at <= b.to &&
+    weather.hourly.some(h => h.at >= b.from && h.at <= b.to && (h.unread.wind || h.unread.height || h.unread.period)));
   const hours = weather.hourly.map(h => {
     const result = fishingHour(input, {recent: weather.modelState === 'fresh', checked: weather.checked,
       warnings, rows: [h.sample]}, h.at / 1000);
+    // No local surf forecast exists for shore and pier, so nothing went missing there.
+    const {unread} = h, gap = (unread.wind ? weights.windPoints : 0) + (result.visibility ? 0 : weights.visibilityPoints[0]!) +
+      (shore ? 0 : (unread.height ? weights.seaPoints : 0) + (unread.height || unread.period ? weights.longSwellPoints : 0));
+    const penalty = Math.min(weights.penaltyMax, result.cost + gap);
     // Local vetoes can only lower the shared result. A code for fog
     // cannot tell us a distance, and offshore waves are not local surf.
-    const cap = Math.min(result.cap, storm || h.thunder ? weights.warningCap :
-      entrance || h.rough || h.fog ? weights.advisoryCap :
+    const cap = Math.min(result.cap, storm || h.thunder || stormUnread || unread.sky ? weights.warningCap :
+      entrance || h.rough || h.fog || entranceUnread || rideUnread(h.at) ? weights.advisoryCap :
       h.limited || h.comfort === null ? weights.unknownCap : 10);
-    return {at: h.at, value: Math.min(cap, result.score), light: result.light, water: result.tide,
-      penalty: result.cost, recent: result.reports, cap, tide: result.hasTide, partial: result.partial};
+    const value = Math.max(0, Math.min(cap, result.base + result.tide + result.light + result.reports - penalty));
+    return {at: h.at, value: Math.round(value * 10) / 10, light: result.light, water: result.tide,
+      penalty, recent: result.reports, cap, tide: result.hasTide, partial: result.partial || stormUnread || entranceUnread || rideUnread(h.at)};
   });
   // Use the lower hour in the two-hour facts block. After 6 pm keep a
   // dated summary of the last block, never a new trip suggestion.
