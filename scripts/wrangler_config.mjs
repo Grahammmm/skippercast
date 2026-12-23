@@ -194,7 +194,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ)};
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ)};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }
