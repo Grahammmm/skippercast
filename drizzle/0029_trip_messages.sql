@@ -12,7 +12,8 @@ CREATE TABLE `trip_message` (
 	`email_id` text,
 	`text_id` text,
 	`segments` integer NOT NULL,
-	`found` text NOT NULL
+	`found` text NOT NULL,
+	`sending` integer
 );
 --> statement-breakpoint
 CREATE INDEX `trip_message_owner` ON `trip_message` (`owner`,`at`);--> statement-breakpoint

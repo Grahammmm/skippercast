@@ -2,7 +2,7 @@
 import {Hono} from 'hono';
 import {earlyForecasts, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {stoppedRecord} from '../trip-page.ts';
-import {plugs} from '../trip-plugs.ts';
+import {membership} from '../trip-members.ts';
 import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
@@ -67,9 +67,9 @@ trips.delete('/api/trips', async c => {
   const {id} = await body(c.req.raw); if (typeof id !== 'string' || !id || id.length > 64) throw new ClientError('trip id required');
   // Removing a trip that is still ahead stops its watch: that leaves the record the owner is told from, written after the trip's older events go.
   const row = await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner).first<TripRow>();
-  // One that a member has not been told of yet stays too: he stopped the watch and removed the trip right after.
-  const stopped = row ? await stoppedRecord(c.env, row, Date.now()) : null;
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)').bind(id, owner), d.prepare('DELETE FROM alert_events WHERE trip_id=? AND owner=?' + (plugs.memberOf ? " AND NOT (kind='stopped' AND status='pending')" : '')).bind(id, owner), ...stopped ? [stopped] : [], d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(id, owner)]); return json({deleted: true});
+  // One that a member has not been told of yet stays too: he stopped the watch and removed the trip right after. If nobody can say whether he is one, it stays: that harms nobody.
+  const now = Date.now(), stopped = row ? await stoppedRecord(c.env, row, now) : null, untold = await membership(c.env, owner, now).then(Boolean, () => true);
+  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)').bind(id, owner), d.prepare('DELETE FROM alert_events WHERE trip_id=? AND owner=?' + (untold ? " AND NOT (kind='stopped' AND status='pending')" : '')).bind(id, owner), ...stopped ? [stopped] : [], d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(id, owner)]); return json({deleted: true});
 });
 trips.post('/api/events/ack', async c => {
   const owner = c.var.owner, d = db(c.env);

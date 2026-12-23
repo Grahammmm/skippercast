@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c5f83dcb-95ed-45f5-87ce-efe3a9a9592a",
+  "id": "ef1a7e09-c5a4-406b-b13e-57216e8ac637",
   "prevId": "26540a7a-0894-48ea-96b1-def18e31ee8c",
   "tables": {
     "advisor_boats": {
@@ -5048,6 +5048,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "sending": {
+          "name": "sending",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

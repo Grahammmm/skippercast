@@ -63,12 +63,13 @@ export const receipts=sqliteTable('delivery_receipts',{
 },t=>[index('receipt_event').on(t.eventId)]);
 // 0029: what members are told (server/trip-members.ts). A row is one try at one message, written before it is sent. push, email and text are
 // 'open' (handed over, no answer yet), 'accepted', 'failed', 'held' (a text that waits for 5 am) or null (not by this way). email_id and text_id are the
-// provider's own ids, for its receipts; no number and no address is kept here. found: what the message was built from, JSON. prune leaves these rows alone.
+// provider's own ids, for its receipts; no number and no address is kept here. sending: epoch ms, since when a check hands it over; null once the answers are
+// written, or if there is nothing to hand over. found: what the message was built from, JSON. prune leaves these rows alone.
 export const tripMessages=sqliteTable('trip_message',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),
   key:text('key').notNull(),try:integer('try').notNull(),kind:text('kind').notNull(),at:integer('at').notNull(),
   push:text('push'),email:text('email'),text:text('text'),emailId:text('email_id'),textId:text('text_id'),
-  segments:integer('segments').notNull(),found:text('found').notNull(),
+  segments:integer('segments').notNull(),found:text('found').notNull(),sending:integer('sending'),
 },t=>[index('trip_message_owner').on(t.owner,t.at),index('trip_message_trip').on(t.tripId),index('trip_message_text').on(t.textId),index('trip_message_email').on(t.emailId)]);
 // 0029: what a missed evening or morning message brings, once for each apology and in the same transaction as its row. K-12 acts on it and fills done_at.
 export const tripRemedies=sqliteTable('trip_remedy',{
