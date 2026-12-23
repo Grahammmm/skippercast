@@ -224,6 +224,7 @@ export interface ConsumerDeps {
   channelFor?: (env: Env, contact: AdvisorContactRow) => OutboundChannel; // per-contact adapter; server/index.ts passes channels/index.ts channelFor
   sleep?: (ms: number) => Promise<void>; // the gap between split chunks; default setTimeout
   handler?: Handler;                // default: warmUpHandler; server/index.ts, inbound.ts and the web route pass engineHandler (TA-E1)
+  hold?: boolean;                   // set by the consumer: the 911 text waits for the relay, so every later text of the turn does too (AGE-6621)
   turnTimeoutMs?: number;           // hard stop per message; default 45 s (01 § request flow)
   // TA-C4: media download before the handler (server/advisor/media.ts).
   fetchMediaByRef?: (ref: string, channel: string, env: Env) => Promise<Response>; // default: the receiving adapter's fetchMediaByRef

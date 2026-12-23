@@ -507,6 +507,97 @@ dbTest('the 911 text goes before anything else, and no delivery gives it up whil
   assert.deepEqual(await held('Our boat is sinking', 'down'), [[], [help]]);
 });
 
+// 01 § Idempotency: a held text waits for the cron. The relay may come back right after the turn has read that it is down, and
+// from then on the cron, a second delivery and this turn all send.
+dbTest('while the 911 text waits for the relay, nothing else of its turn goes out before it, whenever the relay comes back', async () => {
+  const DANGER = 'sinkin fast s of moss landing. three kids aboard', AID = 'Stay with the boat.', help = emergency.en;
+  const refuse = () => reply(429, {code: 20001, status: 429}), unsure = () => reply(503, {code: 20500, status: 503});
+  const mac = async known => {
+    const l = line({ADVISOR_CHANNEL: 'bluebubbles'}), over = {channelFor: () => ({...l.adapter, name: 'bluebubbles'})};
+    l.state = value => l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES('advisor.relay',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify({state: value}), iso(l.now));
+    l.tick = (sleep = async () => {}) => quiet(() => releaseHeld(l.env, {...over, sleep, now: () => l.now}));
+    l.turn = (id, attempt = 1) => l.run(id, attempt, over);
+    l.model = async () => answer(AID);
+    if (known) { await l.turn(await l.text('HELP')); l.handset.length = l.tries.length = 0; }
+    /** Run the turn of a danger text while the relay is down, and `back` right after the turn has read that a last time. */
+    l.caught = async (back, body = DANGER) => {
+      const id = await l.text(body);
+      let last = '', read = false;
+      l.state('down');
+      // The held row's status, then the relay's: that is the turn deciding what to do with the held 911 text.
+      l.after = async q => {
+        if (l.out(id).length && last.startsWith('SELECT status FROM advisor_messages') && q.startsWith('SELECT value FROM job_state')) { l.after = null; read = true; l.state('up'); await back?.(id); }
+        last = q;
+      };
+      assert.equal(await l.turn(id), 'ack');
+      assert.ok(read);
+      return id;
+    };
+    return l;
+  };
+  for (const known of [true, false]) {
+    const answers = known ? [AID] : [t('en', 'welcome'), 'Save my number: https://skippercast.com/contact.vcf', AID];
+    // Nothing else sends in that moment, or the cron does, or a second delivery of the message.
+    for (const [name, during, first] of [['nothing', null, []], ['the cron', l => l.tick(), [help]], ['a second delivery', (l, id) => l.turn(id, 2), [help, ...answers]]]) {
+      const l = await mac(known);
+      await l.caught(during && (id => during(l, id)));
+      assert.deepEqual(l.handset, first, name);
+      await l.tick();
+      assert.deepEqual(l.handset, [help, ...answers], name);
+      await l.tick();
+      assert.equal(l.handset.length, 1 + answers.length, `${name}: once`);
+    }
+  }
+
+  // One tick is still handing the 911 text to the relay when the next one starts: that one waits for it.
+  const slow = await mac(true), asked = gate(), go = gate();
+  await slow.caught();
+  slow.twilio = async () => { if (slow.tries.length === 1) { asked.open(); await go.wait; } return null; };
+  const one = slow.tick();
+  await asked.wait;
+  let polls = 0;
+  await slow.tick(async () => { polls++; go.open(); await new Promise(setImmediate); });
+  await one;
+  assert.ok(polls > 0);
+  assert.deepEqual(slow.handset, [help, AID]);
+
+  // The relay refuses it, or may have delivered it: the rest waits for the next tick. After three that may have arrived it goes.
+  for (const [results, wanted] of [[[refuse, refuse], [[help, AID]]], [[refuse, refuse, refuse], [[], [help, AID]]], [[unsure], [[help, AID]]], [[unsure, refuse, refuse, refuse], [[], [help, AID]]], [[unsure, unsure, unsure], [[AID]]]]) {
+    const l = await mac(true);
+    await l.caught();
+    l.twilio = async () => results[l.tries.length - 1]?.() ?? null;
+    for (const texts of wanted) { await l.tick(); assert.deepEqual(l.handset, texts, `${results.map(r => r === refuse ? 429 : 503)}`); }
+  }
+
+  // Refused with nothing else waiting: it is tried again all the same.
+  const alone = await mac(true);
+  await alone.caught(null, 'Our boat is sinking');
+  alone.twilio = async () => alone.tries.length <= 3 ? refuse() : null;
+  await alone.tick();
+  assert.deepEqual(alone.handset, []);
+  await alone.tick();
+  assert.deepEqual(alone.handset, [help]);
+
+  // A text to somebody else about the same message, such as the owner's notice, neither waits for it nor carries it.
+  const owner = await mac(true), about = await owner.caught();
+  owner.sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) SELECT 'owner','other',phone_enc,channel,last_seen_at,created_at,updated_at FROM advisor_contacts").run();
+  owner.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('hi','owner','in','sms','hi','done',?)").run(iso(T0));
+  owner.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) VALUES('notice','owner','out','sms','A photo to review.','held',?,?)").run(about, iso(T0));
+  await owner.tick();
+  assert.deepEqual(owner.handset, ['A photo to review.', help, AID]);
+
+  // It goes down again before the cron gets there, and the person texts STOP: nothing goes out after that.
+  const gone = await mac(true);
+  await gone.caught();
+  gone.state('down');
+  await gone.tick();
+  assert.deepEqual(gone.handset, []);
+  gone.state('up');
+  await gone.post(gone.params('STOP'));
+  await gone.tick();
+  assert.deepEqual(gone.handset, []);
+});
+
 // ---- STOP and the caps ------------------------------------------------------------------------
 
 // 02 § STOP: status stopped, no outbound of any kind.
