@@ -116,7 +116,7 @@ jobs:
       - name: Prove that staging can't publish to the live site
         env:
           SITE: ${{ steps.account.outputs.site }}
-        run: node scripts/staging/prove.mjs feed "$SITE" test
+        run: node scripts/staging/prove.mjs feed "$SITE" test made-up-latest.json
       # Also when the proof fails. Never when an earlier check stopped the job: then this may be another account.
       - name: Take the made-up forecast and its switch away again
         if: always() && (steps.plant.outcome == 'success' || steps.plant.outcome == 'failure')

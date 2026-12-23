@@ -57,7 +57,10 @@ test('no proof without the trip on staging, or when the live site knows the pers
 /** Each site's forecast, one answer after another; the last one stays. */
 function forecasts(here, live) {
   const next = list => list.length > 1 ? list.shift() : list[0];
-  return async url => { const [etag, run_id] = next(url.startsWith(LIVE_SITE) ? live : here); return Response.json({run_id, hours: [1]}, {headers: {ETag: etag}}); };
+  return async (url, {headers}) => {
+    assert.deepEqual(headers, url.startsWith(LIVE_SITE) ? {'If-Match': '*'} : {}, 'the live site is read past its cache, staging as a visitor');
+    const [etag, run_id] = next(url.startsWith(LIVE_SITE) ? live : here); return Response.json({run_id, hours: [1]}, {headers: {ETag: etag}});
+  };
 }
 const quick = {tries: 3, pause: 1};
 
@@ -65,17 +68,20 @@ test('the made-up forecast must be seen on staging and never on the live site', 
   const made = JSON.parse(await plant(forecasts([], [['"a"', 'run-1']]), 5));
   assert.deepEqual(made, {run_id: 'made-up-5', hours: [1]});
   const live = [['"a"', 'run-1']], own = ['"test-x"', 'made-up-5'];
-  assert.match(await feed(SITE, 'test', forecasts([['"live-a"', 'run-1'], own], live), quick), /the live site doesn't/);
-  await assert.rejects(feed(SITE, 'test', forecasts([own], [['"x"', 'made-up-5']]), quick), /THE LIVE SITE SHOWS/);
-  for (const odd of [['"live-x"', 'made-up-5'], ['"test-x"', 'run-1'], ['"x"', 'made-up-5']]) await assert.rejects(feed(SITE, 'test', forecasts([odd], live), quick), /didn't become test/);
+  assert.match(await feed(SITE, 'test', 'made-up-5', forecasts([['"live-a"', 'run-1'], own], live), quick), /the live site doesn't/);
+  await assert.rejects(feed(SITE, 'test', 'made-up-5', forecasts([own], [['"x"', 'made-up-5']]), quick), /THE LIVE SITE SHOWS/);
+  // An earlier run's made-up forecast, still in a cache, is not this one.
+  assert.match(await feed(SITE, 'test', 'made-up-5', forecasts([['"test-w"', 'made-up-4'], own], live), quick), /the live site doesn't/);
+  await assert.rejects(feed(SITE, 'test', undefined, forecasts([own], live), quick), /which made-up run/);
+  for (const odd of [['"test-w"', 'made-up-4'], ['"live-x"', 'made-up-5'], ['"test-x"', 'run-1'], ['"x"', 'made-up-5']]) await assert.rejects(feed(SITE, 'test', 'made-up-5', forecasts([odd], live), quick), /didn't become test/);
 });
 
 test('afterward staging must show the live run again, from the live site', async () => {
   const live = [['"a"', 'run-1'], ['"b"', 'run-2']];
-  assert.match(await feed(SITE, 'live', forecasts([['W/"test-x"', 'made-up-5'], ['W/"live-b"', 'run-2']], live), quick), /live forecast again/);
-  for (const odd of [['"test-x"', 'run-2'], ['"live-a"', 'run-0'], ['"b"', 'run-2']]) await assert.rejects(feed(SITE, 'live', forecasts([odd], [['"b"', 'run-2']]), quick), /didn't become live/);
-  await assert.rejects(feed(SITE, 'live', forecasts([['"live-b"', undefined]], [['"b"', undefined]]), quick), /didn't become live/);
-  await assert.rejects(feed(SITE, 'other', forecasts([], []), quick), /say live or test/);
+  assert.match(await feed(SITE, 'live', undefined, forecasts([['W/"test-x"', 'made-up-5'], ['W/"live-b"', 'run-2']], live), quick), /live forecast again/);
+  for (const odd of [['"test-x"', 'run-2'], ['"live-a"', 'run-0'], ['"b"', 'run-2']]) await assert.rejects(feed(SITE, 'live', undefined, forecasts([odd], [['"b"', 'run-2']]), quick), /didn't become live/);
+  await assert.rejects(feed(SITE, 'live', undefined, forecasts([['"live-b"', undefined]], [['"b"', undefined]]), quick), /didn't become live/);
+  await assert.rejects(feed(SITE, 'other', undefined, forecasts([], []), quick), /say live or test/);
 });
 
 test('it runs against the staging address only', () => {

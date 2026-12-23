@@ -2,10 +2,10 @@
 // Proves on the real staging address what no test on our own computers can (docs/staging.md):
 //   node scripts/staging/prove.mjs trip <address>         a trip saved on staging is there and not on the live site
 //   node scripts/staging/prove.mjs plant <address> <file> writes the live forecast with a made-up run into <file>
-//   node scripts/staging/prove.mjs feed <address> test    staging shows that made-up run, and the live site doesn't
+//   node scripts/staging/prove.mjs feed <address> test <file>  staging shows that very run, and the live site doesn't
 //   node scripts/staging/prove.mjs feed <address> live    staging shows the live site's run again
 // Holds no key. It only reads the live site. The made-up person it signs up on staging is deleted at the end.
-import {writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {LIVE_SITE} from '../../server/staging.ts';
@@ -50,8 +50,10 @@ export async function trip(site, fetcher = fetch, now = Date.now()) {
   return "A person made with a passkey saved a trip on staging and saw it there. The live site doesn't know that person. Both are deleted again.";
 }
 
+// If-Match goes past the live site's edge cache to what is stored (server/feeds.ts `positive`). Staging is asked the
+// way a visitor asks.
 const read = async (url, fetcher) => {
-  const response = await fetcher(url, {signal: AbortSignal.timeout(20_000)});
+  const response = await fetcher(url, {signal: AbortSignal.timeout(20_000), headers: url.startsWith(LIVE_SITE) ? {'If-Match': '*'} : {}});
   if (!response.ok) fail(`${url.startsWith(LIVE_SITE) ? 'the live site' : 'staging'} answered ${response.status} for the forecast`);
   return {from: /^(?:W\/)?"(live|test)-/.exec(response.headers.get('ETag') ?? '')?.[1] ?? 'no mark', forecast: await response.json()};
 };
@@ -59,28 +61,30 @@ export async function plant(fetcher = fetch, now = Date.now()) {
   return JSON.stringify({...(await read(LIVE_SITE + FEED, fetcher)).forecast, run_id: MADE_UP + now});
 }
 /** Waits until staging's forecast comes from `source`, then holds it against the live site's. */
-export async function feed(site, source, fetcher = fetch, {tries = 24, pause = 15_000} = {}) {
+export async function feed(site, source, planted, fetcher = fetch, {tries = 24, pause = 15_000} = {}) {
   if (!['live', 'test'].includes(source)) fail('say live or test');
+  if (source === 'test' && !planted?.startsWith(MADE_UP)) fail('say which made-up run was planted');
   let last = '';
   for (let n = 0; n < tries; n++) {
     if (n) await wait(pause);
+    // Staging first: the live site is asked after the made-up run is known to be out.
     const here = await read(site + FEED, fetcher), live = await read(LIVE_SITE + FEED, fetcher);
     if (String(live.forecast.run_id).startsWith(MADE_UP)) fail('THE LIVE SITE SHOWS THE MADE-UP FORECAST');
     const made = String(here.forecast.run_id).startsWith(MADE_UP);
-    if (here.from === source && (source === 'test' ? made : here.forecast.run_id && here.forecast.run_id === live.forecast.run_id)) {
+    if (here.from === source && (source === 'test' ? here.forecast.run_id === planted : here.forecast.run_id && here.forecast.run_id === live.forecast.run_id)) {
       return source === 'test' ? "Staging shows the made-up forecast from its own bucket, and the live site doesn't." : 'Staging shows the live forecast again.';
     }
-    last = `${here.from}, ${made ? 'the made-up run' : 'another run'}`;
+    last = `${here.from}, ${made ? 'a made-up run' : 'another run'}`;
   }
   fail(`staging's forecast didn't become ${source} in time (${last})`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [, , command, site, more] = process.argv; address(site);
+    const [, , command, site, more, file] = process.argv; address(site);
     if (command === 'trip') console.log(await trip(site));
     else if (command === 'plant' && more) writeFileSync(more, await plant());
-    else if (command === 'feed') console.log(await feed(site, more));
+    else if (command === 'feed') console.log(await feed(site, more, file && JSON.parse(readFileSync(file, 'utf8')).run_id));
     else fail('use trip, plant or feed');
   } catch (error) {
     // The address is hidden in the public job log, and an unexpected error could repeat it.
