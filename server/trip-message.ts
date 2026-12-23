@@ -206,10 +206,16 @@ function failures(s:TripState):string[]{
 /** What holds the trip at the entrance: the Coast Guard's restriction or missing report, then our own estimate. */
 const holding=(s:TripState)=>[...s.assessment.entrance?.blocks?[s.assessment.entrance.text]:[],...hazard(s)===null||s.warningsOnly?[]:[EN.hazardous(hourNames(s.zone).hour(hazard(s)!))]];
 const season=({assessment:a}:TripState,full:boolean)=>full&&a.rules?.length?EN.seasonFull(EN.season[a.legal]??EN.unconfirmed,a.rules.map(r=>r.replace(/\.$/,'')).join('; ')):EN.cdfw(EN.season[a.legal]??EN.unconfirmed);
+/** Forecast fog and thunderstorms with their hour, in one sentence; none when neither is forecast. */
+function weather({fogAt,stormAt,zone}:TripState):string[]{
+  const {hour}=hourNames(zone),list=[...fogAt===null?[]:[EN.fog(hour(fogAt))],...stormAt===null?[]:[EN.storm(hour(stormAt))]];
+  return list.length?[EN.weather(list.join(', '))]:[];
+}
 const cannot=(s:TripState)=>sentence(callWords({...s.assessment.call,result:null,passing:null,blocks:[]},hourNames(s.zone))[0]!);
 /**
  * What a news text (new warning, restriction on the water, could not check) carries behind its news: everything known that speaks against the trip, in the
- * order of `status`. Other warnings, what holds the entrance, a closed or unconfirmed season, an hour over a limit with its number, what could not be checked.
+ * order of `status`. Other warnings, what holds the entrance, a closed or unconfirmed season, forecast fog or thunderstorms, an hour over a limit with its number,
+ * what could not be checked.
  * What is only unknown or harmless is in the full form. `old`: the sentence of the other warnings. `told`: sentences the news has said, or that its text does not say.
  */
 function against(s:TripState,room:Room,old:string[],told:string[]):string[]{
@@ -217,7 +223,7 @@ function against(s:TripState,room:Room,old:string[],told:string[]):string[]{
   const result=s.warningsOnly||isPlain(s)?failures(s)
     :call.result==='above'?[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...later]
     :call.result===null?[...words.map(sentence),...list?[sentence(list)]:[],...later]:[];
-  return [...old,...holding(s),...hazard(s)===null||s.warningsOnly?[]:[EN.harbor],...s.warningsOnly||legal==='reviewed season'||legal==='restricted'?[]:[season(s,false)],...result].filter(one=>!told.includes(one));
+  return [...old,...holding(s),...hazard(s)===null||s.warningsOnly?[]:[EN.harbor],...s.warningsOnly||legal==='reviewed season'||legal==='restricted'?[]:[season(s,false)],...s.warningsOnly?[]:weather(s),...result].filter(one=>!told.includes(one));
 }
 
 /** Everything after the trip's name, in the order warnings, withdrawn call, entrance, season, result. */
@@ -239,8 +245,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const turn=!compare||call.result===null?'':down?wasWithin&&call.result!=='within-until'?EN.noLonger:EN.worse:better?EN.now:kind==='morning'&&still?EN.noChange:'';
   const same=kind==='morning'&&compare&&call.result===null&&!down&&!better&&still;
 
-  const seasons=a.legal==='reviewed season'?[]:[season(s,full)];
-  const weather=[...s.fogAt===null?[]:[EN.fog(names.hour(s.fogAt))],...s.stormAt===null?[]:[EN.storm(names.hour(s.stormAt))]],signs=weather.length?[EN.weather(weather.join(', '))]:[];
+  const seasons=a.legal==='reviewed season'?[]:[season(s,full)],signs=weather(s);
 
   const {words,nearing}=callParts(s,names);
   // "We could NOT check" has led with it.

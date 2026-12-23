@@ -163,6 +163,8 @@ test('each block alone takes "within" and "close" out of both forms, in every ki
 
 /** The three texts that are news, not a state. */
 const NEWS = ['warning', 'restriction-out', 'could-not-check'], HARBOR = 'Call Harbor Patrol or VHF 16', clock = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+/** "Forecast fog about 7am, thunderstorms about 10am.", or null when neither is forecast. */
+const forecast = s => { const list = [['fog', s.fogAt], ['thunderstorms', s.stormAt]].filter(([, t]) => t !== null).map(([what, t]) => `${what} about ${clock(policy.localHour(t, s.zone))}`); return list.length ? `Forecast ${list.join(', ')}.` : null; };
 /** The one rule: everything known that speaks against the trip, in the order it is said. [what, its words, what a text over two segments gives up of it]. */
 function against(s) {
   const {call, entrance, legal} = s.assessment, plain = call.blocks.includes('numbers-only'), judged = !plain && !s.warningsOnly, at = t => clock(policy.localHour(t, s.zone));
@@ -171,6 +173,7 @@ function against(s) {
     ...entrance?.blocks ? [['the entrance', entrance.text]] : [],
     ...entrance && entrance.estimate.hazardous !== null && !s.warningsOnly ? [['our estimate', 'our estimate reads HAZARDOUS from about ' + at(entrance.estimate.hazardous) + '.']] : [],
     ...!s.warningsOnly && ['closed', 'unverified'].includes(legal) ? [['the season', legal === 'closed' ? 'SEASON CLOSED' : 'Season NOT CONFIRMED']] : [],
+    ...!s.warningsOnly && forecast(s) ? [['the weather', forecast(s)]] : [],
     ...judged && call.passing !== null ? [['the hour over a limit', new RegExp('(?:limits|WITHIN|CLOSE|ABOVE) (?:from|until) about ' + at(call.near)), 'nears'], ['its number', 'ind 38 kt (yours 22)', 'first number']] : [],
     ...!s.warningsOnly && call.unchecked.length ? [['unchecked', new RegExp('(?:[Nn]ot check(?:ed:)?|no forecast for) ' + at(call.unchecked[0]))]] : [],
     ...s.alertsRead ? [] : [['unchecked', /e can't read the NWS alerts|could NOT check official warnings/]],
@@ -178,10 +181,10 @@ function against(s) {
 }
 const found = (words, what) => typeof what === 'string' ? words.indexOf(what) : words.search(what);
 /** Everything at once, for the three news texts. */
-const MANY = NEWS.flatMap(kind => ['no restrictions', 'length', 'closed'].flatMap(entrance => [[], ['season closed'], ['season not confirmed']].flatMap(season => [[], ['our estimate hazardous']].flatMap(hazard => [[], ['hours missing'], ['alerts not read'], ['hours missing', 'alerts not read']].flatMap(open => Object.keys(RESULTS).filter(() => (kind !== 'restriction-out' || entrance !== 'no restrictions') && (kind !== 'could-not-check' || open.length)).map(result => {
-  const s = build({night: true, result, entrance, notices: NOTICES.one, out: kind === 'restriction-out', extras: [...season, ...hazard, ...open, 'one limit blank']}), options = {said: SAID.within};
-  return {kind, s, m: tripMessage(kind, s, options), label: [kind, entrance, ...season, ...hazard, ...open, result].join(' | ')};
-}))))));
+const MANY = NEWS.flatMap(kind => ['no restrictions', 'length', 'closed'].flatMap(entrance => [[], ['season closed'], ['season not confirmed']].flatMap(season => [[], ['our estimate hazardous']].flatMap(hazard => [[], ['hours missing'], ['alerts not read'], ['hours missing', 'alerts not read']].flatMap(open => [[], ['fog and storms forecast']].flatMap(weather => Object.keys(RESULTS).filter(() => (kind !== 'restriction-out' || entrance !== 'no restrictions') && (kind !== 'could-not-check' || open.length)).map(result => {
+  const s = build({night: true, result, entrance, notices: NOTICES.one, out: kind === 'restriction-out', extras: [...season, ...hazard, ...open, ...weather, 'one limit blank']}), options = {said: SAID.within};
+  return {kind, s, m: tripMessage(kind, s, options), label: [kind, entrance, ...season, ...hazard, ...open, ...weather, result].join(' | ')};
+})))))));
 
 test('a news text: the news, then everything known against the trip, in order; nothing only unknown or harmless', () => {
   const own = {warning: 'a warning', 'restriction-out': 'the entrance', 'could-not-check': 'unchecked'}, seen = {};
@@ -200,7 +203,7 @@ test('a news text: the news, then everything known against the trip, in order; n
     assert.doesNotMatch(m.text, /Fog not checked|Not judged|Rules: open|\bWITHIN\b|\bCLOSE\b|not reported|No entrance estimate|Long swell|SEASON RESTRICTED/, label);
     const {entrance} = s.assessment; if (entrance && !entrance.blocks) assert.ok(!m.text.includes(entrance.text), label + '\n' + m.text);
   }
-  assert.equal(Object.keys(seen).length, 21, 'each of the three has met each of the seven');
+  assert.equal(Object.keys(seen).length, 24, 'each of the three has met each of the eight');
 });
 
 test('our hazardous estimate never stands without "Call Harbor Patrol or VHF 16", once, in any text and any full form', () => {
@@ -208,6 +211,20 @@ test('our hazardous estimate never stands without "Call Harbor Patrol or VHF 16"
   for (const {kind, m, label} of [...ALL, ...MANY]) for (const words of both(m)) if (words.includes('HAZARDOUS')) { n++; assert.equal(words.split(HARBOR).length, 2, label + '\n' + words); }
   for (const kind of NEWS) assert.ok(MANY.some(c => c.kind === kind && c.m.text.includes('HAZARDOUS')), kind);
   assert.ok(n > 5000, String(n));
+});
+
+test('forecast fog and thunderstorms: the same sentence once, in every text and full form of a trip that is told of them, and in no other', () => {
+  const missed = ['stopped', 'missed'];
+  for (const {kind, s, m, label} of [...ALL, ...MANY]) for (const words of both(m)) assert.equal(words.split(/Forecast (?:fog|thunderstorms)/).length - 1, forecast(s) && !s.warningsOnly && !missed.includes(kind) ? 1 : 0, label + '\n' + words);
+  // Each alone and both, for every way to fish: a news text has it exactly when the evening text has it, behind the season and before the result.
+  for (const [what, mode] of Object.entries({boat: {}, ...MODES})) for (const [set, sentence] of [[{fogAt: 7}, 'Forecast fog about 7am.'], [{stormAt: 10}, 'Forecast thunderstorms about 10am.'], [{fogAt: 7, stormAt: 10}, 'Forecast fog about 7am, thunderstorms about 10am.']]) {
+    const s = kind => state({...mode, ...set, ...RESTRICTED, legal: 'closed', notices: [SCA], alertsRead: false, ...kind === 'restriction-out' ? {now: pacific(DAY, 6, 15), out: true} : {}}), told = what !== 'warnings only';
+    // From shore there is no entrance to restrict.
+    for (const kind of ['evening', ...NEWS].filter(k => what !== 'shore' || k !== 'restriction-out')) for (const [form, words] of Object.entries(tripMessage(kind, s(kind))).slice(0, 2)) {
+      const label = [what, kind, form, words].join('\n'); assert.equal(words.includes(sentence), told, label);
+      if (told) assert.match(words, new RegExp('SEASON CLOSED: check CDFW\\.\\s' + sentence.replaceAll('.', '\\.') + "\\s(?:We can't call|Could not check|We aren't checking|Treat this trip|Wind )"), label);
+    }
+  }
 });
 
 test('what may never go is in every text, and the full form has all of it', () => {
