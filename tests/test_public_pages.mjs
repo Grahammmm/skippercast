@@ -39,6 +39,8 @@ function fakeCache() {
   globalThis.caches = {default: {async match(k) { return data.get(k.url)?.clone(); }, async put(k, v) { data.set(k.url, v.clone()); }}};
   return data;
 }
+/** How long the edge may keep the page it stored last. The browser never keeps one. */
+const kept = cache => [...cache.values()].at(-1)?.headers.get('cache-control');
 
 test('default-off gate, strict flag parsing and other advisor paths remain dark', async () => {
   const {sql, db} = advisorDatabase();
@@ -221,7 +223,7 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   try {
     const env = {...pub, DB: db};
     const r = await get('/ports/morro-bay', env), body = await r.text();
-    assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(r.status, 200); assert.deepEqual([r.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=300']);
     assert.ok(!body.includes('name="robots"')); assert.match(body, /<time datetime="2026-09-28">2026-09-28<\/time>/);
     assert.equal((await get('/ports/morro-bay', env)).headers.get('x-sc-cache'), 'hit');
     cache.clear(); pagesDeps.feeds = async url => /intelligence/.test(url) ? null : daily;
@@ -392,12 +394,12 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
       pagesDeps.feeds = deps.feeds;
       pagesDeps.clock = () => at - 15000;
       const first = await read(), before = await first.text();
-      assert.equal(first.headers.get('cache-control'), 'public, max-age=15', field);
+      assert.deepEqual([first.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=15'], field);
       assert.ok(before.includes(`data-until="${at}"`), field);
       pagesDeps.clock = () => at - 3000;
       const hit = await read();
       assert.equal(hit.headers.get('x-sc-cache'), 'hit', field);
-      assert.equal(hit.headers.get('cache-control'), 'public, max-age=3', field);
+      assert.equal(hit.headers.get('cache-control'), 'no-cache', field);
       pagesDeps.clock = () => at + delta;
       const expired = await read(), after = await expired.text();
       assert.equal(expired.headers.get('x-sc-cache'), 'miss', field);
@@ -479,10 +481,11 @@ test('the next low tide changes between forecast hours even on a warm edge', asy
   const low = now + 17 * 60000, path = '/ports/morro-bay';
   sources.tides.data.predictions.unshift({time: new Date(low).toISOString(), type: 'L'});
   pagesDeps.feeds = deps.feeds;
-  fakeCache();
+  const cache = fakeCache();
   try {
     pagesDeps.clock = () => low - 15000;
     const before = await get(path, env);
+    assert.equal(kept(cache), 'public, max-age=15');
     assert.equal(before.headers.get('expires'), new Date(low).toUTCString());
     assert.match(await before.text(), /Next low tide<\/dt><dd>12:17 PM/);
     pagesDeps.clock = () => low - 3000;
@@ -497,9 +500,8 @@ test('the next low tide changes between forecast hours even on a warm edge', asy
     const after = await get(path, env);
     assert.match(await after.text(), /Next low tide<\/dt><dd>2:00 PM/);
     assert.equal(after.headers.get('x-sc-cache'), 'hit');
-    assert.equal(before.headers.get('cache-control'), 'public, max-age=15');
-    assert.equal(hit.headers.get('cache-control'), 'public, max-age=3');
-    assert.equal(after.headers.get('cache-control'), 'public, max-age=240');
+    for (const page of [before, hit, atLow, after]) assert.equal(page.headers.get('cache-control'), 'no-cache');
+    assert.equal(kept(cache), 'public, max-age=300');
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
@@ -554,12 +556,12 @@ test('daylight suggestions never carry over past sunset at this harbor', async (
   const {match} = read('../catalog/home-ports.json').ports.find(p => p.id === 'morro-bay');
   const sunset = +getTimes(new Date(now), ...match).sunset;
   pagesDeps.feeds = planningWeather(now).deps.feeds;
-  fakeCache();
+  const cache = fakeCache();
   try {
     pagesDeps.clock = () => sunset - 30000;
     const before = await get('/ports/morro-bay', env);
     assert.match(await before.text(), /Daylight left today/);
-    assert.equal(before.headers.get('cache-control'), 'public, max-age=30');
+    assert.deepEqual([before.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=30']);
     pagesDeps.clock = () => sunset;
     const after = await get('/ports/morro-bay', env);
     assert.equal(after.headers.get('x-sc-cache'), 'miss');
@@ -579,12 +581,12 @@ test('a warm cache cannot keep yesterday’s date or extend a forecast beyond it
     for (const path of ['/ports/morro-bay', '/species/lingcod?lang=es']) {
       pagesDeps.clock = () => midnight - 15000;
       const first = await get(path, env);
-      assert.equal(first.headers.get('cache-control'), 'public, max-age=15');
+      assert.deepEqual([first.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=15']);
       assert.equal((await first.text()).match(/<time datetime="([^"]+)"/)?.[1], '2026-09-28');
       pagesDeps.clock = () => midnight - 3000;
       const second = await get(path, env);
       assert.equal(second.headers.get('x-sc-cache'), 'hit');
-      assert.equal(second.headers.get('cache-control'), 'public, max-age=3');
+      assert.equal(second.headers.get('cache-control'), 'no-cache');
       pagesDeps.clock = () => midnight - 50;
       assert.equal((await get(path, env)).headers.get('cache-control'), 'no-store');
       // A slow cache read can begin yesterday and finish today.

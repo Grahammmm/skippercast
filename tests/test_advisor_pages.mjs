@@ -501,7 +501,7 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   const response = await get('/ports/morro-bay', {...ON, DB: db});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'text/html; charset=utf-8');
-  assert.equal(response.headers.get('Cache-Control'), 'no-cache', 'it offers the number');
+  assert.equal(response.headers.get('Cache-Control'), 'no-cache', 'only the edge keeps it');
   assert.equal(response.headers.get('Content-Language'), 'en');
   const page = await response.text(), text = visible(page);
   assert.match(page, /^<!doctype html>\n<html lang="en"/);
@@ -1140,12 +1140,12 @@ dbTest('without a number, or with replies off, every page offers the web chat an
       assert.equal(response.status, 200, path);
       assert.match(page, /<a class="adv-button" href="\/chat.html" data-advisor-cta>Ask SkipperCast<\/a>/, path);
       for (const way of ['sms:', '/qr/text.svg', '/contact.vcf', 'adv-note">By texting']) assert.ok(!page.includes(way), `${path}: ${way}`);
-      assert.match(response.headers.get('Cache-Control'), /^public, max-age=\d+$/, path);
+      assert.equal(response.headers.get('Cache-Control'), 'no-cache', path);
     }
 });
 
-// A cache that outlives a switch would go on inviting people to text a number that does not answer.
-dbTest('a changed number or replies switch shows on the next visit: browsers ask again, and an old render stored late is not served', async () => {
+// A cache that outlives a switch would go on inviting people to text a number that does not answer, or hide one that does.
+dbTest('a changed number or replies switch shows on the next visit, whichever way it went: browsers ask again, and an old render stored late is not served', async () => {
   const store = fakeCache(), other = ON.ADVISOR_NUMBER.replace(/\d{4}$/, '0199');
   try {
     const {db} = seed(), chat = {...ON, DB: db};
@@ -1158,8 +1158,24 @@ dbTest('a changed number or replies switch shows on the next visit: browsers ask
       const silent = {...open, ADVISOR_REPLIES_ENABLED: 'false'}, unset = {...open, ADVISOR_NUMBER: ''}, moved = {...open, ADVISOR_NUMBER: other};
       assert.deepEqual(await visit(open), [ON.ADVISOR_NUMBER, 'miss', true], path);
       assert.deepEqual(await visit(open), [ON.ADVISOR_NUMBER, 'hit', true], path);
-      for (const env of [silent, unset]) assert.deepEqual((await visit(env)).filter((_, i) => i !== 1), [null, false], path);
+      for (const env of [silent, unset]) assert.deepEqual((await visit(env)).filter((_, i) => i !== 1), [null, true], path);
       assert.deepEqual(await visit(moved), [other, 'miss', true], path);
+
+      // One browser before and after each switch. It shows its own copy for as long as the page said it may.
+      const states = [[open, ON.ADVISOR_NUMBER], [moved, other], [silent, null], [unset, null], [{...open, ADVISOR_TEXTING_OPEN: ''}, open === chat ? ON.ADVISOR_NUMBER : null], [{...open, TEXT_ADVISOR_ENABLED: ''}, null]];
+      for (const [before, first] of states) for (const [after, then] of states) {
+        let copy = null;
+        const look = async env => {
+          let html = copy;
+          if (html === null) {
+            const response = await get(path, env), control = response.headers.get('Cache-Control');
+            html = await response.text();
+            if (/max-age=[1-9]/.test(control) && !/no-cache|no-store/.test(control)) copy = html;
+          }
+          return /href="sms:(\+\d+)/.exec(html)?.[1] ?? null;
+        };
+        assert.deepEqual([await look(before), await look(after)], [first, then], path);
+      }
 
       // The old render is still being stored when the switch is made and the next visitor comes.
       for (const [before, after, wanted] of [[open, silent, null], [open, moved, other], [unset, open, ON.ADVISOR_NUMBER]]) {

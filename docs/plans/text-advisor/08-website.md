@@ -254,8 +254,9 @@ Public pages in `server/advisor/pages/`, routes in `server/routes/advisor.ts`
   `decideReview`, so the admin app and the text admin purge alike: a boat
   verified or rejected, a photo approved, re-credited or taken back, a report
   published, edited or rejected. The version also names the number the page
-  offers, and a page with a number goes to the browser as `no-cache`, so a
-  changed number or replies switch shows on the next visit (AGE-6621).
+  offers, and every page goes to the browser as `no-cache` (only the edge keeps
+  a copy), so a number or replies switch that is turned on, off or changed shows
+  on the next visit (AGE-6621).
 - **CTA.** `sms:<ADVISOR_NUMBER>?&body=<message> [via web]` (the port page
   pre-fills "What's biting out of <port>?", which the daily pre-router answers
   without a model call), with "Save the number", the QR image and the

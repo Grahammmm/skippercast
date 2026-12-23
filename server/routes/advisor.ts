@@ -742,16 +742,17 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
   // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
   // AGE-6621: with ADVISOR_TEXTING_OPEN they offer the number while someone answers it, still without the chat.
   const settings = {...advisorSettings(env), enabled: advisorPublicOn(env), number: offeredNumber(env)};
-  // A browser asks again for a page that offers the number, each time, so it cannot show one that was switched off or changed.
+  // A browser asks again each time, so its copy cannot hide a number that was switched on since, or show one that was switched off
+  // or changed. Only the edge keeps a page: its key names the number.
   const toBrowser = (response: Response): Response => {
-    if (settings.number && response.headers.get('Cache-Control') !== 'no-store') response.headers.set('Cache-Control', 'no-cache');
+    if (response.headers.get('Cache-Control') !== 'no-store') response.headers.set('Cache-Control', 'no-cache');
     return response;
   };
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
     const version = flagsVersion(env, await pagesVersion(env.DB));
     // A cached port window or a dated rule cannot outlive its clock hour.
-    // Include the boundary in the edge key and cap browser reuse even on a hit.
+    // Include the boundary in the edge key.
     const clock = pagesDeps.clock ?? Date.now;
     const boundary = /^\/(ports|species)\//.test(url.pathname) ? nextPageHour(clock()) : null;
     const lifetime = (until = Infinity) => Math.min(maxAge, Math.floor((Math.min(boundary ?? Infinity, until) - clock()) / 1000));
@@ -763,8 +764,8 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
       const expires = hit?.headers.get('Expires');
       const until = expires ? Date.parse(expires) : Infinity;
       if (hit && clock() < Math.min(boundary ?? Infinity, until)) {
-        const out = tagged(hit, 'hit'), seconds = lifetime(until);
-        if (seconds < maxAge) out.headers.set('Cache-Control', seconds > 0 ? `public, max-age=${seconds}` : 'no-store');
+        const out = tagged(hit, 'hit');
+        if (lifetime(until) <= 0) out.headers.set('Cache-Control', 'no-store');
         return toBrowser(out);
       }
     } catch { /* fail open */ }
