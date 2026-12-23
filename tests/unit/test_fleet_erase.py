@@ -120,6 +120,7 @@ def fill(var: Path, tmp: Path) -> None:
     practice = var.with_name("fleet-staging")
     (practice / "staging").mkdir(parents=True)
     (practice / "CA").mkdir()
+    (practice / "OR").mkdir()
     sink = SqliteSink(practice / "staging" / "CA.sqlite", "CA", "20261005T090000Z-aaaaaa")
     sink.apply([vessel_op(A), vessel_op(B)])
     sink.close()
@@ -195,7 +196,7 @@ def test_every_store_on_the_box_is_cleared_and_the_other_boat_stays(box, tmp_pat
     state.close()
     assert not any(A["name"] in json.dumps(c) for c in done["stores"].values())
     assert (box / "CA" / "do-not-collect.json").stat().st_mode & 0o777 == 0o600
-    assert dnc.load("CA", box.with_name("fleet-staging")).keys, "practice runs obey the list too"
+    assert all(dnc.load(r, box.with_name("fleet-staging")).keys for r in ("CA", "OR")), "practice runs obey the list too"
     assert erase.run("CA", worker, settle=0) == {"listed": len(KEYS), "open": 0, "receipts": 0}
 
 

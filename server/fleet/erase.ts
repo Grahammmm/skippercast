@@ -71,7 +71,7 @@ export const OUTSIDE: Readonly<Record<string, {who: Who; hours: number; what: st
   'box-private-map': {who: 'box', hours: 1, what: 'daily counts and the private map made from them, on our own computer'},
   'box-schedules': {who: 'box', hours: 1, what: 'saved schedules, on our own computer'},
   'box-papers': {who: 'person', hours: 24, what: 'pictures and PDFs in the research folder on our own computer, which a program cannot search'},
-  'feed-history': {who: 'person', hours: 24, what: 'older daily feed files with trip reports, in feed storage and on the data branch'},
+  'feed-history': {who: 'person', hours: 24, what: 'older daily feed files that name the boat: on the data branch, and every old version in feed storage'},
   'social-posts': {who: 'person', hours: 24, what: 'posts about the boat on our Instagram and Facebook pages'},
 };
 /** Copies nobody can edit, which go after a fixed time. */

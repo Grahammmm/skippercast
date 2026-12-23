@@ -358,8 +358,9 @@ def run(region: str, worker: Any, *, var: Path | None = None, everything: bool =
     from .runs import fleet_var
     var = Path(var) if var is not None else fleet_var()
     listed, open_jobs = do_not_collect.sync(region, worker, var)
-    if _practice(var).is_dir():
-        do_not_collect.add(region, listed.keys, _practice(var))
+    practice = _practice(var)   # there is one list for all regions; a practice run of any of them needs it
+    for name in {region, *(p.name for p in practice.glob("[A-Z][A-Z]"))} if practice.is_dir() else ():
+        do_not_collect.add(name, listed.keys, practice)
     jobs = [j for j in open_jobs if j.get("store") in STORES]
     result: dict[str, Any] = {"listed": len(listed.keys), "open": len(jobs), "receipts": 0}
     if not listed or not (jobs or everything):
