@@ -958,6 +958,45 @@ test('search zones separate ocean targets and reject a missing water mask or exp
   assert.ok(weight({bank:true},'yellowtail',5)>0);
   assert.deepEqual(surface({sst:{until:now,rows:[[33.025,-117.475,17,.1,null,null]]}},now),[]);
 });
+test('bluefin zones keep five miles from land, not from the port, and small islands are land',async()=>{
+  const {sectors}=await load('offshore'),{project}=await load('map');
+  const ctx={target:'bluefin',day:'2026-12-18',place:{xy:[-117.25,32.7]}},frame=[90877,210487,801,1503];
+  // Off Del Mar, 17 miles from San Diego. The beach is at 117.26° W.
+  const beach=project([-117.26,33],frame)[0],h=frame[3],sea=[0,0,beach,0,beach,h,0,h,0,0],[x,y]=project([-117.475,32.875],frame);
+  const zones=(lon,lat,...islands)=>sectors([{lon,lat,edge:true}],ctx,frame,project,()=>true,[],[sea,...islands]).cells.length;
+  assert.equal(zones(-117.325,32.925),0);
+  assert.equal(zones(-117.375,32.925),1);
+  assert.equal(zones(-117.525,32.875),1,'open sea past the west edge');
+  assert.equal(zones(-117.525,32.875,[x,y,x+8,y,x+8,y+8,x,y]),0,'a small island is land');
+});
+// Both once showed islands or Palos Verdes as water, in files that keep their bytes.
+test('two redrawn charts show their land, travel with a saved trip and fall back to the saved old one',async()=>{
+  const {surveyCache}=await load('depth'),{chart,project,surveyedWater}=await load('coast-map');
+  const json=async path=>JSON.parse(await read(new URL('client'+path,kit)));
+  const sums=JSON.parse(edition.sw.match(/^const charts = JSON\.parse\('(.*)'\);$/m)[1]);
+  const bundle=edition.sw.match(/const bundle=(\[.*?\]);/)[1];
+  for(const [id,...points] of [
+    ['santa-barbara-channel',[-119.78,34.03],[-120.13,34.02],[-120.37,34.035]],
+    ['san-pedro-orange-county',[-118.33,33.76],[-118.26,33.785]]]){
+    const name='maps/'+id+'-land.json',old=await json(scope+'maps/'+id+'.json');
+    assert.ok(edition.staticFiles.includes(name));
+    assert.equal(sums['/'+name],createHash('sha256').update(await readFile(join(root,name))).digest('base64'));
+    assert.ok(runInNewContext(bundle,{id,charts:sums}).includes('/'+name),'saved with a trip');
+    const fresh=JSON.parse(await read(join(root,name)));
+    assert.deepEqual({...fresh,rings:0},{...old,rings:0},'only the shore changed');
+    for(const missing of [false,true]){
+      const ask=async path=>{
+        if(!path.includes('-land.'))return json(path);
+        if(missing)throw Error('No signal');
+        return fresh;
+      };
+      const maps=[await chart(id,ask),(await surveyCache()(id,ask,async()=>({width:1,height:1})).backdrop)[0]];
+      for(const map of maps)for(const point of points)
+        assert.equal(surveyedWater(map,...project(point,map.frame)),missing,id+' '+point);
+    }
+  }
+  assert.ok(runInNewContext(bundle,{id:'morro-bay',charts:sums}).includes('/maps/morro-bay.json'));
+});
 test('the open search sheet drops expired readings and leaves a replacement alone',async()=>{
   const {watchZone}=await load('offshore');
   let now=19,tick;

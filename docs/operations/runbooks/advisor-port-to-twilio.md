@@ -125,28 +125,27 @@ If something goes wrong after the switch, do not set `ADVISOR_CHANNEL` back (the
 
 ## 10DLC package
 
-Paste-ready text for the brand and campaign forms (step 0). Keep the wording true: if SkipperCast starts sending anything not described here (alerts, briefs, any promotion), update the campaign first.
+Paste-ready text for the brand and campaign forms (step 0). It describes the launch settings: invitations off (`ADVISOR_COLD_INVITES`), the web chat private, no Instagram inbox. Keep the wording true: before turning on any of those, or sending anything else not described here (alerts, briefs, any promotion), update the campaign.
 
 **Brand description**
 
-> SkipperCast (skippercast.com) is a free fishing-conditions and catch-report website for California's Central Coast, starting with Morro Bay. People text SkipperCast to ask about conditions, fishing rules and recent catches, and charter skippers text their daily catch counts and photos.
+> SkipperCast (skippercast.com) is a fishing-conditions and catch-report website for the California coast. People text SkipperCast to ask about conditions, fishing rules and recent catches, and charter skippers text their daily catch counts and photos.
 
-**Campaign use case:** Low Volume Standard: **Mixed**, with the sub-use cases **Customer Care**, **Account Notification** and **Two-Factor Authentication**. Sole Proprietor: the form offers one use case; use the same description.
+**Campaign use case:** Low Volume Standard: **Mixed**, with the sub-use cases **Customer Care** and **Account Notification**. Sole Proprietor: the form offers one use case; use the same description.
 
 **Campaign description**
 
-> SkipperCast answers fishing questions by text for anglers and charter skippers on California's Central Coast. A person texts our number first, or taps "Text SkipperCast" on skippercast.com, which opens their messaging app with a message to send. We reply to what they ask: sea and weather conditions for a trip, current fishing rules with a link to the official source, recent catch reports, and fish identification from a photo. Charter skippers text their daily catch counts and photos; we confirm the report back to them before it is published. A charter skipper who has agreed in person to send reports may receive one registration invite from us, and a skipper can add a crew member, who receives one text saying so; both texts say how to opt out. A website visitor who asks to continue a conversation by text receives a one-time code. We do not send marketing or promotions. Messages are replies to the person's own texts, a confirmation of their own report, a code they asked for, or the single invite described above.
+> SkipperCast answers fishing questions by text for anglers and charter skippers on the California coast. A person texts our number first, or taps "Text SkipperCast" on skippercast.com, which opens their messaging app with a message to send. We reply to what they ask: sea and weather conditions for a trip, current fishing rules with a link to the official source, recent catch reports, and fish identification from a photo. Charter skippers text their daily catch counts and photos; we confirm the report back to them before it is published. We text only people who have texted us first. We do not send marketing or promotions. Every message is a reply to the person's own text or a confirmation of their own report. Replies are automated and written in English or Spanish, matching the person.
 
 **Sample messages** (variables in brackets)
 
 1. > SkipperCast here. Ask me about conditions, rules or recent catches for [port], or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
 2. > [Port] tomorrow: NW wind 10–15 kt, rising to 20 kt after 1 pm; seas 5 ft at 9 seconds. Morning looks best. Current rules: skippercast.com/ports/[port]
 3. > Got it: [boat], [date], [anglers] anglers, [count] rockfish, [count] lingcod. Reply Y to publish or send a correction.
-4. > Your SkipperCast code is [6 digits]. If you didn't ask for it, ignore this text.
 
 **Opt-in (how people consent)**
 
-> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com or our Instagram, which opens their messaging app with a pre-filled message they choose to send. A website visitor can also type their own number into skippercast.com to continue a chat by text; they receive one code and must type it back. Our first reply says who we are, that message and data rates may apply, and how to get help or stop. A charter skipper who agrees in person to send reports, or a crew member a skipper adds, receives one text naming SkipperCast (and the skipper and boat, for crew), with STOP instructions, and gets nothing more unless they reply.
+> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com, which opens their messaging app with a pre-filled message they choose to send. Beside the link the site says that replies are automated, message frequency varies, message and data rates may apply, how to use STOP and HELP, and that texters must be 18 or older, with links to the terms and privacy pages. Our first reply says who we are, that message and data rates may apply, and how to get help or stop. We never collect numbers any other way.
 
 **Opt-out and help keywords**
 
@@ -155,7 +154,7 @@ Paste-ready text for the brand and campaign forms (step 0). Keep the wording tru
 
 **Message flow summary**
 
-> 1. A person texts SkipperCast or taps a Text SkipperCast link that opens their messaging app with a pre-filled message. 2. SkipperCast replies with an introduction, "Msg & data rates may apply", and HELP/STOP instructions. 3. Each later message from us answers a message they sent, confirms a catch report they sent, or is a one-time code they requested. Message frequency varies with how often they text. 4. STOP ends all messages immediately; START resumes. HELP returns a description of the service and how to reach us.
+> 1. A person texts SkipperCast or taps a Text SkipperCast link that opens their messaging app with a pre-filled message. 2. SkipperCast replies with an introduction, "Msg & data rates may apply", and HELP/STOP instructions. 3. Each later message from us answers a message they sent, or confirms a catch report they sent. Message frequency varies with how often they text. 4. STOP ends all messages immediately; START resumes. HELP returns a description of the service and how to reach us.
 
 ### HELP and STOP wording
 

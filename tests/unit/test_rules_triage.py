@@ -78,6 +78,20 @@ def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp
     assert [c['quote_on_page'] for c in proposal['changes']] == [True, False]
 
 
+def test_a_run_reports_the_drafts_it_was_asked_to_open(tmp_path):
+    official, asked = Official(NEW), []
+
+    def drafts(archive, documents):
+        asked.append((archive, sorted(documents)))
+        return ['https://example.invalid/pull/1'], ['abc: draft pull request failed (CalledProcessError)']
+
+    assert run(official, tmp_path)['draft_prs'] == []
+    result = triage(JURISDICTIONS, tmp_path, NOW, official.receipt, official.fetch, pause=lambda seconds: None,
+                    drafts=drafts)
+    assert asked == [(tmp_path, [URL])] and result['draft_prs'] == ['https://example.invalid/pull/1']
+    assert result['problems'] == ['abc: draft pull request failed (CalledProcessError)']
+
+
 def test_a_document_with_no_text_goes_to_a_person_without_a_model_call(tmp_path):
     official = Official(NEW)
 
