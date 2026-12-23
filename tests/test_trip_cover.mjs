@@ -18,7 +18,7 @@ const OWN = {region: 'morro-bay', travel_mode: 'boat', point: 'central', species
 const PLAIN = {...OWN, boat_length_ft: null, morning_hour: null, wind_limit: null, gust_limit: null, sea_limit: null};
 const KINDS = {boat: OWN, 'boat, no limit': {...PLAIN, travel_mode: 'boat', boat_length_ft: 18}, ...Object.fromEntries(['kayak', 'shore', 'dive', 'charter'].map(travel_mode => [travel_mode, {...PLAIN, travel_mode, launch_point: null}]))};
 // Made-up prices, and nothing else.
-const TERMS = [{plan: 'founding', price: 77, ends: '2028-05-31', from: '2027-02-10', until: '2027-04-30'}, {plan: 'annual', price: 88.5, ends: 'P12M', from: '2027-05-01', until: null}, {plan: 'pass', price: 11, ends: 'P90D', from: '2027-04-02', until: null}];
+const TERMS = [{plan: 'founding', price: 77, ends: '2028-05-31', from: '2027-02-20', until: '2027-04-30'}, {plan: 'annual', price: 88.5, ends: 'P12M', from: '2027-05-01', until: null}, {plan: 'pass', price: 11, ends: 'P90D', from: '2027-04-02', until: null}];
 const RESULT = /within|above|close to|\bknots?\b|\b\d+(\.\d)? kt\b|can't call/i;
 
 function world(t, start, {limits = FROM, offer = null, seats = true} = {}) {
@@ -98,8 +98,8 @@ test('1. The first trip of a new account is watched in full; the second carries 
   });
 });
 
-test('2. The offer never shows to a numbers-only rider, an exempt account or a member; "Not now" shows the pass from March 1 only.', async t => {
-  // The day the pass goes on sale is in the setting; here a made-up one, April 2.
+test('2. The offer never shows to a numbers-only rider, an exempt account or a member; "Not now" shows the pass from its first day of sale only.', async t => {
+  // Every day of sale is in the setting; here made-up ones.
   const s = world(t, at(THU, 12), {offer: TERMS});
   const base = plugs.memberOf; plugs.memberOf = async (env, owner) => owner === 'member' ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0} : null; t.after(() => { plugs.memberOf = base; });
   s.person('old', '2026-12-31T00:00:00.000Z'); for (const owner of ['member', 'pat', 'rider']) s.person(owner);

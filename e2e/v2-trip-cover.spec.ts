@@ -32,6 +32,8 @@ async function fill(page: Page, limits = true) {
   await page.locator('#save-alert input[name=date]').fill(inDays(3));
   if (limits) await page.locator('#save-alert input[name=wind_limit]').fill('12');
 }
+/** Every field and button of `at` ends inside it, and it ends inside the page. */
+const fits = (page: Page, at: string) => expect.poll(() => page.locator(at).evaluate(el => { const box = el.getBoundingClientRect(); return box.right <= innerWidth && [...el.querySelectorAll('input, select, button')].every(one => one.getBoundingClientRect().right <= box.right + 1); })).toBe(true);
 async function picture(page: Page, isMobile: boolean, name: string, at: string) {
   await page.locator(at).first().scrollIntoViewIfNeeded();
   if (process.env.K11_PICTURES && isMobile) await page.screenshot({path: `${process.env.K11_PICTURES}/${name}.png`});
@@ -116,7 +118,7 @@ for (const lang of ['en', 'es'] as const) test(`the home page's button carries t
   await expect(card.locator('select[name=how]')).toHaveValue('');
   await card.locator('select[name=port]').selectOption('port-san-luis'); await card.locator('input[name=date]').fill(inDays(5));
   await card.locator('select[name=start]').selectOption('5'); await card.locator('select[name=end]').selectOption('11'); await card.locator('select[name=how]').selectOption('boat');
-  await v2.a11y(`landing-watch-${lang}`, '.landing-watch');
+  await fits(page, '.landing-watch'); await v2.a11y(`landing-watch-${lang}`, '.landing-watch');
   await picture(page, isMobile, `home-1-button-${lang}`, '.landing-watch button[type=submit]');
   await go.focus(); await page.keyboard.press('Enter');
   const out = page.locator('dialog[open]').filter({has: page.locator('#trip-alerts')});
@@ -142,7 +144,7 @@ for (const lang of ['en', 'es'] as const) test(`a port that is not covered yet t
   await v2.open('landing', es ? {lang} : {}); await choose('Morro Bay'); await page.waitForTimeout(1500); await expect(page.locator('.landing-news')).toHaveCount(0);
   await page.locator('.landing-step-back').click(); await choose('San Diego');
   const form = page.locator('.landing-news'); await expect(form.locator('h2')).toHaveText(es ? 'Avísame cuando esto cubra San Diego' : 'Tell me when this covers San Diego');
-  await v2.a11y(`landing-news-${lang}`, '.landing-news'); await picture(page, isMobile, `home-2-other-port-${lang}`, '.landing-news button');
+  await fits(page, '.landing-news'); await v2.a11y(`landing-news-${lang}`, '.landing-news'); await picture(page, isMobile, `home-2-other-port-${lang}`, '.landing-news button');
   await form.locator('input').fill('pat@example.com'); await page.keyboard.press('Enter'); await expect(form.locator('[role=status]')).toContainText(es ? 'No funcionó' : "didn't work");
   await form.locator('input').focus(); await page.keyboard.press('Enter'); await expect(form.locator('[role=status]')).toContainText(es ? 'Revisa tu correo' : 'Check your mail');
   await picture(page, isMobile, `home-3-other-port-sent-${lang}`, '.landing-news [role=status]');
