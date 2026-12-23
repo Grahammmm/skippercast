@@ -37,7 +37,7 @@ import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
 import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
-import {agrees, nearlyAgrees, saysUnder18} from './terms.ts';
+import {agrees, nearlyAgrees} from './terms.ts';
 import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
@@ -601,15 +601,13 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const agreed = agrees(text), more = media.length > 0;
   if (asking || (contact.terms_message_id === message.id && message.intent !== 'terms.wait')) {
     const asked = given && !['failed', 'held', 'sending'].includes(given.status) && (given.sent_at ?? given.created_at) < message.created_at;
-    // Somebody who said they are under 18 stays without answers, whatever they say later, until FORGET ME. The consumer then erases their
-    // texts, so the intent keeps that they said it. One not handled yet is read here.
-    const minor = saysUnder18(text) || (await db.prepare("SELECT body,intent FROM advisor_messages WHERE contact_id=? AND direction='in' AND id<>? AND (intent='terms.minor' OR (created_at<=? AND body IS NOT NULL)) ORDER BY intent='terms.minor' DESC,created_at DESC LIMIT 500")
-      .bind(contact.id, message.id, message.created_at).all<{body: string | null; intent: string | null}>()).results.some(row => row.intent === 'terms.minor' || saysUnder18(row.body ?? ''));
     const remind = async (name: 'terms' | 'terms.minor', text: StringKey): Promise<Action[]> => {
       const key = await reminderKey(db, contact, message, name);
       return key ? [{...say(text), key, perContact: true} as Action] : [];
     };
-    if (minor) return done([...welcomeFirst(), ...languageUpdate, ...await remind('terms.minor', 'terms_minor')], 'terms.minor');
+    // Somebody who said they are under 18 (saved when that text arrived, inbound.ts) stays without answers, whatever they say later,
+    // until FORGET ME. The consumer erases what they sent, also in a turn that ended above.
+    if (contact.terms_minor_at) return done([...welcomeFirst(), ...languageUpdate, ...await remind('terms.minor', 'terms_minor')], 'terms.minor');
     if (asked && agreed) return done([{type: 'agree', language, more}, ...card()], more ? 'terms.wait' : 'agree');
     // Nothing to answer later: a YES nobody asked for, and an "ok" or "no" to the ask itself. A "no" needs no reminder.
     const noQuestion = !more && (agreed || (asked && (isYes(text) || isNo(text))));

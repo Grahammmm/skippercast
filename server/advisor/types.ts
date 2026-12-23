@@ -58,6 +58,7 @@ export interface AdvisorContactRow {
   fishing_mode?: string | null;     // 0023 (spec 012): an audience-playbook.json mode id, saved once by update_profile
   terms_agreed_at?: string | null;  // 0025 (AGE-6621): when they said they are 18 or older and agree to the terms
   terms_message_id?: string | null; // 0025 (AGE-6621): the text that said it
+  terms_minor_at?: string | null;   // 0025 (AGE-6621): when a text said they are under 18 (inbound.ts)
 }
 
 /** The subkeys HKDF derives from ADVISOR_PHONE_KEY (02 § advisor_contacts). Non-extractable. */

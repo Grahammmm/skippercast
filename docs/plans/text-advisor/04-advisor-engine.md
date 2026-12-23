@@ -344,8 +344,9 @@ and the web chat route). Where the code differs from the text above:
   `terms.<hour>`, one id per person) and once more within an hour if it sounds like a yes, and a "no" gets nothing; one stored before the ask went out gets nothing more. A YES counts only
   if the ask was out before it. `terms.ts` is strict: a yes and nothing but words that confirm it ("Yes, I'm over 18").
   Anything more, a question too ("YES. What time is low tide?"), is asked again, because a missed yes costs one text and a wrong one is no agreement. "ok" is none.
-  Someone who says they are under 18 (`saysUnder18`) gets `terms_minor`, as often as the reminder, and what they sent is erased (intent
-  `terms.minor`, body and media links null). No later YES from that number counts until FORGET ME. Without "I'm", a number is an age only
+  Someone who says they are under 18 (`saysUnder18`) gets `terms_minor`, as often as the reminder. It is saved on the
+  contact when the text arrives (`terms_minor_at`), so every later turn erases what they sent (body and media links null), also one
+  that ends with safety advice or the daily limit. No later YES from that number counts until FORGET ME. Without "I'm", a number is an age only
   as the whole text ("17"): "My son, 12, wants to go" and "What's the limit, 10?" come from adults.
   A YES with a photo goes back to the queue too and is answered in its next turn. Opt-outs in other words are read as they are later
   (`opt-out.ts`); one it misses gets the reminder, which names STOP. STOP, START, HELP, FORGET ME, the data export, the safety advice and the 911 text work without

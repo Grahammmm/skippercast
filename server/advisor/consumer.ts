@@ -91,7 +91,7 @@
 // post_draft drafts a photo already queued (propose_post); post_revoke rejects
 // the boat's draft and approved posts.
 import {advisorSettings} from './settings.ts';
-import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKeys, contactStateWrite} from './contacts.ts';
+import {reviewId, applyStop, applyStart, eraseMinor, forgetContact, exportContact, deriveKeys, contactStateWrite} from './contacts.ts';
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
 import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
@@ -693,10 +693,13 @@ async function requeue(env: Env, deps: ConsumerDeps, id: string): Promise<void> 
 async function applyAgree(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, language: string, more: boolean): Promise<number> {
   const db = env.DB!, waiting = "contact_id=? AND direction='in' AND intent='terms.wait' AND created_at>=?", since = isoAt(Date.parse(message.created_at) - TERMS_WAIT_MS);   // from the YES, so a retry finds the same ones
   await db.batch([
-    db.prepare('UPDATE advisor_contacts SET terms_agreed_at=?,terms_message_id=?,updated_at=? WHERE id=? AND terms_agreed_at IS NULL').bind(message.created_at, message.id, iso(deps), contact.id),
-    db.prepare(`UPDATE advisor_messages SET status='queued' WHERE ${waiting} AND status='done'`).bind(contact.id, since),
+    db.prepare('UPDATE advisor_contacts SET terms_agreed_at=?,terms_message_id=?,updated_at=? WHERE id=? AND terms_agreed_at IS NULL AND terms_minor_at IS NULL').bind(message.created_at, message.id, iso(deps), contact.id),
+    db.prepare(`UPDATE advisor_messages SET status='queued' WHERE ${waiting} AND status='done'
+      AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_agreed_at IS NOT NULL)`).bind(contact.id, since),
   ]);
-  contact.terms_agreed_at ??= message.created_at;
+  // Not saved when a text that says they are under 18 came in since this turn began: its own turn tells them.
+  contact.terms_agreed_at = (await db.prepare('SELECT terms_agreed_at FROM advisor_contacts WHERE id=?').bind(contact.id).first<{terms_agreed_at: string | null}>())?.terms_agreed_at ?? null;
+  if (!contact.terms_agreed_at) return 0;
   const rows = (await db.prepare(`SELECT id FROM advisor_messages WHERE ${waiting} AND status='queued' ORDER BY created_at,rowid`).bind(contact.id, since).all<{id: string}>()).results;
   for (const row of rows) await requeue(env, deps, row.id);
   return rows.length || more ? 0 : sendText(env, deps, contact, message.id, 'agreed', t(lang(language), 'terms_agreed'));
@@ -1222,11 +1225,11 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   // Their YES may be handled while this turn asks for it, and then did not see this text waiting: it is answered now (AGE-6621).
   const [, missed] = await db.batch([
     db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' THEN intent ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
-      .bind(intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id),   // TA-C4: mediaError, else NULL
+      .bind(contact.terms_minor_at && isStop(row) ? 'stop' : intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id),   // TA-C4: mediaError, else NULL
     ...(intent === 'terms.wait' ? [db.prepare(`UPDATE advisor_messages SET status='queued' WHERE id=?
       AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_agreed_at IS NOT NULL)`).bind(id)] : []),
-    // They said they are under 18: what they sent is erased, as after 180 days (retention.ts). The rows stay for the daily limit.
-    ...(intent === 'terms.minor' ? [db.prepare("UPDATE advisor_messages SET body=NULL,media_json=NULL WHERE contact_id=? AND direction='in' AND created_at<=?").bind(contact.id, row.created_at)] : []),
+    // Whatever this turn was about: safety advice, a limit, a command. A STOP keeps that it was one, for a late START.
+    ...(awaitsTerms(contact, row) ? eraseMinor(db, contact.id, id) : []),
   ]);
   if (intent === 'terms.wait' && missed?.meta.changes) await requeue(env, deps, id);
   message.ack();

@@ -325,6 +325,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "terms_minor_at": {
+          "name": "terms_minor_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "messages_today": {
           "name": "messages_today",
           "type": "integer",

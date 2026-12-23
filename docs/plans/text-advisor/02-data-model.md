@@ -57,6 +57,7 @@ One row per person (phone number) or web visitor.
 | `messages_day` | text, nullable | `YYYY-MM-DD` (America/Los_Angeles) the counter belongs to |
 | `terms_agreed_at` | text, nullable | added in `0025_advisor_terms` (AGE-6621): when a texter's YES to "18 or older, and agree to the terms" arrived. Null: not yet, so no answers (04 § Terms). `forget me` clears it, also on the row that keeps a STOP |
 | `terms_message_id` | text, nullable | added in `0025_advisor_terms`: the text that said it |
+| `terms_minor_at` | text, nullable | added in `0025_advisor_terms`: when a text said that they are under 18, saved as it arrives. No YES counts after it, and what they send is erased at the end of each turn. `forget me` clears it |
 | `last_seen_at` | text | |
 | `last_error_notice_at` | text, nullable | not written since AGE-6621: the apology rows themselves say what they cover (01 § Idempotency) |
 | `created_at` | text | |

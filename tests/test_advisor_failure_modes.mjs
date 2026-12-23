@@ -233,7 +233,7 @@ dbTest('somebody who said they are under 18 cannot agree with a later YES, only 
   const eager = await behind.text('yes');
   assert.deepEqual(await behind.say('im 15'), [minor]);
   await behind.run(eager);
-  assert.deepEqual([agreed(behind), behind.handset.slice(1)], [[null, null], [minor]]);
+  assert.deepEqual([agreed(behind), behind.handset.slice(1)], [[null, null], [minor, minor]], 'and it hears why it does not count');
   // Both stored in the same millisecond, the YES handled first.
   const at_once = stranger();
   await at_once.say(QUESTION);
@@ -249,6 +249,84 @@ dbTest('somebody who said they are under 18 cannot agree with a later YES, only 
     await adult.say('YES');
     assert.notDeepEqual(agreed(adult), [null, null], body);
   }
+});
+
+dbTest('what somebody under 18 sends is erased, photo and all, whatever else the text is about', async () => {
+  const MEDIA = {NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`, MediaContentType0: 'image/jpeg'};
+  const photo = async (l, body) => { l.now += MINUTE; assert.equal((await l.post({...l.params(body), ...MEDIA})).status, 200); const id = l.queue.at(-1); l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.now), id); return id; };
+  const left = l => l.sql.prepare("SELECT (SELECT COUNT(*) FROM advisor_messages WHERE direction='in' AND (body IS NOT NULL OR media_json IS NOT NULL)) texts,(SELECT COUNT(*) FROM advisor_media) photos").get();
+  const gone = (l, why) => { assert.deepEqual({...left(l)}, {texts: 0, photos: 0}, why); assert.ok(l.contact().terms_minor_at, why); };
+  // Each of these turns ends before the question about the terms: the safety advice, the daily limit, a STOP in the same text, a command.
+  const rescue = stranger();
+  await rescue.say(QUESTION);
+  await rescue.run(await photo(rescue, 'I am 15. Need rescue, our boat is sinking'));
+  assert.ok(rescue.handset.includes(emergency.en), 'the 911 text still goes out');
+  gone(rescue, 'safety');
+  await rescue.run(await photo(rescue, 'our boat is sinking'));
+  gone(rescue, 'a later call for help');
+  await rescue.run(await photo(rescue, 'HELP'));
+  gone(rescue, 'a command with a photo');
+  await rescue.say('YES');
+  assert.deepEqual(agreed(rescue), [null, null]);
+
+  const capped = stranger({ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'});
+  await capped.say(QUESTION);
+  await capped.run(await photo(capped, 'im 15'));
+  assert.equal(capped.sql.prepare("SELECT intent FROM advisor_messages WHERE direction='in' ORDER BY rowid DESC").get().intent, 'capped');
+  gone(capped, 'over the daily limit');
+
+  // Stopped, and a second STOP: erased, but a START from before it, handled late, still finds that they stopped.
+  const quits = stranger();
+  await quits.say(QUESTION);
+  await quits.say('im 15');
+  await quits.say('STOP');
+  const start = await quits.text('START'), again = await quits.text('STOP');
+  await quits.run(again);
+  await quits.run(start);
+  assert.equal(quits.contact().status, 'stopped');
+  gone(quits, 'STOP');
+  await quits.say('FORGET ME');
+  assert.deepEqual([quits.contact().status, quits.contact().terms_minor_at], ['stopped', null]);
+  // The same with their age only after the second STOP.
+  const tells = stranger();
+  await tells.say(QUESTION);
+  await tells.say('STOP');
+  const first_start = await tells.text('START');
+  await tells.say('STOP');
+  await tells.say('im 15');
+  await tells.run(first_start);
+  assert.equal(tells.contact().status, 'stopped');
+
+  // A call for help that waits in the queue keeps its words until its own turn.
+  const waits = stranger();
+  await waits.say(QUESTION);
+  const sinking = await waits.text('Our boat is sinking');
+  await waits.say('im 15');
+  assert.equal(waits.row(sinking).body, 'Our boat is sinking');
+  await waits.run(sinking);
+  assert.ok(waits.handset.includes(emergency.en));
+  gone(waits, 'handled out of order');
+
+  // It comes in while the YES of a moment before is being saved: nothing is agreed and nothing is answered.
+  const race = stranger();
+  await race.say(QUESTION);
+  const yes = await race.text('YES'), queued = race.queue.length;
+  let late = null;
+  race.after = async q => { if (!late && q.startsWith('SELECT * FROM advisor_contacts WHERE id=')) { late = 'posting'; late = await race.text('im 15'); } };
+  await race.run(yes);
+  race.after = null;
+  assert.ok(late && late !== 'posting');
+  assert.deepEqual([agreed(race), race.queue.slice(queued), race.asked, race.handset.includes(t('en', 'terms_agreed'))], [[null, null], [late], 0, false]);
+  await race.run(late);
+  gone(race, 'beside a YES');
+
+  // An adult's texts stay.
+  const adult = stranger();
+  await adult.say('my son is 15. Need rescue');
+  assert.deepEqual([left(adult).texts, adult.contact().terms_minor_at], [1, null]);
+  await adult.say('YES');
+  await adult.say('im 15');
+  assert.equal(adult.contact().terms_minor_at, null, 'after a YES on record a person decides');
 });
 
 dbTest('the reminder goes out once an hour, once more for what sounds like a yes, and one that failed goes out with the next text', async () => {
