@@ -18,7 +18,7 @@ export const WATCH_COPY = {
   es: {title: '¿Vas a salir?', intro: 'Dinos tu viaje. Si cambia el pronóstico o un aviso oficial, te enviamos un mensaje.', port: 'Puerto', day: 'Día', from: 'Desde', to: 'Regreso', how: '¿Cómo vas a ir?',
     modes: {boat: 'En mi propia embarcación', kayak: 'En kayak', shore: 'Desde la orilla', dive: 'Buceo o pesca submarina', charter: 'De pasajero en un barco chárter'},
     button: {text: 'Avísame por mensaje de texto si esto cambia', email: 'Avísame por correo si esto cambia', push: 'Avísame en mi teléfono si esto cambia'},
-    next: 'Después inicias sesión y ves qué llevará el viaje antes de guardarlo.', wrong: 'Elige un día de los próximos 90 y dos horas distintas.'},
+    next: 'Después inicias sesión y ves qué avisos tendrás para el viaje antes de guardarlo.', wrong: 'Elige un día de los próximos 90 y dos horas distintas.'},
 } as const;
 
 export function WatchCard({ports, by, lang, navigate}: {ports: readonly Port[]; by: WatchBy; lang: 'en' | 'es'; navigate: (url: string) => void}) {
@@ -38,11 +38,11 @@ export function WatchCard({ports, by, lang, navigate}: {ports: readonly Port[]; 
       <h2 id="landing-watch-title">{copy.title}</h2>
       <p>{copy.intro}</p>
       <form onSubmit={go}>
-        <label>{copy.port}<select name="port" defaultValue={kept?.port}>{list.map(port => <option key={port.id} value={port.id} selected={port.id === kept?.port}>{port.name}</option>)}</select></label>
+        <label class="landing-watch-wide">{copy.port}<select name="port" defaultValue={kept?.port}>{list.map(port => <option key={port.id} value={port.id} selected={port.id === kept?.port}>{port.name}</option>)}</select></label>
         <label>{copy.day}<input type="date" name="date" min={range.min} max={range.max} defaultValue={kept?.date ?? alertDate(DEFAULT_ZONE)} required /></label>
         <label>{copy.from}<select name="start" defaultValue={String(kept?.start ?? 7)}>{hours}</select></label>
         <label>{copy.to}<select name="end" defaultValue={String(kept?.end ?? 13)}>{hours}</select></label>
-        <label class="landing-watch-how">{copy.how}<select name="how" required defaultValue={kept?.how ?? ''}><option value="" />{TRAVEL_MODES.map(mode => <option key={mode} value={mode}>{copy.modes[mode]}</option>)}</select></label>
+        <label class="landing-watch-wide">{copy.how}<select name="how" required defaultValue={kept?.how ?? ''}><option value="" />{TRAVEL_MODES.map(mode => <option key={mode} value={mode}>{copy.modes[mode]}</option>)}</select></label>
         <Button type="submit" variant="primary">{copy.button[by]}</Button>
       </form>
       <p role="status" class="landing-watch-note">{wrong ? copy.wrong : copy.next}</p>

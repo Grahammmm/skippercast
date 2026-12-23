@@ -29,8 +29,9 @@ export async function askNews(env:Env,email:string,port:string,origin:string,lan
     html:html`<!doctype html><html lang="${language}"><body><p>${copy.text(name)}</p><p><a href="${url}">${copy.button}</a></p><p>${copy.ignore(CONFIRM_DAYS)}</p><p>${copy.remove}</p></body></html>`.value};
 }
 const GOOD='(confirmed_at IS NOT NULL OR asked_at>?)';
-export const readNews=async(env:Env,token:string,now:number):Promise<PortNews|null>=>
-  LINK_TOKEN.test(token)?db(env).prepare('SELECT * FROM port_news WHERE id=? AND '+GOOD).bind(token,iso(now-CONFIRM_DAYS*DAY)).first<PortNews>():null;
+/** `waits`: it can still be confirmed. One that is too old for that is here until the next prune, and its owner may remove it himself. */
+export const readNews=async(env:Env,token:string,now:number):Promise<PortNews&{waits:number}|null>=>
+  LINK_TOKEN.test(token)?db(env).prepare('SELECT *,confirmed_at IS NULL AND asked_at>? AS waits FROM port_news WHERE id=?').bind(iso(now-CONFIRM_DAYS*DAY),token).first<PortNews&{waits:number}>():null;
 /** True once it counts; a second tap changes nothing. */
 export async function confirmNews(env:Env,token:string,now:number):Promise<boolean>{
   if(!LINK_TOKEN.test(token))return false;

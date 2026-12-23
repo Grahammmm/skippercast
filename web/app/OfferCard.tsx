@@ -3,8 +3,8 @@
 import {language} from '../i18n.ts';
 
 const COPY = {
-  en: {text: 'You can have every trip watched against your limits.', see: 'See what you get', later: 'Not now'},
-  es: {text: 'Podemos vigilar todos tus viajes según tus límites.', see: 'Mira qué recibes', later: 'Ahora no'},
+  en: {text: 'You can have your trips watched against your limits.', see: 'See what you get', later: 'Not now'},
+  es: {text: 'Podemos vigilar tus viajes según tus límites.', see: 'Mira qué recibes', later: 'Ahora no'},
 };
 export function OfferCard({trip}: {trip: string}) {
   const lang = language.value, copy = COPY[lang];

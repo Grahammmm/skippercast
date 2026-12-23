@@ -4,7 +4,7 @@
 //   price  dollars, a number with two decimals at most
 //   ends   founding: the last day it covers, "YYYY-MM-DD"; annual: its months, "P12M"; pass: its days, "P90D"
 //   from   the first day it is on sale, Pacific, "YYYY-MM-DD"
-//   until  the last one, or null
+//   until  the last one. Founding always has one, before its cover ends. Null for the other two: on sale until further notice, their cover counts from the purchase
 // If any part of it is missing or wrong there is no offer at all. The same without the consent page (plugs.consent, K-12) or without the free limits.
 import {numbersOnly} from '../web/trip-form.ts';
 import {lastDay,nextDay} from '../web/trip-form.ts';
@@ -27,7 +27,7 @@ function planOf(entry:unknown):Plan|null{
   const {plan,price,ends,from,until}=entry as Record<string,unknown>;
   if(plan!=='founding'&&plan!=='annual'&&plan!=='pass'||typeof price!=='number'||!(price>0&&price<1000)||Math.abs(price*100-Math.round(price*100))>1e-6)return null;
   if(!isDay(from)||until!==null&&(!isDay(until)||until<from))return null;
-  if(plan==='founding')return isDay(ends)&&ends>(until??from)?{plan,price,ends,from,until}:null;
+  if(plan==='founding')return isDay(ends)&&until!==null&&until<ends?{plan,price,ends,from,until}:null;
   const length=typeof ends==='string'?LENGTH[plan].exec(ends)?.[1]:undefined;
   return length?{plan,price,ends:Number(length),from,until}:null;
 }

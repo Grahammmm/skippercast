@@ -13,7 +13,7 @@ import type {LimitKey,TravelMode} from '../web/trip-form.ts';
 import {memberWatch} from './trip-members.ts';
 import type {Covered,Watch} from './trip-members.ts';
 import {scheduled,warningsAtMost} from './cover.ts';
-import {tripMessage} from './trip-message.ts';
+import {barOut,tripMessage} from './trip-message.ts';
 import type {Found} from './trip-message.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
@@ -343,16 +343,19 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
 /** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. */
 export type Checked=Assessment&{unsent?:boolean};
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction',UNREAD='Marine advisories unavailable';
-/** What a trip that carries warnings only may know of an assessment: official warnings, an entrance restriction and "could not check". No number, no season, no result. */
+/** What a trip that carries warnings only may know of an assessment: official warnings, an entrance restriction and "could not check", of the forecast too. No number, no season, no result. */
 export function warningsIn(a:Checked):Checked{
-  const unread=a.issues.includes(UNREAD);
-  return {...unread?{alerts_unread:true as const}:{},status:unread?'unverified':'warnings only',legal:'',values:{wind:null,gust:null,sea:null,chop:null},issues:a.issues.filter(issue=>[ADVISED,RESTRICTED,UNREAD].includes(issue)),checked_at:a.checked_at,runs:{},...a.unsent?{unsent:true}:{},
-    ...a.warnings?{warnings:a.warnings}:{},...a.entrance?.blocks?{entrance:{...a.entrance,estimate:{hazardous:null,judged:true}}}:{},call:{result:null,launch:a.call?.launch??0,near:null,passing:null,unchecked:[],blocks:unread?['unchecked']:[],say:[]}};
+  // Without any forecast an assessment names no other issue, but says it so.
+  const unread=a.alerts_unread===true||a.issues.includes(UNREAD),open=unread||unchecked(a)||barOut(a);
+  return {...unread?{alerts_unread:true as const}:{},status:open?'unverified':'warnings only',legal:'',values:{wind:null,gust:null,sea:null,chop:null},issues:[...a.issues.filter(issue=>[ADVISED,RESTRICTED].includes(issue)),...unread?[UNREAD]:[]],checked_at:a.checked_at,runs:{},...a.unsent?{unsent:true}:{},
+    ...a.warnings?{warnings:a.warnings}:{},...a.entrance?.blocks?{entrance:{...a.entrance,estimate:{hazardous:null,judged:true}}}:{},call:{result:null,launch:a.call?.launch??0,near:null,passing:null,unchecked:[],blocks:open?['unchecked']:[],say:[]}};
 }
-/** The free alert of such a trip, in the words the schedule has for it (trip-message.ts). */
-function warningsMessage(trip:TripRow,region:Region,assessment:Checked,zones:ZoneReading,previous:Checked|null,kind:string):string{
-  const was=previous!==null&&unchecked(previous),is=unchecked(assessment),fixed=kind==='final'||kind==='missed-final';
-  const {full}=tripMessage(fixed?'evening':previous&&is&&!was?'could-not-check':previous&&was&&!is?'resumed':'first',{assessment:assessment as Found['assessment'],notices:warningsOf(zones.alerts,tripTimes(trip,region.timezone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread,
+/** Of a trip with warnings only: something can't be checked now, and he was not told so, or not of the warnings or the entrance. */
+const goneBlind=(previous:Checked,current:Checked):boolean=>unchecked(current)&&(!unchecked(previous)||current.issues.includes(UNREAD)&&!previous.issues.includes(UNREAD)||barOut(current)&&!barOut(previous));
+/** The free alert of such a trip, in the words the schedule has for it (trip-message.ts), which leaves the result out of `whole` by itself. */
+function warningsMessage(trip:TripRow,region:Region,whole:Checked,assessment:Checked,zones:ZoneReading,previous:Checked|null,kind:string):string{
+  const fixed=kind==='final'||kind==='missed-final';
+  const {full}=tripMessage(fixed?'evening':previous&&goneBlind(previous,assessment)?'could-not-check':previous&&unchecked(previous)&&!unchecked(assessment)?'resumed':'first',{assessment:whole as Found['assessment'],notices:warningsOf(zones.alerts,tripTimes(trip,region.timezone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread,
     trip,zone:region.timezone,water:region.forecast_points.find(p=>p.id===trip.point)?.name??trip.point,link:'',warningsOnly:true,fogAt:null,stormAt:null,period:null,reviewedAt:null});
   return (kind==='missed-final'?'We missed your evening message.\n':'')+full;
 }
@@ -382,12 +385,14 @@ const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.sta
  * What is worth a message. Until the day-before assessment every change is, as before. After it (`said`), and once the trip is out, only bad news:
  * a warning or entrance restriction it did not have, a check that fails or works again and, before launch, a result that got worse. `previous` is what was last sent.
  */
-function news(previous:Checked|null,current:Checked,{final,missed,said,out}:{final:boolean;missed:boolean;said:boolean;out:boolean}):string|null{
+function news(previous:Checked|null,current:Checked,{final,missed,said,out,only}:{final:boolean;missed:boolean;said:boolean;out:boolean;only:boolean}):string|null{
   const kind=alertDecision(previous,current,{final,missed});
   if(final||missed||!previous)return kind;
   // An assessment stored before the names were kept says only that there was a warning.
   const had=previous.warnings??(previous.issues.includes(ADVISED)?current.warnings:[]);
   if(current.warnings?.some(name=>!had?.includes(name))||current.issues.includes(RESTRICTED)&&!previous.issues.includes(RESTRICTED))return kind??'update';
+  // As messageFor has it: while something stays unread, only a further failure is news.
+  if(only&&unchecked(current)&&(unchecked(previous)||goneBlind(previous,current)))return goneBlind(previous,current)?kind??'update':null;
   if(!said&&!out||unchecked(previous)!==unchecked(current))return kind;
   return !out&&previous.call&&current.call&&gotWorse(previous.call,current.call)?kind:null;
 }
@@ -464,9 +469,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
-  const whole=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now),assessment=only?warningsIn(whole):whole;
+  const whole=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now),assessment=only?warningsIn(zones.unread?{...whole,alerts_unread:true}:whole):whole;
   if(only&&previous)previous=warningsIn(previous);
-  const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
+  const kind=news(previous,assessment,{final,missed,said,out,only});if(!kind)return {outcome:'unchanged',created:false};
   // Chop for some hours or for none is one and the same gap: a message about it that may have got out is tried again, not sent anew.
   // A number that is news by itself (over the limit, or half a foot from the last one said) still makes its own.
   const chop=assessment.values.chop,was=previous?.values?.chop,every=everyChop(assessment);
@@ -476,7 +481,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   // Someone who was a member and has to be told everything again (toldNow in trip-members.ts): a free alert from before his last message must not pass for this one.
   const after=trip.last_assessment===null&&scheduled(env,now)?(await db(env).prepare('SELECT MAX(at) AS at FROM trip_message WHERE trip_id=?').bind(trip.id).first<{at:number|null}>())?.at:null;
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||(after?'after '+after:'first'))+':'+JSON.stringify(material)));
-  const message=only?warningsMessage(trip,region,assessment,zones,previous,kind):alertMessage(trip,region,assessment,kind);
+  const message=only?warningsMessage(trip,region,whole,assessment,zones,previous,kind):alertMessage(trip,region,assessment,kind);
   const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
   const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true}),trip.id,id,values[5],message);

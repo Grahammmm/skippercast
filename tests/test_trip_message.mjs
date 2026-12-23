@@ -317,6 +317,10 @@ test('could not check: why, which hours, and an hour over a limit is still said'
   assert.match(out.text, /RESTRICTS boats 20 ft or less at Morro Bay \(yours 18\)\. Call Harbor Patrol or VHF 16 before coming in\. We aren't checking your limits\. skippercast/);
   for (const words of both(out)) assert.equal(words.split("We aren't checking your limits").length, 2);
   assert.match(tripMessage('could-not-check', state({warningsOnly: true, alertsRead: false})).text, /we could NOT check official warnings for Sat Apr 3.*We aren't checking your limits\. Read/);
+  const gap = {warningsOnly: true, at: {10: {wind: null}}};
+  for (const words of both(tripMessage('could-not-check', state(gap)))) { assert.match(words, /ould NOT check the forecast for Sat Apr 3/); assert.doesNotMatch(words, /official warnings for|WITHIN|ABOVE|CLOSE|\bkt\b/); }
+  assert.match(tripMessage('evening', state(gap)).text, /Could not check this trip: no forecast for 10am\./); assert.match(tripMessage('could-not-check', state({...gap, alertsRead: false})).full, /could NOT check official warnings or the forecast for Sat/);
+  assert.match(tripMessage('could-not-check', state({...gap, notices: [SCA]})).full, /Small Craft Advisory/); assert.doesNotMatch(tripMessage('could-not-check', state({...gap, notices: [SCA]})).full, /has no warning/);
   assert.match(tripMessage('evening', state({warningsOnly: true, alertsRead: false})).text, /Could not check this trip: we can't read the NWS alerts\./); assert.doesNotMatch(tripMessage('evening', state({warningsOnly: true, alertsRead: false})).full, /has no warning/);
   const held = tripMessage('evening', state({warningsOnly: true, ...RESTRICTED})); assert.match(held.text, /1pm\. ENTRANCE: Coast Guard 2pm RESTRICTS/); assert.match(held.full, /As of 6pm, NWS has no warning[^]*ENTRANCE/);
 });
@@ -403,7 +407,8 @@ test('which message two states call for, and which of them no cap may hold back'
     [calm, held, 'RESTRICTION', 'RESTRICTION', 'RESTRICTION-OUT'], [held, held, null, null, null], [calm, state({...CALM, bar: null}), 'WORSE', 'WORSE', null], [calm, state({...CALM, bar: RESTRICTED.bar, boatFt: 26}), null, null, null],
     [calm, blind, 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [blind, blind, null, null, null], [blind, calm, 'resumed', 'resumed', 'resumed'], [blind, above, 'RESUMED', 'RESUMED', 'RESUMED'], [blind, sca, 'WARNING', 'WARNING', 'WARNING'],
     [kayak(), kayak({base: {wind: 30}}), null, null, null], [kayak(), kayak({notices: [SCA]}), 'WARNING', 'WARNING', 'WARNING'], [kayak(), kayak({forecast: false}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'],
-    [only(), only({at: {9: {wind: 17}}}), null, null, null], [only(), only({forecast: false}), null, null, null], [only(), only({alertsRead: false}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [only(), only(RESTRICTED), 'RESTRICTION', 'RESTRICTION', 'RESTRICTION-OUT'],
+    [only(), only({at: {9: {wind: 17}}}), null, null, null], [only(), only({forecast: false}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [only({forecast: false}), only(), 'resumed', 'resumed', 'resumed'], [only({forecast: false}), only({forecast: false}), null, null, null],
+    [only(), only({bar: null}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [only({forecast: false}), only({forecast: false, bar: null}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [only(), only({alertsRead: false}), 'COULD-NOT-CHECK', 'COULD-NOT-CHECK', 'COULD-NOT-CHECK'], [only(), only(RESTRICTED), 'RESTRICTION', 'RESTRICTION', 'RESTRICTION-OUT'],
   ];
   for (const [i, [said, now, ...expected]] of TABLE.entries()) {
     assert.deepEqual(['early', 'before', 'out'].map(moment => { const m = messageFor(said, now, moment); return m && (m.always ? m.kind.toUpperCase() : m.kind); }), expected, 'row ' + (i + 1));
@@ -464,7 +469,8 @@ test('a further hour or a new reason that we could not check is news', () => {
 
 test('the same failure, fewer hours, or hours that have passed are not a new failure', () => {
   rows([['the same hour', blindAt(10), blindAt(10), NEVER], ['another number of the same hour', blindAt(10), state({...CALM, at: {10: {sea: null}}}), NEVER], ['one of two is back', blindAt(10, 11), blindAt(11), NEVER], ['the forecast is back but for an hour', late, blindAt(10), NEVER], ['late twice', late, state({forecast: false, now: SATURDAY_4AM}), NEVER],
-    ['the alerts twice', noAlerts, noAlerts, NEVER], ['all is back', blindAt(10), calm, every('resumed')], ['warnings only: hours are not looked at', state({warningsOnly: true, alertsRead: false}), state({warningsOnly: true, alertsRead: false, at: {10: {wind: null}}}), NEVER]]);
+    ['the alerts twice', noAlerts, noAlerts, NEVER], ['all is back', blindAt(10), calm, every('resumed')], ['warnings only: an hour is missing', state({warningsOnly: true}), state({warningsOnly: true, at: {10: {wind: null}}}), every('COULD-NOT-CHECK')], ['warnings only: and is back', state({warningsOnly: true, at: {10: {wind: null}}}), state({warningsOnly: true}), every('resumed')],
+    ['warnings only: the alerts go too', state({warningsOnly: true, at: {10: {wind: null}}}), state({warningsOnly: true, alertsRead: false, at: {10: {wind: null}}}), every('COULD-NOT-CHECK')], ['warnings only: another hour is no news', state({warningsOnly: true, alertsRead: false}), state({warningsOnly: true, alertsRead: false, at: {10: {wind: null}}}), NEVER]]);
   assert.equal(messageFor(blindAt(8, 11), state({...CALM, at: {11: {wind: null}}, now: pacific(DAY, 9, 5), out: true}), 'out'), null, '8 am has passed');
 });
 

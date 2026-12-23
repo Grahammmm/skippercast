@@ -1,8 +1,10 @@
 // What a saved trip is covered by (K-11). This file decides it and nobody else does: the save, the checks, the trip page, the app and the offer all ask here.
 // TRIP_LIMITS_FROM is the moment the free limits count from. Without it, before it, and for a trip saved before it, everything is as it was.
+// Don't set it without K-12: when cover ends, later trips go unwatched and an earlier call is no longer kept up, and the message that says so is K-12's.
 //
 // The first free trip is one row for an account in free_trip. It is claimed in the transaction that saves the trip, by one SQL condition (MAY_HAVE_IT), so of two
 // saves at once one gets it. It is used up by the first check (begin), not by the save: a trip that goes before that leaves it free for the next one.
+import {outlasts} from '../web/cover-copy.ts';
 import {numbersOnly} from '../web/trip-form.ts';
 import {dateInZone} from './alert-policy.ts';
 import {regionById,regions} from './config.ts';
@@ -78,6 +80,12 @@ export function coverOf(person:Person,trip:TripRow):Cover{
 }
 /** What would cover a trip that he saves now. */
 export const coverOfNew=(person:Person,trip:Asked):Cover=>!watchedHere(trip.region)||!person.paid&&person.from===null?'as before':numbersOnly(trip)?'numbers only':person.paid?'member':person.exempt?'exempt':person.mayHaveFirst?'first free trip':'free';
+/** The last day of his cover, or null: he has none, or it has no end that is known. Of two the later one counts. */
+export const lastCovered=(person:Person):string|null=>person.from===null?null:person.paid?person.paid.until&&person.exempt&&person.paid.until<EXEMPT_LAST_DAY?EXEMPT_LAST_DAY:person.paid.until??null:person.exempt?EXEMPT_LAST_DAY:null;
+/** He would save a trip that his cover doesn't last for: its last day, for him to know first. */
+export const endsBefore=(person:Person,trip:Asked&Pick<TripRow,'date'|'start_hour'|'end_hour'>):string|null=>{
+  const last=lastCovered(person);return last&&['member','exempt'].includes(coverOfNew(person,trip))&&outlasts(last,trip)?last:null;
+};
 /** It carries warnings, restrictions and "could not check" at most. */
 export const warningsAtMost=(cover:Cover):boolean=>cover==='free'||cover==='unwatched';
 export const coverFor=async(env:Env,trip:TripRow,now:number):Promise<Cover>=>coverOf(await personOf(env,trip.owner,now),trip);

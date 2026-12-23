@@ -408,6 +408,7 @@ jobs:
           # copied whenever set; unset keeps all of them on the Fish Worker bridge. docs/coastal-service.md.
           COAST_FEEDS: ${{ vars.COAST_FEEDS }}
           # K-11: when the free limits of saved trips begin, and the offer's terms. Unset: neither.
+          # Don't set the first one without K-12, which tells people when their cover ends (server/cover.ts).
           TRIP_LIMITS_FROM: ${{ vars.TRIP_LIMITS_FROM }}
           TRIP_OFFER: ${{ vars.TRIP_OFFER }}
           # "true" binds the Analytics Engine dataset skippercast_events; docs/cloudflare.md#observability.

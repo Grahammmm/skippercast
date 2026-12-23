@@ -53,7 +53,7 @@ function world(t, start, {limits = FROM, offer = null, seats = true} = {}) {
   return s;
 }
 const saved = r => { assert.equal(r.status, 201, r.text); return r.json.id; };
-const KNOWS = {carries: 'warnings'};
+const KNOWS = {carries: 'warnings'}, KNOWS_END = {carries: 'ends'};
 
 // ---- the spec's checks ---------------------------------------------------------------------------------------------------
 
@@ -88,7 +88,7 @@ test('1. The first trip of a new account is watched in full; the second carries 
   });
   await t.test('through December 31, 2027, Pacific', async t => {
     const s = world(t, at('2027-12-31', 23, 59, '-08:00')); s.person('old', '2026-11-05T00:00:00.000Z');
-    const ids = []; for (const date of ['2028-01-02', '2028-01-03', '2028-01-04']) ids.push(saved(await s.save('old', date)));
+    const ids = []; for (const date of ['2028-01-02', '2028-01-03', '2028-01-04']) { assert.equal((await s.save('old', date)).status, 409, 'not before he was told'); ids.push(saved(await s.save('old', date, KNOWS_END))); }
     assert.deepEqual((await s.list('old')).next_trip, {cover: 'exempt', in_the_way: [], last_day: '2027-12-31'});
     assert.deepEqual((await s.list('old')).trips.map(trip => trip.cover), ['exempt', 'exempt', 'exempt']);
     s.set(at('2028-01-01', 0, 0, '-08:00'));
@@ -259,6 +259,59 @@ test('a number that has had its free trip counts, when K-13 plugs it in', async 
   assert.equal((await s.save('pat', SAT, KNOWS)).json.cover, 'free'); assert.equal(s.first('pat'), undefined);
 });
 
+// ---- cover that ends before the trip ----------------------------------------------------------------------------------------
+
+test('whoever has cover that ends before the trip is over is told the last day before he saves it, a member as well', async t => {
+  const s = world(t, at(THU, 12)), until = {member: SAT, 'no end': null, old: SAT, 'old, paid longer': '2028-02-10'};
+  plugs.memberOf = async (env, owner) => owner in until ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0, until: until[owner]} : null;
+  for (const owner of Object.keys(until)) s.person(owner, owner.startsWith('old') ? '2026-10-01T00:00:00.000Z' : undefined);
+  const next = async owner => (await s.list(owner)).next_trip;
+  assert.deepEqual(await next('member'), {cover: 'member', in_the_way: [], last_day: SAT}); assert.deepEqual(await next('no end'), {cover: 'member', in_the_way: []});
+  assert.equal((await next('old')).last_day, '2027-12-31', 'he has the free year behind it'); assert.equal((await next('old, paid longer')).last_day, '2028-02-10');
+  // On its last day all is as ever; after it, or overnight out of it, nothing is saved until he was told.
+  saved(await s.save('member', SAT));
+  for (const [date, extra] of [[SUN, {}], [SAT, {start_hour: 20, end_hour: 4, morning_hour: 18}]]) {
+    for (const told of [{}, KNOWS, {carries: true}, {last_day: SUN}]) { const no = await s.save('member', date, {...extra, ...told}); assert.equal(no.status, 409, no.text); assert.equal(no.json.carries, 'ends'); assert.equal(no.json.last_day, SAT); }
+    const r = await s.save('member', date, {...extra, ...KNOWS_END}); saved(r); assert.equal(r.json.cover, 'member');
+  }
+  assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n, 3);
+  // Nothing changes for a trip with numbers only, for cover without an end, or for a trip before it.
+  saved(await s.save('member', SUN, {}, KINDS.kayak)); saved(await s.save('no end', NEXT)); saved(await s.save('old', NEXT));
+});
+
+test('the form\'s words: what the trip carries after the last day, and nothing before it', async () => {
+  const {carriedWords} = await import('../web/cover-copy.ts'), trip = {date: SAT, travel_mode: 'boat', start_hour: 6, end_hour: 13}, day = date => '<' + date + '>';
+  for (const cover of ['member', 'exempt']) for (const [lang, last, words] of [['en', FRI, /<2027-04-02>.*official warnings only, or nothing if another trip comes first/], ['es', FRI, /<2027-04-02>.*solo.*avisos oficiales.*nada/]]) {
+    assert.match(carriedWords({cover, in_the_way: [], last_day: last}, trip, lang, day), words);
+    assert.equal(carriedWords({cover, in_the_way: [], last_day: SAT}, trip, lang, day), null); assert.equal(carriedWords({cover, in_the_way: []}, trip, lang, day), null);
+    assert.match(carriedWords({cover, in_the_way: [], last_day: SAT}, {...trip, start_hour: 20, end_hour: 4}, lang, day), /<2027-04-03>/, 'overnight out of the last day');
+  }
+});
+
+// ---- what a warnings-only trip could not check -------------------------------------------------------------------------------
+
+test('a trip with warnings only says what we could not check and that we can again, by email and in the app alone', async t => {
+  for (const by of ['email', 'the app alone']) await t.test(by, async t => {
+    const s = world(t, at(THU, 12)); s.person('pat'); if (by === 'email') { s.sql.prepare("INSERT INTO account_email(user_id,email,verified_at) VALUES('pat','pat@example.com','2027-03-01')").run(); plugs.email = s.sender; }
+    s.sql.prepare("INSERT INTO free_trip(owner,trip_id,began_at,given) VALUES('pat','gone','2027-03-01T00:00:00.000Z',0)").run();
+    const id = saved(await s.save('pat', SUN, KNOWS)), from = (now, day, a, b) => now >= at(day, a) && now < at(day, b); s.wind = () => 17;
+    await s.run(at(SUN, 13), now => {
+      s.readable = !(from(now, THU, 14, 17) || from(now, SAT, 20, 21) || from(now, SUN, 8, 9));     // the forecast: early, after the evening message, on the water
+      s.deaf = from(now, THU, 15, 16) ? new Set([ZONE]) : new Set();                                 // the alerts too, while the forecast is gone
+      s.bar = now >= at(THU, 18) && now < at(FRI, 20) ? null : undefined;                            // the entrance reports, for more than a day
+    });
+    const said = by === 'email' ? s.mail.map(m => m.body) : s.sql.prepare('SELECT message FROM alert_events WHERE trip_id=? ORDER BY created_at,rowid').all(id).map(e => e.message);
+    for (const text of said) t.diagnostic(text.replaceAll('\n', ' | '));
+    const COULD = what => new RegExp(`We could NOT check ${what} for Sun Apr 4`), AGAIN = /We can check again/, forecast = COULD('the forecast');
+    const want = [/^Sun Apr 4/, forecast, COULD('official warnings or the forecast'), AGAIN, COULD('the Coast Guard entrance reports'), AGAIN, /^Sun Apr 4/, forecast, AGAIN, forecast, AGAIN];
+    assert.equal(said.length, want.length); for (const [i, words] of want.entries()) assert.match(said[i], words);
+    for (const text of said) { assert.doesNotMatch(text, RESULT); assert.doesNotMatch(text, /\b17\b|\b19\b/); }
+    // Where only the forecast is missing, what we know of the warnings is still said.
+    assert.match(said[1], /NWS has no warning or advisory/); assert.doesNotMatch(said[2], /NWS has no warning/);
+    if (by !== 'email') assert.equal(JSON.parse((await s.list('pat')).trips[0].last_assessment).values.wind, null);
+  });
+});
+
 // ---- the app alone ------------------------------------------------------------------------------------------------------------
 
 test('without email or push the app shows today\'s alerts for a trip in full, and only their warnings for the one after it', async t => {
@@ -319,12 +372,13 @@ test('every wrong form of the price setting means no offer anywhere, and nothing
   const one = TERMS[0], wrong = {none: '', word: 'yes', empty: '[]', object: '{}', nothing: '[null]', list: '[[]]', 'cut off': JSON.stringify(TERMS).slice(0, -1), ...Object.fromEntries(Object.entries({
     'a wrong one beside a good one': [one, {...TERMS[2], price: '11'}], 'twice': [one, one], 'unknown plan': [{...one, plan: 'monthly'}], 'one key more': [{...one, seats: 50}], 'one key less': [Object.fromEntries(Object.entries(one).slice(1))],
     'price as text': [{...one, price: '77'}], 'price nothing': [{...one, price: 0}], 'price below nothing': [{...one, price: -5}], 'price too high': [{...one, price: 1000}], 'price in thirds': [{...one, price: 7.333}], 'price missing': [{...one, price: null}],
-    'no such day': [{...one, from: '2027-02-30'}], 'day in words': [{...one, from: 'today'}], 'ends before it starts': [{...one, until: '2027-02-09'}], 'until missing': [{...one, until: undefined}], 'covers less than its sale': [{...one, ends: '2027-04-30'}],
+    'no such day': [{...one, from: '2027-02-30'}], 'day in words': [{...one, from: 'today'}], 'ends before it starts': [{...one, until: '2027-02-09'}], 'until missing': [{...one, until: undefined}], 'founding without a last day of sale': [{...one, until: null}], 'the same beside good ones': [{...one, until: null}, TERMS[1], TERMS[2]], 'covers less than its sale': [{...one, ends: '2027-04-30'}],
     'founding by months': [{...one, ends: 'P12M'}], 'annual by a day': [{...TERMS[1], ends: '2028-05-01'}], 'pass by months': [{...TERMS[2], ends: 'P3M'}], 'pass of no days': [{...TERMS[2], ends: 'P0D'}]}).map(([name, list]) => [name, JSON.stringify(list)]))};
   const s = world(t, at(THU, 12), {offer: TERMS}); s.person('pat'); saved(await s.save('pat', SAT)); const id = saved(await s.save('pat', SUN, KNOWS));
   assert.equal((await s.call('pat', 'GET', `/offer?trip=${id}`)).status, 200); assert.equal(offerTerms(s.env).length, 3);
+  s.env.TRIP_OFFER = JSON.stringify([one]); assert.equal(offerTerms(s.env).length, 1, 'founding alone is right: the pass comes later'); assert.equal((await s.call('pat', 'GET', `/offer?trip=${id}`)).status, 200);
   for (const [name, text] of Object.entries(wrong)) {
-    s.env.TRIP_OFFER = text; assert.equal(offerTerms(s.env), null, name);
+    s.sql.exec('DELETE FROM request_limits'); s.env.TRIP_OFFER = text; assert.equal(offerTerms(s.env), null, name);
     for (const path of ['/offer', '/offer/why', '/offer/pass']) assert.equal((await s.call('pat', 'GET', `${path}?trip=${id}`)).status, 404, name);
     const r = await s.save('pat', SUN, {...KNOWS, start_hour: 7, replace: (await s.list('pat')).next_trip.in_the_way}); saved(r); assert.equal(r.json.offer, undefined, name);
   }
@@ -350,6 +404,15 @@ test('the offer at its three moments and at no other', async t => {
   plugs.consent = consent; s.env.TRIP_OFFER = JSON.stringify([TERMS[2]]); assert.equal(await shown(), undefined, 'the pass alone is no offer');
 });
 
+test('the card of a save stays with the list that names the save, and goes with the first answer that has no offer', async t => {
+  const s = world(t, at(THU, 12), {offer: TERMS}); s.person('pat'); s.person('ann'); saved(await s.save('pat', SAT)); const id = saved(await s.save('pat', SUN, KNOWS));
+  const list = async (who, of) => (await s.call(who, 'GET', '/api/trips' + (of === undefined ? '' : '?saved=' + of))).json.offer;
+  assert.equal(await list('pat'), undefined); assert.equal(await list('pat', id), id);
+  for (const wrong of ['', 'x', s.first('pat').trip_id]) assert.equal(await list('pat', wrong), undefined); assert.equal(await list('ann', id), undefined);
+  let paid = true; plugs.memberOf = async () => paid ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0} : null; assert.equal(await list('pat', id), undefined, 'he has cover now'); paid = false; assert.equal(await list('pat', id), id);
+  await s.call('pat', 'POST', '/offer/not-now', new URLSearchParams({trip: id})); assert.equal(await list('pat', id), undefined);
+});
+
 test('"Not now" is remembered for the trip, asks why once, and changes nothing by a link or from another site', async t => {
   const s = world(t, at(THU, 12), {offer: TERMS}); s.person('pat'); s.phone('pat'); const one = saved(await s.save('pat', SAT)), rows = () => s.sql.prepare('SELECT trip_id,why FROM offer_answer').all().map(r => ({...r}));
   const form = more => new URLSearchParams({trip: one, ...more});
@@ -369,6 +432,8 @@ test('the page says everything it has to in both languages, and nothing that pre
   const en = (await get('en')).text, es = (await get('es')).text;
   for (const words of [/\$77, once/, /May 31, 2028/, /service may end early\. If it does, we refund the unused months/, /does not judge fog, trips offshore or inside San Luis Bay, or kayak, shore, dive and charter trips/, /Alerts start by phone notification/, /href="\/consent\?plan=founding&amp;trip=|href="\/consent\?plan=founding&trip=/]) assert.match(en, words);
   for (const words of [/\$77, una sola vez/, /31 de mayo de 2028/, /devolvemos el dinero de los meses no usados/, /niebla, los viajes mar adentro o dentro de la bahía de San Luis/, /<html lang="es">/]) assert.match(es, words);
+  assert.match(en, /<h1 id="title">Have your trips watched</); assert.match(es, /<h1 id="title">Vigilamos tus viajes</);
+  for (const text of [en, es]) assert.doesNotMatch(text, /every trip|each saved trip|todos tus viajes|cada viaje guardado/i, 'up to 20 at a time, and not all kinds');
   for (const text of [en, es]) assert.doesNotMatch(text, /checked|countdown|only \d+ |\d+ left|hurry|last chance|quedan \d|últim/i);
   plugs.email = s.sender; assert.match((await get('en')).text, /Alerts start by email and phone notification\. Texts are not on yet/);
   plugs.text = s.sender; assert.match((await get('en')).text, /Alerts come by text, email and phone notification/);
@@ -380,6 +445,8 @@ test('the planner, which has no room to say what a trip carries, says that nothi
   const send = async () => { const r = await s.call('pat', 'POST', '/api/trips', body); return new Response(r.text, {status: r.status}); };
   assert.equal((await postTrip({...body, date: SAT}, send, new AbortController())).ok, true);
   const {ok, message} = await postTrip(body, send, new AbortController()); assert.equal(ok, false); assert.match(message, /^Nothing was saved: this trip would carry official warnings only/);
+  plugs.memberOf = async () => ({channels: ['push'], anyHour: false, plan: 'paying', since: 0, until: SAT});
+  const late = await postTrip(body, send, new AbortController()); assert.equal(late.ok, false); assert.match(late.message, /^Nothing was saved: your cover ends before this trip does/);
 });
 
 // ---- the home page's button -------------------------------------------------------------------------------------------------
@@ -440,6 +507,18 @@ test('an address for a port counts once its link was confirmed, and the same lin
   assert.equal((await ask({lang: 'es'})).status, 202); assert.equal(news(s).length, 1); assert.equal(news(s)[0].confirmed_at, first); assert.equal(linkOf(mails[1]), path); assert.match(mails[1].text, /te quita de la lista/);
   await prune(s.env, at('2028-01-01', 0)); assert.equal(news(s).length, 1, 'a confirmed one stays');
   assert.match((await tap(path + '/remove')).text, /Your address is removed/); assert.deepEqual(news(s), []); assert.equal((await s.call(null, 'GET', path)).status, 404); assert.equal((await tap(path + '/confirm')).status, 404);
+});
+
+test('the link of a letter that was sent opens its page and removes the address, also without a sender', async t => {
+  const s = world(t, at(THU, 12)), mails = letters(s); for (const port of ['san-diego', 'monterey']) await s.call(null, 'POST', '/api/port-news', {email: PAT, port});
+  const [one, two] = mails.map(linkOf), tap = path => s.call(null, 'POST', path, new URLSearchParams()); await tap(one + '/confirm'); assert.match((await s.call(null, 'GET', two)).text, /\/confirm"/);
+  delete s.env.EMAIL_SENDER;
+  for (const lang of ['', '?lang=es']) for (const path of [one, two]) { const page = await s.call(null, 'GET', path + lang); assert.equal(page.status, 200); assert.match(page.text, /\/remove/); assert.doesNotMatch(page.text, /\/confirm/); assert.match(page.text, /p…@example\.com/); }
+  assert.doesNotMatch((await s.call(null, 'GET', two)).text, /Shall we write/); assert.equal((await tap(two + '/confirm')).status, 404); assert.equal(news(s)[1].confirmed_at, null);
+  assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'})).status, 404);
+  // Too old to confirm, and not deleted yet: it still opens, to remove.
+  mails.length = 0; Object.assign(s.env, {EMAIL_SENDER: {send: async () => {}}}); s.set(at(THU, 12) + 7 * 24 * HOUR); const old = await s.call(null, 'GET', two); assert.equal(old.status, 200); assert.doesNotMatch(old.text, /\/confirm/);
+  for (const path of [one, two]) assert.equal((await tap(path + '/remove')).status, 200); assert.deepEqual(news(s), []); assert.equal((await s.call(null, 'GET', one)).status, 404);
 });
 
 test('3. A port that isn\'t covered takes an email, never a trip watch.', async t => {

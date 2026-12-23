@@ -228,7 +228,7 @@ const es: TripCopy = {
   blankNames: {wind: 'viento', gust: 'ráfagas', sea: 'oleaje'},
 
   notOwnBoat: 'No estamos revisando tus límites.',
-  warningsOnly: 'Este viaje guardado solo lleva avisos oficiales, restricciones de la entrada y "no se pudo comprobar". No estamos revisando tus límites.',
+  warningsOnly: 'Para este viaje solo verás avisos oficiales, restricciones de la entrada y cuándo no pudimos comprobar algo. No estamos revisando tus límites.',
   notWatched: 'No vigilamos este viaje. Lee el pronóstico marino del NWS.',
   kayak: 'No estamos revisando tus límites ni las rompientes donde sales.',
 

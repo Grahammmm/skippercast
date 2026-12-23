@@ -69,7 +69,7 @@ export interface Env {
   // copied by scripts/wrangler_config.mjs); read only through coastFeeds() in server/coast-data.ts. Unset: all from Fish.
   COAST_FEEDS?: string;              // comma list of nearshore, water-quality, ocean, history, report
   // K-11 (repository variables copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has, and there is no offer.
-  TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts
+  TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts. Not to be set without K-12, which tells people when their cover ends
   TRIP_OFFER?: string;               // the plans on offer, JSON; read only in server/offer.ts, which says its form
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;

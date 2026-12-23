@@ -1,5 +1,5 @@
 // POST /api/port-news asks for news about a port that isn't covered yet; GET /port-news/{token} is the page behind the letter's link, and only the buttons of
-// that page confirm or remove: mail scanners and previews open links by themselves. Without a sender every one of them is off and nothing is stored.
+// that page confirm or remove: mail scanners and previews open links by themselves. Without a sender nobody can ask or confirm and nothing is stored; the page still opens, to remove an address.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {relyingParty} from '../auth.ts';
@@ -42,11 +42,11 @@ portNews.use('/port-news/*',rateLimit('PUBLIC_LIMITER','port-news'),async(c,next
 const language=(c:Context<AppEnv>)=>pageLanguage(new URL(c.req.url),c.req.header('Accept-Language'));
 const dead=(c:Context<AppEnv>)=>{const copy=NEWS_COPY[language(c)];return show(c,copy.dead,html`<p>${copy.deadText}</p>${home(OFFER_COPY[language(c)])}`,404);};
 portNews.get('/port-news/:token',guarded(async c=>{
-  const token=c.req.param('token')!,row=sender(c)&&await readNews(c.env,token,Date.now());
+  const token=c.req.param('token')!,row=await readNews(c.env,token,Date.now());
   if(!row)return dead(c);
-  const lang=language(c),copy=NEWS_COPY[lang],name=uncovered(row.port)??row.port,address=maskEmail(row.email),query=lang==='es'?'?lang=es':'';
-  return show(c,copy.title(name),html`<p>${row.confirmed_at?copy.on(name,address):copy.ask(name,address)}</p>
-${row.confirmed_at?'':html`<form method="post" action="/port-news/${token}/confirm${query}"><button type="submit">${copy.confirm}</button></form>
+  const lang=language(c),copy=NEWS_COPY[lang],name=uncovered(row.port)??row.port,address=maskEmail(row.email),query=lang==='es'?'?lang=es':'',ask=Boolean(row.waits)&&sender(c)!==null;
+  return show(c,copy.title(name),html`<p>${row.confirmed_at?copy.on(name,address):ask?copy.ask(name,address):copy.off(name,address)}</p>
+${!ask?'':html`<form method="post" action="/port-news/${token}/confirm${query}"><button type="submit">${copy.confirm}</button></form>
 `}<form method="post" action="/port-news/${token}/remove${query}"><button type="submit">${copy.remove}</button></form>`);
 }));
 for(const step of ['confirm','remove'] as const)portNews.post(`/port-news/:token/${step}`,guarded(async c=>{

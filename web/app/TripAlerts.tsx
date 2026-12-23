@@ -21,7 +21,7 @@ import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
 import {dropWatch, keptWatch, watchFields} from '../watch-draft.ts';
-import {carriedWords, COVER_COPY, type NextTrip} from '../cover-copy.ts';
+import {carriedWords, COVER_COPY, outlasts, type NextTrip} from '../cover-copy.ts';
 import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
 import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
@@ -305,12 +305,14 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   // The account hasn't ticked the terms of today: no trip is saved, and the server holds results back.
   const [termsNeeded, setTermsNeeded] = useState(false);
   // Only where the free limits count: what the next trip carries, and the trip whose offer shows. The server decides both.
-  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
+  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), savedOffer = useRef(''), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
   useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
   // Where the region isn't active yet a trip keeps the free alerts, and there is nothing to say (server/cover.ts).
   const judged = region.status === 'active' && draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
   const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
-  const carried = cover && carriedWords(cover, draft.date, lang, date => readableDate(date, lang, region.timezone));
+  // An hour that is not typed yet makes no night of it.
+  const window = {date: draft.date, travel_mode: 'boat' as const, start_hour: Number(draft.start_hour || 0), end_hour: Number(draft.end_hour || 24)}, dayOf = (date: string) => readableDate(date, lang, region.timezone);
+  const carried = cover && carriedWords(cover, window, lang, dayOf), ends = outlasts(cover?.last_day, window);
   const nameOf = (id: string) => { const trip = trips?.trips.find(one => one.id === id); return trip ? `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}` : ''; };
   const [rulesNeeded, setRulesNeeded] = useState(false), [rules, setRules] = useState<TripRules>(null);
   useEffect(() => {
@@ -389,13 +391,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   /** The answer of a Save or a deletion: what was asked before it came says nothing after it. Without a sheet to say it, it is kept. */
   const settle = (say: Say) => { if (sheetOpen()) { ++saves.current; setStatus(say); } else kept.value = {user: session.user?.id, say}; };
   const reads = useRef(0), shown = useRef(0);
-  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string; next_trip?: NextTrip; offer?: string}>('trips').then(answer => {
+  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string; next_trip?: NextTrip; offer?: string}>('trips' + (savedOffer.current ? '?saved=' + encodeURIComponent(savedOffer.current) : '')).then(answer => {
     if (!live.current || read < shown.current) return; // an older list never replaces a newer one
     shown.current = read;
     setTrips(answer);
     setTermsNeeded(Boolean(answer.terms_needed));
     setNext(answer.next_trip ?? null);
-    if (answer.offer) setOffer(answer.offer);
+    setOffer(answer.offer ?? null);
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
     if (answer.trips.some(trip => lastDay(trip) >= today)) setRulesNeeded(true);
@@ -427,7 +429,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const change = (field: DraftField, value: string) => {
     const next = editDraft(draft, field, value, region);
     setDraft(next);
-    // The message goes once its problem is gone, whichever field put it right; its room stays until the next Save. A request's outcome stays.
+    // The message goes once its problem is gone, whichever field put it right; its room stays until the next Save. A request's outcome stays, but "Trip saved" is not of the trip he begins now.
+    if (status && 'id' in status && status.id === 'alerts.status.saved') setStatus(null);
     if (problem && !problem.fixed) { const left = draftProblem(next, region, range); if (left?.field !== problem.field || left.id !== problem.id) setProblem({...problem, fixed: true}); }
     const note = field === 'date' ? 'alerts.problem.date' : field === 'point' ? 'alerts.prefill.area' : (field === 'start_hour' || field === 'end_hour') && next.start_hour && next.end_hour ? 'alerts.prefill.hours' : null;
     if (value && note && prefillNotes.includes(note)) setPrefillNotes(prefillNotes.filter(id => id !== note));
@@ -444,9 +447,11 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setStatus(null); // the same answer twice is said twice
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
-      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...(warned ? {carries: 'warnings'} : {}), ...(inTheWay.length ? {replace: inTheWay} : {})})});
+      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...(warned ? {carries: 'warnings'} : ends ? {carries: 'ends'} : {}), ...(inTheWay.length ? {replace: inTheWay} : {})})});
       dropWatch();
-      if (saved.offer && live.current) setOffer(saved.offer);
+      // The lists from here on name it: its card stays as long as the server still offers it.
+      savedOffer.current = saved.offer ?? '';
+      if (live.current) setOffer(saved.offer ?? null);
       settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
     } catch (error) { settle(sayError(error)); if ([409, 428].includes((error as {status?: number}).status ?? 0)) void refresh(() => {}); } finally { sendingTrip.value = false; showFocus(); }
@@ -566,13 +571,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
         <summary>{t('alerts.myAlerts', lang)}</summary>
         {termsNeeded ? <TermsFirst accepted={termsAccepted} /> : null}
         <TripForm region={region} lang={lang} draft={draft} change={change} onSubmit={e => void save(e)} range={range} species={choice.options} problem={problem} disabled={unavailable} form={formRef}
-          before={carried ? <p id="trip-carries" class="trip-wide" role="status"><strong>{carried}</strong>{inTheWay.length ? ' ' + COVER_COPY[lang].way(inTheWay.map(nameOf).filter(Boolean).join('; ')) : ''}</p> : null}
+          before={carried ? <p id="trip-carries" class="trip-wide" role="status"><strong>{carried}</strong>{inTheWay.length ? ' ' + COVER_COPY[lang].way(inTheWay.map(nameOf).filter(Boolean), draft.date && dayOf(draft.date)) : ''}</p> : null}
           saveLabel={inTheWay.length ? COVER_COPY[lang].replace : warned ? COVER_COPY[lang].save : undefined} />
         {offer && Card ? <Card.c trip={offer} /> : null}
         {seed ? <p class="small" role="status">{prefillNotes.map(id => t(id, lang)).join(' ')}</p> : null}
         <p id="reuse-status" role="status" class="small">{reuse ? reuseStatus(reuse.omitted, lang) : ''}</p>
         {reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}
-        <p class="small">{t('alerts.purpose', lang)}</p>
+        {warned ? null : <p class="small">{t('alerts.purpose', lang)}</p>}
         <div class="inavx-actions">
           <TestNotification device={device} stopping={stopping} say={tell} refresh={() => { setDevice(null); checkDevice(); }} />
           {deviceButtons(device).enable ? <Button size="sm" onClick={() => { enablePush(session.publicKey).then(() => tell({id: 'alerts.status.enabled'}), fail).finally(checkDevice); }}>{t('alerts.enable', lang)}</Button> : null}

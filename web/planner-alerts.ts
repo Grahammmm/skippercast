@@ -38,6 +38,7 @@ export const MSG = {
   auth: 'Sign in again to save trip alerts.',
   terms: 'Accept the terms in Saved-trip alerts first, then save this trip again.',
   cover: 'Nothing was saved: this trip would carry official warnings only. Save it in Saved-trip alerts, which says what a trip carries and what is in its way.',
+  ends: 'Nothing was saved: your cover ends before this trip does. Save it in Saved-trip alerts, which says what the trip carries then.',
   unknown: 'Could not confirm this trip was saved. Check Saved-trip alerts before trying again.',
   again: 'This plan is already saved. Change the plan, date or limits to save another.',
 } as const;
@@ -124,7 +125,7 @@ export function buildAlertPlan(i: AlertInput): AlertPlan {
 export function resultMessage(status: number, data: unknown): {ok: boolean; message: string} {
   const id = (data as {id?: unknown} | null)?.id;
   if (status === 201) return typeof id === 'string' && id ? {ok: true, message: MSG.done} : {ok: false, message: MSG.unknown};
-  if (status === 409 && (data as {carries?: unknown} | null)?.carries) return {ok: false, message: MSG.cover};
+  if (status === 409 && (data as {carries?: unknown} | null)?.carries) return {ok: false, message: (data as {carries?: unknown}).carries === 'ends' ? MSG.ends : MSG.cover};
   if (status === 409) return {ok: false, message: MSG.conflict};
   if (status === 400) return {ok: false, message: MSG.invalid};
   if (status === 428) return {ok: false, message: MSG.terms};

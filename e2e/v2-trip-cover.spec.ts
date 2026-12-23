@@ -2,18 +2,21 @@
 // /api/* is stubbed with made-up answers; what the real Worker answers is in tests/test_trip_cover.mjs. K11_PICTURES=<folder> keeps a picture of each state.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
+import {readableDate} from '../web/dates.ts';
 
 const TRIP = {id: 't-one', region: 'morro-bay', point: 'avila', species: 'reef', start_hour: 6, end_hour: 13, wind_limit: 12, gust_limit: 18, sea_limit: 6, travel_mode: 'boat', launch_point: 'port-san-luis-launch', enabled: 1, targets: ['reef'], plan: null, last_assessment: null};
 const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 type Answer = {status: number; json: Record<string, unknown>};
 async function sheet(page: Page, v2: {open: (page: 'app', query: Record<string, string>) => Promise<unknown>}, isMobile: boolean, list: () => Record<string, unknown>, answer: (told: Record<string, unknown>) => Answer, lang = 'en') {
-  const posts: Record<string, unknown>[] = [];
+  const posts: Record<string, unknown>[] = [], reads: string[] = [];
   await page.addInitScript(() => { try { localStorage.setItem('skippercast-profile-v1', 'boat'); } catch { /* storage blocked */ } });
   await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: true, user: {id: 'u1', display_name: 'Skipper'}, publicKey: null}}));
   await page.route('**/api/catch-log**', r => r.fulfill({json: {entries: []}, headers: {'X-SC-Catch-Log-Has-More': 'false'}}));
   await page.route('**/api/comfort', r => r.fulfill({json: {feedback: []}}));
-  await page.route('**/api/trips', r => {
-    if (r.request().method() !== 'POST') return r.fulfill({json: {trips: [], events: [], ...list()}});
+  await page.route(/\/api\/trips(\?|$)/, r => {
+    if (r.request().method() === 'GET') reads.push(new URL(r.request().url()).search);
+    if (r.request().method() === 'GET') return r.fulfill({json: {trips: [], events: [], ...list()}});
+    if (r.request().method() === 'DELETE') return r.fulfill({json: {deleted: true}});
     const told = r.request().postDataJSON(); posts.push(told); return r.fulfill(answer(told));
   });
   if (isMobile) await page.setViewportSize({width: 375, height: 812});
@@ -23,7 +26,7 @@ async function sheet(page: Page, v2: {open: (page: 'app', query: Record<string, 
   await page.getByRole('button', {name: lang === 'es' ? /Avisos|Alertas/ : 'Saved-trip alerts'}).click();
   const dialog = page.locator('dialog[open]').filter({has: page.locator('#save-alert')});
   await expect(dialog.locator('#saved-trips')).toBeVisible();
-  return {dialog, posts};
+  return {dialog, posts, reads};
 }
 async function fill(page: Page, limits = true) {
   await page.locator('#save-alert input[value=boat]').focus(); await page.keyboard.press('Space');
@@ -43,37 +46,49 @@ for (const lang of ['en', 'es'] as const) {
   const es = lang === 'es';
   test(`what a trip will carry is said before it is saved, and the one in the way can be replaced (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
     let trips: unknown[] = [], next: Record<string, unknown> = {cover: 'first free trip', in_the_way: []}, offer: string | undefined;
-    const {dialog, posts} = await sheet(page, v2, isMobile, () => ({trips, next_trip: next, ...(offer ? {offer} : {})}), told => ({status: 201, json: {id: 't-new', ...(told.carries ? {offer: 't-new'} : {})}}), lang);
+    const {dialog, posts, reads} = await sheet(page, v2, isMobile, () => ({trips, next_trip: next, ...(offer ? {offer} : {})}), told => ({status: 201, json: {id: 't-new', ...(told.carries ? {offer: 't-new'} : {})}}), lang);
     const carries = dialog.locator('#trip-carries'), save = dialog.locator('#save-alert button[type=submit]');
     await expect(carries).toHaveCount(0);
     await fill(page, false);
     await expect(carries).toHaveCount(0); // no limit yet: numbers only, as the form says
     await dialog.locator('input[name=wind_limit]').fill('12');
-    await expect(carries).toContainText(es ? 'Este es tu viaje vigilado gratis.' : 'This is your free watched trip.');
+    await expect(carries).toContainText(es ? 'Este es tu viaje gratis con vigilancia completa.' : 'This is your free watched trip.');
     await picture(page, isMobile, `app-1-first-${lang}`, '#trip-carries');
+    const status = dialog.locator('#alert-status'), purpose = dialog.getByText(es ? 'Estas alertas evalúan' : 'These alerts assess'), said = es ? 'Viaje guardado' : 'Trip saved';
+    await expect(purpose).toBeVisible();
     trips = [{...TRIP, id: 't-first', date: inDays(2), cover: 'first free trip'}]; next = {cover: 'free', in_the_way: []};
     await save.focus(); await page.keyboard.press('Enter');
-    await expect(carries).toContainText(es ? 'solo llevará avisos oficiales' : 'official warnings, entrance restrictions and "could not check" only');
+    await expect(carries).toContainText(es ? 'Para este viaje solo verás avisos oficiales' : 'official warnings, entrance restrictions and "could not check" only');
     await expect(save).toHaveText(es ? 'Guardar solo con avisos oficiales' : 'Save with warnings only');
     await expect(dialog.locator('#offer-card')).toHaveCount(0);
+    await expect(purpose).toHaveCount(0); // it is not true of such a trip
+    // "Trip saved" is of the one before: it goes when he begins the next.
+    await expect(status).toContainText(said);
+    await dialog.locator('input[name=date]').fill(inDays(4)); await expect(status).toHaveText('');
     expect(posts[0]).not.toHaveProperty('carries');
     await v2.a11y(`trip-carries-${lang}`, '#save-alert');
     await picture(page, isMobile, `app-2-after-the-first-${lang}`, '#trip-carries');
-    trips = [...trips, {...TRIP, date: inDays(4), cover: 'free'}]; next = {cover: 'free', in_the_way: ['t-one']};
+    trips = [...trips, {...TRIP, date: inDays(4), cover: 'free'}]; next = {cover: 'free', in_the_way: ['t-one']}; offer = 't-new';
     await save.focus(); await page.keyboard.press('Enter');
     expect(posts[1]).toMatchObject({carries: 'warnings'}); expect(posts[1]).not.toHaveProperty('replace');
     // The card comes with the save, and its words with it.
     const card = dialog.locator('#offer-card');
     await expect(card.getByRole('link')).toHaveAttribute('href', `/offer?trip=t-new&lang=${lang}`);
     await expect(card.locator('form')).toHaveAttribute('action', `/offer/not-now?lang=${lang}`);
-    await expect(card).not.toContainText('$');
+    await expect(card).not.toContainText('$'); await expect(card.locator('p')).toHaveText(es ? 'Podemos vigilar tus viajes según tus límites.' : 'You can have your trips watched against your limits.');
+    await expect.poll(() => reads.at(-1)).toBe('?saved=t-new');
+    await dialog.locator('input[name=date]').fill(inDays(5)); await expect(status).toHaveText('');
     await v2.a11y(`offer-card-${lang}`, '#offer-card');
     await picture(page, isMobile, `app-3-card-${lang}`, '#offer-card');
-    await expect(carries).toContainText(es ? 'Ya tienes:' : 'In the way:');
+    // Both trips by their day.
+    const days = [4, 5].map(n => readableDate(inDays(n), lang, 'America/Los_Angeles'));
+    await expect(carries).toContainText(es ? `Ya tienes uno para el ${days[0]}, 6:00–13:00. Este es para el ${days[1]}.` : `You already have one on ${days[0]}, 6:00–13:00. This one is on ${days[1]}.`);
     await expect(save).toHaveText(es ? 'Reemplazarlo y guardar este viaje' : 'Replace it and save this trip');
     await picture(page, isMobile, `app-4-in-the-way-${lang}`, '#trip-carries');
     await expect(dialog.locator('#saved-trips [data-cover]')).toHaveCount(2);
     await picture(page, isMobile, `app-5-list-${lang}`, '#saved-trips [data-cover]');
+    // An answer without an offer takes the card away.
+    offer = undefined; await dialog.locator('#saved-trips button').first().click(); await expect(card).toHaveCount(0);
     await save.focus(); await page.keyboard.press('Enter');
     await expect.poll(() => posts.length).toBe(3); expect(posts[2]).toMatchObject({carries: 'warnings', replace: ['t-one']});
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -92,17 +107,22 @@ test('a save that would carry less than he was told says so and saves nothing', 
   expect(posts).toHaveLength(1);
 });
 
-test('an exempt account is told only of a trip after its last day, and nobody is told anything where there are no limits', async ({page, v2, isMobile}) => {
-  let next: Record<string, unknown> | undefined = {cover: 'exempt', in_the_way: [], last_day: inDays(10)};
-  const {dialog} = await sheet(page, v2, isMobile, () => next ? {next_trip: next} : {}, () => ({status: 201, json: {id: 't-new'}}));
+for (const lang of ['en', 'es'] as const) for (const who of ['exempt', 'member'] as const) test(`${who}: told only of a trip after the last day of cover, and nothing where there are no limits (${lang})`, async ({page, v2, isMobile}) => {
+  const es = lang === 'es'; let next: Record<string, unknown> | undefined = {cover: who, in_the_way: [], last_day: inDays(10)};
+  const {dialog, posts} = await sheet(page, v2, isMobile, () => next ? {next_trip: next} : {}, () => ({status: 201, json: {id: 't-new'}}), lang), save = dialog.locator('#save-alert button[type=submit]'), carries = dialog.locator('#trip-carries');
   await fill(page);
   await expect(dialog.locator('#trip-carries')).toHaveCount(0);
   await dialog.locator('input[name=date]').fill(inDays(12));
-  await expect(dialog.locator('#trip-carries')).toContainText('Everything is free for you through');
-  await picture(page, isMobile, 'app-6-after-the-free-year-en', '#trip-carries');
-  next = undefined; await dialog.locator('#save-alert button[type=submit]').click();
+  await expect(carries).toContainText(who === 'member' ? (es ? 'Tu cobertura dura hasta el' : 'Your cover runs through') : es ? 'Todo es gratis para ti hasta el' : 'Everything is free for you through');
+  await expect(carries).toContainText(readableDate(inDays(10), lang, 'America/Los_Angeles'));
+  await v2.a11y(`trip-ends-${who}-${lang}`, '#save-alert');
+  await picture(page, isMobile, `app-6-cover-ends-${who}-${lang}`, '#trip-carries');
+  // Overnight out of the last day counts as after it.
+  await dialog.locator('input[name=date]').fill(inDays(10)); await expect(carries).toHaveCount(0);
+  await dialog.locator('input[name=start_hour]').fill('20'); await dialog.locator('input[name=end_hour]').fill('4'); await expect(carries).toHaveCount(1);
+  next = undefined; await save.click(); await expect.poll(() => posts.length).toBe(1); expect(posts[0]).toMatchObject({carries: 'ends'});
   await expect(dialog.locator('#trip-carries')).toHaveCount(0);
-  await expect(dialog.locator('#save-alert button[type=submit]')).toHaveText('Save this fishing window');
+  if (!es) await expect(save).toHaveText('Save this fishing window');
 });
 
 for (const lang of ['en', 'es'] as const) test(`the home page's button carries the trip through the sign-in to the form (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
@@ -118,6 +138,8 @@ for (const lang of ['en', 'es'] as const) test(`the home page's button carries t
   await expect(card.locator('select[name=how]')).toHaveValue('');
   await card.locator('select[name=port]').selectOption('port-san-luis'); await card.locator('input[name=date]').fill(inDays(5));
   await card.locator('select[name=start]').selectOption('5'); await card.locator('select[name=end]').selectOption('11'); await card.locator('select[name=how]').selectOption('boat');
+  // The longest port's name is not cut off: the text, the padding and the arrow have room in the field.
+  expect(await card.locator('select[name=port]').evaluate((el: HTMLSelectElement) => { const style = getComputedStyle(el), pen = document.createElement('canvas').getContext('2d')!; pen.font = style.font; return Math.max(...[...el.options].map(o => pen.measureText(o.text).width)) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 24 <= el.clientWidth; })).toBe(true);
   await fits(page, '.landing-watch'); await v2.a11y(`landing-watch-${lang}`, '.landing-watch');
   await picture(page, isMobile, `home-1-button-${lang}`, '.landing-watch button[type=submit]');
   await go.focus(); await page.keyboard.press('Enter');

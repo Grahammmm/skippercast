@@ -53,7 +53,7 @@ const EN={
   surf:', or surf at your launch', noneSet:': you set none',
   buoy:(when:string,list:string)=>`Buoy ${when}: ${list}.`, buoyFull:(name:string,when:string,list:string)=>`${name} buoy ${when}: ${list}.`, noBuoy:'No buoy reading.',
   aid:'Planning aid.', aidNws:'Planning aid: check NWS.', aidNwsGo:'Planning aid: check NWS before you go.', nwsGo:'Check NWS before you go.', nwsShort:'Check NWS.', noOvernight:'No overnight texts: recheck NWS before you go.', read:'Read the NWS marine forecast.',
-  couldNot:(trip:string,why:string)=>`We could NOT check ${trip}: ${why}.`, couldNotAll:(trip:string)=>`We could NOT check all of ${trip}.`, couldNotWarnings:(trip:string)=>`We could NOT check official warnings for ${trip}.`,
+  couldNot:(trip:string,why:string)=>`We could NOT check ${trip}: ${why}.`, couldNotAll:(trip:string)=>`We could NOT check all of ${trip}.`, couldNotSome:(what:string,trip:string)=>`We could NOT check ${what} for ${trip}.`, official:'official warnings', forecast:'the forecast', bar:'the Coast Guard entrance reports', or:' or ',
   late:'our forecast is late', gap:(hours:string)=>'no forecast for '+hours, alerts:"we can't read the NWS alerts", and:' and ',
   treat:'Treat this trip as unchecked and read the NWS marine forecast.', willTell:"We'll message you when we can check.", again:'We can check again.',
   stopped:(trip:string)=>`We've stopped watching ${trip}.`, noMore:'Any earlier call is withdrawn, and no more messages will come about this trip.',
@@ -119,7 +119,11 @@ function numbers(s:TripState,full:boolean):string[]{
 // ---- what a state holds ---------------------------------------------------------------
 
 const restricted=(s:Found):boolean=>s.assessment.entrance?.kind==='restricted'&&s.assessment.entrance.blocks;
-const unread=(s:Found,warningsOnly?:boolean)=>warningsOnly?!s.alertsRead:s.assessment.call.blocks.includes('unchecked');
+/** The Coast Guard's reports have not been read for a day, or ever. */
+export const barOut=(a:Assessment):boolean=>a.entrance?.kind==='not-checked'&&a.entrance.blocks;
+const openCall=(s:Found)=>s.assessment.call.blocks.includes('unchecked');
+/** Something could not be checked. A trip with warnings only has no result that a missing bar report could hold, so there it counts by itself. */
+const unread=(s:Found,warningsOnly?:boolean)=>openCall(s)||warningsOnly===true&&(!s.alertsRead||barOut(s.assessment));
 const worse=(said:Found|null,now:Found)=>said!==null&&gotWorse(said.assessment.call,now.assessment.call);
 const hazard=(s:Found)=>s.assessment.entrance?.estimate.hazardous??null;
 const hasNumbers=(a:Assessment)=>KEYS.some(k=>finite(a.values[k]));
@@ -141,7 +145,9 @@ function newFailure(said:Found|null,now:Found,only?:boolean):boolean{
   if(!unread(now,only))return false;
   if(!said||!unread(said,only)||said.alertsRead&&!now.alertsRead)return true;
   const a=said.assessment,b=now.assessment;
-  return !only&&hasNumbers(a)&&(!hasNumbers(b)||b.call.unchecked.some(t=>!a.call.unchecked.includes(t)));
+  // With warnings only, which hours the forecast lacks is not his news; the warnings and the entrance are.
+  if(only)return barOut(b)&&!barOut(a);
+  return hasNumbers(a)&&(!hasNumbers(b)||b.call.unchecked.some(t=>!a.call.unchecked.includes(t)));
 }
 /** What blocks a result, beside the official warnings: our estimate is hazardous where it was not, or from an hour or more earlier; or the bar report is out. A trip that was blocked already does not hide it. */
 function newBlock(said:Found,now:Found):boolean{
@@ -198,11 +204,15 @@ function callParts(s:TripState,names:HourNames):{words:string[];nearing:string[]
 }
 /** Where "Could not check" stands among the sentences of the result: first, but behind an hour over a limit. */
 const failedAt=(s:Found)=>s.assessment.call.result===null?0:1;
-/** What could not be checked, as a sentence of its own. */
+/** The hours of the forecast that are missing, or all of it; false also where only the alerts are. */
+const forecastOut=(s:Found)=>!hasNumbers(s.assessment)||s.assessment.call.unchecked.length>0;
+/** What could not be checked of a trip with warnings only. */
+const notRead=(s:TripState):string=>[...s.alertsRead?[]:[EN.official],...forecastOut(s)?[EN.forecast]:[],...barOut(s.assessment)?[EN.bar]:[]].join(EN.or)||EN.official;
+/** What could not be checked, as a sentence of its own. A bar report that is missing has its line in `holding`. */
 function failures(s:TripState):string[]{
   const {call}=s.assessment,names=hourNames(s.zone);
-  if(!unread(s,s.warningsOnly))return [];
-  return [sentence(s.warningsOnly?callWords({...call,unchecked:[],blocks:['unchecked','numbers-only']},names)[0]!+': '+EN.alerts:callParts(s,names).words[failedAt(s)]!)];
+  if(s.warningsOnly?s.alertsRead&&!forecastOut(s):!unread(s))return [];
+  return [sentence(s.warningsOnly?callWords({...call,unchecked:[],blocks:['unchecked','numbers-only']},names)[0]!+': '+why(s):callParts(s,names).words[failedAt(s)]!)];
 }
 /** What holds the trip at the entrance: the Coast Guard's restriction or missing report, then our own estimate. */
 const holding=(s:TripState)=>[...s.assessment.entrance?.blocks?[s.assessment.entrance.text]:[],...hazard(s)===null||s.warningsOnly?[]:[EN.hazardous(hourNames(s.zone).hour(hazard(s)!))]];
@@ -235,7 +245,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const harbor=(restricted(s)||hit!==null)?[EN.harbor]:[];
   if(s.warningsOnly){
     // "NWS has no warning" is the news of a text without any. Under a restriction there is one.
-    const seen=kind==='could-not-check'?nws:[...nws,...nws.length||!s.alertsRead||restricted(s)&&!full?[]:[EN.none(clock(now,zone))]];
+    const seen=[...nws,...s.notices.length||!s.alertsRead||restricted(s)&&!full?[]:[EN.none(clock(now,zone))]];
     return [...seen,...holds,...kind==='could-not-check'?[]:failures(s),notChecking(s),...stands,...restricted(s)?[EN.harbor]:[],...night?[EN.noOvernight]:[EN.read]];
   }
 
@@ -292,7 +302,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
     }
     case 'could-not-check':{
       // An hour over a limit is said, also when others could not be checked.
-      const above=call.result==='above'&&!s.warningsOnly,lead=s.warningsOnly?EN.couldNotWarnings(trip):above?EN.couldNotAll(trip):EN.couldNot(trip,why(s)),treat=above||unwatched?[]:[EN.treat];
+      const above=call.result==='above'&&!s.warningsOnly,lead=s.warningsOnly?EN.couldNotSome(notRead(s),trip):above?EN.couldNotAll(trip):EN.couldNot(trip,why(s)),treat=above||unwatched?[]:[EN.treat];
       if(full)return [lead,...nws,...treat,...rest(),EN.willTell];
       return [lead,...against(s,room,nws,above?[]:[...failures(s),cannot(s)]),...unwatched?[notChecking(s)]:[],...treat.length?treat:[EN.read],EN.willTell];
     }

@@ -8,7 +8,7 @@ export const NEWS_FORM = {
   en: {title: (port: string) => `Tell me when this covers ${port}`, intro: 'Trip alerts are not here yet. Leave an email address, and we write to you once they are.', email: 'Email address', button: 'Tell me',
     sent: 'Check your mail, and tap the button behind the link. Until then you are not on the list.', failed: "That didn't work. Check the address, or try again in a few minutes."},
   es: {title: (port: string) => `Avísame cuando esto cubra ${port}`, intro: 'Las alertas de viaje aún no llegan aquí. Deja un correo y te escribimos cuando lleguen.', email: 'Correo electrónico', button: 'Avísame',
-    sent: 'Revisa tu correo y toca el botón que hay detrás del enlace. Hasta entonces no estás en la lista.', failed: 'No funcionó. Revisa la dirección o inténtalo de nuevo en unos minutos.'},
+    sent: 'Revisa tu correo, abre el enlace y toca el botón. Hasta entonces no estás en la lista.', failed: 'No funcionó. Revisa la dirección o inténtalo de nuevo en unos minutos.'},
 } as const;
 
 export function PortNews({port, lang}: {port: {id: string; name: string}; lang: 'en' | 'es'}) {
@@ -26,7 +26,7 @@ export function PortNews({port, lang}: {port: {id: string; name: string}; lang: 
       <h2 id="landing-news-title">{copy.title(port.name)}</h2>
       {state === 'sent' ? null : <><p>{copy.intro}</p>
         <form onSubmit={e => void ask(e)}>
-          <label class="landing-watch-how">{copy.email}<input type="email" name="email" autocomplete="email" maxLength={254} required /></label>
+          <label class="landing-watch-wide">{copy.email}<input type="email" name="email" autocomplete="email" maxLength={254} required /></label>
           <Button type="submit">{copy.button}</Button>
         </form></>}
       <p role="status" class="landing-watch-note">{state === 'sent' ? copy.sent : state === 'failed' ? copy.failed : ''}</p>
