@@ -36,7 +36,16 @@ export const PILOT_JURISDICTION = 'california-central';
 export const PILOT_CAPS = {llm: 2000, vision: 400};
 export const RULES_FRESH_DAYS = 30;
 export const MIN_SKIPPERS = 3;
-export const RUNBOOKS = ['advisor-relay-setup', 'advisor-relay-down', 'advisor-port-to-twilio', 'advisor-meta-app-review', 'advisor-queue-stuck'];
+export const RUNBOOKS = ['advisor-relay-setup', 'advisor-relay-down', 'advisor-twilio-setup', 'advisor-port-to-twilio', 'advisor-meta-app-review', 'advisor-queue-stuck'];
+/** Pages the text replies link to (server/advisor/strings.ts link placeholders): a dead one is a dead link in a text. */
+export const LINKED_PAGES = ['/ports/morro-bay', '/species/rockfish'];
+/**
+ * AGE-6621: words a texting campaign's reviewer looks for on each page (advisor-twilio-setup.md § 3), and the periods retention.ts
+ * uses. A page without one of them fails. Words cannot show that the page says the right thing, so with all of them a person reads it.
+ */
+const RATES = [['message frequency', /\bmessage frequency\b/i], ['message and data rates', /\bmessage and data rates\b/i]];
+const PRIVACY_SAYS = [['text messages', /\btext messages?\b/i], ['mobile number not sold', /\bnot (?:sell|sell or share)\b[^.]*\b(?:mobile|phone) numbers?\b/i], ['opt-in data not sold or shared', /\bnot sell or share\b[^.]*\bopt-in data\b/i], ['180 days', /\b180 days\b/], ['90 days', /\b90 days\b/], ...RATES];
+const TERMS_SAYS = [['text messages', /\btext(?:s|ing| messages?)\b/i], ...RATES, ['STOP', /\bSTOP\b/], ['HELP', /\bHELP\b/], ['carriers not liable', /\bcarriers are not liable\b/i], ['privacy policy', /\bprivacy policy\b/i]];
 const CHECKLIST_DOC = 'docs/plans/text-advisor/11-testing-rollout.md#launch-checklist-ta-p1';
 
 export function parseArgs(argv) {
@@ -146,11 +155,23 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   const ah = admin?.status === 200 ? admin.json : null;
   const adminWhy = !cookie ? 'no session (set SKIPPERCAST_SESSION)' : `GET /api/admin/health: ${admin.status || admin.error}${admin.status === 404 ? ' (not an admin, or the advisor is off)' : ''}`;
 
-  // 3. Relay.
-  const relay = ah?.relay ?? pub.json?.relay ?? null;
-  if (relay) add('3', 'Relay up now', relay.state === 'up' ? 'pass' : 'fail', `state ${relay.state}, checked ${relay.checked_at}${ah?.relay ? `, failures ${ah.relay.failures}` : ''}`);
+  // A pilot scope left from the preview: texters outside it would get no answer at all.
+  if (ah) {
+    const scope = ah.beta ? [...(ah.beta.regions ?? []), ...(ah.beta.langs ?? [])] : ['not reported by this build'];
+    add('2', 'Open to every region and language (ADVISOR_BETA_REGIONS and ADVISOR_BETA_LANGS unset)', scope.length ? 'fail' : 'pass', scope.length ? scope.join(', ') : 'no limit');
+    add('2', 'The old web chat is still private (ADVISOR_WEB_INVITE set)', ah.texting?.web_chat_private === true ? 'pass' : 'fail',
+      ah.texting?.web_chat_private === true ? 'invite set' : ah.texting ? 'open to everyone: it has no consent or 18+ step yet' : 'not reported by this build');
+  } else add('2', 'Open to every region and language', 'fail', adminWhy);
+
+  // 3. Relay, or Twilio (AGE-6621): only the channel in use has to work.
+  const relay = ah?.relay ?? pub.json?.relay ?? null, twilio = on && pub.json.channel === 'twilio';
+  if (twilio) {
+    add('3', 'Twilio keys set, and replies come from the number people text (TWILIO_FROM is ADVISOR_NUMBER)', ah?.texting?.twilio && ah.texting.same_number ? 'pass' : 'fail',
+      ah ? `keys ${ah.texting?.twilio ?? 'not reported'}, same number ${ah.texting?.same_number ?? 'not reported'}` : adminWhy);
+    add('3', 'relay-check.mjs --twilio PASS; exactly one reply each to HELP, AYUDA, STOP and ALTO', 'manual', '', 'node scripts/advisor/relay-check.mjs --twilio --to <your mobile> (advisor-twilio-setup.md § 5 and § 7)');
+  } else if (relay) add('3', 'Relay up now', relay.state === 'up' ? 'pass' : 'fail', `state ${relay.state}, checked ${relay.checked_at}${ah?.relay ? `, failures ${ah.relay.failures}` : ''}`);
   else add('3', 'Relay up now', 'fail', on ? 'no relay state yet (BLUEBUBBLES_URL unset, channel not bluebubbles, or no cron tick since the deploy)' : 'advisor off');
-  add('3', 'relay-check.mjs PASS on three consecutive days; no advisor_relay_down in 72 h', 'manual', '', 'node scripts/advisor/relay-check.mjs (advisor-relay-setup.md § 11); Workers Logs filter advisor_relay_down');
+  if (!twilio) add('3', 'relay-check.mjs PASS on three consecutive days; no advisor_relay_down in 72 h', 'manual', '', 'node scripts/advisor/relay-check.mjs (advisor-relay-setup.md § 11); Workers Logs filter advisor_relay_down');
 
   // 4. Secrets and variables visible from outside.
   const vcf = await get(fetcher, base, '/contact.vcf');
@@ -159,8 +180,15 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   const sms = text.status >= 300 && text.status < 400 && /^sms:/.test(text.location ?? '');
   add('4', '/text deep link redirects to sms:', sms ? 'pass' : 'fail', `GET /text: ${text.status || text.error}`);
   if (ah) {
-    add('4', 'Meta secrets set', ah.meta?.configured ? 'pass' : 'fail', ah.meta?.configured ? 'configured' : 'META_* not set');
-    add('4', 'Vision provider chain has claude', (ah.vision ?? []).some(v => v.name === 'claude') ? 'pass' : 'fail', (ah.vision ?? []).map(v => `${v.name}${v.down_until ? ' (down)' : ''}`).join(', ') || 'none');
+    if (ah.meta?.configured || ah.social_enabled !== false) add('4', 'Meta secrets set', ah.meta?.configured ? 'pass' : 'fail', ah.meta?.configured ? 'configured' : 'META_* not set');
+    else add('4', 'Meta secrets set', 'manual', 'not set', 'not needed for texting; set them before ADVISOR_SOCIAL_ENABLED (flip step 4)');
+    // Without the key every question gets the "warming up" text, so being listed in the chain is not enough.
+    add('4', 'ANTHROPIC_API_KEY set (Claude answers texts and reads photos)', (ah.vision ?? []).some(v => v.name === 'claude' && v.configured === true) ? 'pass' : 'fail',
+      (ah.vision ?? []).map(v => `${v.name}${v.configured ? '' : ' (no key)'}${v.down_until ? ' (down)' : ''}`).join(', ') || 'none');
+    for (const [name, field, bad] of [['ADVISOR_PHONE_KEY', 'phone_key', 'not set, or not 32 bytes in base64: no text can be stored'], ['ADVISOR_WEBHOOK_TOKEN', 'webhook_token', 'not set']])
+      add('4', `${name} set`, ah.texting?.[field] === true ? 'pass' : 'fail', ah.texting ? (ah.texting[field] ? 'set' : bad) : 'not reported by this build');
+    // The links in texts start with it, and so does the address Twilio's signature is checked against: with another one, links are dead and every text is refused.
+    add('4', 'Texts use this site\'s address (ADVISOR_PUBLIC_BASE unset, or the same)', ah.texting?.public_base === base ? 'pass' : 'fail', ah.texting?.public_base ?? 'not reported by this build');
     add('4', 'Instagram webhook secrets (for the inbox, after App Review)', ah.inbox?.webhook_ready ? 'pass' : 'manual', ah.inbox?.webhook_ready ? 'set' : 'not set: needed only for TA-O5');
   } else add('4', 'Secrets seen by the admin health', 'fail', adminWhy);
   add('4', 'Every secret and variable in Owner to-do, D and E is set', 'manual', '', 'gh secret list; gh variable list');
@@ -223,7 +251,8 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   } else add('11', 'Skippers', 'fail', adminWhy);
 
   // 12. Instagram and Facebook.
-  if (ah?.meta) {
+  if (ah?.social_enabled === false) add('12', 'Publishing quota visible on health', 'manual', 'ADVISOR_SOCIAL_ENABLED is off', 'not needed for texting; check it before flip step 4');
+  else if (ah?.meta) {
     const ok = ah.meta.configured && ah.meta.quota_total != null && !ah.meta.error;
     add('12', 'Publishing quota visible on health', ok ? 'pass' : 'fail', ok ? `${ah.meta.quota_usage}/${ah.meta.quota_total}` : `configured ${ah.meta.configured}, error ${ah.meta.error ?? '-'}`);
   } else add('12', 'Publishing quota', 'fail', adminWhy);
@@ -239,9 +268,13 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   add('14', 'Runbooks present', missingRunbooks.length ? 'fail' : 'pass', missingRunbooks.length ? `missing: ${missingRunbooks.join(', ')}` : RUNBOOKS.join(', '));
 
   // 15. Privacy.
-  const privacy = await get(fetcher, base, '/privacy.html');
-  const notice = privacy.status === 200 && /id="text-advisor"/.test(privacy.text ?? '') && /Automatic deletion/.test(privacy.text ?? '');
-  add('15', 'Privacy notice states the Text Advisor retention', notice ? 'pass' : 'fail', `GET /privacy.html: ${privacy.status || privacy.error}${privacy.status === 200 && !notice ? ' (no retention paragraph)' : ''}`);
+  const privacy = await get(fetcher, base, '/privacy.html'), terms = await get(fetcher, base, '/terms.html');
+  for (const [title, path, page, says] of [['Privacy page: its texting section says what Twilio requires, and how long messages are kept', '/privacy.html', privacy, PRIVACY_SAYS], ['Terms page: its texting section says what Twilio requires', '/terms.html', terms, TERMS_SAYS]]) {
+    const words = String(page.text ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    const missing = says.filter(([, pattern]) => !pattern.test(words)).map(([name]) => name);
+    add('15', title, page.status === 200 && !missing.length ? 'manual' : 'fail', `GET ${path}: ${page.status || page.error}${page.status !== 200 ? '' : missing.length ? `, missing: ${missing.join(', ')}` : ', every word is there'}`,
+      'read the section yourself, against advisor-twilio-setup.md § 3: words alone do not show what it says');
+  }
   add('15', 'SEND ME MY DATA link and FORGET ME + DELETE tested end to end from the owner\'s phone', 'manual', '', 'Owner to-do, H');
 
   // 16. Threat model (TA-C5).
@@ -254,7 +287,12 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
   add('17', 'Privacy notice approved by the owner and counsel', 'manual', draft ? 'the notice still carries the draft banner' : '', 'Owner to-do, F');
 
   // 18. Release.
-  add('18', 'CHANGELOG line and a release tag', 'manual', '', 'git tag v0.4.0 on the launch commit (AGENTS.md § Releases)');
+  add('18', 'CHANGELOG line and a release tag', 'manual', '', 'tag the launch commit with the next free version (docs/operations/release-process.md)');
+
+  // 19. The pages replies link to (PUBLIC_PAGES_ENABLED, or the advisor fully public).
+  const closed = [];
+  for (const path of LINKED_PAGES) { const page = await get(fetcher, base, path); if (page.status !== 200) closed.push(`${path} ${page.status || page.error}`); }
+  add('19', 'Pages that text replies link to are public', closed.length ? 'fail' : 'pass', closed.length ? closed.join(', ') : LINKED_PAGES.join(', '));
   return out;
 }
 
