@@ -911,6 +911,87 @@ test('a pending map retry survives an older controlling worker without taking cr
   }
 });
 
+// J220: a worker takes control only of pages that have opened. A page still on its way asks the active worker itself.
+test('a page that its worker missed asks the active one of its own registration, and believes no other',async()=>{
+  const app=await printed(),origin='https://sc.test',region='morro-bay',saved=222;
+  const code=app.match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0]+'\n'+app.match(/function storeRegion\(region\) \{[\s\S]*?\n\}/)[0]+'\nstoreRegion';
+  const settle=async()=>{for(let i=0;i<9;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const visit=async({state='activated',script=scope+'sw.js',controller=null,slot='active',pack={}}={})=>{
+    const on={},turns=[],sent=[],make=url=>({scriptURL:origin+url,state:'activated',postMessage:q=>sent.push(q)});
+    const worker={...make(script),state,addEventListener:(_,f)=>turns.push(f)};
+    const sw={controller:controller && make(controller),addEventListener:(k,f)=>{on[k]=f;},register:async()=>slot?{[slot]:worker}:undefined};
+    const c={pack:{id:region,saved,...pack},regionReady:null};
+    const store=runInNewContext(code,{c,navigator:{serviceWorker:sw,onLine:true},guestOnly:true,front:false,location:{origin},URL,activePanel:null,
+      tr:t=>t,message(){},window:{addEventListener:(k,f)=>{on[k]=f;}},readAhead(){},
+      document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}});
+    on.load();await settle();
+    return {c,sent,worker,sw,make,store,
+      reply:(source,data={})=>on.message({source,data:{region,saved,ready:true,attempt:sent.at(-1)?.attempt,...data}}),
+      turn:async next=>{worker.state=next;turns.forEach(f=>f());await settle();},
+      control:next=>{sw.controller=next;on.controllerchange();}};
+  };
+  const late=await visit();
+  assert.deepEqual([late.sent.length,late.sent[0].region,late.sent[0].claim],[1,region,true]);
+  // Another worker and another trip do not count.
+  late.reply(late.make(scope+'sw.js'));late.reply(null);late.reply(late.worker,{region:'sound'});
+  assert.equal(late.c.regionReady,null);
+  late.reply(late.worker);
+  assert.equal(late.c.regionReady,true);
+  // It takes the page now. It has its question already, and the next one asks for no control.
+  late.control(late.worker);
+  assert.deepEqual([late.sent.length,late.c.regionReady],[1,true]);
+  late.store(region);
+  assert.deepEqual([late.sent.length,late.sent[1].claim],[2,false]);
+  // The next release takes over. Its predecessor's yes is worth nothing, before or after.
+  const next=late.make(scope+'sw.js');
+  late.control(next);
+  assert.deepEqual([late.sent.length,late.c.regionReady],[3,null]);
+  late.reply(late.worker);
+  assert.equal(late.c.regionReady,null);
+  late.reply(next);
+  assert.equal(late.c.regionReady,true);
+
+  // A worker replaced before it answered is not heard, and none that only waits is asked.
+  const lost=await visit();
+  lost.worker.state='redundant';lost.reply(lost.worker);
+  assert.equal(lost.c.regionReady,null);
+  for(const v of [await visit({slot:'waiting',state:'installed'}),await visit({slot:'installing',state:'installing'}),
+    await visit({script:'/sw.js'}),await visit({controller:scope+'sw.js'}),await visit({slot:''})])assert.equal(v.sent.length,0);
+  // One still becoming active is asked when it is, unless it took the page by then.
+  for(const taken of [false,true]){
+    const v=await visit({state:'activating'});
+    assert.equal(v.sent.length,0);
+    if(taken)v.control(v.worker);
+    await v.turn('activated');
+    assert.deepEqual([v.sent.length,v.sent[0].claim],[1,!taken]);
+  }
+  // The older map's worker controls the page. The guest's own is still the one to ask.
+  const mapped=await visit({controller:'/sw.js'});
+  assert.equal(mapped.sent.length,1);
+  mapped.reply(mapped.sw.controller);
+  assert.equal(mapped.c.regionReady,null);
+  mapped.reply(mapped.worker);
+  assert.equal(mapped.c.regionReady,true);
+  // A backup forecast is still never stored.
+  const backup=await visit({pack:{recovery:true}});
+  assert.deepEqual([backup.sent.length,backup.c.regionReady],[0,false]);
+});
+
+test('the worker takes a page that it missed only when a page of its scope asks, before it answers',async()=>{
+  const origin='https://sc.test',here=origin+scope+'?place=morro-bay';
+  for(const [data,url,able,claims] of [[{claim:true},here,true,1],[{claim:true},here,false,1],[{},here,true,0],[{claim:'yes'},here,true,0],
+    [{claim:true},origin+'/',true,0],[{claim:true},'https://other.test'+scope,true,0]]){
+    const events={},log=[],tasks=[];
+    const cache={match:async()=>undefined,put:async()=>{}};
+    const self={location:{origin},registration:{scope:origin+scope},navigator:{},addEventListener:(k,f)=>{events[k]=f;},
+      clients:{matchAll:async()=>[],claim:async()=>{await new Promise(done=>setTimeout(done,20));log.push('claim');if(!able)throw Error('Not active');}}};
+    runInNewContext(edition.sw,{self,caches:{open:async()=>cache},URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,fetch:async()=>{throw Error('Offline');}});
+    events.message({data:{region:'morro-bay',saved:222,attempt:3,...data},source:{url,postMessage:m=>log.push(m.ready)},waitUntil:p=>tasks.push(p)});
+    await Promise.all(tasks);
+    assert.deepEqual(log,[...Array(claims).fill('claim'),false],JSON.stringify([data,url,able]));
+  }
+});
+
 test('wide guest charts keep measured index contours and preserve empty relief pixels',async()=>{
   const {decodeDepth,paintDepth}=await load('depth');
   const {contrast}=await load('shelf');
@@ -2551,15 +2632,16 @@ const names=pack=>pack.zones.flatMap(z=>z.events.map(e=>e.name));
 test('a later warning survives the service worker message, whatever its forecast stamp and order',async()=>{
   const receiver=(await printed()).match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
   const {keepWarnings}=await load('day'),origin='https://sc.test';
-  const open=held=>{
-    const events={},worker={scriptURL:origin+scope+'sw.js'},c={pack:held,cached:false,regionReady:true},drawn=[];
-    runInNewContext(receiver,{c,navigator:{serviceWorker:{controller:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,front:false,location:{origin},URL,
+  // `missed` is the active worker of a page that it never took control of.
+  const open=(held,missed=false)=>{
+    const events={},worker={scriptURL:origin+scope+'sw.js',state:'activated'},c={pack:held,cached:false,regionReady:true},drawn=[];
+    runInNewContext(receiver+(missed?'\nmet=worker;':''),{c,worker,navigator:{serviceWorker:{controller:missed?null:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,front:false,location:{origin},URL,
       activePanel:null,keepWarnings,nowSec:()=>T0,update:stamp=>drawn.push(stamp),tr:t=>t,message(){},window:{addEventListener(){}},
       document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}});
     return {c,drawn,send:(update,live=true)=>events.message({source:worker,data:{region:'morro-bay',saved:held.saved,update,live}})};
   };
-  for(const shift of [0,-600,600]){
-    const page=open(answer(T0-600,false));
+  for(const missed of [false,true])for(const shift of [0,-600,600]){
+    const page=open(answer(T0-600,false),missed);
     page.send(answer(T0-60,true,T0-7200+shift),false);
     assert.deepEqual([names(page.c.pack),page.c.pack.saved,page.drawn],[['Gale Warning'],T0-7200+Math.max(0,shift),[true]],'shift '+shift);
     // Only newer weather from a saved copy makes the page a saved copy.

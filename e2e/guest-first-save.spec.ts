@@ -41,7 +41,7 @@ async function earlierWorker(): Promise<(source: string) => string> {
 /** A new visitor picks Morro Bay on the home page, then the second day at 1 pm, so that nothing restored can be a default. */
 async function firstVisit(page: Page, context: BrowserContext, site: GuestOrigin, home = '/') {
   // Keep every text of the status line, however short, and how much of the hourly chart it hides.
-  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+  await context.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const notices: Notice[] = [], line = document.getElementById('status')!;
     Object.assign(window, {notices});
     new MutationObserver(() => {
@@ -54,13 +54,17 @@ async function firstVisit(page: Page, context: BrowserContext, site: GuestOrigin
   await page.goto(home, {waitUntil: 'load'});
   await page.locator('[data-do="choose:morro-bay"]:visible').first().click();
   await expect(page).toHaveURL(url => url.pathname === site.scope && url.searchParams.get('place') === 'morro-bay');
-  const act = (action: string) => page.locator(`[data-do="${action}"]:visible`).first(), dates = page.locator('[data-do^="day:"]');
+  const visit = tab(page, context, site), {act} = visit, dates = page.locator('[data-do^="day:"]');
   const day = (await dates.nth(1).getAttribute('data-do'))!, next = (await dates.nth(2).getAttribute('data-do'))!;
   await act(day).click();
   await act('window').click();
   await act('slot:13').click();
   await expect(page).toHaveURL(url => url.hash.endsWith(`:${day.slice(4)}:13:reef-fish`));
-  return {page, context, site, act, day, next, strip: page.locator('.snapshot'), line: page.locator('.snapshot .saving'), ready: page.locator('.snapshot').getByText(/^(Trip & map saved offline|Salida y mapa guardados sin conexión)$/).filter({visible: true}),
+  return {...visit, day, next};
+}
+function tab(page: Page, context: BrowserContext, site: GuestOrigin) {
+  const act = (action: string) => page.locator(`[data-do="${action}"]:visible`).first();
+  return {page, context, site, act, strip: page.locator('.snapshot'), line: page.locator('.snapshot .saving'), ready: page.locator('.snapshot').getByText(/^(Trip & map saved offline|Salida y mapa guardados sin conexión)$/).filter({visible: true}),
     notices: () => page.evaluate(() => (window as unknown as {notices: Notice[]}).notices),
     async save() {
       await act('saveTrip').click();
@@ -71,8 +75,67 @@ async function firstVisit(page: Page, context: BrowserContext, site: GuestOrigin
 }
 type Visit = Awaited<ReturnType<typeof firstVisit>>;
 
+/** A second trip, Santa Cruz, asked for before the first worker is there and delivered once that worker is active. */
+async function lateVisit(page: Page, context: BrowserContext, site: GuestOrigin) {
+  const link = site.scope + '?place=santa-cruz&lang=en';
+  let arrive = () => {}, deliver = () => {};
+  const worker = new Promise<void>(done => { arrive = done; }), answer = new Promise<void>(done => { deliver = done; });
+  site.hold = address => address.endsWith('/sw.js') ? worker : address === link ? answer : undefined;
+  const first = await firstVisit(page, context, site), other = await context.newPage();
+  const opening = other.goto(`${link}#seeDay:trip:Boat:${first.day.slice(4)}:13:reef-fish`);
+  await expect.poll(() => site.requests).toContain(link);
+  arrive();
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+  await expect(first.strip).toHaveAttribute('data-saved', 'true');
+  const quiet = (await first.notices()).length;
+  site.hold = null;
+  deliver();
+  expect((await opening)!.fromServiceWorker(), 'it left before there was a worker').toBe(false);
+  await expect(other).toHaveURL(url => url.hash.endsWith(`:${first.day.slice(4)}:13:reef-fish`));
+  await other.evaluate(() => { document.body.dataset.kept = ''; });
+  return {first: {...first, quiet}, second: {...tab(other, context, site), day: first.day, next: first.next}};
+}
+
+/**
+ * The same second trip, opened too early for the browser to give it the worker and never taken by it. WebKit gives any page
+ * that opens after activation its worker, so this one opens before, and its app arrives after. `missingWorker` must be served.
+ */
+async function missedVisit(page: Page, context: BrowserContext, site: GuestOrigin) {
+  const arrive = hold(site, 'sw.js'), first = await firstVisit(page, context, site), other = await context.newPage();
+  let asked = () => {}, deliver = () => {};
+  const waiting = new Promise<void>(done => { asked = done; }), app = new Promise<void>(done => { deliver = done; });
+  // Only this tab's own read waits. The worker's read of the same file does not pass here.
+  await other.route(/\/app\.\w{16}\.js$/, async route => { asked(); await app; await route.continue(); });
+  const opened = await other.goto(`${site.scope}?place=santa-cruz&lang=en#seeDay:trip:Boat:${first.day.slice(4)}:13:reef-fish`, {waitUntil: 'commit'});
+  expect(opened!.fromServiceWorker(), 'it left before there was a worker').toBe(false);
+  await waiting;
+  const worker = (tab: Page) => tab.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state);
+  expect(await worker(other), 'its page opened before there was a worker').toBeUndefined();
+  arrive();
+  await expect.poll(() => worker(other)).toBe('activated');
+  await expect(first.strip).toHaveAttribute('data-saved', 'true');
+  const quiet = (await first.notices()).length;
+  expect(await controlled(other), 'missed').toBe(false);
+  deliver();
+  await other.waitForLoadState('load');
+  await expect(other).toHaveURL(url => url.hash.endsWith(`:${first.day.slice(4)}:13:reef-fish`));
+  await other.evaluate(() => { document.body.dataset.kept = ''; });
+  return {first: {...first, quiet}, second: {...tab(other, context, site), day: first.day, next: first.next}};
+}
+const controlled = (page: Page) => page.evaluate(() => !!navigator.serviceWorker.controller);
+
+/** The real worker without its takeover while activating. It takes pages only when the second trip asks, or never. */
+function missingWorker(earlier: boolean): (source: string) => string {
+  const takeover = '    await worker.clients.claim();\n', request = 'event.data.claim===true';
+  return source => {
+    expect(source.split(takeover)).toHaveLength(2);
+    expect(source.split(request)).toHaveLength(2);
+    return source.replace(takeover, '').replace(request, earlier ? 'false' : request + " && event.source.url.includes('place=santa-cruz')");
+  };
+}
+
 /** Without a signal, only the worker can answer a new tab. */
-async function opensOffline({context}: Visit, address: string, day: string) {
+async function opensOffline({context}: Pick<Visit, 'context'>, address: string, day: string) {
   const page = await context.newPage(), response = await page.goto(address);
   expect(response?.fromServiceWorker()).toBe(true);
   await expect(page.locator(`[data-do="${day}"]`)).toHaveAttribute('aria-pressed', 'true');
@@ -81,6 +144,7 @@ async function opensOffline({context}: Visit, address: string, day: string) {
   await page.locator('[data-do="view:map"]:visible').click();
   await expect(page.locator('#chart[data-tiles]'), 'the map is drawn').toBeVisible();
   await expect(page.locator('#legend')).toContainText('Reef fish');
+  await expect(page.locator('#legend')).not.toContainText('unavailable');
   await page.close();
 }
 
@@ -218,6 +282,69 @@ test.describe('first saved trip', () => {
     await visit.signal(false);
     await opensOffline(visit, address, visit.day);
     await opensOffline(visit, site.scope, visit.day);
+  });
+
+  // J220: a worker takes control only of pages that have opened, once, while it activates. A page still on its way then had
+  // no worker, so its trip was never stored and Retry save could not mend that. An earlier worker cannot take it later either.
+  // WebKit gives a page that opens after activation its worker anyway, so the missed page is also made on purpose.
+  for (const [missed, earlier] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+    test(`a second trip ${missed ? 'the first worker missed' : 'on its way when the first worker took over'} is saved too${earlier ? ', by an earlier worker' : ''}`, async ({page, context, site, browserName}) => {
+      if (missed) site.worker = missingWorker(earlier);
+      else if (earlier) site.worker = source => {
+        expect(source).toContain('event.data.claim===true');
+        return source.replace('event.data.claim===true', 'false');
+      };
+      const {first, second} = await (missed ? missedVisit : lateVisit)(page, context, site), address = second.page.url();
+      await second.save();
+      await expect(second.ready).toBeVisible();
+      const said = (await second.notices()).map(n => n.text);
+      expect(said).not.toContain(FAILED);
+      // A current worker takes the page when it asks. An earlier one leaves it as the browser opened it.
+      expect(await controlled(second.page)).toBe(!earlier || !missed && browserName === 'webkit');
+      // Another day of the same trip was not saved. Back on the saved one, it still is.
+      await second.act(second.next).click();
+      await expect(second.line).toBeEmpty();
+      await second.act(second.day).click();
+      await expect(second.ready).toBeVisible();
+      await expect(second.page.locator('body[data-kept]'), 'no reload').toBeAttached();
+      expect((await first.notices()).length, 'the first tab says nothing').toBe(first.quiet);
+      await first.signal(false);
+      await opensOffline(second, address, second.day);
+      await opensOffline(second, site.scope, second.day);
+    });
+  }
+
+  test('a late second trip says when its map is lost, and a retry brings it', async ({page, context, site}) => {
+    const survey = 'depth/santa-cruz-monterey-bay.json';
+    site.lose = address => address.endsWith('/' + survey);
+    const {second} = await lateVisit(page, context, site), address = second.page.url();
+    const retry = second.page.getByRole('button', {name: 'Retry saving the trip and map offline'});
+    await second.save();
+    await expect(second.line).toHaveText(FAILED);
+    await expect(second.ready).toBeHidden();
+    site.lose = null;
+    await retry.click();
+    await expect(second.ready).toBeVisible();
+    await second.signal(false);
+    await opensOffline(second, address, second.day);
+  });
+
+  test('a late second trip under the worker of an earlier release says how to finish', async ({page, context, site}) => {
+    site.worker = await earlierWorker();
+    const {first, second} = await lateVisit(page, context, site), address = second.page.url();
+    await second.save();
+    await expect(second.line).toHaveText(FAILED);
+    site.worker = null;
+    await second.act('retrySave').click();
+    await expect(second.line).toHaveText(CLOSE);
+    await expect(second.ready).toBeHidden();
+    await first.page.close();
+    await second.page.close();
+    const again = await context.newPage();
+    await again.goto(address);
+    await expect(again.locator('.snapshot .saving')).toHaveText(READY);
+    await first.signal(false);
+    await opensOffline(second, address, second.day);
   });
 
   test('a browser that cannot store the app never promises it', async ({page, context, site}) => {

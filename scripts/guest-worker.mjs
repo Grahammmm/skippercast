@@ -5,6 +5,14 @@ export function quickWorker(sw, replace) {
   const at = (old, next) => { sw = replace(sw, old, next); };
   const before = (old, added) => at(old, added + old);
 
+  // Activation takes control only of pages that have opened. One that was still on its way asks for it
+  // with its first save (122-late-page.patch). Finish that before the answer, so that no warning told
+  // to the pages in control can miss it. A page outside this scope cannot ask.
+  before("  event.waitUntil((async()=>{\n    const bundle=['/data/'", `  const taken=event.data.claim===true && event.source?.url?.startsWith(worker.registration.scope) &&
+    worker.clients.claim().catch(()=>{});
+`);
+  before('      const stamp=await advance(await checked(bundle[0],', '      await taken;\n');
+
   // A save gives up when nothing at all has arrived for ten seconds, or after
   // two minutes, not while files still come in. The page may have begun the
   // survey while this worker was installing. It reports each piece, then hands
