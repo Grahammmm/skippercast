@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp, mkdir, readdir, rm, writeFile} from 'node:fs/promises';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {signal} from '@preact/signals';
@@ -38,13 +38,30 @@ test('the client build leaves the withheld files out and copies the rest of data
   const out = await mkdtemp(join(tmpdir(), 'sc-withheld-out-'));
   try {
     await mkdir(join(src, 'data'));
-    for (const name of ['charter-grounds.json', 'daily-evidence.json', 'regulations.json', 'atlas.json']) await writeFile(join(src, 'data', name), '{}');
+    for (const name of ['charter-grounds.json', 'daily-evidence.json', 'ais-evidence.json', 'regulations.json', 'atlas.json']) await writeFile(join(src, 'data', name), '{}');
     await copyStatic(src, out);
     assert.deepEqual((await readdir(join(out, 'data'))).sort(), ['atlas.json', 'regulations.json']);
   } finally {
     await rm(src, {recursive: true, force: true});
     await rm(out, {recursive: true, force: true});
   }
+});
+
+// AGE-5688: the AIS audit names boats beside an area and sample dates, so it stays in the repository until each owner approves.
+test('the real data ships without the three withheld files, and every data link on a public page still opens', async t => {
+  const out = await mkdtemp(join(tmpdir(), 'sc-withheld-real-'));
+  t.after(() => rm(out, {recursive: true, force: true}));
+  await copyStatic(new URL('dist/', ROOT).pathname, out, {only: name => name === 'data'});
+  for (const name of ['charter-grounds.json', 'daily-evidence.json', 'ais-evidence.json']) {
+    assert.ok(existsSync(new URL(`dist/data/${name}`, ROOT)), `${name} is kept in the repository`);
+    assert.equal(existsSync(join(out, 'data', name)), false, `${name} is not shipped`);
+  }
+  const links = [];
+  for (const page of (await readdir(new URL('dist/', ROOT))).filter(name => name.endsWith('.html')))
+    for (const [, path] of readFileSync(new URL(`dist/${page}`, ROOT), 'utf8').matchAll(/href="\/?(data\/[^"?#]+)/g)) links.push([page, path]);
+  assert.deepEqual(links.filter(([, path]) => !existsSync(join(out, path))), [], 'links to files that are not shipped');
+  assert.deepEqual(links.filter(([page]) => page === 'commercial-ais.html').map(([, path]) => path),
+    ['data/commercial-ais-metadata.json', 'data/commercial-ais-effort.geojson'], 'the anonymous dataset and its provenance stay');
 });
 
 test('Reports gets no grounds file for Morro (it is never requested); a region with another file keeps it', async () => {
@@ -93,4 +110,7 @@ test('no public page links a withheld file or says the charter layer is shown; S
   for (const claim of ['Download the dated charter-report dataset', 'The purple charter-report layer', 'Two named vicinities appear on the map']) {
     assert.equal(sources.includes(claim), false, claim);
   }
+  const llms = readFileSync(new URL('dist/llms.txt', ROOT), 'utf8');
+  assert.doesNotMatch(llms, /charter-fleet catch reports/, 'no promise of reports the site withholds');
+  assert.match(llms, /Charter catch reports are withheld from the public site for now\./);
 });

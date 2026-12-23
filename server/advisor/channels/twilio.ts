@@ -49,7 +49,7 @@ const encoder = new TextEncoder();
 
 interface TwilioConfig {sid: string; token: string; auth: string}
 /** The account sid and auth token when both are set and the sid is well formed. */
-function twilioConfig(env: Env): TwilioConfig | null {
+export function twilioConfig(env: Env): TwilioConfig | null {
   const sid = (env.TWILIO_ACCOUNT_SID ?? '').trim(), token = (env.TWILIO_AUTH_TOKEN ?? '').trim();
   if (!SID.test(sid) || !token) return null;
   return {sid, token, auth: 'Basic ' + btoa(`${sid}:${token}`)};

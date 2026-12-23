@@ -76,4 +76,4 @@ Bite potential and an overall bite-plus-comfort score remain null: current fish 
 
 ## Charter context
 
-No verified local sportfishing-charter tracks were identified in the expanded eleven-date NOAA sample. Map Options now exposes that status directly. A first-hand [June 10, 2019 Fiesta report](https://wonews.com/a-trip-to-lingcod-alley/) places one historical charter trip around Cape San Martin / southern Big Sur, starting in 280 ft before moving shallower. It is outside the requested bottom-fishing area/depth and provides no reusable exact GPS stops. It is presented as dated context, not mapped as a present hotspot. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.
+No verified local sportfishing-charter tracks were identified in the expanded eleven-date NOAA sample. Map Options now exposes that status directly. Individual charter trips are not described here or mapped as present hotspots. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.

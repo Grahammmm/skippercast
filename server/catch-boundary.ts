@@ -53,6 +53,10 @@ export function withoutCatch(feed: ExternalJSON): ExternalJSON {
  *  (scripts/client-build.mjs) and never read by the map or Reports while catch rows are withheld. They stay in the repository. */
 export const WITHHELD_CATCH_ASSETS: readonly string[] = HIDE_RESTRICTED_CATCH ? ['data/charter-grounds.json', 'data/daily-evidence.json'] : [];
 
+/** Static files that name boats (the AIS audit): not shipped until each owner approves in writing (AGE-5688). Apart from the flag
+ *  above on purpose: serving catch rows again must not publish these. They stay in the repository. */
+export const WITHHELD_BOAT_ASSETS: readonly string[] = ['data/ais-evidence.json'];
+
 /** A region's `assets.charters` as the public site may read it: undefined when absent, empty or withheld. */
 export const publicCharters = (path: unknown): string | undefined =>
   typeof path === 'string' && path !== '' && !WITHHELD_CATCH_ASSETS.includes(path) ? path : undefined;
