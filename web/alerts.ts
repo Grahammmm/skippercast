@@ -9,6 +9,7 @@
 import {DEFAULT_ZONE} from './zone.ts';
 import {t, type Language, type StringId} from './i18n.ts';
 import {readableDate} from './dates.ts';
+import {isOvernight, lastDay, launches, LIMIT_KEYS, LIMIT_RANGE, numbersOnly, TRAVEL_MODES, waters, type DraftField} from './trip-form.ts';
 
 /** A message this module wrote itself, carried with its catalogue id so the sheet can show it in the language chosen when it is drawn. `.message` stays the English text. */
 export class AlertCopyError extends Error {
@@ -18,7 +19,6 @@ export class AlertCopyError extends Error {
 
 /** A boat's comfort factors (dist/boat-handling.js `boatFactors`). */
 export type BoatFactors = {sea: number; wind: number; chopPeriod?: number; custom?: boolean};
-export type TripBoat = {name: string; sea: number; wind: number; chop_period: number | undefined};
 export type Limits = {wind: number; gust: number; sea: number};
 
 /** Default comfort limits for the reference boat, scaled by the saved boat's factors and clamped to what the server accepts. */
@@ -37,12 +37,6 @@ export function profileTripDefaults(limits: {wind: number; gust: number; seas: n
   return {wind, gust: Math.max(wind, clamp(limits.gust, reference.gust, 1, 40, 1)), sea: clamp(limits.seas, reference.sea, .5, 10, .5)};
 }
 
-/** The boat saved with the trip, or null for the reference boat. */
-export function tripBoat(factors: BoatFactors | null | undefined, boat: {name?: unknown} | null | undefined): TripBoat | null {
-  if (!factors?.custom) return null;
-  return {name: typeof boat?.name === 'string' ? boat.name.slice(0, 80) : '', sea: factors.sea, wind: factors.wind, chop_period: factors.chopPeriod};
-}
-
 /** A JSON call to /api/; the server's error text, or a plain fallback, on failure. */
 export async function api<T = Record<string, unknown>>(path: string, options: RequestInit = {}, fetchFn: typeof fetch = fetch): Promise<T> {
   const r = await fetchFn('/api/' + path, {signal: AbortSignal.timeout(20000), ...options, headers: {'Content-Type': 'application/json', ...options.headers as Record<string, string>}});
@@ -57,7 +51,7 @@ export const alertDate = (timeZone: string, now: number = Date.now()): string =>
 
 export type RegionAlerts = {
   id: string; timezone: string; species: string[];
-  forecast_points: {id: string; name: string; latitude?: number; longitude?: number}[];
+  forecast_points: {id: string; name: string; latitude?: number; longitude?: number; offshore?: boolean}[];
   target_options?: {id: string; name: string; group?: string}[];
 };
 export type SpeciesOption = {id: string; name: string; group: string};
@@ -69,14 +63,10 @@ export function alertSpecies(region: RegionAlerts, target: string | null, lang: 
   return {options, value: target && region.species.includes(target) ? target : region.species[0] ?? ''};
 }
 
-export type AlertForm = {date: string; point: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number};
-/** POST /api/trips's body: the form, the region, the species and the saved boat when there is one. */
-export const tripBody = (form: AlertForm, region: string, species: string, boat: TripBoat | null) => ({...form, region, species, ...(boat ? {boat} : {})});
-
-/** The trip dates the server accepts: today to seven calendar days ahead in the region's zone (server/trips.ts plusDays). */
+/** The trip dates the server accepts: today to 90 calendar days ahead in the region's zone (server/trips.ts DAYS_AHEAD). */
 export const dateRange = (timeZone: string, now: number = Date.now()): {min: string; max: string} => {
   const min = new Intl.DateTimeFormat('en-CA', {timeZone}).format(new Date(now));
-  return {min, max: new Date(Date.parse(min + 'T12:00:00Z') + 7 * 86400000).toISOString().slice(0, 10)};
+  return {min, max: new Date(Date.parse(min + 'T12:00:00Z') + 90 * 86400000).toISOString().slice(0, 10)};
 };
 
 /** A real calendar date within the same inclusive range used on Save. */
@@ -85,64 +75,49 @@ export function validAlertDate(date: string, range: {min: string; max: string}):
   return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === date && date >= range.min && date <= range.max;
 }
 
-/** What the server would refuse first, in plain words, or null; checked before the form is sent. */
-export function formProblemId(form: AlertForm, range: {min: string; max: string}): StringId | null {
-  if (!validAlertDate(form.date, range)) return 'alerts.problem.date';
-  if (!(form.end_hour > form.start_hour)) return 'alerts.problem.window';
-  if (!(form.gust_limit >= form.wind_limit)) return 'alerts.problem.gust';
-  return null;
-}
-/** The same first problem in words, in `lang`; English by default. */
-export function formProblem(form: AlertForm, range: {min: string; max: string}, lang: Language = 'en'): string | null {
-  const id = formProblemId(form, range);
-  return id ? t(id, lang) : null;
-}
-
 /** v2 has no forecast hour beside the dialog, so feedback carries no forecast context, as before. */
 export const comfortBody = (region: string, rating: number, phase: string) =>
   ({region, rating, phase, wind: null, sea: null, period: null, heading: null, point: null});
 
-export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; wind_limit?: number; gust_limit?: number; sea_limit?: number; targets?: unknown; plan?: unknown};
+export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; /** Null: no limit was set, so it is not judged. */ wind_limit?: number | null; gust_limit?: number | null; sea_limit?: number | null; chop_limit?: number | null;
+  /** How they go; null on a trip from before the form asked. */ travel_mode?: string | null; launch_point?: string | null; boat_length_ft?: number | null; morning_hour?: number | null; targets?: unknown; plan?: unknown;
+  /** Only on a trip over 72 hours ahead, which is not checked yet: its highest numbers now, blank where the forecast does not reach that day; null when it can't be read. */
+  forecast?: {wind: number | null; gust: number | null; sea: number | null} | null};
 /** What a saved trip lets the form reuse. `omitted` names what was left out, in order: area, species, hours, limits. */
 export type ReuseOmission = 'area' | 'species' | 'hours' | 'limits';
-export type Reuse = {fields: Partial<Omit<AlertForm, 'date'>>; species: string | null; omitted: ReuseOmission[]};
-const inRange = (v: unknown, lo: number, hi: number, step: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi && Number.isInteger(v / step);
+export type Reuse = {fields: Partial<Record<Exclude<DraftField, 'date' | 'species'>, string | number>>; species: string | null; omitted: ReuseOmission[]};
+const inRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const wholeHour = (v: unknown): v is number => inRange(v, 0, 23) && Number.isInteger(v);
 
 /**
  * The parts of a saved trip the alert form can start from again, as stored (never scaled, rounded or clamped), without its date.
  * The area counts only from this region and while the region still lists it; the species only while the region lists it.
- * Hours and wind/gust copy as valid pairs, the sea limit alone; anything else is left out and named. Pure: nothing is read or changed.
+ * Limits copy only from a trip saved in this form, where the skipper typed them; a blank one stays blank. Trips from before it could carry numbers the
+ * app had filled in, so theirs are left out and named. Pure: nothing is read or changed.
  */
 export function reuseTrip(trip: SavedTrip, region: RegionAlerts): Reuse {
-  const fields: Reuse['fields'] = {}, omitted: ReuseOmission[] = [];
+  const fields: Reuse['fields'] = {}, omitted: ReuseOmission[] = [], {travel_mode: mode, start_hour: s, end_hour: e, wind_limit: w, gust_limit: g} = trip;
   let species: string | null = null;
-  if (trip.region === region.id && typeof trip.point === 'string' && region.forecast_points.some(p => p.id === trip.point)) fields.point = trip.point;
+  if (typeof mode === 'string' && (TRAVEL_MODES as readonly string[]).includes(mode)) fields.travel_mode = mode;
+  if (trip.region === region.id && typeof trip.point === 'string' && waters(region).some(p => p.id === trip.point)) fields.point = trip.point;
   else omitted.push('area');
   if (typeof trip.species === 'string' && region.species.includes(trip.species)) species = trip.species;
   else omitted.push('species');
-  const {start_hour: s, end_hour: e, wind_limit: w, gust_limit: g, sea_limit: sea} = trip;
-  if (inRange(s, 0, 22, 1) && inRange(e, 1, 23, 1) && e > s) { fields.start_hour = s; fields.end_hour = e; } else omitted.push('hours');
-  let lost = false;
-  if (inRange(w, 1, 30, 1) && inRange(g, 1, 40, 1) && g >= w) { fields.wind_limit = w; fields.gust_limit = g; } else lost = true;
-  if (inRange(sea, .5, 10, .5)) fields.sea_limit = sea; else lost = true;
+  if (wholeHour(s) && wholeHour(e) && (fields.travel_mode || e > s)) { fields.start_hour = s; fields.end_hour = e; } else omitted.push('hours');
+  if (!fields.travel_mode) return {fields, species, omitted: [...omitted, 'limits']};
+  if (trip.region === region.id && typeof trip.launch_point === 'string' && launches(region, fields.travel_mode as string).includes(trip.launch_point)) fields.launch_point = trip.launch_point;
+  if (mode !== 'boat') return {fields, species, omitted};
+  if (typeof trip.boat_length_ft === 'number') fields.boat_length_ft = trip.boat_length_ft;
+  if (wholeHour(trip.morning_hour)) fields.morning_hour = trip.morning_hour;
+  const crossed = typeof w === 'number' && typeof g === 'number' && g < w;
+  let lost = crossed;
+  for (const key of LIMIT_KEYS) {
+    const v = trip[key];
+    if (v === null || v === undefined || crossed && (key === 'wind_limit' || key === 'gust_limit')) continue;
+    if (inRange(v, ...LIMIT_RANGE[key])) fields[key] = v; else lost = true;
+  }
   if (lost) omitted.push('limits');
   return {fields, species, omitted};
-}
-
-/** How many of the three limits a reuse copied: all, some or none. */
-export const reusedLimits = (fields: Reuse['fields']): 'all' | 'some' | 'none' => {
-  const n = [fields.wind_limit, fields.gust_limit, fields.sea_limit].filter(v => v !== undefined).length;
-  return n === 3 ? 'all' : n ? 'some' : 'none';
-};
-
-/** The alert form as the fill needs it: its named controls (a real HTMLFormElement's `elements` fits). */
-export type FillableForm = {elements: {namedItem(name: string): {value: string; focus?(): void} | null}};
-export type AlertFields = {[K in keyof Reuse['fields']]: Reuse['fields'][K] | ''};
-/** Fills the form's own controls and focuses Date. Use again leaves the date empty. No request or storage. */
-export function fillAlertForm(form: FillableForm, reuse: {fields: AlertFields}, initialDate = ''): void {
-  for (const [name, value] of Object.entries(reuse.fields)) { const control = form.elements.namedItem(name); if (control) control.value = String(value); }
-  const date = form.elements.namedItem('date');
-  if (date) { date.value = initialDate; date.focus?.(); }
 }
 
 const OMITTED_TEXT: Readonly<Record<ReuseOmission, StringId>> = {
@@ -151,9 +126,8 @@ const OMITTED_TEXT: Readonly<Record<ReuseOmission, StringId>> = {
 /** The status after Use again: what was copied and, in order, what was left out. */
 export const reuseStatus = (omitted: readonly ReuseOmission[], lang: Language = 'en'): string => [t('alerts.reuse.copied', lang), ...omitted.map(o => t(OMITTED_TEXT[o], lang))].join(' ');
 
-/** The limits note once they came from a saved trip, replacing the profile/boat wording; the boat part says the current boat is what alerts use. */
-export const reuseLimitsNote = (date: string, copied: 'all' | 'some', boat: boolean, lang: Language = 'en'): string =>
-  `${t(copied === 'all' ? 'alerts.reuse.all' : 'alerts.reuse.some', lang, {date})} ${t(boat ? 'alerts.reuse.boat' : 'alerts.reuse.noBoat', lang)}`;
+/** The limits note once they came from a saved trip. */
+export const reuseLimitsNote = (date: string, lang: Language = 'en'): string => t('alerts.reuse.all', lang, {date});
 
 export type AlertEvent = {id: string | number; trip_id?: string; kind: string; status: string; message: string; created_at?: string};
 export type Feedback = {id?: string; observed_at: string; rating: number; context: string};
@@ -248,8 +222,8 @@ export function tripRecaps(trips: SavedTrip[], events: AlertEvent[], feedback: F
     else if (event.kind === 'missed-final') missed.set(event.trip_id, event);
   }
   return {
-    upcoming: trips.filter(t => t.date >= today).sort((a, b) => a.date.localeCompare(b.date)),
-    past: trips.filter(t => t.date < today).sort((a, b) => b.date.localeCompare(a.date)).map(trip => ({
+    upcoming: trips.filter(t => lastDay(t) >= today).sort((a, b) => a.date.localeCompare(b.date)),
+    past: trips.filter(t => lastDay(t) < today).sort((a, b) => b.date.localeCompare(a.date)).map(trip => ({
       trip, final: finals.get(trip.id) ?? missed.get(trip.id) ?? null, reports: reports.get(trip.date) ?? [], catches: logged.get(trip.id) ?? [],
     })),
   };
@@ -262,9 +236,12 @@ export const alertNames = (region: RegionAlerts): AlertNames => ({
   species: new Map(alertSpecies(region, null).options.map(o => [o.id, o.name])),
 });
 
+/** "7:00–13:00", with "(next day)" when it ends then. */
+export const tripHours = (trip: SavedTrip, lang: Language = 'en'): string => `${trip.start_hour}:00–${trip.end_hour}:00${isOvernight(trip) ? ` ${t('alerts.line.nextDay', lang)}` : ''}`;
+
 /** The saved trip's line: "Mon 2 Nov · Point Sur · Rockfish · 7:00–13:00" with names (raw ids without them or when unknown), with the saved boat when it has one. The date reads in `timeZone`; the stored date stays ISO. */
 export const tripLine = (trip: SavedTrip, names?: AlertNames, lang: Language = 'en', timeZone: string = DEFAULT_ZONE): string =>
-  `${readableDate(trip.date, lang, timeZone)} · ${names?.point.get(trip.point) ?? trip.point} · ${names?.species.get(trip.species) ?? trip.species} · ${trip.start_hour}:00–${trip.end_hour}:00${trip.boat_sea ? ` · ${trip.boat_name || t('alerts.savedBoat', lang)}` : ''}`;
+  `${readableDate(trip.date, lang, timeZone)} · ${names?.point.get(trip.point) ?? trip.point} · ${names?.species.get(trip.species) ?? trip.species} · ${tripHours(trip, lang)}${trip.boat_sea ? ` · ${trip.boat_name || t('alerts.savedBoat', lang)}` : ''}`;
 
 type SavedLeg = {basis: 'unknown'} | {basis: 'water' | 'straight'; from: string; to: string; nm: string; check: 'unchecked' | 'inside' | 'near' | 'no-overlap'};
 /** Saved names, sums and historical leg qualifications. Never positions, notes or ids. */
@@ -333,10 +310,12 @@ export function latestTripEvent(events: readonly AlertEvent[], tripId: string): 
   return events.find(e => e.trip_id === tripId) ?? null;
 }
 
-/** The limits the trip was saved with, as stored: "Saved limits: wind 9 kt · gust 14 kt · sea 2.5 ft"; a field that is not a finite number reads "not recorded". */
+/** The limits the trip was saved with, as stored: "Saved limits: wind 9 kt · gust 14 kt · sea 2.5 ft". Null reads as a limit that was left blank; anything else that is not a finite number reads "not recorded". */
 export function savedTripLimits(trip: SavedTrip, lang: Language = 'en'): string {
-  const v = (x: unknown, unit: string): string => (typeof x === 'number' && Number.isFinite(x) ? `${x} ${unit}` : t('alerts.notRecorded', lang));
-  return t('alerts.limits', lang, {wind: v(trip.wind_limit, 'kt'), gust: v(trip.gust_limit, 'kt'), sea: v(trip.sea_limit, 'ft')});
+  const {wind_limit: wind, gust_limit: gust, sea_limit: sea, chop_limit: chop} = trip;
+  if (numbersOnly(trip) && (trip.travel_mode || [wind, gust, sea].every(x => x === null))) return t('alerts.limits.numbers', lang);
+  const v = (x: unknown, unit: string): string => (typeof x === 'number' && Number.isFinite(x) ? `${x} ${unit}` : t(x === null ? 'alerts.limits.none' : 'alerts.notRecorded', lang));
+  return t('alerts.limits', lang, {wind: v(wind, 'kt'), gust: v(gust, 'kt'), sea: v(sea, 'ft')}) + (trip.travel_mode ? t('alerts.limits.chop', lang, {chop: v(chop ?? null, 'ft')}) : '');
 }
 
 /** The assessment's time in the region's zone, or "Time unavailable" when it has no usable timestamp. */

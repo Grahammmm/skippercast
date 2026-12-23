@@ -1,10 +1,11 @@
 // Saved trips and their alert events (owner-scoped).
 import {Hono} from 'hono';
-import {validateTrip, validateTripPlan, PLAN_LIMITS} from '../trips.ts';
+import {earlyForecasts, validateTrip, validateTripPlan, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
+import {usesMorroBayEntrance} from '../../web/trip-form.ts';
 import type {AppEnv} from '../env.ts';
 import type {AlertEventRow, TripRow} from '../types.ts';
 
@@ -16,13 +17,15 @@ const parse = (text: string | null): unknown => { if (!text) return null; try { 
 export const publicTrip = (row: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
 trips.get('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
-  return json({trips: (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results.map(publicTrip), events: (await d.prepare('SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? ORDER BY created_at DESC LIMIT 30').bind(owner).all()).results});
+  const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);
+  // `forecast` only on a trip that is not checked yet (more than 72 hours ahead).
+  return json({trips: rows.map(row => ({...publicTrip(row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: (await d.prepare('SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? ORDER BY created_at DESC LIMIT 30').bind(owner).all()).results});
 });
 trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;
   const t = validateTrip(await body(c.req.raw, PLAN_LIMITS.body));
   const id = crypto.randomUUID(), at = new Date().toISOString();
-  const saved = await db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?').bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT).run();
+  const saved = await db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?').bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT).run();
   return saved.meta.changes ? json({id}, 201) : json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
 });
 const PLAN_COLUMNS = ['launch_point', 'targets', 'plan', 'status'] as const;
@@ -44,6 +47,8 @@ trips.patch('/api/trips', async c => {
   if (!sent.length) throw new ClientError(`send ${PLAN_COLUMNS.join(', ')} (at least one)`);
   const current = publicTrip(row);
   const next = validateTripPlan({launch_point: sent.includes('launch_point') ? input.launch_point : current.launch_point, targets: sent.includes('targets') ? input.targets : current.targets, plan: sent.includes('plan') ? input.plan : current.plan, status: sent.includes('status') ? input.status : row.status}, region, row.species);
+  // A new launch can't go around the question for the boat's length.
+  if (row.travel_mode === 'boat' && row.boat_length_ft === null && usesMorroBayEntrance({travel_mode: row.travel_mode, launch_point: next.launch_point, point: row.point}, row.region)) throw new ClientError('boat length required at Morro Bay');
   // Only the sent columns are written (names come from PLAN_COLUMNS, never from the request), so a
   // concurrent change to an omitted field survives; the answer is the row as stored after the write.
   const values = {launch_point: next.launch_point, targets: JSON.stringify(next.targets), plan: next.plan ? JSON.stringify(next.plan) : null, status: next.status};
@@ -65,7 +70,10 @@ trips.post('/api/events/ack', async c => {
   if (!event) return json({error: 'Not found'}, 404);
   // A repeated ack writes nothing; a first ack keeps any earlier delivery time.
   if (event.status === 'read') return json({read: true});
-  await d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', new Date().toISOString(), id, owner).run();
-  if (['final', 'missed-final'].includes(event.kind)) await d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(new Date().toISOString(), event.trip_id, owner).run();
+  const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', at, id, owner);
+  if (!['final', 'missed-final'].includes(event.kind)) await read.run();
+  // Read is told: the next check compares with these words. A day-before message that was later reported as missed no longer has them; the report does.
+  else await d.batch([read, d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(at, event.trip_id, owner),
+    d.prepare('UPDATE trips SET ' + TOLD + " WHERE id=? AND owner=? AND (?='missed-final' OR NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=trips.id AND kind='missed-final'))").bind(event.trip_id, owner, event.kind)]);
   return json({read: true});
 });

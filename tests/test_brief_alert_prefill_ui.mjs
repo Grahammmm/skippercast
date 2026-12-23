@@ -129,8 +129,8 @@ test('the displayed window opens one editable alert; only Save sends the normal 
   await expect(dialog).toHaveCount(1);
   for (const [name, value] of Object.entries({date: today, point: 'near', start_hour: '7', end_hour: '11'})) await expect(field(name)).toHaveValue(value);
   await expect(page.locator('#species-select')).toHaveValue('surfperch');
-  await limits(app, [9, 13, 2.5]);
-  await expect(page.locator('#trip-boat-note')).toContainText('without boat-factor scaling');
+  await expect(page.getByRole('radio', {name: 'My own boat'})).toBeChecked();
+  await limits(app, ['', '', '']); // his own limits elsewhere in the app are not typed for him here
   await noWrites(app);
   await field('end_hour').fill('12');
   await field('wind_limit').fill('10');
@@ -153,8 +153,8 @@ test('the displayed window opens one editable alert; only Save sends the normal 
   assert.equal(request.method, 'POST');
   assert.equal(request.path, '/api/trips');
   for (const [name, value] of Object.entries({date: today, point: 'near', region: region.id, start_hour: 7, end_hour: 12,
-    species: 'reef', wind_limit: 10, gust_limit: 13, sea_limit: 2.5})) assert.equal(body[name], value, name);
-  assert.equal(body.boat.name, 'Fixture skiff');
+    species: 'reef', travel_mode: 'boat', wind_limit: 10, gust_limit: null, sea_limit: null})) assert.equal(body[name], value, name);
+  assert.ok(!('boat' in body));
   assert.ok(!('plan' in body));
 });
 
@@ -162,14 +162,14 @@ test('invalid date, area and hours stay blank, explain why and cannot Save; late
   const app = await fixture(t, {date: '2026-11-29', port: false, badHours: true, target: 'lingcod'});
   const {page, cta, dialog, field, menu, save} = app;
   await cta.click();
-  await expect(dialog.getByText('Choose a date from today to seven days ahead.', {exact: false})).toBeVisible();
+  await expect(dialog.getByText('Choose a date from today to 90 days ahead.', {exact: false})).toBeVisible();
   await expect(dialog.getByText('Choose a forecast area for this window.', {exact: false})).toBeVisible();
   await expect(dialog.getByText('Choose whole local hours for this window.', {exact: false})).toBeVisible();
   for (const name of ['date', 'point', 'start_hour', 'end_hour']) await expect(field(name)).toHaveValue('');
   await expect(field('date')).toBeFocused();
   await expect(page.locator('#species-select')).toHaveValue('halibut'); // not the planner's lingcod -> reef mapping
-  await limits(app, [5, 7, 1.5]);
-  for (const [fieldName, fill] of [['date', () => field('date').fill(today)], ['point', () => field('point').selectOption('near')]]) {
+  await limits(app, ['', '', '']);
+  for (const [fieldName, fill] of [['point', () => field('point').selectOption('near')], ['date', () => field('date').fill(today)]]) {
     await save.click();
     await expect(field(fieldName)).toBeFocused();
     await noWrites(app);
@@ -183,12 +183,15 @@ test('invalid date, area and hours stay blank, explain why and cannot Save; late
   await expect(cta).toBeFocused();
   await menu.click();
   await page.getByRole('button', {name: 'Saved-trip alerts', exact: true}).click();
+  await expect(field('date')).toHaveCount(0); // how they go comes first
+  await page.getByRole('radio', {name: 'Kayak'}).check();
   await expect(field('date')).toHaveValue(tomorrow);
-  await expect(field('point')).toHaveValue('far');
+  await expect(field('point')).toHaveValue('');
   await expect(field('end_hour')).toHaveValue('13');
   await dialog.getByRole('button', {name: /Use again/}).click();
+  await expect(page.getByRole('radio', {name: 'My own boat'})).toBeFocused(); // the old form never asked
+  await page.getByRole('radio', {name: 'Kayak'}).check();
   await expect(field('date')).toHaveValue('');
-  await expect(field('date')).toBeFocused();
   await expect(field('end_hour')).toHaveValue('14');
   await expect(page.locator('#species-select')).toHaveValue('reef');
   await noWrites(app);

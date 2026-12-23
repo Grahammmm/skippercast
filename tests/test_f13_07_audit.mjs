@@ -83,7 +83,7 @@ test('valid control: a v1 edit changes the length and keeps unrelated fields', (
   const {storage, result} = save({[KEY]: JSON.stringify(full)});
   assert.equal(result.boat, true);
   assert.deepEqual(result.notices, []);
-  assert.deepEqual(JSON.parse(storage.getItem(KEY)), {...full, boat: {...full.boat, loa_ft: 25}});
+  assert.deepEqual(JSON.parse(storage.getItem(KEY)), {...full, length_from: 'typed', boat: {...full.boat, loa_ft: 25}});
 });
 
 test('an out-of-range length leaves an unreadable record alone without a notice', () => {

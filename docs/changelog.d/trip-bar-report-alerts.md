@@ -1,0 +1,1 @@
+- A saved trip from Morro Bay now gets an alert within 15 minutes when the Coast Guard restricts or closes the entrance for a boat of its length, until the trip ends. The alert says so in the Coast Guard's terms, with the time of the report. Trips from Port San Luis don't change.

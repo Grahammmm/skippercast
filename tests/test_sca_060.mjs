@@ -9,7 +9,7 @@ const {default: worker} = await import('../server/index.ts');
 
 const now = Date.parse('2026-10-05T19:00:00Z'); // Monday noon in the advisor's zone; a daily slot is due.
 const completed = new Date(now - 5 * 60_000).toISOString();
-const marker = `fixture@${completed}`;
+const nextSlot = now + 15 * 60_000;
 const cron = '*/15 * * * *';
 
 function fixture(t) {
@@ -23,7 +23,7 @@ function fixture(t) {
   const ANALYTICS = {writeDataPoint: point => points.push(point)};
   return {
     points,
-    run: env => worker.scheduled({cron}, {...env, ANALYTICS}, {waitUntil: p => pending.push(p)}),
+    run: (env, scheduledTime) => worker.scheduled({cron, scheduledTime}, {...env, ANALYTICS}, {waitUntil: p => pending.push(p)}),
     drain: () => Promise.all(pending),
   };
 }
@@ -54,7 +54,7 @@ test('advisor error rejects even when pruning succeeded and trips are inactive',
   assert.deepEqual(outcomes(points), [['cron', cron, 'none', 'no-queue', 'ok', 'error']]);
 });
 
-test('enqueue failure waits for pruning, releases its claim and retries only on a later tick', async t => {
+test('enqueue failure waits for pruning and is made good only by the next quarter hour', async t => {
   const {run, drain, points} = fixture(t);
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
@@ -90,7 +90,7 @@ test('enqueue failure waits for pruning, releases its claim and retries only on 
   void first.then(() => { settled = true; }, () => { settled = true; });
   try {
     await Promise.race([attempted.promise, first]);
-    await setImmediate(); // Let the failed send and claim release finish while pruning is held.
+    await setImmediate(); // Let the failed send finish while pruning is held.
     assert.equal(settled, false);
     assert.deepEqual(points, []);
     assert.equal(attempts.length, 1, 'no retry inside this invocation');
@@ -98,11 +98,10 @@ test('enqueue failure waits for pruning, releases its claim and retries only on 
     prune.resolve();
   }
   await assert.rejects(first, /cron run failed/);
-  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM job_state').get().n, 0);
-  await run(env);
-  await run(env);
+  await run(env, nextSlot);
+  await run(env, nextSlot);
   await drain();
-  assert.deepEqual(attempts, Array.from({length: 2}, () => [{owner: 'synthetic-owner', publication: marker}]));
+  assert.deepEqual(attempts, [now, nextSlot].map(at => [{owners: ['synthetic-owner'], slot: new Date(at).toISOString()}]));
   assert.deepEqual(outcomes(points), [
     ['cron', cron, 'none', 'enqueue-failed', 'ok', 'disabled'],
     ['cron', cron, 'none', 'enqueued', 'ok', 'disabled'],

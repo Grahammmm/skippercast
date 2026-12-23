@@ -74,8 +74,8 @@ test('planner_alert_body_maps_ids_drops_notes_and_validates', async () => {
   assert.deepEqual(body.plan.spots.map(s => [s.id, s.order, s.notes, s.depth_ft]), [['stop-1', 0, '', null], ['stop-2', 1, '', null], ['stop-3', 2, '', null]]);
   assert.deepEqual(body.plan.spots.map(s => s.name), ['North Reef', 'Second Reef', 'Launch · Ramp <b>One</b>']);
   assert.equal(body.launch_point, 'stop-3'); assert.ok(!JSON.stringify(body).includes('Not checked'), 'an unchecked waypoint is not sent');
-  assert.deepEqual([body.date, body.point, body.species, body.targets, body.status, body.start_hour, body.end_hour, body.boat], ['2026-10-13', 'north', 'reef', ['reef'], 'planned', 7, 13, null]);
-  assert.deepEqual([body.wind_limit, body.gust_limit, body.sea_limit], [8, 12, 3], 'reference boat limits as the alerts form starts');
+  assert.deepEqual([body.date, body.point, body.species, body.targets, body.status, body.start_hour, body.end_hour, 'boat' in body, body.travel_mode], ['2026-10-13', 'north', 'reef', ['reef'], 'planned', 7, 13, false, null]);
+  assert.deepEqual([body.wind_limit, body.gust_limit, body.sea_limit], [null, null, null], 'the reference boat\'s limits are nobody\'s choice: none is sent');
   assert.deepEqual(body.plan.window, {depart: '07:00', return_by: '13:00', hours: [7, 8, 9, 10, 11, 12]}); assert.deepEqual(body.plan.exports, []);
   assert.deepEqual(body.plan.legs.map(l => [l.from, l.to, l.nm, l.minutes]), [['North Reef', 'Second Reef', 2.5, 10], ['Second Reef', 'Launch · Ramp <b>One</b>', 2.5, 10]]);
   assert.ok(!JSON.stringify(body).includes('user:'), 'no source id travels');
@@ -114,10 +114,10 @@ test('planner_alert_private_note_never_enters_trip', async () => {
 });
 
 test('planner_alert_date_uses_region_calendar', async () => {
-  for (const [date, allowed] of [['2026-10-12', true], ['2026-10-19', true], ['2026-10-11', false], ['2026-10-20', false], ['', false], ['2026-02-30', false], ['10/13/2026', false]]) {
+  for (const [date, allowed] of [['2026-10-12', true], ['2027-01-10', true], ['2026-10-11', false], ['2027-01-11', false], ['', false], ['2026-02-30', false], ['10/13/2026', false]]) {
     const h = harness(); h.planner.edit({date}); await h.save(); await settle();
     assert.equal(h.calls.length, allowed ? 1 : 0, `${date || 'empty'}: ${allowed ? 'sent' : 'not sent'}`);
-    if (!allowed) { assert.equal(h.planner.alertStatus.value, 'Choose a fishing date from today to seven days ahead in this region to save alerts.'); const p = h.preview(); assert.equal(p.ok, false); assert.equal(p.message, h.planner.alertStatus.value); }
+    if (!allowed) { assert.equal(h.planner.alertStatus.value, 'Choose a fishing date from today to 90 days ahead in this region to save alerts.'); const p = h.preview(); assert.equal(p.ok, false); assert.equal(p.message, h.planner.alertStatus.value); }
     h.planner.dispose();
   }
 });
@@ -156,13 +156,14 @@ test('planner_alert_area_target_and_defaults', async () => {
   assert.deepEqual([l.calls[0].body.species, l.calls[0].body.targets], ['reef', ['reef']]); l.planner.dispose();
   const noReef = harness({region: {...REGION, species: ['halibut']}, species: 'rockfish'}); await noReef.save(); assert.equal(noReef.calls.length, 0);
   assert.equal(noReef.planner.alertStatus.value, 'This region does not offer alerts for the plan’s target.'); noReef.planner.dispose();
-  // Limits: non-Boat from the profile's limits and no boat; Boat with own limits unscaled; a saved boat scales and travels.
-  const shore = harness({settings: {...SETTINGS, profile: 'shore', limits: {wind: 10, gust: 15, seas: 2}}}); await shore.save(); await settle();
-  assert.deepEqual([shore.calls[0].body.wind_limit, shore.calls[0].body.gust_limit, shore.calls[0].body.sea_limit, shore.calls[0].body.boat], [10, 15, 2, null]); shore.planner.dispose();
-  const own = harness({settings: {...SETTINGS, ownBoatLimits: true, limits: {wind: 14, gust: 20, seas: 5}, factors: {sea: 2, wind: 1.5, custom: true, chopPeriod: 5}, boat: {name: 'Mine'}}}); await own.save(); await settle();
-  assert.deepEqual([own.calls[0].body.wind_limit, own.calls[0].body.sea_limit, own.calls[0].body.boat.name], [14, 5, 'Mine']); own.planner.dispose();
-  const saved = harness({settings: {...SETTINGS, factors: {sea: 2, wind: 1.5, custom: true, chopPeriod: 5}, boat: {name: 'Big'}}}); await saved.save(); await settle();
-  assert.deepEqual([saved.calls[0].body.wind_limit, saved.calls[0].body.sea_limit, saved.calls[0].body.boat], [12, 6, {name: 'Big', sea: 2, wind: 1.5, chop_period: 5}]); saved.planner.dispose();
+  // Limits: only those the skipper saved as his own for his boat. A profile's, a reference boat's or a scaled limit is never sent for him, nor is a boat, which carries a chop limit.
+  const sent = async settings => { const h = harness({settings: {...SETTINGS, ...settings}}), {preview} = h.preview(); await h.save(); await settle(); const {body} = h.calls[0]; h.planner.dispose();
+    assert.doesNotThrow(() => validateTrip(JSON.parse(JSON.stringify(body)), NOW.getTime())); return [body.travel_mode, body.wind_limit, body.gust_limit, body.sea_limit, 'boat' in body, preview.limits && [preview.limits.wind, preview.limits.gust, preview.limits.sea]]; };
+  const factors = {sea: 2, wind: 1.5, custom: true, chopPeriod: 5}, NONE = [null, null, null, false, null];
+  assert.deepEqual(await sent({profile: 'shore', limits: {wind: 10, gust: 15, seas: 2}}), ['shore', ...NONE]);
+  assert.deepEqual(await sent({profile: 'spear', ownBoatLimits: true}), ['dive', ...NONE]);
+  assert.deepEqual(await sent({factors, boat: {name: 'Big'}}), [null, ...NONE]);
+  assert.deepEqual(await sent({ownBoatLimits: true, limits: {wind: 14, gust: 20, seas: 5}, factors, boat: {name: 'Mine'}}), [null, 14, 20, 5, false, [14, 20, 5]]);
 });
 
 test('planner_alert_post_refusals_are_words_and_never_retried', async () => {

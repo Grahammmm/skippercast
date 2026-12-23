@@ -1,0 +1,1 @@
+ALTER TABLE `trips` ADD `travel_mode` text;

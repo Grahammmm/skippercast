@@ -38,7 +38,8 @@ test('calm extension preserves message and only adds false leg flags',()=>{
   const t=planned({depart:'05:00',return_by:'14:00'}), a=check(t), plain=check(trip);
   assert.equal(a.status,'within limits');assert.deepEqual(a.legs,{depart:false,return:false});
   assert.equal(message(t,a),message(trip,plain));
-  const {legs,...rest}=a;assert.equal(JSON.stringify(rest),JSON.stringify(plain));
+  const {legs,call,...rest}=a,{call:plainCall,...old}=plain;assert.equal(JSON.stringify(rest),JSON.stringify(old));
+  assert.equal(plainCall.launch-call.launch,2*3600,'the hour-by-hour call runs from the 5 am departure');
 });
 
 test('partial return hour includes 13, excludes 14; clocks inside fishing hours do not extend',()=>{

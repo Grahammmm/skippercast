@@ -142,7 +142,17 @@ Each hour counts the higher of NOAA and ECMWF for wind, gusts and seas; where
 one has no reading, the other's stands. An hour that lacks one of the three in
 both models is unchecked: it is named, and the trip is `unverified`, or `above
 limits` when another hour is over. A posted advisory, or fog or a thunderstorm
-in the forecast, also keeps a trip from being `within limits`.
+in the forecast, also keeps a trip from being `within limits`, and so does
+everything that takes a result away under the hour rule below. The alert opens with
+what holds the trip: NWS notices by name, then the entrance.
+
+The limits are the skipper's own (`web/trip-form.ts`): the form starts blank and
+suggests none. A blank limit needs no reading and is not judged, and every message
+names it as not judged. With wind, gusts and seas all blank, and for every kayak,
+shore, dive or charter trip, the status is `numbers only`: the forecast and the
+warnings, no answer about limits. Beside a limit the form counts last year's
+mornings that met it, from `web/buoy-mornings.json`, which
+`scripts/build_buoy_mornings.mjs` builds once a year from NDBC's yearly files.
 
 Four things never change that answer; the message says each beside it:
 
@@ -150,8 +160,8 @@ Four things never change that answer; the message says each beside it:
   conditions.
 - **Visibility** comes from GFS only (ECMWF's open data has none). Without it the
   message says "Fog not checked".
-- **Chop** is judged only against a saved boat's chop limit, in the hours that
-  report it. The wave model names no chop where it finds only swell; the message
+- **Chop** is judged only against the chop limit typed for the trip or, on a trip
+  from before the form asked, a saved boat's, in the hours that report it. The wave model names no chop where it finds only swell; the message
   then says "not reported".
 - **Long swell.** From 15 s the message gives the longest period and says to watch
   shallow reef.
@@ -199,6 +209,86 @@ changes or clears. This is a regional screening estimate, not a live or
 official bar report.
 
 The Boat brief's entrance current line (SC-TIDAL-1, `packages/coast/src/entrance-current.ts`) reads the same `barHours` estimate for the hour and adds flood, ebb or slack from the tide predictions (slack is a 30-minute window either side of each predicted high or low) and a second opinion from the NOAA WCOFS forecast point's surface current: a flow of at least 0.5 kn within 45 degrees of the entrance's seaward bearing reads the hour as an ebb when the tide says otherwise, and the band becomes the worse of the two. The hour is read again at the tide phase of the instant itself, with the hour's wind (`BarHour.wind`) for the wind-against-ebb rule, and is also read as an ebb near slack and when the WCOFS sample cannot be read at an entrance that has a seaward bearing, so an aging forecast never makes the band calmer. Old or missing tide or swell holds the band at Unknown (which ranks above Caution); a hazardous hour stays hazardous, in words too.
+
+## The hour rule
+
+`server/trip-call.ts` says from which hour a trip nears or passes its own limits.
+`assessTrip` returns it as `call`; no status, text or alert reads it yet. Each
+hour from launch to trip end, the higher of the two models, is compared with the
+limits:
+
+- **Near hour:** the first with wind or gusts more than the limit minus 3 kn, or
+  seas or chop over the limit.
+- **Passing hour:** the first with any of them over the limit.
+
+| Near hour | Passing hour | Result |
+| --- | --- | --- |
+| none | none | `within` all trip |
+| 4 h or more after launch | none, later or the same | `within-until` the near hour |
+| under 4 h after launch | none | `close` from the near hour |
+| under 4 h after launch | later | `close-then-above` |
+| under 4 h after launch | the same | `above` |
+
+The four hours are real hours, also on the days the clocks change. A blank limit
+is not judged.
+
+Any one of these takes every result but `above` away: an NWS advisory, watch or
+warning on any part of the trip; a Coast Guard restriction that applies to the
+boat; our own entrance estimate reading hazardous; an hour or an alert feed that
+could not be checked. A trip that gets numbers only (no wind, gust or sea limit)
+has no result at all.
+The entrance counts for trips from Morro Bay ([its rules](#the-morro-bay-entrance)).
+With an unchecked hour and another over a limit the result is `above`, and the
+unchecked hour is named.
+A blocked trip names its near hour, never the passing hour alone: of the 43 trips
+in the replay below that near a limit early and pass one from 7 am on, the buoy
+was over before the passing hour in 15 and before the near hour in 2.
+
+The results stand best to worst in the table. `gotWorse` is a step down, a near
+or passing hour that comes an hour or more earlier, a passing hour where there
+was none, or a result that is now blocked. `changed` adds a step up, and a result
+that can be given again.
+
+`tests/test_trip_call_replay.mjs` replays the rule on 120 mornings of 2026 for
+four boats and holds its counts; its data and their sources are in
+[tests/fixtures/hour-rule](../tests/fixtures/hour-rule/README.md).
+
+## The Morro Bay entrance
+
+`server/bar-report.ts` reads the Morro Bay entry of the Coast Guard's bar
+reports, as NWS Portland publishes them (`AllBars.xml`; US Government work).
+`server/bar-report-read.ts` fetches the file and keeps one row in `bar_reports`:
+the newest report, the restriction in force and when the file was last read.
+`assessTrip` returns the line for a trip as `entrance`. The file is read every 15
+minutes, before the trips are checked. These rules hold for a trip from Morro Bay, and for one with no
+launch saved unless its water is Avila. A trip from Port San Luis has none, nor has a
+trip from shore. A kayak, dive or charter trip is asked whether it launches from
+Morro Bay, and counts as if it does until it is answered.
+
+- **What restricts.** "Closed", "all", or wording that can't be read as a length
+  counts for every boat. A length counts for boats that long or shorter, and for a
+  boat whose length we don't hold (`trips.boat_length_ft`). A bare number is feet.
+  Where a report gives two lengths, the recreational one is read.
+- **What lifts.** Only a later report that reads "No Restrictions", or that names a
+  length the boat is over. An unmanned, unknown, unreadable or missing report
+  changes nothing, and an older report never replaces a newer one.
+- **The line.** A restriction is given with the time of its report, and the day once
+  that has passed. "No restrictions" is repeated only on the day of the report;
+  after that there is no report yet today. Anything else reads "not checked", which
+  by itself blocks nothing.
+- **What is sent.** A restriction for this boat counts as an NWS warning does: the
+  alert opens with the line and says the trip can't be called within its limits. It is
+  news when the last message didn't carry one, also after the day-before message and
+  on the water. A report with only a new time or other remarks isn't, nor is one that is
+  unmanned or unknown. A lifted restriction is sent until the day-before message, not after.
+- **No file, or no entry.** A failed fetch, or a file without a Morro Bay entry that can
+  be read, changes nothing for 24 hours. From then on, and before the first read, a trip
+  can't be called within its limits, and the alert says that the entrance was not
+  checked. A restriction already in force stays.
+- **Our own estimate** (`barHours`) is read for every hour of the trip at the
+  forecast point of the Morro Bay ramp, not at the water the trip fishes. A hazardous
+  hour blocks, and the alert says so first, with whom to ask. An estimate that can't be judged is said and blocks nothing. The bar
+  note in today's alerts still reads the trip's own water.
 
 ## Model agreement
 

@@ -341,7 +341,7 @@ test('wherever the second caller stops, the first one deciding meanwhile never s
     if (!stopped) break;
     runs++;
   }
-  assert.ok(runs > 8 && finals > 0 && reports > 0, JSON.stringify({runs, finals, reports}));
+  assert.ok(runs > 7 && finals > 0 && reports > 0, JSON.stringify({runs, finals, reports}));
 });
 
 test('an accepted push and its delivered event are written together', async t => {
@@ -481,7 +481,7 @@ test('a slower caller never clears or moves the time the final was delivered', a
   const at = '2026-11-12T02:59:00.000Z';
   await scenario({'sub-1': [201]}, async ({sql, env, finalAt}) => {
     // An ordinary alert, sent before the evening slot, while another caller records the final.
-    const seen = watched(env, async (_, query) => { if (query.startsWith('UPDATE trips SET last_assessment')) sql.prepare('UPDATE trips SET final_delivered_at=?').run(at); });
+    const seen = watched(env, async (_, query) => { if (query === 'BATCH') sql.prepare('UPDATE trips SET final_delivered_at=?').run(at); });
     await checkOwnerTrips({...env, DB: seen}, 'alice', Date.parse('2026-11-11T18:00:00Z'), new Map());
     assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind NOT IN ('final','missed-final')").get().n, 1);
     assert.equal(finalAt(), at);

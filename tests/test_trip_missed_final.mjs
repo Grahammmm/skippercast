@@ -59,9 +59,9 @@ test('a trip saved two days before with no final gets one missed-final on its da
 
 test('a same-day trip gets initial then update, never missed-final, and is skipped without a fetch the next day',()=>scenario(async({sql,check,kinds,fetches})=>{
   const first=await check(MORNING);assert.equal(first.changes,1);assert.equal(first.in_app,1);assert.deepEqual(kinds(),['initial']);
-  // A changed assessment later the same day is an ordinary update.
+  // Out on the water: a check that worked before and fails now is an update.
   const previous=JSON.parse(sql.prepare('SELECT last_assessment FROM trips').get().last_assessment);
-  sql.prepare('UPDATE trips SET last_assessment=?').run(JSON.stringify({...previous,status:'above limits',checked_at:'2026-11-12T18:00:00.000Z'}));
+  sql.prepare('UPDATE trips SET last_assessment=?').run(JSON.stringify({...previous,status:'above limits',call:{...previous.call,blocks:[]},checked_at:'2026-11-12T18:00:00.000Z'}));
   const later=await check(NOON);assert.equal(later.changes,1);assert.deepEqual(kinds(),['initial','update']);
   const before=fetches();
   const next=await check(NEXT_DAY);

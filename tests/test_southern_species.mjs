@@ -67,7 +67,7 @@ test('a reviewed timed season honors the opening instant and does not treat a da
 });
 test('saved-trip assessment also rejects fishing hours before a reviewed timed opening',()=>{
  const now=Date.parse('2026-10-02T16:00:00-07:00'),rules=read('dist/'+source.assets.regulations);
- const trip={point:'border',species:'lobster',date:'2026-10-02',start_hour:17,end_hour:18};
+ const trip={point:'border',species:'lobster',date:'2026-10-02',start_hour:17,end_hour:18,wind_limit:8,gust_limit:12,sea_limit:3};
  const hours=['2026-10-02T17:00:00-07:00','2026-10-02T18:00:00-07:00'].map(x=>Date.parse(x)/1000);
  for(const [id,s] of Object.entries(rules.sources)){s.approved_content_sha256='a'.repeat(64);rules.checks[id]={url:s.url,normalization:s.normalization,status:'unchanged',source_status:'ok',content_sha256:s.approved_content_sha256,data_retrieved_at:new Date(now).toISOString()};}
  for(const w of rules.species.lobster.windows){delete w.requires_opening_review;delete w.restriction;}
