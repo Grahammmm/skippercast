@@ -1,6 +1,6 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -350,7 +350,25 @@
+@@ -350,7 +350,26 @@
        <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
@@ -18,7 +18,8 @@
 +    const prior=old.find(o=>o.zone===z.zone);
 +    if(!prior || z.checked>time(prior))return z;
 +    // The same check again. Two of one second that differ are no all-clear.
-+    if(z.checked && z.checked===prior.checked && prior.events.every(e=>e.until<=nowSec() || z.events.some(n=>sameNotice(n,e))))return z;
++    const within=(a,b)=>a.events.every(e=>e.until<=nowSec() || b.events.some(n=>sameNotice(n,e)));
++    if(z.checked && z.checked===prior.checked && within(prior,z) && within(z,prior))return z;
 +    if(z.checked && prior.checked>z.checked)return prior;
 +    return {...z,checked:null,seen:time(prior),events:[...z.events,...prior.events.filter(e=>!z.events.some(n=>sameNotice(n,e)))]};
 +  };
@@ -27,7 +28,7 @@
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -398,19 +416,31 @@
+@@ -398,19 +417,31 @@
    });
    window.scrollTo(0,0);
    if(!area || !mode || trip.choosing)return;
@@ -66,7 +67,7 @@
    let lastView='',facilities;
    const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
    const planner=dive?.planner(trip,load,()=>paint()) || kayak;
-@@ -425,7 +455,7 @@
+@@ -425,7 +456,7 @@
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
      const view=String(html`${selector(trip,now,result)}
@@ -75,7 +76,7 @@
        ${booking && services}
        ${readings(trip,result,offline,!response,entry)}
        ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
-@@ -461,6 +491,29 @@
+@@ -461,6 +492,29 @@
      };
      if(focus)document.getElementById(focus)?.focus({preventScroll:true});
    };

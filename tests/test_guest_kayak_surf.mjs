@@ -228,6 +228,12 @@ test('the newest check of a zone stands, also on another day of the plan and rig
     assert.ok(top((await tick(51, later(posted, 38), true, '2026-12-22')).html).includes(unchecked), 'an old check after a failed one');
     assert.ok(!top((await tick(52.5, later(posted, 52))).html).includes(unchecked), 'read again after a minute');
   }});
+  // A clear answer, then one of the same second with a notice for another day: they differ, so today is not checked either.
+  await plan(t, 'after', clear, {later: async tick => {
+    const more = later(clear, 0); more.shore = more.shore.map(z => ({...z, events: [{name: 'High Surf Advisory', from: now + 2 * 86400, until: now + 3 * 86400, expires: now + 3 * 86400}]}));
+    const {html} = await tick(10, more); assert.ok(top(html).includes(unchecked)); assert.doesNotMatch(html, /High Surf Advisory/);
+    assert.equal(top((await tick(11.5, {...more, shore: more.shore.map(z => ({...z, checked: now + 660}))})).html), '', 'a newer check settles it');
+  }});
   // One zone of two that cannot be read is never an all-clear, on the first reading or a later one.
   for (const broken of [{zone: 'CAZ346', checked: now, events: {}}, {zone: 'CAZ346', checked: now}, null]) {
     const part = {...structuredClone(clear), shore: [clear.shore[0], broken]};
