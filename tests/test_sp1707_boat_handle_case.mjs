@@ -14,7 +14,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = '0123456789';
 globalThis.ADVISOR_ASSETS = {};
 delete globalThis.caches;
-const {advisorDatabase, sqliteUnavailable} = await import('./_advisor_d1.mjs');
+const {advisorDatabase, sayYes, sqliteUnavailable} = await import('./_advisor_d1.mjs');
 if (sqliteUnavailable) throw new Error(sqliteUnavailable); // Missing runtime is failure, never skip.
 const {pagesDeps} = await import('../server/routes/advisor.ts');
 const oldDeps = {...pagesDeps};
@@ -41,6 +41,7 @@ function seed(overrides = {}, details = false) {
   const row = {...fixture, ...overrides};
   const fields = ['id', 'slug', 'name', 'landing', 'port', 'region', 'instagram', 'booking_url', 'phone_public', 'status', 'verified_at', 'created_at', 'updated_at'];
   sql.prepare(`INSERT INTO advisor_boats (${fields.join(',')}) VALUES (${fields.map(() => '?').join(',')})`).run(...fields.map(key => row[key]));
+  sayYes(sql, row.id);   // K-17: no page without the owner's written yes
   if (details) {
     sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('sp1707-report', row.id, row.region, row.port, '2026-09-27', 'full-day', 22,
