@@ -1,0 +1,1 @@
+- Trip alerts: a saved trip now gets an answer, within or above your limits, from whichever forecast model covers each hour. An hour neither model covers is named and never counted as calm, and fishing rules have their own line. Before, every alert said "unverified".

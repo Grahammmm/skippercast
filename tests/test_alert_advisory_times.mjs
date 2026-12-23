@@ -93,8 +93,10 @@ test('assessTrip: readable advisories, empty list and missing feed are unchanged
   }
 });
 
-test('assessTrip: no window hours makes any advisory applicable (unchanged)', () => {
-  const out = check([{onset: AFTER, ends: '2026-11-02T12:00:00Z'}], intel([]));
-  assert.ok(out.issues.includes(ADV));
-  assert.ok(!check([], intel([])).issues.includes(ADV));
+test('assessTrip: an empty feed keeps the window, and a window without a real hour makes any advisory applicable', () => {
+  const later = [{onset: AFTER, ends: '2026-11-02T12:00:00Z'}], empty = check(later, intel([]));
+  assert.deepEqual([empty.status, empty.unchecked, empty.issues.includes(ADV)], ['unverified', '6 am to 8 am', false], 'the trip still has its hours');
+  assert.ok(check([{onset: BEFORE, ends: AFTER}], intel([])).issues.includes(ADV));
+  const none = advisories => assessTrip({...trip, start_hour: 9, end_hour: 8}, region, intel(), null, advisories, NOW);
+  assert.ok(none(later).issues.includes(ADV)); assert.deepEqual([none([]).status, none([]).issues], ['unverified', ['The saved window has no hours']]);
 });

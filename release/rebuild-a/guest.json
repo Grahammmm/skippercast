@@ -1,10 +1,10 @@
 {
-  "build": "2e2a4cad10",
+  "build": "38b609f41f",
   "scope": "/rebuild-a/9ba2424af790d98fda2a/",
   "base": {
-    "sw.js": "b222ba453467bf7eb3a1bd5b759af2cc1867779eb87de8aa563defffb4cf38e1",
+    "sw.js": "51ebe072fa4b42b36ae9048d2746492fa3a093a6dad0a6333121d2089f6251e6",
     "_headers": "6187f54de6fa46ceb8369fe0e805460ea326b5da89a3d32e36bb8c25ae2f09f0",
-    "precache.json": "dc423e89840551c48080680962189cf5d7c7c9ddbff5090509eb5011588bd584",
+    "precache.json": "5b84777e9dd375b272c7c3b2ae056f95d472006bb61274979bd815cf2f02014a",
     "data/home-ports.json": "04d3bc4bf4acac1f1ed46751e98f2fd18f034814a67b9f486d6e7678cf25d25b",
     "regions/index.json": "3d6fcb3e9c46dd512bde12c1c25d0b6d84f646a81cf3d40c30694072afedb376"
   },
@@ -43,7 +43,7 @@
     "client/rebuild-a/9ba2424af790d98fda2a/species/bocaccio.html": "9832368ffcc9ee740c4ddd0a2dca8d98554ef8b99cb95a7f27dd43aa57b77626",
     "client/rebuild-a/9ba2424af790d98fda2a/species/bonito.html": "6e72abdc7177cb64e141e2b53cce9263a3b6e47c95c286b615fd37c128f31ee2",
     "client/rebuild-a/9ba2424af790d98fda2a/species/bronzespotted.html": "aac4a936b3d5dc6c4e0cd961b5577f9d96aebca56faf4c81b02bfe4967f8b4d8",
-    "client/rebuild-a/9ba2424af790d98fda2a/species/cabezon.html": "a708b517e4a44568d2c64c7c2768ef286fef864e763ccc55737315d275497aaa",
+    "client/rebuild-a/9ba2424af790d98fda2a/species/cabezon.html": "db8e8503f41f21858098205c22681b8a9f85d9d94ebc05e3aae3d5d2766fb7a8",
     "client/rebuild-a/9ba2424af790d98fda2a/species/canary.html": "7258a099e93ef3841b01c797a910555fcdc445bdfba24632c61bfb54d570429c",
     "client/rebuild-a/9ba2424af790d98fda2a/species/chilipepper.html": "a73f59b038f8aa55267d89e898881e23632a4aab693ac7bb40a6a1b6779f1c7a",
     "client/rebuild-a/9ba2424af790d98fda2a/species/copper.html": "3981a85d060e6dea35afe3cb53f0e6725fc93323379381432f2089b5e3e224a7",
@@ -54,7 +54,7 @@
     "client/rebuild-a/9ba2424af790d98fda2a/species/halibut.html": "891528673847e67d74cbc8a10545c987c6ffe460c4d700d1ca901fd94da74b25",
     "client/rebuild-a/9ba2424af790d98fda2a/species/kelp-bass.html": "546aa09481dd4ca265a76ae2b3a5def54a0a2dd1c6918eafae3b88f997ecb6db",
     "client/rebuild-a/9ba2424af790d98fda2a/species/kelp-greenling.html": "0cfb23cc6e1f2889dfa5d67a1e0dd7e008db7cf1654dddb0d50db8d057d27512",
-    "client/rebuild-a/9ba2424af790d98fda2a/species/lingcod.html": "c404c231681dfad5f4094a144812b981fd16ff4ac78df083cee63c30a27702ae",
+    "client/rebuild-a/9ba2424af790d98fda2a/species/lingcod.html": "2d2a5b4a07b8da27995d5e3b40f11445ae743a45b0192ccbe4cd4102d3238cb5",
     "client/rebuild-a/9ba2424af790d98fda2a/species/lobster.html": "792cf87a5be8a4edb5364ad4436379b7bb9ce7e92df06d384d14268b7b9b7a5f",
     "client/rebuild-a/9ba2424af790d98fda2a/species/pacific-halibut.html": "d9ab2d60bea584c21a5d03f488110a9f6f9c0add21088734ddbf9ad94cfe09bd",
     "client/rebuild-a/9ba2424af790d98fda2a/species/quillback.html": "b5a5e0075240409deafae31fddf1fdfa5e069bad118f94a6f5ca7bb11ddf3d9e",

@@ -428,6 +428,7 @@ Two runbooks (task TA-C1 wrote the first, TA-C7 the second):
   Apple Account alerts), the restart procedure, the held backlog, and when to
   escalate (relay down more than 48 h, the Apple Account suspended, or two
   outages in a month).
+- [Set up a new Twilio number](../../operations/runbooks/advisor-twilio-setup.md): launch without the Mac relay.
 - [Move the number to Twilio](../../operations/runbooks/advisor-port-to-twilio.md):
   the one-way switch, in order, with the paste-ready 10DLC package and the
   HELP/STOP wording.
