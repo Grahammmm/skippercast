@@ -235,6 +235,16 @@ test('a notice that lasts an hour longer into the trip has its own tries, and so
   assert.deepEqual([short(other).at(0), short(other).at(3), short(other).at(-1)], ['Thu 12:00 warning text', 'Thu 13:15 could-not-check text', 'Thu 15:30 warning text']); assert.equal(count(other)[1], 3);
 });
 
+test('a warning after an evening or morning message that never arrived has tries of its own, within that message', () => {
+  const member = {...ANN, channels: ['text'], morningHour: 5}, sent = [row(pacific(FRI, 17), 'first', {}, {channels: {text: 'accepted'}})];
+  for (const [from, news, to, kind, times] of [[pacific(FRI, 18), pacific(FRI, 19, 15), pacific(FRI, 23), 'evening', ['Fri 18:00', 'Fri 18:30', 'Fri 19:00', 'Fri 19:15']], [pacific(DAY, 5), pacific(DAY, 6, 15), pacific(DAY, 7, 45), 'morning', ['Sat 05:00', 'Sat 05:30', 'Sat 06:00', 'Sat 06:15']]]) {
+    const before = kind === 'evening' ? sent : [...sent, row(pacific(FRI, 18), 'evening', {}, {channels: {text: 'accepted'}})], known = at => at < news ? {} : {notices: [SCA]};
+    const {got, missed} = follow(every(from, to), known, {sent: before, member, answer: (m, way, at) => at < news && m.kind === kind ? 'failed' : 'accepted'}), own = got.filter(m => m.kind === kind);
+    assert.deepEqual(short(own), times.map(time => `${time} ${kind} text`)); assert.match(own[3].message.text, /Small Craft Advisory/i);
+    assert.deepEqual(got.filter(m => m.kind !== kind).map(m => m.kind), ['missed']); assert.deepEqual(missed.map(m => m.which), [kind], 'still missed, once');
+  }
+});
+
 test('a further hour that could not be checked has its own tries; a gap that only gets smaller has none', () => {
   const noon = pacific(THU, 12), member = {...ANN, channels: ['text']}, sent = [row(pacific(THU, 11), 'first', {}, {channels: {text: 'accepted'}})], blind = (...hours) => ({at: Object.fromEntries(hours.map(h => [h, {wind: null, gust: null, sea: null}]))});
   const run = later => follow(every(noon, noon + 3 * HOUR), at => at < noon + 75 * MINUTE ? blind(10, 11) : later, {sent, member, answer: () => 'failed'}).got;

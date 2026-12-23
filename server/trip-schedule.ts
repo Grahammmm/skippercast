@@ -108,9 +108,9 @@ export function tripSchedule(check:Check):Decision{
   }
 
   // ---- what was missed ----
-  const {evening,morning}=slotsOf(check),slots=[evening,...morning?[morning]:[]],keyOf=(slot:Slot)=>`${base}:${slot.kind}`;
+  const {evening,morning}=slotsOf(check),slots=[evening,...morning?[morning]:[]];
   /** A slot that had begun when the trip was saved can't be missed. */
-  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&!of(keyOf(slot)).some(r=>r.at<slot.end&&arrived(r)));
+  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&!rows.some(r=>r.kind===slot.kind&&r.at<slot.end&&arrived(r)));
   for(const [i,{kind:which}] of lost.entries()){
     const key=`${base}:missed:${which}`,by=ways(key);
     // One free trip is given again once, however much of it was missed.
@@ -126,13 +126,13 @@ export function tripSchedule(check:Check):Decision{
   const texted=rows.findLastIndex(r=>tells(r)&&reached(r,'text')),waiting=rows.filter((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'&&!rows.slice(i+1).some(later=>later.key===r.key&&later.channels.text&&later.channels.text!=='held'));
   const textSaid=waiting.length?told(rows.slice(0,rows.indexOf(waiting[0]!))):said;
   // A fixed message is due from its hour until it arrives, the next one takes its place, or the trip begins. A trip saved within the hour still gets its morning message; after 6 pm it gets its first result instead of the evening one.
-  const slot=out?undefined:slots.filter(s=>at>=s.start&&(savedAt<=s.start||s.kind==='morning'&&at<s.end)).at(-1),fixed=slot&&!of(keyOf(slot)).some(arrived)?slot:null;
+  const slot=out?undefined:slots.filter(s=>at>=s.start&&(savedAt<=s.start||s.kind==='morning'&&at<s.end)).at(-1),fixed=slot&&!rows.some(r=>r.kind===slot.kind&&arrived(r))?slot:null;
   const call=messageFor(said,state,fixed?.kind??moment);
   let fresh:Due|null=null;
   if(call){
     // Against a try that didn't arrive messageFor says too whether this is other news: only then it has tries of its own, and a key that names the try it follows.
     const last=rows.findLast(r=>tells(r)&&tried(r)),lost=last&&!arrived(last)?last:null,same=lost?.kind===call.kind&&!messageFor(lost.found,state,moment)?lost.key:null;
-    const key=fixed?keyOf(fixed):same??`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}${lost?':after:'+lost.at:''}`,bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
+    const name=fixed?`${base}:${fixed.kind}`:`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}`,key=same??name+(lost?':after:'+lost.at:''),bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
     if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:uncapped(call),anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
       ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
   }
