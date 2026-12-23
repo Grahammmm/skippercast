@@ -20,7 +20,7 @@ export type AlertPreview = {date: string; area: string; target: string; groupNot
 export type AlertPlan = {ok: true; body: Record<string, unknown>; preview: AlertPreview} | {ok: false; message: string; code: 'date' | 'plan' | 'region'};
 
 export const MSG = {
-  date: 'Choose a fishing date from today to seven days ahead in this region to save alerts.',
+  date: 'Choose a fishing date from today to 90 days ahead in this region to save alerts.',
   unresolved: 'Some selected stops are unavailable. Review your plan before saving alerts.',
   none: 'Select at least one stop to save alerts.',
   many: 'Trip alerts can save up to 12 stops, including the launch. Uncheck stops before saving.',

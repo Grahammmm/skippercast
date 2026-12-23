@@ -114,10 +114,10 @@ test('planner_alert_private_note_never_enters_trip', async () => {
 });
 
 test('planner_alert_date_uses_region_calendar', async () => {
-  for (const [date, allowed] of [['2026-10-12', true], ['2026-10-19', true], ['2026-10-11', false], ['2026-10-20', false], ['', false], ['2026-02-30', false], ['10/13/2026', false]]) {
+  for (const [date, allowed] of [['2026-10-12', true], ['2027-01-10', true], ['2026-10-11', false], ['2027-01-11', false], ['', false], ['2026-02-30', false], ['10/13/2026', false]]) {
     const h = harness(); h.planner.edit({date}); await h.save(); await settle();
     assert.equal(h.calls.length, allowed ? 1 : 0, `${date || 'empty'}: ${allowed ? 'sent' : 'not sent'}`);
-    if (!allowed) { assert.equal(h.planner.alertStatus.value, 'Choose a fishing date from today to seven days ahead in this region to save alerts.'); const p = h.preview(); assert.equal(p.ok, false); assert.equal(p.message, h.planner.alertStatus.value); }
+    if (!allowed) { assert.equal(h.planner.alertStatus.value, 'Choose a fishing date from today to 90 days ahead in this region to save alerts.'); const p = h.preview(); assert.equal(p.ok, false); assert.equal(p.message, h.planner.alertStatus.value); }
     h.planner.dispose();
   }
 });

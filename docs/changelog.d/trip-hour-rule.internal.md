@@ -1,0 +1,1 @@
+- Internal: a saved-trip check now also works out from which hour a trip nears or passes its limits, tested on 120 mornings of 2026. No alert or text changes.

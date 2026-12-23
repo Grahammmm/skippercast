@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<barXML>
+<barstatus>
+  <name>Quillayute River</name>
+  <time>12/22/2026 13:10:02</time>
+  <status>No Restrictions</status>
+  <restrictions>No Restrictions</restrictions>
+  <conditions>IN THE MOUTH 1 TO 3 FEET. MAIN CHANNEL AND BUOY LINE IS 4 TO 6 FEET. WIND IS 5 KNOTS OUT OF THE EAST. VISIBILITY IS UNOBSTRUCTED. RESTRICTIONS  0 RECREATIONAL / 0 UNINSPECTED PASSENGER VESSELS.</conditions>
+</barstatus>
+<barstatus>
+  <name>Grays Harbor</name>
+  <time>12/22/2026 11:22:03</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:26 / Uninspected Passenger Vessels:26</restrictions>
+  <conditions>ALL AREAS  6 TO 8 FOOT SWELLS. WINDS  5 TO 10 KNOTS FROM THE NORTHWEST. VISIBILITY  5 NAUTICAL MILES. THE GRAYS HARBOR BAR IS CURRENTLY RESTRICTED TO 26 FOOT RECREATIONAL AND UNINSPECTED PASSENGER VESSELS WEST OF BUOY 11.</conditions>
+</barstatus>
+<barstatus>
+  <name>Cape Disappointment</name>
+  <time>12/22/2026 13:01:09</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:36 FEET IN LENGTH OR LESS WEST OF BUOY 10. / Uninspected Passenger Vessels:36 FEET IN LENGTH OR LESS WEST OF BUOY 10.</restrictions>
+  <conditions>MAIN CHANNEL 6-8 FEET WITH EBB CHOP, MIDDLE GROUNDS 3-5 FEET WITH EBB CHOP, PEACOCK SPIT 6-10 FEET WITH OCCASIONAL BREAKS, CLATSOP SPIT 6-8 FEET WITH BREAKS. WINDS ARE 5-10 KNOTS FROM THE EAST. VISIBILITY IS 05 NAUTICAL MILES.</conditions>
+</barstatus>
+<barstatus>
+  <name>Tillamook Bay</name>
+  <time>12/22/2026 11:23:49</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:RECREATIONAL VESSELS SHALL NOT TRANSIT THE TILLAMOOK BAY BAR BEGINNING AT THE COAST GUARD TOWER. / Uninspected Passenger Vessels:UNINSPECTED PASSENGER VESSELS SHALL NOT TRANSIT THE TILLAMOOK BAY BAR BEGINNING AT THE COAST GUARD TOWER.</restrictions>
+  <conditions>JETTY TIPS  6-8 FOOT WITH BREAKS ON SERIES. NORTH HOLE AND SOUTH HOLE  6-8 FOOT ROLLING SWELL WITH 10-12 FOOT BREAKS ON SERIES. MIDDLE GROUNDS  10-12 FOOT BREAKS. WINDS  5-10 KNOTS FROM THE SOUTH. VISIBILITY  5 NAUTICAL MILES.</conditions>
+</barstatus>
+<barstatus>
+  <name>Depoe Bay</name>
+  <time>12/22/2026 11:19:24</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:ALL / Uninspected Passenger Vessels:ALL</restrictions>
+  <conditions>HOLE  3 TO 5 FOOT OCCASIONAL BREAKS, MIDDLE GROUNDS  6 TO 8 FOOT ROLLING SWELL, BUOY LINE  10 TO 12 FOOT ROLLING SWELLS, NORTH REEF  10 TO 12 FOOT BREAKS, FLAT ROCK  10 TO 12 FOOT BREAKS. WINDS ARE 5 TO 10 KNOTS FROM THE NORTHWEST AND VISIBILITY SEAWARD IS UNLIMITED NAUTICAL MILES.</conditions>
+</barstatus>
+<barstatus>
+  <name>Yaquina Bay</name>
+  <time>12/22/2026 12:27:27</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:36 FOOT. / Uninspected Passenger Vessels:30 FOOT.</restrictions>
+  <conditions>JETTY TIPS  4-6 OCCASIONAL 8 FOOT SWELLS WITH EBB CHOP
+MAIN CHANNEL  8-10 OCCASIONAL12 FOOT SWELLS WITH EBB CHOP
+WINDS  10 TO 15 KNOTS FROM THE SOUTHWEST
+ VISIBILITY  6 NAUTICAL MILES</conditions>
+</barstatus>
+<barstatus>
+  <name>Siuslaw River</name>
+  <time>12/22/2026 11:28:58</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:ALL / Uninspected Passenger Vessels:ALL</restrictions>
+  <conditions>IN THE LULL 4-6 FOOT STEEP SWELLS WITH OCCASIONAL 8 FOOT BREAKS IN THE NORTH. ON THE SERIES 10-12 FOOT BREAKS. WINDS ARE LIGHT AND VARIABLE. VISIBILITY IS UNLIMITED. ALL RECREATIONAL VESSELS AND ALL UNINSPECTED COMMERCIAL PASSENGER VESSELS ARE NOT PERMITTED TO CROSS THE BAR AND MUST STAY UPRIVER OF COAST GUARD TOWER</conditions>
+</barstatus>
+<barstatus>
+  <name>Umpqua River</name>
+  <time>12/22/2026 13:31:35</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:ALL / Uninspected Passenger Vessels:ALL</restrictions>
+  <conditions>IN ALL AREAS  8- 10 FT BREAKS WITH OCCASIONAL 12 FT BREAKS
+WINDS  NORTH WEST 10-15 KNOTS
+VISIBLITY  UNLIMITED
+RESTRICTED  ALL RECREATIONAL/ ALL UNINSPECTED COMMERCIAL PASSENGER VESSELS</conditions>
+</barstatus>
+<barstatus>
+  <name>Coos Bay</name>
+  <time>12/22/2026 12:41:36</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:ALL / Uninspected Passenger Vessels:ALL</restrictions>
+  <conditions>IN ALL AREAS 12-14 OCCASSIONAL 16 FOOT EBB CHOPP. WINDS 5-10 KNOTS SOUTH. VISABILTY 5 NAUTICAL MILES.</conditions>
+</barstatus>
+<barstatus>
+  <name>Coquille River</name>
+  <time>2/21/2024 9:25:32</time>
+  <status>USCG Station Temporarily Unmanned</status>
+  <restrictions>Recreational:UNK / Uninspected Passenger Vessels:UNK</restrictions>
+  <conditions>THE BAR CONDITIONS ARE NOT KNOWN. NO COAST GUARD PRESENCE IN THE LOCAL AREA.</conditions>
+</barstatus>
+<barstatus>
+  <name>Rogue River</name>
+  <time>10/12/2023 8:27:02</time>
+  <status>USCG Station Temporarily Unmanned</status>
+  <restrictions>Recreational:UNK / Uninspected Passenger Vessels:UNK</restrictions>
+  <conditions>THE BAR CONDITIONS ARE NOT KNOWN. NO COAST GUARD PRESENCE IN THE LOCAL AREA.</conditions>
+</barstatus>
+<barstatus>
+  <name>Chetco River</name>
+  <time>12/22/2026 12:37:55</time>
+  <status>No Restrictions</status>
+  <restrictions>No Restrictions</restrictions>
+  <conditions>AT THE CHETCO RIVER ENTRANCE BUOY 6 TO 8 FOOT ROLLING SWELLS. MAIN CHANNEL TO SALMON ROCK 4 TO 6 FOOT ROLLING SWELLS. CHETCO RIVER JETTY TIPS 1 TO 3 FOOT ROLLING SWELLS. WINDS ARE 5 TO 10 KNOTS FROM THE NORTH. VISIBILITY IS 7 NAUTICAL MILES. THERE IS CURRENTLY A SMALL CRAFT ADVISORY IN EFFECT.</conditions>
+</barstatus>
+<barstatus>
+  <name>Crescent City Harbor</name>
+  <time>7/29/2025 7:40:00</time>
+  <status>USCG Station Temporarily Unmanned</status>
+  <restrictions>Recreational:UNK / Uninspected Passenger Vessels:UNK</restrictions>
+  <conditions>THE BAR CONDITIONS ARE NOT KNOWN. NO COAST GUARD PRESENCE IN THE LOCAL AREA.</conditions>
+</barstatus>
+<barstatus>
+  <name>Humboldt Bay</name>
+  <time>12/22/2026 10:53:00</time>
+  <status>No Restrictions</status>
+  <restrictions>No Restrictions</restrictions>
+  <conditions>Bar Channel is 12-14 feet with breaks, Entrance Channel is 10-12 feet, Middle Grounds is 8-10 feet with breaks, Winds are light and variable and Visibility is unrestricted.</conditions>
+</barstatus>
+<barstatus>
+  <name>Noyo River</name>
+  <time>12/22/2026 12:23:21</time>
+  <status>No Restrictions</status>
+  <restrictions>No Restrictions</restrictions>
+  <conditions>JETTY TIPS  2-4 FEET, MIDDLE GROUNDS  6-8 FEET, N/A BOUY  8-10 FEET, WINDS  10-15 KTS NORTHWEST, VISIBILITY  UNLIMITED. HAZARDOUS BAR.</conditions>
+</barstatus>
+<barstatus>
+  <name>Morro Bay</name>
+  <time>12/22/2026 12:55:19</time>
+  <status>Restricted</status>
+  <restrictions>Recreational:ALL REC/UPV / Uninspected Passenger Vessels:ALL REC/UPV</restrictions>
+  <conditions>A/A 4-6 OCC 8 ROLLING SWELLS. WINDS  NW 5-10 VIS  UNLIMITED. **RECOMMENDED RESTRICTED 26 FT REC/UPV **</conditions>
+</barstatus>
+
+</barXML>

@@ -9,12 +9,13 @@ const read=p=>JSON.parse(readFileSync(new URL(p,import.meta.url)));
 globalThis.REGIONS={'morro-bay':read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT=read('../deployments/production.json');
 const {checkOwnerTrips,missedFinal}=await import('../server/trips.ts');
+const {assessTrip}=await import('../server/alert-policy.ts');
 const {hash}=await import('../server/http.ts');
 
 function database(){
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
   for(const {tag} of [...journal.entries].sort((a,b)=>a.idx-b.idx))sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url),'utf8'));
-  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
   return {sql,adapter};
 }
 const b64url=bytes=>Buffer.from(bytes).toString('base64url');
@@ -40,6 +41,8 @@ async function scenario(run,{replies=[],failed=1,failedStatus=429,keys=true,fina
   const finalId=await hash('trip-1:final'),receiptId=n=>hash(finalId+':sub-1'+(n>1?':'+n:''));
   if(final){
     sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,status,created_at) VALUES(?,?,?,?,?,?,?)').run(finalId,'trip-1','alice','final','m',final,'2026-11-12T03:00:00.000Z');
+    // What it says is recorded with it when it is written.
+    sql.prepare('UPDATE trips SET last_assessment=?').run(JSON.stringify(assessTrip(sql.prepare('SELECT * FROM trips').get(),REGIONS['morro-bay'],null,null,null,Date.parse('2026-11-12T03:00:00Z'))));
     for(let n=1;n<=failed;n++)sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at) VALUES(?,?,?,?,?,?)').run(await receiptId(n),finalId,'sub-1','failed',failedStatus,'2026-11-12T03:00:00.000Z');
   }
   globalThis.fetch=async url=>{
@@ -74,7 +77,7 @@ test('pending final, retry accepted on the trip date: one delivery, final_delive
   assert.equal(finalStatus(),'delivered');assert.equal(finalAt(),new Date(MORNING).toISOString());
   assert.deepEqual(kinds(),['final']);
   const again=await check(NOON);
-  assert.equal(again.checked,0,'trip no longer due');assert.equal(pushes(),1,'never sent twice');assert.deepEqual(kinds(),['final']);
+  assert.equal(again.changes,0,'still checked, nothing new to say');assert.equal(pushes(),1,'never sent twice');assert.deepEqual(kinds(),['final']);
 },{replies:[201]}));
 
 test('pending final, retry 429 again: missed-final raised once; a second check the same day raises nothing new',()=>scenario(async({check,kinds,pushes,receipt,finalStatus,finalAt})=>{
@@ -89,7 +92,7 @@ test('pending final, retry 429 again: missed-final raised once; a second check t
   assert.equal(await receipt(3),null);assert.equal(finalStatus(),'held');
   assert.equal(pushes(),3);
   const third=await check(NEXT_DAY);
-  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(3),null,'never sent after the report');assert.equal(pushes(),4);
+  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(3),null,'never sent after the report');assert.equal(pushes(),3,'the trip is over: nothing more is sent');
 },{replies:[429,429,429,429,429]}));
 
 test('pending final with all 3 attempts used: no new push for the final, missed-final raised',()=>scenario(async({check,kinds,finalReceipts,finalStatus,pushes})=>{

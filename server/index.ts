@@ -20,7 +20,7 @@ export {canonicalRedirect} from './middleware/canonical.ts';
 export {app};
 
 // Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,
-// when the trip queue is bound, queue trip checks for a new live publication,
+// when the trip queue is bound, queue the trip checks of this quarter hour,
 // and run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED).
 // One `cron` analytics point per run records what each part did.
 async function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -30,7 +30,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
-    scheduleTripChecks(env, started, feed).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
+    scheduleTripChecks(env, controller?.scheduledTime ?? started).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
   ]).then(([dog, prune, trips, advisor, hourly]) => {

@@ -30,8 +30,11 @@ export interface TripRow {
   id: string; owner: string; region: string; point: string; species: string; date: string;
   start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number;
   enabled: number; created_at: string; last_assessment: string | null; final_delivered_at: string | null;
-  boat_name: string | null; boat_sea: number | null; boat_wind: number | null; boat_chop_period: number | null;
+  boat_name: string | null; boat_sea: number | null; boat_wind: number | null; boat_chop_period: number | null; boat_length_ft: number | null;
   launch_point: string | null; targets: string | null; plan: string | null; status: string; updated_at: string | null;
+  /** How they go (server/trip-zones.ts TRAVEL_MODES); null: saved without an answer. */ travel_mode: string | null;
+  /** The random id of the trip's page; null until a link is asked for. */ page_id?: string | null;
+  /** What the page shows once the trip is over (server/trip-kept.ts), JSON; null until it has been checked while out. */ page_kept?: string | null;
 }
 export interface AlertEventRow {id: string; trip_id: string; owner: string; kind: string; message: string; status: string; created_at: string; delivered_at: string | null}
 export interface SubscriptionRow {id: string; owner: string; endpoint: string; p256dh: string; auth: string; created_at: string}

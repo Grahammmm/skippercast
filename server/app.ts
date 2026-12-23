@@ -32,6 +32,7 @@ import {auth} from './routes/auth.ts';
 import {session, privacy} from './routes/account.ts';
 import {boat} from './routes/boat.ts';
 import {trips} from './routes/trips.ts';
+import {tripPages} from './routes/trip-page.ts';
 import {catchLog} from './routes/catch-log.ts';
 import {spots} from './routes/spots.ts';
 import {subscriptions} from './routes/subscriptions.ts';
@@ -59,6 +60,8 @@ app.route('/', coastPages);
 // AGE-3645: /widget/<port>, the one document other sites may frame (docs/widget.md).
 app.route('/', widget);
 app.route('/', placePages);
+// /t/<id>, the trip page: public, and signed in only to cancel (routes/trip-page.ts).
+app.route('/', tripPages);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).
