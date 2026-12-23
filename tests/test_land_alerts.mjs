@@ -299,7 +299,7 @@ test('/api/land-alerts answers a region from one NWS read a minute, and never fr
   } finally { globalThis.fetch = originalFetch; globalThis.caches = originalCaches; }
 });
 
-test('/api/land-alerts: a slow older all-clear never replaces a newer warning, and a partial answer is kept half as long', async t => {
+test('/api/land-alerts: no all-clear while a later read is running, and a partial answer is kept half as long', async t => {
   // The worker keeps the regions it was first imported with, in the test above.
   const {default: worker} = await import('../server/index.ts');
   const originalFetch = globalThis.fetch, originalCaches = globalThis.caches, stored = new Map(), pending = [], waiting = [];
@@ -313,10 +313,11 @@ test('/api/land-alerts: a slow older all-clear never replaces a newer warning, a
   try {
     globalThis.fetch = () => new Promise(resolve => waiting.push(resolve));
     const until = async n => { for (let i = 0; waiting.length < n && i < 500; i++) await new Promise(r => setTimeout(r, 2)); };
-    const older = get('morro-bay'); await until(1); await new Promise(r => setTimeout(r, 5));
+    // A read takes 8.4 seconds at most. After nine a second one starts, and the first can still come back.
+    const older = get('morro-bay'); await until(1); ahead += 9_000;
     const newer = get('morro-bay'); await until(2);
     waiting[1](nws(true));
-    assert.ok(names(await (await newer).json()).includes(HSA)); await Promise.all(pending);
+    assert.ok(names(await (await newer).json()).includes(HSA));
     waiting[0](nws(false));
     assert.ok(names(await (await older).json()).includes(HSA), 'the older request answers with the newer reading'); await Promise.all(pending);
     const kept = await get('morro-bay');
@@ -324,11 +325,40 @@ test('/api/land-alerts: a slow older all-clear never replaces a newer warning, a
 
     // The newer read fails: the older all-clear is not an answer any more, for either request.
     ahead += 120_000; waiting.length = 0;
-    const slow = get('morro-bay'); await until(1);
+    const slow = get('morro-bay'); await until(1); ahead += 9_000;
     const lost = get('morro-bay'); await until(2);
     waiting[1](new Response('', {status: 503})); assert.equal((await lost).status, 503);
     waiting[0](nws(false)); assert.equal((await slow).status, 503, 'the check that began last is missing');
     const again = get('morro-bay'); await until(3); waiting[2](nws(true)); assert.ok(names(await (await again).json()).includes(HSA), 'and it is read again at once');
+
+    // The older all-clear comes back while the later read is still running: nobody gets it, not even who asked for it.
+    const soon = promise => Promise.race([promise.then(() => 'answered'), new Promise(r => setTimeout(() => r('waiting'), 250))]);
+    ahead += 120_000; waiting.length = 0;
+    const a = get('morro-bay'); await until(1); ahead += 9_000;
+    const b = get('morro-bay'); await until(2);
+    waiting[0](nws(false)); const c = get('morro-bay');
+    assert.deepEqual(await Promise.all([soon(a), soon(c)]), ['waiting', 'waiting']); assert.equal(waiting.length, 2, 'the third waits, it does not read');
+    waiting[1](nws(true));
+    for (const asked of [a, b, c]) assert.ok(names(await (await asked).json()).includes(HSA));
+    // The later read never ends: the older all-clear is not an answer, and the next visitor reads again.
+    ahead += 120_000; waiting.length = 0;
+    const one = get('morro-bay'); await until(1); ahead += 9_000;
+    get('morro-bay'); await until(2);
+    waiting[0](nws(false)); const three = get('morro-bay'); assert.equal(await soon(three), 'waiting'); ahead += 9_000; await until(3);
+    waiting[2](nws(true)); assert.ok(names(await (await three).json()).includes(HSA)); assert.ok([200, 503].includes((await one).status));
+    if ((await one).status === 200) assert.ok(names(await (await one).json()).includes(HSA));
+    // Nobody else asks: then the older all-clear is no answer for its own visitor either.
+    ahead += 120_000; waiting.length = 0;
+    const alone = get('morro-bay'); await until(1); ahead += 9_000;
+    get('morro-bay'); await until(2);
+    waiting[0](nws(false)); assert.equal(await soon(alone), 'waiting'); ahead += 9_000; assert.equal((await alone).status, 503);
+    // Twenty visitors at once are one read, also when it fails; the read goes on when the visitor who began it leaves.
+    ahead += 120_000; waiting.length = 0; pending.length = 0;
+    const begun = get('morro-bay'); await until(1); const many = Array.from({length: 20}, () => get('morro-bay'));
+    assert.equal(pending.length, 1); assert.equal(await soon(many[0]), 'waiting');
+    waiting[0](new Response('', {status: 503}));
+    assert.deepEqual([...new Set((await Promise.all([begun, ...many])).map(r => r.status))], [503]); assert.equal(waiting.length, 1);
+    const after = get('morro-bay'); await until(2); waiting[1](nws(true)); assert.equal((await after).status, 200);
 
     let first = true, reads = 0;
     globalThis.fetch = async () => { reads++; if (first) { first = false; return new Response('', {status: 503}); } return nws(false); };

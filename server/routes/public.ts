@@ -104,11 +104,15 @@ async function dailyPart(c: Context<AppEnv>): Promise<Response> {
 publicApi.get('/api/land-alerts', async c => {
   const region = regionById(new URL(c.req.url).searchParams.get('region'));
   if (!region) return json({error: 'Unknown region'}, 404);
-  let zones = heldLand(region.id);
-  if (!zones) {
+  let held = await heldLand(region.id);
+  if (!held) {
     if (await overLimit(c.env?.PUBLIC_LIMITER, 'land-alerts:' + clientIP(c.req.raw))) return tooManyRequests();
-    zones = await readLand(region.id);
+    // Goes on when this visitor leaves: others may be waiting for it.
+    const read = readLand(region.id);
+    c.executionCtx.waitUntil(read);
+    held = {zones: await read};
   }
+  const {zones} = held;
   if (!zones) return json({error: 'Land alert check unavailable'}, 503);
   const response = json({schema_version: 1, region_id: region.id, zones});
   response.headers.set('Cache-Control', 'no-store');
