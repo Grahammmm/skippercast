@@ -20,7 +20,7 @@ globalThis.DEPLOYMENT = {allowed_origins: [origin]};
 // Keep the actual request handler and send/close contract. Substitute only the
 // turn driver so tests select when each send happens without running an engine.
 const stubs = {
-  '../advisor/inbound.ts': 'export const storeInbound = () => "fixture-turn", dispatchInbound = null, storeUpload = null;',
+  '../advisor/inbound.ts': 'export const storeInbound = () => "fixture-turn", dispatchInbound = null, storeUpload = null, alarmUnstored = null;',
   '../advisor/consumer.ts': 'export const runInline = (env, _id, {channel}) => env.fixtureTurn(channel);',
 };
 const hooks = registerHooks({

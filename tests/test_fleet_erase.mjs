@@ -845,7 +845,7 @@ test('fifth review, 1: a registration beside a permanent number that is not the 
   // Nothing says another boat: it is a second row of the same one.
   assert.deepEqual((await run(sql => twin(sql, C)))[0], []);
   // A later run names the other boat without its document number. That teaches the list nothing, so the next cron takes nothing.
-  assert.deepEqual((await run(sql => twin(sql, C, {uscg_doc: '9900777'}), e => call(e, 'POST', '/api/fleet/jobs/registry', {region: 'CA', run_id: 'r', ops: [{op: 'vessel.upsert', id: C, slug: 'x', name: A.name, name_norm: A.norm, state_reg: A.reg, mmsi: '366999777', first_seen_at: NOW, last_seen_at: NOW}]})))[0], [C]);
+  assert.deepEqual((await run(() => {}, (e, sql) => { twin(sql, C, {uscg_doc: '9900777'}); return call(e, 'POST', '/api/fleet/jobs/registry', {region: 'CA', run_id: 'r', ops: [{op: 'vessel.upsert', id: C, slug: 'x', name: A.name, name_norm: A.norm, state_reg: A.reg, first_seen_at: NOW, last_seen_at: NOW}]}); }))[0], [C]);
 });
 
 test('fifth review, 3: a shared post keeps its graphic and pictures, and nobody sees it before a person has looked', {skip}, async t => {
@@ -869,9 +869,9 @@ test('fifth review, 3: a shared post keeps its graphic and pictures, and nobody 
   // He has looked: the other boat has its posts again.
   await call(site.env, 'POST', `/api/admin/fleet/erasures/${out.value.id}/receipt`, {store: 'shared-posts', removed: 0}); assert.deepEqual([await served('theirs'), await line(db, 'shared-posts'), await barredPosts(db)], [200, null, []]);
 
-  // After a restore without the boat's row a post in doubt waits as well.
-  const old = setup(); old.sql.exec("DELETE FROM fleet_vessels WHERE slug='sea-example'"); insert(old.sql, 'advisor_posts', {id: 'p-back', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `The New ${A.name} did well`, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
-  assert.equal(await restoredGuard(env(old.db, bucket), '/boats/x'), null); assert.ok((await barredPosts(old.db)).includes('p-back'));
+  // After a restore without the boat's row a post in doubt waits as well, also when nothing else says the boat.
+  const old = setup(); await erase(env(old.db, old.bucket)); old.sql.exec('DELETE FROM fleet_do_not_collect'); insert(old.sql, 'advisor_posts', {id: 'p-back', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `The New ${A.name} did well`, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
+  assert.equal(await restoredGuard(env(old.db, old.bucket), '/boats/x'), null); assert.deepEqual(await barredPosts(old.db), ['p-back']);
 });
 
 test('fifth review, sibling: a name that another boat has too proves nothing by itself', {skip}, async () => {

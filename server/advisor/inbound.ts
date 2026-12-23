@@ -3,7 +3,7 @@
 // provider webhooks and the upload link (TA-C4 moved it here from
 // server/routes/advisor.ts so both use one path).
 import {deriveKeys, findOrCreateContact, stopWrites} from './contacts.ts';
-import {alarmUnchecked, leaveUnchecked, runInline, MAX_BODY} from './consumer.ts';
+import {alarmUnchecked, alarmUnstored, leaveUnchecked, runInline, MAX_BODY} from './consumer.ts';
 import {channelFor} from './channels/index.ts';
 import {HANDOFF_LIVE, NOTE_STOP_WAITS, STOP_WAITED, stopWaitKey} from './channels/claim.ts';
 import {engineHandler} from './engine.ts';
@@ -16,6 +16,8 @@ import {revokePhotos} from './intake/skippers.ts';
 import {restoredGuard} from '../fleet/erase.ts';
 import type {Env} from '../env.ts';
 import type {AdvisorContactRow} from './types.ts';
+
+export {alarmUnstored};   // for the webhook, when storeInbound fails
 
 // AGE-6621: how often an opt-out that waits for a text being handed to the provider tries again. The wait is four seconds at
 // most (channels/claim.ts); Twilio gives the webhook 15, its retries included (docs/operations/runbooks/advisor-port-to-twilio.md, step 5).

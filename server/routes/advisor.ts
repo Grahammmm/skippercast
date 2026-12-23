@@ -15,8 +15,7 @@ import {statusCallback as twilioStatusCallback, TWIML_EMPTY} from '../advisor/ch
 import type {ChannelAdapter} from '../advisor/channels/index.ts';
 import {advisorLog} from '../advisor/log.ts';
 // TA-C4: shared inbound path, media intake, upload links and media serving.
-import {storeInbound, dispatchInbound, storeUpload} from '../advisor/inbound.ts';
-import {alarmUnstored} from '../advisor/consumer.ts';
+import {storeInbound, dispatchInbound, storeUpload, alarmUnstored} from '../advisor/inbound.ts';
 import {deriveKeys} from '../advisor/contacts.ts';
 import {ingestMedia, verifyUploadToken, readUploadToken, derivedKey, derivedKeys, derivedVideoKey, MAX_MEDIA_BYTES, LEGACY_LINK_GONE_MS} from '../advisor/media.ts';
 import {firstFile} from '../advisor/multipart.ts';

@@ -1388,6 +1388,9 @@ dbTest('a 911 text never waits: storage down, database down, or both', async t =
     const params = b.params(SINKING); assert.equal((await quiet(() => b.post(params))).status, 503); assert.equal((await quiet(() => b.post(params))).status, 503, 'the provider comes again');
     assert.deepEqual([b.handset, b.asked], [[HELP], 0], `storage ${down ? 'down' : 'up'}`);
     for (const calm of [QUESTION, 'STOP']) assert.equal((await quiet(() => b.post(b.params(calm)))).status, 503); assert.equal(b.handset.length, 1, 'nothing else goes out');
+    // The web chat's answer is the response itself.
+    const chat = text => quiet(() => worker.fetch(new Request('https://skippercast.com/api/advisor/web/message', {method: 'POST', body: JSON.stringify({text}), headers: {Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}}), b.env, {waitUntil() {}}));
+    const said = await chat(SINKING); assert.deepEqual([said.status, (await said.json()).replies.map(x => x.text)], [200, [HELP]]); assert.equal((await chat(QUESTION)).status, 503);
     b.env.DB = undefined; assert.equal((await quiet(() => b.post(b.params(SINKING)))).status, 503); assert.deepEqual(b.handset, [HELP, HELP]);
     b.env.ADVISOR_REPLIES_ENABLED = 'false'; await quiet(() => b.post(b.params(SINKING))); assert.equal(b.handset.length, 2, 'replies are switched off');
     b.env.DB = db; t.mock.restoreAll();

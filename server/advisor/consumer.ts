@@ -90,6 +90,7 @@
 // re-checked, one model call for the caption line through deps.engine.fetcher);
 // post_draft drafts a photo already queued (propose_post); post_revoke rejects
 // the boat's draft and approved posts.
+import {body, json} from '../http.ts';
 import {advisorSettings} from './settings.ts';
 import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKeys, encryptPhone, contactStateWrite} from './contacts.ts';
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
@@ -1071,6 +1072,15 @@ export async function alarmUnstored(env: Env, message: InboundMessage, deps: Con
     if (result.status === 'sent') { if (unstored.size > 1000) unstored.clear(); unstored.add(key); }
     return result.status === 'sent';
   } catch (error) { advisorLog('error', 'advisor_alarm_failed', {reason: reason(error)}); return false; }
+}
+
+/** The same in the web chat, whose answer is the response itself: while the check fails or the database is down the chat is closed (503), but not for this text. */
+export async function alarmWeb(env: Env, request: Request): Promise<Response | null> {
+  if (request.method !== 'POST' || new URL(request.url).pathname !== '/api/advisor/web/message') return null;
+  try {
+    const {text} = await body(request.clone(), 64 * 1024), help = typeof text === 'string' ? alarmUnread(env, {text, channel: 'web'}) : null;
+    return help ? json({replies: [{id: randomId(), text: help, links: [], media: []}], contact: {language: 'en', linked: false}}) : null;
+  } catch { return null; }
 }
 
 async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, out: AdvisorConsumeResult): Promise<void> {

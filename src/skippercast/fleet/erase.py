@@ -624,7 +624,6 @@ def look_through(paths: Iterable[Path], listed: DoNotCollect) -> None:
     the others (``DoNotCollect.shared``). A file that cannot be read now can say so too, so until it can no such number or name is a proof."""
     listed.shared, listed.radios, listed.gives, listed.blind = set(), set(), [], False
     for path in paths:
-        listed.blind |= not path.parent.is_dir()   # an archive disk that is not there
         if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock" or path.name in ("do-not-collect.json", BY_HAND):
             continue
         try:
