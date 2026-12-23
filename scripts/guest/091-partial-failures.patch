@@ -33,7 +33,7 @@
        stopMap?.();
        stopMap=zoom=null;c.pick=marks=undefined;
        element('spots').textContent='';
-@@ -607,7 +611,12 @@
+@@ -610,7 +614,12 @@
              const mod=c.sharing??=await import('./sharing.js');
              const result=await mod.resume(c,map,frame,stale);
              if(stale())return;
@@ -47,7 +47,7 @@
              history.replaceState(visitState(),'',path()+'~'+frame);
              if(result.spot){
                // The depth read may finish after this very sheet opens.
-@@ -715,8 +724,9 @@
+@@ -718,8 +727,9 @@
    let cached=false;
    // Start only requested map modules alongside the forecast.
    if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
@@ -59,7 +59,7 @@
      return null;
    });
    const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
-@@ -727,8 +737,14 @@
+@@ -730,8 +740,14 @@
    if (choice.signal.aborted) return;
    endChoice();
    if (!data || serial!==generation) return;
@@ -75,7 +75,7 @@
    // A new guide may have arrived since the directory. Refresh the list
    // before saving a port or substituting another fish on a guided trip.
    if(forSpecies && !supportsTarget(guide,place,forSpecies)){
-@@ -1044,6 +1060,15 @@
+@@ -1047,6 +1063,15 @@
        if(!fromAddress)switchLanguage(guestOnly && c.view!=='places' && !location.hash?path():location.href);
        return;
      case 'reload': location.reload(); return;
@@ -91,7 +91,7 @@
      case 'refresh':
        closePanel();
        if(!navigator.onLine)message('Reconnect to check the forecast.');
-@@ -1230,7 +1255,7 @@
+@@ -1233,7 +1258,7 @@
      old.estimate?.score!==c.r.estimate?.score ||
      crossed(c.itinerary?.route.expires) ||
      [...c.pack?.zones||[],...c.pack?.shore||[]].some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||
@@ -100,7 +100,7 @@
    if(changed && (c.closeUp && ['saveTrip','tripLink'].includes(activePanel) ||
      dialog.open && dialog.querySelector('[data-stop],.boat-editor') && c.itinerary?.notice(c).draft)){
      closePanel();
-@@ -1245,7 +1270,7 @@
+@@ -1248,7 +1273,7 @@
      root.querySelector('.local-questions')?.toggleAttribute('hidden',!c.offline);
      const tools=root.querySelector('.tools');
      tools?.querySelector('.offline')?.remove();
