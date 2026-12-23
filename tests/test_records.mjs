@@ -467,6 +467,26 @@ test('a late answer of an older message does not say that its words were the las
   });
 });
 
+test('the report of a missed day-before message that was given up stays given up when its yes comes, with the trip there or deleted', async t => {
+  for (const gone of [false, true]) await t.test(gone ? 'deleted' : 'there', async t => {
+    const s = world(t, at(DAY, '00:45')), p = s.person('pat'), trip = await p.save(); s.phone('pat'); s.pushStatus = 400; await s.tick(at(DAY, '01:00'));
+    const report = slowPush(), done = s.tick(at(DAY, '07:15')); await report.sent; await s.tick(at(DAY, '07:30'));
+    const [event] = s.rows('alert_events').filter(e => e.kind === 'missed-final'); assert.equal(event.status, 'held');
+    if (gone) await p.remove(trip); report.answer(201); await done;
+    const read = table => gone ? bodies(s, table) : s.rows(table), kept = read('alert_events').find(e => e.id === event.id);
+    assert.deepEqual([kept.status, read('delivery_receipts').find(r => r.event_id === event.id).status], ['held', 'accepted']);
+  });
+});
+
+test('two phones, both answers late: both phones end with the newer message', async t => {
+  const s = world(t), p = await s.watched('pat'); s.sql.prepare("INSERT INTO subscriptions SELECT 'sub-two',owner,endpoint||'-two',p256dh,auth,created_at FROM subscriptions").run();
+  s.wind = () => 20; const a = slowPush(), doneA = s.tick(s.now + QUARTER); await a.sent; const A = s.rows('alert_events').at(-1);
+  s.wind = () => 25; const b = slowPush(), doneB = s.tick(s.now + QUARTER); await b.sent; const B = s.rows('alert_events').at(-1); assert.notEqual(B.id, A.id);
+  s.set(s.now + 60000); a.answer(201); await doneA; s.set(s.now + 60000); b.answer(201); await doneB;
+  const last = id => s.rows('delivery_receipts').filter(r => r.subscription_id === id && r.status === 'accepted' && [A.id, B.id].includes(r.event_id)).sort((x, y) => x.attempt_at.localeCompare(y.attempt_at)).at(-1).event_id;
+  assert.deepEqual([last('sub-pat'), last('sub-two')], [B.id, B.id]); assert.equal(s.rows('alert_events').find(e => e.id === B.id).status, 'delivered'); assert.ok(p);
+});
+
 test('"Mark read" is for the words he saw, not for the ones that took their place', async t => {
   for (const how of ['an old list', 'opened again while he sends it']) await t.test(how, async t => {
     const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'), [seen] = (await p.call('GET', '/api/trips')).data.events, {prepare} = s.env.DB; let waiting = how !== 'an old list';
