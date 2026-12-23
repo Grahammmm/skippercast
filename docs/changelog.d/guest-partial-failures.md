@@ -1,0 +1,1 @@
+- Guest app: one file that is slow or lost no longer takes the rest with it. The map says it is opening, the forecast and marine alerts stay when the fish guide fails, and every map opens with its closed areas when the bottom survey fails, says so, and offers another try that keeps the trip.
