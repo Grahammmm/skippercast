@@ -1,2 +1,3 @@
 - The free limits of saved trips and the page of the offer: one free watched trip for an account, then one trip at a time with official warnings only, said before it is saved. Accounts from before January 1, 2027 keep everything through December 31, 2027. Both are off until their settings are made, so nothing changes for anyone.
 - The home page's button into a watched trip for the ports of an active region: port, day, hours and how you go are kept on the device for a day, through the sign-in and the terms, and fill in the form. It shows only where the free limits count.
+- "Tell me when this covers [port]" takes an email address for a port that is not covered yet, confirmed and removed by a link. It is off and stores nothing until there is an email sender.

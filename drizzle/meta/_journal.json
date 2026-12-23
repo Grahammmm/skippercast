@@ -225,6 +225,13 @@
       "when": 1798037491699,
       "tag": "0031_free_trip_and_offer",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798039298732,
+      "tag": "0032_port_news",
+      "breakpoints": true
     }
   ]
 }

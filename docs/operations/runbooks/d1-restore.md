@@ -37,6 +37,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `auth_challenges` | Single-use sign-in challenges. | Deleted when used and once `expires_at` has passed, by `prune`; account deletion removes the user's. | `server/auth.ts` `consumeChallenge`; `server/trips.ts` `prune` |
 | `account_email` | The email address of an account, stored once its link was used. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner adds another address, or account deletion removes it. | `server/email-sign-in.ts` `addByLink`, `forgetEmail`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `email_links` | Open sign-in links: sha256 of the token and the address. Private. | Deleted when used and once `expires_at` (15 minutes) has passed, by `prune`; account deletion removes the account's. | `server/email-sign-in.ts` `takeLink`, `forgetEmail`; `server/trips.ts` `prune` |
+| `port_news` | Who wants to hear when a port is covered: address, port, time and the token of his link. Private. | Unconfirmed rows are deleted after 7 days, by `prune`; the link in every letter removes the row; account deletion removes the rows of the account's address. **After a restore, an address removed since the backup is back: remove it again.** | `server/port-news.ts` `pruneNews`, `removeNews`, `forgetNews` |
 | `terms_acceptance` | Who ticked which version of the terms, with the box's words and the time. Private. | Kept while the account is open. Account deletion replaces the account with a random id; the row is deleted four years after that, by `prune`. **After a restore, an account deleted since the backup is back with its address: delete it again.** | `server/terms.ts` `closeTerms`, `pruneTerms`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers. | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_contacts` | Text Advisor people: phone hash, encrypted phone, web session, Instagram id. Private. | Web-only contacts inactive 90 days are erased weekly through `forgetContact` (bounded per run); contacts reached by phone or Instagram have no age rule; "forget me" erases on request. | `server/advisor/retention.ts` `pruneContacts`; `server/advisor/contacts.ts` `forgetContact` |
@@ -206,6 +207,7 @@ UNION ALL SELECT 'passkeys' AS table_name, COUNT(*) AS row_count FROM passkeys
 UNION ALL SELECT 'sessions' AS table_name, COUNT(*) AS row_count FROM sessions
 UNION ALL SELECT 'auth_challenges' AS table_name, COUNT(*) AS row_count FROM auth_challenges
 UNION ALL SELECT 'account_email' AS table_name, COUNT(*) AS row_count FROM account_email
+UNION ALL SELECT 'port_news' AS table_name, COUNT(*) AS row_count FROM port_news
 UNION ALL SELECT 'email_links' AS table_name, COUNT(*) AS row_count FROM email_links
 UNION ALL SELECT 'terms_acceptance' AS table_name, COUNT(*) AS row_count FROM terms_acceptance
 UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state
@@ -323,6 +325,7 @@ DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS auth_challenges;
 DROP TABLE IF EXISTS account_email;
 DROP TABLE IF EXISTS email_links;
+DROP TABLE IF EXISTS port_news;
 DROP TABLE IF EXISTS terms_acceptance;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS comfort_feedback;

@@ -124,6 +124,10 @@ export const accountEmail=sqliteTable('account_email',{
 export const emailLinks=sqliteTable('email_links',{
   id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
+// 0032: who wants to hear when a port is covered (server/port-news.ts). id is the token of the link in every letter. Address, port and time only.
+export const portNews=sqliteTable('port_news',{
+  id:text('id').primaryKey(),email:text('email').notNull(),port:text('port').notNull(),askedAt:text('asked_at').notNull(),confirmedAt:text('confirmed_at'),
+},t=>[uniqueIndex('port_news_address').on(t.email,t.port)]);
 // 0030: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
 // random id and closed_at is set; the row goes four years later.
 export const termsAcceptance=sqliteTable('terms_acceptance',{

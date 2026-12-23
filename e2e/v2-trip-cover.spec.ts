@@ -132,3 +132,21 @@ for (const lang of ['en', 'es'] as const) test(`the home page's button carries t
   by = undefined; await v2.open('landing', {}); await expect(page.locator('#landing-app')).not.toBeEmpty(); await page.waitForTimeout(1500); await expect(page.locator('.landing-watch')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+for (const lang of ['en', 'es'] as const) test(`a port that is not covered yet takes an email, never a trip (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
+  const es = lang === 'es', asked: unknown[] = []; let mail = true;
+  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: false, user: null, publicKey: null, ...(mail ? {email_link: true} : {})}}));
+  await page.route('**/api/port-news', r => { asked.push(r.request().postDataJSON()); return r.fulfill(asked.length === 1 ? {status: 429, json: {error: 'made up'}} : {status: 202, json: {sent: true}}); });
+  if (isMobile) await page.setViewportSize({width: 375, height: 812});
+  const choose = async (name: string) => { await page.locator('.port-input input').first().fill(name); await page.locator('.port-input-option').first().click(); await expect(page.locator('.landing-step')).toBeVisible(); };
+  await v2.open('landing', es ? {lang} : {}); await choose('Morro Bay'); await page.waitForTimeout(1500); await expect(page.locator('.landing-news')).toHaveCount(0);
+  await page.locator('.landing-step-back').click(); await choose('San Diego');
+  const form = page.locator('.landing-news'); await expect(form.locator('h2')).toHaveText(es ? 'Avísame cuando esto cubra San Diego' : 'Tell me when this covers San Diego');
+  await v2.a11y(`landing-news-${lang}`, '.landing-news'); await picture(page, isMobile, `home-2-other-port-${lang}`, '.landing-news button');
+  await form.locator('input').fill('pat@example.com'); await page.keyboard.press('Enter'); await expect(form.locator('[role=status]')).toContainText(es ? 'No funcionó' : "didn't work");
+  await form.locator('input').focus(); await page.keyboard.press('Enter'); await expect(form.locator('[role=status]')).toContainText(es ? 'Revisa tu correo' : 'Check your mail');
+  await picture(page, isMobile, `home-3-other-port-sent-${lang}`, '.landing-news [role=status]');
+  expect(asked).toEqual(Array(2).fill({email: 'pat@example.com', port: 'san-diego', lang}));
+  mail = false; await v2.open('landing', {}); await choose('San Diego'); await page.waitForTimeout(1500); await expect(page.locator('.landing-news')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});

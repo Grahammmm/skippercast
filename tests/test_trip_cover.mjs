@@ -409,3 +409,50 @@ test('a trip begun on the home page is carried to the form, for a day, and nothi
   const shut = {getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); }, removeItem() { throw Error('blocked'); }};
   assert.equal(keepWatch(draft, now, shut), false); assert.equal(keptWatch(now, shut), null); assert.equal(resumeWatch(now, shut), null); dropWatch(shut);
 });
+
+// ---- ports that aren't covered yet ------------------------------------------------------------------------------------------
+
+const letters = s => { const mails = []; s.env.EMAIL_SENDER = {send: async mail => { mails.push(mail); }}; return mails; };
+const linkOf = mail => /https:\/\/skippercast\.com(\/port-news\/[0-9a-f]{64})/.exec(mail.text)[1];
+const news = s => s.sql.prepare('SELECT email,port,confirmed_at FROM port_news ORDER BY rowid').all().map(r => ({...r}));
+const PAT = 'pat@example.com';
+
+test('"Tell me when this covers [port]" is off and stores nothing without a sender', async t => {
+  const s = world(t, at(THU, 12)), dump = () => JSON.stringify(['port_news', 'request_limits'].map(table => s.sql.prepare(`SELECT * FROM ${table}`).all())), before = dump();
+  const r = await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'}); assert.equal(r.status, 404); assert.equal(dump(), before);
+  assert.equal((await s.call(null, 'GET', '/port-news/' + 'a'.repeat(64))).status, 404);
+});
+
+test('an address for a port counts once its link was confirmed, and the same link removes it', async t => {
+  const s = world(t, at(THU, 12)), mails = letters(s), ask = (body, headers) => s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego', ...body}, headers), tap = (path, headers) => s.call(null, 'POST', path, new URLSearchParams(), headers);
+  for (const wrong of [{port: 'morro-bay'}, {port: 'port-san-luis'}, {port: 'nowhere'}, {port: ['san-diego']}, {port: undefined}, {email: 'pat'}, {email: ''}]) assert.equal((await ask(wrong)).status, 400, JSON.stringify(wrong));
+  const foreign = await ask({}, {Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site'}); assert.equal(foreign.status, 400); assert.match(foreign.text, /origin/i); assert.deepEqual([news(s), mails], [[], []]);
+  assert.equal((await ask({email: ' Pat@Example.com ', date: SAT, start_hour: 6})).status, 202); assert.deepEqual(news(s), [{email: PAT, port: 'san-diego', confirmed_at: null}]);
+  assert.deepEqual(s.sql.prepare('PRAGMA table_info(port_news)').all().map(c => c.name), ['id', 'email', 'port', 'asked_at', 'confirmed_at'], 'address, port and time only'); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n, 0);
+  const path = linkOf(mails[0]); assert.match(mails[0].subject, /San Diego/); assert.match(mails[0].text, /takes you off the list at any time/);
+  // A scanner opens it: nothing happens.
+  for (const method of ['GET', 'HEAD']) for (const p of [path, path + '/confirm', path + '/remove']) await s.call(null, method, p); assert.equal(news(s)[0].confirmed_at, null);
+  for (const step of ['/confirm', '/remove']) assert.equal((await tap(path + step, {'Sec-Fetch-Site': 'cross-site', Origin: 'https://example.com'})).status, 403); assert.equal(news(s).length, 1);
+  assert.match((await s.call(null, 'GET', path)).text, /p…@example\.com/);
+  assert.equal((await tap(path + '/confirm')).to, path); const first = news(s)[0].confirmed_at; assert.ok(first);
+  s.set(at(FRI, 12)); await tap(path + '/confirm'); assert.equal(news(s)[0].confirmed_at, first);
+  // Asked again: the same answer, the same row and the same link; the letter in Spanish.
+  assert.equal((await ask({lang: 'es'})).status, 202); assert.equal(news(s).length, 1); assert.equal(news(s)[0].confirmed_at, first); assert.equal(linkOf(mails[1]), path); assert.match(mails[1].text, /te quita de la lista/);
+  await prune(s.env, at('2028-01-01', 0)); assert.equal(news(s).length, 1, 'a confirmed one stays');
+  assert.match((await tap(path + '/remove')).text, /Your address is removed/); assert.deepEqual(news(s), []); assert.equal((await s.call(null, 'GET', path)).status, 404); assert.equal((await tap(path + '/confirm')).status, 404);
+});
+
+test('an address nobody confirmed goes after seven days; one address gets three letters in 15 minutes', async t => {
+  const s = world(t, at(THU, 12)), mails = letters(s);
+  for (let i = 0; i < 5; i++) assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'})).status, 202, 'the answer tells nothing'); assert.equal(mails.length, 3);
+  const path = linkOf(mails[0]); s.set(at(THU, 12) + 7 * 24 * HOUR); assert.equal((await s.call(null, 'POST', path + '/confirm', new URLSearchParams())).status, 404); await prune(s.env, s.now); assert.deepEqual(news(s), []);
+});
+
+test('the address goes at once with the account that has it, and nobody else\'s does', async t => {
+  const s = world(t, at(THU, 12)), mails = letters(s); s.person('pat');
+  s.sql.prepare("INSERT INTO account_email(user_id,email,verified_at) VALUES('pat',?,'2027-03-01')").run(PAT);
+  for (const [email, port] of [[PAT, 'san-diego'], [PAT, 'monterey'], ['ann@example.com', 'san-diego']]) assert.equal((await s.call(null, 'POST', '/api/port-news', {email, port})).status, 202);
+  await s.call(null, 'POST', linkOf(mails[0]) + '/confirm', new URLSearchParams());
+  assert.deepEqual((await s.call('pat', 'GET', '/api/privacy')).json.port_news.map(r => r.port).sort(), ['monterey', 'san-diego']);
+  assert.equal((await s.call('pat', 'DELETE', '/api/privacy')).status, 200); assert.deepEqual(news(s).map(r => r.email), ['ann@example.com']);
+});

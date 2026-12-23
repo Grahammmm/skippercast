@@ -26,7 +26,7 @@ for(const path of ['/offer','/offer/*'])offerPages.use(path,rateLimit('PUBLIC_LI
   await next();
 });
 
-async function show(c:Context<AppEnv>,title:string,body:Html,status=200,plain=false):Promise<Response>{
+export async function show(c:Context<AppEnv>,title:string,body:Html,status=200,plain=false):Promise<Response>{
   const language=languageOf(c),copy=OFFER_COPY[language],other=language==='es'?'en':'es',url=new URL(c.req.url);url.searchParams.set('lang',other);
   return answer(html`<!doctype html>
 <html lang="${language}">
@@ -50,13 +50,13 @@ ${body}
 </html>
 `.value,status,language);
 }
-const home=(copy:OfferCopy):Html=>html`<p><a class="button" href="/map">${copy.home}</a></p>`;
+export const home=(copy:OfferCopy):Html=>html`<p><a class="button" href="/map">${copy.home}</a></p>`;
 const none=(c:Context<AppEnv>):Promise<Response>=>{const copy=OFFER_COPY[languageOf(c)];return show(c,copy.none,html`<p>${copy.noneText}</p>${home(copy)}`,404);};
 
 /** Nothing of an error reaches the page or the log. */
-const guarded=(handle:(c:Context<AppEnv>)=>Promise<Response>)=>async(c:Context<AppEnv>):Promise<Response>=>{
+export const guarded=(handle:(c:Context<AppEnv>)=>Promise<Response>)=>async(c:Context<AppEnv>):Promise<Response>=>{
   try{return await handle(c);}catch{
-    console.error('Offer page failed');
+    console.error('Page failed',{path:c.req.path.split('/')[1]});
     const copy=OFFER_COPY[languageOf(c)];return show(c,copy.failed,html`<p>${copy.failedText}</p>`,503,true);
   }
 };
