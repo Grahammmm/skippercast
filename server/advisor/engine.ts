@@ -528,11 +528,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // The first reply to anyone who texts us says who we are, the rates and HELP/STOP (the 10DLC promise), once. Texts can be
   // stored, handled and retried in any order, so "is this the first?" has no safe answer. The welcome's row has one id per
   // person instead: whichever turn stores it first sends it (AGE-6621). A turn may leave it out only once it has been sent,
-  // by another message's turn: this one's own retry, a failed one and one on its way are for the consumer to sort out.
+  // by another message's turn: this one's own retry, a failed one, a held one and one on its way are for the consumer to sort out.
   // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram or the web: neither is a text message.
   const texting = message.channel !== 'web' && !isWebOnly(contact) && !isInstagramOnly(contact);
   const given = texting ? await db.prepare('SELECT status,in_reply_to FROM advisor_messages WHERE id=?').bind(await outboundId(contact.id, 'welcome')).first<{status: string; in_reply_to: string | null}>() : null;
-  const perContact = texting && (given ? given.status === 'failed' || given.status === 'sending' || given.in_reply_to === message.id
+  const perContact = texting && (given ? ['failed', 'held', 'sending'].includes(given.status) || given.in_reply_to === message.id
     // No such row: new, unless we answered them before the welcome had one, or texted them first (an invitation says who we are).
     : !await db.prepare(`SELECT 1 AS x FROM advisor_messages m WHERE contact_id=? AND id<>? AND CASE direction WHEN 'in' THEN status='done' AND COALESCE(intent,'') NOT IN (${NO_WELCOME})
         ELSE NOT EXISTS (SELECT 1 FROM advisor_messages i WHERE i.id=m.in_reply_to AND i.contact_id=m.contact_id) END LIMIT 1`).bind(contact.id, message.id).first());

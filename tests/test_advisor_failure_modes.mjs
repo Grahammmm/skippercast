@@ -695,6 +695,73 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   await owed.tick();
   assert.deepEqual(owed.handset, [help, t('en', 'welcome'), 'Save my number: https://skippercast.com/contact.vcf', AID]);
 
+  // A welcome held with an earlier text goes before the answer to a new one, which finds the relay back before the cron does.
+  const WELCOME = t('en', 'welcome'), CARD = 'Save my number: https://skippercast.com/contact.vcf', SEAS = 'Seas 4 ft.';
+  const greeted = async (body = 'hi') => { const l = await mac(false); l.state('down'); await l.turn(await l.text(body)); assert.deepEqual(l.handset, []); l.state('up'); return l; };
+  const back = await greeted();
+  back.model = async () => answer(SEAS);
+  await back.turn(await back.text('seas?'));
+  assert.deepEqual([back.handset[0], back.handset.at(-1), back.handset.includes(AID)], [WELCOME, SEAS, false]);
+  await back.tick();
+  assert.deepEqual([back.handset.filter(text => text === WELCOME).length, back.handset.filter(text => text === SEAS).length, back.handset.filter(text => text === AID).length], [1, 1, 1]);
+
+  // The relay comes back between the welcome and the answer of one turn, and that answer is a file: its link waits.
+  for (const handler of [undefined, says({type: 'send_text', text: WELCOME, key: 'welcome', perContact: true}, file)]) {
+    const l = await mac(false), id = await l.text('hi');
+    l.state('down');
+    l.after = async q => { if (q.startsWith('INSERT INTO advisor_messages') && l.out(id).length) { l.after = null; l.state('up'); } };
+    await l.turn(id, 1, handler ? {handler} : {});
+    assert.deepEqual([l.after, l.handset], [null, []]);
+    await l.tick();
+    assert.deepEqual(l.handset, handler ? [WELCOME, 'My card: https://skippercast.com/contact.vcf'] : [WELCOME, CARD, AID]);
+  }
+
+  // The earlier text was a call for help: its 911 text goes first, then the welcome, then everything else.
+  const trouble = await greeted(DANGER);
+  trouble.model = async () => answer(SEAS);
+  await trouble.turn(await trouble.text('seas?'));
+  assert.deepEqual(trouble.handset, []);
+  await trouble.tick();
+  assert.deepEqual(trouble.handset, [help, WELCOME, CARD, AID, SEAS]);
+
+  // A new call for help, STOP and FORGET ME do not wait for a held welcome, and nothing follows an opt-out.
+  const urgent = await greeted();
+  await urgent.turn(await urgent.text(DANGER));
+  assert.deepEqual(urgent.handset.slice(0, 2), [help, WELCOME]);
+  for (const words of [['STOP'], ['FORGET ME', 'DELETE']]) {
+    const l = await greeted();
+    for (const word of words) await l.turn(await l.text(word));
+    assert.equal(l.handset.at(-1), t('en', words[1] ? 'forget_done' : 'stop_done'));
+    const count = l.handset.length;
+    await l.tick();
+    assert.equal(l.handset.length, count, words[0]);
+  }
+
+  // Safety advice comes before the welcome of its own turn, also when both were held. So does an apology, which names 911.
+  const rip = await greeted('im caught in a rip current');
+  await rip.tick();
+  assert.deepEqual([rip.handset.length, rip.handset[0] !== WELCOME, rip.handset[1]], [3, true, WELCOME]);
+  const failed = await greeted(), dead = await failed.text('seas?');
+  await failed.dead(dead, {channelFor: () => ({...failed.adapter, name: 'bluebubbles'})});
+  assert.deepEqual(failed.handset.map(text => text.startsWith(t('en', 'apology'))), [true]);
+
+  // One tick is still handing the welcome to the relay when the next one starts: that one waits for it, and if it has waited long
+  // enough it leaves the answer where it is.
+  for (const opens of [true, false]) {
+    const l = await greeted(), asked = gate(), go = gate();
+    l.twilio = async () => { if (l.tries.length === 1) { asked.open(); await go.wait; } return null; };
+    const one = l.tick();
+    await asked.wait;
+    let polls = 0;
+    await l.tick(async () => { polls++; if (opens) { go.open(); await new Promise(setImmediate); } });
+    assert.ok(polls > 0);
+    if (!opens) assert.deepEqual(l.handset, []);
+    go.open();
+    await one;
+    await l.tick();
+    assert.deepEqual(l.handset, [WELCOME, CARD, AID], String(opens));
+  }
+
   // One tick is still handing the 911 text to the relay when the next one starts: that one waits for it.
   const slow = await mac(true), asked = gate(), go = gate();
   await slow.caught();

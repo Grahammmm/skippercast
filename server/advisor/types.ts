@@ -220,6 +220,7 @@ export interface OutboundChannel {name?: string; send(message: OutboundMessage, 
 
 /** Injectable dependencies of the consumer, so tests run offline and deterministic. */
 export interface ConsumerDeps {
+  greeted?: boolean;   // applyActions: this turn has the welcome, so its next texts come after it (AGE-6621)
   now?: () => number;               // epoch ms; default Date.now
   random?: () => number;            // default Math.random (for the engine)
   channel?: OutboundChannel;        // a fixed channel for every contact (tests); wins over channelFor

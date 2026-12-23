@@ -224,15 +224,22 @@ async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boo
 const OTHER_APOLOGY = "SELECT 1 FROM advisor_messages o WHERE o.contact_id=advisor_messages.contact_id AND o.intent='apology'";
 const COVERED = `EXISTS (${OTHER_APOLOGY} AND o.status='sent' AND o.sent_at>=(SELECT i.created_at FROM advisor_messages i WHERE i.id=advisor_messages.in_reply_to))`;
 
+/** `w`, a person's welcome (its id is the first parameter), is not out yet: held, or being sent by somebody whose time (the second) is not over. */
+const WELCOME_DUE = "SELECT 1 FROM advisor_messages w WHERE w.id=? AND (w.status='held' OR (w.status='sending' AND w.send_until>=?))";
+const welcomeWaits = async (db: D1Database, deps: ConsumerDeps, contactId: string): Promise<boolean> =>
+  Boolean(await db.prepare(WELCOME_DUE).bind(await outboundId(contactId, 'welcome'), isoAt(clock(deps) - SEND_SKEW_MS)).first());
+
 /**
  * Claim an existing row for another try, until `until`, with this try's text and media if it has other ones. False when its status moved on or an earlier sender may still be sending it.
- * A held apology also waits while another one is on its way to the same person, and is `dropped` once one covers it.
+ * A held apology also waits while another one is on its way to the same person, and is `dropped` once one covers it. Any other held
+ * text waits for a welcome that comes before it (releaseHeld's order): two workers claim two rows, so the claim itself has to ask.
  */
-async function claimRow(db: D1Database, deps: ConsumerDeps, id: string, from: 'failed' | 'held', until: number, content: (string | null)[] = []): Promise<boolean> {
+async function claimRow(db: D1Database, deps: ConsumerDeps, contactId: string, id: string, from: 'failed' | 'held', until: number, content: (string | null)[] = []): Promise<boolean> {
   const over = isoAt(clock(deps) - SEND_SKEW_MS), alone = from === 'held';
   const r = await db.prepare(`UPDATE advisor_messages SET status='sending',error=NULL,send_until=?${content.length ? ',body=?,media_json=?' : ''} WHERE id=? AND status=? AND (send_until IS NULL OR send_until<?)
-    ${alone ? `AND (intent IS NOT 'apology' OR NOT (${COVERED} OR EXISTS (${OTHER_APOLOGY} AND o.status='sending' AND o.send_until>=?)))` : ''}`)
-    .bind(isoAt(until), ...content, id, from, over, ...(alone ? [over] : [])).run();
+    ${alone ? `AND CASE WHEN intent IS 'apology' THEN NOT (${COVERED} OR EXISTS (${OTHER_APOLOGY} AND o.status='sending' AND o.send_until>=?))
+      ELSE NOT EXISTS (${WELCOME_DUE} AND (w.created_at<advisor_messages.created_at OR (w.created_at=advisor_messages.created_at AND w.rowid<advisor_messages.rowid))) END` : ''}`)
+    .bind(isoAt(until), ...content, id, from, over, ...(alone ? [over, await outboundId(contactId, 'welcome'), over] : [])).run();
   if (r.meta.changes) return true;
   if (alone) await db.prepare(`UPDATE advisor_messages SET status='dropped',error='covered' WHERE id=? AND status='held' AND intent='apology' AND ${COVERED}`).bind(id).run();
   return false;
@@ -329,7 +336,8 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  * `shared`: an apology that others may cover (claimRow). It is written 'held' and claimed from there, so when it has to wait for
  * another one, or this worker dies, releaseHeld decides.
- * `inId` is the contact's own id for a text a person gets once ever (the first welcome); `replyTo` then names the message.
+ * `inId` is the contact's own id for a text a person gets once ever (the first welcome); `replyTo` then names the message. Held with
+ * an earlier message, it goes out now if the relay is back and no 911 text waits: an answer comes after it (`deps.greeted`).
  * `insteadUntil`: this text names 911 itself and has reserved the message's 911 text until then (reserveDanger), its own time limit too.
  * A turn that finds another one sending the text waits for it, so an answer does not go out before the welcome (AGE-6621). Not
  * with `insteadUntil`: it would wait for the claim it holds itself.
@@ -343,17 +351,21 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   const at = iso(deps), until = content.insteadUntil || clock(deps) + SEND_MS;
   const body = content.text == null ? null : content.text.slice(0, MAX_BODY), media = content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null;
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
-  const existing = await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>();
-  if (existing && existing.status !== 'failed') return another();
+  const existing = await db.prepare('SELECT status,in_reply_to FROM advisor_messages WHERE id=?').bind(id).first<{status: string; in_reply_to: string | null}>();
+  const owed = existing?.status === 'held' && inId === contact.id;
+  if (existing && existing.status !== 'failed' && !owed) return another();
   // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
   const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
-    : !content.insteadUntil && !String(key).startsWith('danger') && await dangerWaits(db, replyTo) ? '911-first' : null;
+    : !content.insteadUntil && !String(key).startsWith('danger') && (await dangerWaits(db, replyTo) || (owed && await dangerWaits(db, existing.in_reply_to ?? replyTo))) ? '911-first'
+    : deps.greeted && await welcomeWaits(db, deps, contact.id) ? 'welcome-first' : null;
   const waits = held ?? (content.shared ? 'apology-first' : null);
-  if (existing) {
+  if (owed) {
+    if (held || !await claimRow(db, deps, contact.id, id, 'held', until, [body, media])) return another();
+  } else if (existing) {
     // Refused before: a second delivery may send it again while the cron is still sending the 911 text. Held, it belongs to this
     // message: a welcome refused with an earlier one waits for the 911 text of this one, and is no older than it (HOLD_MAX_MS).
     if (waits) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=?,in_reply_to=?,created_at=? WHERE id=? AND status='failed'").bind(waits, body, media, replyTo, at, id).run();
-    else if (!await claimRow(db, deps, id, 'failed', until, [body, media])) return another();
+    else if (!await claimRow(db, deps, contact.id, id, 'failed', until, [body, media])) return another();
   } else {
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
@@ -362,7 +374,7 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
       .bind(id, contact.id, contact.channel, body, media, key === 'error' ? 'apology' : null, waits ? 'held' : 'sending', waits, replyTo, content.createdBy ?? null, at, waits ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return another();   // a concurrent delivery got there first, or the contact is gone
   }
-  if (held || (waits && !await claimRow(db, deps, id, 'held', until))) { advisorLog('warn', 'advisor_send_held', {reason: waits}); return false; }
+  if (held || (waits && !owed && !await claimRow(db, deps, contact.id, id, 'held', until))) { advisorLog('warn', 'advisor_send_held', {reason: waits}); return false; }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
   const sent = await recordResult(db, deps, id, result, until);
@@ -506,6 +518,7 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
     switch (action?.type) {
       case 'send_text':
         if (typeof action.text === 'string' && action.text.trim()) sends += await sendText(env, deps, contact, action.perContact ? contact.id : message.id, own ?? index, action.text, undefined, null, message.id);
+        if (own === 'welcome' && action.perContact) deps = {...deps, greeted: true};
         break;
       case 'send_media':
         if (typeof action.r2Key === 'string' && action.r2Key) sends += Number(await sendOnce(env, deps, contact, message.id, index, {text: action.caption, mediaKeys: [action.r2Key]}));
@@ -674,7 +687,7 @@ async function applyExport(env: Env, deps: ConsumerDeps, contact: AdvisorContact
 async function applySendFile(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, index: number | string, action: Extract<Action, {type: 'send_file'}>, replyTo: string): Promise<number> {
   const adapter = channelOf(env, deps, contact);
   const caption = typeof action.caption === 'string' ? action.caption : '';
-  if (adapter?.name === 'bluebubbles' && !await relayHold(env, adapter) && !await dangerWaits(env.DB!, replyTo)) {   // a held row cannot keep inline bytes
+  if (adapter?.name === 'bluebubbles' && !await relayHold(env, adapter) && !await dangerWaits(env.DB!, replyTo) && !(deps.greeted && await welcomeWaits(env.DB!, deps, contact.id))) {   // a held row cannot keep inline bytes
     if (action.inlineBytes && /^[A-Za-z0-9+/=]{1,200000}$/.test(action.inlineBytes)) {
       return Number(await sendOnce(env, deps, contact, inId, index, {text: caption || undefined, files: [{name: String(action.name).slice(0, 80), mime: String(action.mime).slice(0, 80), base64: action.inlineBytes}], replyTo}));
     }
@@ -1324,7 +1337,9 @@ export interface ReleaseResult {released: number; failed: number; aged: number; 
  * (so after the owner sets ADVISOR_CHANNEL=twilio they go through Twilio; the
  * switch is never automatic). Each row is claimed held -> sending first, so
  * two ticks never send one twice. A stopped or blocked contact's rows fail.
- * The 911 text goes before the other rows of its message (dangerFirst).
+ * The 911 text goes before the other rows of its message (dangerFirst), and
+ * the welcome before every later row of its person: while another worker is
+ * sending it this one waits, and claimRow refuses a row that would pass it.
  */
 export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number = clock(deps)): Promise<ReleaseResult> {
   const out: ReleaseResult = {released: 0, failed: 0, aged: 0, skipped: null};
@@ -1353,9 +1368,10 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
       if (said.sends) first = false;
       if (said.state === 'refused') await holdRefused(db, row.in_reply_to);   // also when texts go through Twilio by now
       if (said.state === 'held' || said.state === 'refused') { waiting.add(message); continue; }
+      await othersSent(db, deps, contact.id);
     }
     const until = clock(deps) + SEND_MS;
-    if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it, it is the 911 text, just sent, or another apology covers it
+    if (!await claimRow(db, deps, row.contact_id, row.id, 'held', until)) continue;     // another tick took it, it is the 911 text, just sent, another apology covers it, or the welcome is not out
     if (!contact || contact.status !== 'active') {
       await recordResult(db, runDeps, row.id, {providerId: null, status: 'failed', error: contact ? contact.status : 'no-contact'}, until); out.failed++; continue;
     }
