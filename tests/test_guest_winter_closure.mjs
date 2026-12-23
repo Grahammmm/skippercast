@@ -11,7 +11,7 @@ import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = original;
-let dist, links, views;
+let dist, links, views, spanish;
 before(async () => {
   dist = await mkdtemp(join(tmpdir(), 'winter-closure-'));
   const root = join(dist, 'client', scope), entry = join(dist, 'server/edition.mjs');
@@ -24,6 +24,7 @@ before(async () => {
   const path = id => join(root, staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js')));
   links = await import(pathToFileURL(path('source-links')));
   views = await readFile(path('views'), 'utf8');
+  spanish = await readFile(path('spanish'), 'utf8');
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
 
@@ -37,6 +38,10 @@ test('the winter boat closure follows the trip day, the fish and the way of fish
 });
 
 test('the trip card and the rules section both carry the closure and its source', () => {
-  assert.equal(views.split('Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.').length, 2);
+  const line = 'Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.';
+  assert.equal(views.split(line).length, 2);
+  // From 2027 cabezon and kelp greenling are open all year in federal waters (50 CFR 660.360(c)(3)(iii) and (iv)).
+  assert.ok(!views.includes('rockfish, lingcod, cabezon'));
+  for (const text of [line, 'CDFW groundfish seasons']) assert.ok(views.includes(text) && spanish.includes(text), text);
   assert.ok(views.includes('/Regulations/Groundfish-Summary'));
 });
