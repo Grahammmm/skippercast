@@ -46,13 +46,13 @@ WORDS = [A["id"], A["doc"], str(A["mmsi"]), A["cs"], "Sea Example\"", "Sea Examp
 class FakeWorker:
     """The Worker's list, open jobs and receipts; records every call."""
 
-    def __init__(self, keys=KEYS, stores=(), regions=("CA",), subject=None):
-        self.regions, self.subject = list(regions), {"subject": subject} if subject else {}
+    def __init__(self, keys=KEYS, stores=(), regions=("CA",)):
+        self.regions = list(regions)
         self.keys, self.stores, self.calls, self.receipts = {k: list(v) for k, v in keys.items()}, list(stores), [], []
 
     def get(self, path, **params):
         self.calls.append(("GET", path))
-        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT, "regions": self.regions, **self.subject} for s in self.stores]}
+        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT, "regions": self.regions} for s in self.stores]}
 
     def post(self, path, body):
         self.calls.append(("POST", path))
@@ -339,7 +339,7 @@ def test_review_4_a_name_alone_deletes_no_row_and_no_radio_with_another_number(b
     folder = box / "CA" / "inputs"
     rows = [{"name": A["name"], "uscg_doc": A["doc"], "note": ""}, {"name": A["name"], "uscg_doc": "", "note": "alone"}, {"name": NAMESAKE["name"], "uscg_doc": NAMESAKE["doc"], "note": "its own"},
             {"name": B["name"], "uscg_doc": B["doc"], "note": f"beside the {A['name']} at noon"}, {"name": A["name"], "uscg_doc": "", "note": "radio", "mmsi": str(NEW_MMSI)}]
-    left = [rows[1], rows[2], {**rows[3], "note": "beside the [erased boat] at noon"}, rows[4]]   # the second can be the namesake's
+    left = rows[1:]   # the second can be the namesake's, and so can the name in the note
     write_json(folder / "boats.jsonl", rows)
     (folder / "boats.csv").write_text("Name,USCG Doc,Note,MMSI\n" + "".join(f"{r['name']},{r['uscg_doc']},{r['note']},{r.get('mmsi', '')}\n" for r in rows), encoding="utf-8")
     db = sqlite3.connect(folder / "boats.sqlite")
@@ -361,9 +361,9 @@ def test_review_4_a_name_alone_deletes_no_row_and_no_radio_with_another_number(b
     assert [r[:4] for r in found] == [(r["name"], r["uscg_doc"], r["note"], r.get("mmsi")) for r in left]
     assert [json.loads(r[4]) for r in found] == [{"near": A["mmsi"], "far": 1}, {"far": 1}, {"far": 1}, {"near": A["mmsi"], "far": 1}], "in another boat's row its number goes; a row for a person is not touched"
     # What was not decided is counted, listed with its path, and not signed for.
-    assert {s: (r["remaining"], r["undecided"]) for s, r in done.items()} == {"box-ais": (0, 1), "box-registry": (0, 6)}
-    assert {r["store"]: r["undecided"] for r in worker.receipts} == {"box-ais": 1, "box-registry": 6}
-    assert by_hand(box) == {("box-ais", "2026-10-05.sqlite"): 1, ("box-registry", "boats.csv"): 2, ("box-registry", "boats.jsonl"): 2, ("box-registry", "boats.sqlite"): 2}
+    assert {s: (r["remaining"], r["undecided"]) for s, r in done.items()} == {"box-ais": (0, 1), "box-registry": (0, 9)}
+    assert {r["store"]: r["undecided"] for r in worker.receipts} == {"box-ais": 1, "box-registry": 9}
+    assert by_hand(box) == {("box-ais", "2026-10-05.sqlite"): 1, ("box-registry", "boats.csv"): 3, ("box-registry", "boats.jsonl"): 3, ("box-registry", "boats.sqlite"): 3}
     assert (box / "CA" / erase.BY_HAND).stat().st_mode & 0o777 == 0o600
     # A person has signed for both: the list goes, and nothing on it was touched.
     erase.run("CA", FakeWorker(), settle=0)
@@ -910,7 +910,7 @@ def test_sixth_review_3_a_damaged_table_is_not_judged_row_by_row_and_an_empty_fi
     assert not list(ais.read_positions(0, T0 * 2))
     path.write_text(f'name,uscg_doc,note\n{A["name"]},{A["doc"]},"calm\nOther Boat,{B["doc"]},fast\n', encoding="utf-8")
     erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)
-    assert f"Other Boat,{B['doc']},fast" in path.read_text() and A["name"] not in path.read_text() and by_hand(box)[("box-registry", "boats.csv")]
+    assert f"Other Boat,{B['doc']},fast" in path.read_text() and A["doc"] not in path.read_text() and by_hand(box)[("box-registry", "boats.csv")], "the document number goes; whose the name is nobody knows until the file is mended"
 
 
 def test_sixth_review_4_the_research_run_deletes_no_page_and_asks_with_the_files_of_the_region(listed):
@@ -1100,19 +1100,16 @@ def test_seventh_review_6_only_a_report_exactly_as_the_program_writes_it_goes(bo
 SECOND = "subject-example-02"
 
 
-@pytest.mark.parametrize("first, second, subject, goes", [
-    (True, 0, SECOND, False),   # the finding: boat A's word in the erase of boat B
-    (True, 0, SUBJECT, True),   # A's own erase goes by it all the same
-    (False, 1, SECOND, True), (False, 1, SUBJECT, False),
-    (True, 0, None, False), (False, 1, None, False), (True, 1, None, True),   # nobody says whose erase it is: all of them
+@pytest.mark.parametrize("first, second, goes", [
+    (True, 0, False), (False, 1, False), (True, 1, True),
 ])
-def test_eighth_review_1_a_confirmation_counts_for_its_own_erase_only(box, first, second, subject, goes):
+def test_eighth_review_1_a_confirmation_is_said_of_its_own_boat_only(box, first, second, goes):
     """Two erased boats had the same name and number, and a person answered for each."""
     ais, folder, both = AisStore(box / "CA" / "ais"), box / "CA" / "inputs", (dnc.key("name", A["name"]), dnc.key("mmsi", NUMBER))
     ais.write([fix(A)], [], [])
     write_json(folder / "rows.json", [{"boat": A["name"], "count": 1}, {"mmsi": NUMBER, "count": 2}, {"boat": A["name"], "uscg_doc": A["doc"]}])
     (folder / "note.txt").write_text(f"{A['name']} went out\n", encoding="utf-8")
-    worker = Unsigned(keys={k: [*v[:2], first, {SECOND: second}] if k in both else v for k, v in KEYS.items()}, stores=["box-ais", "box-registry"], subject=subject)
+    worker = Unsigned(keys={k: [*v[:2], first, {SECOND: second}] if k in both else v for k, v in KEYS.items()}, stores=["box-ais", "box-registry"])
     erase.run("CA", worker, settle=0)
     assert len(json.loads((folder / "rows.json").read_text())) == (0 if goes else 2) and len(list(ais.read_positions(0, T0 * 2))) == (0 if goes else 1)
     assert (folder / "note.txt").read_text() == f"{erase.GONE if goes else A['name']} went out\n"
@@ -1121,15 +1118,8 @@ def test_eighth_review_1_a_confirmation_counts_for_its_own_erase_only(box, first
     assert kept[both[0]] == ["name", SUBJECT, first, {SECOND: second}] and dnc.load("CA").refuses(names=[A["name"]])
 
 
-def test_eighth_review_1_each_store_goes_by_the_erase_that_waits_for_it(box):
-    """The first boat's erase still waits for one store, the second one's for another."""
-    rows = {name: box / "CA" / name / "rows.json" for name in ("schedule-evidence", "inputs")}
-    for path in rows.values():
-        write_json(path, [{"boat": A["name"], "count": 1}])
+def test_eighth_review_1_an_answer_is_yes_or_no():
     name = dnc.key("name", A["name"])
-    listed = dnc.DoNotCollect({**KEYS, name: (*KEYS[name], {SECOND: 0})})
-    erase.clear(box / "CA", listed, ["box-registry", "box-schedules"], {"box-schedules": [SUBJECT], "box-registry": [SECOND]})
-    assert json.loads(rows["schedule-evidence"].read_text()) == [] and len(json.loads(rows["inputs"].read_text())) == 1
     for bad in ({SECOND: 2}, {SECOND: "yes"}, [SECOND]):
         with pytest.raises(dnc.DoNotCollectError):
             dnc._parse({"schema_version": 1, "keys": {name: ["name", SUBJECT, True, bad]}})

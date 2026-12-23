@@ -4,14 +4,14 @@
 // a copy of the list before they store or send anything (src/skippercast/fleet/do_not_collect.py,
 // kept equal by tests/fixtures/fleet/do-not-collect/cases.json).
 //
-//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject, confirmed, others?]}, open: [{erasure_id, store, due_at, regions?, subject?}]}
-//   POST /api/fleet/jobs/do-not-collect   {keys}: adds keys the caller holds and the list lacks (a new number seen
+//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject, confirmed, others?]}, open: [{erasure_id, store, due_at, regions?}]}
+//   POST /api/fleet/jobs/do-not-collect   {keys}: adds keys and boats the caller holds and the list lacks (a new number seen
 //                                         beside a listed document number; the whole copy after a database restore)
 //
 // `confirmed`: a person has said that this number or name is only this boat's (erase.ts). An entry without it, as in an old copy of the
 // list, is not confirmed, and a job cannot confirm one. Whether a row is refused does not depend on it; what an erase may delete does (`whose`).
-// It counts for the erase of that boat only. `others` are the erased boats that have the same number or name too, by subject, each 1 when it was
-// confirmed in that boat's own erase, else 0. Where nobody knows whose erase it is (a sweep), all of them must be confirmed (`agreed`).
+// It is said of that boat only. `others` are the erased boats that have the same number or name too, by subject, each 1 when it was confirmed in
+// that boat's own erase, else 0. What only such a number or name ties to a boat goes when all of them are confirmed (`agreed`), in every erase and sweep.
 //
 // The list holds hashes only. A nine-digit number can be found from its hash by trying them all, so
 // the list is private like the registry: job identities and admins only, never a public file.
@@ -31,7 +31,7 @@ export type Entry = readonly [Kind, string, boolean?, Record<string, number>?];
 export type Keys = Record<string, Entry>;
 /** Every erased boat that has a listed number or name, and whether it was confirmed in that boat's erase. */
 export const boatsOf = (e: Entry): Record<string, boolean> => ({[e[1]]: e[2] === true, ...Object.fromEntries(Object.entries(e[3] ?? {}).map(([s, yes]) => [s, yes === 1]))});
-const agreed = (e: Entry): boolean => Object.values(boatsOf(e)).every(Boolean);
+export const agreed = (e: Entry): boolean => Object.values(boatsOf(e)).every(Boolean);
 /** Two copies of an entry as one: every boat of both, and no confirmation lost. */
 export function joined(e: Entry, other: Entry | undefined): Entry {
   const {[e[1]]: own, ...rest} = Object.entries(other ? boatsOf(other) : {}).reduce((all, [s, yes]) => ({...all, [s]: yes || all[s] === true}), boatsOf(e));
@@ -39,7 +39,6 @@ export function joined(e: Entry, other: Entry | undefined): Entry {
 }
 export const alike = (a: Entry, b: Entry): boolean => { const [x, y] = [a, b].map(e => JSON.stringify(Object.entries(boatsOf(e)).sort())); return x === y; };
 const STRONG: readonly Kind[] = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs'];
-const DOCUMENTED: readonly Kind[] = ['doc', 'reg', 'hin'];
 const PERMANENT: readonly Kind[] = ['doc', 'hin'];
 export const OWN: readonly Kind[] = ['vessel', ...PERMANENT], NONE: ReadonlySet<string> = new Set();   // OWN: what stays with a boat for good
 const KEY = /^[0-9a-f]{64}$/, SUBJECT = /^[A-Za-z0-9_-]{16,64}$/;
@@ -63,34 +62,36 @@ export class DoNotCollect {
   readonly #kinds = new Map<string, Set<Kind>>();   // subject -> the kinds the list has for it
   constructor(keys: Iterable<readonly [string, Entry]>) {
     this.keys = new Map(keys);
-    for (const [kind, subject] of this.keys.values()) this.#kinds.set(subject, (this.#kinds.get(subject) ?? new Set()).add(kind));
+    for (const e of this.keys.values()) for (const subject of Object.keys(boatsOf(e))) this.#kinds.set(subject, (this.#kinds.get(subject) ?? new Set()).add(e[0]));
   }
   get empty(): boolean { return this.keys.size === 0; }
 
-  async subjectOf(kind: Kind, value: string | null | undefined): Promise<string | null> {
-    if (!value || !normal(kind, value)) return null;
-    const hit = this.keys.get(await listKey(kind, value));
-    return hit && hit[0] === kind ? hit[1] : null;
+  async #entry(kind: Kind, value: string | null | undefined): Promise<Entry | null> {
+    const hit = value && normal(kind, value) ? this.keys.get(await listKey(kind, value)) : undefined;
+    return hit?.[0] === kind ? hit : null;
   }
+  async subjectOf(kind: Kind, value: string | null | undefined): Promise<string | null> { return (await this.#entry(kind, value))?.[1] ?? null; }
+  /** Every erased boat that has it. */
+  async subjectsOf(kind: Kind, value: string | null | undefined): Promise<string[]> { const hit = await this.#entry(kind, value); return hit ? Object.keys(boatsOf(hit)) : []; }
 
-  /** Whether a listed number or name proves a thing to be the boat's: its id, document or hull number does, any other only when a person confirmed it in the erase of this boat (`subject`), or else of every boat that has it. */
-  async proves(kind: Kind, value: string, subject?: string): Promise<boolean> {
-    const hit = normal(kind, value) ? this.keys.get(await listKey(kind, value)) : undefined;
-    return hit?.[0] === kind && (OWN.includes(kind) || kind === 'operator' || (subject ? boatsOf(hit)[subject] === true : agreed(hit)));
+  /** Whether a listed number or name proves a thing to be an erased boat's: an id, document or hull number does, any other only when a person confirmed it for every erased boat that has it. */
+  async proves(kind: Kind, value: string): Promise<boolean> {
+    const hit = await this.#entry(kind, value);
+    return !!hit && (OWN.includes(kind) || kind === 'operator' || agreed(hit));
   }
 
   /** The listed boat this may be; null when it may be collected. Nothing is deleted for this answer (`whose`). */
   async refuses(who: Identity): Promise<{subject: string} | null> {
     if (this.empty) return null;
     let found: string | null = null;
-    for (const kind of [...DOCUMENTED, ...STRONG]) {
+    for (const kind of [...OWN, ...STRONG]) {
       const subject = await this.subjectOf(kind, who[kind as keyof Omit<Identity, 'names' | 'more'>] as string | null | undefined);
       found ??= subject;
     }
     if (found) return {subject: found};
     for (const name of who.names ?? []) {
-      const subject = await this.subjectOf('name', name);
-      if (subject && !PERMANENT.some(kind => who[kind as 'doc' | 'hin'] && this.#kinds.get(subject)!.has(kind))) return {subject};
+      const subjects = await this.subjectsOf('name', name);
+      if (subjects.length && !PERMANENT.some(kind => who[kind as 'doc' | 'hin'] && subjects.every(s => this.#kinds.get(s)!.has(kind)))) return {subject: subjects[0]!};
     }
     return null;
   }
@@ -112,8 +113,8 @@ export class DoNotCollect {
     const hits: (typeof said)[number][] = [], strangers = new Set<Kind>(), given = said.map(([k]) => k);
     for (const [kind, value] of said) if (await this.subjectOf(kind, value)) hits.push([kind, value]); else strangers.add(kind);
     const sure = OWN.filter(k => hits.some(([kind]) => kind === k)); if (sure.length) return sure.some(k => strangers.has(k)) ? 'doubt' : 'listed';
-    const named = (await Promise.all(names.map(n => this.subjectOf('name', n)))).filter((s): s is string => !!s);
-    if (!hits.length && (!named.length || OWN.some(k => given.includes(k) && named.every(s => this.#kinds.get(s)!.has(k))))) return null;
+    const named = (await Promise.all(names.map(n => this.subjectsOf('name', n)))).filter(s => s.length);
+    if (!hits.length && (!named.length || OWN.some(k => given.includes(k) && named.flat().every(s => this.#kinds.get(s)!.has(k))))) return null;
     const another = named.length < names.length || [...strangers].some(k => (hits.length ? [...OWN, 'reg'] : STRONG).includes(k));
     const signs = hits.length ? hits : names.map(n => ['name', n] as const);
     if (another || signs.some(([k, v]) => shared.has(sign(k, v)))) return 'doubt';
@@ -293,12 +294,12 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
 type Result = {status: number; body: Record<string, unknown>};
 /** GET: the whole list and the erasures still waiting for a store the box or a person has to clear. */
 export async function listForJobs(db: D1Database): Promise<Result> {
-  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.regions') END AS regions,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.subject') END AS subject FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
-    .all<{erasure_id: string; store: string; due_at: string; regions: string | null; subject: string | null}>()]);
-  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results.map(({regions, subject, ...job}) => ({...job, ...(regions ? {regions: JSON.parse(regions) as string[]} : {}), ...(subject ? {subject} : {})}))}};
+  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.regions') END AS regions FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
+    .all<{erasure_id: string; store: string; due_at: string; regions: string | null}>()]);
+  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results.map(({regions, ...job}) => ({...job, ...(regions ? {regions: JSON.parse(regions) as string[]} : {})}))}};
 }
 
-/** POST: keys to add. Nothing is ever taken off the list here. */
+/** POST: keys to add, [kind, subject] or, for more boats, [kind, subject, false, {<subject>: 0}]. Nothing is ever taken off the list here, and nothing confirmed. */
 export async function addForJobs(env: Env, request: Request): Promise<Result> {
   const db = env.DB!;
   const raw = await body(request, 1024 * 1024) as {keys?: unknown};
@@ -306,7 +307,8 @@ export async function addForJobs(env: Env, request: Request): Promise<Result> {
   if (Object.keys(raw).some(k => k !== 'keys') || !keys || typeof keys !== 'object' || Array.isArray(keys)) return bad('keys must be an object');
   const entries = Object.entries(keys as Record<string, unknown>);
   if (entries.length > MAX_KEYS) return bad(`at most ${MAX_KEYS} keys`);
-  for (const [key, v] of entries) if (!KEY.test(key) || !Array.isArray(v) || v.length !== 2 || !(KINDS as readonly unknown[]).includes(v[0]) || typeof v[1] !== 'string' || !SUBJECT.test(v[1])) return bad('invalid key');
+  for (const [key, v] of entries) if (!KEY.test(key) || !Array.isArray(v) || ![2, 4].includes(v.length) || !(KINDS as readonly unknown[]).includes(v[0]) || typeof v[1] !== 'string' || !SUBJECT.test(v[1])
+    || (v.length === 4 && (v[2] !== false || !v[3] || typeof v[3] !== 'object' || Array.isArray(v[3]) || Object.entries(v[3]).some(([s, yes]) => !SUBJECT.test(s) || yes !== 0)))) return bad('invalid key');
   const results = [];
   for (let i = 0; i < entries.length; i += 100) results.push(...await db.batch(addKeys(db, Object.fromEntries(entries.slice(i, i + 100)) as Keys)));
   return {status: 200, body: {ok: true, added: results.reduce((n, r) => n + Number(r.meta?.changes ?? 0), 0)}};

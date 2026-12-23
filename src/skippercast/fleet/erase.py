@@ -14,8 +14,7 @@ Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job 
 
 **What goes.** What proves a record to be the boat's own is written down once, in ``DoNotCollect.whose``, and everything here that deletes asks
 there: its id, document or hull number, or a radio number, call sign, registration or bare name that a person confirmed when he had the boat erased.
-What he left open deletes nothing: it stays, and its file is on his list. A job of an erase names its boat (``subject``), and what was confirmed for
-another erased boat does not count for this one. Before the first file is judged all files of the region are read once
+What he left open deletes nothing: it stays, and its file is on his list. When two erased boats had it, he must have said so of both. Before the first file is judged all files of the region are read once
 (``look_through``): what any of them gives to another boat, or to another name, proves nothing in the others. A JSON record, a table row or a CSV row
 goes when its own fields prove it and no record of another boat stands in it, at any depth (``_another``, the one check for every kind of
 file). In another boat's row only the name goes. In a text (a note, a log, a page) only the name and the numbers go, wherever they stand:
@@ -632,11 +631,11 @@ def _records(path: Path, listed: DoNotCollect) -> Iterable[Any]:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=60)) as db:
             for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
                 info = db.execute(f'PRAGMA table_info("{table}")').fetchall()
-                known = [c[1] for c in info if c[1] in do_not_collect.NUMBERS | do_not_collect.NAMES | {"subject_id", "op", "id", "slug"}]
+                known = [c[1] for c in info if c[1] in do_not_collect.NUMBERS | do_not_collect.NAMES | {"subject_id", "op", "id", "slug"} | ({"field", "value_json"} if any(c[1] == "field" for c in info) else set())]
                 held = [c[1] for c in info if (c[2] or "").upper() in ("TEXT", "") and c[1] not in known]
                 if "mmsi" in known:
                     yield from ({"mmsi": str(m)} for (m,) in db.execute(f'SELECT DISTINCT mmsi FROM "{table}" WHERE mmsi IS NOT NULL'))
-                says = [f"{_q(c)} IS NOT NULL" for c in known if c not in ("mmsi", "id", "op")] + [_json_in(c) for c in held]
+                says = [f"{_q(c)} IS NOT NULL" for c in known if c not in ("mmsi", "id", "op", "field")] + [_json_in(c) for c in held]
                 columns = known + [f"CASE WHEN {_json_in(c)} THEN {_q(c)} END" for c in held]
                 for row in db.execute(f'SELECT DISTINCT {", ".join(c if c.startswith("CASE") else _q(c) for c in columns)} FROM "{table}" WHERE {" OR ".join(says)}') if says else ():
                     yield from (_own_row(whole := dict(zip(known + held, row))), whole)
@@ -654,6 +653,10 @@ def _records(path: Path, listed: DoNotCollect) -> Iterable[Any]:
 _WHO = (do_not_collect.NAMES | do_not_collect.NUMBERS | {"subject_id"}) - {"mmsi", "call_sign", "ais_call_sign", "callsign", "state_reg", "substitute_vessel"}
 
 
+# The columns of a boat's row that hold what is, was or may be its own: a name there is the row's boat's too.
+_ITS = frozenset(("value", "value_json", "before_json", "after_json", "candidate_json", "proposal_json", "decision_json"))
+
+
 def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}, under: str = "") -> None:
     """Every record in it, at any depth. A record that does not say itself which boat it is, is the one's it stands in (``above``), or whose name
     is the key above it. That counts only against the erased boat, never for it. ``under``: the key or the file's name, which can be a boat's
@@ -667,7 +670,7 @@ def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}, under
     if not isinstance(value, Mapping):
         return
     says = {k: v for k, v in value.items() if k in _WHO and isinstance(v, (str, int)) and v != ""}
-    listed.note({**above, **value} if above and not says else value)
+    listed.note({**above, **value} if above and (not says or under in _ITS and says.keys() <= do_not_collect.NAMES) else value)
     above = says if says and listed.whose(says) == "other" else {} if says else above
     for k, v in value.items():
         if isinstance(v, (Mapping, list, str)):
@@ -881,12 +884,12 @@ def clear_run(root: Path, files: Iterable[Path], listed: DoNotCollect) -> None:
     clear_files(files, listed, False)
 
 
-def clear(root: Path, listed: DoNotCollect, stores: Iterable[str], erases: Mapping[str, Iterable[str]] = {}) -> dict[str, dict]:
-    """Clear each store and look again. ``erases``: the boats (subjects) whose erase each store waits for. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
+def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, dict]:
+    """Clear each store and look again. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
     out, places = {}, {}
     _look_at_region(root, listed)
     for store in stores:
-        listed.noting, listed.erases = partial(_on_list, root, store, listed), frozenset(erases.get(store, ()))
+        listed.noting = partial(_on_list, root, store, listed)
         try:
             removed = STORES[store](root, listed, False)
             listed.by_hand.clear()
@@ -918,7 +921,7 @@ def run(region: str, worker: Any, *, var: Path | None = None, everything: bool =
     if not listed or not (jobs or everything):
         return result
     sleep(settle)
-    result["stores"] = clear(var / region, listed, STORES if everything else sorted({j["store"] for j in jobs}), {s: [j["subject"] for j in jobs if j["store"] == s and j.get("subject")] for s in STORES})
+    result["stores"] = clear(var / region, listed, STORES if everything else sorted({j["store"] for j in jobs}))
     receipts = [{"erasure_id": j["erasure_id"], "store": j["store"], "region": region, "removed": done["removed"], "remaining": 0, "undecided": done["undecided"]}
                 for j in jobs if (done := result["stores"][j["store"]])["remaining"] == 0]
     if receipts:

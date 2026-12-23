@@ -15,8 +15,8 @@ the list as well: then it is another boat with the same name.
 
 An erase goes by the same list but may delete nothing on a guess (``whose``). An entry is ``[kind, subject, confirmed]``: ``confirmed`` says that a
 person knows this radio number, call sign, registration or name to be only this boat's. Without it, as in an old copy of the list, it deletes
-nothing. Only the Worker's list can say so; whether a row is refused does not depend on it. It counts for the erase of that boat only: a fourth value
-holds the other erased boats with the same number or name, each with the answer of its own erase (``DoNotCollect.confirmed``).
+nothing. Only the Worker's list can say so; whether a row is refused does not depend on it. It is said of that boat only: a fourth value holds the
+other erased boats with the same number or name, each with the answer of its own erase, and all of them must say so (``_agreed``).
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ _NUMERAL = re.compile(r"(?:[ivx]+|\d+|jr)", re.I)
 # A row's fields that say which boat it is, by kind (registry ops, candidates' keys, snapshots, statics).
 _FIELDS = {"doc": ("uscg_doc", "official_number", "official_no"), "reg": ("state_reg",), "hin": ("hull_id", "hin"), "mmsi": ("mmsi",), "cs": ("call_sign", "ais_call_sign", "callsign"),
            "vessel": ("vessel_id",)}
-_NAMES = ("name", "name_norm", "boat", "boat_name", "vessel_name", "ais_name", "substitute_vessel")
+_NAMES = ("name", "name_norm", "boat", "boat_name", "vessel_name", "ais_name", "alias", "alias_norm", "substitute_vessel")
 # Words beside a name that are not part of it ("aboard the Sea Example"), words that say a boat follows, and words that make it a firm's name.
 _BESIDE = frozenset("a aboard also and are as at beside board by for from has i in is it nor of off on or our out party ran the then to today trip was were when while with yesterday".split())
 _BOAT = frozenset("aboard boat captain capt fv mv v vessel".split())
@@ -142,6 +142,16 @@ def _opened(value: Any) -> Any:
         return value
 
 
+def _fact(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What a fact row says, as fields: its value under its field, and beside it the numbers of a radio's fact ({mmsi, value}) or of a licence."""
+    if not isinstance(row.get("field"), str):
+        return []
+    value, field = _opened(row.get("value", row.get("value_json"))), re.sub(r"^(?:boat\.)?(?:ais\.)?", "", row["field"])
+    if not isinstance(value, Mapping):
+        return [{field: value.strip('"') if isinstance(value, str) else value}]
+    return [{k: value.get(k) for k in ("mmsi", "call_sign")}, {field: value.get("value")}]
+
+
 def _firsts(who: Mapping[str, list[str]]) -> dict[str, str | None]:
     return {kind: next(iter(values), None) for kind, values in who.items()}
 
@@ -155,12 +165,28 @@ def _entry(value: Iterable[Any]) -> Entry:
     return kind, subject, said[:1] == [True], *(said[1:2] if said[1:2] != [{}] else [])
 
 
+def _boats(entry: Entry) -> dict[str, bool]:
+    """Every erased boat that has a listed number or name, and whether it was confirmed in that boat's erase."""
+    return {entry[1]: entry[2], **{s: yes == 1 for s, yes in (entry[3] if len(entry) > 3 else {}).items()}}
+
+
+def _agreed(entry: Entry) -> bool:
+    return all(_boats(entry).values())
+
+
+def _joined(mine: Entry | None, theirs: Entry | None) -> Entry:
+    """Two copies of an entry as one: every boat of both. Only ``theirs`` says what is confirmed, so a boat that it lacks is not."""
+    kind, subject, *_ = theirs or mine
+    boats = {**dict.fromkeys(_boats(mine) if mine else (), False), **(_boats(theirs) if theirs else {})}
+    own = boats.pop(subject)
+    return (kind, subject, own, *([{s: int(yes) for s, yes in boats.items()}] if boats else []))
+
+
 class DoNotCollect:
     def __init__(self, keys: Mapping[str, Iterable[str]] = {}):
         self.keys = {k: _entry(v) for k, v in keys.items()}
         self.learned: dict[str, Entry] = {}   # never confirmed
         self._kinds: dict[str, set[str]] = {}
-        self.erases: frozenset[str] = frozenset()   # for an erase: the subjects of the boats whose erase this is
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
         self.shared: set[tuple[str, str]] = set()   # for an erase: numbers and names (``sign``) that a record in the files looked at gives to another boat
         self.radios: set[str] = set()   # for an erase: every radio number in those files
@@ -171,8 +197,9 @@ class DoNotCollect:
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
         self.noting: Callable[[Path], None] | None = None   # for an erase: puts such a file on the person's list before it changes
-        for kind, subject, *_ in self.keys.values():
-            self._kinds.setdefault(subject, set()).add(kind)
+        for entry in self.keys.values():
+            for subject in _boats(entry):
+                self._kinds.setdefault(subject, set()).add(entry[0])
 
     def __bool__(self) -> bool:
         return bool(self.keys)
@@ -183,6 +210,11 @@ class DoNotCollect:
         found = self.keys.get(key(kind, str(value))) or self.learned.get(key(kind, str(value)))
         return found[1] if found and found[0] == kind else None
 
+    def _namesake(self, name: Any, who: Callable[[str], Any]) -> bool:
+        """Whether a record with this listed name is another boat's: it has a document or hull number, and so has every listed boat of that name."""
+        entry = self.keys.get(key("name", str(name))) or self.learned[key("name", str(name))]
+        return any(who(k) and all(k in self._kinds.get(s, ()) for s in _boats(entry)) for k in PERMANENT)
+
     def _name(self, plain: str) -> Entry | None:
         """The entry of a name that is in its comparison form already."""
         digest = hashlib.sha256(f"do-not-collect|name|{plain}".encode()).hexdigest() if plain and self.keys else ""
@@ -190,13 +222,8 @@ class DoNotCollect:
         return found if found and found[0] == "name" else None
 
     def confirmed(self, kind: str, value: Any) -> bool:
-        """Whether a person said that this listed number or name is only this boat's."""
-        return bool(self._subject(kind, value)) and self._agreed(self.keys.get(key(kind, str(value)), ("", "", False)))
-
-    def _agreed(self, entry: Entry) -> bool:
-        """Whether it was confirmed in the erase that is under way (``erases``), or else in that of every erased boat that has it."""
-        boats = {entry[1]: entry[2], **(entry[3] if len(entry) > 3 else {})}
-        return all(boats.values()) or any(boats.get(s) for s in self.erases)
+        """Whether a person said of every erased boat with this listed number or name that it is only that boat's."""
+        return bool(self._subject(kind, value)) and _agreed(self.keys.get(key(kind, str(value)), ("", "", False)))
 
     def _sure(self, signs: Iterable[tuple[str, Any]]) -> bool:
         """Whether a person confirmed one of these listed numbers or names, and every file can be read and gives none of them to another boat."""
@@ -213,8 +240,7 @@ class DoNotCollect:
             return True
         if any(self._subject(k, who.get(k)) for k in STRONG):
             return True
-        return any((s := self._subject("name", n)) and not any(who.get(k) and k in self._kinds.get(s, ()) for k in PERMANENT)
-                   for n in names)
+        return any(self._subject("name", n) and not self._namesake(n, who.get) for n in names)
 
     def _another(self, who: Mapping[str, list[str]], names: Iterable[str | None]) -> bool:
         """Whether a row says another boat beside a listed number that can pass: an id, document, hull number or registration that the list lacks,
@@ -243,7 +269,7 @@ class DoNotCollect:
         """Everything a row says about which boat it is, in its own fields, its ``keys`` and every one of its ``facts``: all values of each kind, and all names."""
         keys, more = _opened(row.get("keys")), _opened(row.get("facts"))
         facts = [row, *(f for f in (more if isinstance(more, list) else ()) if isinstance(f, Mapping))]   # a fact row says one field of a vessel
-        held = [*([keys] if isinstance(keys, Mapping) else []), row, *({f["field"]: f.get("value")} for f in reversed(facts) if isinstance(f.get("field"), str))]
+        held = [*([keys] if isinstance(keys, Mapping) else []), row, *(said for f in reversed(facts) for said in _fact(f))]
 
         def said(known: Iterable[str]) -> list[Any]:
             return [v for f in known for h in held for v in (h.get(f) if isinstance(h.get(f), list) else [h.get(f)]) if v not in (None, "") and not isinstance(v, (Mapping, list))]
@@ -281,7 +307,7 @@ class DoNotCollect:
             return "ask" if len(subjects) < len(names) else "listed"
         if not subjects:
             return "other" if numbers or names else None
-        if any(map(self.is_watched, who["mmsi"])) or any(who[k] and all(k in self._kinds.get(s, ()) for s in subjects) for k in PERMANENT):
+        if any(map(self.is_watched, who["mmsi"])) or all(self._namesake(n, who.get) for n in names if self._subject("name", n)):
             return "other"
         names = [n for n in names if not is_trip(n)]
         return "listed" if not numbers and len(subjects) == len(names) and self._sure(("name", n) for n in names) else "ask"
@@ -315,7 +341,7 @@ class DoNotCollect:
         if any(self._subject(k, text) for k in (*OWN, "operator")):
             return False
         hits = [(k, text) for k in PASSING if self._subject(k, text)]
-        return not (self._sure(hits) if hits else any(self.confirmed("name", n) for n in _said(text)))
+        return not self._sure(hits or [("name", n) for n in _said(text)])
 
     def names_of(self, row: Mapping[str, Any]) -> frozenset[str]:
         return frozenset(_normal("name", n) for n in self._identity(row, _NAMES[:-1])[1])
@@ -346,7 +372,7 @@ class DoNotCollect:
         if not self.keys:
             return []
         # In an address only the part that is the name: the rest can say another boat.
-        out = [(m.start() + p.start(), m.start() + p.end(), not proof or self.confirmed("name", _unslug(p.group()))) for m in _LINK.finditer(text) for p in list(_PART.finditer(m.group().rstrip(").,;")))[2:]
+        out = [(m.start() + p.start(), m.start() + p.end(), not proof or self._sure([("name", _unslug(p.group()))])) for m in _LINK.finditer(text) for p in list(_PART.finditer(m.group().rstrip(").,;")))[2:]
                if self._subject("name", _unslug(p.group()))]
         pages = list(out)
         words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(a <= m.start() < b for a, b, _ in pages)]
@@ -386,7 +412,7 @@ class DoNotCollect:
                     alone = n == 1 and said.lower() not in _BOAT and text.strip() != phrase
                     if alone and cased and phrase[0].islower():
                         break   # a common word
-                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind) or proof and not self._agreed(named))))
+                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind) or proof and not self._sure([("name", phrase)]))))
                 else:
                     continue
                 step = n
@@ -482,7 +508,10 @@ def load_any() -> DoNotCollect:
     if os.environ.get(ENV, "").strip():
         return load("")
     regions = sorted(p.parent.name for p in fleet_var().glob("[A-Z][A-Z]/do-not-collect.json"))
-    return DoNotCollect({k: v for region in regions for k, v in load(region).keys.items()}) if regions else load("XX")
+    out: dict[str, Entry] = {}
+    for region in regions:
+        out.update({k: _joined(out.get(k), v) for k, v in load(region).keys.items()})
+    return DoNotCollect(out) if regions else load("XX")
 
 
 _CURRENT: dict[Path, tuple[tuple, DoNotCollect]] = {}
@@ -510,13 +539,15 @@ def _locked(path: Path) -> Iterator[None]:
         yield
 
 
-def add(region: str, keys: Mapping[str, Iterable[Any]], var: Path | None = None) -> dict[str, Entry]:
-    """Add keys to the box's copy (0600), which only ever grows; the whole copy. Whether a key is confirmed is what was said last."""
+def add(region: str, keys: Mapping[str, Iterable[Any]], var: Path | None = None, whole: bool = False) -> dict[str, Entry]:
+    """Join keys with the box's copy (0600), which only ever grows, in keys and in the boats of each; the whole copy. Whether a key is confirmed
+    is what was said last. ``whole``: this is the Worker's whole list, so what it lacks nobody has confirmed."""
     from .ingest import _atomic_output
     path = list_path(region, var)
     with _locked(path):
         mine = _parse(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else {}
-        merged = {**mine, **{k: _entry(v) for k, v in keys.items()}}
+        said = {k: _entry(v) for k, v in keys.items()}
+        merged = {k: _joined(mine.get(k), said.get(k)) if whole or k in said else mine[k] for k in {**mine, **said}}
         if merged != mine or not path.is_file():
             with _atomic_output(path, lambda fd: os.fdopen(fd, "w", encoding="utf-8")) as handle:
                 json.dump({"schema_version": SCHEMA_VERSION, "keys": {k: list(v) for k, v in sorted(merged.items())}}, handle)
@@ -602,12 +633,14 @@ def guard(cache: Any, region: str) -> Any:
 def sync(region: str, worker: Any, var: Path | None = None) -> tuple[DoNotCollect, list[dict]]:
     """Join the Worker's list and the box's copy, both ways; the list and the open erase jobs.
 
-    Keys are only ever added: after a restore the database has fewer than the box, and the box's are the right ones. Which are confirmed only the
-    Worker's list says, so what it lacks is not."""
+    Keys, and the boats of a key, are only ever added: after a restore the database has fewer than the box, and the box's are the right ones. Which
+    are confirmed only the Worker's list says, so what it lacks is not, and it is sent back without a word on that."""
     reply = worker.get("do-not-collect")
     theirs = _parse(reply)
-    missing = {k: list(v[:2]) for k, v in add(region, theirs, var).items() if k not in theirs}
-    keys = add(region, missing, var)
+    keys, missing = add(region, theirs, var, whole=True), {}
+    for k, entry in keys.items():
+        if lacks := [s for s in _boats(entry) if k not in theirs or s not in _boats(theirs[k])]:
+            missing[k] = [entry[0], lacks[0], *([False, dict.fromkeys(lacks[1:], 0)] if lacks[1:] else [])]
     if missing:
         worker.post("do-not-collect", {"keys": missing})
     return DoNotCollect(keys), list(reply.get("open") or [])

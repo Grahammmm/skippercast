@@ -478,7 +478,7 @@ export const fleetTripReports=sqliteTable('fleet_trip_reports',{
 // What recognises an erased boat, so no collector stores it again (server/fleet/do-not-collect.ts).
 // key is sha256('do-not-collect|<kind>|<value>'); kind vessel, doc, reg, hin, mmsi, cs, name or
 // operator; subject is a random id that ties one boat's keys together and appears nowhere else.
-// confirmed: a person said that this number or name is only this boat's, so an erase may go by it.
+// confirmed: a person said that this number or name is only this boat's, so an erase may go by it when all of `others` say so too.
 // others: JSON {subject: 1 or 0}, the other erased boats that have it too, each with the answer of its own erase.
 // No plain name or number, no date and no link to fleet_erasures.
 export const fleetDoNotCollect=sqliteTable('fleet_do_not_collect',{
@@ -495,7 +495,8 @@ export const fleetErasures=sqliteTable('fleet_erasures',{
 
 // One row per store outside the fleet tables, with its deadline and its receipt (done_at, removed_n).
 // detail_json holds only what is still to do: storage keys, the regions whose collectors have not signed, or what finds the boat in a record
-// under a legal demand or by a number nobody has confirmed yet. It is cleared with the receipt.
+// under a legal demand or by a number nobody has confirmed yet. It is cleared with the receipt,
+// but for the hashes of numbers that another boat had too (`shared`).
 export const fleetErasureJobs=sqliteTable('fleet_erasure_jobs',{
   erasureId:text('erasure_id').notNull(),store:text('store').notNull(),dueAt:text('due_at').notNull(),
   doneAt:text('done_at'),removedN:integer('removed_n'),detailJson:text('detail_json'),
