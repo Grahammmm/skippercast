@@ -1,36 +1,36 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -354,7 +354,28 @@
+@@ -2,7 +2,7 @@
+ // and service harbor can be four different places. No device location needed.
+ import {symbol} from './picker.js';
+ import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName} from './ui.js';
+-import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook} from './day.js';
++import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings} from './day.js';
+ import {coastArt,languageSwitch} from './places.js';
+ import * as styleGuide from './conditions.js';
+ import {tideReference} from './source-links.js';
+@@ -354,7 +354,19 @@
        <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
 -let last;
 +let last,known,again,back=0;
-+// Only a newer, complete check of its zone lifts a notice, whatever order the
-+// answers arrive in. A zone NWS did not answer for, or one that cannot be read,
-+// keeps the notices already known and stays unchecked. So does a failed read.
-+const sameNotice=(a,b)=>['name','from','until','expires'].every(key=>a?.[key]===b?.[key]);
-+function keepLand(pack,held,copy){
-+  const zones=list=>(Array.isArray(list)?list:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
-+  const now=zones(pack.shore).map(z=>copy?{...z,checked:null,seen:z.checked}:z),old=zones(held?.shore);
-+  const time=z=>z.checked||z.seen||0;
-+  const join=z=>{
-+    const prior=old.find(o=>o.zone===z.zone);
-+    if(!prior || z.checked>time(prior))return z;
-+    // A copy saved on the phone is no check: it can add a notice, and lifts none.
-+    if(copy && z.seen<time(prior))return {...prior,checked:null,seen:time(prior)};
-+    // The same check again. Two of one second that differ are no all-clear.
-+    const within=(a,b)=>a.events.every(e=>e.until<=nowSec() || b.events.some(n=>sameNotice(n,e)));
-+    if(z.checked && z.checked===prior.checked && within(prior,z) && within(z,prior))return z;
-+    if(z.checked && prior.checked>z.checked)return prior;
-+    return {...z,checked:null,seen:Math.max(time(z),time(prior)),events:[...z.events,...prior.events.filter(e=>!z.events.some(n=>sameNotice(n,e)))]};
-+  };
-+  return {...pack,shore:[...now.map(join),...old.filter(o=>!now.some(z=>z.zone===o.zone)).map(z=>({...z,checked:null,seen:time(z)}))]};
++// The notices last known on land, by the rule of the other plans: only a newer,
++// complete check of its zone lifts one. A failed read or a copy saved on the
++// phone is no check: it can add a notice and lifts none. Nor is an answer from
++// before it, or a second one of the same time that says more.
++function keepLand(region,shore,missed){
++  const old=known?.id===region?known.shore:[],pack=list=>({id:region,zones:[],shore:list});
++  const mark=(list,when)=>list.map(z=>when(z)?{...z,checked:null,seen:z.checked||z.seen}:z);
++  const zones=(Array.isArray(shore)?shore:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
++  const key=e=>[e.name,e.from,e.until,e.expires].join(),more=(z,o)=>z.events.some(e=>!o.events.some(n=>key(n)===key(e)));
++  const next=mark(zones,z=>missed || old.some(o=>o.zone===z.zone && (o.checked?z.checked===o.checked && more(z,o):z.checked<=o.seen)));
++  known=pack(mark(keepWarnings(pack(next),pack(old),nowSec()).shore,()=>missed));
 +}
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -404,19 +425,35 @@
+@@ -404,19 +416,31 @@
    if(!area || !mode || trip.choosing)return;
    // Never hold the page for the reasons.
    const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
@@ -63,26 +63,22 @@
 +    learn(answer);
 +    return answer && {...answer,pack:{...answer.pack,shore:known.shore}};
 +  };
-+  const learn=answer=>{
-+    if(answer)known=keepLand(answer.pack,known?.id===spot.region?known:null,answer.cached);
-+    else missedLand();
-+  };
-+  const missedLand=()=>known?.id===spot.region?known=keepLand({...known,shore:[]},known):undefined;
-+  const unread=()=>!known?.shore?.length || known.shore.some(z=>!z.checked);
++  const learn=answer=>keepLand(spot.region,answer?.pack.shore,!answer || answer.cached);
++  const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked);
 +  response=hold(response);
    let lastView='',facilities,scored;
    const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
    const planner=dive?.planner(trip,load,()=>paint()) || kayak;
-@@ -430,7 +467,7 @@
+@@ -430,7 +454,7 @@
      const services=limited?'':access(trip,result);
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
 -    const planned=planner?.render(result,now,offline);
-+    const planned=planner?.render(result,now,offline,response?.pack,response?.pack || missedLand());
++    const planned=planner?.render(result,now,offline,response?.pack,response?.pack || known);
      const read=()=>readings(trip,result,offline,!response,entry),cards=read();
      scored={read,text:String(cards)};
      const view=String(html`${selector(trip,now,result)}
-@@ -489,5 +526,26 @@
+@@ -489,5 +513,26 @@
      }
      if(past)window.scrollBy(0,plan.offsetHeight-height);
    });
@@ -182,7 +178,7 @@
        <p><strong>${tr('Current')}</strong> · <span data-current-flow>${flowText(flow,now)}</span></p>
 --- a/spanish.js
 +++ b/spanish.js
-@@ -992,6 +992,7 @@
+@@ -994,6 +994,7 @@
    "Offshore wind unknown": "Se desconoce si hay viento de tierra hacia el mar",
    "Offshore wind · none indicated": "Viento de tierra hacia el mar · sin indicios",
    "Alert overlaps the trip or return hour. Recheck with": "La alerta coincide con la salida o la hora de regreso. Vuelve a consultar al",

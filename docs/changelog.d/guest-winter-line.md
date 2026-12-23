@@ -1,0 +1,1 @@
+- From January 1 the front page says only rockfish and lingcod are closed to boats through March 31, and sends people to CDFW for cabezon and greenlings. The line is now in Spanish too.

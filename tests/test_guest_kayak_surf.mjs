@@ -302,6 +302,17 @@ test('a copy saved on the phone names a newer notice while the plan is open, and
     const old = top((await tick(23, {copy: later(posted, 6)})).html);
     assert.doesNotMatch(old, /Coastal Flood Advisory/); assert.ok(old.includes(unchecked));
   }});
+  // The phone may have saved an incomplete answer: a zone without a check, its notices, and the time they were seen.
+  const incomplete = (data, minutes) => { const copy = later(data, minutes); return {copy: {...copy, shore: copy.shore.map(z => ({...z, checked: null, seen: z.checked}))}}; };
+  await plan(t, 'after', incomplete(posted, 5), {later: async tick => {
+    const notice = top((await tick(6.1, later(clear, 4))).html);
+    assert.match(notice, /Coastal Flood Advisory/, 'an all-clear older than the notice'); assert.ok(notice.includes(unchecked));
+    assert.equal(top((await tick(7.2, later(clear, 7))).html), '');
+  }});
+  await plan(t, 'after', clear, {later: async tick => {
+    const notice = top((await tick(10, incomplete(posted, 5))).html);
+    assert.match(notice, /Coastal Flood Advisory/, 'newer than the check'); assert.ok(notice.includes(unchecked));
+  }});
   // Nothing at all at first, then a copy.
   await plan(t, 'after', Error('offline'), {later: async tick => {
     const notice = top((await tick(1.1, {copy: later(posted, 0)})).html);
