@@ -10,7 +10,8 @@ import {airAlert} from '../packages/coast/src/alert-order.ts';
 import {buildDaily} from '../packages/coast/src/daily.ts';
 import {slo} from '../packages/coast/src/counties.ts';
 import {buildCoastBrief, buildRegionalBrief, regionalReport} from '../web/brief/model.ts';
-import {boatVerdict, profileVerdict as graded} from '../web/brief/verdict.ts';
+import {boatVerdict, noticesUntil, profileVerdict as graded} from '../web/brief/verdict.ts';
+import {verdictCopy} from '../web/brief/verdict-copy.ts';
 import {landAlerts as shown, landReading, loadLandAlerts, readLandIfDue, LAND_READ_MS, LAND_RETRY_MS} from '../web/land-alerts.ts';
 import {profile as profileSignal, region as regionSignal} from '../web/state.ts';
 
@@ -168,6 +169,33 @@ test('two notices of one name on a day are both said, the earlier one with its e
     assert.ok(both.startsWith(`${HSA} in effect now, until Wed 10 am. ${HSA} from 11 am. `), `${profile}: ${both}`);
     const one = say([zone(hour(15), hour(18)), {...zone(hour(14), hour(20)), zone: 'CAZ346'}]);
     assert.ok(one.startsWith(`${HSA} in effect. `) && !one.includes('until'), `${profile}: ${one}`);
+  }
+});
+
+test('two notices of one name with a gap between them stay two, also for the lead that answers for tomorrow', () => {
+  const at = text => Date.parse(text) / 1000, zone = (id, from, until, now) => ({...clear.zones[0], zone: id, checked: now / 1000 - 60, events: [{name: HSA, from: at(from), until: at(until), expires: at(until)}]});
+  const eight = new Date('2026-12-23T16:00:00Z'), c = verdictCopy('en');
+  for (const profile of BEACH) {
+    // 8 am: 7 to 9 am and 11 am to noon, asked about 1 pm.
+    const gap = regional(profile, {zones: [zone('CAZ529', '2026-12-23T15:00:00Z', '2026-12-23T17:00:00Z', eight), zone('CAZ530', '2026-12-23T19:00:00Z', '2026-12-23T20:00:00Z', eight)], failed: false}, {at: Date.parse('2026-12-23T21:00:00Z'), now: eight}).verdict;
+    assert.ok(gap.limit.startsWith(`${HSA} in effect now, until Wed 9 am. ${HSA} from Wed 11 am until Wed noon. `), `${profile}: ${gap.limit}`);
+    // Asked about 8 am itself, the first still gives its end, because the second comes after a gap.
+    const both = regional(profile, {zones: [zone('CAZ529', '2026-12-23T15:00:00Z', '2026-12-23T17:00:00Z', eight), zone('CAZ530', '2026-12-23T19:00:00Z', '2026-12-23T20:00:00Z', eight)], failed: false}, {at: eight.getTime(), now: eight}).verdict;
+    assert.ok(both.limit.startsWith(`${HSA} in effect now, until Wed 9 am. ${HSA} from 11 am. `), `${profile}: ${both.limit}`);
+    // Touching hours are one notice.
+    const joined = regional(profile, {zones: [zone('CAZ529', '2026-12-23T15:00:00Z', '2026-12-23T17:00:00Z', eight), zone('CAZ530', '2026-12-23T17:00:00Z', '2026-12-23T20:00:00Z', eight)], failed: false}, {at: Date.parse('2026-12-23T21:00:00Z'), now: eight}).verdict;
+    assert.ok(joined.limit.startsWith(`${HSA} in effect now, until Wed noon. `), `${profile}: ${joined.limit}`);
+    // Now, Tuesday 1:28 pm: one until 10 pm, another tomorrow from 8 am. The lead answers for tomorrow.
+    const until = (tonight, morning) => {
+      const land = {zones: [zone('CAZ529', '2026-12-22T18:00:00Z', tonight, NOW), zone('CAZ530', morning, '2026-12-23T23:00:00Z', NOW)], failed: false};
+      const lead = regional(profile, land, {at: Date.parse('2026-12-23T15:00:00Z')});
+      return [noticesUntil(regional(profile, land).brief, lead.brief, NOW.getTime(), TZ, c), lead.verdict.limit];
+    };
+    const [first, then] = until('2026-12-23T06:00:00Z', '2026-12-23T16:00:00Z');
+    assert.equal(first, `${HSA} in effect now, until Tue 10 pm.`, profile); assert.ok(then.startsWith(`${HSA} from 8 am. `), then);
+    // One that is still up tomorrow is said once, by the lead.
+    const [none, up] = until('2026-12-24T06:00:00Z', '2026-12-23T16:00:00Z');
+    assert.equal(none, '', profile); assert.ok(up.startsWith(`${HSA} in effect. `), up);
   }
 });
 

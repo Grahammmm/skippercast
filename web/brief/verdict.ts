@@ -215,19 +215,45 @@ function alertSentence(alerts: Brief['alerts'], nowMs: number, tz: string, c: Ve
   return `${c.alertFrom(lead.event, c.clock(hazardStartMs(lead), tz))} ${current ? c.alert(current.event, limit) : limit}`;
 }
 
-/** K-23: every surf, beach and coastal flood notice on `brief`'s day by name (one that is over by the hour asked about with its end), then a check that is missing; '' when neither. */
-export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> & Partial<Pick<Brief, 'over'>>, nowMs: number, tz: string, c: VerdictCopy): string {
-  const starts = new Map<string, number>();
-  // An unreadable start counts as in effect. Two zones can carry one notice: the earlier start stands for both.
-  for (const a of brief.alerts) if (beachAlert(a.event)) starts.set(a.event, Math.min(starts.get(a.event) ?? Infinity, hazardStartMs(a) || -Infinity));
-  const named = [...starts].map(([event, from]) => (from > nowMs ? c.alertFrom(event, (local(from, tz).date === brief.date ? c.clock : c.dayClock)(from, tz)) : c.alert(event, '')).trim());
-  const ended = new Map<string, {from: number; end: number}>();
-  // One with the name of a notice that goes on is said too, unless that one began no later.
-  for (const a of brief.over ?? []) if (!(starts.get(a.event)! <= hazardStartMs(a))) {
-    const had = ended.get(a.event);
-    ended.set(a.event, {from: Math.min(had?.from ?? Infinity, hazardStartMs(a) || -Infinity), end: Math.max(had?.end ?? -Infinity, hazardEndMs(a))});
+/**
+ * K-23: the hours each beach notice covers, by name. Two zones' notices of one name are joined where they overlap or touch and stay
+ * apart where there is a gap. `on`: it goes on past the hour asked about. An unreadable start or end counts as in effect.
+ */
+export function noticeSpans(alerts: Brief['alerts'], over: Brief['alerts'] = []): Map<string, {from: number; end: number; on: boolean}[]> {
+  const spans: ReturnType<typeof noticeSpans> = new Map();
+  for (const [list, on] of [[over, false], [alerts, true]] as const) for (const a of list) if (beachAlert(a.event)) {
+    const from = hazardStartMs(a), end = hazardEndMs(a);
+    spans.set(a.event, [...spans.get(a.event) ?? [], {from: Number.isNaN(from) ? -Infinity : from, end: Number.isNaN(end) ? Infinity : end, on}]);
   }
-  return [...[...ended].map(([event, {from, end}]) => (from > nowMs ? c.alertSpan(event, from, end, tz) : c.alertNow(event, end, tz)).trim()), ...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
+  for (const [event, list] of spans) {
+    const joined: typeof list = [];
+    for (const span of list.sort((a, b) => a.from - b.from)) {
+      const last = joined.at(-1);
+      if (last && span.from <= last.end) Object.assign(last, {end: Math.max(last.end, span.end), on: last.on || span.on});
+      else joined.push(span);
+    }
+    spans.set(event, joined);
+  }
+  return spans;
+}
+
+/** K-23: every surf, beach and coastal flood notice on `brief`'s day by name (with its end when it is over by the hour asked about, or another of its name follows), then a check that is missing; '' when neither. */
+export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> & Partial<Pick<Brief, 'over'>>, nowMs: number, tz: string, c: VerdictCopy): string {
+  const named = [...noticeSpans(brief.alerts, brief.over)].flatMap(([event, list]) => list.map(({from, end, on}, i) => {
+    const ends = Number.isFinite(end) && (!on || i < list.length - 1);
+    if (from > nowMs) return ends ? c.alertSpan(event, from, end, tz) : c.alertFrom(event, (local(from, tz).date === brief.date ? c.clock : c.dayClock)(from, tz));
+    return (ends ? c.alertNow(event, end, tz) : c.alert(event, '')).trim();
+  }));
+  return [...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
+}
+
+/** K-23: the beach notices in force now, each with its end, that `lead`, the answer for a later day, does not say are in effect; '' when there is none. */
+export function noticesUntil(today: Pick<Brief, 'alerts'>, lead: Pick<Brief, 'alerts'> & Partial<Pick<Brief, 'over'>>, nowMs: number, tz: string, c: VerdictCopy): string {
+  const said = noticeSpans(lead.alerts, lead.over);
+  return [...noticeSpans(today.alerts)].flatMap(([event, list]) => {
+    const now = list.find(span => !(span.from > nowMs) && span.end > nowMs);
+    return now && Number.isFinite(now.end) && !said.get(event)?.some(span => !(span.from > nowMs)) ? [c.alertNow(event, now.end, tz)] : [];
+  }).join(' ');
 }
 
 /** The boat verdict from the comfort score over the regional forecast, for `boat`'s factors (the reference boat by default). */

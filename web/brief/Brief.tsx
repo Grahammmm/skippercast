@@ -17,8 +17,6 @@ import {createVerdictLoad, type ForecastSlot, type InputSet, type Source, type V
 import type {ComponentChildren} from 'preact';
 import {batch, effect, signal} from '@preact/signals';
 import {counties} from '../../packages/coast/src/counties.ts';
-import {beachAlert} from '../../packages/coast/src/alert-order.ts';
-import {hazardEndMs, hazardStartMs} from '../../packages/coast/src/alert-window.ts';
 import {dateKey} from '../../packages/coast/src/daily.ts';
 import type {Report} from '../../packages/coast/src/types.ts';
 import {coastBinding, coastData, coastReport, coastStatus, type CoastData} from '../coast-data.ts';
@@ -46,7 +44,7 @@ import {tideSelection} from '../tide-selection.ts';
 import {withTideSelection} from '../tide-stations.ts';
 import {isBarReason, verdictCopy, windowCopy} from './verdict-copy.ts';
 import {units} from '../unit-choice.ts';
-import {beachNotices, briefVerdict, clockText, feedReader, type BriefVerdict} from './verdict.ts';
+import {beachNotices, briefVerdict, clockText, feedReader, noticesUntil, type BriefVerdict} from './verdict.ts';
 import {loadSkill, skillFile, skillLine, skillSummary} from './skill.ts';
 import {activeBoatFactors, savedBoat} from '../../dist/boat-handling.js';
 import {boatBasisName, boatRangeNote, REFERENCE_BOAT_NAME, type SavedBoatLike} from '../boat-range.ts';
@@ -727,9 +725,9 @@ function selectSnapshot(): Selected {
  */
 function noticesNow(sources: BriefSources, lead: BriefModel | null, now: Date, lang: Language): string {
   if (!lead || sources.profile === 'boat' || hour.value !== null) return '';
-  const tz = sources.info?.timezone ?? DEFAULT_ZONE, ms = now.getTime(), later = new Set(lead.alerts.map(a => a.event)), c = verdictCopy(lang);
-  const over = (briefFrom({...sources, hour: null}, now)?.alerts ?? []).filter(a => beachAlert(a.event) && !later.has(a.event) && !(hazardStartMs(a) > ms) && Number.isFinite(hazardEndMs(a)));
-  return [...new Map(over.map(a => [a.event, a])).values()].map(a => `${c.alertNow(a.event, hazardEndMs(a), tz)} `).join('');
+  const today = briefFrom({...sources, hour: null}, now);
+  const said = today ? noticesUntil(today, lead, now.getTime(), sources.info?.timezone ?? DEFAULT_ZONE, verdictCopy(lang)) : '';
+  return said && `${said} `;
 }
 
 /** The brief and verdict one snapshot gives for the hour `selected` (undefined: the lead's hour). */
