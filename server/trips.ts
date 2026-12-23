@@ -562,21 +562,37 @@ async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult
 }
 
 /**
- * One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check). The first page reads the bar report. Behind the last one come
- * the watches that members have stopped.
+ * A Worker run may make 50 D1 queries on the free plan. An owner with one trip and one phone costs up to 10 when there is news, a run of the queue
+ * itself up to 4, one started by hand up to 6 (`used`: its request, prune, and the look for stopped watches).
+ */
+const RUN_QUERIES=50,TRIP_QUERIES=10,PHONE_QUERIES=4,JOB_QUERIES=6;
+/** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
+export function counted(env:Env,used=0):{env:Env;room:(phones:number)=>boolean;spare:(phones:number)=>boolean}{
+  const DB=env.DB;let begun=false;
+  const counting=DB&&{prepare:(query:string)=>{used++;return DB.prepare(query);},batch:(list:D1PreparedStatement[])=>{used-=list.length-1;return DB.batch(list);}} as D1Database;
+  return {env:{...env,DB:counting},room:phones=>{const fits=!begun||used+TRIP_QUERIES+PHONE_QUERIES*phones<=RUN_QUERIES;begun=true;return fits;},
+    spare:phones=>used+1+PHONE_QUERIES*phones<=RUN_QUERIES};
+}
+
+/**
+ * One page of 25 due trips after `cursor` (the manual and fallback path: POST /api/jobs/check), or as many as the run has room for once there are members:
+ * their trips cost more. The first page reads the bar report. Behind the last one come the watches that members have stopped.
  */
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const now=Date.now(),behind=/^stopped:(\d+)$/.exec(cursor);if(behind)return checkStopped(env,Number(behind[1]),now);
+  const run=plugs.memberOf?counted(env,JOB_QUERIES):null;if(run)env=run.env;
   if(!cursor)await refreshBarReport(env,now);
-  const feeds:FeedCache=new Map(),trips=await readingStop<TripRow>(env,feeds,db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)));
-  const results=[],watches=new Map<string,Watch|null>();
+  const feeds:FeedCache=new Map(),trips=await readingStop<TripRow&{phones?:number}>(env,feeds,db(env).prepare(`SELECT *${run?',(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones':''} FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)));
+  const results=[],done:TripRow[]=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
+    if(run&&!run.room((trip.phones??0)*(trip.final_delivered_at||trip.date>utcDay(now)?1:2)))break;
+    done.push(trip);
     if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     const watch=watches.get(trip.owner);if(watch&&!watch.sends)await watch.look(trip);
     results.push(await (watch?.sends?watch.check(trip):checkTrip(env,trip,now,feeds)));
   }
   await prune(env,now);
-  return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
+  return {...tally(done,results),next_cursor:done.length<trips.length||trips.length===25?done.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
 }
 
 /**

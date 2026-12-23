@@ -6,7 +6,7 @@ import {bars, HOUR, MINUTE, notice, TICK} from './helpers/trip-clock.mjs';
 import {pacific, FRI, DAY, SUN, ZONE, OWN, AVILA, SAYS, issued, world, call} from './helpers/trip-world.mjs';
 
 const {plugs} = await import('../server/trip-plugs.ts');
-const {checkOwnerTrips} = await import('../server/trips.ts');
+const {checkOwnerTrips, checkTrips} = await import('../server/trips.ts');
 const {app} = await import('../server/app.ts');
 const {tripPageLink} = await import('../server/trip-page.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
@@ -174,5 +174,20 @@ test('the withdrawal goes by each of his ways until that one has accepted it, an
   await t.test('a promise whose answer never came, taken back after more than half an hour', async t => {
     const s = world(t, pacific(FRI, 12), {pat: {channels: ['email']}}); s.boat('pat', AVILA, [8, 14], SUN); const env = {...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { if (list.some(q => /^UPDATE trip_message/.test(q.query))) throw Error('stopped'); return s.env.DB.batch(list); }}};
     await assert.rejects(checkOwnerTrips(env, 'pat', s.now)); assert.equal(s.sent.length, 1); s.set(s.now + HOUR); s.stop(); await s.tick(); assert.ok(s.kinds('pat').includes('withdrawn'));
+  });
+});
+
+test('the check started by hand: many trips of members at their launch hour, page by page, within the database calls of a run, and each is looked at', async t => {
+  for (const [name, channels] of [['ways that can send', ['push', 'email', 'text']], ['no way that can', ['email']]]) await t.test(name, async t => {
+    const owners = Array.from({length: 24}, (_, i) => `m${String(i).padStart(2, '0')}`), s = world(t, pacific(DAY, 5, 45), Object.fromEntries([...owners, 'zoe'].filter(o => o !== 'zoe').map(o => [o, {channels}])));
+    if (channels.length === 1) plugs.email = null;
+    for (const owner of [...owners, 'zoe']) s.boat(owner, AVILA);
+    s.set(pacific(DAY, 6, 1)); const pages = []; let cursor = '', checked = 0;
+    do {
+      let calls = 0; const DB = {prepare: q => { calls++; return s.env.DB.prepare(q); }, batch: list => { calls -= list.length - 1; return s.env.DB.batch(list); }};
+      const page = await checkTrips({...s.env, DB}, cursor); pages.push(calls); checked += page.checked; cursor = page.next_cursor; assert.ok(pages.length < 40, 'it gets further');
+    } while (cursor);
+    assert.ok(Math.max(...pages) <= 46, `database calls of each page: ${pages}`); assert.equal(checked, 25);
+    assert.deepEqual(s.sql.prepare("SELECT DISTINCT trip_id FROM safety_check WHERE which='launch' ORDER BY trip_id").all().map(r => r.trip_id).length, 24, 'each member\'s trip had its launch check');
   });
 });

@@ -17,7 +17,7 @@
 // stable ids (server/trips.ts), so a re-delivered message, the manual job and the
 // queue can overlap without a second notification.
 import {refreshBarReport} from './bar-report-read.ts';
-import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
+import {checkOwnerTrips, counted, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache, OwnerPage} from './trips.ts';
 import {db} from './http.ts';
 import type {Env} from './env.ts';
@@ -27,12 +27,8 @@ export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
 /** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
 export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
 
-/**
- * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
- * phone costs up to 10 when there is news, the run itself up to 4. Trips that may not fit go on in a new message, from the trip where this run stopped.
- */
+/** A run takes one message (scripts/wrangler_config.mjs). Trips that may not fit (`counted` in trips.ts) go on in a new message, from the trip where this run stopped. */
 export const OWNERS_PER_MESSAGE = 4;
-const RUN_QUERIES = 50, TRIP_QUERIES = 10, PHONE_QUERIES = 4;
 export const TRIES = 4;             // checks of one owner in a quarter hour: the first, and max_retries more
 export const SEND_BATCH = 100;      // Queues accepts at most 100 messages per sendBatch
 export const OWNER_PAGE = 500;      // owners read from D1 per query
@@ -74,14 +70,6 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 }
 
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
-
-/** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
-function counted(env: Env): {env: Env; room: (phones: number) => boolean; spare: (phones: number) => boolean} {
-  const DB = env.DB; let used = 0, begun = false;
-  const counting = DB && {prepare: (query: string) => { used++; return DB.prepare(query); }, batch: (list: D1PreparedStatement[]) => { used -= list.length - 1; return DB.batch(list); }} as D1Database;
-  return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; },
-    spare: phones => used + 1 + PHONE_QUERIES * phones <= RUN_QUERIES};
-}
 
 const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
 const waitSeconds = (attempt: number) => Math.min(300, 30 * attempt);
