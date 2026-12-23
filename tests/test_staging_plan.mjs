@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
 import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
-import {APPROVED, approve, counter, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
+import {APPROVED, approve, computing, counter, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
 const COMMIT = 'a'.repeat(40), ID = '12345678-1234-1234-1234-123456789abc', ACCOUNT = 'b'.repeat(32);
@@ -192,6 +192,18 @@ test("the count of operations is null when this key may not see it, and never re
   const rows = [{sum: {requests: 1}, dimensions: {actionType: 'GetObject'}}], answer = list => ({data: {viewer: {accounts: list}}});
   assert.deepEqual(await from(answer([{r2OperationsAdaptiveGroups: rows}])), rows);
   for (const [body, status] of [[answer([])], [answer([{r2OperationsAdaptiveGroups: []}])], [{data: null, errors: [{message: 'private'}]}], [answer([{r2OperationsAdaptiveGroups: rows}]), 403]]) assert.equal(await from(body, status), null);
+});
+
+test('the computing time is told in milliseconds, and a key that may not read it stops nothing', async () => {
+  const day = Date.parse('2026-12-23T08:00:00Z'), told = (first, second) => computing(ACCOUNT, 'made-up-token', async (url, {body}) => {
+    const {query, variables} = JSON.parse(body); assert.deepEqual(variables, {account: ACCOUNT, since: '2026-12-22T08:00:00.000Z', name: WORKER});
+    const accounts = query.includes('workersInvocationsScheduled') ? second : first; return Response.json(accounts ? {data: {viewer: {accounts: [accounts]}}} : {data: null, errors: [{message: `private ${ACCOUNT}`}]});
+  }, day);
+  const calls = {workersInvocationsAdaptive: [{sum: {requests: 40}, quantiles: {cpuTimeP50: 2100, cpuTimeP99: 48_300}, dimensions: {status: 'success'}}, {sum: {requests: 2}, quantiles: {}, dimensions: {status: 'exceededResources'}}]};
+  assert.equal(await told(calls, {workersInvocationsScheduled: [{status: 'success', cpuTimeUs: 9000}, {status: 'exceededCpu', cpuTimeUs: 41_000}, {status: 'success', cpuTimeUs: 8000}]}),
+    'Computing, all calls of the last day: success: 40, half under 2.1 ms, 99 of 100 under 48.3 ms; exceededResources: 2, half under unknown, 99 of 100 under unknown\nThe timer: 3 runs, 1 not successful, middle 9.0 ms, longest 41.0 ms');
+  assert.equal(await told({workersInvocationsAdaptive: []}, {workersInvocationsScheduled: []}), 'Computing, all calls of the last day: none counted yet\nThe timer: 0 runs, 0 not successful');
+  assert.equal(await told(null, null), 'Computing: this key may not read the calls\nThe timer: this key may not read its runs');
 });
 
 test('refused: another ceiling on R2 reads', () => refused(c => { c.vars.COST_CEILING_R2_READS_PER_DAY = '300000'; }, /R2 reads stop at 100000 a day/));

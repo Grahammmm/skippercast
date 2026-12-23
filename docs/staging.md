@@ -41,10 +41,12 @@ These steps need the test account and its keys.
 7. Follow the run named **Deploy the staging copy**: `gh run list --repo Grahammmm/skippercast --workflow deploy-staging.yml --limit 1`. It ends green only when the address answers with that commit.
 8. Get the address from the test account's dashboard, under **Workers & Pages**, `skippercast-staging`. The job log hides it, because the log is public.
 
-Then prove the two things only a real account can show:
+After the read-back every run proves the two things only a real account can show (`scripts/staging/prove.mjs`):
 
-- **A trip saved on staging never appears on the live site.** Make a passkey on staging, save a trip, and find it in the staging database (test account's dashboard, **D1**, `skippercast-staging`, table `trips`). On skippercast.com, `/api/trips` must not list it. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
-- **Staging reads the live forecast but can't publish to it.** Compare `run_id` in `/feeds/conditions/latest.json` on both addresses within the same minute. Then, in the staging bucket, upload a made-up `conditions/latest.json` and the switch `staging/test-feeds-on`: within a minute staging shows it and skippercast.com doesn't. Delete both afterward.
+- **A trip saved on staging never appears on the live site.** It makes a person with a passkey on staging, saves a trip, finds it there, and asks the live site for that person's trips: the answer must be 401. Then it deletes the person. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
+- **Staging reads the live forecast but can't publish to it.** It puts the live forecast with a made-up `run_id` and the switch `staging/test-feeds-on` in the staging bucket, waits until staging shows it, and checks that skippercast.com doesn't. Then it deletes both and waits for the live forecast.
+
+The last step prints how long the calls compute. The free plan allows 10 ms for each request.
 
 ### If the first deploy stops
 
@@ -58,6 +60,7 @@ Then prove the two things only a real account can show:
 | "this isn't the approved test account" | The stored key opens another account than the one that was approved. Stop. Nothing was made. |
 | "R2 is at ...% of its free month" | Delete test files in the staging bucket, or wait for the next month. Don't raise the limit: above the free month it costs money. |
 | "its forecast didn't come from the live site" | An older made-up answer is still in a cache. Wait ten minutes and run again. If it says so again, look at the `ETag` of `/feeds/conditions/latest.json`: without a mark, the wrapper isn't in front of the app. |
+| "Staging proof: ..." | The new version is up, but a proof failed. Read the sentence. If it says that the live site shows the made-up forecast, stop everything and look at once. |
 | "made-up feeds are switched on" | Delete `staging/test-feeds-on` in the staging bucket, wait a minute and run again. |
 | "its forecast isn't the live site's" | Staging can't read the live feed, or the live site was publishing just then. Run again. |
 | "this isn't the test account", "this is the live account" | The stored key opens the wrong account. Stop. Nothing was made. Its owner stores the right one. |

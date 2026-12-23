@@ -54,7 +54,7 @@ def test_no_other_workflow_reads_the_test_keys():
 
 def test_the_install_the_build_and_the_checkout_never_hold_a_key():
     assert 'env' not in WORKFLOW and JOB['env'] == {'WRANGLER_SEND_METRICS': 'false'}
-    for text in ('actions/checkout', 'pnpm install', 'pnpm build', 'install.sh', '--dry-run', 'read_back.sh'):
+    for text in ('actions/checkout', 'pnpm install', 'pnpm build', 'install.sh', '--dry-run', 'read_back.sh', 'prove.mjs trip', 'prove.mjs plant', 'prove.mjs feed "$SITE" test', 'prove.mjs feed "$SITE" live'):
         step = STEPS[index(text)]
         assert 'secrets.' not in str(step), text
     assert STEPS[index('actions/checkout')]['with'] == {'ref': '${{ github.sha }}', 'persist-credentials': False}
@@ -62,7 +62,8 @@ def test_the_install_the_build_and_the_checkout_never_hold_a_key():
 
 def test_each_guard_comes_before_the_first_write():
     order = [index(text) for text in ('actions/checkout', 'plan.mjs plan "$GITHUB_SHA" 00000000', 'pnpm install',
-                                      '--dry-run', 'account.mjs prepare', 'plan.mjs check', 'migrations apply', 'read_back.sh')]
+                                      '--dry-run', 'account.mjs prepare', 'plan.mjs check', 'migrations apply', 'read_back.sh', 'prove.mjs trip',
+                                      'prove.mjs plant', 'object put', '"$SITE" test', 'object delete', '"$SITE" live')]
     assert order == sorted(order) and len(set(order)) == len(order)
     account = STEPS[index('account.mjs prepare')]['run']
     assert account.index('mjs address') < account.index('mjs usage') < account.index('mjs prepare')
@@ -72,6 +73,17 @@ def test_each_guard_comes_before_the_first_write():
     for line in TEXT.splitlines():
         if '"$WRANGLER"' in line:
             assert '--config wrangler.staging.json' in line, line
+
+
+def test_what_the_proof_puts_in_the_bucket_is_taken_away_and_only_from_the_checked_account():
+    put, away = STEPS[index('object put')], STEPS[index('object delete')]
+    names = re.findall(r'object put (\S+)', put['run'])
+    assert names == ['skippercast-feeds-staging/conditions/latest.json', 'skippercast-feeds-staging/staging/test-feeds-on']
+    assert sorted(re.findall(r'object delete (\S+)', away['run'])) == sorted(names)
+    # After a refused account the step before it never ran, so nothing is deleted there.
+    assert put['id'] == 'plant' and 'if' not in put
+    assert away['if'] == "always() && (steps.plant.outcome == 'success' || steps.plant.outcome == 'failure')"
+    assert [i for i, step in enumerate(STEPS) if 'if' in step] == [index('object delete')]
 
 
 @pytest.mark.parametrize(('have', 'code'), [('true', 0), ('false', 1), ('', 1)])

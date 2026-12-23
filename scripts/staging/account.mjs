@@ -3,6 +3,7 @@
 // makes staging's database, bucket and queues if they are missing. All checks come before the first write.
 //   node scripts/staging/account.mjs usage          stops when R2 is at half of its free month
 //   node scripts/staging/account.mjs prepare        prints the database id (and writes id= to GITHUB_OUTPUT)
+//   node scripts/staging/account.mjs computing      prints how long the Worker's calls compute
 //   node scripts/staging/account.mjs address        prints staging's address (hidden in a public job log)
 // Reads the account and token from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, which the workflow fills
 // from BP_TEST_*. Prints names only.
@@ -44,13 +45,31 @@ const READS = ['HeadBucket', 'HeadObject', 'GetObject', 'UsageSummary', 'GetBuck
 const COSTLESS = ['DeleteObject', 'DeleteBucket', 'AbortMultipartUpload'];
 /** This month's R2 operations by kind, or null when this key may not see them (it needs Account Analytics, read). */
 export function counter(account, token, fetcher = fetch) {
-  const query = 'query($account:string!,$since:Time!){viewer{accounts(filter:{accountTag:$account}){r2OperationsAdaptiveGroups(limit:10000,filter:{datetime_geq:$since}){sum{requests}dimensions{actionType}}}}}';
+  const ask = graph(account, token, fetcher);
   return async since => {
-    const response = await fetcher('https://api.cloudflare.com/client/v4/graphql', {method: 'POST', redirect: 'error',
-      headers: {Authorization: ['Bearer', token].join(' '), 'Content-Type': 'application/json'}, body: JSON.stringify({query, variables: {account, since}})});
-    const answer = await response.json().catch(() => null), rows = answer?.data?.viewer?.accounts?.[0]?.r2OperationsAdaptiveGroups;
-    return response.ok && !answer.errors?.length && rows?.length ? rows : null;
+    const rows = (await ask('$since:Time!', 'r2OperationsAdaptiveGroups(limit:10000,filter:{datetime_geq:$since}){sum{requests}dimensions{actionType}}', {since}))?.r2OperationsAdaptiveGroups;
+    return rows?.length ? rows : null;
   };
+}
+/** One question to Cloudflare's statistics, or null when this key may not see the answer. */
+function graph(account, token, fetcher) {
+  return async (types, fields, variables) => {
+    const response = await fetcher('https://api.cloudflare.com/client/v4/graphql', {method: 'POST', redirect: 'error',
+      headers: {Authorization: ['Bearer', token].join(' '), 'Content-Type': 'application/json'}, body: JSON.stringify({query: `query($account:string!,${types}){viewer{accounts(filter:{accountTag:$account}){${fields}}}}`, variables: {account, ...variables}})});
+    const answer = await response.json().catch(() => null);
+    return response.ok && answer && !answer.errors?.length ? answer.data?.viewer?.accounts?.[0] ?? null : null;
+  };
+}
+/** What the staging Worker computed in the last day: the free plan allows 10 ms for each request. Never a reason to stop. */
+export async function computing(account, token, fetcher = fetch, now = Date.now()) {
+  const ask = graph(account, token, fetcher), variables = {since: new Date(now - 86_400_000).toISOString(), name: WORKER}, types = '$since:Time!,$name:string!', filter = 'filter:{datetime_geq:$since,scriptName:$name}';
+  const ms = us => Number.isFinite(us) ? `${(us / 1000).toFixed(1)} ms` : 'unknown';
+  const all = (await ask(types, `workersInvocationsAdaptive(limit:100,${filter}){sum{requests}quantiles{cpuTimeP50 cpuTimeP99}dimensions{status}}`, variables))?.workersInvocationsAdaptive;
+  const timer = (await ask(types, `workersInvocationsScheduled(limit:200,${filter}){status cpuTimeUs}`, variables))?.workersInvocationsScheduled;
+  const lines = [all ? `Computing, all calls of the last day: ${all.map(r => `${r.dimensions?.status}: ${r.sum?.requests}, half under ${ms(r.quantiles?.cpuTimeP50)}, 99 of 100 under ${ms(r.quantiles?.cpuTimeP99)}`).join('; ') || 'none counted yet'}` : 'Computing: this key may not read the calls'];
+  const times = timer?.map(r => r.cpuTimeUs).filter(Number.isFinite).sort((a, b) => a - b);
+  lines.push(timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
+  return lines.join('\n');
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -104,13 +123,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await approve(keys[0], call, count);
     const output = line => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line + '\n'); else console.log(line); };
     if (command === 'usage') console.log(await usage(call, count));
+    else if (command === 'computing') console.log(await computing(...keys));
     else if (command === 'prepare') output(`id=${await prepare(call)}`);
     else if (command === 'address') {
       const {subdomain} = await inspect(call);
       // The repository's job logs are public and staging's address isn't: GitHub hides it from here on.
       if (process.env.GITHUB_ACTIONS === 'true') console.log(`::add-mask::${subdomain}`);
       output(`site=https://${WORKER}.${subdomain}.workers.dev`);
-    } else refuse('use usage, prepare or address');
+    } else refuse('use usage, computing, prepare or address');
   } catch (error) {
     // Anything but our own sentence could repeat a value, so only its kind is shown.
     console.error(`::error::${error instanceof Refused ? error.message : `Staging stopped: unexpected ${error.name}`}`);

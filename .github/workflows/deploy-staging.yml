@@ -96,3 +96,42 @@ jobs:
         env:
           SITE: ${{ steps.account.outputs.site }}
         run: bash scripts/staging/read_back.sh "$SITE" "$GITHUB_SHA"
+      - name: Prove that a trip saved here never reaches the live site
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs trip "$SITE"
+      - name: Write the live forecast with a made-up run
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs plant "$SITE" made-up-latest.json
+      - name: Put the made-up forecast and its switch in staging's own bucket
+        id: plant
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$WRANGLER" r2 object put skippercast-feeds-staging/conditions/latest.json --file made-up-latest.json --remote --config wrangler.staging.json
+          echo on > made-up-switch
+          "$WRANGLER" r2 object put skippercast-feeds-staging/staging/test-feeds-on --file made-up-switch --remote --config wrangler.staging.json
+      - name: Prove that staging can't publish to the live site
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs feed "$SITE" test
+      # Also when the proof fails. Never when an earlier check stopped the job: then this may be another account.
+      - name: Take the made-up forecast and its switch away again
+        if: always() && (steps.plant.outcome == 'success' || steps.plant.outcome == 'failure')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$WRANGLER" r2 object delete skippercast-feeds-staging/staging/test-feeds-on --remote --config wrangler.staging.json
+          "$WRANGLER" r2 object delete skippercast-feeds-staging/conditions/latest.json --remote --config wrangler.staging.json
+      - name: Read the live forecast back
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs feed "$SITE" live
+      - name: Say how long the calls compute
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/staging/account.mjs computing
