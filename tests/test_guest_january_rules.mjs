@@ -78,3 +78,9 @@ test('crab trap answers still say what to do once the January 2 date has passed'
     assert.match(said, /After that(?: date)?, read CDFW’s latest notice|even after that date|^Not before 8:01/, page);
   }
 });
+
+// Duet #669 fact-check. Ventura County's log shows the San Jon Road warnings of December 10 came down on December 15.
+test('the Ventura guide does not repeat a beach warning the county took down', () => {
+  assert.doesNotMatch(text('ports/ventura'), /San Jon Road/);
+  assert.match(text('ports/ventura'), /water-quality map/);
+});
