@@ -160,12 +160,15 @@
       ]
     },
     "access-vandenberg-maritime": {
-      "name": "Vandenberg Space Force Base maritime danger-zone updates",
-      "url": "https://www.vandenberg.spaceforce.mil/About-Us/Environmental/Vandenberg-SFB-Maritime-Updates/",
+      "name": "Vandenberg offshore danger zones · 33 CFR 334.1130",
+      "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1130",
       "keywords": [
-        "Danger Zone 4",
-        "Vessel Safety Areas"
-      ]
+        "334.1130",
+        "Danger Zone 4"
+      ],
+      "format": "ecfr",
+      "title": 33,
+      "section": "334.1130"
     },
     "mpa-ano-greyhound": {
       "name": "CDFW Año Nuevo SMR and Greyhound Rock SMCA",

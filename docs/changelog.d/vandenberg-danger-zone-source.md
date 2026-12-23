@@ -1,0 +1,1 @@
+- The Vandenberg and Point Conception access notice now cites the federal danger-zone rule (33 CFR 334.1130), which can be checked daily, and says what it says: no stopping or loitering in Danger Zone 4 without permission, and other zones close for launches.

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": "2026-12-22-california-central-age-7408",
-  "reviewed_at": "2026-12-22T17:01:59Z",
+  "revision": "2026-12-22-california-central-vandenberg-age-7408",
+  "reviewed_at": "2026-12-23T05:32:27Z",
   "valid_from": "2026-09-21",
   "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
@@ -14,7 +14,7 @@
       "name": "CDFW Central Region rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
       "approved_content_sha256": "3c17abc8448c7ebdbba886bd54849cd809411f2abe8edcc526062f630e721f74",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Central page updated Dec 18: halibut 5 south of Point Sur, crab season and Jan 2 trap date, salmon closed; matches the cards."
     },
@@ -22,7 +22,7 @@
       "name": "CDFW finfish gear and general rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "approved_content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -30,7 +30,7 @@
       "name": "CDFW invertebrate gear rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "approved_content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -38,7 +38,7 @@
       "name": "CDFW whale-safe crab restrictions",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "approved_content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Whale Safe page Dec 18 risk assessment: recreational trap prohibition in Zones 1-5 lifts Jan 2 2027 8:01 a.m.; matches."
     },
@@ -46,7 +46,7 @@
       "name": "CDFW fishery health closures",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "approved_content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Health page to Dec 18: Humboldt Dungeness closure, razor clam closures, anchovy advice, no lobster closure; cards agree."
     },
@@ -54,7 +54,7 @@
       "name": "CDFW official regulation index",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "approved_content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -62,7 +62,7 @@
       "name": "CDFW groundfish",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "approved_content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -70,7 +70,7 @@
       "name": "CDFW in-season changes",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "approved_content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): In-season page to Dec 18: trap ban lifts 8:01 a.m. Jan 2 2027; Humboldt crab closure 41 17.6 N to Cape Mendocino; matches."
     },
@@ -78,7 +78,7 @@
       "name": "CDFW salmon",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "approved_content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -86,7 +86,7 @@
       "name": "CDFW crab",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "approved_content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW crab page: season, hoop net and snare use, trap validation and gear rules agree with the Dungeness cards."
     },
@@ -94,7 +94,7 @@
       "name": "CDFW Point Buchon MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Buchon",
       "approved_content_sha256": "e104bad0ddfe3d754e4b0088122ee0430d831ec7b5ca5f7b15a9c4b0c6c165a3",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -102,7 +102,7 @@
       "name": "CDFW Cambria MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Cambria-White-Rock",
       "approved_content_sha256": "b47b51bd13db6bf71ceebbcd7f86ff1978c4e5eec0a8f0963e24a430c389c5a5",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "text-and-links-v4",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW protected-area page: take and access rules agree with this area notice; app still excludes every mapped MPA."
     },
@@ -110,7 +110,7 @@
       "name": "CDFW 2026 ocean sport fishing booklet",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "approved_content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "normalization": "pdf-bytes-v1",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
@@ -119,7 +119,7 @@
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "approved_content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Commission new/proposed page: no change to a season, bag or size on these cards that is in effect."
     },
     "rules-tuna-federal": {
@@ -127,7 +127,7 @@
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "approved_content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-salmon-pdf": {
@@ -135,7 +135,7 @@
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "approved_content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-groundfish-pdf": {
@@ -143,7 +143,7 @@
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=234713&inline=",
       "approved_content_sha256": "39f71e7ef92b505950b3a800a1e58f8702c7de6e5b3a0843576c94af9a10d78e",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-piedras": {
@@ -151,7 +151,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Piedras-Blancas",
       "approved_content_sha256": "0de3ac61aa49e0efec48ac92f3d869a168a2b396e28e2074df75342c44177818",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-vandenberg": {
@@ -159,7 +159,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Vandenberg",
       "approved_content_sha256": "06938b25abdb70feb64da9b378326b71b254328b24a4eed2480b1833188a33bf",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-point-conception": {
@@ -167,23 +167,23 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Conception",
       "approved_content_sha256": "46d7b1645de5d32996640dfeb68b7a332d11b27696c9bdc04e3b6fcf7fc0b8ba",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "access-vandenberg-maritime": {
-      "name": "Vandenberg Space Force Base maritime danger-zone updates",
-      "url": "https://www.vandenberg.spaceforce.mil/About-Us/Environmental/Vandenberg-SFB-Maritime-Updates/",
-      "approved_content_sha256": null,
-      "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
-      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): held: HTTPStatusError: HTTP 403 from www.vandenberg.spaceforce.mil"
+      "name": "Vandenberg offshore danger zones · 33 CFR 334.1130",
+      "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1130",
+      "approved_content_sha256": "92b16d9fc2cb23be5c26f44d7277f07e20f23589094e3cd4e03b298baede242b",
+      "normalization": "ecfr-section-text-v1",
+      "reviewed_at": "2026-12-23T05:32:27Z",
+      "review_note": "Read 2026-12-22 (AGE-7408): 33 CFR 334.1130 bars stopping or loitering in Danger Zone 4 (Santa Ynez River to Point Arguello) without permission and closes other zones for launches. Replaces the Space Force page, which answers 403."
     },
     "mpa-ano-greyhound": {
       "name": "CDFW Año Nuevo SMR and Greyhound Rock SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Ano-Nuevo-Greyhound-Rock",
       "approved_content_sha256": "7b13e3b7a11d2a8cf34016e58792f41794fbf8d9a016bf279c6b6f3ca2584385",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-soquel-canyon": {
@@ -191,7 +191,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Soquel-Canyon",
       "approved_content_sha256": "8f69b65711f3aa3c0efb7e41665952ccc68dd67ba3776d30e661540389621790",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-portuguese-ledge": {
@@ -199,7 +199,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Portuguese-Ledge",
       "approved_content_sha256": "42832c5babe29ff5f8aef84e98b64cc4e08b69da88c1e9d601826e7f221986e5",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-carmel-pinnacles": {
@@ -207,7 +207,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Carmel-Pinnacles",
       "approved_content_sha256": "85a9294c34aeaf75512d47a805577352851b9938e31b4b60808722f772c9f2fd",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-carmel-bay": {
@@ -215,7 +215,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Carmel-Bay",
       "approved_content_sha256": "67c41ff68f521abea3438a38a3a1f0923629942f42e25350d74405a153c1539a",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-point-lobos": {
@@ -223,7 +223,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Lobos",
       "approved_content_sha256": "50a5ccf144ad8324d3d8e0b31048e95d328e590d8f030973607dabe6a2197d94",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-point-sur": {
@@ -231,7 +231,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Sur",
       "approved_content_sha256": "561243932af5440845850bd5d72c3421437e64807ba171c10862bea48f734689",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-ricketts-lovers": {
@@ -239,7 +239,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Edward-F-Ricketts-Lovers-Point-Julia-Platt",
       "approved_content_sha256": "e3f15aa9cba9b7190c07a6c93b16bc36f9224bd16757cbdd6a7663a0633837aa",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-asilomar": {
@@ -247,7 +247,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Pacific-Grove-Marine-Gardens-Asilomar",
       "approved_content_sha256": "5f560ebc7f19e6f0844c9c4e363b03d121327da540dff7487477ce49b379e140",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "mpa-big-creek": {
@@ -255,7 +255,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Big-Creek",
       "approved_content_sha256": "652de50b794c7f8b73e766cc1b3a84417db163462a21da4c93a2acc653b9b891",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-22T17:01:59Z",
+      "reviewed_at": "2026-12-23T05:32:27Z",
       "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     }
   },
@@ -535,8 +535,8 @@
   "checks": {
     "rules-central": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:19:58Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:12Z",
       "content_sha256": "3c17abc8448c7ebdbba886bd54849cd809411f2abe8edcc526062f630e721f74",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central",
       "normalization": "text-and-links-v4",
@@ -544,8 +544,8 @@
     },
     "rules-gear": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:01Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:12Z",
       "content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -553,8 +553,8 @@
     },
     "rules-invertebrates": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:04Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:12Z",
       "content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -562,8 +562,8 @@
     },
     "rules-whales": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:07Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:12Z",
       "content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "normalization": "text-and-links-v4",
@@ -571,8 +571,8 @@
     },
     "rules-health": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:10Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "normalization": "text-and-links-v4",
@@ -580,8 +580,8 @@
     },
     "rules-ocean": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:13Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "normalization": "text-and-links-v4",
@@ -589,8 +589,8 @@
     },
     "rules-groundfish": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:16Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "normalization": "text-and-links-v4",
@@ -598,8 +598,8 @@
     },
     "rules-inseason": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:19Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:12Z",
       "content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "normalization": "text-and-links-v4",
@@ -607,8 +607,8 @@
     },
     "rules-salmon": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:22Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "normalization": "text-and-links-v4",
@@ -616,8 +616,8 @@
     },
     "rules-crab": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:25Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "normalization": "text-and-links-v4",
@@ -625,8 +625,8 @@
     },
     "mpa-buchon": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:28Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:14Z",
       "content_sha256": "e104bad0ddfe3d754e4b0088122ee0430d831ec7b5ca5f7b15a9c4b0c6c165a3",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Buchon",
       "normalization": "text-and-links-v4",
@@ -634,8 +634,8 @@
     },
     "mpa-cambria": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:31Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:14Z",
       "content_sha256": "b47b51bd13db6bf71ceebbcd7f86ff1978c4e5eec0a8f0963e24a430c389c5a5",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Cambria-White-Rock",
       "normalization": "text-and-links-v4",
@@ -643,8 +643,8 @@
     },
     "rules-book": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:33Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:15Z",
       "content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "normalization": "pdf-bytes-v1",
@@ -652,8 +652,8 @@
     },
     "rules-proposals": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:33Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:13Z",
       "content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "normalization": "text-and-links-v4",
@@ -661,8 +661,8 @@
     },
     "rules-tuna-federal": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:39Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:14Z",
       "content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "normalization": "ecfr-section-text-v1",
@@ -670,8 +670,8 @@
     },
     "rules-salmon-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:35Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:14Z",
       "content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "normalization": "pdf-bytes-v1",
@@ -679,8 +679,8 @@
     },
     "rules-groundfish-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:38Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:14Z",
       "content_sha256": "39f71e7ef92b505950b3a800a1e58f8702c7de6e5b3a0843576c94af9a10d78e",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=234713&inline=",
       "normalization": "pdf-bytes-v1",
@@ -688,8 +688,8 @@
     },
     "mpa-piedras": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:39Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:15Z",
       "content_sha256": "0de3ac61aa49e0efec48ac92f3d869a168a2b396e28e2074df75342c44177818",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Piedras-Blancas",
       "normalization": "text-and-links-v4",
@@ -697,8 +697,8 @@
     },
     "mpa-vandenberg": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:48Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:15Z",
       "content_sha256": "06938b25abdb70feb64da9b378326b71b254328b24a4eed2480b1833188a33bf",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Vandenberg",
       "normalization": "text-and-links-v4",
@@ -706,26 +706,26 @@
     },
     "mpa-point-conception": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:45Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:15Z",
       "content_sha256": "46d7b1645de5d32996640dfeb68b7a332d11b27696c9bdc04e3b6fcf7fc0b8ba",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Conception",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "access-vandenberg-maritime": {
-      "status": "unavailable",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": null,
-      "content_sha256": null,
-      "url": "https://www.vandenberg.spaceforce.mil/About-Us/Environmental/Vandenberg-SFB-Maritime-Updates/",
-      "normalization": null,
-      "source_status": "failed"
+      "status": "unchanged",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:19Z",
+      "content_sha256": "92b16d9fc2cb23be5c26f44d7277f07e20f23589094e3cd4e03b298baede242b",
+      "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1130",
+      "normalization": "ecfr-section-text-v1",
+      "source_status": "ok"
     },
     "mpa-ano-greyhound": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:42Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "7b13e3b7a11d2a8cf34016e58792f41794fbf8d9a016bf279c6b6f3ca2584385",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Ano-Nuevo-Greyhound-Rock",
       "normalization": "text-and-links-v4",
@@ -733,8 +733,8 @@
     },
     "mpa-soquel-canyon": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:51Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "8f69b65711f3aa3c0efb7e41665952ccc68dd67ba3776d30e661540389621790",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Soquel-Canyon",
       "normalization": "text-and-links-v4",
@@ -742,8 +742,8 @@
     },
     "mpa-portuguese-ledge": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:54Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "42832c5babe29ff5f8aef84e98b64cc4e08b69da88c1e9d601826e7f221986e5",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Portuguese-Ledge",
       "normalization": "text-and-links-v4",
@@ -751,8 +751,8 @@
     },
     "mpa-carmel-pinnacles": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:20:57Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "85a9294c34aeaf75512d47a805577352851b9938e31b4b60808722f772c9f2fd",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Carmel-Pinnacles",
       "normalization": "text-and-links-v4",
@@ -760,8 +760,8 @@
     },
     "mpa-carmel-bay": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:00Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "67c41ff68f521abea3438a38a3a1f0923629942f42e25350d74405a153c1539a",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Carmel-Bay",
       "normalization": "text-and-links-v4",
@@ -769,8 +769,8 @@
     },
     "mpa-point-lobos": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:03Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:16Z",
       "content_sha256": "50a5ccf144ad8324d3d8e0b31048e95d328e590d8f030973607dabe6a2197d94",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Lobos",
       "normalization": "text-and-links-v4",
@@ -778,8 +778,8 @@
     },
     "mpa-point-sur": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:06Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:17Z",
       "content_sha256": "561243932af5440845850bd5d72c3421437e64807ba171c10862bea48f734689",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Sur",
       "normalization": "text-and-links-v4",
@@ -787,8 +787,8 @@
     },
     "mpa-ricketts-lovers": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:08Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:17Z",
       "content_sha256": "e3f15aa9cba9b7190c07a6c93b16bc36f9224bd16757cbdd6a7663a0633837aa",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Edward-F-Ricketts-Lovers-Point-Julia-Platt",
       "normalization": "text-and-links-v4",
@@ -796,8 +796,8 @@
     },
     "mpa-asilomar": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:12Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:18Z",
       "content_sha256": "5f560ebc7f19e6f0844c9c4e363b03d121327da540dff7487477ce49b379e140",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Pacific-Grove-Marine-Gardens-Asilomar",
       "normalization": "text-and-links-v4",
@@ -805,18 +805,16 @@
     },
     "mpa-big-creek": {
       "status": "unchanged",
-      "checked_at": "2026-12-22T16:19:57Z",
-      "data_retrieved_at": "2026-12-22T16:21:15Z",
+      "checked_at": "2026-12-23T05:32:11Z",
+      "data_retrieved_at": "2026-12-23T05:32:18Z",
       "content_sha256": "652de50b794c7f8b73e766cc1b3a84417db163462a21da4c93a2acc653b9b891",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Big-Creek",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     }
   },
-  "checked_at": "2026-12-22T17:01:59Z",
-  "review_required": [
-    "access-vandenberg-maritime"
-  ],
+  "checked_at": "2026-12-23T05:32:27Z",
+  "review_required": [],
   "jurisdiction_id": "california-central",
   "authority_hosts": [
     "wildlife.ca.gov",
@@ -842,7 +840,7 @@
     {
       "id": "vandenberg-conception",
       "name": "Vandenberg and Point Conception access",
-      "note": "Vandenberg and Point Conception state marine reserves prohibit take. Vandenberg Danger Zone 4 is always closed; other launch-related vessel safety zones can close. Check exact MPA boundaries and current official maritime restrictions before any trip.",
+      "note": "Vandenberg and Point Conception state marine reserves prohibit take. Do not stop or loiter in Vandenberg Danger Zone 4, from the Santa Ynez River mouth to Point Arguello, without prior permission. Other danger zones can close for launches; closures are announced in the Notice to Mariners and on VHF. Check exact MPA boundaries and current official maritime restrictions before any trip.",
       "source_ids": [
         "mpa-vandenberg",
         "mpa-point-conception",
@@ -956,7 +954,7 @@
       ]
     }
   ],
-  "review_record": "jurisdictions/reviews/2026-12-22-california-central.json",
-  "approved_rules_content_sha256": "2d739004ed286d96edc75d710e355b3747bfa7d344b88b74dea3b6074cf9138f",
+  "review_record": "jurisdictions/reviews/2026-12-22-california-central-vandenberg.json",
+  "approved_rules_content_sha256": "496b909583b1d0db96fc9fc3c807b1e96fb289e7da7ddc29a0a30c0ebad7fe03",
   "rules_review_status": "reviewed"
 }
