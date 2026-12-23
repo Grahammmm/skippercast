@@ -44,7 +44,7 @@
 // An approved post without a time whose kind and region have calendar slots (calendar.json) waits
 // for social/calendar.ts to give it one; any other unscheduled approved post is due at once.
 //
-// AGE-7726: a post that may show an erased boat (fleet/erase.ts barredPosts) is refused, at the start and again right before each public
+// AGE-7726: a post that may show an erased boat (fleet/erase.ts closedPosts) is refused, at the start and again right before each public
 // create, until a person has looked at it. The post stays as it is; the log and the list of erased boats in the admin say why.
 //
 // Per-post progress that has no column (carousel children, the Page's unpublished photo ids, a
@@ -61,7 +61,7 @@ import {calendarPairs} from './calendar.ts';
 import {teamSender} from '../consumer.ts';
 import {channelFor} from '../channels/index.ts';
 import {approvalHold, mediaIdsOf} from '../admin/posts.ts';
-import {BARRED, barredPosts, sayBarred} from '../../fleet/erase.ts';
+import {BARRED, closedPosts, sayBarred} from '../../fleet/erase.ts';
 import type {PostRow} from '../admin/posts.ts';
 import {COLLABORATORS_MAX, HANDLE, TARGETS_FOR, USER_TAGS_MAX, captionStats} from './drafts.ts';
 import type {Target} from './drafts.ts';
@@ -399,7 +399,7 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
     if (!post || !startable.includes(post.status)) return {outcome: 'skipped', error: post ? `the post is ${post.status}` : 'the post no longer exists'};
     kind = post.kind;
     // Before anything else, which could write to the post: one that says a hidden boat can belong to a boat under a legal demand (fleet/erase.ts).
-    const barred = async (): Promise<boolean> => (await barredPosts(db)).includes(post.id);
+    const barred = async (): Promise<boolean> => (await closedPosts(db)).includes(post.id);
     const refuse = async (): Promise<PublishResult> => { outcome = 'refused'; error = BARRED; await sayBarred(db, post.id); advisorLog('warn', 'advisor_publish_refused', {kind: post.kind, reason: 'may show an erased boat'}); return {outcome, error}; };
     if (await barred()) return await refuse();
     const ids = mediaIdsOf(post);
@@ -510,7 +510,7 @@ export interface PublishDueResult {status: 'off' | 'ran'; outcomes: PublishOutco
  */
 export async function publishDue(env: Env, now: number = Date.now(), deps: PublishDeps = {}): Promise<PublishDueResult> {
   if (!env.DB || !advisorSettings(env).socialEnabled || !metaConfigured(env)) return {status: 'off', outcomes: []};
-  const pairs = calendarPairs(), barred = (await barredPosts(env.DB)).length;   // refused below, and they take no other post's turn
+  const pairs = calendarPairs(), barred = (await closedPosts(env.DB)).length;   // refused below, and they take no other post's turn
   const unslotted = pairs.length ? ` AND (kind || '|' || region) NOT IN (${pairs.map(() => '?').join(',')})` : '';
   const due = (await env.DB.prepare(`SELECT id FROM advisor_posts WHERE status='publishing'
     OR (status='approved' AND (scheduled_for<=? OR (scheduled_for IS NULL${unslotted})))

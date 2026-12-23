@@ -611,18 +611,18 @@ test('third review, 3: while a restored boat is hidden the publishing cron refus
   for (const [id, lines] of [['held-2', [`${A.name}: 12 lingcod`]], ['other', ['12 lingcod']]]) {
     insert(sql, 'job_state', {key: 'advisor.graphic.' + id, value: JSON.stringify({status: 'done', lines, keys: {public: `advisor/posts/${id}/daily.jpg`}}), updated_at: T0}); bucket.store.set(`advisor/posts/${id}/daily.jpg`, 'x');
   }
-  post('other', {boat_id: null, caption: `A calm day aboard ${B.name}`, scheduled_for: '2026-10-02T00:00:00.000Z'});
+  // A photo of no boat, and no name: boat B is hidden as well, so a post that shows it would wait too (K-26).
+  insert(sql, 'advisor_media', {...sql.prepare("SELECT * FROM advisor_media WHERE id='media-b'").get(), id: 'media-none', boat_id: null});
+  post('other', {boat_id: null, media_json: '["media-none"]', caption: 'A calm day in the harbor', scheduled_for: '2026-10-02T00:00:00.000Z'});
   await legalDemand(db, B.id, {reason: 'Letter'}, ADMIN, NOW);
   const before = Object.fromEntries([0, 1, 2, 3, 4, 5].map(i => ['held-' + i, row('held-' + i)])), site = social(env(db, bucket), t);
   const cron = () => quiet(async () => { const log = console.log, warn = console.warn; console.log = console.warn = () => {}; try { await deployed.scheduled({cron: '*/15 * * * *'}, site.env, {waitUntil() {}}); } finally { Object.assign(console, {log, warn}); } });
   await cron();
-  assert.deepEqual(site.out, [['photos', `A calm day aboard ${B.name}`]], 'the only post that goes out names no hidden boat, and six refused ones do not take its turn');
+  assert.deepEqual(site.out, [['photos', 'A calm day in the harbor']], 'the only post that goes out names no hidden boat, and six refused ones do not take its turn');
   for (const id of Object.keys(before)) assert.deepEqual(row(id), before[id], `${id} is as it was`);
   assert.deepEqual((await barredPosts(db)).filter(p => p.startsWith('held')).sort(), Object.keys(before)); assert.ok(!(await barredPosts(db)).includes('other'));
   const [line] = (await listErasures(db, NOW)).erasures, store = line.stores.find(s => s.store === 'hidden-boat');
   assert.deepEqual([...store.posts].sort(), Object.keys(before)); assert.match(storeState(store, at => at), /^waits for the lawyer.*Posts that name it are not published \(held-/);
-  assert.equal((await call(site.env, 'GET', '/media/post/other/daily.jpg')).status, 404, 'it is made with a photo of boat B, which is hidden (K-26)');
-  sql.prepare("UPDATE advisor_posts SET media_json='[]' WHERE id='other'").run();
   assert.deepEqual([(await call(site.env, 'GET', '/media/post/other/daily.jpg')).status, (await call(site.env, 'GET', '/media/post/held-2/daily.jpg')).status], [200, 404], 'nor is its picture');
   const now = await call(site.env, 'POST', '/api/admin/posts/held-1/publish', {}); assert.equal(now.status, 409, JSON.stringify(now.body)); assert.deepEqual(row('held-1'), before['held-1'], 'nor does "post now" touch it');
   await cron(); assert.equal(site.out.length, 1); assert.equal(new Set((await listErasures(db, NOW)).erasures[0].stores[0].posts).size, 6);

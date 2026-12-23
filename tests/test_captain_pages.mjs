@@ -486,6 +486,30 @@ dbTest('a boat that is hidden or removed is not named in answers or in the daily
   for (const state of ['hidden', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
 });
 
+dbTest('a post and a saved answer from before a boat was hidden or removed do not go out with its name', async t => {
+  const {closedPosts} = await import('../server/fleet/erase.ts'), {storedDaily, dailyAnswer} = await import('../server/advisor/answers/reports.ts'), {publish} = await import('../server/advisor/social/publish.ts');
+  const day = new Date(NOW - 7 * 3600000).toISOString().slice(0, 10), later = new Date(NOW + 60000).toISOString();
+  const check = (state, bring, out) => t.test(state, async t => {
+    const s = setup(t); everywhere(s); const name = s.sql.prepare("SELECT name FROM advisor_boats WHERE id='adv-1'").get().name;
+    const post = (id, more) => insert(s.sql, 'advisor_posts', {id, kind: 'daily', region: 'morro-bay', media_json: '[]', caption: 'x', targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0, ...more});
+    post('daily-names-it', {caption: `Yesterday\n${name}: 3 lingcod`}); post('daily-other', {caption: 'Yesterday\nAnother Example: 3 lingcod'}); post('its-own', {boat_id: 'adv-1'}); post('its-photo', {media_json: '["media-1"]'});
+    const answer = at => s.sql.prepare("INSERT OR REPLACE INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,'h',?)").run(`morro-bay:${day}`, `${name} had 3 lingcod.`, `${name}: 3 lingcod.`, at);
+    answer(T0); await bring(s);
+    assert.deepEqual((await closedPosts(s.db)).filter(id => ['daily-names-it', 'daily-other', 'its-own', 'its-photo'].includes(id)).sort(), out ? [] : ['daily-names-it', 'its-own', 'its-photo']);
+    insert(s.sql, 'job_state', {key: 'advisor.graphic.daily-names-it', value: JSON.stringify({kind: 'daily', status: 'done', keys: {public: 'advisor/posts/daily-names-it/roundup.jpg'}}), updated_at: T0});
+    assert.equal((await s.get('/media/post/daily-names-it/roundup.jpg')).status, out ? 200 : 404, 'its picture');
+    const sent = await publish({...s.env, ADVISOR_SOCIAL_ENABLED: 'true', META_APP_SECRET: 'placeholder', META_PAGE_TOKEN: 'placeholder', META_PAGE_ID: '1', META_IG_USER_ID: '2'}, 'daily-names-it', {sleep: async () => {}, fetcher: async () => { throw new Error('nothing goes out in a test'); }});
+    assert.equal(sent.outcome === 'refused', !out, 'the publisher: ' + JSON.stringify(sent));
+    assert.equal(Boolean(await storedDaily(s.db, 'morro-bay', NOW)), out, 'the saved answer');
+    assert.equal((await dailyAnswer(s.env, 'morro-bay', day, 'en', {feeds: async () => null, clock: () => NOW}, {generate: false})).source === 'cache', out, 'the saved answer while the feeds are down');
+    answer(T0);
+    if (!out) { answer(later); assert.ok(await storedDaily(s.db, 'morro-bay', NOW), 'one made after it was hidden stands'); }
+  });
+  await check('it has a page', () => {}, true); await check('he said no', STATES['he said no'], true);
+  for (const state of ['removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
+  await check('hidden by hand', s => s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'hidden'}}), false);
+});
+
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {
   const s = setup(t, {yes: false}), path = `operators/${OP}`, C = {id: 'c'.repeat(32), slug: 'late-example', name: 'Late Example'};
   boat(s.sql, B);

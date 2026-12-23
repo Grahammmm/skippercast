@@ -78,7 +78,7 @@ import type {BoatPlace} from '../fleet/published.ts';
 import {PAGES_COPY} from '../../web/advisor/copy.ts';
 import {adminUser} from '../middleware/admin.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
-import {barredPosts} from '../fleet/erase.ts';
+import {closedPosts} from '../fleet/erase.ts';
 import type {PageLanguage} from '../../web/advisor/copy.ts';
 
 export const advisorPublic = new Hono<AppEnv>();
@@ -436,7 +436,7 @@ advisorPublic.get('/media/post/:post/:name', async c => {
   if (!media) return degradedUnavailable();
   const post = await env.DB.prepare(`SELECT status FROM advisor_posts WHERE id=? AND NOT ${pictureClosedSql('advisor_posts.boat_id')}
     AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(advisor_posts.media_json) THEN advisor_posts.media_json ELSE '[]' END) j JOIN advisor_media m ON m.id=j.value WHERE ${pictureClosedSql('m.boat_id')})`).bind(id).first<{status: string}>();
-  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await barredPosts(env.DB)).includes(id)) return NOT_FOUND();
+  if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await closedPosts(env.DB)).includes(id)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
   const object = key ? await media.get(key) : null;
   if (!object) return NOT_FOUND();

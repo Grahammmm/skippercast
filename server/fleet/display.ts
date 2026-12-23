@@ -76,7 +76,14 @@ export const textingPageSql = (b = 'b'): string => `(${b}.status='verified' AND 
  * SQL: the texting boat `b` may be named in answers and posts. Its skipper texts us his reports for that, so it needs no page; but a boat that
  * we hid, or that somebody asked us to remove, is named nowhere.
  */
-export const mayNameSql = (b = 'b'): string => `NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND (v.profile_status='hidden' OR v.removal_requested_at IS NOT NULL))`;
+const CLOSED = "(v.profile_status='hidden' OR v.removal_requested_at IS NOT NULL)";
+export const mayNameSql = (b = 'b'): string => `NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=${b}.fleet_vessel_id AND ${CLOSED})`;
+/**
+ * SQL: words that were saved at `at` for `where` (a condition on the boat `b`) name a boat that was hidden or removed since. Words made after that
+ * don't count: they were made without it, and a boat can be called like a fish.
+ */
+export const namesClosedSql = (words: string[], at: string, where: string): string => `EXISTS (SELECT 1 FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id
+  WHERE ${where} AND ${CLOSED} AND julianday(v.updated_at)>=julianday(${at}) AND (${words.map(w => `instr(lower(${w}),lower(b.name))>0`).join(' OR ')}))`;
 
 /**
  * SQL: a picture of the texting boat with this id is not served. A boat that stands in the registry has its pictures shown while it has a page, or while
