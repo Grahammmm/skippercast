@@ -1,0 +1,121 @@
+--- a/app.js
++++ b/app.js
+@@ -502,7 +502,7 @@
+ // the scores work, and is drawn again when they arrive.
+ let reasons;
+ function loadReasons(){
+-  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;}).catch(()=>{reasons=undefined;});
++  return c.why?undefined:reasons??=import('./reasons.js').then(mod=>{c.why=mod;mod.checkRules(root);}).catch(()=>{reasons=undefined;});
+ }
+ function loadStyle(){
+   const {place,mode,styleGuide}=c;
+--- a/reasons.js
++++ b/reasons.js
+@@ -1,7 +1,7 @@
+ // Why this trip has its scores, in one or two plain sentences. These read a
+ // finished rating and name only what set it. They never change a number, call
+ // a trip safe or promise fish. The app loads them after the first screen.
+-import {tr,hazard,decimal,mi,inches,mapName} from './ui.js';
++import {html,external,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
+ import {format,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
+ import {weights} from './catalog/fishing-v1.js';
+
+@@ -157,3 +157,88 @@
+     (minus?tr(', minus {0} for {1}',decimal(minus/10),less):'')+
+     (sum<10?tr(', with a minimum score of 1.'):'.');
+ }
++
++// The daily rules check: warn on a guest rules card when its area is stale.
++// Receipts are per region and the card speaks for a whole CDFW area, so any one stale region counts.
++export const areaRegions={
++  Northern:['crescent-city','humboldt-bay-cape-mendocino','trinidad-klamath'],
++  Mendocino:['fort-bragg-point-arena','shelter-cove-north-mendocino','point-arena-bodega'],
++  'San-Francisco':['point-arena-bodega','bodega-point-reyes','point-reyes-pigeon'],
++  Central:['santa-cruz-monterey-bay','monterey-point-sur','big-sur-coast','south-big-sur-san-simeon','cambria-san-simeon','morro-bay','point-arguello-conception'],
++  Southern:['southern-california','santa-barbara-channel','channel-islands-north','santa-monica-palos-verdes','san-pedro-orange-county','outer-islands-borderland','san-diego']
++};
++const asked=new Map();
++
++// One region: true for a general warning, the notice names when only an access or closure notice is stale.
++async function regionDue(region,now,read,wait){
++  const stop=new AbortController();
++  let timer;
++  const limit=new Promise(done=>{timer=setTimeout(()=>{stop.abort();done(undefined);},wait);});
++  const answer=async()=>{
++    const response=await read('/feeds/data/regions/'+region+'/regulations-health.json',{cache:'no-cache',credentials:'omit',signal:stop.signal});
++    if(!response.ok)return;
++    const receipt=await response.json(), watch=receipt.rules_watch;
++    if(!(now-Date.parse(receipt.checked_at)<=72*3600000))return true;
++    if(watch?.state!=='stale')return false;
++    return watch.species?.length===0 && watch.areas?.length ? watch.areas : true;
++  };
++  try{return await Promise.race([answer(),limit]);}
++  catch{return;}
++  finally{clearTimeout(timer);}
++}
++
++// True for a general warning, a list of notice names when only those are stale, false when all are current.
++// A read that fails cannot clear or narrow ``last``, the answer (or its promise) told before; with none, it is undefined.
++export async function rulesDue(area,now=Date.now(),read=fetch,wait=8000,last){
++  const reads=areaRegions[area].map(region=>regionDue(region,now,read,wait));
++  // A general warning does not wait for the slower reads.
++  try{return await Promise.any(reads.map(one=>one.then(due=>due===true||Promise.reject())));}
++  catch{
++    const all=await Promise.all(reads), told=await last, names=all.filter(Array.isArray).flat(), gap=all.includes(undefined);
++    if(gap && told===true)return true;
++    if(gap && Array.isArray(told))names.push(...told);
++    return names.length ? [...new Set(names)] : gap ? told : false;
++  }
++}
++
++export async function warnRules(root,now=Date.now(),read=fetch){
++  const link=()=>root.querySelector('a[href*="/Regulations/Fishing-Map/"]');
++  const areaOf=found=>found?.getAttribute('href').split('/').pop();
++  const area=areaOf(link());
++  if(!areaRegions[area])return;
++  let seen=asked.get(area);
++  if(!seen || now-seen.at>=3600000){
++    // An unreadable receipt keeps the last answer: the card always links to CDFW.
++    const last=seen?.due;
++    asked.set(area,seen={at:now,due:rulesDue(area,now,read,undefined,last)});
++  }
++  const due=await seen.due;
++  if(!due)return;
++  // The page may have been drawn again, for another area, while the receipts were read.
++  const found=link(), card=areaOf(found)===area && found.closest('section');
++  if(!card || card.querySelector('[data-rules-watch]'))return;
++  card.firstElementChild.insertAdjacentHTML('afterend',String(html`<p class="notice" role="status" data-rules-watch><span>${Array.isArray(due) && html`${due.join(', ')}: `}${external(found.getAttribute('href'),'Rules may have changed. Check CDFW.')}</span></p>`));
++}
++
++// Check the rules only as their card comes near the screen, so that no opening
++// waits for it. The app calls this once, when this file arrives. Every screen
++// replaces the children of root, so the card now on the page is found again
++// after each redraw, before it is painted. One card is watched at a time.
++export function checkRules(root){
++  let watched;
++  const watch=()=>{
++    watched?.disconnect();
++    const card=root.querySelector('a[href*="/Regulations/Fishing-Map/"]')?.closest('section');
++    if(!card)return;
++    const check=()=>{if(card.isConnected)void warnRules(root);};
++    // Ask at once for a card in reach: the observer answers a frame later, and
++    // a known warning would blink.
++    if(!window.IntersectionObserver || card.getBoundingClientRect().top<innerHeight+200)return check();
++    watched=new IntersectionObserver((seen,own)=>{
++      if(seen.at(-1).isIntersecting){own.disconnect();check();}
++    },{rootMargin:'200px'});
++    watched.observe(card);
++  };
++  new MutationObserver(watch).observe(root,{childList:true});
++  watch();
++}
+--- a/spanish.js
++++ b/spanish.js
+@@ -368,6 +368,7 @@
+   "Northern": "Norte",
+   "Southern": "Sur",
+   "Check the date, gear and exact fishing spot. Rules can change away from port.": "Revisa la fecha, el equipo y el lugar exacto donde vas a pescar. Las reglas pueden cambiar al alejarte del puerto.",
++  "Rules may have changed. Check CDFW.": "Las reglas pueden haber cambiado. Consulta a CDFW.",
+   "Check by species and area": "Consultar por especie y zona",
+   "Check {0} and area": "Consultar {0} y la zona",
+   "Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.": "Cerrado para la pesca desde embarcación del 1 de enero al 31 de marzo: rocote y bacalao largo. Consulta al CDFW sobre cabezón y greenling.",
