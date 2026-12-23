@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "revision": "2026-12-09-southern-map-regions-approve-all",
-  "reviewed_at": "2026-12-09T15:17:05Z",
+  "revision": "2026-12-22-california-southern-age-7408",
+  "reviewed_at": "2026-12-22T17:01:59Z",
   "valid_from": "2026-09-22",
-  "valid_through": "2026-12-31",
+  "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
   "area": "Mexico border–Point Conception · recreational boat fishing",
   "scope": "U.S. waters south of 34°27′ N (Point Conception) to the international maritime boundary, including qualifying Channel Islands waters. Recreational private-boat/day-trip summary; no Mexican permits, multi-day possession clearance or local harbor/military access permission.",
@@ -18,9 +18,9 @@
         "27.60"
       ],
       "approved_content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-invertebrates": {
       "name": "CDFW invertebrate gear rules",
@@ -30,9 +30,9 @@
         "trap"
       ],
       "approved_content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-whales": {
       "name": "CDFW whale-safe crab restrictions",
@@ -41,10 +41,10 @@
         "recreational",
         "crab"
       ],
-      "approved_content_sha256": "ab589a2a13b2db501ff7a19915298bf64f840e95170ea8071bcf2bce284ebb2b",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "approved_content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Whale Safe page Dec 18 risk assessment: recreational trap prohibition in Zones 1-5 lifts Jan 2 2027 8:01 a.m.; matches."
     },
     "rules-health": {
       "name": "CDFW fishery health closures",
@@ -53,10 +53,10 @@
         "health",
         "advisories"
       ],
-      "approved_content_sha256": "55dcf0b7d63ecd778278cffdb580ecb415fa1f17bfffd793190b228ab4dbba34",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "approved_content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Health page to Dec 18: Humboldt Dungeness closure, razor clam closures, anchovy advice, no lobster closure; cards agree."
     },
     "rules-ocean": {
       "name": "CDFW official regulation index",
@@ -66,9 +66,9 @@
         "Tunas"
       ],
       "approved_content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-groundfish": {
       "name": "CDFW groundfish",
@@ -78,9 +78,9 @@
         "regulations"
       ],
       "approved_content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-inseason": {
       "name": "CDFW in-season changes",
@@ -89,10 +89,10 @@
         "in-season",
         "ocean"
       ],
-      "approved_content_sha256": "2947d8331ed33aceb95469dd0f35e5da9da8dc29ea432f5a66e6324ef8d9c9b2",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "approved_content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): In-season page to Dec 18: trap ban lifts 8:01 a.m. Jan 2 2027; Humboldt crab closure 41 17.6 N to Cape Mendocino; matches."
     },
     "rules-salmon": {
       "name": "CDFW salmon",
@@ -102,9 +102,9 @@
         "season"
       ],
       "approved_content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-crab": {
       "name": "CDFW crab",
@@ -113,10 +113,10 @@
         "Dungeness",
         "recreational"
       ],
-      "approved_content_sha256": "59d3d2891cf002d936889aef8260de731bb8092cd395872adc055c73652e6bf9",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "approved_content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): CDFW crab page: season, hoop net and snare use, trap validation and gear rules agree with the Dungeness cards."
     },
     "rules-southern": {
       "name": "CDFW Southern Region rules",
@@ -126,10 +126,10 @@
         "halibut",
         "2026"
       ],
-      "approved_content_sha256": "8d8c97ad56f3cbcc157b6bf568c142cc23a9705d10ef830e077e1ed061624c12",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "approved_content_sha256": "cb73f3d32a1b967bc5ec01208d9bf76b91ca88a904ca63bf484ee7a5d36fd272",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Southern page updated Nov 2: bass, white seabass, sheephead, whitefish, yellowtail, halibut, lobster and salmon match the cards."
     },
     "rules-gea": {
       "name": "NOAA groundfish exclusion areas",
@@ -139,9 +139,9 @@
         "Exclusion"
       ],
       "approved_content_sha256": "8b94d826c4a5b09f2868a610bead6b68dd11c959da5832541c4d05b685363531",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-lobster": {
       "name": "CDFW recreational spiny lobster rules and notices",
@@ -152,9 +152,9 @@
         "report card"
       ],
       "approved_content_sha256": "c29d44cfa2fa8f663e091d180748516140979fb756255ddccdbbb23cae3ee01c",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-anacapa": {
       "name": "CDFW Anacapa MPA and special closures",
@@ -165,9 +165,9 @@
         "January"
       ],
       "approved_content_sha256": "35d9b328aa7f11cc9b2a7ae2a32886dffc54f24e4822e1d71d21dcd107203923",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-mpa": {
       "name": "CDFW MPA overview and official regulations access",
@@ -177,175 +177,175 @@
         "protected"
       ],
       "approved_content_sha256": "1900b2fde537ea04d70f45e0891572373bd8bcb3cfaeefa29088b83655a99887",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-book": {
       "name": "CDFW 2026 ocean sport fishing booklet",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "approved_content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
+      "reviewed_at": "2026-12-22T17:01:59Z",
       "normalization": "pdf-bytes-v1",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-proposals": {
       "name": "California FGC rulemaking: effective and pending changes",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
-      "approved_content_sha256": "e7f9463437cf50b20a117ee2c1da6a865ba240a4d164ba4d91ec75e4ff914379",
+      "approved_content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Commission new/proposed page: no change to a season, bag or size on these cards that is in effect."
     },
     "rules-tuna-federal": {
       "name": "Federal recreational Pacific tuna rules · 50 CFR 660.721",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "approved_content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-salmon-pdf": {
       "name": "CDFW 2026 ocean salmon season flyer · August update",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "approved_content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-groundfish-pdf": {
       "name": "CDFW Southern groundfish season table",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185058&inline=",
       "approved_content_sha256": "c21b251f1d5119938de99e0ec30314060faa8b31e302c3f9221bd2034f400942",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-park": {
       "name": "Channel Islands National Park laws and policies",
       "url": "https://www.nps.gov/chis/learn/management/lawsandpolicies.htm",
-      "approved_content_sha256": "2927c8c0f6e8ce3e9c5141bae5f7e11fb0e5aeaad7c6433e4aec707c1c300011",
+      "approved_content_sha256": "6f7d642c5cb498228843c62454807adc562bd3786e5ec7d287e731d4e30b9331",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): NPS Channel Islands laws page (updated Dec 18): landing, Point Bennett and Anacapa closures match the area notice."
     },
     "rules-park-compendium": {
       "name": "Channel Islands National Park compendium · December 18, 2025",
       "url": "https://www.nps.gov/chis/learn/management/upload/CHIS-Superintendent-s-Compendium-12-18-2025.pdf",
       "approved_content_sha256": "3cd2f084dc1d0be866029c5a2511e6c6fcd115d9f9c71617988b042412771acf",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-san-miguel": {
       "name": "CDFW San Miguel Island special closure",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Judith-Rock-San-Miguel-Island",
       "approved_content_sha256": "4a1074969aa4e16f001ceaf7463ff13020104a11a5fe62cb3892f5e18053f5b4",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-catalina-blue": {
       "name": "CDFW Catalina Blue Cavern MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Blue-Cavern",
       "approved_content_sha256": "d38d5bbe9a38c2f30ff451c67d5aa39eee0a11e799bfc0117fe72dc885f6b1f7",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-catalina-arrow": {
       "name": "CDFW Catalina Arrow Point to Lion Head Point SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Arrow-Point-to-Lion-Head-Point",
       "approved_content_sha256": "c1c5e8ed1315076bf622615e327699677886a7042c6ff4342e2f53c46f3c0b76",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sci": {
       "name": "San Clemente Island safety zone · 33 CFR 165.1141",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-P/part-165/subpart-F/section-165.1141",
       "approved_content_sha256": "64084771d461542275d3a271bbe3974585880abaf0c904238fa3c90975a9b3f1",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sci-base": {
       "name": "San Clemente safety zone · 2025 CFR text (read with amendment)",
       "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title33-vol2/pdf/CFR-2025-title33-vol2-sec165-1141.pdf",
       "approved_content_sha256": "c171df235112d603c0667e627003d53ff5734c9c4fb0861cde5e3a66e49875dd",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sci-amendment": {
       "name": "San Clemente safety-zone amendment · effective November 24, 2025",
       "url": "https://www.govinfo.gov/content/pkg/FR-2025-11-24/pdf/2025-20727.pdf",
       "approved_content_sha256": "473d6ce760a640e943ab60b9d8392df278cef32659ff137d6f5c86e47b1e1488",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-navy-sni": {
       "name": "San Nicolas Island restricted area · 33 CFR 334.980",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.980",
       "approved_content_sha256": "97d1eca415d68fa73cb0eb011ccd58950835dfaeab142b19b84a16bd82f630be",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-point-mugu": {
       "name": "Point Mugu restricted area · 33 CFR 334.1126",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1126",
       "approved_content_sha256": "2973977825969c17bf1977e7a5f95bb217621343b5fc49e69fd3b1647552a458",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-san-diego-naval": {
       "name": "San Diego Naval Amphibious Base restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.860",
       "approved_content_sha256": "5feefa0a33e3313a39692b868f2ec4eef2eef767e3720fb7a9eefff32a314ffc",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-pendleton": {
       "name": "Camp Pendleton boat basin restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.900",
       "approved_content_sha256": "617fe1fe9ade3a89f97b87adca7a26ae327e23d5795635beba0eda890e574bc3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-fallbrook": {
       "name": "Fallbrook replenishment anchorage",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.905",
       "approved_content_sha256": "f4037d89810acd5397d53ccbb38c30f85a88907b0a36e4bd9155f444527d34e2",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-sci-east": {
       "name": "San Clemente Island east-coast restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.920",
       "approved_content_sha256": "d9b8de754c6ac9a0acfa18eae33ec4d9a1aa4bbc5de866c519ec91f3108317a3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     },
     "rules-sni-anchorage": {
       "name": "San Nicolas Island restricted anchorage",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-I/part-110/subpart-B/section-110.220",
       "approved_content_sha256": "ed34fa57abc9a8a8a69e228a620fde69355c21fc805301ee786c988825ee0707",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T15:17:05Z",
-      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
+      "reviewed_at": "2026-12-22T17:01:59Z",
+      "review_note": "Sonnet 5.6 read 2026-12-22 (AGE-7408): Bytes identical to a fingerprint already approved for this jurisdiction or the same official URL."
     }
   },
   "species": {
     "lingcod": {
       "name": "Lingcod",
-      "season": "2026 boat season: Jan–Mar closed; Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish closed Oct–Dec.",
+      "season": "2026 boat season: Jan–Mar closed (Jan 1–Mar 31, 2027 too); Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed Oct–Dec.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -360,7 +360,7 @@
         {
           "start": "2026-10-01",
           "end": "2026-12-31",
-          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish closed. The 200-ft preset is not an access clearance.",
+          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed. The 200-ft preset is not an access clearance.",
           "access": "seaward-50fm"
         }
       ],
@@ -370,7 +370,8 @@
         "Use one line with no more than two hooks when targeting lingcod, or when lingcod are aboard. Your double-drop rig fits that limit.",
         "Carry a descending device ready for immediate use.",
         "Fillets aboard: at least 14 in, with all skin attached.",
-        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access."
+        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-southern",
@@ -392,7 +393,7 @@
     },
     "rockfish": {
       "name": "Rockfish / rock cod",
-      "season": "2026 boat season: Jan–Mar closed; Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish closed Oct–Dec.",
+      "season": "2026 boat season: Jan–Mar closed (Jan 1–Mar 31, 2027 too); Apr–Jun all depths; Jul–Sep shoreward of the legal 50-fathom RCA line; Oct–Dec offshore-only for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed Oct–Dec.",
       "windows": [
         {
           "start": "2026-04-01",
@@ -407,7 +408,7 @@
         {
           "start": "2026-10-01",
           "end": "2026-12-31",
-          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish closed. The 200-ft preset is not an access clearance.",
+          "restriction": "Only seaward of the legal 50-fathom RCA line for lingcod and shelf/slope rockfish. Nearshore rockfish, cabezon and greenlings closed. The 200-ft preset is not an access clearance.",
           "access": "seaward-50fm"
         }
       ],
@@ -418,7 +419,8 @@
         "No retention of yelloweye, quillback, cowcod or bronzespotted rockfish.",
         "Use one line with no more than two hooks when targeting rockfish, or when rockfish are aboard. Carry a descending device ready for use.",
         "Retained rockfish fillets must have all skin attached.",
-        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access."
+        "Groundfish Exclusion Areas remain closed to recreational groundfish. Use official coordinates to check seasonal RCA access.",
+        "Federal 2027–28 groundfish rule (91 FR 76986, effective Jan 1, 2027): this area stays closed Jan 1–Mar 31 and opens Apr 1 at all depths, with 2 vermilion/sunset, 2 canary and 1 copper within 10 rockfish. CDFW’s 2027 state summary was not out on Dec 21, 2026; check it before the Apr 1 opener."
       ],
       "source_ids": [
         "rules-southern",
@@ -440,11 +442,11 @@
     },
     "halibut": {
       "name": "California halibut",
-      "season": "Year-round in the reviewed 2026 rules. This card covers waters south of Point Sur.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. This card covers waters south of Point Sur.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 fish daily and in possession south of Point Sur.",
@@ -472,16 +474,17 @@
     },
     "salmon": {
       "name": "Chinook salmon",
-      "season": "2026 fall season: Sep 1–30, Pigeon Point to the U.S.–Mexico border, unless closed early.",
+      "season": "Closed for the rest of 2026 and until CDFW sets 2027 dates in spring 2027. The 2026 fall season (Sep 1–30) is over.",
       "windows": [
         {
           "start": "2026-09-01",
           "end": "2026-09-30"
         }
       ],
-      "bag": "2 salmon per person daily; one daily limit aboard. No coho or steelhead retention.",
-      "size": "20 in minimum total length during this fall season.",
+      "bag": "None: the recreational ocean salmon fishery is closed.",
+      "size": "Not applicable while the fishery is closed.",
       "details": [
+        "CDFW salmon page: the 2026 recreational ocean salmon fishery has concluded, and 2027 regulations will be determined at the March and April 2027 Pacific Fishery Management Council meetings. The opening dates printed in the 2026 booklet are not confirmed.",
         "The fall fishery has a 20,000-Chinook harvest guideline and can close before Sep 30. Check CDFW immediately before the trip.",
         "Do not fillet salmon aboard before landing ashore.",
         "Gear rules depend on exact location and method; read the current official salmon regulations.",
@@ -506,11 +509,11 @@
     },
     "albacore": {
       "name": "Albacore tuna",
-      "season": "Year-round in the reviewed 2026 rules. U.S. waters south of Point Conception.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. U.S. waters south of Point Conception.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 albacore south of Point Conception, in addition to the general 20-finfish daily aggregate. Special multi-day possession rules require separate review.",
@@ -542,11 +545,11 @@
     },
     "bluefin": {
       "name": "Pacific bluefin tuna",
-      "season": "Year-round in the reviewed 2026 rules. Offshore U.S. waters off this part of California.",
+      "season": "Year-round in the reviewed 2026 and early-2027 rules. Offshore U.S. waters off this part of California.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "2 per person daily and in possession on a day trip, in addition to the general 20-finfish limit.",
@@ -576,11 +579,11 @@
     },
     "dungeness": {
       "name": "Dungeness crab",
-      "season": "Not a promoted Southern California target. General scheduled recreational season opens November 7, 2026, subject to current restrictions; no regional grounds are qualified.",
+      "season": "Not a promoted Southern California target. The general recreational season opened November 7, 2026; crab traps are only authorized north of Point Arguello. No regional grounds are qualified.",
       "windows": [
         {
           "start": "2026-11-07",
-          "end": "2026-12-31",
+          "end": "2027-03-31",
           "requires_opening_review": true
         }
       ],
@@ -618,11 +621,16 @@
     },
     "sheephead": {
       "name": "California sheephead",
-      "season": "Boat rod-and-reel season March 1–December 31, 2026; closed January–February. Diver/shore exceptions are separate.",
+      "season": "Boat rod-and-reel season March 1–December 31; closed January 1 through the last day of February, including 2027. Diver/shore exceptions are separate.",
       "windows": [
         {
           "start": "2026-03-01",
           "end": "2026-12-31"
+        },
+        {
+          "start": "2027-03-01",
+          "end": "2027-03-31",
+          "requires_opening_review": true
         }
       ],
       "bag": "2 per person daily and in possession; these count toward the general 20-finfish aggregate, not the RCG group.",
@@ -650,11 +658,11 @@
     },
     "whitefish": {
       "name": "Ocean whitefish",
-      "season": "Open all year and all depths in the reviewed 2026 rules, subject to place-specific closures.",
+      "season": "Open all year and all depths in the reviewed 2026 and early-2027 rules, subject to place-specific closures.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily and in possession, within the general 20-finfish aggregate; separate from the 10-fish RCG group.",
@@ -682,16 +690,17 @@
     },
     "kelp-bass": {
       "name": "Kelp bass / calico bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -714,16 +723,17 @@
     },
     "sand-bass": {
       "name": "Barred sand bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -746,16 +756,17 @@
     },
     "spotted-bass": {
       "name": "Spotted sand bass / bay bass",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass. Included in the general 20-finfish aggregate.",
-      "size": "14 in minimum total length (or the regulation’s defined 10 in alternate length).",
+      "size": "14 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.30; OAL file 2026-0917-06S) the alternate-length option is removed; only the 14 in total length counts.",
         "The five-fish limit is shared among all three bass species, not five of each. The current barred-sand-bass sublimit is four.",
         "Identify the bass species. Bay/harbor access restrictions and MPAs apply independently.",
         "If filleted aboard: at least 7½ in, with a one-inch-square skin patch."
@@ -782,13 +793,14 @@
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "3 per person daily/in possession, except 1 from March 15 through June 15; included in the general 20-finfish aggregate.",
       "size": "28 in minimum total length. Use this agreed measurement; see the official full text for alternate-length rules.",
       "details": [
         "Identify white seabass: giant/black seabass is protected and may not be retained in this U.S. fishery.",
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.35; OAL file 2026-0917-06S) the alternate-length option is removed; only the 28 in total length counts.",
         "The reviewed CDFW summary and booklet disagree on alternate length; this card uses the 28-in total length that agrees in both sources.",
         "If filleted aboard, minimum 19 in with a one-inch-square silver-skin patch.",
         "An MPA exception for defined pelagic finfish does not automatically authorize white seabass or every fishing method."
@@ -811,11 +823,11 @@
     },
     "yellowtail": {
       "name": "California yellowtail",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession, within the general 20-finfish aggregate.",
@@ -843,16 +855,17 @@
     },
     "bonito": {
       "name": "Pacific bonito",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession, within the general 20-finfish aggregate.",
-      "size": "24 in fork length or 5 lb, with an allowance of up to 5 smaller fish; read §28.32 for the exact size/weight tolerance.",
+      "size": "24 in fork length, with an allowance of up to 5 smaller fish.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.32; OAL file 2026-0917-06S) the 5 lb minimum-weight alternative is removed; only the length counts.",
         "The undersized allowance is included in the ten-fish bag, not additional.",
         "At most ten bonito fillets may be possessed; all count toward the five-fish undersized tolerance and require a one-inch-square skin patch. Keeping fish whole avoids ambiguity."
       ],
@@ -874,16 +887,17 @@
     },
     "barracuda": {
       "name": "California barracuda",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession under the general rule, within the 20-finfish aggregate.",
-      "size": "28 in minimum total length (or the regulation’s defined 17 in alternate length).",
+      "size": "28 in minimum total length.",
       "details": [
+        "From Jan 1, 2027 (T14 CCR §§1.62, 28.25; OAL file 2026-0917-06S) the alternate-length option is removed; only the 28 in total length counts.",
         "South of Pigeon Point, within 1,000 yd of the mainland or island mean-high-tide shoreline, metallic/wire leaders are prohibited; check §28.65 before choosing tackle.",
         "If filleted aboard: minimum 17 in with a one-inch-square silver-skin patch."
       ],
@@ -905,11 +919,11 @@
     },
     "yellowfin": {
       "name": "Yellowfin tuna",
-      "season": "Open all year in the reviewed 2026 rules; this card covers U.S. waters.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules; this card covers U.S. waters.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily, included in the general 20-finfish aggregate. The bluefin/albacore extra-limit exception does not apply to yellowfin.",
@@ -936,11 +950,11 @@
     },
     "dorado": {
       "name": "Dorado / mahi-mahi",
-      "season": "Open all year in the reviewed 2026 rules.",
+      "season": "Open all year in the reviewed 2026 and early-2027 rules.",
       "windows": [
         {
           "start": "2026-01-01",
-          "end": "2026-12-31"
+          "end": "2027-03-31"
         }
       ],
       "bag": "10 per person daily/in possession under the general rule, within the 20-finfish aggregate.",
@@ -968,14 +982,13 @@
     },
     "lobster": {
       "name": "California spiny lobster",
-      "season": "Next scheduled season: October 2, 2026 at 6 p.m. Pacific through March 17, 2027; check current notices before fishing.",
+      "season": "Open since October 2, 2026 at 6 p.m. Pacific, through March 17, 2027; check current notices before fishing.",
       "windows": [
         {
           "start": "2026-10-02",
-          "end": "2026-12-31",
+          "end": "2027-03-17",
           "start_at": "2026-10-02T18:00:00-07:00",
-          "requires_opening_review": true,
-          "restriction": "Not before 6 p.m. Pacific on October 2; verify opening notices, health, MPA and local method restrictions."
+          "restriction": "Open through Mar 17, 2027. Hands or hoop nets only; local MPA and Anacapa restrictions apply."
         }
       ],
       "bag": "7 per person daily AND in possession, including retained lobsters at home. This is not a new seven-lobster allowance on top of a retained limit.",
@@ -1026,14 +1039,14 @@
     "Anacapa has additional net/trap and seasonal pelican-area restrictions. Island military operations, harbor/anchorage restrictions and the international maritime boundary require separate access checks.",
     "The selected bottom-depth limit remains in force. A center sounding or broad species depth range does not qualify an entire search area.",
     "These are reviewed summaries, not automatic legal clearance. Source changes, missing checks, health notices and exact position/method can change access; use the linked official rules before fishing.",
-    "Proposals and staff recommendations are not current rules. Pending 2026 measurement amendments and MPA petitions do not change these limits until legally effective and reviewed."
+    "Proposals and staff recommendations are not current rules. A 2026 sport-fishing rulemaking (OAL-approved, effective Jan 1, 2027) removes alternate-length measurements for barracuda, kelp and sand basses and white seabass and the 5 lb alternative for bonito, and restates how total length is measured. The proposed white seabass minimum-size change and MPA petitions are not in effect."
   ],
   "official_map_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map",
   "checks": {
     "rules-gear": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:25Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:23Z",
       "content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -1041,8 +1054,8 @@
     },
     "rules-invertebrates": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:25Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:23Z",
       "content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -1050,26 +1063,26 @@
     },
     "rules-whales": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:25Z",
-      "content_sha256": "ab589a2a13b2db501ff7a19915298bf64f840e95170ea8071bcf2bce284ebb2b",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:23Z",
+      "content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-health": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:25Z",
-      "content_sha256": "55dcf0b7d63ecd778278cffdb580ecb415fa1f17bfffd793190b228ab4dbba34",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:23Z",
+      "content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-ocean": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
       "content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "normalization": "text-and-links-v4",
@@ -1077,8 +1090,8 @@
     },
     "rules-groundfish": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
       "content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "normalization": "text-and-links-v4",
@@ -1086,17 +1099,17 @@
     },
     "rules-inseason": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
-      "content_sha256": "2947d8331ed33aceb95469dd0f35e5da9da8dc29ea432f5a66e6324ef8d9c9b2",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
+      "content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-salmon": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
       "content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "normalization": "text-and-links-v4",
@@ -1104,26 +1117,26 @@
     },
     "rules-crab": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
-      "content_sha256": "59d3d2891cf002d936889aef8260de731bb8092cd395872adc055c73652e6bf9",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
+      "content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-southern": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
-      "content_sha256": "8d8c97ad56f3cbcc157b6bf568c142cc23a9705d10ef830e077e1ed061624c12",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
+      "content_sha256": "cb73f3d32a1b967bc5ec01208d9bf76b91ca88a904ca63bf484ee7a5d36fd272",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-gea": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:24Z",
       "content_sha256": "8b94d826c4a5b09f2868a610bead6b68dd11c959da5832541c4d05b685363531",
       "url": "https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas",
       "normalization": "text-and-links-v4",
@@ -1131,8 +1144,8 @@
     },
     "rules-lobster": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:26Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:25Z",
       "content_sha256": "c29d44cfa2fa8f663e091d180748516140979fb756255ddccdbbb23cae3ee01c",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Lobster",
       "normalization": "text-and-links-v4",
@@ -1140,8 +1153,8 @@
     },
     "rules-anacapa": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:25Z",
       "content_sha256": "35d9b328aa7f11cc9b2a7ae2a32886dffc54f24e4822e1d71d21dcd107203923",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Anacapa-Island",
       "normalization": "text-and-links-v4",
@@ -1149,8 +1162,8 @@
     },
     "rules-mpa": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:25Z",
       "content_sha256": "1900b2fde537ea04d70f45e0891572373bd8bcb3cfaeefa29088b83655a99887",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs",
       "normalization": "text-and-links-v4",
@@ -1158,8 +1171,8 @@
     },
     "rules-book": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:29Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:26Z",
       "content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "normalization": "pdf-bytes-v1",
@@ -1167,17 +1180,17 @@
     },
     "rules-proposals": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
-      "content_sha256": "e7f9463437cf50b20a117ee2c1da6a865ba240a4d164ba4d91ec75e4ff914379",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:25Z",
+      "content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-tuna-federal": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
+      "checked_at": "2026-12-22T16:21:15Z",
+      "data_retrieved_at": "2026-12-22T16:21:26Z",
       "content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "normalization": "ecfr-section-text-v1",
@@ -1185,8 +1198,8 @@
     },
     "rules-salmon-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:26Z",
       "content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "normalization": "pdf-bytes-v1",
@@ -1194,8 +1207,8 @@
     },
     "rules-groundfish-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:26Z",
       "content_sha256": "c21b251f1d5119938de99e0ec30314060faa8b31e302c3f9221bd2034f400942",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185058&inline=",
       "normalization": "pdf-bytes-v1",
@@ -1203,17 +1216,17 @@
     },
     "rules-park": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:27Z",
-      "content_sha256": "2927c8c0f6e8ce3e9c5141bae5f7e11fb0e5aeaad7c6433e4aec707c1c300011",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:26Z",
+      "content_sha256": "6f7d642c5cb498228843c62454807adc562bd3786e5ec7d287e731d4e30b9331",
       "url": "https://www.nps.gov/chis/learn/management/lawsandpolicies.htm",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-park-compendium": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:28Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:26Z",
       "content_sha256": "3cd2f084dc1d0be866029c5a2511e6c6fcd115d9f9c71617988b042412771acf",
       "url": "https://www.nps.gov/chis/learn/management/upload/CHIS-Superintendent-s-Compendium-12-18-2025.pdf",
       "normalization": "pdf-bytes-v1",
@@ -1221,8 +1234,8 @@
     },
     "rules-san-miguel": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:28Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:27Z",
       "content_sha256": "4a1074969aa4e16f001ceaf7463ff13020104a11a5fe62cb3892f5e18053f5b4",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Judith-Rock-San-Miguel-Island",
       "normalization": "text-and-links-v4",
@@ -1230,8 +1243,8 @@
     },
     "rules-catalina-blue": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:28Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:27Z",
       "content_sha256": "d38d5bbe9a38c2f30ff451c67d5aa39eee0a11e799bfc0117fe72dc885f6b1f7",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Blue-Cavern",
       "normalization": "text-and-links-v4",
@@ -1239,8 +1252,8 @@
     },
     "rules-catalina-arrow": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:29Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:27Z",
       "content_sha256": "c1c5e8ed1315076bf622615e327699677886a7042c6ff4342e2f53c46f3c0b76",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Arrow-Point-to-Lion-Head-Point",
       "normalization": "text-and-links-v4",
@@ -1248,8 +1261,8 @@
     },
     "rules-navy-sci": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:32Z",
+      "checked_at": "2026-12-22T17:01:27Z",
+      "data_retrieved_at": "2026-12-22T17:01:32Z",
       "content_sha256": "64084771d461542275d3a271bbe3974585880abaf0c904238fa3c90975a9b3f1",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-P/part-165/subpart-F/section-165.1141",
       "normalization": "ecfr-section-text-v1",
@@ -1257,8 +1270,8 @@
     },
     "rules-navy-sci-base": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:29Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:27Z",
       "content_sha256": "c171df235112d603c0667e627003d53ff5734c9c4fb0861cde5e3a66e49875dd",
       "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title33-vol2/pdf/CFR-2025-title33-vol2-sec165-1141.pdf",
       "normalization": "pdf-bytes-v1",
@@ -1266,8 +1279,8 @@
     },
     "rules-navy-sci-amendment": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:29Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:44:27Z",
       "content_sha256": "473d6ce760a640e943ab60b9d8392df278cef32659ff137d6f5c86e47b1e1488",
       "url": "https://www.govinfo.gov/content/pkg/FR-2025-11-24/pdf/2025-20727.pdf",
       "normalization": "pdf-bytes-v1",
@@ -1275,8 +1288,8 @@
     },
     "rules-navy-sni": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:35Z",
+      "checked_at": "2026-12-22T17:01:32Z",
+      "data_retrieved_at": "2026-12-22T17:01:37Z",
       "content_sha256": "97d1eca415d68fa73cb0eb011ccd58950835dfaeab142b19b84a16bd82f630be",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.980",
       "normalization": "ecfr-section-text-v1",
@@ -1284,8 +1297,8 @@
     },
     "rules-point-mugu": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:55Z",
+      "checked_at": "2026-12-22T17:01:37Z",
+      "data_retrieved_at": "2026-12-22T17:01:42Z",
       "content_sha256": "2973977825969c17bf1977e7a5f95bb217621343b5fc49e69fd3b1647552a458",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1126",
       "normalization": "ecfr-section-text-v1",
@@ -1293,8 +1306,8 @@
     },
     "rules-san-diego-naval": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:59Z",
+      "checked_at": "2026-12-22T17:01:10Z",
+      "data_retrieved_at": "2026-12-22T17:01:24Z",
       "content_sha256": "5feefa0a33e3313a39692b868f2ec4eef2eef767e3720fb7a9eefff32a314ffc",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.860",
       "normalization": "ecfr-section-text-v1",
@@ -1302,8 +1315,8 @@
     },
     "rules-pendleton": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:50Z",
+      "checked_at": "2026-12-22T16:43:26Z",
+      "data_retrieved_at": "2026-12-22T16:43:37Z",
       "content_sha256": "617fe1fe9ade3a89f97b87adca7a26ae327e23d5795635beba0eda890e574bc3",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.900",
       "normalization": "ecfr-section-text-v1",
@@ -1311,8 +1324,8 @@
     },
     "rules-fallbrook": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:40Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:49:18Z",
       "content_sha256": "f4037d89810acd5397d53ccbb38c30f85a88907b0a36e4bd9155f444527d34e2",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.905",
       "normalization": "ecfr-section-text-v1",
@@ -1320,8 +1333,8 @@
     },
     "rules-sci-east": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:19:45Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:49:23Z",
       "content_sha256": "d9b8de754c6ac9a0acfa18eae33ec4d9a1aa4bbc5de866c519ec91f3108317a3",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.920",
       "normalization": "ecfr-section-text-v1",
@@ -1329,15 +1342,15 @@
     },
     "rules-sni-anchorage": {
       "status": "unchanged",
-      "checked_at": "2026-12-09T03:19:25Z",
-      "data_retrieved_at": "2026-12-09T03:20:02Z",
+      "checked_at": "2026-12-22T16:44:22Z",
+      "data_retrieved_at": "2026-12-22T16:49:26Z",
       "content_sha256": "ed34fa57abc9a8a8a69e228a620fde69355c21fc805301ee786c988825ee0707",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-I/part-110/subpart-B/section-110.220",
       "normalization": "ecfr-section-text-v1",
       "source_status": "ok"
     }
   },
-  "checked_at": "2026-12-09T15:17:05Z",
+  "checked_at": "2026-12-22T17:01:59Z",
   "review_required": [],
   "region_id": "southern-california",
   "primary_source_id": "rules-southern",
@@ -1510,7 +1523,7 @@
       ]
     }
   ],
-  "review_record": "jurisdictions/reviews/2026-12-09-california-southern-map-regions.json",
-  "approved_rules_content_sha256": "d6f0cb1095665e1002a35b30aaa1126eb5b92712174f6439979d21eed771e988",
+  "review_record": "jurisdictions/reviews/2026-12-22-california-southern.json",
+  "approved_rules_content_sha256": "a0f5a3a967874545c4acbed5c5a14b9cf3e2e618a89866994d6f2732bb6f3d20",
   "rules_review_status": "reviewed"
 }

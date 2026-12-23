@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "jurisdiction_id": "california-central",
+  "STATUS": "PENDING owner: nothing here is approved. Run `regulation_review collect`, read each saved source, then fill its decision (approve or hold), the content_sha256 from that packet and a note of 20+ characters, then reviewed_at, revision and record_path. apply refuses until every field is explicit.",
+  "reviewed_species": [
+    "lingcod",
+    "rockfish",
+    "halibut",
+    "salmon",
+    "albacore",
+    "bluefin",
+    "dungeness"
+  ],
+  "revision": null,
+  "reviewed_at": null,
+  "record_path": null,
+  "rules_content_sha256": "2d739004ed286d96edc75d710e355b3747bfa7d344b88b74dea3b6074cf9138f",
+  "sources": {
+    "rules-central": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-gear": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-invertebrates": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-whales": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-health": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-ocean": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-inseason": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-crab": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-buchon": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-cambria": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-book": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-proposals": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-tuna-federal": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-piedras": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-vandenberg": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-point-conception": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "access-vandenberg-maritime": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-ano-greyhound": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-soquel-canyon": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-portuguese-ledge": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-carmel-pinnacles": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-carmel-bay": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-point-lobos": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-point-sur": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-ricketts-lovers": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-asilomar": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "mpa-big-creek": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    }
+  }
+}

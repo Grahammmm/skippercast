@@ -1,0 +1,1 @@
+- A broken forecast, tide, buoy or alert source now reads as missing on the widget, port pages, place pages and in text answers. Impossible numbers are dropped, and the daily text says when NWS alerts could not be checked.

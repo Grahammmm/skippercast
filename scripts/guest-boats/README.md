@@ -1,6 +1,17 @@
+# Charter guide
+
+No individual boat is public. On December 22, 2026 the owner decided to take down all 33 boat profiles until each boat's owner approves in writing (AGE-5688). `charterPages` builds what visitors see: one page of local contacts per port and a list of ports. A contact is a landing, an operator or the harbor. Do not list a single boat, or a business that shares a withheld boat's name.
+
+- `list.json`, `art/`, `day.js` and the older calculator diffs stay here as the source of the withheld profiles. The build does not read them. `boatPages` renders them in memory for tests and private drafts only.
+- Earlier Port modules named one boat per port. `withholdBoats` in `scripts/guest-editions.mjs` removes those names and keeps each address working for open tabs.
+- To publish a boat, record its owner's written approval first. Then add that one profile in a reviewed change, with its test. There is no switch.
+- A browser that already saved a page, picture or script can still show it until its own copy expires or the app updates. A release cannot recall those copies.
+
+The rest of this page describes the withheld profiles.
+
 # Charter trip examples
 
-The boat comes first. Only the seven port areas with matched operator information have a local directory. Each listing names its actual departure town. Other ports link to the complete directory.
+Each listing names its actual departure town.
 
 The December 17, 2026 edition pairs 33 reviewed illustrations with the public programs listed in `list.json`. The art check required two reference hashes, a passing review of at least 8/10 for each category, an exact render hash and a matching vessel name. The two WebP sizes are derived from that render. The public bundle contains only the display images. The generator checks the display hashes and rejects unknown ports and ambiguous IDs.
 
