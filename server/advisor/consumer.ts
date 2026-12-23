@@ -1122,19 +1122,20 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
 
 /**
  * The apology text, unless one went out since this message came in: it
- * covered this one too (AGE-6621). Claimed atomically on
- * advisor_contacts.last_error_notice_at, then sent through the same idempotent
- * outbound row (key 'error'). Never to a stopped or blocked contact, and not
- * while replies are switched off.
+ * covered this one too (AGE-6621). Sent through the same idempotent outbound
+ * row (key 'error'), and noted on advisor_contacts.last_error_notice_at only
+ * once it is out: a refused one covers nothing. Never to a stopped or blocked
+ * contact, and not while replies are switched off.
  */
 async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, row: AdvisorMessageRow): Promise<boolean> {
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
   if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
-  const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<?)')
-    .bind(iso(deps), contact.id, row.created_at).run();
-  if (!claim.meta.changes) return false;
-  return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
+  const last = (await env.DB!.prepare('SELECT last_error_notice_at AS at FROM advisor_contacts WHERE id=?').bind(contact.id).first<{at: string | null}>())?.at;
+  if (last && last >= row.created_at) return false;
+  const sent = await sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
+  if (sent) await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=?').bind(iso(deps), contact.id).run();
+  return sent;
 }
 
 /**

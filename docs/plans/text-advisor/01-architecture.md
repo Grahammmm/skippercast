@@ -285,8 +285,8 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   not for a STOP or a public comment (AGE-6621).
 - The DLQ consumer logs counts and acks; the contact gets one apology text
   ("Sorry, something went wrong on my end. Please send that again."), unless one
-  went out since that message came in, recorded in
-  `advisor_contacts.last_error_notice_at`.
+  went out since that message came in, noted in
+  `advisor_contacts.last_error_notice_at` once it is out.
 - The relay watchdog (`cron.ts`): every 15 minutes `GET {BLUEBUBBLES_URL}/api/v1/ping`;
   three consecutive failures write `job_state` key `advisor.relay` = `down`, log an error
   line (Cloudflare alerting picks it up like the trip watchdog), and the

@@ -305,6 +305,19 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
     assert.deepEqual(failing.handset.slice(from), [t('en', 'still_working'), sorry], `${body}, ${late ? 'too slow' : 'failing'}`);
   }
   stuck.open();
+  // Two texts, both failed, and the apology for the first is refused or may be lost: it covers nothing, so the second gets its own. One
+  // that went out covers both. The second text says danger in words that no list knows.
+  for (const first of [429, 503, 201]) {
+    const pair = await known(), ids = [];
+    pair.model = async () => reply(500, {type: 'error'});
+    pair.twilio = async () => reply(429, {code: 20429, status: 429});
+    for (const body of [QUESTION, 'the old hull is coming apart out here']) ids.push(await pair.text(body));
+    for (const id of ids) for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) await pair.run(id, attempt);
+    const from = pair.tries.length;
+    pair.twilio = async () => first !== 201 && pair.tries.length === from + 1 ? reply(first, {code: 20001, status: first}) : null;
+    for (const id of ids) await pair.dead(id);
+    assert.deepEqual(pair.handset, [sorry], String(first));
+  }
 
   const slow = await known(), never = gate();
   slow.model = async () => { await never.wait; return answer('Too late.'); };
