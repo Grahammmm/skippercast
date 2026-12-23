@@ -383,7 +383,7 @@ const LINK = /\/boats\/|link:boat/;
 function everywhere(s) {
   secrets(s.sql, A);
   insert(s.sql, 'advisor_contacts', {id: 'owner-1', channel: 'sms', role: 'skipper', boat_id: 'adv-1', last_seen_at: T0, created_at: T0, updated_at: T0});
-  s.sql.exec("UPDATE advisor_boats SET owner_contact_id='owner-1',auto_publish=1");
+  s.sql.exec("UPDATE advisor_boats SET owner_contact_id='owner-1',auto_publish=1,consent_photos_at=NULL");
   const post = (id, more) => { insert(s.sql, 'advisor_posts', {id, kind: 'roundup', region: 'morro-bay', media_json: '[]', caption: 'x', targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0, ...more});
     insert(s.sql, 'job_state', {key: `advisor.graphic.${id}`, value: JSON.stringify({kind: 'roundup', status: 'done', keys: {public: `advisor/posts/${id}/roundup.jpg`}}), updated_at: T0}); };
   post('of-boat', {boat_id: 'adv-1'}); post('with-photo', {media_json: '["media-1"]'});
@@ -450,6 +450,17 @@ for (const [state, bring] of Object.entries(STATES)) dbTest(`no place shows a bo
   const unknown = await answer('nobody-had-this'); assert.equal(unknown[0], 404);
   for (const slug of [A.slug, 'sea-example-text']) assert.deepEqual(await answer(slug), unknown);
   assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM fleet_page_requests').get().n, tasks);
+});
+
+const PICTURES = ['a picture', 'a Story picture', 'a post\'s picture', 'a post made with its photo'];
+dbTest('his yes to photos by text shows pictures without a page, until the boat is closed or he takes either yes back', async t => {
+  const check = (state, bring, expected) => t.test(state, async t => {
+    const s = setup(t); everywhere(s); s.sql.prepare('UPDATE advisor_boats SET consent_photos_at=?').run(T0); await bring(s);
+    const now = await places(s); assert.deepEqual(Object.keys(now).filter(k => now[k]), expected);
+  });
+  for (const state of ['it covers something else', 'nothing on record', 'by phone', 'the paper names no boat', 'no owner']) await check(state, STATES[state], PICTURES);
+  for (const state of ['he said no', 'taken back', 'hidden', 'sold', 'out of service', 'removed by a tap', 'removed by the admin', 'a legal demand', 'erased']) await check(state, STATES[state], []);
+  await check('the yes to photos taken back', async s => { await STATES['nothing on record'](s); s.sql.prepare('UPDATE advisor_boats SET consent_revoked_at=?').run(T0); }, []);
 });
 
 dbTest('a yes is for the boats the paper names: not for one that comes later, nor for the next owner; a new paper starts the list again', async t => {

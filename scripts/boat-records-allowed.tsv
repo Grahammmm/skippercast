@@ -50,3 +50,5 @@ tests/test_reports_calendar.mjs	7c78d4abb996	Invented row. Its name says whether
 tests/test_sp1602_report_unknown_counts.mjs	5993ba70638e	The text DO NOT DISCLOSE in place of a name: the test checks that the page leaves it out.
 tests/unit/test_fleet_match.py	bc9f9e13489b	Invented short form of the made-up Sea Example, for the alias test.
 tests/unit/test_fleet_schedule_evidence.py	9178e6bbce79	Invented row called Another Boat, for a cancelled day in the schedule test.
+e2e/guest-plain-scores.spec.ts	b66337d90032	A web address with a place, a way of fishing, a day and a fish. It names no boat.
+tests/unit/test_fleet_erase.py	65205987dc1b	Invented boat called Halibut with an invented count, for the test that its name can be a fish.
