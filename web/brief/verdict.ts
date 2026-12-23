@@ -36,7 +36,7 @@ import {KAYAK} from '../../packages/coast/src/kayak.ts';
 import {SHORE} from '../../packages/coast/src/shore-conditions.ts';
 import {SPEAR} from '../../packages/coast/src/spear.ts';
 import {zonedHour} from '../../packages/coast/src/date-format.ts';
-import {hazardStartMs} from '../../packages/coast/src/alert-window.ts';
+import {hazardEndMs, hazardStartMs} from '../../packages/coast/src/alert-window.ts';
 import {airAlert, beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';
 import type {Brief} from './types.ts';
 import {modelAgreement, type Agreement} from './agreement.ts';
@@ -215,13 +215,18 @@ function alertSentence(alerts: Brief['alerts'], nowMs: number, tz: string, c: Ve
   return `${c.alertFrom(lead.event, c.clock(hazardStartMs(lead), tz))} ${current ? c.alert(current.event, limit) : limit}`;
 }
 
-/** K-23: every surf, beach and coastal flood notice on `brief`'s day by name, then a check that is missing; '' when neither. */
-export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'>, nowMs: number, tz: string, c: VerdictCopy): string {
+/** K-23: every surf, beach and coastal flood notice on `brief`'s day by name (one that is over by the hour asked about with its end), then a check that is missing; '' when neither. */
+export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> & Partial<Pick<Brief, 'over'>>, nowMs: number, tz: string, c: VerdictCopy): string {
   const starts = new Map<string, number>();
   // An unreadable start counts as in effect. Two zones can carry one notice: the earlier start stands for both.
   for (const a of brief.alerts) if (beachAlert(a.event)) starts.set(a.event, Math.min(starts.get(a.event) ?? Infinity, hazardStartMs(a) || -Infinity));
   const named = [...starts].map(([event, from]) => (from > nowMs && local(from, tz).date === brief.date ? c.alertFrom(event, c.clock(from, tz)) : c.alert(event, '')).trim());
-  return [...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
+  const ended = new Map<string, {end: number; now: boolean}>();
+  for (const a of brief.over ?? []) if (!starts.has(a.event)) {
+    const had = ended.get(a.event);
+    ended.set(a.event, {end: Math.max(had?.end ?? -Infinity, hazardEndMs(a)), now: !!had?.now || !(hazardStartMs(a) > nowMs) && hazardEndMs(a) > nowMs});
+  }
+  return [...[...ended].map(([event, {end, now}]) => c.alertNow(event, end, tz, now).trim()), ...named, ...brief.missing.includes(LAND_CHECK_MISSING) ? [c.noLandCheck()] : []].join(' ');
 }
 
 /** The boat verdict from the comfort score over the regional forecast, for `boat`'s factors (the reference boat by default). */
@@ -325,7 +330,9 @@ export function profileVerdict(brief: Brief, now: Date, tz: string, lang: Langua
   const p = brief.profile as Exclude<Profile, 'boat'>;
   const graded: readonly GradedHour[] = (p === 'shore' ? brief.shore?.hours : p === 'spear' ? brief.spear?.hours : brief.kayak?.hours) ?? [];
   const byMs = new Map(graded.map(h => [Date.parse(h.at), h]));
-  const {hours, label, covered, bounds} = windowHours([...byMs.keys()].filter(Number.isFinite), brief.date, tz, brief.sunrise, brief.sunset, now);
+  // The hours of a notice that is over by the hour asked about are not part of this answer: it starts when the notice ends.
+  const from = new Date(Math.max(now.getTime(), ...(brief.over ?? []).map(a => Math.ceil(hazardEndMs(a) / HOUR) * HOUR)));
+  const {hours, label, covered, bounds} = windowHours([...byMs.keys()].filter(Number.isFinite), brief.date, tz, brief.sunrise, brief.sunset, from);
   const rows = hours.map(ms => { const hour = byMs.get(ms); return {ms, hour: hour!, grade: GRADE[hour?.verdict ?? ''] ?? 'unknown' as DayVerdict}; });
   const rated = rows.filter(row => row.grade !== 'unknown');
   // A freeze or cold notice says nothing about the water, so it is not named beside a beach notice.

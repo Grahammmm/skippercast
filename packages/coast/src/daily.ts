@@ -18,7 +18,7 @@ export type DailyBrief = {
  hours:ForecastHour[];wind:{min:number|null;max:number|null;gust:number|null};seas:{min:number|null;max:number|null;period:number|null};
  air:{min:number|null;max:number|null};rainPct:number|null;tempObservation:Observation|null;
  tides:TidePoint[];tideEvents:TideEvent[];tideRange:{min:number|null;max:number|null};windows:Window[];
- sunrise:string|null;sunset:string|null;moon:{fraction:number|null;label:string};alerts:Alert[];missing:string[];issuedAt:string|null;
+ sunrise:string|null;sunset:string|null;moon:{fraction:number|null;label:string};alerts:Alert[];/** Beach notices of the day that end by the hour asked about. */over?:Alert[];missing:string[];issuedAt:string|null;
  /** The spear reading (spear.ts); null for the other profiles. */
  spear:SpearDay|null;
  /** The shore reading (shore-conditions.ts); null for the other profiles. */
@@ -163,7 +163,9 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
  const astronomy=astro(date,county,area);
  const asked=at?Date.parse(at):isToday?now.getTime():NaN,light=astronomy.sunrise?Date.parse(astronomy.sunrise):localInstant(date,county.timezone,6).getTime();
  const landSource=mode==='boat'?undefined:report.sources.find(item=>item.id===LAND_ALERT_SOURCE);
- const alerts=relevantAlerts(report,area,start,end,now,!!landSource,Number.isFinite(asked)?Math.min(asked,light):light);
+ const named=relevantAlerts(report,area,start,end,now,!!landSource,Number.isFinite(asked)?Math.min(asked,light):light);
+ // One that ends in daylight, before the hour asked about: not in effect then, but no window may reach into its hours.
+ const over=landSource&&asked>light?named.filter(alert=>beachAlert(alert.event)&&hazardEndMs(alert)<=asked):[],alerts=named.filter(alert=>!over.includes(alert));
  const hours=(forecast?.hours??[]).filter(hour=>{
   const at=Date.parse(hour.at);
   return Number.isFinite(at)&&at>=Math.max(start,now.getTime()-HOUR)&&at<Math.min(end,now.getTime()+72*HOUR);
@@ -270,7 +272,7 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
   const from=Date.parse(window.start),to=Date.parse(window.end);
   // Every window hour passes the per-hour hazard check (assess already skips flagged hours; this keeps the rule in one place),
   // and a window whose return hour [end - 1 h, end] reads a hazardous bar is not suggested either.
-  return from>=start&&to<=end&&!hours.some(hour=>Date.parse(hour.at)>=from&&Date.parse(hour.at)<to&&blocked(hour))
+  return from>=start&&to<=end&&!over.some(alert=>from<hazardEndMs(alert)&&!(to<=hazardStartMs(alert)))&&!hours.some(hour=>Date.parse(hour.at)>=from&&Date.parse(hour.at)<to&&blocked(hour))
    &&!(bar&&crossingHours(bar,window.start,window.end).some(hour=>hour.band==='Hazardous'));
  }).map(window=>{
   const crossing=bar?crossingCheck(bar,window.start,window.end):null;
@@ -316,7 +318,7 @@ export function buildDaily(report:Report,county:County,area:Area,mode:BriefMode,
  if(mode==='kayak')summaryParts.push('Check your launch, landing, drift and the paddle back locally, and leave your plan with someone ashore.');
  if(limitsLine)summaryParts.push(limitsLine);
  if(day.provisional)summaryParts.push('This outlook is provisional; check again closer to departure.');
- return {date,label:day.label,provisional:day.provisional,headline,summary:summaryParts.join(' '),status,confidence:day.provisional?'Low · provisional':status==='Unknown'?'Limited · missing local data':'Low · local checks required',hours,wind,seas,air,rainPct,tempObservation,tides,tideEvents,tideRange,windows,...astronomy,alerts,missing,issuedAt:source?.issuedAt??null,spear,shore,bar,kayak,limits:{values:mine,custom,loosened,text:limitsLine}};
+ return {date,label:day.label,provisional:day.provisional,headline,summary:summaryParts.join(' '),status,confidence:day.provisional?'Low · provisional':status==='Unknown'?'Limited · missing local data':'Low · local checks required',hours,wind,seas,air,rainPct,tempObservation,tides,tideEvents,tideRange,windows,...astronomy,alerts,over,missing,issuedAt:source?.issuedAt??null,spear,shore,bar,kayak,limits:{values:mine,custom,loosened,text:limitsLine}};
 }
 
 const lower=(text:string)=>text.charAt(0).toLowerCase()+text.slice(1);

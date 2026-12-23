@@ -9,7 +9,7 @@ import type {LandReading} from './brief/model.ts';
 import {profile, region} from './state.ts';
 
 export const LAND_READ_MS = 10 * 60_000;
-/** A failed read is tried again this soon. */
+/** A read that failed, or left a zone unchecked, is tried again this soon. */
 export const LAND_RETRY_MS = 60_000;
 type Zone = LandReading['zones'][number];
 type Held = LandReading & {region: string};
@@ -45,7 +45,7 @@ export async function loadLandAlerts(id: string, fetchFn: typeof fetch = fetch, 
     return {...z, events: [...z.events, ...lost]};
   };
   landAlerts.value = zones ? {region: id, zones: zones.map(known), failed: false} : {region: id, zones: before, failed: true};
-  if (!zones) asked = {region: id, at: now - LAND_READ_MS + LAND_RETRY_MS};
+  if (!zones?.every(z => z.checked !== null)) asked = {region: id, at: now - LAND_READ_MS + LAND_RETRY_MS};
 }
 
 /** Read now when the page shows a beach profile and its region's zones are due. */

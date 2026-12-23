@@ -259,6 +259,7 @@
 "verdict.with":{"en":", with {phrase}"},
 "verdict.alert":{"en":"{event} in effect. {limit}"},
 "verdict.alertNow":{"en":"{event} in effect now, until {end}."},
+"verdict.alertUntil":{"en":"{event} until {end}."},
 "verdict.noAlertCheck":{"en":"No current marine alert check."},
 "verdict.noLandCheck":{"en":"Surf and beach alerts were not checked. See weather.gov."},
 "verdict.held":{"en":"Held at Marginal: {reasons}."},

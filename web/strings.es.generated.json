@@ -259,6 +259,7 @@
 "verdict.with":", con {phrase}",
 "verdict.alert":"{event} en vigor. {limit}",
 "verdict.alertNow":"{event} en vigor ahora, hasta el {end}.",
+"verdict.alertUntil":"{event} hasta el {end}.",
 "verdict.noAlertCheck":"No hay una revisión actual de avisos marinos.",
 "verdict.noLandCheck":"No se revisaron los avisos de oleaje y playa. Consulta weather.gov.",
 "verdict.held":"Se mantiene en Marginal: {reasons}.",

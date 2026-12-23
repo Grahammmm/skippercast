@@ -270,6 +270,7 @@
     "verdict.with": {"en": ", with {phrase}", "es": ", con {phrase}"},
     "verdict.alert": {"en": "{event} in effect. {limit}", "es": "{event} en vigor. {limit}"},
     "verdict.alertNow": {"en": "{event} in effect now, until {end}.", "es": "{event} en vigor ahora, hasta el {end}."},
+    "verdict.alertUntil": {"en": "{event} until {end}.", "es": "{event} hasta el {end}."},
     "verdict.noAlertCheck": {"en": "No current marine alert check.", "es": "No hay una revisión actual de avisos marinos."},
     "verdict.noLandCheck": {"en": "Surf and beach alerts were not checked. See weather.gov.", "es": "No se revisaron los avisos de oleaje y playa. Consulta weather.gov."},
     "verdict.held": {"en": "Held at Marginal: {reasons}.", "es": "Se mantiene en Marginal: {reasons}."},
