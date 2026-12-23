@@ -259,12 +259,24 @@ def command_reader(command):
     return read
 
 
-def read_bundles(archive, reader, documents):
-    """One reading for each bundle that has no proposal yet and whose change is still current."""
+def _draftable(folder):
+    """True when the draft step will offer the whole of this change: nothing outside the tables moved, every table was
+    read and some season dates differ. A bag or size difference alone edits nothing there, so it still goes to the
+    reader, as does anything that cannot be shown to be in the tables."""
+    path = folder / 'meta.json'
+    meta = json.loads(path.read_text()) if path.is_file() else {}
+    results = (meta.get('groundfish_tables') or {}).values()
+    return (meta.get('only_tables_changed') is True and bool(results) and all(r['state'] in ('matches', 'differs') for r in results)
+            and any(d['field'] == 'windows' for r in results for d in r.get('differences', [])))
+
+
+def read_bundles(archive, reader, documents, drafting=False):
+    """One reading for each bundle that has no proposal yet, whose change is still current and, when ``drafting``,
+    that the table parser cannot turn into a draft pull request itself."""
     calls, proposals, problems = 0, [], []
     current = {d[:16] for row in documents.values() for d in row['changed']}
     for folder in sorted((archive / 'proposals').glob('*')):
-        if folder.name not in current or (folder / 'proposal.json').exists():
+        if folder.name not in current or (folder / 'proposal.json').exists() or (drafting and _draftable(folder)):
             continue
         latest = folder / 'new.txt'
         if not latest.is_file():  # a scan or a file with no text: nothing a text reader could say
@@ -295,12 +307,13 @@ def review_due(jurisdictions, now):
     return due
 
 
-def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None):
+def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None,
+           drafts=None):
     with _one_run(archive):
-        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader)
+        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts)
 
 
-def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader):
+def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
     fetched, bundles = 0, []
     for url, row in sorted(documents.items()):
@@ -335,17 +348,24 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader):
                 if row['source_id'] == cdfw_groundfish.SOURCE_ID and page:
                     meta['groundfish_tables'] = {r['jurisdiction_id']: cdfw_groundfish.assess(r, page)
                                                  for r in row['registries']}
+                    before = [_html(archive, approved) for approved, _, _ in versions]
+                    meta['only_tables_changed'] = all(
+                        old is not None and cdfw_groundfish.unread(old) == cdfw_groundfish.unread(page) for old in before)
                 (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
                 atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))
     calls, proposals = 0, []
     if reader:
-        calls, proposals, failed = read_bundles(archive, reader, documents)
+        calls, proposals, failed = read_bundles(archive, reader, documents, drafting=drafts is not None)
+        problems += failed
+    opened = []
+    if drafts:
+        opened, failed = drafts(archive, documents)
         problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
             'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
             'review_due': review_due(jurisdictions, now),
-            'model_calls': calls}
+            'model_calls': calls, 'draft_prs': opened}
 
 
 def main(argv=None):
@@ -353,13 +373,22 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--root', type=Path, default=REPO)
     parser.add_argument('--reader', help='command that reads one prompt file ({prompt}) and prints its answer')
+    parser.add_argument('--draft-pr', action='store_true',
+                        help='open a draft pull request for groundfish season dates that differ from the reviewed rules')
     args = parser.parse_args(argv)
     jurisdictions = []
     for path in sorted((args.root / 'jurisdictions').glob('*.json')):
         jurisdiction, registry, _ = jurisdiction_files(path.stem, args.root)
         jurisdictions.append((path.stem, jurisdiction, registry))
+    drafts = None
+    if args.draft_pr:
+        from rules_draft_pr import draft_all  # beside this script, which is how the daily job runs it
+
+        def drafts(archive, documents):
+            return draft_all(args.root, archive, documents)
     result = triage(jurisdictions, args.archive, datetime.now(timezone.utc),
-                    reader=command_reader(args.reader) if args.reader else None)
+                    reader=command_reader(args.reader) if args.reader else None,
+                    drafts=drafts)
     print(json.dumps(result, indent=1))
     return 1 if result['problems'] else 0
 
