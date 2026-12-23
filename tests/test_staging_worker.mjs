@@ -18,8 +18,12 @@ function world(files = {}, live = {}) {
   const store = new Map(Object.entries(files)), writes = [], reads = [];
   const asked = [];
   const own = {
-    async get(key) { asked.push(key); return store.has(key) ? {key, httpEtag: '"own"', size: store.get(key).length, json: async () => JSON.parse(store.get(key))} : null; },
-    async head(key) { asked.push(key); return store.has(key) ? {key} : null; },
+    async get(key, options) {
+      asked.push(key); if (!store.has(key)) return null;
+      const text = store.get(key), about = {key, httpEtag: '"own"', etag: 'own', size: text.length, customMetadata: {}, writeHttpMetadata() {}};
+      return options?.onlyIf?.get('If-None-Match') === '"own"' ? about : {...about, body: new Response(text).body, json: async () => JSON.parse(text)};
+    },
+    async head(key) { asked.push(key); return store.has(key) ? {key, httpEtag: '"own"', etag: 'own', size: store.get(key).length, writeHttpMetadata() {}} : null; },
     async put(key, value) { writes.push(['put', key]); store.set(key, value); },
     async delete(key) { writes.push(['delete', key]); store.delete(key); },
   };
@@ -62,12 +66,50 @@ test("a made-up feed in staging's own bucket counts only while the switch is on,
   assert.equal(writes.length, before); assert.ok(reads.every(r => ['GET', 'HEAD'].includes(r.method)));
 });
 
+test('each forecast answer says itself where it came from, also from the edge cache after the switch is off', async t => {
+  let now = 1_800_000_000_000; t.mock.method(Date, 'now', () => now);
+  const kept = new Map(), url = `${HERE}/feeds/conditions/latest.json`, waits = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  t.after(() => before ? Object.defineProperty(globalThis, 'caches', before) : delete globalThis.caches);
+  Object.defineProperty(globalThis, 'caches', {configurable: true, value: {default: {
+    match: async request => kept.get(request.url)?.clone(), put: async (request, response) => { kept.set(request.url, response); }}}});
+  // The made-up file says it is the live run: only the mark tells them apart.
+  const same = '{"run_id":"live"}', {own, fetcher} = world({'conditions/latest.json': same}, {'conditions/latest.json': same});
+  // Each Worker instance has its own look at the switch.
+  const ask = async (bucket, headers = {}) => {
+    useBucket({FEEDS: bucket});
+    const answer = await serveFeed(new Request(url, {headers}), '/feeds/conditions/latest.json', undefined, {ctx: {waitUntil: p => waits.push(p)}});
+    await answer.text(); await Promise.all(waits); return [answer.status, answer.headers.get('ETag')];
+  };
+  await own.put(TEST_FEEDS, 'on');
+  const old = stagingFeeds(own, fetcher), other = stagingFeeds({...own}, fetcher);
+  assert.deepEqual(await ask(old), [200, '"test-own"']); assert.equal(kept.size, 1, 'the made-up answer is in the edge cache');
+  await own.delete(TEST_FEEDS); now += 30_000;
+  assert.equal(await testFeeds({...own}), false);
+  assert.deepEqual(await ask(other), [200, '"test-own"'], 'from the cache: still marked as made-up');
+  kept.clear();
+  assert.deepEqual(await ask(old), [200, '"test-own"'], 'an instance that still thinks the switch is on');
+  assert.deepEqual(await ask(old, {'If-None-Match': '"test-own"'}), [200, '"test-own"'], 'the cached copy answers here');
+  kept.clear(); now += 60_000;
+  assert.deepEqual(await ask(old), [200, '"live-live"']);
+});
+
+test('a page that asks again with a marked ETag gets the short answer, from either source', async t => {
+  let now = 1_800_000_000_000; t.mock.method(Date, 'now', () => now);
+  const {own, feeds, reads} = world({'data/a.json': '{}'}, {'data/a.json': '{}'}); await own.put(TEST_FEEDS, 'on');
+  const again = tag => feeds.get('data/a.json', {onlyIf: new Headers({'If-None-Match': tag}), range: new Headers()});
+  const unchanged = await again('"test-own"'); assert.deepEqual([unchanged.httpEtag, 'body' in unchanged], ['"test-own"', false]);
+  assert.equal('body' in await again('"other"'), true); assert.equal((await feeds.head('data/a.json')).httpEtag, '"test-own"');
+  await own.delete(TEST_FEEDS); now += 60_000; await again('W/"live-abc", "test-x"');
+  assert.equal(reads.at(-1).headers.get('If-None-Match'), 'W/"abc", "x"');
+});
+
 test('a live feed answers ranges, revalidation, a missing file and an outage the way a bucket does', async () => {
   const {feeds} = world({}, {'data/a.json': '{"n":12345}', 'data/same.json': 304, 'data/down.json': 503});
   useBucket({FEEDS: feeds});
   const part = await serveFeed(new Request(`${HERE}/feeds/data/a.json`, {headers: {Range: 'bytes=5-9'}}), '/feeds/data/a.json');
   assert.deepEqual([part.status, part.headers.get('Content-Range'), await part.text()], [206, 'bytes 5-9/11', '12345']);
-  assert.equal((await serveFeed(new Request(`${HERE}/feeds/data/same.json`, {headers: {'If-None-Match': '"live"'}}), '/feeds/data/same.json')).status, 304);
+  assert.equal((await serveFeed(new Request(`${HERE}/feeds/data/same.json`, {headers: {'If-None-Match': '"live-live"'}}), '/feeds/data/same.json')).status, 304);
   assert.equal((await serveFeed(new Request(`${HERE}/feeds/data/none.json`), '/feeds/data/none.json')).status, 404);
   await assert.rejects(feeds.get('data/down.json'), /answered 503/);
   assert.equal((await feeds.head('data/a.json')).size, 11);

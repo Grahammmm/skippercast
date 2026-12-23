@@ -91,7 +91,7 @@ COMMIT = 'a' * 40
 @pytest.fixture
 def site():
     """Staging and the live site as one made-up server: `run` is what each says its forecast run is."""
-    run = {'/feeds/conditions/latest.json': 'run-1', '/live': 'run-1', 'test_feeds': False}
+    run = {'/feeds/conditions/latest.json': 'run-1', '/live': 'run-1', 'test_feeds': False, 'etag': '"live-1"'}
 
     class Answer(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -107,6 +107,8 @@ def site():
             self.send_response(200)
             self.send_header('Content-Type', kind)
             self.send_header('X-Robots-Tag', 'noindex, nofollow')
+            if path.startswith('/feeds/') and run['etag']:
+                self.send_header('ETag', run['etag'])
             self.end_headers()
             self.wfile.write(body.encode())
 
@@ -137,6 +139,14 @@ def test_the_read_back_passes_only_with_the_live_sites_own_forecast(site):
         assert done.returncode == 1
         assert 'made-up feeds are switched on' in done.stdout
     run['test_feeds'] = False
+    # The switch is off, but a cache or another instance still answers with the made-up file, and it carries the live run.
+    for etag in ('"test-1"', 'W/"test-1"', '"1"', None):
+        run['etag'] = etag
+        done = read_back(address)
+        assert done.returncode == 1, etag
+        assert "didn't come from the live site" in done.stdout
+    run['etag'] = 'W/"live-1"'
+    assert read_back(address).returncode == 0
     # Another run, or a forecast without one, is not the live site's.
     for planted in ('made-up', None):
         run['/feeds/conditions/latest.json'] = planted

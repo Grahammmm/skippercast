@@ -26,7 +26,7 @@ A second SkipperCast for testing, on a separate, free Cloudflare account that ho
 
 **What R2 may use.** The test account has a card on file, and above R2's free month (10 GB, 1 million writes and lists, 10 million reads) Cloudflare bills it. So before every deploy `account.mjs usage` reads what is stored and stops at 50%. It also stops at 50% of the operations when its key may count them, which needs the right **Account Analytics, read**. Without that right the Worker's own limit holds: 100,000 reads a day, at most 3.1 million a month. Without the switch below, the Worker asks R2 one thing a minute, so it stays far below any of this. Keep test files small and delete them after the test.
 
-**Made-up forecasts.** Put the file in the staging bucket under its own name, such as `conditions/latest.json`, and an object named `staging/test-feeds-on` beside it (any content). Within a minute staging reads that file before the live one, and `/deploy.json` says `"test_feeds":true`. Delete both afterward. While the switch is on, a deploy's read-back stops, because no forecast would prove anything.
+**Made-up forecasts.** Put the file in the staging bucket under its own name, such as `conditions/latest.json`, and an object named `staging/test-feeds-on` beside it (any content). Within a minute staging reads that file before the live one, and `/deploy.json` says `"test_feeds":true`. Delete both afterward. While the switch is on, a deploy's read-back stops, because no forecast would prove anything. Every feed answer also says where it came from: its `ETag` starts with `"live-` or `"test-`, also when a cache answers after the switch is off.
 
 ## First deploy
 
@@ -57,6 +57,7 @@ Then prove the two things only a real account can show:
 | "no test account is approved yet" | Step 6. |
 | "this isn't the approved test account" | The stored key opens another account than the one that was approved. Stop. Nothing was made. |
 | "R2 is at ...% of its free month" | Delete test files in the staging bucket, or wait for the next month. Don't raise the limit: above the free month it costs money. |
+| "its forecast didn't come from the live site" | An older made-up answer is still in a cache. Wait ten minutes and run again. If it says so again, look at the `ETag` of `/feeds/conditions/latest.json`: without a mark, the wrapper isn't in front of the app. |
 | "made-up feeds are switched on" | Delete `staging/test-feeds-on` in the staging bucket, wait a minute and run again. |
 | "its forecast isn't the live site's" | Staging can't read the live feed, or the live site was publishing just then. Run again. |
 | "this isn't the test account", "this is the live account" | The stored key opens the wrong account. Stop. Nothing was made. Its owner stores the right one. |

@@ -27,12 +27,16 @@ echo 'Every page read says it is a test copy and turns search engines away.'
 [[ "$(get "$SITE/robots.txt")" == *'Disallow: /'* ]] || fail 'robots.txt lets search engines in'
 # While the switch for made-up feeds is on, no forecast here proves anything.
 get "$SITE/deploy.json?feeds=1" | jq -e '.test_feeds == false' >/dev/null || fail "made-up feeds are switched on: delete staging/test-feeds-on in the staging bucket, wait a minute and run this again"
-# The same run as the live site's own. A new run can come out in between.
+# One answer gives both: its ETag says where the forecast came from (server/staging.ts), also when it is an older
+# answer from a cache, and its run is the live site's own. A new run can come out in between.
 for attempt in $(seq 1 6); do
-  feed=$(get "$SITE/feeds/conditions/latest.json" | jq -r '.run_id // empty') || fail "the forecast feed can't be read"
+  answer=$(get -i "$SITE/feeds/conditions/latest.json") || fail "the forecast feed can't be read"
+  origin=$(sed -n '/^[[:space:]]*$/q; s/^[Ee][Tt][Aa][Gg]: *\(W\/\)\{0,1\}"\(live\|test\)-.*/\2/p' <<<"$answer")
+  feed=$(sed '1,/^[[:space:]]*$/d' <<<"$answer" | jq -r '.run_id // empty') || fail "the forecast feed can't be read"
   live=$(get "${STAGING_LIVE_FEED:-https://skippercast.com/feeds/conditions/latest.json}" | jq -r '.run_id // empty') || fail "the live site's feed can't be read, so there is nothing to compare with"
-  if [ -n "$feed" ] && [ "$feed" = "$live" ]; then break; fi
-  [ "$attempt" -lt 6 ] || fail "its forecast isn't the live site's: the live feed doesn't come through"
+  if [ "$origin" = live ] && [ -n "$feed" ] && [ "$feed" = "$live" ]; then break; fi
+  [ "$attempt" -lt 6 ] || { [ "$origin" = live ] || fail "its forecast didn't come from the live site (${origin:-no mark}): wait ten minutes and run this again"
+    fail "its forecast isn't the live site's: the live feed doesn't come through"; }
   sleep "${STAGING_RETRY_SLEEP:-20}"
 done
 echo 'It reads the live forecast feed: the same run as skippercast.com.'

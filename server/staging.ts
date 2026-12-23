@@ -25,10 +25,33 @@ type Fetcher_ = (url: string, init: RequestInit) => Promise<Response>;
 const PUBLIC_FEED = /^(?:conditions|data|forecasts|tiles)\/(?!\.r2-|.*(?:\.\.|\/\.r2-))[A-Za-z0-9._/-]{1,300}$/;
 const FORWARDED = ['Range', 'If-None-Match', 'If-Modified-Since', 'If-Match', 'If-Unmodified-Since', 'If-Range'];
 
+// Where a feed file came from is part of its ETag: "live-..." or "test-...". So every answer built from it says it
+// itself, also one from the edge cache or from another Worker instance, and the read-back needs no second request.
+const named = (tag: string, from: 'live' | 'test'): string => tag.replace('"', `"${from}-`);
+/** The conditional headers as the store that holds the file knows them, without that mark. */
+function copied(out: Headers, source: Headers): Headers {
+  for (const name of FORWARDED) if (source.has(name)) out.set(name, source.get(name)!.replace(/"(?:live|test)-/g, '"'));
+  return out;
+}
 function forwarded(...sources: unknown[]): Headers {
   const out = new Headers({'Accept-Encoding': 'identity', 'User-Agent': 'SkipperCast-staging'});
-  for (const source of sources) if (source instanceof Headers) for (const name of FORWARDED) if (source.has(name)) out.set(name, source.get(name)!);
+  for (const source of sources) if (source instanceof Headers) copied(out, source);
   return out;
+}
+
+/** A made-up file from staging's own bucket, marked as one. */
+async function testObject(own: Bucket, key: string, options?: R2GetOptions): Promise<R2Object | R2ObjectBody | null> {
+  const onlyIf = options?.onlyIf instanceof Headers ? copied(new Headers(), options.onlyIf) : options?.onlyIf;
+  return testMarked(await own.get(key, {...options, onlyIf} as R2GetOptions));
+}
+function testMarked(object: R2Object | R2ObjectBody | null): R2Object | R2ObjectBody | null {
+  if (!object) return null;
+  const {key, version, size, etag, uploaded, httpMetadata, customMetadata, checksums, storageClass, range} = object;
+  const out = {key, version, size, etag, uploaded, httpMetadata, customMetadata, checksums, storageClass, range,
+    httpEtag: named(object.httpEtag, 'test'), writeHttpMetadata: (headers: Headers) => object.writeHttpMetadata(headers)};
+  if (!('body' in object)) return out as unknown as R2Object;
+  return {...out, body: object.body, get bodyUsed() { return object.bodyUsed; },
+    arrayBuffer: () => object.arrayBuffer(), text: () => object.text(), json: () => object.json(), blob: () => object.blob()} as unknown as R2ObjectBody;
 }
 
 /** One live feed file as the R2 object the Worker expects, or null when the live site has none. */
@@ -45,7 +68,7 @@ async function liveObject(key: string, method: 'GET' | 'HEAD', options: R2GetOpt
   const size = part ? Number(part[3]) : whole ? whole.byteLength : Number.isFinite(stated) ? stated : 0;
   const etag = response.headers.get('ETag') ?? '';
   const object = {
-    key, size, httpEtag: etag, etag: etag.replaceAll('"', ''), version: etag, uploaded: new Date(response.headers.get('Last-Modified') ?? Date.now()),
+    key, size, httpEtag: named(etag, 'live'), etag: etag.replaceAll('"', ''), version: etag, uploaded: new Date(response.headers.get('Last-Modified') ?? Date.now()),
     httpMetadata: {}, customMetadata: {}, checksums: {}, storageClass: 'Standard', writeHttpMetadata() {},
     ...(part ? {range: {offset: Number(part[1]), length: Number(part[2]) - Number(part[1]) + 1}} : {}),
   };
@@ -71,8 +94,8 @@ export function testFeeds(own: Bucket, now = Date.now()): Promise<boolean> {
 /** What the app sees as its bucket: the live public feeds, or made-up ones while the switch is on. The app itself writes and lists nothing in R2. */
 export function stagingFeeds(own: Bucket, fetcher: Fetcher_ = (url, init) => fetch(url, init)): Bucket {
   return new Proxy(own, {get(target, name) {
-    if (name === 'get') return async (key: string, options?: R2GetOptions) => (await testFeeds(target) ? await target.get(key, options as R2GetOptions) : null) ?? liveObject(key, 'GET', options, fetcher);
-    if (name === 'head') return async (key: string) => (await testFeeds(target) ? await target.head(key) : null) ?? liveObject(key, 'HEAD', undefined, fetcher);
+    if (name === 'get') return async (key: string, options?: R2GetOptions) => (await testFeeds(target) ? await testObject(target, key, options) : null) ?? liveObject(key, 'GET', options, fetcher);
+    if (name === 'head') return async (key: string) => (await testFeeds(target) ? testMarked(await target.head(key)) : null) ?? liveObject(key, 'HEAD', undefined, fetcher);
     if (typeof name === 'string' && ['put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload'].includes(name)) return async () => { throw Error(`Staging's app may not ${name} in R2`); };
     return Reflect.get(target, name, target);
   }});
