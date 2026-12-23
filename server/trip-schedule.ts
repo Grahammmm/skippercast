@@ -43,6 +43,8 @@ function slotsOf({span,state,member}:Check):{evening:Slot;morning:Slot|null}{
   const chosen=day===null?null:first(day==='launch day'?trip.date:before,hour!),start=chosen!==null&&chosen>=span.launch?span.launch-HOUR:chosen;
   return {evening:{kind:'evening',start:six,end:six+HOUR},morning:start===null?null:{kind:'morning',start,end:Math.min(start+HOUR,span.launch)}};
 }
+/** No cap holds these back. "We can check again" is no bad news, so it isn't texted at night, but after "could not check" it is what he has to know. */
+const uncapped=(call:{kind:MessageKind;always:boolean}):boolean=>call.always||call.kind==='resumed';
 /** The next 5 am, Pacific. */
 function nextTexts(at:number):number{
   const today=dateInZone(at,PACIFIC);
@@ -128,7 +130,7 @@ export function tripSchedule(check:Check):Decision{
   let fresh:Due|null=null;
   if(call){
     const key=fixed?keyOf(fixed):`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}`,bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
-    if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:call.always,anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
+    if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:uncapped(call),anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
       ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
   }
 
@@ -137,7 +139,7 @@ export function tripSchedule(check:Check):Decision{
   const owed=(row:Sent,before:Found|null)=>row.kind==='evening'||row.kind==='morning'?out?null:{kind:row.kind,always:true}:messageFor(before,state,moment)??(out?messageFor(before,state,'before'):null);
   if(held>=0&&!fresh?.channels.includes('text')){
     const row=rows.findLast(r=>tells(r)&&r.channels.text==='held')!,still=owed(row,textSaid);
-    if(still)add({key:row.key,kind:still.kind,by:['text'],said:textSaid,always:still.always,anyHour:still.always&&member.anyHour&&row.kind!=='evening'&&row.kind!=='morning'});
+    if(still)add({key:row.key,kind:still.kind,by:['text'],said:textSaid,always:uncapped(still),anyHour:still.always&&member.anyHour&&row.kind!=='evening'&&row.kind!=='morning'});
   }
   const news=rows.filter(tells),failed=news.findLastIndex(r=>r.channels.text==='failed'),by=instead(news);
   if(!fresh&&by.length){

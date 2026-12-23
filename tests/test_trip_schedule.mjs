@@ -172,6 +172,14 @@ test('three texts a day for a trip: a change goes by push and email, and the day
   for (const sent of [other, failed]) assert.deepEqual(follow([pacific(THU, 12)], steady, {sent: [...sent, row(pacific(THU, 11), 'worse', WORST, {channels: {push: 'accepted'}})]}).got[0].channels, ALL);
 });
 
+test('no cap holds back "we can check again" after a text that said we could not; at night it waits, whatever he ticked', () => {
+  const day = [row(pacific(THU, 6), 'first'), row(pacific(THU, 8), 'worse', WORST), row(pacific(THU, 9), 'changed'), row(pacific(THU, 10), 'could-not-check', {forecast: false})];
+  assert.deepEqual(short(follow([pacific(THU, 12)], steady, {sent: day}).got), ['Thu 12:00 resumed push+email+text']);
+  const full = [{...row(pacific(THU, 7), 'first'), trip: 'trip-2', segments: 60}, row(pacific(THU, 10), 'could-not-check', {forecast: false})];
+  assert.deepEqual(short(follow([pacific(FRI, 12)], steady, {sent: full}).got), ['Fri 12:00 resumed push+email+text']);
+  for (const member of [ANN, BEN]) assert.deepEqual(short(follow(every(pacific(FRI, 2), pacific(FRI, 6)), steady, {sent: day, member}).got), ['Fri 02:00 resumed push+email', 'Fri 05:00 resumed text']);
+});
+
 test('60 segments a month for a member, counted as sent, over all his trips and within the calendar month', () => {
   const at = pacific(FRI, 12), used = (segments, when = pacific(THU, 9), channels = {text: 'accepted'}) => [{...row(when, 'first'), trip: 'trip-2', segments, channels}, row(pacific(FRI, 8), 'worse', WORST, {channels: {push: 'accepted'}})];
   const ask = sent => tripSchedule(check(at, {}, {sent})).messages[0], {segments} = ask(used(0)).message;
@@ -349,7 +357,7 @@ test('a whole trip, every 15 minutes for 72 hours and until its end, for four me
     ['Thu 05:00', '', 'worse: text', '', ''],
     ['Thu 10:00', 'changed: ' + all, 'changed: ' + all, 'changed: ' + two, ''],
     ['Thu 14:00', 'could-not-check: ' + all, 'could-not-check: ' + all, 'could-not-check: ' + two, ''],
-    ['Thu 15:30', 'resumed: ' + all, 'resumed: ' + two, 'resumed: ' + two, ''],
+    ['Thu 15:30', 'resumed: ' + all, 'resumed: ' + all, 'resumed: ' + two, ''],
     ['Fri 18:00', 'evening: ' + all, 'evening: ' + all, 'evening: ' + two, 'evening: ' + all],
     ['Sat 03:00', 'worse: ' + all, `worse: ${two} (text at Sat 05:00)`, 'worse: ' + two, ''],
     ['Sat 04:00', 'morning: ' + all, '', 'morning: ' + two, ''],
