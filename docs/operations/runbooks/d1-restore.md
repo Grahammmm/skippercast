@@ -32,6 +32,9 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `sessions` | Sign-in sessions (sha256 of the cookie token, user agent). | Deleted once `expires_at` has passed, by `prune` and when read; deleted at sign-out or sign-in; account deletion removes the user's. | `server/trips.ts` `prune`; `server/auth.ts` `sessionUser`, `authRoute` |
 | `auth_challenges` | Single-use sign-in challenges. | Deleted when used and once `expires_at` has passed, by `prune`; account deletion removes the user's. | `server/auth.ts` `consumeChallenge`; `server/trips.ts` `prune` |
 | `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers. | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
+| `feed_lease` | One row: which computer builds the live feeds, the lease number, since when. No user data. After a restore the lease may name the other computer; the timer or the admin page puts that right. | No age limit; one row, updated in place. | `server/feed-lease.ts` |
+| `feed_hosts` | The last report of each computer that builds the live feeds. No user data. | No age limit; one row per computer, updated in place. | `server/feed-lease.ts` `report` |
+| `feed_host_calls` | Numbers of the signed calls already answered. No user data. | Deleted ten minutes after `at`, with the next call. | `server/feed-host-auth.ts` `signedHost` |
 | `advisor_contacts` | Text Advisor people: phone hash, encrypted phone, web session, Instagram id. Private. | Web-only contacts inactive 90 days are erased weekly through `forgetContact` (bounded per run); contacts reached by phone or Instagram have no age rule; "forget me" erases on request. | `server/advisor/retention.ts` `pruneContacts`; `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_boats` | Skipper boats and consent records. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Erasing the owner keeps the boat and clears `owner_contact_id`. | `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_crew` | Crew who may post for a boat; removal sets `removed_at`. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: `forgetContact` deletes a contact's crew rows. | `server/advisor/contacts.ts` `forgetContact` |
@@ -195,6 +198,9 @@ UNION ALL SELECT 'passkeys' AS table_name, COUNT(*) AS row_count FROM passkeys
 UNION ALL SELECT 'sessions' AS table_name, COUNT(*) AS row_count FROM sessions
 UNION ALL SELECT 'auth_challenges' AS table_name, COUNT(*) AS row_count FROM auth_challenges
 UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state
+UNION ALL SELECT 'feed_lease' AS table_name, COUNT(*) AS row_count FROM feed_lease
+UNION ALL SELECT 'feed_hosts' AS table_name, COUNT(*) AS row_count FROM feed_hosts
+UNION ALL SELECT 'feed_host_calls' AS table_name, COUNT(*) AS row_count FROM feed_host_calls
 UNION ALL SELECT 'advisor_contacts' AS table_name, COUNT(*) AS row_count FROM advisor_contacts
 UNION ALL SELECT 'advisor_boats' AS table_name, COUNT(*) AS row_count FROM advisor_boats
 UNION ALL SELECT 'advisor_crew' AS table_name, COUNT(*) AS row_count FROM advisor_crew
@@ -307,6 +313,9 @@ DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS comfort_feedback;
 DROP TABLE IF EXISTS request_limits;
 DROP TABLE IF EXISTS job_state;
+DROP TABLE IF EXISTS feed_lease;
+DROP TABLE IF EXISTS feed_hosts;
+DROP TABLE IF EXISTS feed_host_calls;
 DROP TABLE IF EXISTS d1_migrations;
 ```
 <!-- d1-restore:clear:end -->

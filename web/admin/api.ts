@@ -239,6 +239,13 @@ export function fleetPath(path: string, query: Record<string, string | null | un
 export const getFleet = <T>(path: string, query?: Record<string, string | null | undefined>): Promise<T> => call(fleetPath(path, query));
 export const postFleet = <T>(path: string, data: unknown): Promise<T> => postJson(fleetPath(path), data);
 /** Only the private, no-content capability response enables Fleet navigation. */
+/** The computers that build the forecasts (server/routes/feed-hosts.ts). */
+export interface FeedHosts {now: number; feed_age_minutes: number | null; lease: {number: number; holder: string; since: number; ready: boolean} | null;
+  hosts: {host: string; reported_at: number | null; building: boolean}[]}
+export const getFeedHosts = (): Promise<FeedHosts> => call('/api/admin/feed-hosts');
+export const moveFeedLease = (to: string, lease: number): Promise<FeedHosts> =>
+  call('/api/admin/feed-hosts/move', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({to, lease})});
+
 export async function getFleetEnabled(): Promise<boolean> {
   const response = await fetch(fleetPath('capability'), {credentials: 'same-origin', redirect: 'error'});
   if (response.status === 401 || response.status === 403) throw new ApiError(response.status, `HTTP ${response.status}`);

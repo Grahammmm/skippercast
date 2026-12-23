@@ -1,12 +1,9 @@
-// Cron watchdog (Cloudflare Cron Trigger, every 15 minutes). GitHub runs the
-// heavy Python refresh but throttles its own schedules; if the published live
-// feed is more than 45 minutes old and no refresh is running, dispatch one.
-// It also logs critical sources (buoys, alerts, tides, models) that have served
-// degraded data past the limit scripts/check_feed_freshness.py uses
-// (catalog/feed-health.json), naming any kind whose every source is out (the
-// check's failure condition) or whose required group is missing from the feed entirely
-// (required_kinds in the same file); a new run would not fix those, so it only warns.
-// Needs GITHUB_TOKEN (fine-grained, Actions: read and write on this repo).
+// Cron watchdog (Cloudflare Cron Trigger, every 15 minutes): the age of the live feed, and its critical sources (buoys,
+// alerts, tides, models) that have served degraded data past the limit scripts/check_feed_freshness.py uses
+// (catalog/feed-health.json), naming any kind whose every source is out (the check's failure condition) or whose
+// required group is missing from the feed entirely (required_kinds in the same file). It only warns: a build is never
+// started from here. Which computer builds, and what happens when it stops, is in server/feed-lease.ts.
+// GITHUB_TOKEN (fine-grained, Actions: read and write on this repo) starts the hourly check and the advisor's media job.
 import health from '../catalog/feed-health.json' with {type: 'json'};
 import {readBucketJSON, RAW} from './feeds.ts';
 import type {ExternalJSON} from './types.ts';
@@ -14,8 +11,6 @@ import type {ExternalJSON} from './types.ts';
 export interface WatchdogEnv {GITHUB_TOKEN?: string}
 
 const REPO = 'Grahammmm/skippercast';
-const WORKFLOW = 'live-conditions.yml';
-export const STALE_MINUTES = 45;
 
 export function feedAgeMinutes(feed: ExternalJSON, now = Date.now()): number {
   const stamp = Date.parse(feed?.completed_at || feed?.generated_at || '');
@@ -109,33 +104,12 @@ export async function dispatchWorkflow(env: WatchdogEnv, file: string, ref = 'ma
   return response.status;
 }
 
-/** The published live feed (conditions/latest.json): R2 first, then the branch; null when unreadable. */
+/** The published live feed (conditions/latest.json), from R2 only; null when unreadable. */
 export async function liveFeed(): Promise<ExternalJSON> {
-  const url = RAW + 'conditions/latest.json';
-  let feed: ExternalJSON = await readBucketJSON(url).catch(() => undefined);
-  if (feed === undefined) {
-    const response = await fetch(url, {signal: AbortSignal.timeout(15000), cf: {cacheTtl: 60}}).catch(() => null);
-    feed = response?.ok ? await response.json().catch(() => null) : null;
-  }
-  return feed;
+  return await readBucketJSON(RAW + 'conditions/latest.json').catch(() => null) ?? null;
 }
 
-/**
- * How many runs of the live workflow have `status`. An unknown answer is not "none": a non-ok
- * response, an unreadable body or a body without a non-negative safe integer total_count rejects
- * with a fixed message (no body, URL or token), so the caller never dispatches on a guess and the
- * cron invocation fails visibly.
- */
-async function activeRuns(env: WatchdogEnv, status: string): Promise<number> {
-  const response = await github(env, `/actions/workflows/${WORKFLOW}/runs?status=${status}&per_page=1`);
-  if (!response.ok) { await response.body?.cancel().catch(() => {}); throw Error('watchdog run discovery unavailable'); }
-  const body: unknown = await response.json().catch(() => { throw Error('watchdog run discovery unreadable'); });
-  const count = body && typeof body === 'object' && !Array.isArray(body) ? (body as {total_count?: unknown}).total_count : undefined;
-  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw Error('watchdog run discovery malformed');
-  return count;
-}
-
-export async function watchdog(env: WatchdogEnv, now = Date.now(), feedRead: Promise<ExternalJSON> = liveFeed()): Promise<{age_minutes: number | null; action: string; degraded: string[]; failing_kinds: string[]; missing_kinds: string[]}> {
+export async function watchdog(now = Date.now(), feedRead: Promise<ExternalJSON> = liveFeed()): Promise<{age_minutes: number | null; degraded: string[]; failing_kinds: string[]; missing_kinds: string[]}> {
   const feed = await feedRead;
   const age = feedAgeMinutes(feed, now);
   const degraded = criticalDegraded(feed);
@@ -144,16 +118,7 @@ export async function watchdog(env: WatchdogEnv, now = Date.now(), feedRead: Pro
   if (degraded.length || missing.length) console.warn(missing.length ? 'Live feed required source group missing' : failing.length ? 'Live feed critical kind out' : 'Live feed critical sources degraded (partial)',
     {limit_hours: CRITICAL_DEGRADED_HOURS, failing_kinds: failing, missing_kinds: missing,
       sources: degraded.map(row => `${row.id} ${row.status} ${row.age_hours === null ? 'no data time' : `${row.age_hours.toFixed(1)} h`}`)});
-  const result = {age_minutes: Number.isFinite(age) ? Math.round(age) : null, action: 'none', degraded: degraded.map(row => row.id), failing_kinds: failing, missing_kinds: missing};
-  if (age <= STALE_MINUTES) return result;
-  if (!env.GITHUB_TOKEN) { console.warn('Live feed stale; GITHUB_TOKEN not set, cannot restart', result); return {...result, action: 'no-token'}; }
-  for (const status of ['in_progress', 'queued']) {
-    if (await activeRuns(env, status) > 0) return {...result, action: `already-${status}`};
-  }
-  const status = await dispatchWorkflow(env, WORKFLOW);
-  const outcome = {...result, action: status === 204 ? 'dispatched' : `dispatch-failed-${status}`};
-  console.log('Live feed watchdog', outcome);
-  return outcome;
+  return {age_minutes: Number.isFinite(age) ? Math.round(age) : null, degraded: degraded.map(row => row.id), failing_kinds: failing, missing_kinds: missing};
 }
 
 /**

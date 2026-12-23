@@ -24,9 +24,11 @@ export const FLEET_DETAILS = {
 } as const;
 // ---- end of the fleet views ----
 
+/** The computers that build the forecasts: shown while one of them has a key. */
+export type FeedView = 'feed-hosts';
 export type FleetView = typeof FLEET_VIEWS[number];
 export type FleetDetail = keyof typeof FLEET_DETAILS;
-export type RouteView = AdminView | 'contact' | FleetView | FleetDetail;
+export type RouteView = AdminView | 'contact' | FleetView | FleetDetail | FeedView;
 export interface Route {view: RouteView; arg: string}
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;   // a regions/<id> directory name, as the server checks it
 const DETAILS: Readonly<Record<string, {nav: FleetView; id: RegExp}>> = FLEET_DETAILS;
@@ -40,6 +42,7 @@ export function routeOf(hash: string): Route {
     const jurisdiction = new URLSearchParams(query).get('jurisdiction') ?? '';
     return {view: 'rules', arg: /^[a-z][a-z-]{1,60}$/.test(jurisdiction) ? jurisdiction : ''};
   }
+  if (path === 'feed-hosts') return {view: path, arg: ''};
   if (isFleetView(path)) {
     const region = new URLSearchParams(query).get('region') ?? '';
     return {view: path, arg: REGION.test(region) ? region : ''};
@@ -57,17 +60,17 @@ export function routeOf(hash: string): Route {
 export const rulesHref = (jurisdiction?: string | null): string => (jurisdiction ? `#rules?jurisdiction=${encodeURIComponent(jurisdiction)}` : '#rules');
 
 /** The nav entry a route marks as current: a contact belongs to Skippers, a fleet detail to its list. */
-export function navOf(view: RouteView): AdminView | FleetView {
+export function navOf(view: RouteView): AdminView | FleetView | FeedView {
   if (view === 'contact') return 'skippers';
-  return detailOf(view)?.nav ?? view as AdminView | FleetView;
+  return detailOf(view)?.nav ?? view as AdminView | FleetView | FeedView;
 }
 
-/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers). */
-export interface AdminFlags {advisor: boolean; fleet: boolean}
+/** The features the admin app shows views for: advisor (the Health API answers), fleet (the fleet API answers) and feed (a forecast computer has a key). */
+export interface AdminFlags {advisor: boolean; fleet: boolean; feed?: boolean}
 
-/** The nav entries the flags allow: the advisor's views, then the fleet's. */
-export const visibleViews = (flags: AdminFlags): (AdminView | FleetView)[] =>
-  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : [])];
+/** The nav entries the flags allow: the advisor's views, then the fleet's, then the forecast computers. */
+export const visibleViews = (flags: AdminFlags): (AdminView | FleetView | FeedView)[] =>
+  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : []), ...(flags.feed ? ['feed-hosts' as const] : [])];
 
 /** The route to render: the hash's own when its feature is on, else the first view the flags allow, or null when none is. */
 export function shownRoute(route: Route, flags: AdminFlags): Route | null {

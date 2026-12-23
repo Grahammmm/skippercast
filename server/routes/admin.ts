@@ -46,8 +46,10 @@
 //   GET  /api/admin/fleet/trips        ?region= &labelled=all|yes|no|agent|approved &cursor=   fleet/admin/labels.ts (CF-48): trip labelling
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
+//   GET  /api/admin/feed-hosts, POST /api/admin/feed-hosts/move   the computers that build the forecasts (routes/feed-hosts.ts); on when one has a key
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
+import {feedHostAdmin} from './feed-hosts.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
 import {shellResponse} from './assets.ts';
 import {fleetMap} from '../fleet/map.ts';   // CF-50
@@ -151,9 +153,11 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {
-    if (!c.var.path.startsWith('/api/admin/fleet/') && !advisorSettings(c.env).enabled) return NOT_FOUND();
+    if (!c.var.path.startsWith('/api/admin/fleet/') && !/^\/api\/admin\/feed-hosts(\/|$)/.test(c.var.path) && !advisorSettings(c.env).enabled) return NOT_FOUND();
     await next();
   });
+
+  feedHostAdmin(admin);
 
   admin.get('/api/admin/reviews', async c => {
     const status = c.req.query('status') || 'open', kind = c.req.query('kind') || null, cursor = c.req.query('cursor') || null;

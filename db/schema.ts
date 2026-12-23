@@ -93,6 +93,21 @@ export const jobState=sqliteTable('job_state',{
   key:text('key').primaryKey(),value:text('value').notNull(),updatedAt:text('updated_at').notNull(),
 });
 
+// Which computer builds the forecast feeds (server/feed-lease.ts). feed_lease holds one row, id 1. Times are epoch ms.
+// number: rises with every handover. ready: the release pointers in R2 carry this number, so nothing of an earlier one can land.
+export const feedLease=sqliteTable('feed_lease',{
+  id:integer('id').primaryKey(),holder:text('holder').notNull(),number:integer('number').notNull(),since:integer('since').notNull(),
+  renewedAt:integer('renewed_at').notNull(),publishedAt:integer('published_at'),ready:integer('ready').notNull().default(0),
+});
+// The last report of each of them. told_at: when its silence was reported; null again with its next report.
+export const feedHosts=sqliteTable('feed_hosts',{
+  host:text('host').primaryKey(),reportedAt:integer('reported_at').notNull(),state:text('state').notNull(),toldAt:integer('told_at'),
+});
+// Signed calls already answered, so none counts twice. Kept for ten minutes.
+export const feedHostCalls=sqliteTable('feed_host_calls',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),
+},t=>[index('feed_host_call_at').on(t.at)]);
+
 // Text Advisor core (docs/plans/text-advisor/02-data-model.md, migration 0006).
 // No phone number is stored in clear: phone_hash is HMAC-SHA256 under a key
 // derived from ADVISOR_PHONE_KEY (lookup), phone_enc is AES-GCM (sending only);
