@@ -291,8 +291,9 @@ and the web chat route). Where the code differs from the text above:
     it, the answer waits (50 s at most). Refused: tried again, three times before
     the answer. May have arrived (a 5xx, or its sender died): once more under the
     next key (`danger-again`, `danger-last`), since twice is better than never.
-    Still not out: no answer goes and the queue tries the message again. "Still
-    working" and the apology wait for one more round of tries of the 911 text;
+    Still not out: no answer goes and the queue tries the message again. The
+    person gets "Still working" in that same try, as after a failed model call.
+    That text and the apology wait for one more round of tries of the 911 text;
     refused again, they go without it, since both name 911. Each claims the 911
     text's row first, so no cron tick or other delivery sends that meanwhile.
     Once the apology is out the row is `dropped`. After "Still working", or when

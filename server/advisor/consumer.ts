@@ -157,6 +157,7 @@ export const SEND_SKEW_MS = 5000;              // another worker's clock may be 
 export const STOP_POLL_MS = 500;
 const DANGER_TRIES = 3;                       // a refused 911 text, tried again before the answer
 const DANGER_RETRY_MS = 2000;
+const NOT_OUT = '911-not-out';
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
 // ADVISOR_QUEUES), so the fourth delivery is the last: it always runs the handler.
@@ -443,19 +444,19 @@ async function sayDanger(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
       } else if (status === 'sending') {
         const dead = await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL,send_until=NULL WHERE id=? AND status='sending' AND send_until<?").bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
         if (dead.meta.changes) break;
-        if (waited > SEND_MS + SEND_SKEW_MS) throw Error('911-not-out');   // yet another delivery is sending it
+        if (waited > SEND_MS + SEND_SKEW_MS) throw Error(NOT_OUT);   // yet another delivery is sending it
         waited += STOP_POLL_MS;
         await sleep(deps, STOP_POLL_MS);
       } else {
         if (!status || ++refused >= DANGER_TRIES) {   // no row: the contact is gone
           if (channelOf(env, deps, contact)?.name === 'bluebubbles') await holdRefused(db, inId);
-          throw Error('911-not-out');
+          throw Error(NOT_OUT);
         }
         await sleep(deps, DANGER_RETRY_MS);
       }
     }
   }
-  throw Error('911-not-out');
+  throw Error(NOT_OUT);
 }
 
 /** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
@@ -1070,12 +1071,14 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
 
   // A try failed, and the model may be down for minutes: say so now, once, and where to go in danger (AGE-6621). Not when no
   // other try follows (runInline, so in the web chat), in public, or to someone who opted out.
-  const stillWorking = async (): Promise<void> => {
+  // `answered`: an answer is there and only the 911 text is not out. Once that is, this text has nothing to add.
+  const stillWorking = async (answered = false): Promise<void> => {
     if (deps.redelivers === false || contact.status !== 'active' || isStop(row) || row.channel === 'instagram_comment') return;
     const danger = await dangerOrClaim(env, deps, contact, id);
     out.sends += danger.sends;
     // This text is worth nothing later, so it does not wait: not behind the relay, nor behind somebody who is sending the 911 text.
     if (danger.state === 'held' || (danger.state === 'refused' && !danger.until)) return;
+    if (answered && danger.state === 'out' && danger.sends) return;
     // Refused once more, it goes first, for it names 911 too. The 911 text is still tried again after it.
     try { out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working'), insteadUntil: danger.until})); }
     finally { if (danger.until) await endReserve(db, id, danger.until, false); }
@@ -1124,6 +1127,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     // Partway through: every applied action is idempotent, so the retry resumes safely.
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
+    if (why === NOT_OUT) await stillWorking(true);   // nothing of the answer is out: it waits for the 911 text
     advisorLog('error', 'advisor_apply_failed', {attempt: message.attempts, reason: why});
     message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
     out.retried++; turn(env, started, deps, message, intent, 'retried', actions.length); return;

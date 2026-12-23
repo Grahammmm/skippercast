@@ -362,17 +362,18 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   }
 
   // Refused (429): tried again before the answer, four times in all; then the queue tries again. Perhaps arrived (503): once more
-  // under another key, three texts at most. No answer goes out before it does. In the end it is tried before the apology, which
-  // names 911 itself.
-  const X = 429, out = ['ack', help, KNOT], retries = n => Array(n).fill('retry');
+  // under another key, three texts at most. No answer goes out before it does. When a whole try of ours ends without it, "Still
+  // working" goes in that same try, after three more tries of the 911 text; so does the apology in the end. Both name 911.
+  const X = 429, still = t('en', 'still_working'), out = ['ack', help, KNOT], retries = n => Array(n).fill('retry');
   for (const [results, wanted] of [
-    [[X], out], [[X, X, X], out], [[X, X, X, X], ['retry', ...out]], [Array(16).fill(X), [...retries(4), help, sorry]], [Array(19).fill(X), [...retries(4), sorry]],
-    [[503], out], [[503, 503], out], [[X, X, 503], out], [[503, X], out], [[503, 503, X], out], [[503, 503, X, X, X], ['retry', ...out]], [[503, 503, 503], [...retries(4), sorry]],
+    [[X], out], [[X, X, X], out], [[X, X, X, X], ['retry', ...out]], [Array(7).fill(X), ['retry', 'ack', still, help, KNOT]],
+    [Array(28).fill(X), [...retries(4), still, help, sorry]], [Array(31).fill(X), [...retries(4), still, sorry]],
+    [[503], out], [[503, 503], out], [[X, X, 503], out], [[503, X], out], [[503, 503, X], out], [[503, 503, X, X, X], ['retry', ...out]], [[503, 503, 503], [...retries(4), still, sorry]],
   ]) for (const body of [DANGER, 'Our boat is sinking']) {
     const l = await known(), id = await l.text(body), got = [];
-    let held = false;
+    let held = false, asked = 0;
     l.after = async () => { held ||= l.out(id).some(r => r.status === 'held'); };
-    l.twilio = async () => { const status = results[l.tries.length - 1]; return status ? reply(status, {code: 20001, status}) : null; };
+    l.twilio = async form => { const status = form.get('Body') === help && results[asked++]; return status ? reply(status, {code: 20001, status}) : null; };
     while (got.at(-1) !== 'ack' && got.length < MAX_ATTEMPTS) got.push(await l.run(id, got.length + 1));
     if (got.at(-1) !== 'ack') await l.dead(id);
     assert.ok(!held, `${body} ${results}: Twilio has no waiting state`);
@@ -519,9 +520,10 @@ dbTest('the 911 text goes before anything else, and no delivery gives it up whil
     l.broken = null;
     l.now += MINUTE;
     // Its time is up, so nobody knows whether it arrived. After three such texts no fourth goes out: the apology names 911.
-    for (let attempt = 3; attempt <= MAX_ATTEMPTS; attempt++) if (await l.run(id, attempt) === 'ack') break;
-    if (!l.handset.length) await l.dead(id);
-    assert.deepEqual(l.handset, before ? [noAnswer('en', 'apology', 'sms')] : wanted, `${body} ${before}`);
+    let ended = '';
+    for (let attempt = 3; attempt <= MAX_ATTEMPTS && ended !== 'ack'; attempt++) ended = await l.run(id, attempt);
+    if (ended !== 'ack') await l.dead(id);
+    assert.deepEqual(l.handset, before ? [t('en', 'still_working'), noAnswer('en', 'apology', 'sms')] : wanted, `${body} ${before}`);
   }
   // The relay comes back during the turn: the held text goes out before the answer. Still down: both wait, in this order.
   const relay = line({ADVISOR_CHANNEL: 'bluebubbles'}), over = {channelFor: () => ({...relay.adapter, name: 'bluebubbles'})};
@@ -548,7 +550,7 @@ dbTest('danger that only the model sees: its 911 text goes out before the answer
   const lookup = () => reply(200, {model: 'test', stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}], usage: {input_tokens: 1, output_tokens: 1}});
   /** Sees the danger in its first `n` turns only. */
   const sees = (l, n = Infinity) => { let turns = 0, looked = false; l.model = async () => { if (looked) { looked = false; return answer(SEAS); } if (turns++ < n) { looked = true; return lookup(); } return answer(SEAS); }; };
-  for (const [results, wanted] of [[[], ['ack', help, SEAS]], [[X, X], ['ack', help, SEAS]], [[503], ['ack', help, SEAS]], [[X, X, X], ['retry', 'ack', help, SEAS]], [[503, 503, 503], ['retry', 'retry', 'retry', 'retry', sorry]]]) {
+  for (const [results, wanted] of [[[], ['ack', help, SEAS]], [[X, X], ['ack', help, SEAS]], [[503], ['ack', help, SEAS]], [[X, X, X], ['retry', 'ack', help, SEAS]], [[503, 503, 503], ['retry', 'retry', 'retry', 'retry', t('en', 'still_working'), sorry]]]) {
     const l = line(), got = [];
     await l.known();
     sees(l, 1);   // another try must not need to see it again
@@ -688,15 +690,16 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   assert.deepEqual(unseen.handset, [help, AID]);
   // Refused by the relay, and tried again before the model is asked a second time: that may take a minute, or fail. Not after a STOP.
   for (const stops of [false, true]) {
-    const early = await mac(true), before = [];
+    const early = await mac(true), before = [], still = t('en', 'still_working');
+    let refused = 0;
     early.model = async () => { before.push([...early.handset]); return before.length === 1 ? reply(200, {stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}]}) : answer(AID); };
-    early.twilio = async () => early.tries.length <= 3 ? refuse() : null;
+    early.twilio = async form => form.get('Body') === help && ++refused <= 6 ? refuse() : null;
     const again = await early.text('the old hull is coming apart out here');
     assert.equal(await early.turn(again), 'retry');
-    assert.deepEqual([early.handset, early.out(again).map(r => r.status)], [[], ['held']]);
+    assert.deepEqual([early.handset, early.out(again).map(r => r.status)], [[still], ['held', 'sent']]);
     if (stops) await early.text('STOP');
     assert.equal(await early.turn(again, 2), 'ack');
-    assert.deepEqual([before, early.handset], stops ? [[[], []], []] : [[[], [], [help]], [help, AID]]);
+    assert.deepEqual([before, early.handset], stops ? [[[], []], [still]] : [[[], [], [still, help]], [still, help, AID]]);
   }
 
   // A text to somebody else about the same message, such as the owner's notice, neither waits for it nor carries it.
@@ -925,7 +928,7 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
   const clear = await start(false, CLEAR);
   clear.sql.prepare('UPDATE advisor_contacts SET last_error_notice_at=?').run(iso(clear.now));
   refusing(clear, 99);
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.deepEqual(await clear.go(attempt, 'answers'), []);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.deepEqual(await clear.go(attempt, 'answers'), attempt === 1 ? [still] : []);
   assert.deepEqual(await clear.since(() => clear.end()), [sorry]);
   stuck.open();
 });
