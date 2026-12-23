@@ -126,7 +126,18 @@ def fill(var: Path, tmp: Path) -> None:
     rows = [{"date": "2026-10-04", "boat": b["name"] + " (SH)", "boat_name": b["name"], "boat_slug": b["slug"] + "-sh"} for b in (A, B)]
     write_json(ca / "grounds" / "counts" / "counts-2026-10-04_2026-10-04.jsonl", rows)
     write_json(ca / "grounds" / "counts" / "boat-pages.json", {b["slug"] + "-sh": {"length_ft": 40, "checked": "2026-10-04"} for b in (A, B)})
-    write_json(ca / "grounds" / "zones" / "zones-x-rcgl.json", {"zones": [{"fleet": {"boats": 3}}]})
+    for zones in ("zones", "zones-before-20261004T000000"):
+        write_json(ca / "grounds" / zones / "zones-x-rcgl.json", {"zones": [{"fleet": {"boats": 3}}]})
+    # Copies and notes people left: none of them has a store of its own.
+    write_json(ca / "grounds" / "counts-r3" / "counts-2026-10-03_2026-10-03.jsonl", rows)
+    write_json(ca / "grounds" / "water-distances.json", {b["slug"] + "-sh": 12 for b in (A, B)})
+    write_json(ca / "reviews" / "open.json", {"reviews": [{"subject_id": b["id"], "name": b["name"]} for b in (A, B)]})
+    write_json(ais / "identity" / "evidence.json", {"rows": [{"mmsi": str(b["mmsi"]), "vessel_id": b["id"]} for b in (A, B)]})
+    (ca / "reports").mkdir()
+    (ca / "reports" / "fleet.md").write_text(f"- {A['name']}\n", encoding="utf-8")
+    (var / "osint").mkdir()
+    (var / "osint" / "notes.json").write_text(f'not json\n"{A["name"]}"\n', encoding="utf-8")
+    (var / "osint" / "run.stdout").write_text(f"{A['name']}\n", encoding="utf-8")
     evidence = ca / "schedule-evidence" / "evidence.sqlite3"
     evidence.parent.mkdir()
     db = sqlite3.connect(evidence)
@@ -208,6 +219,36 @@ def test_a_crash_or_an_unreadable_store_gives_no_receipt_and_the_next_run_finish
     monkeypatch.setitem(erase.STORES, broken, real)
     erase.run("CA", worker, settle=0)
     assert worker.stores == [] and holding(tmp_path) == []
+
+
+@pytest.mark.parametrize("dies_at", ["scrub_json", "scrub_sqlite"])
+def test_a_run_that_dies_halfway_leaves_no_map_or_cell_built_from_the_boat(box, tmp_path, monkeypatch, dies_at):
+    fill(box, tmp_path)
+    real = getattr(erase, dies_at)
+
+    def dies(path, listed, dry):
+        gone = real(path, listed, dry)
+        if gone and not dry:
+            raise KeyboardInterrupt
+        return gone
+    monkeypatch.setattr(erase, dies_at, dies)
+    with pytest.raises(KeyboardInterrupt):
+        erase.run("CA", FakeWorker(stores=["box-private-map" if dies_at == "scrub_json" else "box-ais"]), settle=0)
+    if dies_at == "scrub_json":
+        assert not [p for p in (box / "CA" / "grounds").glob("zones*/*")]
+    else:
+        state = State(box / "CA" / "ais" / "state.sqlite")
+        assert state.aggregate_rebuilds() == {"2026": "grid"}
+        state.close()
+
+
+def test_by_hand_on_the_box_only_all_and_feeds_work(box, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("ACTIONS_ID_TOKEN_REQUEST_URL", raising=False)
+    fill(box, tmp_path)
+    dnc.add("CA", KEYS)
+    assert erase.main(["--region", "CA"]) == 2 and "fleet-ais job" in capsys.readouterr().err
+    assert erase.main(["--region", "CA", "--all"]) == 0
+    assert holding(tmp_path) == []
 
 
 def test_a_missing_archive_disk_is_not_a_clean_archive(box, tmp_path):

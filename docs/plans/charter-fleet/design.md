@@ -462,7 +462,7 @@ processor state (last processed time per MMSI, open trips, run log).
 
 **Erasing a boat (K-17).** When an owner asks, an admin erases the boat with one action that asks twice
 (`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks run details and scores that name
-it, writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
+it, takes its name out of what people wrote about somebody else (chats, notes, posts about several boats), writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
 store outside D1. The erase is finished when every job has its receipt. A second boat of the operator keeps
 its rows; the operator row goes only with its last boat. `tests/test_fleet_erase.mjs` reads the schema and
 fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
@@ -471,10 +471,11 @@ fails for a new table with a boat, MMSI or operator column until `RULES` says wh
 | --- | --- | --- |
 | Photos, their copies and data exports in private storage | the Worker | 1 hour |
 | Saved public pages, site map | expire; a new page version is used at once | 1 hour |
-| On the box: raw positions, processor state, labelled trips, the long-term archive, run files, imports, profiles, page copies, the practice registry, daily counts, the private map, schedules | `python -m skippercast.fleet erase`, run by every `ais process` run | 1 hour |
+| On the box: raw positions, processor state, labelled trips, the long-term archive, run files, imports, profiles, page copies, the practice registry, daily counts, the private map, schedules, and any other file left in the region's folder | `skippercast.fleet.erase`, run by every `ais process` run of the `fleet-ais` job | 1 hour |
+| Pictures and PDFs in the research folder (`osint/`) on the box | a person: a program cannot search them | 24 hours |
 | Older daily feeds with report rows, in feed storage and on the `data` branch | a person, with `fleet erase --feeds DIR` | 24 hours |
 | Our own social posts about the boat | a person | 24 hours |
-| D1 history 30 days, exports made before an update 90 days, click statistics 92 days, server logs 7 days, chats in which someone named the boat 180 days | nobody can edit these; they expire | |
+| D1 history 30 days, exports made before an update 90 days, click statistics 92 days, server logs 7 days, new chats in which someone names the boat 180 days | nobody can edit these; they expire | |
 
 **Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks
 it on every job write, and every collector checks the box's copy before it stores or sends anything and stops

@@ -1,21 +1,24 @@
 """``python -m skippercast.fleet erase --region CA``: clear erased boats from the files on the box.
 
 The Worker erases a boat from the database and opens one job per store it cannot reach
-(``server/fleet/erase.ts`` ``OUTSIDE``). This command, run by hand, and every ``ais process`` run fetch the
-do-not-collect list, and while a job for the box is open they clear each store below, look again, and
-post a receipt for a store in which the second look finds nothing. A store that cannot be read (an archive disk
+(``server/fleet/erase.ts`` ``OUTSIDE``). Every ``ais process`` run fetches the do-not-collect list, and while
+a job for the box is open it clears each store below, looks again, and posts a receipt for a store in which
+the second look finds nothing. Only a GitHub job has the identity the Worker asks for, so by hand on the box
+this command works with ``--all`` or ``--feeds``, with the copy of the list the last ``ais process`` run left. A store that cannot be read (an archive disk
 that is not mounted, a locked file) gives no receipt, so the erase stays open and the next run tries again.
 
 The box never learns a name: a boat is found by hashing what the files hold and comparing with the list
 (``do_not_collect``). So the same command clears a box restored from its own backup: ``--all`` does it with no job open.
+Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job (``box-papers``).
 
 ==================  =========================================================================================
-``box-ais``         ``ais/``: raw day files (the listener's, Open Waters', the backfill's and its day records),
+``box-ais``         all of ``ais/``: raw day files (the listener's, Open Waters', the backfill's and its day records),
                     ``state.sqlite``, ``watch.json``, labelled trips under ``validation/``. Every season the
                     processor holds is then built again, so the map cells no longer count the boat.
 ``box-archive``     ``$SKIPPERCAST_FLEET_ARCHIVE/<region>`` and ``<region>-backfill``
-``box-registry``    ``runs/``, ``inputs/``, ``confirmations/``, the page cache, and the practice registry
-``box-private-map`` ``grounds/``: daily counts, boat pages, and the zone maps built from them (removed; the next
+``box-registry``    ``runs/``, ``inputs/``, ``confirmations/``, the page cache, the practice registry, and every other
+                    file of the region or under ``osint/`` that is in no store of its own
+``box-private-map`` all of ``grounds/``: daily counts and their copies, boat pages, and the zone maps built from them (removed; the next
                     ``grounds zones`` run builds them again)
 ``box-schedules``   ``schedule-evidence/``
 ==================  =========================================================================================
@@ -183,6 +186,26 @@ def _all(paths: Iterable[Path], listed: DoNotCollect, dry: bool) -> int:
     return gone
 
 
+def _rest(paths: Iterable[Path], listed: DoNotCollect, dry: bool) -> int:
+    """Files people and older runs left. One that is not what its name says is read as plain text; naming the boat, it goes whole."""
+    gone = 0
+    for path in paths:
+        try:
+            if path.suffix in (".sqlite", ".sqlite3", ".db", ".json", ".jsonl", ".geojson", ".csv", *_TEXT):
+                try:
+                    gone += scrub_file(path, listed, dry)
+                    continue
+                except (ValueError, sqlite3.DatabaseError):
+                    pass
+            if not path.name.startswith(".") and not path.name.endswith(_SIDECARS) and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
+                gone += 1
+                if not dry:
+                    path.unlink()
+        except FileNotFoundError:
+            continue
+    return gone
+
+
 def _empty(folder: Path, dry: bool) -> int:
     """Delete every file in a cache of pages; it is fetched again when needed."""
     files = list(_files(folder))
@@ -194,8 +217,15 @@ def _empty(folder: Path, dry: bool) -> int:
 # ---------------------------------------------------------------- the stores
 
 def _ais(root: Path, listed: DoNotCollect, dry: bool) -> int:
-    ais = root / "ais"
-    gone = _all(_files(ais / "raw", ais / "open-waters", ais / "backfill"), listed, dry)
+    ais, checks = root / "ais", root / "ais" / "validation"
+    if not dry:   # first what is built from the boat's rows, so a run that dies halfway leaves no result without its cause
+        if (ais / "state.sqlite").is_file():
+            _rebuild(ais / "state.sqlite", root.name)
+        if checks.is_dir() and _all(checks.glob("*.json"), listed, True):
+            for name in ("report.json", "report.md"):   # measured over the boat's trips too
+                (checks / name).unlink(missing_ok=True)
+    known = (ais / "raw", ais / "open-waters", ais / "backfill")
+    gone = _all(_files(*known), listed, dry)
     for name in ("state.sqlite", "watch.json"):
         if (ais / name).is_file():
             gone += scrub_file(ais / name, listed, dry)
@@ -204,19 +234,14 @@ def _ais(root: Path, listed: DoNotCollect, dry: bool) -> int:
     gone += len(sheets)
     for path in sheets if not dry else ():
         path.unlink()
-    checks = ais / "validation"
     for path in checks.glob("*.sqlite") if checks.is_dir() else ():   # one labelled trip each
         if scrub_sqlite(path, listed, True):
             gone += 1
             if not dry:
                 path.unlink()
-    labels = _all(checks.glob("*.json"), listed, dry) if checks.is_dir() else 0
-    if labels and not dry:
-        for name in ("report.json", "report.md"):   # measured over the boat's trips too
-            (checks / name).unlink(missing_ok=True)
-    if gone and not dry and (ais / "state.sqlite").is_file():
-        _rebuild(ais / "state.sqlite", root.name)
-    return gone + labels
+    gone += _all(checks.glob("*.json"), listed, dry) if checks.is_dir() else 0
+    own = {ais / "state.sqlite", ais / "watch.json"}
+    return gone + _rest((p for p in _files(ais) if p not in own and not any(f in p.parents for f in (*known, checks)) and (not dry or p not in sheets)), listed, dry)
 
 
 def _sheet(path: Path) -> str | None:
@@ -272,6 +297,10 @@ def _registry(root: Path, listed: DoNotCollect, dry: bool) -> int:
         found = _all(_files(home / "runs", home / "inputs", home / "confirmations"), listed, dry)
         database = var / "staging" / f"{root.name}.sqlite"
         found += scrub_sqlite(database, listed, dry) if database.is_file() else 0
+        # Reports, reviews and whatever else was left in the region's folder; the other stores clear their own.
+        theirs = [home / name for name in ("runs", "inputs", "confirmations", "http-cache", "ais", "grounds", "schedule-evidence")]
+        found += _rest((p for p in _files(home, var / "osint") if not any(f in p.parents for f in theirs)
+                        and p.name not in ("do-not-collect.json", "do-not-collect.lock")), listed, dry)
         # A cached page names the boat in its text, where hashes cannot find every spelling: the cache goes whole.
         gone += found + _empty(home / "http-cache", dry)
     return gone
@@ -279,18 +308,28 @@ def _registry(root: Path, listed: DoNotCollect, dry: bool) -> int:
 
 def _private_map(root: Path, listed: DoNotCollect, dry: bool) -> int:
     grounds, slugs = root / "grounds", set()
+    if not grounds.is_dir():
+        return 0
+    maps = [p for p in grounds.glob("zones*") if p.is_dir()]   # and the copies kept before a new one was built
+    if not dry and _private_map(root, listed, True):   # the maps first: a run that dies after them finds the counts again
+        for folder in maps:
+            _empty(folder, False)
     # A boat page's file name can carry the site's suffix ("sea-example-sh"); only the count rows say whose it is, so it goes first.
-    for path in (grounds / "counts").glob("counts-*.jsonl"):
+    for path in grounds.rglob("counts-*.jsonl"):
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         slugs |= {r["boat_slug"] for r in rows if r.get("boat_slug") and listed.refuses_row(r)}
-    pages = grounds / "counts" / "boat-pages.json"
-    known = json.loads(pages.read_text(encoding="utf-8")) if slugs and pages.is_file() else {}
-    if not dry and slugs & known.keys():
-        _write(pages, json.dumps({k: v for k, v in known.items() if k not in slugs}, indent=1, sort_keys=True) + "\n")
-    gone = len(slugs & known.keys()) + _all(_files(grounds / "counts"), listed, dry)
-    if gone and not dry:
-        _empty(grounds / "zones", False)
-    return gone + _empty(grounds / "http-cache", dry)
+    gone = 0
+    for path in grounds.rglob("*.json") if slugs else ():   # boat pages, and any other table by the site's name of the boat
+        try:
+            known = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(known, dict) and slugs & known.keys():
+            gone += len(slugs & known.keys())
+            if not dry:
+                _write(path, json.dumps({k: v for k, v in known.items() if k not in slugs}, indent=1, sort_keys=True) + "\n")
+    cache = grounds / "http-cache"
+    return gone + _rest((p for p in _files(grounds) if cache not in p.parents and not any(m in p.parents for m in maps)), listed, dry) + _empty(cache, dry)
 
 
 def _schedules(root: Path, listed: DoNotCollect, dry: bool) -> int:
@@ -349,6 +388,11 @@ def main(argv: list[str] | None = None) -> int:
             listed = do_not_collect.load(args.region)
             removed = _all(_files(args.feeds), listed, False)
             result: dict[str, Any] = {"feeds": {"removed": removed, "remaining": _all(_files(args.feeds), listed, True)}}
+        elif "ACTIONS_ID_TOKEN_REQUEST_URL" not in os.environ:   # by hand on the box: no identity, so no fetch and no receipt
+            if not args.everything:
+                raise ValueError("only the fleet-ais job can fetch the list and send receipts; start that job, or add --all to clear this box with the list it has")
+            from .runs import fleet_var
+            result = {"stores": clear(fleet_var() / args.region, do_not_collect.load(args.region), STORES)}
         else:
             from .ais.process import Worker, WorkerError
             from .sinks import worker_base

@@ -7,7 +7,7 @@ rule; ``tests/fixtures/fleet/do-not-collect/cases.json`` keeps the two equal). `
 back what the Worker lacks, so the box's copy also survives a restore of the database.
 
 **No list, no collecting.** ``load`` raises when the file is missing or unreadable: a collector that cannot
-tell stores nothing. ``python -m skippercast.fleet erase --region CA`` fetches it.
+tell stores nothing. The half-hourly ``fleet-ais`` job (``ais process``) fetches it.
 
 The rule: a listed vessel id, document number, state registration, hull id, MMSI or call sign refuses a row. A
 listed name refuses it too, unless the row carries a document number or hull id and the listed boat has one on
@@ -206,8 +206,8 @@ def load(region: str, var: Path | None = None) -> DoNotCollect:
     except DoNotCollectError:
         raise
     except (OSError, ValueError):
-        raise DoNotCollectError(f"no do-not-collect list at {path}: nothing is collected without it; run "
-                                f"`python -m skippercast.fleet erase --region {region}`") from None
+        raise DoNotCollectError(f"no do-not-collect list at {path}: nothing is collected without it; "
+                                "the next fleet-ais job fetches it") from None
 
 
 def load_any() -> DoNotCollect:
