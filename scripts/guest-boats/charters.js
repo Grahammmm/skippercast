@@ -4,8 +4,19 @@ const share=document.getElementById('share'),status=document.getElementById('sta
 const folder=new URL('.',location.href).pathname;
 const links=[...document.querySelectorAll('a[href]')].filter(a=>a.origin===location.origin).map(a=>[a,a.getAttribute('href')]);
 
+// Earlier boat links put a party and chosen boats after the outing. No page
+// reads them now. Take them out of this entry and leave the rest as written.
+const stale=new Set(['adults','rod','rods','tackle','kits','day','ride','limit','resume','kept']);
+function tidy(){
+  const parts=location.hash.slice(1).split('&');
+  const rest=parts.filter(part=>!stale.has(new URLSearchParams(part).keys().next().value));
+  if(rest.length<parts.length)
+    history.replaceState(history.state,'',location.pathname+location.search+(rest.length?'#'+rest.join('&'):''));
+}
+
 // Each link returns to its original address before a new outing applies.
 function openLink(){
+  tidy();
   const from=new URLSearchParams(location.hash.slice(1)).getAll('from');
   const trip=from.length===1 && from[0].match(/^([a-z-]{1,48}):((?:Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(?:7|10|13)):([a-z-]{1,48})$/);
   for(const [a,href] of links){
