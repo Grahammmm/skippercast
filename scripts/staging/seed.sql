@@ -25,9 +25,11 @@ ON CONFLICT(id) DO NOTHING;
 -- The 288 quarter hours before that trip's start are known beforehand: how many are over, how many of them have a
 -- check that ended in that same quarter hour, and the first one without. The start is Pacific time, an hour nearer to
 -- UTC from the second Sunday of March to the first one of November. The proof is 288 over, 288 checked and nothing missing.
+-- last_queued is the quarter hour for which the timer last queued the checks (server/trip-queue.ts).
 DROP VIEW IF EXISTS staging_clock;
 CREATE VIEW staging_clock AS
   WITH RECURSIVE t(begin) AS (SELECT unixepoch(date||'T'||printf('%02d',start_hour)||':00:00Z',CASE WHEN date>=date(substr(date,1,4)||'-03-08','weekday 0') AND date<date(substr(date,1,4)||'-11-01','weekday 0') THEN '+7 hours' ELSE '+8 hours' END)-72*3600 FROM trips WHERE id='staging-clock-1'),
   q(n,at) AS (SELECT 0,begin FROM t UNION ALL SELECT n+1,at+900 FROM q WHERE n<287),
   s AS (SELECT q.at,c.slot FROM q LEFT JOIN staging_checks c ON c.owner='staging-clock' AND unixepoch(c.slot)=q.at AND unixepoch(c.at)>=q.at AND unixepoch(c.at)<q.at+900 WHERE q.at+900<=unixepoch('now'))
-  SELECT (SELECT count(*) FROM s) AS over,(SELECT count(slot) FROM s) AS checked,(SELECT datetime(min(at),'unixepoch') FROM s WHERE slot IS NULL) AS first_missing,(SELECT datetime(begin,'unixepoch') FROM t) AS starts;
+  SELECT (SELECT count(*) FROM s) AS over,(SELECT count(slot) FROM s) AS checked,(SELECT datetime(min(at),'unixepoch') FROM s WHERE slot IS NULL) AS first_missing,(SELECT datetime(begin,'unixepoch') FROM t) AS starts,
+    (SELECT value FROM job_state WHERE key='trip_checks.slot') AS last_queued;
