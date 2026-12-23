@@ -1,0 +1,1 @@
+- The words of a watched trip's messages, as plain functions with a full form and a text of two segments. Nothing sends or shows them yet.
