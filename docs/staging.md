@@ -46,6 +46,8 @@ After the read-back every run proves the two things only a real account can show
 - **A trip saved on staging never appears on the live site.** It makes a person with a passkey on staging, saves a trip, finds it there, and asks the live site for that person's trips: the answer must be 401. Then it deletes the person. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
 - **Staging reads the live forecast but can't publish to it.** It puts the live forecast with a made-up `run_id` and the switch `staging/test-feeds-on` in the staging bucket, waits until staging shows it, and checks that skippercast.com doesn't. Then it deletes both and waits for the live forecast.
 
+To read this without a deploy, push the staging commit to the branch `staging-read`. Its job only reads: it prints the same lines and the slowest minutes.
+
 The last step prints how long the calls compute (the free plan allows 10 ms for each request) and how the clock test stands. The person `staging-clock` has one trip that no deploy moves. The 288 quarter hours before its start are known beforehand: `over` says how many have passed, `checked` how many of them have a check that ended in that same quarter hour, `first_missing` the first without one. The proof is 288, 288 and nothing missing. `last_claimed` is the quarter hour the timer last began, never more than 15 minutes ago. It says that the timer ran, not that the messages were sent.
 
 ### If the first deploy stops

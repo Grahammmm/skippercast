@@ -32,10 +32,22 @@ def index(text):
 
 def test_only_a_push_to_the_staging_branch_starts_it():
     # YAML reads the bare key `on` as True.
-    assert WORKFLOW[True] == {'push': {'branches': ['staging']}}
+    assert WORKFLOW[True] == {'push': {'branches': ['staging', 'staging-read']}}
     assert JOB['if'] == ("github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' "
                          "&& github.ref == 'refs/heads/staging'")
-    assert list(WORKFLOW['jobs']) == ['deploy']
+    assert list(WORKFLOW['jobs']) == ['deploy', 'read']
+
+
+def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
+    job = WORKFLOW['jobs']['read']
+    assert job['if'] == JOB['if'].replace('refs/heads/staging', 'refs/heads/staging-read')
+    assert 'env' not in job and 'permissions' not in job
+    assert [step.get('uses', '').split('@')[0] for step in job['steps']] == ['actions/checkout', 'actions/setup-node', '']
+    assert job['steps'][0] == STEPS[index('actions/checkout')] and job['steps'][1] == STEPS[index('actions/setup-node')]
+    assert job['steps'][2]['run'].splitlines() == ['node scripts/staging/account.mjs clock', 'node scripts/staging/account.mjs computing']
+    assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
+    # Waiting behind a deploy, a read would take the place of the next one.
+    assert WORKFLOW['concurrency'] == {'group': 'deploy-${{ github.ref_name }}', 'cancel-in-progress': False}
 
 
 def test_it_reads_the_test_keys_and_no_other_setting():

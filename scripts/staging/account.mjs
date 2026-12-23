@@ -4,6 +4,7 @@
 //   node scripts/staging/account.mjs usage          stops when R2 is at half of its free month
 //   node scripts/staging/account.mjs prepare        prints the database id (and writes id= to GITHUB_OUTPUT)
 //   node scripts/staging/account.mjs computing      prints how long the Worker's calls compute
+//   node scripts/staging/account.mjs clock          prints how the clock test stands (staging_clock in seed.sql)
 //   node scripts/staging/account.mjs address        prints staging's address (hidden in a public job log)
 // Reads the account and token from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, which the workflow fills
 // from BP_TEST_*. Prints names only.
@@ -67,9 +68,20 @@ export async function computing(account, token, fetcher = fetch, now = Date.now(
   const all = (await ask(types, `workersInvocationsAdaptive(limit:100,${filter}){sum{requests}quantiles{cpuTimeP50 cpuTimeP99}dimensions{status}}`, variables))?.workersInvocationsAdaptive;
   const timer = (await ask(types, `workersInvocationsScheduled(limit:200,${filter}){status cpuTimeUs}`, variables))?.workersInvocationsScheduled;
   const lines = [all ? `Computing, all calls of the last day: ${all.map(r => `${r.dimensions?.status}: ${r.sum?.requests}, half under ${ms(r.quantiles?.cpuTimeP50)}, 99 of 100 under ${ms(r.quantiles?.cpuTimeP99)}`).join('; ') || 'none counted yet'}` : 'Computing: this key may not read the calls'];
+  // Cloudflare doesn't say which address was slow, but the minute tells a deploy's own steps from the rest.
+  const slow = (await ask(types, `workersInvocationsAdaptive(limit:2000,${filter}){sum{requests}quantiles{cpuTimeP50 cpuTimeP99}dimensions{datetimeMinute}}`, variables))?.workersInvocationsAdaptive?.filter(r => r.dimensions?.datetimeMinute && r.quantiles?.cpuTimeP99 > 10_000).sort((a, b) => b.quantiles.cpuTimeP99 - a.quantiles.cpuTimeP99);
+  if (slow?.length) lines.push(`Minutes with a call over 10 ms: ${slow.length}. The slowest (UTC): ${slow.slice(0, 12).map(r => `${r.dimensions.datetimeMinute.slice(5, 16).replace('T', ' ')} ${r.sum?.requests} calls, half under ${ms(r.quantiles.cpuTimeP50)}, longest about ${ms(r.quantiles.cpuTimeP99)}`).join('; ')}`);
   const times = timer?.map(r => r.cpuTimeUs).filter(Number.isFinite).sort((a, b) => a - b);
   lines.push(timer && !timer.length ? "The timer: Cloudflare's statistics hold no run. They can miss them: last_claimed below says when it last ran" : timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
   return lines.join('\n');
+}
+/** How the clock test stands. It only reads, and only this one view. */
+export async function clock(call) {
+  const {database} = await inspect(call);
+  if (!database) refuse('there is no staging database yet');
+  const row = (await call('read the clock test', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: 'SELECT * FROM staging_clock'}}))?.[0]?.results?.[0];
+  if (!row) refuse('the clock test has no row');
+  return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -124,13 +136,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const output = line => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line + '\n'); else console.log(line); };
     if (command === 'usage') console.log(await usage(call, count));
     else if (command === 'computing') console.log(await computing(...keys));
+    else if (command === 'clock') console.log(await clock(call));
     else if (command === 'prepare') output(`id=${await prepare(call)}`);
     else if (command === 'address') {
       const {subdomain} = await inspect(call);
       // The repository's job logs are public and staging's address isn't: GitHub hides it from here on.
       if (process.env.GITHUB_ACTIONS === 'true') console.log(`::add-mask::${subdomain}`);
       output(`site=https://${WORKER}.${subdomain}.workers.dev`);
-    } else refuse('use usage, computing, prepare or address');
+    } else refuse('use usage, computing, clock, prepare or address');
   } catch (error) {
     // Anything but our own sentence could repeat a value, so only its kind is shown.
     console.error(`::error::${error instanceof Refused ? error.message : `Staging stopped: unexpected ${error.name}`}`);

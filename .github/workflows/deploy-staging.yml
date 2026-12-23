@@ -2,7 +2,7 @@ name: Deploy the staging copy
 
 # Deploys the test copy of SkipperCast to a separate, free Cloudflare account that holds nothing else
 # (docs/staging.md). It runs only when someone with write access pushes to the branch `staging`: never on main, a
-# pull request, a schedule or by hand. This repository is public, so no pull request may start it: a pull request,
+# pull request, a schedule or by hand. A push to `staging-read` starts the job `read`, which changes nothing there. This repository is public, so no pull request may start it: a pull request,
 # from a fork or not, isn't a push to `staging`, and GitHub gives a fork's jobs no secrets.
 #
 # It reads the BP_TEST_ secrets and no other, and no repository variable. The two Cloudflare ones are handed only to
@@ -11,13 +11,13 @@ name: Deploy the staging copy
 # refuses any account but the test one before it makes anything there.
 on:
   push:
-    branches: [staging]
+    branches: [staging, staging-read]
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-staging
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -137,3 +137,24 @@ jobs:
         run: |
           node scripts/staging/account.mjs computing
           "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --command "SELECT * FROM staging_clock"
+
+  # Says how the clock test stands and how long the calls compute, while the code under test stays as it is.
+  read:
+    if: github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/staging-read'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Read the clock test and the computing time
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs clock
+          node scripts/staging/account.mjs computing
