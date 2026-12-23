@@ -218,14 +218,15 @@ dbTest('FORGET ME after STOP erases at once and silently, in every wording, and 
     const {id: newId, last_seen_at, created_at, updated_at, ...row} = optOut(l);
     assert.notEqual(newId, id);
     assert.deepEqual(row, {phone_hash, phone_enc, web_session: null, ig_sid: null, channel: 'sms', role: 'angler', boat_id: null, display_name: null, language: 'en',
-      home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null}, word);
+      home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null,
+      terms_agreed_at: null, terms_message_id: null, terms_minor_at: null}, word);
     for (const kind of ['link_code', 'crew_invite', 'admin_invite'])
       assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind, recipientHash: phone_hash, origin: 'someone', now: l.clock()}), {ok: false, reason: 'stopped'}, `${kind} after ${word}`);
     // Still silent, still erasable, and START works as for anyone who stopped.
     assert.deepEqual(await l.say('what is biting?'), []);
     assert.deepEqual(await l.say(word), []);
     assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 0, `${word} again`);
-    assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+    assert.deepEqual(await l.say('START'), [t('en', 'terms_ask')], 'their agreement was erased too');
     assert.equal(l.contact().status, 'active');
   }
 });

@@ -17,7 +17,7 @@ Nothing here sends a text or changes the live site. Do it once, before the pilot
   1. **Low Volume Standard (recommended if you have an EIN).** Needs the business's legal name, address and EIN exactly as the IRS has them. About 2,000 message segments a day to T-Mobile.
   2. **Sole Proprietor (if there is no EIN).** Your legal name and address; Twilio sends a one-time code to a real mobile number, use your own mobile, not the advisor's number. One campaign, one number, about 1,000 segments a day to T-Mobile. Enough for the pilot: one long reply is three segments.
 - [ ] **Campaign.** Create it with the text in [§ 10DLC package](#10dlc-package) (paste it as written). Vetting takes up to 5 business days. Fees, roughly: $4.50 one-time for the brand, $15 one-time for campaign vetting, $1.50–2 a month for the campaign, plus Twilio's per-message and number fees (see the console's pricing pages). Twilio creates a **Messaging Service** for the campaign; the ported number joins it in step 5.
-- [ ] **First reply.** The opt-in text below promises that the first reply to a new contact says who we are, "Msg & data rates may apply" and how to get HELP or STOP (sample message 1). Check the engine's welcome (TA-E1) says that before submitting; if it does not, change the welcome, not the campaign text.
+- [ ] **First reply.** The opt-in text below promises that the first reply to a new contact says who we are, "Msg & data rates may apply" and how to get HELP or STOP (sample message 1). `terms_ask` in `catalog/advisor/strings.json` says it (sample message 1 is that text, and `tests/test_advisor_strings.mjs` compares them); if one changes, change both.
 - [ ] **Privacy page.** Vetting reviewers check that the site's privacy policy covers text messages. `dist/privacy.html` § Text Advisor (added with TA-S6: what is stored, that numbers are never sold or shared for marketing, how to stop and erase) is a draft until you and counsel approve it; do that before submitting the campaign, or vetting may be rejected.
 - [ ] **Secrets.** Repository → Settings → Secrets and variables → Actions:
   ```bash
@@ -139,13 +139,13 @@ Paste-ready text for the brand and campaign forms (step 0). It describes the lau
 
 **Sample messages** (variables in brackets)
 
-1. > SkipperCast here. Ask me about conditions, rules or recent catches for [port], or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
+1. > SkipperCast: fishing conditions, rules, reports and fish IDs. In danger? Call 911. For answers, reply YES if you are 18 or older and agree to our terms: skippercast.com/terms.html Privacy: skippercast.com/privacy.html Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.
 2. > [Port] tomorrow: NW wind 10–15 kt, rising to 20 kt after 1 pm; seas 5 ft at 9 seconds. Morning looks best. Current rules: skippercast.com/ports/[port]
 3. > Got it: [boat], [date], [anglers] anglers, [count] rockfish, [count] lingcod. Reply Y to publish or send a correction.
 
 **Opt-in (how people consent)**
 
-> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com, which opens their messaging app with a pre-filled message they choose to send. Beside the link the site says that replies are automated, message frequency varies, message and data rates may apply, how to use STOP and HELP, and that texters must be 18 or older, with links to the terms and privacy pages. Our first reply says who we are, that message and data rates may apply, and how to get help or stop. We never collect numbers any other way.
+> Opt-in is always started by the person. They text our number first, either typing it themselves or tapping a "Text SkipperCast" link or QR code on skippercast.com, which opens their messaging app with a pre-filled message they choose to send. Beside the link the site says that replies are automated, message frequency varies, message and data rates may apply, how to use STOP and HELP, and that texters must be 18 or older, with links to the terms (https://skippercast.com/terms.html) and the privacy policy (https://skippercast.com/privacy.html). Our first reply says who we are, that message frequency varies, that message and data rates may apply, and how to get help or stop, and gives both links. It asks the person to reply YES if they are 18 or older and agree to our terms. We answer questions only after that YES, and keep a record of it. We never collect numbers any other way.
 
 **Opt-out and help keywords**
 

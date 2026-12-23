@@ -13,6 +13,7 @@ import {randomId} from './ids.ts';
 // TA-C6: the deep link's source marker is stripped from the stored body.
 import {parseCommand, parseSourceMarker} from './intents.ts';
 import {revokePhotos} from './intake/skippers.ts';
+import {saysUnder18} from './terms.ts';
 import type {Env} from '../env.ts';
 import type {AdvisorContactRow} from './types.ts';
 
@@ -48,6 +49,9 @@ const MEDIA_KIND = (mime: string | null): 'image' | 'video' | 'audio' => mime?.s
  * consent a boat owner's REVOKE withdraws. The row that stopped the texts keeps intent 'stop' while it waits: its turn owes
  * the one confirmation (engine.ts). An opt-out is not stored while a text to that person is being handed to the provider
  * (channels/claim.ts), so every text either sees it or left before it.
+ *
+ * Likewise a text that says its sender is under 18, before they agreed to the terms: it is saved on the contact here, so every turn
+ * goes by it, whatever else that text asks for and in whatever order the queue brings them.
  */
 export async function storeInbound(env: Env, message: InboundMessage, now: Date = new Date()): Promise<string | null> {
   const db = env.DB!;
@@ -107,6 +111,8 @@ async function storeFor(db: D1Database, contact: AdvisorContactRow, message: Inb
     ...(stop ? [...stopWrites(db, contact.id, at, id),
       db.prepare(NOTE_STOP_WAITS).bind(note, contact.id),
       db.prepare(`DELETE FROM job_state WHERE key=? AND ${stored}`).bind(note, message.channel, message.providerId)] : []),
+    ...(!web && message.channel !== 'instagram_dm' && message.channel !== 'instagram_comment' && saysUnder18(body ?? '') ? [db.prepare(`UPDATE advisor_contacts SET terms_minor_at=?,updated_at=?
+      WHERE id=? AND terms_agreed_at IS NULL AND terms_minor_at IS NULL AND EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`).bind(at, at, contact.id, id)] : []),
     ...(stop && revokePhotos(body ?? '').length ? [db.prepare(`UPDATE advisor_boats SET consent_revoked_at=?,updated_at=? WHERE owner_contact_id=?
       AND id=(SELECT boat_id FROM advisor_contacts WHERE id=?) AND EXISTS (SELECT 1 FROM advisor_messages WHERE id=?)`).bind(at, at, contact.id, contact.id, id)] : []),
   ];

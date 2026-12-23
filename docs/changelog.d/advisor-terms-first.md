@@ -1,0 +1,1 @@
+- Text Advisor (preview): a new texter is asked to reply YES to being 18 or older and agreeing to the terms before the first answer. Their question waits and is answered after it. HELP, STOP, FORGET ME and emergency advice work without it.

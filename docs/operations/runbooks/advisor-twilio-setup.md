@@ -87,7 +87,8 @@ Text the number from a phone that has never texted it, and count the replies. No
 
 | Text | Expect |
 | --- | --- |
-| `hi` | our welcome, a link to save the number, then an answer |
+| `hi` | one text, asking for a YES to 18+ and the terms |
+| `YES` | a link to save the number, and the answer to `hi` |
 | `HELP` | one reply, from Twilio |
 | `what's biting in Morro Bay` | an answer; every link in it opens |
 | a clear photo of a common fish, such as a lingcod | an ID with the current rule |

@@ -91,7 +91,7 @@
 // post_draft drafts a photo already queued (propose_post); post_revoke rejects
 // the boat's draft and approved posts.
 import {advisorSettings} from './settings.ts';
-import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKeys, contactStateWrite} from './contacts.ts';
+import {reviewId, applyStop, applyStart, eraseMinor, forgetContact, exportContact, deriveKeys, contactStateWrite} from './contacts.ts';
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
 import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
@@ -99,7 +99,7 @@ import {textingHeld, webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
 import {noAnswer, t} from './strings.ts';
 import {parseCommand} from './intents.ts';
-import {alarmFor} from './engine.ts';
+import {alarmFor, awaitsTerms} from './engine.ts';
 import {besidesEmergency} from './safety.ts';
 import {cleanDisplayName} from './display-name.ts';
 import {localClock} from './cron.ts';
@@ -149,6 +149,7 @@ export const WARM_UP_TEXT = t('en', 'warming_up');
 export const STILL_WORKING_TEXT = t('en', 'still_working');
 export const APOLOGY_TEXT = t('en', 'apology');
 export const HOLD_MAX_MS = 6 * 3600000;        // 01: held outbound older than this becomes failed
+export const TERMS_WAIT_MS = 24 * 3600000;    // AGE-6621: a question older than this is not answered after a late YES
 export const RELEASE_BATCH = 50;               // held rows sent per cron tick
 // AGE-6621: how long a sender may take to hand one text to the provider. One provider call ends within 15 s (TIMEOUT_MS in
 // channels/twilio.ts and bluebubbles.ts); the relay may need three for one text.
@@ -562,6 +563,9 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
         else if (action.status === 'active') return sends;   // a STOP sent after this START holds: no welcome either
         break;
       }
+      case 'agree':
+        sends += await applyAgree(env, deps, contact, message, action.language, action.more);
+        break;
       case 'forget': {
         // The confirmation goes out first: the send needs the number, which the delete removes (02 § forget me).
         // None to a stopped contact: STOP means no outbound of any kind, and Twilio would refuse it (21610).
@@ -674,6 +678,32 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
 }
 
 // ---- TA-E1: appliers for the engine's actions -------------------------------------
+
+/** Hand a stored message to the queue again, or run it here when there is none (local dev). */
+async function requeue(env: Env, deps: ConsumerDeps, id: string): Promise<void> {
+  if (env.ADVISOR_QUEUE) await env.ADVISOR_QUEUE.send({message_id: id}); else await runInline(env, id, deps);
+}
+
+/**
+ * Their YES to 18+ and the terms (AGE-6621): when, and which text said it, saved together with the texts that waited for it going
+ * back to the queue (intent 'terms.wait' until their turn is done, so a retry finds the ones still to send). Each then gets its
+ * own turn, photos included, as if they had agreed before. With nothing waiting, and no photo beside the YES (`more`), they
+ * hear that they can ask.
+ */
+async function applyAgree(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, language: string, more: boolean): Promise<number> {
+  const db = env.DB!, waiting = "contact_id=? AND direction='in' AND intent='terms.wait' AND created_at>=?", since = isoAt(Date.parse(message.created_at) - TERMS_WAIT_MS);   // from the YES, so a retry finds the same ones
+  await db.batch([
+    db.prepare('UPDATE advisor_contacts SET terms_agreed_at=?,terms_message_id=?,updated_at=? WHERE id=? AND terms_agreed_at IS NULL AND terms_minor_at IS NULL').bind(message.created_at, message.id, iso(deps), contact.id),
+    db.prepare(`UPDATE advisor_messages SET status='queued' WHERE ${waiting} AND status='done'
+      AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_agreed_at IS NOT NULL)`).bind(contact.id, since),
+  ]);
+  // Not saved when a text that says they are under 18 came in since this turn began: its own turn tells them.
+  contact.terms_agreed_at = (await db.prepare('SELECT terms_agreed_at FROM advisor_contacts WHERE id=?').bind(contact.id).first<{terms_agreed_at: string | null}>())?.terms_agreed_at ?? null;
+  if (!contact.terms_agreed_at) return 0;
+  const rows = (await db.prepare(`SELECT id FROM advisor_messages WHERE ${waiting} AND status='queued' ORDER BY created_at,rowid`).bind(contact.id, since).all<{id: string}>()).results;
+  for (const row of rows) await requeue(env, deps, row.id);
+  return rows.length || more ? 0 : sendText(env, deps, contact, message.id, 'agreed', t(lang(language), 'terms_agreed'));
+}
 
 const LANGS = new Set(['en', 'es']);
 const lang = (value: string): 'en' | 'es' => LANGS.has(value) ? value as 'en' | 'es' : 'en';
@@ -1106,9 +1136,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   else if (alarm) out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
 
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
-  // nothing holds up its confirmation (AGE-6621).
+  // nothing holds up its confirmation, nor one from somebody who has not agreed to the terms yet (AGE-6621).
   let mediaError: string | null = null;
-  if (row.media_json && !isStop(row)) {
+  if (row.media_json && !isStop(row) && !awaitsTerms(contact, row)) {
     const media = await ingestInboundMedia(env, row, deps.fetchMediaByRef ?? adapterFetchMediaByRef,
       {attempt: message.attempts ?? 1, retries: deps.mediaRetries ?? MEDIA_RETRIES, now: clock(deps)});
     if (media.retry) {
@@ -1192,8 +1222,17 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   }
   const usage = result.usage ?? {};
   // An opt-out stays one, also when a slower copy of this turn read the text differently: a late START goes by it (contacts.ts applyStart).
-  await db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' THEN intent ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
-    .bind(intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id).run();   // TA-C4: mediaError, else NULL
+  // Their YES may be handled while this turn asks for it, and then did not see this text waiting: it is answered now (AGE-6621).
+  const [, missed] = await db.batch([
+    db.prepare("UPDATE advisor_messages SET status='done',intent=CASE WHEN intent='stop' OR (? AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_minor_at IS NOT NULL)) THEN 'stop' ELSE ? END,error=?,tokens_in=?,tokens_out=? WHERE id=?")
+      .bind(isStop(row) ? 1 : 0, intent, mediaError, usage.input_tokens ?? null, usage.output_tokens ?? null, id),   // TA-C4: mediaError, else NULL
+    ...(intent === 'terms.wait' ? [db.prepare(`UPDATE advisor_messages SET status='queued' WHERE id=?
+      AND EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_agreed_at IS NOT NULL)`).bind(id)] : []),
+    // Whatever this turn was about: safety advice, a limit, a command. A STOP keeps that it was one, for a late START;
+    // both writes ask the database, because the text that says it may have come in during this turn.
+    ...(awaitsTerms(contact, row) ? eraseMinor(db, contact.id, id) : []),
+  ]);
+  if (intent === 'terms.wait' && missed?.meta.changes) await requeue(env, deps, id);
   message.ack();
   out.done++; out.sends += sends;
   turn(env, started, deps, message, intent, 'done', actions.length, sends);

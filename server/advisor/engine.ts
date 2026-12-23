@@ -37,6 +37,7 @@ import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
 import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
+import {agrees, nearlyAgrees} from './terms.ts';
 import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
@@ -53,7 +54,7 @@ import type {PendingLink} from './tools/offer_text_link.ts';
 import {sha256, outboundId} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
-import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
+import {SKIPPER_FLOWS, boatsForContact, consentState, isNo, isYes, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
@@ -93,6 +94,11 @@ const NO_NUDGE: ReadonlySet<string> = new Set(['safety', 'stop', 'start', 'help'
 
 /** TA-S6: a contact known only by its Instagram id (a DM or a comment), with no number to text. */
 export const isInstagramOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_session' | 'ig_sid'>): boolean => !contact.phone_enc && !contact.web_session && Boolean(contact.ig_sid);
+
+/** A turn by text message: not the web chat, Instagram or a public comment. */
+const isTexting = (contact: AdvisorContactRow, message: AdvisorMessageRow): boolean => message.channel !== 'web' && !isWebOnly(contact) && !isInstagramOnly(contact);
+/** Someone who texts us but has not yet said they are 18 or older and agree to the terms (AGE-6621): no answer, and no photo is fetched. */
+export const awaitsTerms = (contact: AdvisorContactRow, message: AdvisorMessageRow): boolean => isTexting(contact, message) && !contact.terms_agreed_at;
 
 /** ipHash (hardening): the web chat's hashed client address, for the per-address caps (web turns only). */
 export interface EngineInput {env: Env; contact: AdvisorContactRow; message: AdvisorMessageRow; now: number; deps?: EngineDeps; signal?: AbortSignal; ipHash?: string}
@@ -459,6 +465,20 @@ export async function alarmFor({env, contact, message, now}: Pick<EngineInput, '
   return emergencyFor(text, language);
 }
 
+/**
+ * The name of the reminder that this text gets, or null (AGE-6621): to reply YES ('terms'), or that we are only for adults ('terms.minor').
+ * One of each an hour: both name 911, and somebody in trouble in words no list knows must not meet silence for a day. A text that sounds
+ * like a yes but is none gets one more, or they think they agreed.
+ */
+async function reminderKey(db: D1Database, contact: AdvisorContactRow, message: AdvisorMessageRow, name: 'terms' | 'terms.minor'): Promise<`terms.${string}` | null> {
+  const at = Date.parse(message.created_at), hour = Math.floor(at / 3600000), again = `${hour}.yes`;
+  const ids = await Promise.all([hour, again, hour - 1, `${hour - 1}.yes`].map(which => outboundId(contact.id, `${name}.${which}`)));
+  const recent = (await db.prepare("SELECT id FROM advisor_messages WHERE id IN (?,?,?,?) AND status<>'failed' AND created_at>? AND COALESCE(in_reply_to,'')<>?")
+    .bind(...ids, new Date(at - 3600000).toISOString(), message.id).all<{id: string}>()).results.map(row => row.id);
+  if (!recent.length) return `${name}.${hour}`;
+  return nearlyAgrees(message.body ?? '') && !recent.includes(ids[1]!) && !recent.includes(ids[3]!) ? `${name}.${again}` : null;
+}
+
 async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const {env, contact, message, now, signal} = input;
   const deps = input.deps ?? {};
@@ -530,18 +550,16 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // person instead: whichever turn stores it first sends it (AGE-6621). A turn may leave it out only once it has been sent,
   // by another message's turn: this one's own retry, a failed one, a held one and one on its way are for the consumer to sort out.
   // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram or the web: neither is a text message.
-  const texting = message.channel !== 'web' && !isWebOnly(contact) && !isInstagramOnly(contact);
-  const given = texting ? await db.prepare('SELECT status,in_reply_to FROM advisor_messages WHERE id=?').bind(await outboundId(contact.id, 'welcome')).first<{status: string; in_reply_to: string | null}>() : null;
+  // Until they agree to the terms, the welcome is the text that asks them to.
+  const texting = isTexting(contact, message), asking = awaitsTerms(contact, message);
+  const given = texting ? await db.prepare('SELECT status,in_reply_to,created_at,sent_at FROM advisor_messages WHERE id=?').bind(await outboundId(contact.id, 'welcome')).first<{status: string; in_reply_to: string | null; created_at: string; sent_at: string | null}>() : null;
   const perContact = texting && (given ? ['failed', 'held', 'sending'].includes(given.status) || given.in_reply_to === message.id
     // No such row: new, unless we answered them before the welcome had one, or texted them first (an invitation says who we are).
-    : !await db.prepare(`SELECT 1 AS x FROM advisor_messages m WHERE contact_id=? AND id<>? AND CASE direction WHEN 'in' THEN status='done' AND COALESCE(intent,'') NOT IN (${NO_WELCOME})
+    : asking || !await db.prepare(`SELECT 1 AS x FROM advisor_messages m WHERE contact_id=? AND id<>? AND CASE direction WHEN 'in' THEN status='done' AND COALESCE(intent,'') NOT IN (${NO_WELCOME})
         ELSE NOT EXISTS (SELECT 1 FROM advisor_messages i WHERE i.id=m.in_reply_to AND i.contact_id=m.contact_id) END LIMIT 1`).bind(contact.id, message.id).first());
-  const welcome = (): Action => ({...say('welcome'), key: 'welcome', perContact} as Action);
-  const welcomeFirst = (): Action[] => {
-    if (!perContact) return [];
-    const card = contactCardAction({contact, language, settings});
-    return [welcome(), ...(card ? [{...card, key: 'card', perContact} as Action] : [])];
-  };
+  const welcome = (): Action => ({...say(asking ? 'terms_ask' : 'welcome'), key: 'welcome', perContact} as Action);
+  const card = (): Action[] => { const action = contactCardAction({contact, language, settings}); return action ? [{...action, key: 'card', perContact: true} as Action] : []; };
+  const welcomeFirst = (): Action[] => !perContact ? [] : [welcome(), ...(asking ? [] : card())];
 
   // Stage 1: the other commands. Like STOP, they work even past the daily cap.
   if (command && command !== 'upload_link' && !comment) {
@@ -573,6 +591,30 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
       return done(fromIp === settings.dailyMessagesPerContact + 1 ? [sayNone('capped', {target})] : [], 'capped');
     }
   }
+
+  // 18+ and the terms (AGE-6621, decided by the owner 2026-12-22): nobody who texts us gets an answer, and none of their photos is fetched, before
+  // their YES. The commands, the safety advice and the 911 text above work without it. What they asked waits, and is answered
+  // after the YES (consumer.ts applyAgree). The first ask goes out once per person, in place of the welcome. A text stored
+  // before it went out needs no second one; a later text that is not a YES gets a short reminder (reminderKey). A retry of the YES agrees again.
+  // A YES counts only when the ask was out before it, so one that is still being sent, or is held, is no question yet.
+  // A YES with a photo waits like the texts before it: it goes back to the queue (intent 'terms.wait') and its next turn answers it.
+  const agreed = agrees(text), more = media.length > 0;
+  if (asking || (contact.terms_message_id === message.id && message.intent !== 'terms.wait')) {
+    const asked = given && !['failed', 'held', 'sending'].includes(given.status) && (given.sent_at ?? given.created_at) < message.created_at;
+    const remind = async (name: 'terms' | 'terms.minor', text: StringKey): Promise<Action[]> => {
+      const key = await reminderKey(db, contact, message, name);
+      return key ? [{...say(text), key, perContact: true} as Action] : [];
+    };
+    // Somebody who said they are under 18 (saved when that text arrived, inbound.ts) stays without answers, whatever they say later,
+    // until FORGET ME. The consumer erases what they sent, also in a turn that ended above.
+    if (contact.terms_minor_at) return done([...welcomeFirst(), ...languageUpdate, ...await remind('terms.minor', 'terms_minor')], 'terms.minor');
+    if (asked && agreed) return done([{type: 'agree', language, more}, ...card()], more ? 'terms.wait' : 'agree');
+    // Nothing to answer later: a YES nobody asked for, and an "ok" or "no" to the ask itself. A "no" needs no reminder.
+    const noQuestion = !more && (agreed || (asked && (isYes(text) || isNo(text))));
+    return done([...welcomeFirst(), ...languageUpdate, ...(asked && !isNo(text) ? await remind('terms', 'terms_remind') : [])], noQuestion ? 'terms.ask' : 'terms.wait');
+  }
+  // A YES from before the one on record, handled late, said nothing about what we asked since (a report, a crew).
+  if (texting && contact.terms_agreed_at && message.created_at < contact.terms_agreed_at && agreed && !more) return done([], 'terms.ask');
 
   // Stage 2: the upload-link request (04 § stage 2).
   if (command === 'upload_link' && !comment) {
