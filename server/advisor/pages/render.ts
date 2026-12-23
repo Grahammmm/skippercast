@@ -100,10 +100,11 @@ export interface PageOptions {
   about?: PageAbout;
   /** The questions the body shows (questions.ts), repeated as FAQPage JSON-LD on an indexable page. */
   questions?: readonly PageQuestion[];
-  /** false: the Text Advisor is off (a charter fleet page, CF-33), so no call to action and no chat island. Default true. */
+  /** false: the Text Advisor is off (a charter fleet page, CF-33), so no chat island, and no call to action without a number. Default true. */
   advisor?: boolean;
   body: Html;
 }
+/** `number`: the one the page offers, or null while nobody would answer it (routes/advisor.ts offeredNumber). It does not depend on the web chat. */
 export interface SiteSettings {publicBase: string; number: string | null}
 
 export const PREVIEW_IMAGE = '/skippercast-preview.jpg';
@@ -151,10 +152,11 @@ function cta(copy: PageCopy, settings: SiteSettings, message: string | undefined
     <h2 id="adv-cta-title">${copy.ctaHeading}</h2>
     <p>${copy.ctaBody}</p>
     ${href
-      ? html`<p class="adv-cta-actions"><a class="adv-button" href="${href}" data-advisor-cta>${copy.ctaButton}</a> <a class="adv-link" href="/contact.vcf">${copy.saveContact}</a></p>`
+      ? html`<p class="adv-cta-actions"><a class="adv-button" href="${href}" data-advisor-cta>${copy.ctaButton}</a> <a class="adv-link" href="/contact.vcf">${copy.saveContact}</a></p>
+    <p class="adv-note">${copy.ctaTerms} <a href="/terms.html">${copy.terms}</a> · <a href="/privacy.html">${copy.privacy}</a></p>`
       : html`<p class="adv-cta-actions"><a class="adv-button" href="/chat.html" data-advisor-cta>${copy.ctaChat}</a></p>`}
-  </div>
-  <img class="adv-cta-qr" src="/qr/text.svg" width="132" height="132" alt="${copy.qrAlt}" loading="lazy">
+  </div>${href ? html`
+  <img class="adv-cta-qr" src="/qr/text.svg" width="132" height="132" alt="${copy.qrAlt}" loading="lazy">` : ''}
 </section>`;
 }
 
@@ -226,7 +228,7 @@ ${tokens ? html`<link rel="stylesheet" href="${tokens}">
     : html`<li>${c.path ? html`<a href="${c.path}${page.language === 'es' && c.path !== '/' ? '?lang=es' : ''}">${c.name}</a>` : c.name}</li>`)}</ol></nav>
 <main id="main" class="adv-main">
 ${page.body}
-${advisor ? cta(copy, settings, page.ctaMessage) : ''}
+${advisor || settings.number ? cta(copy, settings, page.ctaMessage) : ''}
 </main>
 <footer class="adv-footer">
   <p>${copy.disclaimer}</p>

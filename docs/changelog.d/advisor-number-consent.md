@@ -1,0 +1,1 @@
+- Text Advisor (preview): once texting is open, port, species and boat pages show its number, with what texting it means: automated replies, message frequency and rates, how to stop or get help, and 18 or older.
