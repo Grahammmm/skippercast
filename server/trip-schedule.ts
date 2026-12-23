@@ -122,8 +122,9 @@ export function tripSchedule(check:Check):Decision{
 
   // ---- what the trip itself calls for ----
   const said=told(rows),out=at>=launch,moment:Moment=out?'out':at<evening.start?'early':'before';
-  /** Texts held since the last one that went: his texts know only what was said before them. */
-  const texted=rows.findLastIndex(r=>tells(r)&&r.channels.text&&r.channels.text!=='held'),held=rows.findIndex((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'),textSaid=held<0?said:told(rows.slice(0,held));
+  /** Texts held since the last one that arrived, and not tried by text since: his texts know only what was said before them. */
+  const texted=rows.findLastIndex(r=>tells(r)&&reached(r,'text')),waiting=rows.filter((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'&&!rows.slice(i+1).some(later=>later.key===r.key&&later.channels.text&&later.channels.text!=='held'));
+  const textSaid=waiting.length?told(rows.slice(0,rows.indexOf(waiting[0]!))):said;
   // A fixed message is due from its hour until it arrives, the next one takes its place, or the trip begins. A trip saved within the hour still gets its morning message; after 6 pm it gets its first result instead of the evening one.
   const slot=out?undefined:slots.filter(s=>at>=s.start&&(savedAt<=s.start||s.kind==='morning'&&at<s.end)).at(-1),fixed=slot&&!of(keyOf(slot)).some(arrived)?slot:null;
   const call=messageFor(said,state,fixed?.kind??moment);
@@ -137,8 +138,8 @@ export function tripSchedule(check:Check):Decision{
   // ---- what is still owed ----
   /** A message from before, if it is still true: against what was said before it. On the water a result that got worse ashore is still owed. */
   const owed=(row:Sent,before:Found|null)=>row.kind==='evening'||row.kind==='morning'?out?null:{kind:row.kind,always:true}:messageFor(before,state,moment)??(out?messageFor(before,state,'before'):null);
-  if(held>=0&&!fresh?.channels.includes('text')){
-    const row=rows.findLast(r=>tells(r)&&r.channels.text==='held')!,still=owed(row,textSaid);
+  if(waiting.length&&!fresh?.channels.includes('text')){
+    const row=waiting.at(-1)!,still=owed(row,textSaid);
     if(still)add({key:row.key,kind:still.kind,by:['text'],said:textSaid,always:uncapped(still),anyHour:still.always&&member.anyHour&&row.kind!=='evening'&&row.kind!=='morning'});
   }
   const news=rows.filter(tells),failed=news.findLastIndex(r=>r.channels.text==='failed'),by=instead(news);

@@ -164,6 +164,19 @@ test('the morning text after a held one compares with the last text, the push wi
 
 // ---- 4: the caps -----------------------------------------------------------------------------------
 
+test('a warning whose text is held still goes at 5 am when the text of the morning message in between failed', () => {
+  const member = {...BEN, morningHour: 4}, known = at => at >= pacific(DAY, 3) ? {notices: [SCA]} : {};
+  const run = answer => follow(every(pacific(DAY, 2), pacific(DAY, 7)), known, {sent: EVENING_IN, member, answer}).got;
+  const {4: extra, ...failed} = run((m, way) => way === 'text' && m.kind === 'morning' ? 'failed' : 'accepted');
+  assert.deepEqual(short(Object.values(failed)), ['Sat 03:00 warning push+email', 'Sat 04:00 morning push+email+text', 'Sat 05:00 warning text']); assert.equal(extra, undefined);
+  assert.match(failed[2].message.text, /Small Craft Advisory/i);
+  // A held text that is sent at 5 am and fails has had its turn: it isn't sent every quarter hour.
+  const own = follow(every(pacific(DAY, 2), pacific(DAY, 7)), known, {sent: EVENING_IN, member: {...BEN, morningHour: null}, answer: (m, way) => way === 'text' ? 'failed' : 'accepted'}).got;
+  assert.deepEqual(short(own), ['Sat 03:00 warning push+email', 'Sat 05:00 warning text']);
+  // Accepted, or without an answer yet, it said the warning itself.
+  assert.deepEqual(short(run()), ['Sat 03:00 warning push+email', 'Sat 04:00 morning push+email+text']);
+});
+
 test('three texts a day for a trip: a change goes by push and email, and the day after by text again', () => {
   const day = [row(pacific(THU, 6), 'first'), row(pacific(THU, 8), 'worse', WORST), row(pacific(THU, 9), 'changed')], better = at => follow([at], steady, {sent: [...day, row(pacific(THU, 10), 'worse', WORST, {channels: {push: 'accepted'}})]}).got[0];
   assert.deepEqual([better(pacific(THU, 12)).channels, better(pacific(THU, 12)).left], [QUIET, {text: 'three texts today'}]); assert.deepEqual(better(pacific(FRI, 9)).channels, ALL);
