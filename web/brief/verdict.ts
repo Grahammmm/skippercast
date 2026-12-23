@@ -222,7 +222,8 @@ export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> &
   for (const a of brief.alerts) if (beachAlert(a.event)) starts.set(a.event, Math.min(starts.get(a.event) ?? Infinity, hazardStartMs(a) || -Infinity));
   const named = [...starts].map(([event, from]) => (from > nowMs ? c.alertFrom(event, (local(from, tz).date === brief.date ? c.clock : c.dayClock)(from, tz)) : c.alert(event, '')).trim());
   const ended = new Map<string, {from: number; end: number}>();
-  for (const a of brief.over ?? []) if (!starts.has(a.event)) {
+  // One with the name of a notice that goes on is said too, unless that one began no later.
+  for (const a of brief.over ?? []) if (!(starts.get(a.event)! <= hazardStartMs(a))) {
     const had = ended.get(a.event);
     ended.set(a.event, {from: Math.min(had?.from ?? Infinity, hazardStartMs(a) || -Infinity), end: Math.max(had?.end ?? -Infinity, hazardEndMs(a))});
   }

@@ -159,6 +159,18 @@ test('a notice that starts tonight and covers tomorrow gives its start, with the
   }
 });
 
+test('two notices of one name on a day are both said, the earlier one with its end', () => {
+  const hour = h => Date.parse(`2026-12-23T${h}:00:00Z`) / 1000, now = new Date(hour(16) * 1000);   // 8 am
+  const zone = (from, until) => ({...clear.zones[0], checked: hour(16) - 60, events: [{name: HSA, from, until, expires: until}]});
+  for (const profile of BEACH) {
+    const say = zones => regional(profile, {zones, failed: false}, {at: hour(19) * 1000, now}).verdict.limit;
+    const both = say([zone(hour(15), hour(18)), {...zone(hour(19), hour(20)), zone: 'CAZ346'}]);
+    assert.ok(both.startsWith(`${HSA} in effect now, until Wed 10 am. ${HSA} from 11 am. `), `${profile}: ${both}`);
+    const one = say([zone(hour(15), hour(18)), {...zone(hour(14), hour(20)), zone: 'CAZ346'}]);
+    assert.ok(one.startsWith(`${HSA} in effect. `) && !one.includes('until'), `${profile}: ${one}`);
+  }
+});
+
 test('after the bulletin expires at 9 pm the advisory still leads until the hazard ends at 3 am', () => {
   const now = new Date('2026-12-23T06:00:00Z'), land = {...sloLand, zones: sloLand.zones.map(z => ({...z, checked: now / 1000 - 60}))};
   for (const profile of BEACH) assert.match(morro(profile, land, {at: now.getTime(), now}).verdict.limit, /^High Surf Advisory in effect\. Coastal Flood Advisory in effect\. /, profile);
