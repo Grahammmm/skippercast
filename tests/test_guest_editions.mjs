@@ -2390,8 +2390,8 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   t.mock.method(Date,'now',()=>T0*1000);
   const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
   const boot=(stored,locks,full)=>{
-    const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null};
-    const self={location:{origin},registration:{scope:origin+scope},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null},told=[];
+    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[{postMessage:m=>told.push([names(m.update),m.live])}]},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
     const refuse=()=>full==='always' || full && store.has(path);
     const caches={open:async()=>({match:async key=>store.get(key)?.clone(),delete:async key=>store.delete(key),
       put:async(key,r)=>{if(refuse())throw Error('Quota');store.set(key,r.clone());}})};
@@ -2413,10 +2413,20 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
       await done;
       return sent;
     };
-    return {get,tell,net,store,saved:()=>store.get(path).clone().json()};
+    return {get,tell,net,store,heard:()=>told.splice(0),saved:()=>store.get(path).clone().json()};
   };
   const clear=answer(T0-600,false),warned=answer(T0-60,true);
   for(const locks of [true,false]){
+    // Every open page hears of a new warning once, live or from a saved copy, and of nothing else.
+    for(const [next,live] of [[warned,true],[answer(T0-60,true,T0-9000),false],[answer(T0-60,true,T0-3600),true]]){
+      const sw=boot(clear,locks);
+      await sw.get(clear);
+      assert.deepEqual(sw.heard(),[]);
+      await sw.get(next);
+      assert.deepEqual(sw.heard(),[[['Gale Warning'],live]]);
+      for(const later of [next,clear,answer(T0-30,false),null])await sw.get(later);
+      assert.deepEqual(sw.heard(),[]);
+    }
     // Same stamp: the warning arrives first, then the earlier clear.
     let sw=boot(null,locks);
     assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']});
@@ -2445,6 +2455,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   const sw=boot(clear),sent=await sw.tell(warned);
   assert.deepEqual(names(await sw.saved()),['Gale Warning']);
   assert.equal(sent.filter(m=>m.update).length,0);
+  assert.deepEqual(sw.heard(),[[['Gale Warning'],false]],'the other open pages');
   assert.deepEqual((await sw.get(null)).names,['Gale Warning']);
   // A full phone refuses the new copy. The next read still has the warning, with a signal and without, whether an answer
   // or an open page brought it. The clear copy is gone: room for the new one, or no saved copy at all.
@@ -2452,6 +2463,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
     const sw=boot(clear,true,full),when=[full,by,online].join(' ');
     if(by==='answer')assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']},when);
     else await sw.tell(warned);
+    assert.deepEqual(sw.heard(),[[['Gale Warning'],by==='answer']],when);
     // A page that compares its early reply gets the accepted copy itself, without a network read.
     assert.deepEqual(await sw.get(clear,{'X-SC-Accepted':'1'}),{held:false,names:['Gale Warning']},when);
     if(full==='always')assert.equal(sw.store.size,0,when);

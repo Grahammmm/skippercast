@@ -1,6 +1,50 @@
 --- a/app.js
 +++ b/app.js
-@@ -732,15 +732,25 @@
+@@ -133,6 +133,9 @@
+   if (activePanel==='sources') show('sources');
+ }
+ const bulletins=pack=>JSON.stringify([pack?.zones,pack?.shore]);
++// The last forecast the worker reported for each region, for a place that is opening.
++/** @type {Map<string,any>} */
++const told=new Map();
+ const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
+ let setup, ahead;
+ if (sw) {
+@@ -142,13 +145,14 @@
+   });
+   sw.addEventListener('message',({data,source})=>{
+     if(guestOnly && source!==sw.controller)return;
+-    if (!c.pack || data?.region!==c.pack.id) return;
+     // Even an older attempt may carry a newer warning.
+-    const next=data.update;
++    const next=data?.update;
+     if(next){
+       const worker=sw.controller;
+       if(!worker || source!==worker || worker.scriptURL!==new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href ||
+-        next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
++        next.id!==data.region || !Number.isSafeInteger(next.saved))return;
++      told.set(next.id,next);
++      if(next.id!==c.pack?.id)return;
+       // The same or older weather can still bring a later warning.
+       const held=c.pack;
+       c.pack=keepWarnings(next,held,nowSec());
+@@ -162,6 +166,7 @@
+       update(true);
+       return;
+     }
++    if (!c.pack || data?.region!==c.pack.id) return;
+     if(data.saved===c.pack.saved && (data.attempt!=null || !saveNotice))offlineSave(data.ready===true,data.attempt);
+   });
+   setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>{}), {once:true}));
+@@ -711,6 +716,7 @@
+   const serial=++generation;
+   endChoice();
+   const choice=placing=new AbortController();
++  told.clear();
+   closePanel();
+   stopMap?.();
+   root.setAttribute('aria-busy','true');
+@@ -732,15 +738,26 @@
      lost=error;
      return null;
    });
@@ -20,9 +64,10 @@
    endChoice();
    if (!data || serial!==generation) return;
    let [guide,pack]=data;
-+  if(pack && other){
-+    if(other.saved>pack.saved)cached=true; // Newer weather from a saved copy waits for the live check.
-+    pack=keepWarnings(pack,other,nowSec());
++  // A warning can still arrive after that copy was read.
++  for(const next of [other,told.get(place.region)])if(pack && next){
++    if(next.saved>pack.saved)cached=true; // Newer weather from a saved copy waits for the live check.
++    pack=keepWarnings(pack,next,nowSec());
 +  }
    if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
    // Weather and alerts stand without the fish guide. Its rules, access and

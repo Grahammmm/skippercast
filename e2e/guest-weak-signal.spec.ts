@@ -39,6 +39,21 @@ async function weak(page: Page, search: string, id: string, lost: (drops: number
 /** A lost module is an uncaught error by nature. Nothing else may go wrong. */
 const onlyLost = (errors: string[]) => { for (const e of errors.splice(0)) expect(e).toMatch(/dynamically imported module/); };
 const MAP = '?place=morro-bay&view=map';
+/** Note for every trip card the page draws whether it has the warning. */
+const watchCards = (page: Page) => page.addInitScript(() => {
+  const shown: boolean[] = [];
+  Object.assign(window, {shown});
+  new MutationObserver(() => {
+    const text = document.querySelector('.decision')?.textContent;
+    if (text) shown.push(text.includes('Gale Warning'));
+  }).observe(document, {childList: true, subtree: true});
+});
+async function alwaysWarned(page: Page) {
+  await expect(page.locator('.decision')).toContainText('Gale Warning');
+  const shown = await page.evaluate(() => (window as unknown as {shown: boolean[]}).shown);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.every(Boolean), 'the clear reply was on screen').toBe(true);
+}
 
 test.describe('guest app on a weak signal', () => {
   test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
@@ -64,14 +79,7 @@ test.describe('guest app on a weak signal', () => {
 
   // The page holds its early forecast until the app arrives. Another tab can accept a warning in that time.
   for (const later of [0, 1200]) test(`a warning another tab took in, ${later ? 'with a newer' : 'with the same'} forecast, is there from the first card on`, async ({page, pageErrors}) => {
-    await page.addInitScript(() => {
-      const shown: boolean[] = [];
-      Object.assign(window, {shown});
-      new MutationObserver(() => {
-        const text = document.querySelector('.decision')?.textContent;
-        if (text) shown.push(text.includes('Gale Warning'));
-      }).observe(document, {childList: true, subtree: true});
-    });
+    await watchCards(page);
     let arrive = () => {};
     const opening = weak(page, '?place=morro-bay&view=trip', 'app', () => false, false, new Promise(done => { arrive = done; }));
     await page.waitForFunction(() => 'firstReads' in window);
@@ -84,10 +92,27 @@ test.describe('guest app on a weak signal', () => {
     }, later);
     arrive();
     await opening;
-    await expect(page.locator('.decision')).toContainText('Gale Warning');
-    const shown = await page.evaluate(() => (window as unknown as {shown: boolean[]}).shown);
-    expect(shown.length).toBeGreaterThan(0);
-    expect(shown.every(Boolean), 'the clear reply was on screen').toBe(true);
+    await alwaysWarned(page);
+    onlyLost(pageErrors);
+  });
+
+  // The page has read the last accepted copy, and has not drawn it yet. Then the worker takes in the warning.
+  test('a warning that arrives while the accepted copy is on its way is there from the first card on', async ({page, pageErrors}) => {
+    await watchCards(page);
+    await page.addInitScript(url => {
+      const container = navigator.serviceWorker, source = {scriptURL: location.origin + url, postMessage() {}}, ask = window.fetch;
+      Object.defineProperty(container, 'controller', {value: source});
+      window.fetch = async (path, init) => {
+        const reply = await ask(path, init);
+        if (!new Headers(init?.headers).has('X-SC-Accepted')) return reply;
+        const pack = await reply.json(), at = pack.zones[0].checked, gale = {name: 'Gale Warning', from: at, until: at + 86400, expires: at + 86400};
+        const update = {...pack, zones: pack.zones.map((zone: object) => ({...zone, checked: at + 60, events: [gale]}))};
+        container.dispatchEvent(Object.assign(new Event('message'), {source, data: {region: pack.id, update, live: true}}));
+        return Response.json(pack);
+      };
+    }, (await guestEdition()).scope + 'sw.js');
+    await weak(page, '?place=morro-bay&view=trip', 'app', () => false, false, Promise.resolve());
+    await alwaysWarned(page);
     onlyLost(pageErrors);
   });
 

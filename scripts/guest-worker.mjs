@@ -110,6 +110,27 @@ function lacksWarning(old,next){
     if(req.headers?.has('X-SC-Accepted'))return saved || Response.error();
     // Surveys belong`);
 
+  // Another page may show, or be about to show, a copy without a new warning. Tell every open page
+  // once the warning is stored: one that read before that hears it.
+  at('  return locked(path,replace);\n}\n', `  return locked(path,async()=>{
+    const last=await cache.match(scoped(path)),answer=await replace();
+    if(answer.ok)await tell(last,answer).catch(()=>{}); // The answer itself still stands.
+    return answer;
+  });
+}
+async function tell(last,answer){
+  const update=await answer.clone().json(),old=await last?.clone().json().catch(()=>null);
+  if(!lacksWarning(old||{},update))return;
+  const live=!answer.headers.has('X-SC-Saved');
+  for(const page of await worker.clients.matchAll())page.postMessage({region:update.id,update,live});
+}
+`);
+  at('await cache.put(scoped(path),rewrite(kept,last));\n', `{
+      const next=rewrite(kept,last);
+      try { await cache.put(scoped(path),next.clone()); } finally { await tell(last,fallback(next)); }
+    }
+`);
+
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
 
