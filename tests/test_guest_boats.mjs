@@ -125,6 +125,20 @@ test('the guest edition publishes local charter help and no named boat until its
       else delete globalThis.history;
     }
   });
+  await t.test('the Charter card on Trip offers only the help that place has on Port',async()=>{
+    const {staticFiles}=await current(),[places,guide]=await Promise.all(['places','guide'].map(data));
+    const load=id=>import(join(root,staticFiles.findLast(p=>p.startsWith(id+'.')&&p.endsWith('.js'))));
+    const [{card},{highlights}]=await Promise.all(['conditions','highlights'].map(load));
+    assert.equal(places.ports.length+places.areas.length,39);
+    for(const place of [...places.ports,...places.areas]){
+      const ctx={guide,place,mode:'Charter',day:'2026-12-21',slot:10,target:'halibut',r:{style:{},warnings:[],checked:true}};
+      const row=String(card(ctx)).match(/<button[^>]*data-do="view:port"[\s\S]*?<\/button>/)[0];
+      const contacts=String(highlights(ctx)).includes('boats/near-'+place.id);
+      assert.equal(contacts,places.ports.includes(place),place.id);
+      assert.match(row,contacts?/Find local charters.*See port services/s:/Choose a port.*Find local charters/s,place.id);
+      assert.doesNotMatch(row,/fleet|profile|fare/i,place.id);
+    }
+  });
   await addGuestBoats(dist);
   const edition=await current(),{ports}=edition.directory;
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
@@ -134,8 +148,9 @@ test('the guest edition publishes local charter help and no named boat until its
     assert.equal(ports.length,18);
     assert.deepEqual(keys.filter(k=>!k.includes('.')).sort(),[...pages].sort());
     const assets=keys.filter(k=>k.includes('.'));
-    // Two older sheets still style a page that arrived just before a release. The fare calculators are gone.
-    assert.deepEqual(assets.map(k=>k.replace(/[a-f0-9]{16}/,'#')).sort(),['boats/charters-#.js','boats/day-#.css','boats/day-#.css','boats/day-#.css']);
+    // Two older sheets and the first script still serve a page that arrived just before a release. The fare calculators are gone.
+    assert.deepEqual(assets.map(k=>k.replace(/[a-f0-9]{16}/,'#')).sort(),['boats/charters-#.js','boats/charters-#.js','boats/day-#.css','boats/day-#.css','boats/day-#.css']);
+    assert.ok(assets.includes('boats/charters-6bc72c8c3c32d460.js'));
     for(const key of assets)assert.ok(key.includes('-'+hash(await read(join(root,key)))+'.'),key);
     assert.deepEqual((await readdir(join(root,'boats'))).sort(),keys.map(k=>k.slice(6)+(k.includes('.')?'':'.html')).sort());
     assert.equal(new Set(edition.staticFiles).size,edition.staticFiles.length);
@@ -148,7 +163,7 @@ test('the guest edition publishes local charter help and no named boat until its
   });
   await t.test('every port keeps useful charter help with working links and a neutral picture',async()=>{
     const all=await read(join(root,'boats/all.html'));
-    const script=keys.find(k=>k.startsWith('boats/charters-')),sheet='boats/day-'+hash(await read(new URL('day.css',drafts)))+'.css';
+    const script='boats/charters-'+hash(await read(new URL('charters.js',drafts)))+'.js',sheet='boats/day-'+hash(await read(new URL('day.css',drafts)))+'.css';
     const targets=port=>all.match(new RegExp('data-port="'+port+'"\\s+data-targets="([^"]+)"'))[1].split(' ');
     assert.ok(targets('morro-bay').includes('reef-fish') && !targets('morro-bay').includes('lobster'));
     assert.ok(targets('dana-point').includes('lobster'));
