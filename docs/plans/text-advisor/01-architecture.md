@@ -299,8 +299,8 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   AGE-6621: while a message's 911 text is not out, `sendOnce` holds every other
   text about that message to the same person, even if the relay comes back
   meanwhile, and `releaseHeld` sends the 911 text before the others. While the
-  relay refuses it, they wait. A retry of the message sends it as soon as the
-  relay is back, without waiting for the cron.
+  relay refuses it, they all wait for the next tick. A retry of the message
+  sends it as soon as the relay is back, without waiting for the cron.
 
 ## Security notes (summary; threat-model task has the full list)
 
