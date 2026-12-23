@@ -686,7 +686,8 @@ export const SURFACE_SOURCE_SHA256 = {
   // that entry before mounting. Existing surfaces, text roles and source lines are unchanged.
   // AGE-5688 replaces one brand icon color with the Cast Eye image radius.
   // No panel, legend or sheen paint changes, and cited CSS lines are unchanged.
-  "appCss": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
+  // K-17 drops only the charter-grounds and commercial-ais key swatches (and their comment); no panel, legend, text or sheen paint changes.
+  "appCss": "33210bc6465529ec27687dd092f378a6e5a8be1ed30bb1a2bac849f1da06ffc1",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);
@@ -729,7 +730,8 @@ export const SURFACE_SOURCE_SHA256 = {
   // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
   // R8 t_961a3328 (legend warning first): the existing app-legend-note app-legend-warning line moves from the legend's foot to
   // just under its title (same text, same classes, same backing); no new text, backing, opacity, token or threshold changed.
-  "legendTsx": "370ba0ad726342718a6ff56277b14b24d4d9de4aa94e6d98f88f22dbc044b5d3"
+  // K-17 drops the public charter-grounds and commercial-ais key rows; the remaining rows keep their text roles and glass.
+  "legendTsx": "bee2b5550b851b21d56f270a2b2408b6b2e21d63515a012ca4bc945a769250dd"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];

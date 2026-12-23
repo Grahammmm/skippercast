@@ -480,7 +480,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-2481 (phone Look for face): check_contrast.mjs changes only the appCss surface hash and its comment (app.css adds only the scoped .app-rail-look/.app-rail-pick/.app-rail-face rules on existing text roles); contrast() and every gate are unchanged. Rebound from the final bytes.
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
-  "scripts/check_contrast.mjs": "0a79d5c4308defc3cfab9bd54d229f904aba02f486126e492c49ec04edce58e5",
+  // K-17: only the app.css and Legend.tsx source pins and their notes change; no contrast rule, threshold or case does.
+  "scripts/check_contrast.mjs": "6394589b86ebf7ef8f58e120cfbf974be8a216b9549b33485893fdbaf2b463e6",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

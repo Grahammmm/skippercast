@@ -41,7 +41,6 @@ const data = () => ({
   discussions: {status: 'current', checkedQueries: 1, totalQueries: 1, generatedAt: AT,
     candidates: [{url: 'https://d.example/1', title: 'T', source: 'S', published_at: AT}]},
   watch: null,
-  charters: {audit: AT, more: 0, rows: [{label: 'L', ground: 'G', trips: 1, boats: 1, latest: AT, sources: [{date: AT, boat: 'B', url: 'https://c.example/1'}]}]},
 });
 
 test('reportDay: explicit zone, default equals Pacific, civil dates ignore the zone, bad input unavailable', async () => {
@@ -61,8 +60,8 @@ test('every timestamp surface uses the zone; date-only endpoints stay fixed', as
   const {ReportsBody, render, h} = await load();
   const tokyo = fmt('en-US', TOKYO, AT), la = fmt('en-US', LA, AT);
   const html = render(h(ReportsBody, {data: data(), catches: null, timeZone: TOKYO}));
-  // generated (caveat), row, discussion updated + published, charter latest + source + audit: 7 timestamps
-  assert.equal(html.split(tokyo).length - 1, 7);
+  // generated (caveat), row, discussion updated + published: 4 timestamps
+  assert.equal(html.split(tokyo).length - 1, 4);
   assert.ok(!html.includes(la));
   assert.ok(html.includes('Oct 1, 2026–Oct 5, 2026'), 'date-only endpoints stay UTC civil dates');
   const stale = data(); stale.discussions = {...stale.discussions, status: 'stale'};
