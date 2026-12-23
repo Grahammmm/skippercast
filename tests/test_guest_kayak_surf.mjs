@@ -37,6 +37,9 @@ before(async () => {
   assert.ok(first > 0, 'the planner says when land alerts were not checked');
   const using = p => coasts.filter(c => c.text.includes(p.name));
   sides = {before: using(paddles[first - 1]).at(-1), after: using(paddles[first])[0], spanish: staticFiles.findLast(f => f.startsWith('spanish.'))};
+  // Patch 095 keeps the whole reading: the page just before it, the first with it and the one served now.
+  const kept = coasts.findIndex(c => c.text.includes('keepPack'));
+  Object.assign(sides, {partly: coasts.at(kept - 1), wholly: coasts.at(kept), latest: coasts.at(-1)});
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
 
@@ -318,6 +321,78 @@ test('a copy saved on the phone names a newer notice while the plan is open, and
     const notice = top((await tick(1.1, {copy: later(posted, 0)})).html);
     assert.match(notice, /High Surf Advisory/); assert.ok(notice.includes(unchecked));
   }});
+});
+
+// Bug caught: an open plan took the whole of every real answer but its land notices. One from before the answer on the
+// page, out of another edge cache, took a Gale Warning away and brought the old hours back for ten minutes.
+const gale = 'Gale Warning', unverified = 'Current marine alerts need verification.';
+/** A whole answer read `minutes` after opening, with or without the Gale Warning, and with its own wind and gusts. */
+function reading(data, minutes, posted, wind, gust) {
+  const next = structuredClone(data), checked = next.saved = now + minutes * 60;
+  next.zones = next.zones.map(z => ({...z, checked, events: posted ? [{name: gale, from: now - 3600, until: now + 2 * 86400, expires: now + 86400}] : []}));
+  next.shore = next.shore.map(z => ({...z, checked}));
+  next.points.avila.hours = next.points.avila.hours.map(h => h.with(1, wind).with(2, gust));
+  return next;
+}
+const said = html => ({gale: html.includes(gale), unverified: html.includes(unverified), unchecked: html.includes(unchecked),
+  wind: html.match(/Peak wind (\d+) kt · gusts (\d+) kt/)?.slice(1).join() ?? null});
+
+test('an answer older than the one on the page lifts no marine warning and brings no old numbers', async t => {
+  const clear = await pack([]), checked = {unverified: false, unchecked: false};
+  await plan(t, 'latest', reading(clear, 0, false, 4, 6), {later: async tick => {
+    const shown = {gale: true, wind: '13,17', ...checked};
+    assert.deepEqual(said((await tick(10, reading(clear, 10, true, 13, 17))).html), shown);
+    const old = await tick(20, reading(clear, 5, false, 5, 8));
+    assert.equal(old.reads, 3); assert.deepEqual(said(old.html), shown);
+    // The same answer on another day of the plan.
+    assert.deepEqual(said((await tick(22, reading(clear, 5, false, 5, 8), true, '2026-12-23')).html), shown);
+    assert.deepEqual(said((await tick(33, reading(clear, 33, false, 6, 9))).html), {gale: false, wind: '6,9', ...checked}, 'a newer answer lifts it');
+  }});
+});
+
+test('neither a copy saved on the phone nor a failed read lifts a marine warning, and a copy can add one', async t => {
+  const clear = await pack([]), missed = {unverified: true, unchecked: true}, shown = {gale: true, wind: '13,17', ...missed};
+  for (const minutes of [5, 15]) await plan(t, 'latest', reading(clear, 0, false, 4, 6), {later: async tick => {
+    await tick(10, reading(clear, 10, true, 13, 17));
+    assert.deepEqual(said((await tick(20, {copy: reading(clear, minutes, false, 5, 8)})).html), shown, 'a copy from minute ' + minutes);
+    assert.deepEqual(said((await tick(21.1, reading(clear, 6, false, 5, 8))).html), shown, 'then a real answer from before');
+    assert.deepEqual(said((await tick(22.2, Error('offline'))).html), shown, 'then a failed read');
+    assert.deepEqual(said((await tick(23.3, reading(clear, 10, true, 13, 17))).html), shown, 'the answer from before it is no new check');
+    // With no forecast for the day chosen now, the warning is named without the old numbers. An old answer still lifts nothing.
+    const failed = (await tick(24.4, Error('offline'), true, '2026-12-23')).html;
+    assert.deepEqual(said(failed), {...shown, wind: null}); assert.match(failed, /Forecast unavailable/);
+    assert.deepEqual(said((await tick(25.5, reading(clear, 6, false, 5, 8))).html), shown);
+    assert.deepEqual(said((await tick(26.6, reading(clear, 26, false, 6, 9))).html), {gale: false, wind: '6,9', unverified: false, unchecked: false});
+  }});
+  await plan(t, 'latest', reading(clear, 0, false, 4, 6), {later: async tick => {
+    assert.deepEqual(said((await tick(10, {copy: reading(clear, 8, true, 13, 17)})).html), {gale: true, wind: '4,6', ...missed});
+  }});
+});
+
+test('a row without a zone counts against its own answer only', async t => {
+  const clear = await pack([]);
+  for (const row of [null, {}, {zone: '', checked: now, events: []}]) {
+    const broken = minutes => { const next = reading(clear, minutes, false, 4, 6); next.shore.push(row); return next; };
+    for (const opens of [true, false]) await plan(t, 'latest', opens ? broken(0) : clear, {later: async tick => {
+      const why = JSON.stringify(row) + opens;
+      assert.ok(said((await tick(opens ? 0.5 : 10, broken(opens ? 0 : 10))).html).unchecked, why);
+      assert.equal(top((await tick(11.1, reading(clear, 11, false, 4, 6))).html), '', why + ', the first good answer');
+      assert.ok(said((await tick(22, broken(22))).html).unchecked, why + ', again');
+      assert.ok(said((await tick(23.1, Error('offline'))).html).unchecked, why + ', then a failed read');
+      assert.equal(top((await tick(24.2, reading(clear, 24, false, 4, 6))).html), '', why);
+    }});
+  }
+});
+
+test('keeping the whole reading changes nothing on a first reading, on answers that come in order, or on the other plans', async t => {
+  const clear = reading(await pack([]), 0, false, 4, 6), posted = reading(await pack(saved.features), 0, true, 13, 17), {shore, ...missing} = clear;
+  for (const data of [clear, posted, missing, {copy: posted}, null, Error('offline')]) for (const mode of ['Kayak', ...modes]) {
+    const seen = {};
+    for (const side of ['partly', 'wholly']) await plan(t, side, data, {mode, later: async tick => {
+      seen[side] = [await tick(1.1), await tick(12, reading(clear, 12, false, 6, 9)), await tick(23, reading(posted, 23, true, 13, 17)), await tick(24, reading(clear, 24, false, 4, 6), true, '2026-12-23')];
+    }});
+    assert.deepEqual(seen.wholly, seen.partly, mode);
+  }
 });
 
 test('Shore, Spearfishing, Boat and Charter plans are byte for byte the same', async t => {

@@ -1,0 +1,1 @@
+- A Kayak plan that stays open keeps a posted marine warning and the newest forecast when an older answer arrives. It also stops saying that beach alerts were not checked once they have been.
