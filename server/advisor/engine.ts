@@ -179,7 +179,7 @@ interface HistoryRow {id: string; direction: 'in' | 'out'; body: string | null; 
 /** The contact's earlier messages: the last 12 or the last 48 hours, whichever is fewer, oldest first. */
 export async function history(db: D1Database, contactId: string, messageId: string, now: number): Promise<HistoryRow[]> {
   const since = new Date(now - HISTORY_MS).toISOString();
-  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status='failed') ORDER BY created_at DESC, id DESC LIMIT ?")
+  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status IN ('failed','dropped')) ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(contactId, messageId, since, HISTORY_TURNS).all<HistoryRow>()).results;
   return rows.reverse();
 }

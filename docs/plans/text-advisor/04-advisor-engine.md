@@ -286,10 +286,13 @@ and the web chat route). Where the code differs from the text above:
     next key (`danger-again`, `danger-last`), since twice is better than never.
     Still not out: no answer goes and no "Still working", and the queue tries the
     message again. After its last try the 911 text is tried before the apology;
-    refused again, the apology goes without it, since it names 911, also when
-    they had one within the hour. While the relay is down both wait, in this
-    order. An answer that says the same text, as the prompt asks, is sent
-    without it. The web chat shows it with the answer, when the turn ends.
+    refused again, the apology goes in its place, since it names 911, also when
+    they had one within the hour. It claims the 911 text's row first, so no cron
+    tick or other delivery sends that meanwhile, and once the apology is out the
+    row is `dropped`. When the apology is refused, or may not have arrived, the
+    911 text is tried again. While the relay is down both wait, in this order.
+    An answer that says the same text, as the prompt asks, is sent without it.
+    The web chat shows it with the answer, when the turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
     steps, or 911 and VHF channel 16), intent `safety` and no model call.

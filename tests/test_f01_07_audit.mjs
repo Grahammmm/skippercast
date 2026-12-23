@@ -50,7 +50,7 @@ dbTest('negative control: an all-held relay outage has no confirmed replies, a n
 dbTest('positive control: sent rows and their distinct recipients are the replies; held and unknown are reported beside them', async () => {
   const {db} = fixture([
     ['c1', 'sent'], ['c1', 'sent'], ['c2', 'sent'], ['c2', 'sent'],
-    ['c3', 'held'], ['c3', 'unknown'], ['c4', 'sending'], ['c4', 'failed'],
+    ['c3', 'held'], ['c3', 'unknown'], ['c4', 'sending'], ['c4', 'failed'], ['c4', 'dropped'],
     ['c5', 'sent', T0 - 20 * DAY], ['c5', 'held', T0 - 20 * DAY],   // outside the 7-day window
   ]);
   const f = await funnel(db);

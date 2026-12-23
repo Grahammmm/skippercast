@@ -5,6 +5,7 @@
 // Each test names the line of docs/plans/text-advisor/ that asks for the behaviour. Numbers are the fictional 555 series.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase, fakeBucket, sqliteUnavailable} from './_advisor_d1.mjs';
@@ -627,7 +628,7 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
 // The texts that are no answer go after it too: "Still working" when the model is too slow, and the apology in the end.
 dbTest('"Still working" and the apology never overtake the 911 text: held, refused or on its way, it goes first', async () => {
   const DANGER = 'sinkin fast s of moss landing. three kids aboard', CLEAR = 'My kayak is caught in a rip current', AID = 'Stay with the boat.';
-  const help = emergency.en, still = t('en', 'still_working'), sorry = noAnswer('en', 'apology', 'sms'), stuck = gate();
+  const help = emergency.en, still = t('en', 'still_working'), sorry = noAnswer('en', 'apology', 'sms'), stuck = gate(), seen = new Set();
   const start = async (relay, body = DANGER) => {
     const l = line(relay ? {ADVISOR_CHANNEL: 'bluebubbles'} : {}), over = relay ? {channelFor: () => ({...l.adapter, name: 'bluebubbles'})} : {};
     await l.run(await l.text('HELP'), 1, over);
@@ -636,9 +637,9 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
     l.tick = (sleep = async () => {}) => quiet(() => releaseHeld(l.env, {...over, sleep, now: () => l.now}));
     l.end = (more = {}) => quiet(() => consumeAdvisorDeadLetters({queue: ADVISOR_DLQ_NAME, messages: [{id: l.id, body: {message_id: l.id}, attempts: 1, ack() {}, retry() {}}], ackAll() {}, retryAll() {}}, l.env, {channelFor: () => l.adapter, sleep: async () => {}, now: () => l.now, ...over, ...more}));
     /** One delivery: the model answers, fails or is too slow, and `during` runs meanwhile. Returns what the phone got. */
-    l.go = async (attempt, model, during = null) => {
+    l.go = async (attempt, model, during = null, more = {}) => {
       const from = l.handset.length, handler = async (...args) => { await during?.(); if (model === 'slow') await stuck.wait; if (model === 'fails') throw Error('model-down'); return engineHandler(...args); };
-      await l.run(l.id, attempt, {...over, handler, turnTimeoutMs: model === 'slow' ? 60 : 45000});
+      await l.run(l.id, attempt, {...over, handler, turnTimeoutMs: model === 'slow' ? 60 : 45000, ...more});
       return l.handset.slice(from);
     };
     l.since = async run => { const from = l.handset.length; await run(); return l.handset.slice(from); };
@@ -721,6 +722,66 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
   await cron;
   assert.ok(polls > 0);
   assert.deepEqual(both.handset, [help, sorry]);
+
+  // The relay recovers right after it refused the 911 text for the last time, and a cron tick starts after any database step from there
+  // on. When that tick has the 911 text, it is still handing it over when the apology's turn comes. The apology may fail as well, or that tick.
+  for (const last of ['slow', 'end']) for (const [apology, later] of [['accepted', 'accepted'], ['refused', 'accepted'], ['accepted', 'refused']]) for (let step = 1, started = true; started; step++) {
+    const l = await start(true), asked = gate(), go = gate(), name = `${last}, the apology is ${apology}, a tick after step ${step} is ${later}`;
+    let refused = 0, steps = 0, cron = null;
+    l.twilio = async form => {
+      if (form.get('Body') !== help) return apology === 'refused' && form.get('Body') === sorry ? reply(429, {code: 20001, status: 429}) : null;
+      if (l.row(l.id).status !== 'failed') return reply(429, {code: 20001, status: 429});
+      if (refused < 3) { refused++; return reply(429, {code: 20001, status: 429}); }
+      asked.open(); await go.wait; return later === 'refused' ? reply(429, {code: 20001, status: 429}) : null;
+    };
+    await l.go(1, last === 'end' ? 'fails' : 'slow');
+    l.after = async () => { if (refused === 3 && ++steps === step) { l.after = null; cron = l.tick(); await Promise.race([asked.wait, cron]); } };
+    const sleep = async () => { if (cron) go.open(); await new Promise(setImmediate); };
+    if (last === 'end') await l.end({sleep}); else await l.go(2, 'slow', null, {sleep});
+    if (later === 'refused') assert.deepEqual(l.handset, [sorry], `${name}: told in this turn`);
+    go.open();
+    await cron;
+    started = cron !== null;
+    for (let tick = 0; tick < 2; tick++) await l.tick();
+    if (apology === 'refused' || later === 'refused') assert.deepEqual(l.handset, [later === 'refused' ? sorry : help], name);
+    else {
+      assert.ok([[sorry], [help, sorry]].some(texts => isDeepStrictEqual(l.handset, texts)), `${name}: ${l.handset.map(body => body.slice(0, 20))}`);
+      seen.add(l.handset.length);
+    }
+    assert.equal(l.sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE send_until IS NOT NULL").get().n, 0, `${name}: no claim is left`);
+  }
+  assert.deepEqual([...seen].sort(), [1, 2], 'the tick had it in some of them, and the apology in others');
+
+  // The worker dies with the 911 text reserved: once that has run out, the cron goes on with it. The apology may have arrived.
+  const died = await start(true);
+  refusing(died, 99);
+  await died.go(1, 'fails');
+  died.broken = /SET send_until=NULL/;
+  died.twilio = async form => form.get('Body') === sorry ? reply(503, {}) : reply(429, {code: 20001, status: 429});
+  await died.end();
+  died.broken = died.twilio = null;
+  assert.deepEqual(await died.since(() => died.tick()), []);
+  died.now += 60000;
+  assert.deepEqual(await died.since(() => died.tick()), [help]);
+
+  // A failing read stops the apology before it is handed over: the 911 text is free again at once.
+  const unread = await start(true);
+  refusing(unread, 99);
+  await unread.go(1, 'fails');
+  unread.after = async q => { if (q.startsWith('UPDATE advisor_messages SET send_until=? WHERE id IN')) { unread.after = null; unread.broken = /^SELECT status FROM advisor_contacts/; } };
+  assert.deepEqual(await unread.since(() => unread.end()), []);
+  assert.equal(unread.after, null);
+  unread.broken = unread.twilio = null;
+  assert.deepEqual(await unread.since(() => unread.tick()), [help]);
+
+  // The AI is not told later that the person got a 911 text which the apology replaced.
+  const next = await start(false), asked911 = [];
+  refusing(next, 99);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) await next.go(attempt, 'fails');
+  assert.deepEqual(await next.since(() => next.end()), [sorry]);
+  next.model = async init => { asked911.push(JSON.stringify(JSON.parse(init.body).messages).includes(help)); return answer(AID); };
+  await next.run(await next.text(QUESTION));
+  assert.deepEqual(asked911, [false]);
 
   // Twilio has no waiting state, but it refuses too.
   for (const [refusals, wanted] of [[1, [[help, still], [AID]]], [3, [[help, still], [AID]]], [4, [[], [help, AID]]]]) {
