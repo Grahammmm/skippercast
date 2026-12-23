@@ -87,7 +87,7 @@ def test_a_federal_rule_published_after_the_first_run_is_saved_once_for_a_person
     def day(answer):
         return triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
                       reader=lambda prompt: pytest.fail('a federal notice is never read by a model'),
-                      notices=lambda now: answer)
+                      notices=lambda now, url: answer)
 
     assert day(rows('2026-1'))['federal_notices'] == []  # already published when the watch began
     [folder] = day(rows('2026-2', '2026-1'))['federal_notices']
@@ -98,6 +98,35 @@ def test_a_federal_rule_published_after_the_first_run_is_saved_once_for_a_person
         result = day(broken)
         assert result['federal_notices'] == [] and result['problems'][0].startswith('federal register: not read')
     assert json.loads((tmp_path / 'federal-register.json').read_text()) == ['2026-1', '2026-2']
+
+
+def test_federal_rules_from_a_long_stop_are_all_saved_by_paging_back_to_a_recorded_one(tmp_path):
+    site = 'https://www.federalregister.gov/'
+    published = []  # newest first
+
+    def publish(first, last):
+        published[:0] = [{'document_number': f'2027-{n}', 'title': 't', 'action': 'a', 'effective_on': None,
+                          'html_url': f'{site}d/2027-{n}'} for n in range(last, first - 1, -1)]
+
+    def page(now, url):
+        start = int(url.rsplit('=', 1)[1]) if url.startswith(site + 'next') else 0
+        more = f'{site}next?at={start + 20}' if start + 20 < len(published) else None
+        return {'results': published[start:start + 20], 'next_page_url': more}
+
+    def day():
+        return triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                      notices=page)
+
+    publish(1, 30)
+    assert day()['federal_notices'] == []  # the first run records one page and announces nothing
+    publish(31, 75)
+    saved = day()['federal_notices']
+    assert sorted(Path(folder).name for folder in saved) == sorted(f'fr-2027-{n}' for n in range(31, 76))
+    record = (tmp_path / 'federal-register.json').read_text()
+    publish(76, 300)  # more than the pages read: said, and nothing recorded as seen
+    result = day()
+    assert result['federal_notices'] == [] and 'federal register: not read' in result['problems'][0]
+    assert (tmp_path / 'federal-register.json').read_text() == record
 
 
 def test_a_run_reports_the_drafts_it_was_asked_to_open(tmp_path):
