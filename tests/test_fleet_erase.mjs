@@ -256,10 +256,10 @@ test('a crash at any statement changes nothing; a crash at any later step is fin
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM fleet_erasure_jobs WHERE detail_json LIKE ?').get('%media-a%').n, 0);
 });
 
-/** Runs the batches one at a time and lets `between` act after the plan was read and before the first batch. */
-function gated(db, between) {
-  let chain = Promise.resolve(), first = true;
-  return {...db, batch: q => (chain = chain.catch(() => {}).then(async () => { if (first) { first = false; await between?.(); } return db.batch(q); }))};
+/** Runs the batches one at a time and lets `between` act right before one of them: the first, which an erase begins with after its plan was read. After a restore that is the second; the mark is first. */
+function gated(db, between, before = 1) {
+  let chain = Promise.resolve(), n = 0;
+  return {...db, batch: q => (chain = chain.catch(() => {}).then(async () => { if (++n === before) await between?.(); return db.batch(q); }))};
 }
 /** A database whose write number `at` (a run or a batch) stops the Worker, before it or after it. */
 function stopping(db, at, when, hit) {
@@ -524,7 +524,7 @@ test('second review, 3: a restored boat that may not be erased is hidden and wai
       const stuck = {...old.db, async batch() { throw Error('stopped'); }};
       assert.equal((await quiet(() => restoredGuard(env(stuck, bucket), page))).status, 503, 'neither erased nor hidden: closed');
     }
-    assert.equal(await restoredGuard(env(late ? gated(old.db, demand) : old.db, bucket), page), null);
+    assert.equal(await restoredGuard(env(late ? gated(old.db, demand, 2) : old.db, bucket), page), null);
     assert.equal((await call(e, 'GET', page)).status, 404); assert.deepEqual([get('fleet_vessels', A.id, 'profile_status'), get('fleet_vessels', A.id, 'map_display_consent'), get('advisor_boats', A.boat, 'status'), get('advisor_posts', 'post-soon', 'status'), get('advisor_posts', 'daily-soon', 'status')], ['hidden', 'none', 'rejected', 'rejected', 'rejected']);
     assert.ok(get('fleet_trips', A.trip, 'id'), 'nothing is erased'); assert.deepEqual(of(), before, 'nothing of the other boat changes');
     const lines = async () => (await listErasures(old.db, '2026-11-05T09:00:00.000Z')).erasures, [line] = await lines();
@@ -562,7 +562,7 @@ test('second review, 4: a stop anywhere in the sweep after a restore leaves a ma
 test('second review, 5: a Worker that looked before the erase sees the restore at its next request, also when the number of entries is the same', {skip}, async () => {
   const {sql, db, bucket} = setup(), page = `/boats/${A.slug}`, folder = mkdtempSync(join(tmpdir(), 'erase-')), file = join(folder, 'before.sqlite'), between = join(folder, 'between.sqlite');
   try {
-    sql.exec(`VACUUM INTO '${file}'`);
+    insert(sql, 'job_state', {key: 'advisor.pages.version', value: '5', updated_at: T0}); sql.exec(`VACUUM INTO '${file}'`);
     const back = (from = file) => { sql.exec(`ATTACH '${from}' AS old`); for (const t of tables(sql)) { sql.exec(`DELETE FROM main.${t}`); sql.exec(`INSERT INTO main.${t} SELECT * FROM old.${t}`); } sql.exec('DETACH old'); };
     assert.equal(await restoredGuard(env(db, bucket), page), null); assert.equal((await call(env(db, bucket), 'GET', page)).status, 200, 'its last look: nothing is erased');
     const version = () => Number(sql.prepare("SELECT value v FROM job_state WHERE key='advisor.pages.version'").get()?.v ?? 0);
