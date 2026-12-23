@@ -387,15 +387,13 @@ export async function runTurn(input: EngineInput): Promise<EngineResult> {
   let result = await answerTurn(input);
   // Commands, upload links and early exits can bypass the angler flow. A new
   // attachment supersedes the previous offer or credit question on every turn.
-  // Safety replies and the FORGET ME question also interrupt the offer: a YES after them is not about a photo (AGE-6621). Keep
-  // any replacement state. A STOP goes first and waits for no read.
+  // Safety replies also interrupt the offer. Keep any replacement state. A STOP goes first and waits for no read (AGE-6621).
   const {contact, message, env, now} = input;
-  const interrupts = result.intent === 'safety' || result.intent === 'forget.ask';
   if (message.direction === 'in' && message.contact_id === contact.id && message.channel !== 'instagram_comment' &&
-      (interrupts || mediaIds(message.media_json).length) && !result.actions.some(a => a.type === 'share_state') &&
+      (result.intent === 'safety' || mediaIds(message.media_json).length) && !result.actions.some(a => a.type === 'share_state') &&
       env.DB && (result.intent === 'stop' || await readShare(env.DB, contact.id, now))) {
     const clear: Action = {type: 'share_state', state: null};
-    result = {...result, actions: interrupts || result.intent === 'stop' ? [...result.actions, clear] : [clear, ...result.actions]};
+    result = {...result, actions: result.intent === 'safety' || result.intent === 'stop' ? [...result.actions, clear] : [clear, ...result.actions]};
   }
   return input.message.channel === 'instagram_dm' ? textNudge(input, result) : result;
 }

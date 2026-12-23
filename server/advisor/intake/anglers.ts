@@ -15,7 +15,7 @@
 //   credit outstanding  a first name (1-4 words) or "anonymous" -> stored on advisor_media.credit
 //
 // While social posting is off (ADVISOR_SOCIAL_ENABLED) nothing can be posted, so nobody is asked to share
-// (AGE-6621): the ID comes alone, "Nice shot" offers only an ID, and an offer made before the switch lapses.
+// (AGE-6621): the ID comes alone, "Nice shot" offers only an ID, and a yes to an earlier offer shares nothing.
 //
 // No chat model call on any of these paths. A photo with a caption goes to the
 // model, which has identify_fish and share_angler_photo (the same code).

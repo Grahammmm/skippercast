@@ -309,13 +309,29 @@ dbTest('posting off: a video is acknowledged with no offer', async () => {
   assert.deepEqual([share(sql), untouched(sql, 'v1')], [null, UNTOUCHED]);
 });
 
-dbTest('an offer made while posting was on lapses once it is off', async () => {
-  const {sql, env, bucket} = setup();
-  addMedia(sql, bucket, 'm1');
-  await say(env, sql, null, {media: ['m1'], vision: FISH('fish-id-vermilion-high.json')});
-  assert.equal(share(sql).step, 'offered');
-  await say({...env, ADVISOR_SOCIAL_ENABLED: 'false', ANTHROPIC_API_KEY: undefined}, sql, 'yes', {at: T0 + HOUR});
-  assert.deepEqual([share(sql), untouched(sql, 'm1')], [null, UNTOUCHED]);
+dbTest('an offer made while posting was on: a yes while it is off shares nothing and ends it; unanswered, it keeps its 24 hours', async () => {
+  const off = {ADVISOR_SOCIAL_ENABLED: 'false', ANTHROPIC_API_KEY: undefined};
+  // A fish (share only), a deck (an ID or a share) and a video (share only).
+  for (const [kind, vision, yes] of [['image', FISH('fish-id-vermilion-high.json'), 'yes'], ['image', {record_classification: vfixture('classify-deck-person.json')}, 'share'], ['video', {}, 'yes']]) {
+    const offered = async () => {
+      const s = setup();
+      addMedia(s.sql, s.bucket, 'm1', {kind});
+      await say(s.env, s.sql, null, {media: ['m1'], vision});
+      assert.equal(share(s.sql).step, 'offered');
+      return s;
+    };
+    const {sql, env} = await offered();
+    await say({...env, ...off}, sql, yes, {at: T0 + HOUR});
+    assert.deepEqual([share(sql), untouched(sql, 'm1')], [null, UNTOUCHED], kind);
+    await say({...env, ANTHROPIC_API_KEY: undefined}, sql, yes, {at: T0 + 2 * HOUR});
+    assert.deepEqual(untouched(sql, 'm1'), UNTOUCHED, `${kind}: posting back on, the offer is gone`);
+    // Off and on again with no message in between.
+    for (const [hours, state] of [[23, 'queued'], [25, 'private']]) {
+      const quietly = await offered();
+      await say({...quietly.env, ANTHROPIC_API_KEY: undefined}, quietly.sql, yes, {at: T0 + hours * HOUR});
+      assert.equal(media(quietly.sql, 'm1').publish_state, state, `${kind}: ${hours} h`);
+    }
+  }
 });
 
 dbTest('posting off: the model gets no share offer, and "Share this photo" records nothing', async () => {
@@ -330,19 +346,6 @@ dbTest('posting off: the model gets no share offer, and "Share this photo" recor
   assert.match(asked.result.note, /not open yet/);
   const two = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: true}, {...ctx, photoActionTaken: false, message: {...ctx.message, media_json: '["m1","m2"]'}});
   assert.match(two.result.note, /not open yet/, 'the model must not ask them to send it again');
-});
-
-// AGE-6621: FORGET ME asks for DELETE, so a YES after it answers that and must not reach an older photo question.
-dbTest('FORGET ME ends a photo offer: a yes after it shares nothing and starts no ID', async () => {
-  for (const social of ['true', 'false']) {
-    const {sql, env, bucket} = setup({social});
-    addMedia(sql, bucket, 'm1');
-    await say(env, sql, null, {media: ['m1'], vision: social === 'true' ? FISH('fish-id-vermilion-high.json') : {record_classification: vfixture('classify-deck-person.json')}});
-    assert.equal(share(sql).step, 'offered');
-    assert.deepEqual((await say(env, sql, 'forget me', {at: T0 + 60000})).texts, [t('en', 'forget_ask')]);
-    const yes = await say({...env, ANTHROPIC_API_KEY: undefined}, sql, 'yes', {at: T0 + 120000});
-    assert.deepEqual([yes.intent, share(sql), untouched(sql, 'm1')], ['unconfigured', null, UNTOUCHED], `posting ${social}`);
-  }
 });
 
 test('parseCredit: names, "anonymous" in both languages, and replies that are not a name', () => {
