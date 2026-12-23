@@ -147,14 +147,16 @@ function saveReply(worker,answer){
 const isTight = delta => editions.indexOf(delta) >= editions.indexOf('085-early-files.patch');
 // From this edition on the chart drops its spaces too, and the entry gets short names.
 const isShort = delta => editions.indexOf(delta) >= editions.indexOf('086-higher-model.patch');
+// From this edition on the entry gets shorter syntax and lists the earlier charts by their ui module.
+const isPacked = delta => editions.indexOf(delta) >= editions.indexOf('094-early-reply.patch');
 
 // slow-start.js finds the planner's files after "planner=" in the served
 // entry, so that name has to stay. esbuild keeps the name of an export if it is
 // given no output format.
-async function shortEntry(body) {
+async function shortEntry(body, minifySyntax) {
   const planner = 'const planner=Promise.all([';
   return (await transform(replace(body, planner, 'export ' + planner), {target:'es2022',charset:'utf8',legalComments:'inline',
-    minifyWhitespace:true,minifyIdentifiers:true})).code;
+    minifyWhitespace:true,minifyIdentifiers:true,minifySyntax})).code;
 }
 
 // Keep the entry under the Trip transport budget as it gains references
@@ -173,7 +175,19 @@ export function compactEntry(body) {
   return result + body.slice(cursor);
 }
 
-function chartLoader(app, edition, templates) {
+// Neighbours in the list of earlier charts mostly share a ui module. Name it once,
+// then give the 16 characters of each chart's own name. The first chart has none.
+function chartsByModule(choices) {
+  const groups = [];
+  for (const [file,ui] of choices) {
+    const name = file.match(/^map(?:\.([a-f0-9]{16}))?\.js$/)[1] || '';
+    if (name && groups.at(-1)?.[0] === ui) groups.at(-1)[1] += name;
+    else groups.push([ui,name]);
+  }
+  return groups;
+}
+
+function chartLoader(app, edition, templates, packed) {
   // A new tab may go offline while an older worker is still in control.
   // Try the current chart first. Only fall back to a previously shipped
   // chart already on the device. Each chart imports its own matching pins.
@@ -185,12 +199,15 @@ function chartLoader(app, edition, templates) {
           await useChartTemplates(ui);
           return chart;
         }` : 'return import(url.href);';
+  const listed = packed ? `[ui,charts] of ${JSON.stringify(chartsByModule(choices))}) for (const chart of charts.match(/.{16}/g) || ['']`
+    : `${templates ? '[file,ui]' : 'file'} of ${JSON.stringify(choices)}`;
+  const file = packed ? "'map.'+(chart && chart+'.')+'js'" : 'file';
   const loader = `async function loadChart() {
   try { return (await Promise.all([import('./map.js'),import('./spots.js')]))[0]; }
   catch (error) {
     if (navigator.serviceWorker?.controller) {
-      for (const ${templates ? '[file,ui]' : 'file'} of ${JSON.stringify(choices)}) {
-        const url = new URL(file,import.meta.url);
+      for (const ${listed}) {
+        const url = new URL(${file},import.meta.url);
         if (await caches.match(url.href)) ${onHit}
       }
     }
@@ -309,7 +326,7 @@ export async function addGuestEditions(dist) {
   for (const delta of editions) {
     const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
-    const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null);
+    const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
     for (const id of modules) {
       // Older charts and trips import the original files. Preserve every
       // byte of those releases until each input first changes.
@@ -339,7 +356,7 @@ export async function addGuestEditions(dist) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',legalComments:'inline',
           minifyWhitespace:true,minifySyntax:id === 'depth',minifyIdentifiers:id === 'depth'})).code;
       }
-      if (isShort(delta) && id === 'app') body = await shortEntry(entryText = body);
+      if (isShort(delta) && id === 'app') body = await shortEntry(entryText = body, isPacked(delta));
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;
