@@ -298,6 +298,8 @@ function holdWords({warnings,entrance}:Assessment,zone:string):string{
   return [...warnings?.length?[`NWS: ${warnings.join(', ')}.`]:[],...entrance?.blocks?[entrance.text]:[],
     ...hit===null?[]:[`ENTRANCE: our estimate reads hazardous at Morro Bay at ${hourWords(localHour(hit,zone))}. Ask Harbor Patrol or VHF 16.`]].map(line=>line+'\n').join('');
 }
+/** The chop an alert named, read from the numbers line below. Null: it named none. */
+export const saidChop=(message:string):number|null=>{const said=/; chop (\d+\.\d) ft\.$/m.exec(message);return said?Number(said[1]):null;};
 export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,kind:string):string{
   const value=(v:number|null,u:string,none='unavailable')=>finite(v)?v.toFixed(1)+' '+u:none;
   const point=region.forecast_points.find(p=>p.id===trip.point),name=point?.name||trip.point,{values:v}=assessment;
