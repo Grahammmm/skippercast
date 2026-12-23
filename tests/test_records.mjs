@@ -203,6 +203,14 @@ test('February 29: four calendar years end on the next one', async t => {
   await prune(s.env, at('2032-03-01', '00:01')); assert.deepEqual(s.count('trips', 'kept_records'), [0, 0]); void p;
 });
 
+test('a message from late on the trip\'s day loses the boat\'s name too, whatever the hour of the cleanup is', async t => {
+  const s = world(t), p = await s.watched('pat');
+  // 10 pm Pacific is the next day in UTC: newer than 90 days when the trip is not.
+  s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES('late',?,'pat','update',?,'2027-04-04T05:00:00.000Z')").run(p.trip, `Boat: ${BOAT} · chop limit 1.2 ft for this boat.`);
+  await prune(s.env, at('2027-07-03', '00:05')); await prune(s.env, at('2027-07-04'));
+  assert.equal(s.rows('alert_events', "id='late'")[0].message, 'Boat: saved boat · chop limit 1.2 ft for this boat.'); assert.ok(!s.dump().includes(BOAT));
+});
+
 test('two accounts closed on the same day stay apart, and one that comes back is a new person', async t => {
   const s = world(t), a = await s.watched('ann'), b = await s.watched('ben'); await a.close(); await b.close();
   const of = trip => new Set([...s.rows('kept_records', 'trip_id=?', trip).map(r => r.account)]); assert.equal(of(a.trip).size, 1); assert.equal(of(b.trip).size, 1); assert.notDeepEqual(of(a.trip), of(b.trip));

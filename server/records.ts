@@ -99,7 +99,7 @@ export function pruneRecords(d:D1Database,now:number):Statement[]{
   // What isn't a record goes after 90 days as before: the boat's name, the private spots with their notes, the legs and the exports.
   const bare="CASE WHEN json_valid(plan) AND json_extract(plan,'$.window') IS NOT NULL THEN json_object('spots',json('[]'),'legs',json('[]'),'window',json(json_extract(plan,'$.window')),'exports',json('[]')) END";
   return [
-    d.prepare(`UPDATE alert_events AS x SET message=${NAMELESS} WHERE x.created_at<? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=x.trip_id AND t.boat_name<>'' AND t.date<? AND NOT ${HELD('t.id','t.owner')})`).bind(cutoff,day),
+    d.prepare(`UPDATE alert_events AS x SET message=${NAMELESS} WHERE x.trip_id IN (SELECT t.id FROM trips t WHERE t.boat_name<>'' AND t.date<? AND NOT ${HELD('t.id','t.owner')})`).bind(day),
     d.prepare(`UPDATE trips SET boat_name=NULL,plan=${bare} WHERE date<? AND (boat_name IS NOT NULL OR plan IS NOT ${bare}) AND NOT ${HELD('trips.id','trips.owner')}`).bind(day),
     // A message that came after its trip was deleted (the one that its watch ended) joins the trip's record.
     ...TRIP_RECORDS.map(r=>d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},${r.owner},${r.trip},'${r.table}',${object(r.keep)},${kept(r.trip)}`
