@@ -1067,18 +1067,39 @@ dbTest('two texts of one person fail: one apology covers both, whoever gives up,
     assert.deepEqual([l.handset, l.tries.length], [[sorry], 1]);
   }
 
-  // The worker dies with the first apology in hand, and nobody knows whether it arrived: the second goes once its time is up.
-  const died = await start(false);
-  died.broken = /^UPDATE advisor_messages SET status=\?,provider_id/;
-  died.twilio = async () => unsure();
-  await died.quit(died.ids[0]);
-  died.broken = died.twilio = null;
-  await died.quit(died.ids[1]);
-  await died.tick();
-  assert.deepEqual(died.handset, []);
-  died.now += SEND_MS + SEND_SKEW_MS + 1000;
-  await died.tick();
-  assert.deepEqual(died.handset, [sorry]);
+  // The worker dies with the first apology in hand, and nobody knows whether it arrived: the second goes once its time is up, from the
+  // cron, or at once when its own worker gives up only then.
+  for (const late of [false, true]) {
+    const died = await start(false);
+    died.broken = /^UPDATE advisor_messages SET status=\?,provider_id/;
+    died.twilio = async () => unsure();
+    await died.quit(died.ids[0]);
+    died.broken = died.twilio = null;
+    if (!late) { await died.quit(died.ids[1]); await died.tick(); }
+    assert.deepEqual(died.handset, []);
+    died.now += SEND_MS + SEND_SKEW_MS + 1000;
+    await (late ? died.quit(died.ids[1]) : died.tick());
+    assert.deepEqual(died.handset, [sorry], `gives up late: ${late}`);
+  }
+
+  // It covers no answer: one that the relay held goes out after it.
+  const mixed = await start(true);
+  mixed.state('down');
+  await mixed.quit(mixed.ids[0]);
+  await mixed.run(mixed.ids[1], 1, {channelFor: () => ({...mixed.adapter, name: 'bluebubbles'}), handler: says({type: 'send_text', text: 'Wet it first.'})});
+  mixed.now += MINUTE;
+  mixed.state('up');
+  await mixed.tick();
+  assert.deepEqual(mixed.handset, [sorry, 'Wet it first.']);
+
+  // Nor anybody else's text.
+  const pair = await start(false);
+  assert.equal((await pair.post({...pair.params(QUESTION), From: PHONE.replace(/.$/, '2')})).status, 200);
+  const stranger = pair.queue.at(-1);
+  pair.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(pair.now - MINUTE), stranger);
+  await pair.quit(pair.ids[0]);
+  await pair.quit(stranger);
+  assert.deepEqual(pair.handset, [sorry, sorry]);
 
   // STOP while it waits: it never goes out.
   const stopped = await start(false), asked = gate(), go = gate();
