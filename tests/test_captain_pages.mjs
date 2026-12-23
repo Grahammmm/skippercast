@@ -556,6 +556,9 @@ dbTest('an unpin that was on its way when another admin hid the boat leaves the 
   assert.equal((await s.admin('POST', `vessels/${A.id}`, {fields: {profile_status: 'listed'}})).status, 200); assert.ok(pin());
   s.env.DB.batch = async list => { s.env.DB.batch = batch; s.sql.prepare("UPDATE fleet_vessels SET profile_status='hidden' WHERE id=?").run(A.id); return batch.call(s.env.DB, list); };
   const r = await s.admin('POST', `vessels/${A.id}`, {unpin: ['profile_status']}); assert.ok(pin(), 'still hidden by hand'); assert.equal(r.status, 409, JSON.stringify(r.body).slice(0, 200));
+  // So a 409 has changed nothing: the status is unpinned in an edit of its own.
+  const row = () => s.sql.prepare('SELECT * FROM fleet_vessels WHERE id=?').get(A.id); s.sql.prepare("UPDATE fleet_vessels SET profile_status='listed' WHERE id=?").run(A.id); const before = row();
+  for (const more of [{fields: {operator_id: null}, unpin: ['profile_status']}, {unpin: ['profile_status', 'slug']}]) { assert.equal((await s.admin('POST', `vessels/${A.id}`, more)).status, 400); assert.deepEqual(row(), before); }
 });
 
 dbTest('a graphic that was made with a photo of a boat follows that boat, also when the post has other photos by now', async t => {
