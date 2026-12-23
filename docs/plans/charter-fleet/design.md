@@ -497,7 +497,7 @@ A job for the box names the regions the boat can be in (its own, and any where i
 known). A run signs for its own region only, and the store is done with the last one. In JSON, CSV and SQLite files a record goes when its own
 fields say the boat (`DoNotCollect.whose`: a listed number, or a listed name with no number beside it) and no record of another boat stands
 in it, at any depth (`erase.py` `_another`, one check for all three; a nested record with only a name is one, unless it is a trip, a person
-or a place); in another boat's row only the name goes. All files of the region are read once before the first is judged (`_look_through`). A radio
+or a place); in another boat's row only the name goes. All files of the region are read once before the first is judged (`look_through`). A radio
 number that any of them has beside another boat's id, number or name is no proof in any other: its bare rows stay, in every store, and so do those of a
 trip with such a row. While a file cannot be read, no such number and no name alone is a proof. A labelling worksheet goes when its trip id is made from the boat's radio number; one that
 no known radio makes is for a person. A cached page loses the name, and the collectors fetch it again. Results counted with the boat's rows (the

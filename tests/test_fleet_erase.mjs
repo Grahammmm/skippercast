@@ -756,7 +756,8 @@ test('fourth review, 1: a radio of no boat goes by what its row says, the same i
   const bare = [['CA', '366999080', {ais_call_sign: A.cs}], ['WA', A.mmsi, {ais_name: A.name.toUpperCase()}], ['XA', A.mmsi, {}]], others = [['CA', '366999081', {ais_call_sign: A.cs, ais_name: 'OTHER'}], ['OR', A.mmsi, {ais_name: 'OTHER'}]];
   for (const rows of [bare, [...bare, ...others]]) {
     const left = rows.length > 3 ? rows.map(r => `${r[0]} ${r[1]}`).sort() : [], fillIn = sql => { for (const [region, mmsi, more] of rows) radio(sql, region, mmsi, more); };
-    const {sql, db, bucket} = setup(); fillIn(sql); await erase(env(db, bucket));
+    const {sql, db, bucket} = setup(); fillIn(sql); insert(sql, 'advisor_messages', {id: 'm-who', contact_id: 'c', direction: 'in', channel: 'web', status: 'done', body: `Who has ${A.mmsi} now?`, created_at: T0}); await erase(env(db, bucket));
+    assert.equal(sql.prepare("SELECT body b FROM advisor_messages WHERE id='m-who'").get().b, left.length ? `Who has ${A.mmsi} now?` : 'Who has [erased boat] now?'); assert.deepEqual(await line(db, 'unsure-texts'), left.length ? ['advisor_messages m-who'] : null);
     assert.deepEqual(heard(sql), [...left, `CA ${B.mmsi}`].sort()); assert.deepEqual(await line(db, 'unsure-rows'), left.length ? left.map(r => `fleet_ais_watch ${r}`) : null);
     sql.exec("DELETE FROM fleet_ais_watch WHERE region<>'CA' OR mmsi LIKE '36699908%'"); fillIn(sql); await eraseCron(env(db, bucket), Date.parse(NOW)); assert.deepEqual(heard(sql), [...left, `CA ${B.mmsi}`].sort(), 'the cron');
   }

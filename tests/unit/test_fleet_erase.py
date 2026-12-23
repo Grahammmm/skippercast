@@ -68,6 +68,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.delenv(dnc.ENV)
     monkeypatch.setenv("SKIPPERCAST_FLEET_VAR", str(var))
     monkeypatch.setenv("SKIPPERCAST_FLEET_ARCHIVE", str(tmp_path / "archive"))
+    (tmp_path / "archive").mkdir()
     dnc.add("CA", {})   # an empty list: collecting is allowed
     return var
 
@@ -260,9 +261,12 @@ def test_by_hand_on_the_box_only_all_and_feeds_work(box, tmp_path, monkeypatch, 
 
 
 def test_a_missing_archive_disk_is_not_a_clean_archive(box, tmp_path):
-    worker = FakeWorker(stores=["box-archive"])
-    assert erase.run("CA", worker, settle=0)["stores"]["box-archive"]["remaining"] is None
-    assert worker.stores == ["box-archive"]
+    (tmp_path / "archive").rmdir()
+    AisStore(box / "CA" / "ais").write([fix(A)])
+    worker = FakeWorker(stores=["box-archive", "box-ais"])
+    done = erase.run("CA", worker, settle=0)["stores"]
+    assert done["box-archive"]["remaining"] is None and "box-archive" in worker.stores
+    assert done["box-ais"] == {"removed": 0, "remaining": 0, "undecided": 1}, "the archive may say that another boat has the number"
 
 
 def test_a_static_report_gives_away_a_number_the_list_lacks(box, tmp_path):
@@ -873,7 +877,7 @@ def test_the_ais_store_keeps_nothing_under_any_number(listed):
     store.write([fix(A), fix(B)], [fix(A, 2), fix(unnamed, 2)], [static(A), static(B), static(A, NEW_MMSI, call_sign=A["cs"]), static(B, 366999777, "OTHER", A["cs"])])
     store.write([], [fix(unnamed, 3), fix({"mmsi": 366999777}, 3)])
     kept = [*store.read_positions(0, T0 * 2), *store.read_positions(0, T0 * 2, table="discovery"), *store.read_statics(0, T0 * 2)]
-    assert {r.mmsi for r in kept} == {B["mmsi"]}
+    assert [r.mmsi for r in kept if r.mmsi != B["mmsi"]] == [NEW_MMSI], "what came before the call sign stays for a person: another boat sends that call sign too"
 
 
 def test_second_review_the_listener_deletes_nothing_for_a_name_alone(listed):
@@ -899,6 +903,15 @@ def test_second_review_the_listener_deletes_nothing_for_a_name_alone(listed):
     with pytest.raises(dnc.DoNotCollectError):
         AisStore(listed / "CA" / "ais").write([], [fix(unknown, 7)])
     assert by_hand_path.read_text() == "{"
+
+
+def test_fifth_review_the_listener_deletes_no_radio_that_said_another_name_too(listed):
+    store, radio, by_hand_path = AisStore(listed / "CA" / "ais"), {"mmsi": NEW_MMSI}, listed / "CA" / erase.BY_HAND
+    left = lambda: [r.mmsi for r in store.read_positions(0, T0 * 2, table="discovery")]
+    store.write([], [fix(radio, 1), fix({"mmsi": 366999777}, 1)], [static(B, NEW_MMSI, "OTHER")])   # yesterday it was another boat's
+    store.write([], [fix(radio, 2), fix({"mmsi": 366999777}, 2)], [static(A, NEW_MMSI, call_sign=A["cs"]), static(A, 366999777, "SEA EXAMPLE", A["cs"])])
+    assert left() == [NEW_MMSI], "what is stored of it stays and nothing new comes in; a radio that never said another name goes"
+    assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI]
 
 
 def test_a_watched_namesake_is_another_boat(listed):

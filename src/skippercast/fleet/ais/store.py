@@ -271,17 +271,27 @@ class AisStore:
                 watched = frozenset()
             signed, named = signed - watched, named - watched - signed
             self._barred |= signed
-            for day in self.days() if signed else ():
+            proved = self._proved(listed, watched, signed, statics) if signed else set()
+            for day in self.days() if proved else ():
                 with closing(self.connect(day)) as conn, conn:
                     for table in TABLES:
-                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in signed])
-            if named - self._namesakes:
-                do_not_collect.by_hand(by_hand, radios=named - self._namesakes)
+                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in proved])
+            if doubts := (named | signed - proved) - self._namesakes:
+                do_not_collect.by_hand(by_hand, radios=doubts)
             # Refused while it sends that name: a vessel that says another one now is collected again.
             self._namesakes = (self._namesakes - watched - {s.mmsi for s in statics if s.name}) | named
         refused = self._barred | self._namesakes
         kept = [[r for r in rows if r.mmsi not in refused and not listed.refuses(mmsi=str(r.mmsi))] for rows in given]
         return kept[0], kept[1], kept[2]
+
+    def _proved(self, listed: do_not_collect.DoNotCollect, watched: Iterable[int], signed: set[int], statics: list[AisStatic]) -> set[int]:
+        """Of the radios that send the listed call sign, those that are the boat's (``DoNotCollect.whose``): no report, new or stored, says another name."""
+        asked = do_not_collect.DoNotCollect(listed.keys)
+        asked.watched = frozenset(watched)
+        for s in (*statics, *self.read_statics(0, 1 << 62)):
+            if s.mmsi in signed or listed.refuses(cs=s.call_sign):
+                asked.note({"mmsi": str(s.mmsi), "call_sign": s.call_sign, "ais_name": s.name})
+        return {m for m in signed if asked.radio(m) == "listed"}
 
     def read_positions(self, start_ms: int, end_ms: int, mmsis: Iterable[int] | None = None,
                        table: str = "positions") -> Iterator[AisPosition]:

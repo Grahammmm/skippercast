@@ -317,11 +317,13 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise
   const its = new DoNotCollect([...hashed.map(([key, kind]) => [key, [kind, subject]] as const), ...[...list.keys].filter(([, [, s]]) => subjects.has(s))]);
   const calls = new Set(boats.map(b => b.call_sign && normal('cs', b.call_sign)).filter(Boolean));
   const {goes, stays, named: radios, others: having, shared: taken} = await byRadio(db, its, {numbers: M, may: r => M.includes(r.mmsi) || (!!r.c && calls.has(normal('cs', r.c))) || (!r.v && !!r.n && norms.has(normal('name', r.n)))});
-  // A number another boat has too is that boat's as well: it stays in every row and text, and off the list.
+  // A number another boat has too is that boat's as well: it stays in every row and text, and off the list. One that only stands beside another
+  // name stays in the texts, and on the list: nothing is deleted for being on it.
   for (const [kind, column] of [['cs', 'call_sign'], ['reg', 'state_reg']] as const) for (const b of boats) for (const v of others)
     if (b[column] && v[column] && normal(kind, b[column]) === normal(kind, v[column])) { taken.add(sign(kind, b[column])); having.set(b[column], [...having.get(b[column]) ?? [], v.id]); stays.push(`fleet_vessels ${v.id}`); }
-  const numbers = [...V, ...M, ...B, ...boats.flatMap(b => [b.uscg_doc, b.state_reg, b.hull_id, b.call_sign])].filter((v): v is string => !!v && !having.has(v)), passed = finder([], [], [...having.keys()]);
-  const exact = [...numbers, ...advisor.map(a => a.instagram?.replace(/^@/, '') ?? '')], spelled = (ns: readonly string[]): string[] => [...ns, ...ns.map(n => J(n).slice(1, -1))], words = [...exact, ...having.keys(), ...spelled(names)];
+  const inDoubt = [...new Set([...having.keys(), ...M.filter(m => taken.has(sign('mmsi', m))), ...boats.flatMap(b => b.call_sign && taken.has(sign('cs', b.call_sign)) ? [b.call_sign] : [])])];
+  const numbers = [...V, ...M, ...B, ...boats.flatMap(b => [b.uscg_doc, b.state_reg, b.hull_id, b.call_sign])].filter((v): v is string => !!v && !inDoubt.includes(v)), passed = finder([], [], inDoubt);
+  const exact = [...numbers, ...advisor.map(a => a.instagram?.replace(/^@/, '') ?? '')], spelled = (ns: readonly string[]): string[] => [...ns, ...ns.map(n => J(n).slice(1, -1))], words = [...exact, ...inDoubt, ...spelled(names)];
   const olds = await all<{vessel_id: string; alias: string; alias_norm: string}>(db, `SELECT vessel_id,alias,alias_norm FROM fleet_aliases WHERE NOT ${vessel().sql}`, J(V));
   const longer = [...others.flatMap(v => [v.name, v.slug, v.name_norm]), ...olds.flatMap(a => [a.alias, a.alias_norm]),
     ...(await all<{id: string; name: string; slug: string}>(db, 'SELECT id,name,slug FROM fleet_operators')).filter(o => !lone.includes(o.id)).flatMap(o => [o.name, o.slug])];

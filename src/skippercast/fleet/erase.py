@@ -12,7 +12,7 @@ The box never learns a name: a boat is found by hashing what the files hold and 
 Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job (``box-papers``).
 
 **What goes.** What proves a record to be the boat's own is written down once, in ``DoNotCollect.whose``, and everything here that deletes asks
-there. Before the first file is judged all files of the region are read once (``_look_through``): what any of them gives to another boat, or to
+there. Before the first file is judged all files of the region are read once (``look_through``): what any of them gives to another boat, or to
 another name, proves nothing in the others. A JSON record, a table row or a CSV row goes when its own fields prove it and no record of another boat stands in it, at any depth (``_another``, the one check for every kind of
 file). In another boat's row only the name goes. In a text (a note, a log, a page) only the name and the numbers go, wherever they stand:
 no line, no section and no file. In doubt, too, only they go, and the rest is for a person.
@@ -65,7 +65,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import do_not_collect
 from .do_not_collect import DoNotCollect, DoNotCollectError
 
-__all__ = ["BY_HAND", "STORES", "clear", "clear_files", "main", "run", "scrub_json", "scrub_sqlite"]
+__all__ = ["BY_HAND", "STORES", "clear", "clear_files", "look_through", "main", "run", "scrub_json", "scrub_sqlite"]
 
 SETTLE_SECONDS = 5.0   # longer than the listener's batch: rows it had queued under the old list are on disk before the first look
 BY_HAND = do_not_collect.BY_HAND
@@ -619,11 +619,12 @@ def _note(value: Any, listed: DoNotCollect, above: Mapping[str, Any] = {}) -> No
             _note(v, listed, {"name": str(k)} if isinstance(_loads(v), Mapping) and _called(str(k), listed) else above)
 
 
-def _look_through(paths: Iterable[Path], listed: DoNotCollect) -> None:
+def look_through(paths: Iterable[Path], listed: DoNotCollect) -> None:
     """Read all files of an erase once before the first one is judged: a number or a name that any of them gives to another boat proves nothing in
     the others (``DoNotCollect.shared``). A file that cannot be read now can say so too, so until it can no such number or name is a proof."""
     listed.shared, listed.radios, listed.gives, listed.blind = set(), set(), [], False
     for path in paths:
+        listed.blind |= not path.parent.is_dir()   # an archive disk that is not there
         if path.name.endswith(_SIDECARS) or path.name.startswith(".") or path.suffix == ".lock" or path.name in ("do-not-collect.json", BY_HAND):
             continue
         try:
@@ -639,6 +640,8 @@ def _region_files(root: Path) -> Iterable[Path]:
     """Every file that the stores of a region clear, whichever of them has a job now."""
     from .ais.archive import ENV, STORES as KEPT
     var, archive = root.parent, os.environ.get(ENV, "").strip()
+    if archive and not Path(archive).expanduser().is_dir():
+        yield Path(archive).expanduser() / "not there.sqlite"   # look_through: it cannot be read, so it may say another boat
     yield from _files(root, _practice(var) / root.name, var / "osint", _practice(var) / "osint")
     yield from (p for v in (var, _practice(var)) if (p := v / "staging" / f"{root.name}.sqlite").is_file())
     yield from _files(*(Path(archive).expanduser() / (root.name + suffix) for _, suffix in KEPT.values())) if archive else ()
@@ -811,7 +814,7 @@ def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, 
     """Clear each store and look again. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
     out, places = {}, {}
     listed.watched = _watched(root)
-    _look_through(_region_files(root), listed)
+    look_through(_region_files(root), listed)
     _begin(root, listed)
     for store in stores:
         listed.noting = partial(_on_list, root, store, listed)
@@ -867,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--feeds is not a folder")
             listed = do_not_collect.load(args.region)
             files, home = [p for p in _files(args.feeds) if ".git" not in p.parts], do_not_collect.list_path(args.region).parent
-            _look_through(files, listed)
+            look_through(files, listed)
             _begin(home, listed)
             listed.noting = partial(_on_list, home, "feed-history", listed)
             removed = _all(files, listed, False)

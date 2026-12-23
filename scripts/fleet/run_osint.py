@@ -82,7 +82,7 @@ if str(ROOT / "src") not in sys.path:
 from skippercast import http, validate  # noqa: E402
 from skippercast.fleet import profile  # noqa: E402
 from skippercast.fleet.do_not_collect import load as load_list, screen  # noqa: E402
-from skippercast.fleet.erase import clear_files  # noqa: E402
+from skippercast.fleet.erase import clear_files, look_through  # noqa: E402
 from skippercast.fleet.runs import RUN_ID, fleet_var  # noqa: E402
 
 CLAUDE_CODE_VERSION = "2.1.289"  # npm @anthropic-ai/claude-code; flags below verified against this version
@@ -538,7 +538,9 @@ def forget_listed(region: str, run_dir: Path) -> None:
     for path in (run_dir.parents[1] / "http-cache" / "agent").rglob("*"):
         if path.is_file() and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
             path.unlink()
-    clear_files((p for folder in (run_dir / "profiles", run_dir / "summaries") for p in sorted(folder.rglob("*")) if p.is_file()), listed, False)
+    files = [p for folder in (run_dir / "profiles", run_dir / "summaries") for p in sorted(folder.rglob("*")) if p.is_file()]
+    look_through(files, listed)
+    clear_files(files, listed, False)
 
 
 def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEFAULT_PARALLEL,
