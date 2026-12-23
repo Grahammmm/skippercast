@@ -130,7 +130,7 @@ dbTest('a retry after a partial apply never resends a sent text; the outbound id
   const first = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
   await quiet(() => consumeAdvisor(first, {...ON, DB: db}, {channel: flaky, handler}));
   assert.equal(first.messages[0].outcome, 'ack', 'a send that threw is recorded unknown, not retried blindly');
-  const ids = [await outboundId('in1', 0), await outboundId('in1', 2)];
+  const ids = [await outboundId('in1', 0), await outboundId('in1', 1)];   // the review takes no number (AGE-6621)
   assert.deepEqual(outbound(sql).map(r => [r.id, r.status]).sort(), [[ids[0], 'sent'], [ids[1], 'unknown']].sort());
   // Re-delivery of the same message (e.g. the ack was lost): nothing is sent again.
   sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id='in1'").run();

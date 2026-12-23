@@ -163,7 +163,7 @@ dbTest('the per-person cap: one notice a day, HELP and STOP still answered past 
   assert.equal(third.length, 1);
   assert.equal(l.sql.prepare("SELECT intent FROM advisor_messages WHERE direction='in' ORDER BY created_at DESC LIMIT 1").get().intent, 'capped');
   assert.deepEqual(await l.say('and another'), [], 'the notice goes once a day');
-  assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
+  assert.deepEqual(await l.say('HELP'), [t('en', 'welcome'), "Here's my contact card.", t('en', 'help')], 'no AI key here, so nothing before this was a real answer and the welcome is still owed');
   assert.deepEqual(await l.say('STOP'), [t('en', 'stop_done')]);
 });
 

@@ -108,14 +108,14 @@ Every inbound and outbound message on every channel.
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | text PK | inbound: random; outbound: `sha256(in_message_id + ':' + action_index)[:32]` (idempotent) |
+| `id` | text PK | inbound: random; outbound: `sha256(in_message_id + ':' + action_index)[:32]` (idempotent; saved state and reviews take no index, so a retry that leaves them out changes no id). The first welcome and its contact card use the contact's id and the words `welcome` and `card`: once per person (AGE-6621) |
 | `contact_id` | text | |
 | `direction` | text | `in` or `out` |
 | `channel` | text | `imessage`, `sms`, `web`, `instagram_dm`, `instagram_comment` |
 | `provider_id` | text, nullable | BlueBubbles message guid, Twilio MessageSid, IG message id; unique with `channel` |
 | `body` | text, nullable | the text; stored in full, max 4,000 chars; nulled by retention |
 | `media_json` | text, nullable | inbound: array of `advisor_media.id`; outbound: array of the R2 keys it attaches (so a `held` row can be sent later, TA-C1) |
-| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …); outbound: `apology` on the "something went wrong" text, else null |
+| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …); outbound: `apology` on the "something went wrong" text, `welcome` on the one welcome a person gets, else null |
 | `status` | text | in: `queued`, `processing`, `done`, `held` (`ADVISOR_REPLIES_ENABLED=false`), `dropped`, `failed`; out: `sending`, `sent`, `failed`, `held`, `unknown`, `dropped` (a refused 911 text whose apology, which names 911 too, went in its place, or an apology that another one covers) |
 | `error` | text, nullable | short reason, no payloads |
 | `in_reply_to` | text, nullable | for outbound: the inbound message id |

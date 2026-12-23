@@ -97,8 +97,10 @@ export type ReviewKind = 'media' | 'report' | 'post' | 'skipper' | 'conversation
  * (report_draft, report_confirm, post_draft, ...) to this union, each with its
  * applier in the consumer.
  */
+/** AGE-6621: a text sent under its own name, not its place in the list: once per message, or with perContact once per person, ever. */
+export interface OwnKey {key?: 'welcome' | 'card' | 'danger'; perContact?: boolean}   // danger: the 911 text, before any answer (consumer.ts sayDanger)
 export type Action =
-  | {type: 'send_text'; text: string; chunkIndex?: number; key?: 'danger'}   // chunkIndex: position after splitForChannel (TA-C1); key 'danger': the 911 text, once per message and before the answer (consumer.ts sayDanger)
+  | {type: 'send_text'; text: string; chunkIndex?: number} & OwnKey   // chunkIndex: position after splitForChannel (TA-C1)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
   | {type: 'contact_update'; fields: ContactFields}
   | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string; acknowledge?: Language}
@@ -107,7 +109,7 @@ export type Action =
   | {type: 'set_status'; status: 'stopped' | 'active'}               // STOP / START through contacts.ts applyStop / applyStart
   | {type: 'forget'; language: Language}                              // send the confirmation (not to a stopped contact), then forgetContact
   | {type: 'export'; language: Language}                              // exportContact -> R2 -> a signed 24 h link by text
-  | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string}  // inlineBytes: base64
+  | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string} & OwnKey  // inlineBytes: base64
   | {type: 'link_start'; phoneHash: string; phoneEnc: string; codeHash: string; expiresAt: number; codeText: string}
   | {type: 'link_merge'; phoneContactId: string}
   | {type: 'admin_review'; reviewId: string; decision: 'approved' | 'rejected'}
@@ -218,6 +220,7 @@ export interface OutboundChannel {name?: string; send(message: OutboundMessage, 
 
 /** Injectable dependencies of the consumer, so tests run offline and deterministic. */
 export interface ConsumerDeps {
+  greeted?: boolean;   // applyActions: this turn has the welcome, so its next texts come after it (AGE-6621)
   now?: () => number;               // epoch ms; default Date.now
   random?: () => number;            // default Math.random (for the engine)
   channel?: OutboundChannel;        // a fixed channel for every contact (tests); wins over channelFor
