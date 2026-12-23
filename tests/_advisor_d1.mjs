@@ -47,6 +47,14 @@ export function sayYes(sql, boat, at = '2026-09-01T00:00:00Z') {
       VALUES(?,'CA',?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(`yes-${boat}`, `yes-${boat}`, `Example ${boat}`, `EXAMPLE ${boat}`, `owner-${boat}`, at, at, at, at);
   sql.prepare('UPDATE advisor_boats SET fleet_vessel_id=? WHERE id=?').run(`yes-${boat}`, boat);
 }
+/** Every registry boat without an operator gets a made-up one who said yes in writing. */
+export function ownersSaidYes(sql, at = '2026-09-01T00:00:00Z') {
+  for (const {id} of sql.prepare('SELECT id FROM fleet_vessels WHERE operator_id IS NULL').all()) {
+    sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,created_at,updated_at) VALUES(?,'CA',?,?,'content-sharing',?,?,?)`)
+      .run(`owner-${id}`, `owner-${id}`, `Owner of ${id}`, WRITTEN_YES, at, at);
+    sql.prepare('UPDATE fleet_vessels SET operator_id=? WHERE id=?').run(`owner-${id}`, id);
+  }
+}
 
 /**
  * Regulation files (import-rules.mjs regulationFiles) as if a person had reviewed each of them by `now`: for a test that replays a

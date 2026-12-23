@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {ownersSaidYes} from './_advisor_d1.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -33,6 +34,7 @@ let n = 0;
 function vessel(sql, slug, website, booking) {
   sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,website,booking_url,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at)
     VALUES(?,'morro-bay',?,?,?,?,?,'active','listed',?,?,?,?)`).run('v-' + slug, slug, slug, slug, website, booking, NOW, NOW, NOW, NOW);
+  ownersSaidYes(sql);
 }
 function fact(sql, slug, field, value, {confidence = 0.9, rights = 'facts-only', method = 'page', superseded = null} = {}) {
   const id = `f-${++n}`;
