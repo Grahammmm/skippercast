@@ -49,7 +49,7 @@ async function whole(response,heard){
 }
 async function early(query){
   try {
-    const cache=await caches.open(regions);
+    const cache=await openRegions();
     const saved=(await cache.keys()).map(r=>local(new URL(r.url).pathname)).filter(path=>path.startsWith('/data/'));
     let path=!query.toString() && saved.length===1 ? saved[0] : undefined;
     const place=query.get('place');
@@ -69,6 +69,40 @@ async function early(query){
   at('const accepted=await acceptForecast(cache,path,response);\n      return accepted.ok', 'const accepted=await acceptForecast(cache,path,response,pending);\n      return accepted.ok');
   before('    if(saved){\n      const next=await response.clone().json()', '    if(downloads.get(path)!==own)downloads.delete(path);\n');
   before('    if(bulletins(kept)!==bulletins(held))await cache.put(', '    if(bulletins(kept)!==bulletins(held))downloads.delete(path);\n');
+
+  // A full phone can refuse a new forecast. Then answer from memory, and remove the saved copy if it lacks
+  // a warning: no copy is better than a clear one. Only a stored forecast counts as saved for the trip.
+  at('const current = await caches.open(regions);', 'const current = await openRegions();');
+  at('const cache=await caches.open(regions);\n      if(', 'const cache=await openRegions();\n      if(');
+  at('const cache = await caches.open(!shell.includes(path) && regional.test(path) ? regions : name);',
+    'const cache = await (!shell.includes(path) && regional.test(path) ? openRegions() : caches.open(name));');
+  at('stamp>0 && stamp===displayed;', 'stamp>0 && stamp===displayed && !unsaved.has(scoped(bundle[0]));');
+  before('async function keepPageWarnings(', `const unsaved=new Map();
+async function openRegions(){
+  const cache=await caches.open(regions);
+  return {
+    keys:()=>cache.keys(),
+    match:async key=>unsaved.get(key)?.clone() || cache.match(key),
+    async put(key,response){
+      try { await cache.put(key,response.clone()); }
+      catch(error){
+        if(!key.startsWith(scoped('/data/')))throw error;
+        unsaved.set(key,response.clone());
+        const old=await cache.match(key);
+        if(!old || !lacksWarning(await old.json(),await response.clone().json()))throw error;
+        await cache.delete(key);
+        await cache.put(key,response.clone()); // It may fit now.
+      }
+      unsaved.delete(key);
+    }
+  };
+}
+function lacksWarning(old,next){
+  const names=pack=>[pack.zones,pack.shore].flatMap(list=>(list||[]).flatMap(z=>(z.events||[]).map(e=>z.zone+JSON.stringify(e))));
+  const known=names(old);
+  return names(next).some(name=>!known.includes(name));
+}
+`);
 
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');

@@ -2389,10 +2389,12 @@ test('a later warning survives the service worker message, whatever its forecast
 test('a later warning survives in the copy saved on the phone, on reload and in either order',async t=>{
   t.mock.method(Date,'now',()=>T0*1000);
   const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
-  const boot=(stored,locks)=>{
+  const boot=(stored,locks,full)=>{
     const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null};
     const self={location:{origin},registration:{scope:origin+scope},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
-    const caches={open:async()=>({match:async key=>store.get(key)?.clone(),put:async(key,r)=>{store.set(key,r.clone());}})};
+    const refuse=()=>full==='always' || full && store.has(path);
+    const caches={open:async()=>({match:async key=>store.get(key)?.clone(),delete:async key=>store.delete(key),
+      put:async(key,r)=>{if(refuse())throw Error('Quota');store.set(key,r.clone());}})};
     runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,Date,fetch:async url=>{
       if(url!==path || !net.next)throw Error('Offline');
       return json(net.next);
@@ -2411,7 +2413,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
       await done;
       return sent;
     };
-    return {get,tell,net,saved:()=>store.get(path).clone().json()};
+    return {get,tell,net,store,saved:()=>store.get(path).clone().json()};
   };
   const clear=answer(T0-600,false),warned=answer(T0-60,true);
   for(const locks of [true,false]){
@@ -2444,6 +2446,21 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   assert.deepEqual(names(await sw.saved()),['Gale Warning']);
   assert.equal(sent.filter(m=>m.update).length,0);
   assert.deepEqual((await sw.get(null)).names,['Gale Warning']);
+  // A full phone refuses the new copy. The next read still has the warning, with a signal and without, whether an answer
+  // or an open page brought it. The clear copy is gone: room for the new one, or no saved copy at all.
+  for(const full of ['always','until it is gone'])for(const by of ['answer','page'])for(const online of [true,false]){
+    const sw=boot(clear,true,full),when=[full,by,online].join(' ');
+    if(by==='answer')assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']},when);
+    else await sw.tell(warned);
+    if(full==='always')assert.equal(sw.store.size,0,when);
+    else assert.deepEqual(names(await sw.saved()),['Gale Warning'],when);
+    assert.deepEqual(await sw.get(online?clear:null),{held:!online,names:['Gale Warning']},when);
+    assert.deepEqual((await sw.get(answer(T0-30,false))).names,[],'a later check clears it');
+  }
+  // With no warning at stake the older dated copy stays.
+  const roomless=boot(clear,true,'always');
+  assert.deepEqual(await roomless.get(answer(T0-30,false,T0-3600)),{held:false,names:[]});
+  assert.equal((await roomless.saved()).saved,clear.saved);
   // Two visits share the phone but can hit different edges. A clear made before
   // the readable part of a damaged feed cannot cancel either warning on reload.
   const {regionPack}=await import('../release/rebuild-a/server/worker/front-door.mjs');
@@ -2613,12 +2630,12 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   const settle=async()=>{for(let i=0;i<40;i++)await new Promise(resolve=>setImmediate(resolve));};
   // The small files arrive at once. The survey arrives in <pieces>, one every <gap> ms.
   // <page> is what an open page sends over its port, as [ms, message] pairs.
-  async function save({gap,pieces=5,damage=false,page}){
+  async function save({gap,pieces=5,damage=false,page,full=false}){
     let clocks=[],now=0,reads=0;
     const later=(run,ms)=>{const clock={at:now+ms,run};clocks.push(clock);return clock;};
     const drop=clock=>{clocks=clocks.filter(c=>c!==clock);};
     const stored=new Map(),sent=[],on={};
-    const cache={match:async path=>stored.get(path)?.clone(),put:async(path,r)=>{stored.set(path,r);}};
+    const cache={match:async path=>stored.get(path)?.clone(),put:async(path,r)=>{if(full && path==='/data/sound.json')throw Error('Quota');stored.set(path,r);}};
     const fetch=async(path,{signal})=>{
       signal.throwIfAborted();
       if(path===survey)reads++;
@@ -2658,6 +2675,7 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   assert.deepEqual(await save({gap:10001}),{...lost,at:10000,reads:1});
   assert.deepEqual(await save({gap:9000,pieces:30}),{...lost,at:120000,reads:1});
   assert.deepEqual(await save({gap:9000,damage:true}),{...lost,at:45000,reads:1},'a slow file still has to match');
+  assert.deepEqual(await save({gap:10,full:true}),{...whole,ready:false,files:4,at:50,reads:1},'a forecast only in memory is not saved');
   // A first visit's page may already be reading the survey. Take its bytes without a second read.
   const bytes=text=>new TextEncoder().encode(text).buffer;
   assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]]}),{...whole,at:18001,reads:0});
