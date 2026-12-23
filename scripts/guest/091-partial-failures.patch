@@ -1,0 +1,376 @@
+--- a/about.js
++++ b/about.js
+@@ -26,7 +26,7 @@
+       <p>Spots use the group’s average Fishing outlook, then the amount of matching bottom and distance. The same area can share one forecast.</p>
+       <p>Each fish has one main habitat here. Sand includes mud. Surf means a sandy beach. Check shore access. We don’t have live locations of offshore fish.</p>`}
+       ${ctx.mapData?.bed?.about}${ctx.mapData && mapSources(ctx.mapData,ctx.mode)}
+-      ${mapChoices(ctx).selected.map(card=>html`<h3>${fishName(card)}</h3>
++      ${mapChoices(ctx).selected.filter(card=>card.habitat).map(card=>html`<h3>${fishName(card)}</h3>
+         <p>${card.habitat.value} ${card.depth?.value}</p>
+         ${card.habitat.sources.map((url,i)=>external(url,'Habitat source '+(i+1)))} · checked ${card.habitat.checked_at}
+         ${card.notice && html`<p>${card.notice.value} ${external(card.notice.url,'CDFW')} · checked ${card.notice.checked_at}</p>`}`)}
+--- a/app.js
++++ b/app.js
+@@ -191,7 +191,7 @@
+     <button class="primary" data-do="reload">Volver a intentar</button>
+     <button class="link" lang="en" data-do="english">Continue in English</button></main>`);
+ }).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock,linkLabel},
+   {nowSec,keepWarnings,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+   =await planner;
+ c.now=nowSec();
+@@ -555,8 +555,12 @@
+       if(dialog.open)courseFailure=key;
+       else show(key);
+     };
++    const wait=root.querySelector('.map-opening');
++    setTimeout(()=>{if(wait?.isConnected)wait.textContent=tr(slowText);},8000);
+     const unavailable=()=>{
+       if(page!==generation)return;
++      wait?.remove();
++      root.querySelector('[data-no-survey]')?.remove();
+       stopMap?.();
+       stopMap=zoom=null;c.pick=marks=undefined;
+       element('spots').textContent='';
+@@ -610,7 +614,12 @@
+             const mod=c.sharing??=await import('./sharing.js');
+             const result=await mod.resume(c,map,frame,stale);
+             if(stale())return;
+-            if(!result)return show('pointMissing');
++            if(!result){
++              if(!c.habitat?.missing)return show('pointMissing');
++              // The spot needs the survey. Keep it for another try on this trip.
++              framed={frame,path:path()};
++              return;
++            }
+             history.replaceState(visitState(),'',path()+'~'+frame);
+             if(result.spot){
+               // The depth read may finish after this very sheet opens.
+@@ -718,8 +727,9 @@
+   let cached=false;
+   // Start only requested map modules alongside the forecast.
+   if(view==='map')void Promise.all([import('./map.js'),import('./spots.js'),import('./depth.js')]).catch(()=>{});
+-  const guideRead=c.guide || patient(guideURL,choice.signal).catch(error=>{
+-    if(!forSpecies)throw error;
++  let lost;
++  const guideRead=(c.guide?.missing?null:c.guide) || patient(guideURL,choice.signal).catch(error=>{
++    lost=error;
+     return null;
+   });
+   const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
+@@ -730,8 +740,14 @@
+   if (choice.signal.aborted) return;
+   endChoice();
+   if (!data || serial!==generation) return;
+-  const [guide,pack]=data;
++  let [guide,pack]=data;
+   if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
++  // Weather and alerts stand without the fish guide. Its rules, access and
++  // catch notes stay out, and the page says so.
++  if(!guide){
++    if(!pack || !c.places.targets)throw lost;
++    guide={missing:true,species:c.places.targets,rules:[],access:{},history:{}};
++  }
+   // A new guide may have arrived since the directory. Refresh the list
+   // before saving a port or substituting another fish on a guided trip.
+   if(forSpecies && !supportsTarget(guide,place,forSpecies)){
+@@ -1047,6 +1063,15 @@
+       if(!fromAddress)switchLanguage(guestOnly && c.view!=='places' && !location.hash?path():location.href);
+       return;
+     case 'reload': location.reload(); return;
++    case 'retryMap': {
++      const frame=framed?.path===path() && framed.frame;
++      // Fit the new spots, unless the guest has moved the map.
++      if(!c.mapCamera?.adjusted)c.mapCamera=undefined;
++      render();
++      if(frame)framed={page:generation,request,frame};
++      element('chart').focus({preventScroll:true});
++      return;
++    }
+     case 'refresh':
+       closePanel();
+       if(!navigator.onLine)message('Reconnect to check the forecast.');
+@@ -1233,7 +1258,7 @@
+     old.estimate?.score!==c.r.estimate?.score ||
+     crossed(c.itinerary?.route.expires) ||
+     [...c.pack?.zones||[],...c.pack?.shore||[]].some(z=>z.events.some(e=>crossed(e.expires) || crossed(e.until))) ||
+-    !!root.querySelector('.offline')!==c.offline;
++    (root.querySelector('.offline')?.textContent??'')!==(c.offline?linkLabel(c):'');
+   if(changed && (c.closeUp && ['saveTrip','tripLink'].includes(activePanel) ||
+     dialog.open && dialog.querySelector('[data-stop],.boat-editor') && c.itinerary?.notice(c).draft)){
+     closePanel();
+@@ -1248,7 +1273,7 @@
+     root.querySelector('.local-questions')?.toggleAttribute('hidden',!c.offline);
+     const tools=root.querySelector('.tools');
+     tools?.querySelector('.offline')?.remove();
+-    if (tools && c.offline) tools.insertAdjacentHTML('afterbegin','<span class="offline">Offline</span>');
++    if (tools && c.offline) tools.insertAdjacentHTML('afterbegin','<span class="offline">'+linkLabel(c)+'</span>');
+   } else if (changed || c.view==='alerts' && !dialog.open && !root.querySelector('input:focus')) render();
+   else if (c.view==='trip') {
+     document.getElementById('notices')?.replaceChildren();
+--- a/day.js
++++ b/day.js
+@@ -419,6 +419,8 @@
+   if(!h?.sources?.length || !Object.hasOwn(habitats,h.group) || (mode && h.mode && h.mode!==mode))return null;
+   return h.group;
+ }
++// The main bottom of each target that is not a reef fish, for a map whose fish guide did not load.
++export const bottoms={halibut:'soft',dungeness:'soft',surfperch:'surf','striped-bass':'surf',yellowtail:'open'};
+ export function mapChoices({guide,place,day,mode,target,mapGroup=''}) {
+   const cards=[...guide.species,...(guide.mapSpecies||[])].filter(s=>s.id!=='reef-fish' && s.region_groups.includes(place.group) && substrate(s));
+   const groups=new Map();
+@@ -430,7 +432,7 @@
+   }
+   if(guestOnly){
+     const pick=guide.species.find(s=>s.id===target && s.region_groups.includes(place.group));
+-    const key=substrate(pick)||'rock';
++    const key=substrate(pick)||guide.missing && bottoms[target]||'rock';
+     const selected=target==='reef-fish'?cards.filter(s=>reef.includes(s.id)):pick?[pick]:[];
+     return {cards,groups,key,selected,names:selected,scored:pick?[pick]:[]};
+   }
+--- a/depth.js
++++ b/depth.js
+@@ -205,6 +205,14 @@
+   new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(look,300);}).observe(chart,{attributeFilter:['data-tiles']});
+   look();
+ }
++// A closed area is a closed ring of x,y pairs on this chart. A file with none,
++// or with one that is not, could open a chart with a closure missing.
++// A line or a folded ring holds no water and draws no closure. Points have two
++// decimals, so a real ring's doubled area is at least 1e-4. Less is rounding.
++const roomy=r=>Math.abs(r.reduce((sum,x,i)=>i%2 || i>r.length-4?sum:sum+(x*r[i+3]-r[i+2]*r[i+1]),0))>1e-5;
++const enclosed=(rings,[,,w,h])=>Array.isArray(rings) && rings.length>0 && rings.every(r=>Array.isArray(r) &&
++  r.length>7 && r.length%2===0 && r[0]===r.at(-2) && r[1]===r.at(-1) &&
++  r.every((n,i)=>Number.isFinite(n) && n>=-1 && n<=(i%2?h:w)+1) && roomy(r));
+ export function surveyCache() {
+   let current;
+   return (id,ask,decode)=>{
+@@ -238,13 +246,15 @@
+       }
+       return reads.get(path);
+     };
+-    const read=path=>once(path,async()=>{
++    const read=(path,bounded)=>once(path,async()=>{
+       const data=await load(path);
+-      if(data?.id!==id)throw Error('Mismatched area');
++      if(data?.id!==id || bounded && !enclosed(data.exclusions?.rings,(await chart).frame))throw Error('Mismatched area');
+       return data;
+     });
+     const base='/rebuild-a/9ba2424af790d98fda2a/maps/'+id, chart=read(base+'.json');
+-    const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json');
++    const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json',true)
++      // The bottom survey can fail alone. Its closed areas have their own small copy.
++      .catch(()=>read(base+'.closed.json',true));
+     const contours=once('contours',async()=>{
+       // Large, and not needed for the first chart. Ask once a small file settles.
+       await Promise.race([chart,art,habitat]).catch(()=>{});
+--- a/dive.js
++++ b/dive.js
+@@ -191,7 +191,7 @@
+   const p=active,s=p.sample;
+   return {title:p.letter+' · '+p.name,content:html`${top}
+     <h3>${details(p)}</h3>
+-    ${s && html`<p>${tr(s.match?'A survey shows matching bottom at this contour point.':'No verified bottom match at this depth point.')} ${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
++    ${s && html`<p>${tr(s.match?'A survey shows matching bottom at this contour point.':ctx.habitat?.missing?'Bottom survey didn’t load.':'No verified bottom match at this depth point.')} ${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
+       <p>${s.exposure && s.source} ${tr('Land in the wave direction is only a clue. Waves can bend around it.')}</p>`}
+     ${visibility(d)}${!p.reading && html`<p>${p.parking} ${external(p.url,'Access reference')}</p>`}
+     ${advice}${row('pin:list','map','Compare dive areas')}${row('mapTrip','clock','Dive conditions')}`};
+--- a/map.js
++++ b/map.js
+@@ -138,11 +138,13 @@
+   const [[chart,image,habitat],beaches]=await Promise.all([backdrop,
+     guestOnly && heat && ctx.mode==='Shore'?import('./shore.js'):
+     guestOnly && heat && ctx.mode==='Spearfishing'?import('./dive.js'):
+-    guestOnly && heat && ctx.r.card?.habitat?.group==='open'?import('./offshore.js'):null]);
++    guestOnly && heat && mapChoices(ctx).key==='open'?import('./offshore.js'):null]);
+   if (!isCurrent()) return;
+   const manifest={...chart};
+   ctx.mapData=manifest;
+   ctx.habitat=habitat;
++  // A shared plan names surveyed rock. Leave it for another try.
++  if(habitat.missing && code!=null)throw Error('Unavailable survey');
+   const canvas=/** @type {HTMLCanvasElement} */ (el('chart'));
+   const g=drawing(canvas);
+   const [ox,oy,w,h]=manifest.frame;
+@@ -301,7 +303,10 @@
+   const keyButton=el('legend');
+   keyButton.innerHTML=String(guestOnly?
+     html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):tr('No species')} ${icon('down',14)}</b>
+-      ${note && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
++      ${note && !spots?.lost && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
++  // Every map that opens without its survey says so, and keeps its own button.
++  if(habitat.missing)detail.insertAdjacentHTML('beforebegin',String(html`<div class="strip" data-no-survey>${icon('warning',18)}
++    <span role="status">${tr('Bottom survey didn’t load. Closed areas are shown.')}</span> <button data-do="retryMap">${tr('Try again')}</button></div>`));
+   const info=el('map-info');
+   if (heat && habitat?.sources.length) {
+     const years=habitat.sources.map(s=>s.published);
+@@ -381,7 +386,7 @@
+     }
+     return deep || image;
+   }
+-  if(guestOnly && heat && !shore && protectedWater && group.key==='rock'){
++  if(guestOnly && heat && !shore && protectedWater && !habitat.missing && group.key==='rock'){
+     import('./seabed.js').then(m=>m.seabed(manifest.frame,habitat,protectedWater)).then(layer=>{
+       if(disposed || !isCurrent())return;
+       manifest.bed=layer;
+--- a/spanish.js
++++ b/spanish.js
+@@ -1729,6 +1729,7 @@
+   "Slow connection. Still trying…": "Conexión lenta. Seguimos intentando…",
+   "The connection is too slow or keeps dropping. Try again in a moment.": "La conexión es muy lenta o se corta. Vuelve a intentarlo en un momento.",
+   "No forecast here yet. This score uses season, tides and light only, not today’s wind or seas.": "Aún no hay pronóstico aquí. Esta puntuación solo usa la temporada, las mareas y la luz, no el viento ni el oleaje de hoy.",
++  "No forecast": "Sin pronóstico",
+   "No forecast · season guide": "Sin pronóstico · guía de temporada",
+   // End of guest copy.
+ };
+--- a/spots.js
++++ b/spots.js
+@@ -39,8 +39,9 @@
+   const ref=ctx.place;
+   if (key==='open')return {note:'No offshore schools mapped here.'};
+   if (key==='surf')return {note:ctx.mode==='Shore' ?
+-    ctx.guide.access[ref.id]?.beach?.name || 'No beach survey here.' : 'Choose Shore for beach access.'};
+-  if (!samples?.length)return {note:'No survey for this bottom here.'};
++    ctx.guide.access[ref.id]?.beach?.name || (ctx.guide.missing?'Fish guide didn’t load.':'No beach survey here.') : 'Choose Shore for beach access.'};
++  // A lost survey is not one that found nothing.
++  if (!samples?.length)return habitat?.missing?{lost:true,note:'Bottom survey didn’t load.'}:{note:'No survey for this bottom here.'};
+   if (ctx.mode==='Shore' || ctx.mode==='Pier')return {note:'Boat survey · shore access unknown.'};
+   if (!scored.length)return {note:'No species outlook here.'};
+   const targets=scored.map(c=>c.id);
+--- a/style.css
++++ b/style.css
+@@ -328,7 +328,7 @@
+ .snapshot time{white-space:nowrap}
+ .snapshot button{font:inherit}
+ .snapshot [data-do=sources]{flex:1 1 175px;justify-content:flex-start;text-align:left}
+-.snapshot [data-do=refresh],.strip [data-do=refresh]{background:var(--paper);color:var(--sea);font-size:14px;font-weight:750;border:1px solid #b5d1ca;border-radius:12px;padding:0 12px}
++.snapshot [data-do=refresh],.strip button{background:var(--paper);color:var(--sea);font-size:14px;font-weight:750;border:1px solid #b5d1ca;border-radius:12px;padding:0 12px}
+ .snapshot [data-do=retrySave]{display:none;min-height:44px;color:var(--deep);font-weight:750}
+ .snapshot[data-saved=false] [data-do=retrySave]{display:inline-flex}
+ .snapshot .ready-note{display:none;color:var(--muted);font-weight:500}
+@@ -341,6 +341,7 @@
+ .since-look p{margin-top:3px;font-size:14px}
+ #main>.snapshot{padding:4px var(--pad) 12px}
+ .strip,.matched{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#ffebc9;color:#573808;font-size:14px;border-radius:13px;margin:10px 0}
++#main>.strip{margin-inline:var(--pad)}
+ .matched{background:var(--soft);color:var(--sea);margin:4px auto 12px}
+ .measures,.turns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:16px -3px 6px}
+ .measures>div,.turns>div{display:flex;flex-direction:column;gap:3px;align-items:center;text-align:center}
+@@ -474,7 +475,12 @@
+ .area-key{position:absolute;top:14px;left:68px;font-size:11px;font-weight:700;color:#822338;background:#fff5edeb;border-radius:7px;padding:5px 9px;pointer-events:none}
+ .map-buttons{position:absolute;top:14px;right:12px;display:grid;gap:8px}
+ .map-buttons .circle{width:44px}
++.map-opening{position:absolute;inset:38% 16px auto;width:fit-content;margin:auto;padding:9px 14px;border-radius:12px;background:var(--paper);color:var(--deep);font-weight:700;pointer-events:none}
++#chart[data-tiles]~.map-opening,#ocean:has([data-plan-loading]) .map-opening{display:none}
+ .map-sheet{container:legend / inline-size;background:white;position:absolute;max-height:48%;overflow:auto;inset:auto 10px 10px;border-radius:16px;box-shadow:0 4px 16px #05283240;padding:8px 12px}
++.map-sheet .strip{margin:0 0 6px;padding:6px 6px 6px 10px;font-size:13px;line-height:1.3}
++.map-sheet .strip>span{flex:1}
++.map-sheet .strip :is(button,svg){flex:none}
+ .map-actions{display:flex;align-items:center;gap:2px}
+ .beach-access{width:100%;border-top:1px solid var(--edge);margin-top:5px;gap:4px;font-size:14px;color:var(--sea)}
+ .beach-access span{flex:1;text-align:left;font-weight:600;color:var(--ink);text-wrap:balance}
+@@ -642,6 +648,7 @@
+   .map-page,.friend{height:calc(100dvh - var(--top))}
+   .screen-chat,.screen-map{padding-bottom:0}
+   .port-lead{margin:0 auto 18px;max-width:min(calc(100% - 52px),628px)}
++  #main>.strip{margin-inline:auto;max-width:min(calc(100% - 52px),628px)}
+   .screen-map .map-tools{max-width:510px}
+   .screen-map .map-sheet{bottom:60px;left:26px;width:min(400px,58%)}
+   .screen-map .map-page .scale,.screen-map .map-page .nav-warning{bottom:18px}
+--- a/views.js
++++ b/views.js
+@@ -16,13 +16,15 @@
+ function sameTrip(ctx,t) {
+   return t && t.place===ctx.place.id && t.mode===ctx.mode && t.day===ctx.day && t.slot===ctx.slot && t.target===ctx.target;
+ }
++// A held forecast while connected is not an offline phone.
++export const linkLabel=ctx=>tr(!navigator.onLine?'Offline':ctx.pack?'Saved':'No forecast');
+ export function top(ctx) {
+   const saved=ctx.member?ctx.member.trips.some(t=>sameTrip(ctx,t)):sameTrip(ctx,ctx.pin);
+   const own=ctx.fromCard;
+   return html`<header class="top">
+     <button class="place" data-do="places" aria-label="${own?tr('Plan my own trip')+' · ':''}${tr('Change place, {0}',ctx.place.name)}"><img src="/rebuild-a/9ba2424af790d98fda2a/art/cast-eye-reverse.svg" width="36" height="36" alt="">
+     <span>${nice(ctx.place)}${own && html`<small>${tr('Plan my own')}</small>`}</span> ${icon('down',17)}</button>
+-    <div class="tools">${ctx.offline && html`<span class="offline">${tr('Offline')}</span>`}
++    <div class="tools">${ctx.offline && html`<span class="offline">${linkLabel(ctx)}</span>`}
+       ${guestOnly ? html`<button class="share-plan bare" data-do="saveTrip" aria-label="${tr('Share or save '+ctx.view)}"
+         aria-pressed="${String(!!saved)}">${icon('share',18)}<span>${tr('Share')}</span></button>` :
+         ctx.view==='trip' && html`<button class="bare" data-do="saveTrip" aria-label="${tr(saved?'View saved trip':'Save trip')}"
+@@ -72,7 +74,7 @@
+     <span class="number">${n==null?html`<em>${tr('Unavailable')}</em>`:html`${n}<em>/10</em>`}</span><small>${tr(detail)}</small></button>`;
+ }
+ function forecastIssue({pack,r,offline}) {
+-  if (!pack) return 'No saved forecast';
++  if (!pack) return navigator.onLine?'Forecast update failed':'No saved forecast';
+   if(pack.recovery && !offline)return 'Backup forecast';
+   if (r.backup) return offline || r.backupSaved?'Saved backup forecast':'Backup forecast';
+   if (r.coastal) return offline || r.coastal.heldAt?'Saved coastal forecast':'Coastal forecast only';
+@@ -83,15 +85,17 @@
+ export function forecastResult(text) {
+   return html`<strong>${tr(text)}</strong> ${external(nws,'Current marine forecast')}`;
+ }
++const guideNote=ctx=>ctx.guide.missing && html`<div class="strip" data-no-guide>${icon('warning',18)} <span>${tr('Fish guide didn’t load. Rules, access and catch notes are missing.')}</span>
++    <button data-do="reload">${icon('refresh',16)} ${tr('Retry')}</button></div>`;
+ function snapshot(ctx, inDecision=false) {
+   const {pack,r} = ctx;
+   const result=html`<div class="forecast-next" role="status"></div>`;
+-  if (!pack) return html`<div class="strip">${icon('warning',18)} ${tr('No saved forecast here.')}
++  if (!pack) return html`<div class="strip">${icon('warning',18)} ${tr(navigator.onLine?'Forecast update failed.':'No saved forecast here.')}
+     <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${result}`;
+   const issue = forecastIssue(ctx), held = !!issue;
+   const oldest=Math.min(r.point?.windAt,r.point?.seaAt);
+   const showIssue = held && !inDecision && !(ctx.view==='port' && issue===r.title);
+-  return html`<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
++  return html`${guideNote(ctx)}<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
+     <button data-do="sources">
+       <span>${icon(held?'warning':'clock',16)} <span class="stamp">
+         ${showIssue && html`<strong>${tr(issue)}</strong>`}
+@@ -218,6 +222,7 @@
+     html`<h3 id="tripSeason" tabindex="-1">${title}</h3>${text}`;
+ }
+ export function catchNote(ctx) {
++  if(ctx.guide.missing)return '';
+   const {r,guide} = ctx;
+   const note = r.history;
+   return html`<section class="card inset catch" id="catch"><div class="section-line"><h2>${tr('What’s been caught?')}</h2>${icon('fish')}</div>
+@@ -339,6 +344,7 @@
+     ${!guestOnly && html`<div class="card">${row('view:chat','chat','Ask Fishing Friend')}</div>`}</div>`;
+ }
+ export function access(ctx) {
++  if(ctx.guide.missing)return '';
+   const refs = ctx.guide.access[ctx.place.id];
+   const names = {Boat:'launch',Kayak:'kayak',Shore:'beach',Spearfishing:'beach',Pier:'shore',Charter:'launch'};
+   const keys = [...new Set([names[ctx.mode],'launch','shore','beach','kayak'])];
+@@ -380,11 +386,11 @@
+   const boats=charterExamples(ctx), notice=marine(ctx);
+   return html`<section class="port-lead">${postcard('ivory-'+ctx.place.id,true,false)}<h1>${ctx.place.name}</h1>
+     <p>${tr(ctx.place.group+' Coast')} · California</p><div class="port-links">
+-      <button class="jump" data-do="access" aria-controls="access">${tr('Access')} ${icon('down',15)}</button>
++      ${!ctx.guide.missing && html`<button class="jump" data-do="access" aria-controls="access">${tr('Access')} ${icon('down',15)}</button>`}
+       ${(boats || ctx.guide.access[ctx.place.id]) && html`<button class="jump" data-do="charters">${tr('Boats')} ${icon('down',14)}</button>`}</div></section>
+     <div class="stack port-stack">
+     <button class="notice" data-do="warnings">${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)} ${icon('next',15)}</button>
+-    ${forecastReference(ctx)}${highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
++    ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
+     ${ctx.places.ports.some(p=>p.id===ctx.place.id) && html`<a class="port-questions card" href="/rebuild-a/9ba2424af790d98fda2a/ports/${ctx.place.id}#questions">
+       ${icon('book',23)}<span>${tr('{0} fishing guide',nice(ctx.place))}<small>${tr('Seasonal questions · Checked Dec 11, 2026')}</small></span>
+       ${icon('next',17)}</a>`}
+@@ -444,6 +450,7 @@
+     </div>
+     <div id="ocean">
+       <canvas id="chart" tabindex="0" aria-label="${tr('{0} shaded seafloor. Tap to inspect and center. Use arrow keys to pan and plus or minus to zoom.',ctx.area.name)}"></canvas>
++      <p class="map-opening" role="status">${tr('Opening map…')}</p>
+       <div class="north"><b>N</b><span></span></div>
+       <div class="map-buttons">${button('zoom:in','Zoom in','plus')}${button('zoom:out','Zoom out','minus')}${button('zoom:reset','Fit region','locate')}</div>
+       <div class="scale"><span id="scale"></span></div>
+@@ -452,7 +459,8 @@
+       <div id="spots" role="group" aria-label="${tr(ctx.mode==='Shore'?'Shore spots':'Ranked fishing spots')}"></div>
+     </div>
+     <section id="key-panel" class="map-sheet">
+-      ${ctx.offline && html`<p class="map-saved">${ctx.pack?tr('Saved forecast')+' · '+stamp(ctx.pack.saved):tr('No saved forecast')}</p>`}
++      ${ctx.offline && html`<p class="map-saved">${ctx.pack?tr('Saved forecast')+' · '+stamp(ctx.pack.saved):tr(navigator.onLine?'Forecast update failed':'No saved forecast')}</p>`}
++      ${guideNote(ctx)}
+       <div id="map-detail" role="status"></div>
+       <div class="map-actions">
+         <button class="species-choice" id="legend" data-do="${guestOnly?'target':'layers'}" aria-haspopup="dialog">${guestOnly?(heat?fishName(r.card):tr('No species')):tr('Opening map…')}</button>

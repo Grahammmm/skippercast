@@ -1,7 +1,7 @@
 --- a/app.js
 +++ b/app.js
-@@ -722,15 +722,25 @@
-     if(!forSpecies)throw error;
+@@ -732,15 +732,25 @@
+     lost=error;
      return null;
    });
 -  const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
@@ -19,12 +19,11 @@
    if (choice.signal.aborted) return;
    endChoice();
    if (!data || serial!==generation) return;
--  const [guide,pack]=data;
-+  let [guide,pack]=data;
+   let [guide,pack]=data;
 +  if(pack && other){
 +    if(other.saved>pack.saved)cached=true; // Newer weather from a saved copy waits for the live check.
 +    pack=keepWarnings(pack,other,nowSec());
 +  }
    if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
-   // A new guide may have arrived since the directory. Refresh the list
-   // before saving a port or substituting another fish on a guided trip.
+   // Weather and alerts stand without the fish guide. Its rules, access and
+   // catch notes stay out, and the page says so.
