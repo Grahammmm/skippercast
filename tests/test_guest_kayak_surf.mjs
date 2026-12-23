@@ -65,10 +65,11 @@ async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 1
     if (spanish) ui.useSpanish(await import(pathToFileURL(join(root, sides.spanish))));
     let reads = 0, opened = 0;
     // Only the plan opened last is on the page.
-    const open = (mine = ++opened) => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
+    const open = (mine = ++opened) => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async (path, saved) => {
       if (path.includes('/data/')) reads++;
       if (answer instanceof Error) throw answer;
-      return structuredClone(await answer);
+      if (answer.copy) saved(); // the network gave nothing, the phone had this
+      return structuredClone(answer.copy ?? await answer);
     }, () => mine === opened && box.isConnected, () => {});
     let refresh = await open();
     await later?.(async (minutes, next = answer, onLine = true, how = 'tick') => {
@@ -262,6 +263,27 @@ test('the newest check of a zone stands, also on another day of the plan and rig
     await tick(10, slow); await tick(10.1, slow, true, 'online'); await tick(10.1, later(posted, 10), true, 'online');
     fail(Error('lost')); await new Promise(resolve => setTimeout(resolve, 5));
     const page = await tick(10.2); assert.equal(page.reads, reads + 2); assert.match(top(page.html), /High Surf Advisory/);
+  }});
+});
+
+test('a copy saved on the phone names a newer notice while the plan is open, and is never a check', async t => {
+  const clear = await pack([]), posted = await pack(saved.features), later = (data, minutes) => ({...structuredClone(data), saved: now + minutes * 60, shore: data.shore.map(z => ({...z, checked: now + minutes * 60}))});
+  await plan(t, 'after', clear, {later: async tick => {
+    const copy = later(posted, 8); copy.points.avila.hours = copy.points.avila.hours.map(h => h.with(1, 13).with(2, 17));
+    let {html, reads} = await tick(10, {copy});
+    assert.match(top(html), /Coastal Flood Advisory · High Surf Advisory/); assert.ok(top(html).includes(unchecked));
+    assert.doesNotMatch(html, /\b13\b[^<]*\b17 kt/, 'the numbers stay those of the last real answer');
+    // An older copy lifts nothing, and the next read follows after a minute, as after any failed one.
+    ({html} = await tick(11.1, {copy: later(clear, 5)}));
+    assert.match(top(html), /High Surf Advisory/); assert.ok(top(html).includes(unchecked));
+    const page = await tick(12.2, later(clear, 12)); assert.equal(page.reads, reads + 2); assert.equal(top(page.html), '');
+    // Not even a copy with a newer all-clear reads as checked.
+    assert.ok(top((await tick(23, {copy: later(clear, 20)})).html).includes(unchecked));
+  }});
+  // Nothing at all at first, then a copy.
+  await plan(t, 'after', Error('offline'), {later: async tick => {
+    const notice = top((await tick(1.1, {copy: later(posted, 0)})).html);
+    assert.match(notice, /High Surf Advisory/); assert.ok(notice.includes(unchecked));
   }});
 });
 

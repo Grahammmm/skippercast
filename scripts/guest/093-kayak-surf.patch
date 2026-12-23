@@ -78,7 +78,7 @@
      const read=()=>readings(trip,result,offline,!response,entry),cards=read();
      scored={read,text:String(cards)};
      const view=String(html`${selector(trip,now,result)}
-@@ -488,5 +521,26 @@
+@@ -488,5 +521,31 @@
      }
      if(past)window.scrollBy(0,plan.offsetHeight-height);
    });
@@ -97,7 +97,12 @@
 +    if(!active() || !plan.isConnected)return;
 +    const failed=!answer || answer.cached;
 +    if(!failed){last=reading=next;response=hold(answer);}
-+    else{missedLand();if(response)response={...response,pack:known};}
++    else{
++      // A copy saved on the phone can name a newer notice, but is no check.
++      if(answer)known=known?.id===spot.region?keepLand({...known,shore:answer.pack.shore},known):answer.pack;
++      missedLand();
++      if(response)response={...response,pack:known};
++    }
 +    due=next.back!==back?0:nowSec()+(unread()?60:600);
 +    paint();
 +    if(!due)void renew();
