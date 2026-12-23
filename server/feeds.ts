@@ -134,9 +134,17 @@ export const releaseKey = (store: Pick<R2Bucket, 'get'>, key: string) => resolve
 
 /** Request-scoped reader: manifest and tiles stay in one release during publication.
  *  A published-feed URL is read from R2 only; any other URL (api.weather.gov) is fetched. */
-export function createFeedReader(): (url: string) => Promise<ExternalJSON> {
+export const createFeedReader = (): (url: string) => Promise<ExternalJSON> => pinnedFeeds().read;
+
+/** The same reader, which also tells the SHA-256 a published feed has in its release, without reading the feed. */
+export function pinnedFeeds(): {read: (url: string) => Promise<ExternalJSON>; /** Null: a store without releases can't tell. Throws when the release does not hold it. */ sha: (url: string) => Promise<string | null>} {
   const selected = bucket, resolve = resolver(selected);
-  return async url => {
+  const sha = async (url: string) => {
+    const key = feedKey(url), target = key ? await resolve(key) : null;
+    if (!target || target.missing) throw Error('Feed absent from current release');
+    return target.generation ? target.key.split('/').at(-1)! : null;
+  };
+  const read = async (url: string) => {
     const key = feedKey(url);
     if (!key) return readUpstreamFeed(url);
     if (!selected) throw Error('Feed storage unavailable');
@@ -146,6 +154,7 @@ export function createFeedReader(): (url: string) => Promise<ExternalJSON> {
     if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
     throw Error(target.generation ? 'Feed release object unavailable' : 'Feed unavailable');
   };
+  return {read, sha};
 }
 
 /** Parsed JSON from R2, or undefined for an unbound/absent legacy feed. */

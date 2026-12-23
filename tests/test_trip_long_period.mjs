@@ -105,7 +105,7 @@ test('long_period_check_trip_events: appearance, repeat, change and clearance se
   assert.equal('hazards' in stored(),false,'the persisted assessment drops the note');
   advance();assert.equal((await check()).changes,0,'cleared stays quiet');
   assert.equal(events().length,5);assert.equal(new Set(events().map(e=>e.id)).size,5);
-  assert.ok(state.fetched.every(u=>u===region.intelligence_feed||u===region.daily_feed||u.startsWith('https://api.weather.gov/alerts/active?zone=')||u.startsWith(PUSH)));
+  assert.ok(state.fetched.every(u=>[region.intelligence_feed,region.daily_feed].some(whole=>u===whole||u===whole.replace('.json','-trips.json'))||u.startsWith('https://api.weather.gov/alerts/active?zone=')||u.startsWith(PUSH)));
 }));
 
 test('long_period_check_trip_events: a pending previous assessment gives distinct keys to distinct notes and reuses the key for the same input',()=>scenario(async({check,advance,events,stored,state,sql})=>{

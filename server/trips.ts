@@ -8,7 +8,7 @@ import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
 import {allHours,keep,readKept} from './trip-kept.ts';
 import type {FeedCache,TravelMode,ZoneReading} from './trip-zones.ts';
 import {feedAgeMinutes} from './watchdog.ts';
-import {readFeed} from './feeds.ts';
+import {tripDaily,tripForecast} from './trip-feed-read.ts';
 import {refreshBarReport,storedBarState} from './bar-report-read.ts';
 import type {BarState} from './bar-report.ts';
 import {regions,deployment,regionById} from './config.ts';
@@ -291,11 +291,6 @@ export function missedFinal(trip:SlotTrip,today:string,zone:string,finalStatus:s
   return trip.date<=today&&!trip.final_delivered_at&&hadFinalSlot(trip,zone)&&(finalStatus===null||finalStatus==='held'||finalStatus==='pending'&&retryFailed);
 }
 
-/** A published feed, read once per check run; null when it can't be read. */
-function publicFeed(feeds:FeedCache,url:string):Promise<ExternalJSON>{
-  if(!feeds.has(url))feeds.set(url,readFeed(url).catch(()=>null));
-  return feeds.get(url)!;
-}
 /** What is stored of the Coast Guard's reports, read once per check run. */
 function barState(env:Env,feeds:FeedCache):Promise<BarState|null>{
   if(!feeds.has('bar'))feeds.set('bar',storedBarState(env));
@@ -351,12 +346,12 @@ function news(previous:Checked|null,current:Checked,{final,missed,said,out}:{fin
 }
 export interface TripForecast {wind:number|null;gust:number|null;sea:number|null}
 /** The highest numbers of trips that are not checked yet, for the app: read when asked, never stored or sent. All null: no forecast for that day yet. Null: it can't be read now. */
-export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map<string,TripForecast|null>>{
-  const feeds:FeedCache=new Map(),out=new Map<string,TripForecast|null>();
+export async function earlyForecasts(trips:TripRow[],now=Date.now(),feeds:FeedCache=new Map()):Promise<Map<string,TripForecast|null>>{
+  const out=new Map<string,TripForecast|null>();
   for(const trip of trips){
     const region=regions[trip.region],span=trip.enabled&&region?tripSpan(trip,region.timezone):null;
     if(!region||!span||now>=span.launch-WATCH_MS)continue;
-    const intel=await publicFeed(feeds,region.intelligence_feed),{wind,gust,sea}=assessTrip(trip,region,intel,null,null,now).values;
+    const intel=await tripForecast(feeds,region,trip.point,now),{wind,gust,sea}=assessTrip(trip,region,intel,null,null,now).values;
     out.set(trip.id,[wind,gust,sea].some(finite)||feedAgeMinutes(intel,now)<=180?{wind,gust,sea}:null);
   }
   return out;
@@ -366,7 +361,7 @@ export async function earlyForecasts(trips:TripRow[],now=Date.now()):Promise<Map
 async function keeping(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<((stored:string|null)=>D1PreparedStatement)|null>{
   const span=tripSpan(trip,region.timezone);
   if(!span||now<span.launch||now>span.end)return null;
-  const [intel,zones]=await Promise.all([publicFeed(feeds,region.intelligence_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds)]);
+  const [intel,zones]=await Promise.all([tripForecast(feeds,region,trip.point,now),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds)]);
   const seen:SeenHour[]=[];assessTrip(trip,region,intel,null,null,now,null,null,seen);
   return stored=>db(env).prepare('UPDATE trips SET page_kept=? WHERE id=? AND page_kept IS ?').bind(JSON.stringify(keep(readKept(stored),seen,zones,allHours(trip,region.timezone),now)),trip.id,stored);
 }
@@ -412,7 +407,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held')").bind(finalId,await hash(trip.id+':missed-final')).first());
   missed=missed&&!said;
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
-  const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
+  const [intel,daily,zones,bar]=await Promise.all([tripForecast(feeds,region,trip.point,now),tripDaily(feeds,region,now),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;

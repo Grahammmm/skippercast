@@ -10,6 +10,8 @@ import {marineZone,storedZones} from './trip-zones.ts';
 import {storedBarState} from './bar-report-read.ts';
 import {entranceLine} from './bar-report.ts';
 import {readFeed} from './feeds.ts';
+import {tripDaily,tripForecast} from './trip-feed-read.ts';
+import type {FeedCache} from './trip-zones.ts';
 import {db,hash} from './http.ts';
 import {deployment,regionById} from './config.ts';
 import {sourceStation,stationClock} from '../web/station-label.ts';
@@ -99,7 +101,7 @@ async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
 const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
-export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Promise<TripPageData>{
+export async function pageData(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache=new Map()):Promise<TripPageData>{
   const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment);
   const state:PageState=!trip.enabled?'stopped':now>tripEnd(trip,region.timezone,now)?'over':span&&now<span.launch-WATCH_MS?'early':'watching';
   const data:TripPageData={state,date:trip.date,launch:span?.launch??null,end:span?.end??null,overnight:trip.end_hour<=trip.start_hour,zone:region.timezone,
@@ -114,8 +116,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
     data.kept={hours,missing:times.filter(t=>!hours.some(h=>h.t===t)),warnings:kept?.warnings??[],alertsRead:kept?.read??false};
     return data;
   }
-  const read=(url:string)=>readFeed(url).catch(()=>null) as Promise<ExternalJSON>;
-  const [intel,daily,zones,bar]=await Promise.all([read(region.intelligence_feed),read(region.daily_feed),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
+  const [intel,daily,zones,bar]=await Promise.all([tripForecast(feeds,region,trip.point,now),tripDaily(feeds,region,now),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,region.timezone,now):trip,hours:SeenHour[]=[];
   const assessment=assess(judged,region,intel,daily,zones,bar,stored,now,hours);
