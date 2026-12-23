@@ -1,10 +1,26 @@
 {
   "schema_version": 1,
-  "description": "Every user-facing string the Text Advisor engine sends without the model (docs/plans/text-advisor/04-advisor-engine.md), in English and Spanish. server/advisor/strings.ts t(language, key, vars) reads this file; {name} is a variable, {{link:...}} a placeholder server/advisor/links.ts resolves. tests/test_advisor_strings.mjs requires both languages for every key and the same variables in each. The help text is the wording of docs/operations/runbooks/advisor-port-to-twilio.md § HELP and STOP wording: change both together. The welcome carries the 10DLC promise (Msg & data rates, HELP, STOP).",
+  "description": "Every user-facing string the Text Advisor engine sends without the model (docs/plans/text-advisor/04-advisor-engine.md), in English and Spanish. server/advisor/strings.ts t(language, key, vars) reads this file; {name} is a variable, {{link:...}} a placeholder server/advisor/links.ts resolves. tests/test_advisor_strings.mjs requires both languages for every key and the same variables in each. The help text is the wording of docs/operations/runbooks/advisor-port-to-twilio.md § HELP and STOP wording: change both together. The welcome carries the 10DLC promise (Msg & data rates, HELP, STOP), and so does terms_ask, which takes its place until the person agrees.",
   "strings": {
     "welcome": {
       "en": "SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
       "es": "Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
+    },
+    "terms_ask": {
+      "en": "SkipperCast: fishing conditions, rules, reports and fish IDs. In danger? Call 911. For answers, reply YES if you are 18 or older and agree to our terms: skippercast.com/terms.html Privacy: skippercast.com/privacy.html Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+      "es": "SkipperCast: condiciones, reglas, capturas e identificación de peces. ¿En peligro? Llama al 911. Para recibir respuestas, responde SÍ si tienes 18 años o más y aceptas los términos: skippercast.com/terms.html Privacidad: skippercast.com/privacy.html La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
+    },
+    "terms_remind": {
+      "en": "In danger? Call 911. For answers, reply YES if you are 18 or older and agree to our terms: skippercast.com/terms.html Reply STOP to end all texts.",
+      "es": "¿En peligro? Llama al 911. Para recibir respuestas, responde SÍ si tienes 18 años o más y aceptas los términos: skippercast.com/terms.html Responde STOP para darte de baja."
+    },
+    "terms_minor": {
+      "en": "SkipperCast texts are only for people 18 or older, so we erased yours. In danger? Call 911. Reply FORGET ME to erase your number too, or STOP to end all texts.",
+      "es": "Los mensajes de SkipperCast son solo para personas de 18 años o más, así que borramos los tuyos. ¿En peligro? Llama al 911. Responde OLVÍDAME para borrar también tu número o STOP para darte de baja."
+    },
+    "terms_agreed": {
+      "en": "Thanks. What would you like to know about fishing?",
+      "es": "Gracias. ¿Qué quieres saber de la pesca?"
     },
     "help": {
       "en": "SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com",

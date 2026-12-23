@@ -101,6 +101,8 @@ export const advisorContacts=sqliteTable('advisor_contacts',{
   // 0023 (spec 012 check 2): how they fish, a catalog/advisor/audience-playbook.json mode id (charter, private_boat,
   // kayak, shore, pier, spear) saved by update_profile so the Friend asks once; null until they say.
   fishingMode:text('fishing_mode'),
+  // 0025 (AGE-6621): when a texter said they are 18 or older and agree to the terms, and the text that said it. Null: not yet.
+  termsAgreedAt:text('terms_agreed_at'),termsMessageId:text('terms_message_id'),
   // Inbound messages processed on messages_day (YYYY-MM-DD, America/Los_Angeles), for the OP-3 cap.
   messagesToday:integer('messages_today').notNull().default(0),messagesDay:text('messages_day'),
   lastSeenAt:text('last_seen_at').notNull(),lastErrorNoticeAt:text('last_error_notice_at'),

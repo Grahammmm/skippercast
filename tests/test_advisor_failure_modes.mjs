@@ -17,7 +17,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
 const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
-const {engineHandler} = await import('../server/advisor/engine.ts');
+const {awaitsTerms, engineHandler} = await import('../server/advisor/engine.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
@@ -49,8 +49,8 @@ const sign = (path, params, token = AUTH) => createHmac('sha1', token)
  * queue message to the consumer and says whether it was acked or retried; say() does both. `twilio(form)` and
  * `model(init)` may be replaced to fail. `handset` is what Twilio accepted, `tries` every request to it.
  */
-function line(vars = {}) {
-  const {sql, db} = advisorDatabase(), queue = [], handset = [], tries = [];
+function line(vars = {}, people = {}) {
+  const {sql, db} = advisorDatabase(people), queue = [], handset = [], tries = [];
   let accepted = 0;
   const l = {sql, db, queue, handset, tries, now: T0, broken: null, after: null, asked: 0, twilio: null, model: async () => answer('An improved clinch knot.')};
   const fetcher = async (_url, init) => {
@@ -165,6 +165,366 @@ dbTest('status callbacks that repeat or arrive in the wrong order never turn a f
     assert.deepEqual([l.out(question)[0].status, l.out(question)[0].error], ['failed', 'twilio-30003'], status);
   }
   assert.equal(l.handset.length, 1, 'a callback never sends');
+});
+
+// ---- 18 or older, and the terms ----------------------------------------------------------------
+
+// The owner's decision of 2026-12-22 (04 § Terms): nobody who texts us gets an answer, or has a photo fetched, before their YES.
+const stranger = (vars = {}) => line(vars, {agreed: false});
+const agreed = l => [l.contact().terms_agreed_at, l.contact().terms_message_id];
+/** Everything in the queue, in turn, also what those turns put back. */
+const drain = async (l, from = 0) => { for (let i = from; i < l.queue.length; i++) { assert.ok(i < 50, 'texts keep going back to the queue'); await l.run(l.queue[i]); } };
+const CLINCH = 'An improved clinch knot.', CARD = t('en', 'contact_card_link', {link: 'https://skippercast.com/contact.vcf'});
+
+dbTest('a new texter is asked once; their question waits for the YES, is answered after it, and the YES is on record', async () => {
+  const l = stranger();
+  const question = await l.text(QUESTION);
+  await l.run(question);
+  assert.deepEqual([l.handset, l.asked, agreed(l), l.row(question).intent], [[t('en', 'terms_ask')], 0, [null, null], 'terms.wait']);
+  // Anything but a yes gets the reminder, once an hour, and waits too, but an "ok" asks nothing.
+  for (const [body, said] of [['ok', [t('en', 'terms_remind')]], ['maybe later', []], ['who is this?', []]]) assert.deepEqual(await l.say(body), said, body);
+  assert.deepEqual([l.asked, agreed(l)], [0, [null, null]]);
+  l.handset.length = 0;
+  const queued = l.queue.length, yes = await l.text('Yes'), at = iso(l.now);
+  await l.run(yes);
+  assert.deepEqual([agreed(l), l.handset, l.asked], [[at, yes], [CARD], 0]);
+  assert.deepEqual(l.queue[queued + 1], question, 'the question goes back to the queue first');
+  await drain(l, queued + 1);
+  assert.deepEqual([l.handset.length, l.asked], [4, 3], 'the question and the two texts after it');
+  assert.deepEqual(l.out(question).map(r => r.body), [t('en', 'terms_ask'), CLINCH]);
+  assert.ok(l.sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE direction='in' AND status<>'done'").get().n === 0);
+  // From now on they are answered at once, and a second yes is a word like any other.
+  assert.deepEqual([await l.say(QUESTION), await l.say('yes'), agreed(l)], [[CLINCH], [CLINCH], [at, yes]]);
+});
+
+dbTest('somebody who said they are under 18 cannot agree with a later YES, only after FORGET ME', async () => {
+  const l = stranger(), minor = t('en', 'terms_minor');
+  await l.say(QUESTION);
+  assert.deepEqual(await l.say("yes I'm 16"), [minor]);
+  // They hear why a YES does not count, and in every later hour that it is only for adults and where to go in danger.
+  for (const [body, said] of [['YES', [minor]], ["I'm 27. Yes to the terms.", []], ['im 15 lol', []]]) assert.deepEqual(await l.say(body), said, body);
+  l.now += 60 * MINUTE;
+  for (const said of [[minor], []]) assert.deepEqual(await l.say('the old hull is coming apart out here'), said);
+  assert.deepEqual([agreed(l), l.asked], [[null, null], 0]);
+  // What they sent is erased, before it and after it; that they said it is kept.
+  const kept = () => l.sql.prepare("SELECT COUNT(*) n,COUNT(body) texts,COUNT(media_json) photos FROM advisor_messages WHERE direction='in'").get();
+  assert.deepEqual([{...kept()}, l.queue.length], [{n: 7, texts: 0, photos: 0}, 7]);
+  // Danger and the commands still work.
+  assert.deepEqual(await l.say('Our boat is sinking'), [emergency.en]);
+  assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
+  await l.say('FORGET ME');
+  await l.say('DELETE');
+  assert.deepEqual([await l.say(QUESTION), await l.say('YES')], [[t('en', 'terms_ask')], [CARD]]);
+  // A stopped number keeps its row, without the YES.
+  for (const body of ['STOP', 'FORGET ME']) await l.say(body);
+  assert.deepEqual([l.contact().status, ...agreed(l)], ['stopped', null, null]);
+  assert.deepEqual(await l.say('START'), [t('en', 'terms_ask')]);
+
+  // Sent before the YES and handled after it; and as the first text of all. Miles, and somebody else's age, are no such word.
+  const swapped = stranger();
+  await swapped.say(QUESTION);
+  const age = await swapped.text('I am 15'), yes = await swapped.text('yes');
+  await swapped.run(yes);
+  await swapped.run(age);
+  assert.deepEqual([agreed(swapped), swapped.handset.slice(1)], [[null, null], [minor]]);
+  // The other way round: a YES stored just before it and handled after it.
+  const behind = stranger();
+  await behind.say(QUESTION);
+  const eager = await behind.text('yes');
+  assert.deepEqual(await behind.say('im 15'), [minor]);
+  await behind.run(eager);
+  assert.deepEqual([agreed(behind), behind.handset.slice(1)], [[null, null], [minor]]);
+  // Both stored in the same millisecond, the YES handled first.
+  const at_once = stranger();
+  await at_once.say(QUESTION);
+  const said = await at_once.text('17'), eager_yes = await at_once.text('YES');
+  at_once.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(at_once.now), said);
+  await at_once.run(eager_yes);
+  assert.deepEqual(agreed(at_once), [null, null]);
+  const first = stranger();
+  assert.deepEqual(await first.say('hi im 14'), [t('en', 'terms_ask'), minor]);
+  for (const body of ['im 15 miles out of Morro Bay with my son, he is 12', 'My son, 12, wants to go. Any halibut?', "What's the rockfish limit, 10?"]) {
+    const adult = stranger();
+    await adult.say(body);
+    await adult.say('YES');
+    assert.notDeepEqual(agreed(adult), [null, null], body);
+  }
+});
+
+dbTest('the reminder goes out once an hour, once more for what sounds like a yes, and one that failed goes out with the next text', async () => {
+  const l = stranger(), remind = t('en', 'terms_remind');
+  await l.say(QUESTION);
+  l.now = Math.ceil(l.now / (60 * MINUTE)) * 60 * MINUTE + 50 * MINUTE;   // ten to the hour
+  for (const said of [[remind], [], []]) assert.deepEqual(await l.say('any bites today'), said);
+  // They would think they had agreed. Not after a no, and not without end: two of these programs could answer each other.
+  assert.deepEqual(await l.say("yes but I won't agree to the terms"), []);
+  for (const [body, said] of [['Sí?', [remind]], ['yes if its free', []], ['yes?', []]]) assert.deepEqual(await l.say(body), said, body);
+  l.now += 10 * MINUTE;
+  for (const body of ['anybody there', 'yes if its free']) assert.deepEqual(await l.say(body), [], 'the next hour by the clock, but not an hour later');
+  l.now += 50 * MINUTE;
+  l.twilio = async () => reply(429, {code: 20429, status: 429});
+  assert.deepEqual(await l.say('the stern is lower than it was'), []);
+  l.twilio = null;
+  assert.deepEqual(await l.say('hello??'), [remind]);
+  assert.deepEqual(await l.say('hello???'), []);
+  // The same text handled again says nothing twice.
+  l.now += 70 * MINUTE;
+  const from = l.handset.length, late = await l.text('yes if its free');
+  for (const attempt of [1, 2]) { await l.run(late, attempt); l.sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id=?").run(late); }
+  assert.deepEqual(l.handset.slice(from), [remind]);
+  assert.deepEqual([l.asked, l.contact().status], [0, 'active']);
+});
+
+dbTest('a YES with a question behind it is asked for again, and both are answered after a plain one', async () => {
+  const l = stranger(), first = await l.text(QUESTION);
+  await l.run(first);
+  const both = await l.text('YES. What time is low at Pillar Point on Sunday?');
+  await l.run(both);
+  assert.deepEqual([agreed(l), l.handset.slice(1), l.row(both).intent], [[null, null], [t('en', 'terms_remind')], 'terms.wait']);
+  const from = l.queue.length, yes = await l.text('YES');
+  await l.run(yes);
+  assert.deepEqual([l.contact().terms_message_id, l.queue.slice(from + 1)], [yes, [first, both]]);
+  await drain(l, from + 1);
+  assert.deepEqual([l.handset.slice(2), l.asked], [[CARD, CLINCH, CLINCH], 2]);
+});
+
+dbTest('a YES whose texts the queue refuses sends them on with the next try, and a photo with it is fetched in a second turn', async () => {
+  // The queue fails after the YES is saved: the next try sends the texts on, and each is answered once.
+  const unlucky = stranger(), waits = await unlucky.text(QUESTION);
+  await unlucky.run(waits);
+  unlucky.handset.length = 0;
+  const again = await unlucky.text('YES'), send = unlucky.env.ADVISOR_QUEUE.send;
+  unlucky.env.ADVISOR_QUEUE.send = async () => { throw Error('queue down'); };
+  assert.equal(await unlucky.run(again), 'retry');
+  unlucky.env.ADVISOR_QUEUE.send = send;
+  const next = unlucky.queue.length;
+  assert.equal(await unlucky.run(again, 2), 'ack');
+  await drain(unlucky, next);
+  assert.deepEqual([unlucky.handset, unlucky.asked], [[CARD, CLINCH], 1]);
+
+  // A photo with the YES is fetched only in that second turn.
+  const photo = stranger();
+  await photo.say('HELP');
+  photo.now += MINUTE;
+  assert.equal((await photo.post({...photo.params('yes'), NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`, MediaContentType0: 'image/jpeg'})).status, 200);
+  const shot = photo.queue.at(-1), fetched = [], fetchMediaByRef = async ref => { fetched.push(ref); throw Error('HTTP 404'); };
+  photo.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(photo.now), shot);
+  await photo.run(shot, 1, {fetchMediaByRef});
+  assert.deepEqual([photo.contact().terms_message_id, fetched.length, photo.row(shot).status], [shot, 0, 'queued']);
+  await photo.run(shot, 1, {fetchMediaByRef});
+  assert.equal(fetched.length, 1);
+});
+
+dbTest('before the YES an opt-out in other words ends the texts, and a call for help or fishing talk does not', async () => {
+  const l = stranger();
+  await l.say(QUESTION);
+  assert.deepEqual(await l.say('please stop texting me'), [t('en', 'stop_done')]);
+  assert.deepEqual([l.contact().status, await l.say('hello')], ['stopped', []]);
+  const danger = stranger();
+  await danger.say(QUESTION);
+  assert.deepEqual(await danger.say('stop texting back, kayak flipped cant get back in'), [emergency.en, t('en', 'terms_remind')]);
+  for (const text of ['Turn it off! I smell gas!', 'Fishing off the pier at Pismo tomorrow, any bite?', 'No more halibut at Pacifica?', 'Enough reminders. The guy next to me on the pier went stiff']) { danger.now += 61 * MINUTE; assert.equal((await danger.say(text)).at(-1), t('en', 'terms_remind'), text); }
+  assert.equal(danger.contact().status, 'active');
+});
+
+dbTest('texts sent together get one ask, and each its own answer after the YES', async () => {
+  for (const handled of ['at once', 'in turn']) {
+    const l = stranger(), ids = [];
+    for (let i = 0; i < 3; i++) ids.push(await l.text(QUESTION));
+    if (handled === 'at once') await Promise.all(ids.map(id => l.run(id))); else await drain(l);
+    assert.deepEqual(l.handset, [t('en', 'terms_ask')], handled);
+    await l.run(await l.text('YES'));
+    await drain(l, 4);
+    assert.deepEqual(l.handset, [t('en', 'terms_ask'), CARD, CLINCH, CLINCH, CLINCH], handled);
+  }
+});
+
+dbTest('an "ok" or "no" to the ask is no question: after the YES only what they asked is answered, with a photo it still waits', async () => {
+  const l = stranger();
+  await l.say(QUESTION);
+  for (const [body, said] of [['No', []], ['ok', [t('en', 'terms_remind')]], ['sure', []]]) assert.deepEqual(await l.say(body), said, body);
+  const from = l.queue.length, texts = l.handset.length;
+  await l.run(await l.text('YES'));
+  await drain(l, from + 1);
+  assert.deepEqual([l.handset.slice(texts), l.asked], [[CARD, CLINCH], 1]);
+  // As a first text it is no answer to anything, and one with a photo asks about the photo.
+  const first = stranger(), id = await first.text('ok');
+  await first.run(id);
+  assert.equal(first.row(id).intent, 'terms.wait');
+  first.now += MINUTE;
+  assert.equal((await first.post({...first.params('ok'), NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`, MediaContentType0: 'image/jpeg'})).status, 200);
+  const photo = first.queue.at(-1);
+  first.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(first.now), photo);
+  await first.run(photo);
+  assert.equal(first.row(photo).intent, 'terms.wait');
+});
+
+test('only people who text us are asked: not on the web chat, in an Instagram DM or under a comment', () => {
+  const who = {phone_enc: null, web_session: null, ig_sid: null, terms_agreed_at: null};
+  for (const [contact, channel, asks] of [[{phone_enc: 'x'}, 'sms', true], [{phone_enc: 'x'}, 'imessage', true], [{phone_enc: 'x', terms_agreed_at: iso(T0)}, 'sms', false], [{web_session: 's'}, 'web', false],
+    [{phone_enc: 'x', web_session: 's'}, 'web', false], [{ig_sid: 'i'}, 'instagram_dm', false], [{ig_sid: 'i'}, 'instagram_comment', false]])
+    assert.equal(awaitsTerms({...who, ...contact}, {channel}), asks, `${channel} ${JSON.stringify(contact)}`);
+});
+
+dbTest('without a YES the commands and the 911 text work, nothing else does, and none of them counts as one', async () => {
+  const l = stranger();
+  assert.deepEqual(await l.say('HELP'), [t('en', 'terms_ask'), t('en', 'help')]);
+  // Help first: the clear cases get the advice alone, a possible one the reminder after it.
+  for (const [body, after] of [['we are taking on water off point buchon', []], ['someone is yelling for help', [t('en', 'terms_remind')]]]) {
+    const [advice, ...rest] = await l.say(body);
+    assert.match(advice, /^If you're in immediate danger, call 911 now\./, body);
+    assert.deepEqual(rest, after, body);
+  }
+  assert.deepEqual(await l.say('send me a link'), [], 'one reminder an hour');
+  assert.deepEqual(await l.say('START'), [t('en', 'terms_ask')]);
+  assert.deepEqual(await l.say('stop texting me'), [t('en', 'stop_done')]);
+  assert.deepEqual(await l.say(QUESTION), []);
+  assert.deepEqual(await l.say('YES'), [t('en', 'terms_ask')], 'after a STOP it turns the texts back on, and no more');
+  assert.deepEqual([l.contact().status, agreed(l), l.asked], ['active', [null, null], 0]);
+  assert.deepEqual(await l.say('forget me'), [t('en', 'forget_ask')]);
+  assert.deepEqual(await l.say('DELETE'), [t('en', 'forget_done')]);
+  // A yes before we asked, from a new person, is not one either; nor is it a question to answer later.
+  assert.deepEqual(await l.say('YES'), [t('en', 'terms_ask')]);
+  assert.deepEqual(agreed(l), [null, null]);
+  assert.deepEqual(await l.say('YES'), [t('en', 'terms_agreed'), CARD]);
+  assert.ok(agreed(l)[0]);
+});
+
+dbTest('an ask that never went out is sent again, and a yes to nothing is no agreement', async () => {
+  const l = stranger();
+  l.twilio = async () => reply(429, {code: 20429, status: 429});
+  assert.deepEqual(await l.say(QUESTION), []);
+  l.twilio = null;
+  assert.deepEqual(await l.say('yes'), [t('en', 'terms_ask')], 'they never saw the question');
+  assert.deepEqual(agreed(l), [null, null]);
+
+  // Someone who was answered before there was an ask (an old test, an invitation) is asked too, and their YES then counts.
+  const old = stranger();
+  await old.say('HELP');
+  old.sql.prepare("DELETE FROM advisor_messages WHERE direction='out'").run();
+  old.handset.length = 0;
+  assert.deepEqual(await old.say(QUESTION), [t('en', 'terms_ask')]);
+  await old.say('yes');
+  assert.ok(agreed(old)[0]);
+});
+
+dbTest('a photo is fetched only after the YES, and a question a day old is not answered then', async () => {
+  const l = stranger(), fetched = [], over = {fetchMediaByRef: async ref => { fetched.push(ref); return new Response('gone', {status: 404}); }, mediaRetries: 0};
+  l.now += MINUTE;
+  assert.equal((await l.post({...l.params(''), NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`, MediaContentType0: 'image/jpeg'})).status, 200);
+  const photo = l.queue.at(-1);
+  l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(l.now), photo);
+  await l.run(photo, 1, over);
+  assert.deepEqual([fetched.length, l.handset], [0, [t('en', 'terms_ask')]]);
+  await l.run(await l.text('yes'), 1, over);
+  assert.deepEqual([fetched.length, l.queue.at(-1)], [0, photo]);
+  await l.run(photo, 1, over);
+  assert.equal(fetched.length, 1);
+
+  const late = stranger();
+  await late.say(QUESTION);
+  late.now += 25 * 60 * MINUTE;
+  assert.deepEqual(await late.say('yes'), [t('en', 'terms_agreed'), CARD]);
+  assert.deepEqual([late.queue.length, late.asked], [2, 0]);
+  // A photo beside the YES is their question, so they are not asked for one.
+  const both = stranger();
+  await both.say(QUESTION);
+  both.now += 25 * 60 * MINUTE;
+  await both.post({...both.params('yes'), NumMedia: '1', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM2/Media/ME2`, MediaContentType0: 'image/jpeg'});
+  const shown = both.queue.at(-1);
+  both.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(both.now), shown);
+  await both.run(shown, 1, over);
+  assert.deepEqual([both.handset.slice(1), both.queue.slice(1), fetched.length], [[CARD], [shown, shown], 1]);
+  await both.run(shown, 1, over);
+  assert.equal(fetched.length, 2);
+});
+
+dbTest('a YES counts only when the ask was out before it, and one from before the record answers nothing we asked since', async () => {
+  // The ask is still on its way to Twilio when they write YES on their own account.
+  const l = stranger(), question = await l.text(QUESTION);
+  let early;
+  l.twilio = async () => {
+    l.twilio = null;
+    l.sql.prepare("UPDATE advisor_messages SET sent_at=? WHERE status='sending'").run(iso(l.now));   // the hand-over is stamped with the real clock
+    early = await l.text('YES');
+    await l.run(early);
+  };
+  await l.run(question);
+  assert.deepEqual([agreed(l), l.row(early).intent, l.handset], [[null, null], 'terms.ask', [t('en', 'terms_ask')]]);
+  // The same YES, handled only once the ask is out: it was written before that, so it does not answer it. The next one does.
+  const slow = stranger(), first = await slow.text(QUESTION);
+  slow.twilio = async () => { slow.twilio = null; early = await slow.text('YES'); slow.now += MINUTE; };
+  await slow.run(first);
+  await slow.run(early);
+  assert.deepEqual([agreed(slow), slow.row(early).intent, slow.handset], [[null, null], 'terms.ask', [t('en', 'terms_ask')]]);
+  await slow.say('YES');
+  assert.ok(agreed(slow)[0]);
+  // Held while the relay is down: they have not seen it either.
+  l.sql.prepare("UPDATE advisor_messages SET status='held',sent_at=NULL WHERE direction='out'").run();
+  await l.say('yes');
+  assert.deepEqual(agreed(l), [null, null]);
+  l.sql.prepare("UPDATE advisor_messages SET status='sent',sent_at=? WHERE direction='out'").run(iso(l.now));
+
+  // Two YES texts at once: the one saved first stays on record, and the question is answered once.
+  const twice = stranger();
+  await twice.say(QUESTION);
+  const a = await twice.text('YES'), b = await twice.text('YES'), before = twice.queue.length;
+  twice.after = async q => { if (q.startsWith('SELECT * FROM advisor_contacts')) { twice.after = null; await twice.run(b); } };
+  await twice.run(a);
+  assert.equal(agreed(twice)[1], b);
+  await drain(twice, before);
+  assert.equal(twice.handset.filter(body => body === CLINCH).length, 1);
+
+  // Two YES texts, the newer one handled first. By the time the older one is, we have asked them something else.
+  const older = await l.text('YES'), newer = await l.text('YES');
+  await l.run(newer);
+  assert.equal(agreed(l)[1], newer);
+  l.handset.length = 0;
+  const asked = l.asked;
+  await l.run(older);
+  assert.deepEqual([l.row(older).status, l.row(older).intent, l.handset, l.asked - asked], ['done', 'terms.ask', [], 0]);
+});
+
+dbTest('a question just inside its day is still answered when the queue refuses it once and the retry comes later', async () => {
+  const l = stranger(), question = await l.text(QUESTION);
+  await l.run(question);
+  l.now += 24 * 60 * MINUTE - 2 * MINUTE;
+  const yes = await l.text('YES'), from = l.queue.length, send = l.env.ADVISOR_QUEUE.send;
+  l.env.ADVISOR_QUEUE.send = async () => { throw Error('Queue send failed'); };
+  assert.equal(await l.run(yes), 'retry');
+  l.env.ADVISOR_QUEUE.send = send;
+  l.now += 5 * MINUTE;
+  assert.equal(await l.run(yes, 2), 'ack');
+  await drain(l, from);
+  assert.deepEqual([l.handset.at(-1), l.row(question).status], [CLINCH, 'done']);
+});
+
+// The queue keeps no order and a turn can stop anywhere: the record is saved, and each question answered, exactly once.
+dbTest('a YES handled at any step of a waiting question, or that fails at any step itself, leaves the question answered once', async () => {
+  const ready = async () => { const l = stranger(); await l.say('HELP'); l.handset.length = 0; return l; };
+  let steps = 0;
+  for (let step = 0; ; step++) {
+    const l = await ready(), question = await l.text(QUESTION), yes = await l.text('YES'), from = l.queue.length;
+    let n = 0;
+    l.after = async () => { if (n++ === step) { l.after = null; await l.run(yes); } };
+    await l.run(question);
+    if (l.after) { steps = step; break; }
+    await drain(l, from);
+    assert.deepEqual([l.handset.filter(b => b === CLINCH).length, l.row(question).status, agreed(l)[1]], [1, 'done', yes], `after step ${step}`);
+  }
+  assert.ok(steps > 8, `${steps} steps`);
+
+  for (const broken of [/SET terms_agreed_at/, /intent='terms\.wait'/, /INSERT INTO advisor_messages/, /SET status='done'/, 'queue']) {
+    const l = await ready(), question = await l.text(QUESTION);
+    await l.run(question);
+    const yes = await l.text('YES'), from = l.queue.length, send = l.env.ADVISOR_QUEUE.send;
+    if (broken === 'queue') l.env.ADVISOR_QUEUE.send = async () => { throw Error('Queue send failed'); }; else l.broken = broken;
+    assert.equal(await l.run(yes), 'retry', String(broken));
+    l.env.ADVISOR_QUEUE.send = send; l.broken = null;
+    assert.equal(await l.run(yes, 2), 'ack', String(broken));
+    await drain(l, from);
+    assert.deepEqual([l.handset.filter(b => b === CLINCH).length, l.handset.filter(b => b === CARD).length, agreed(l)[1]], [1, 1, yes], String(broken));
+  }
 });
 
 // ---- the provider fails ---------------------------------------------------------------------

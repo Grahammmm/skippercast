@@ -231,6 +231,34 @@ test('commands table: every 04 word in en and es, exact match after trim and low
   assert.ok(Object.keys(COMMANDS).length >= 25);
 });
 
+test('only a plain yes agrees to the terms; whatever else a text says or asks, the person is asked again', async () => {
+  const {agrees, nearlyAgrees} = await import('../server/advisor/terms.ts');
+  const yes = ['YES', 'Yes!', 'Y', 'yep', 'Yeah', 'YESSS', 'Yes please', 'yes thank you', 'Yes sir', 'ok yes', 'Yes, I agree', 'Yes I do', 'yes I am', 'Yes of course', "yes I'm over 18", "Yes, I'm at least 18", 'Yes I am 18 or older and agree to your terms', 'I agree', 'agreed', 'yes 45', 'yes 18+', '\u201cYES\u201d', 'yes \u{1F91D}', 'Yes to both', 'yes. Thanks',
+    "I'm 27. Yes to the terms.", "Yep I'm old enough & I accept", "I'm over 21 and I agree to the terms", 'SÍ', 'si, gracias', 'Sí, claro', 'Sí, estoy de acuerdo', 'soy mayor de edad y acepto los términos'];
+  const no = ['', 'ok', 'sure', '18', 'I am 18', 'yesterday', 'start', 'yes or no', 'yeah no', "yeah I'm good", "y'all got halibut?", 'y not', 'si hay pescado', 'si puedo', 'yes \u274C', 'yes \u672A\u6210\u5E74', 'Ya, gracias', 'ya por favor', 'ya',
+    // A question, whatever it is about: nobody can list the ones that hold a doubt.
+    'yes?', 'Yes. ?', '¿Sí?', 'yes\uFF1F', 'yes ok?', 'I agree?', 'do I agree', 'yes do i', 'yes is this ok', 'Yes. What is this?', 'yes how old do I have to be', 'Yes. Is 17 ok?', 'yes can i ask my dad', 'yes can i think about it', 'yes is there a way to read it first', 'Is it free? Yes then', 'YES. What time is low at Pillar Point on Sunday?', 'yes what is biting', 'Sí, ¿hay halibut en Avila?',
+    // A child, or somebody else's yes.
+    'yes I am 16', 'Yes. 16', 'yes, 17 here', "Yes. I'm fifteen", 'yes almost 18', 'yes in 2 months', 'yes in 20 years', 'yes for my son', 'my wife said yes', 'Yes, my mom said ok', 'yes my dad is 45',
+    // Half of it, a condition, a doubt, or taken back.
+    'yes to 18', 'Yes to over 18', 'yes to the policy', 'yes all 22 of them', 'yeah that 18 or this 20', 'Yes to 18, no to the terms', 'I agree to the privacy policy', 'yes to privacy', 'yes to the first part', 'yes if its free', 'yes once I read them', 'yes when I get home', 'yes i can wait', 'Yes. Just kidding', 'yes. no', 'yes\nactually wait', 'Yes. Not really', 'Yes of course not', 'I agree to nothing', 'I agree that the terms need work', 'yes wrong number', 'yes leave me alone',
+    // Clear to a person, but in more words than the rule reads: one more text asks them for the word.
+    'I am 68 years old and agree to the terms, thanks captain', 'Yes to the whole thing', "I'm 42 and fine with the terms", 'no problem, yes', 'Yes. Heading out of Morro Bay tomorrow'];
+  for (const text of yes) assert.equal(agrees(text), true, text);
+  for (const text of no) assert.equal(agrees(text), false, text);
+  for (const text of ['yes if its free', 'Yes to the whole thing', "I'm 42 and fine with the terms", 'yes what is biting', 'YES?', 'Sí?', 'Sí, claro?', 'ya']) assert.equal(nearlyAgrees(text), true, text);
+  for (const text of ['what is biting', 'yeah no', "I don't agree", 'si hay pescado', 'Ya, gracias', 'no thanks']) assert.equal(nearlyAgrees(text), false, text);
+});
+
+test('which texts say that the person is under 18', async () => {
+  const {saysUnder18} = await import('../server/advisor/terms.ts');
+  for (const text of ["I'm 15", 'im 16 years old', 'yes I am 16', 'Yes. I am only 17', "hi, i'm 14 and I want to fish", '15 yo here', 'I am under 18', "I'm not 18 yet", 'im a minor', 'Im fifteen', 'tengo 15 años', 'soy menor de edad',
+    '17', 'no, 15', '17 rn', "I'm 17 rn", "I'm 17 and a half", "I'm 16 going on 17", 'not 18 yet sorry', 'not quite 18', 'almost 18', "I'll be 18 in June", 'turning 18 next week', "I'm 18 in two weeks", "I'm in 8th grade", 'im a sixth grader', 'Yes. Is 17 ok?', "what if I'm 16?", 'Tengo 16', 'no, tengo dieciséis', 'no tengo 18', 'cumplo 18 en junio', 'im 17 til august', 'Almost 16 and yes to the terms!', "Where do I put that I'm thirteen?", "I'm only 14 is that ok", "i'm 12 can i still use it", 'im a freshman in high school', '17 but my dad fishes', 'Hi. 9 years old', "I'm 9 years old", "No, I'm 9"]) assert.equal(saysUnder18(text), true, text);
+  for (const text of ["I'm 18", 'im 27', "I'm 15 miles out", 'im 12 miles off avila', 'im 17 and a half miles out', '17 and a half miles', 'my son is 15', 'my 12 year old wants to come', "I'm under the bridge", '5', '15 and gusting', 'under 18 inches', 'not 18 feet', "I'll be 18 miles out", 'we have 12 people', 'tengo 15 pescados', "I'm not sure", 'my daughter is turning 18', '15 but windy', 'almost 15 feet', "where I'm 12 miles out", "I'm a first grade teacher", "I'm in high school", "I'm not 18, I'm 45", 'not 17', 'is 15 knots ok', 'no tengo carnada', 'YES', '',
+    "What's the rockfish limit, 10?", 'My son, 12, wants to go. Any halibut?', 'Halibut is 22 inches, not 18, right?', '10 years and still no halibut from this pier', "I'm 3 so far, what is the limit?", "I'm 4, limit is 10?", "I'm 12 and 3 to go", "I'm 12 so far",
+    'Tengo 12 y quiero saber si puedo sacar más', 'He is 9 years old, does he need a license?', 'Two rods. 9 years old, both of them']) assert.equal(saysUnder18(text), false, text);
+});
+
 test('an opt-out in other words is STOP; fishing talk, photo consent and questions with the same words are not', () => {
   const optOut = {
     en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
@@ -252,7 +280,7 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
     'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '¿Alto?', '']) assert.equal(parseCommand(text), null, text);
 });
 
-test('a clear opt-out inside a longer message is STOP; the same words refused, about someone else, or about part of the texts are not', () => {
+test('a clear opt-out inside a longer message is STOP; the same words refused, about someone else, or about part of the texts are not', async () => {
   const optOut = {
     en: ['My trip is over so please stop. Thanks!', 'I never signed up. Please stop', 'Too many texts, please stop', 'I want to stop getting these messages', 'I no longer wish to receive messages from you',
       'These texts have to stop!!', 'make the texts stop', 'I revoke my consent to be texted', 'We moved to Ohio, just leave me alone', 'you can stop texting me now, season is over', 'If you dont stop texting me im calling my lawyer',
@@ -300,7 +328,9 @@ test('a clear opt-out inside a longer message is STOP; the same words refused, a
   const asked = ['Checked my phone. No messages. Send it again', 'how do I stop texts?', 'what happens if I unsubscribe?', 'did my texts stop?', 'should I stop texting you counts?', 'no texts yesterday?', 'I got no more texts from you yesterday, what happened?', 'My phone died. No messages came through. What was the count?'];
   for (const text of [...refused, ...others, ...partly, ...fishing, ...help, ...asked]) assert.equal(parseCommand(text), null, text);
   // It runs on every stored text, before anything else: long and repetitive input must stay cheap.
+  const {agrees, saysUnder18} = await import('../server/advisor/terms.ts');
   const started = performance.now();
+  for (const part of ['yes ', 'im 18 ', 'im ', 'not ', 'only just ', 'the terms ', 'yes. ', 'what is ', 'no more ', 'dont want to ', 'my dad ', 'in a few ', '1 ', '..', ' - ']) for (const read of [agrees, saysUnder18]) read(part.repeat(Math.ceil(4000 / part.length)));
   for (const part of ['stop sending me any all more of these ', 'take me off of all the any every ', 'I dont want you to stop texting me ', 'please ', ', ', 'dont ', 'stop. ', 'never send me any more ', 'any more ', 'dont want to stop ', '\n', '\n-', '-', '\nAb Cd ', "Ab'"])
     for (const lead of ['', 'never send me ', 'I dont want ', 'take me off '])
       parseCommand(lead + part.repeat(Math.ceil(4000 / part.length)) + 'fish counts');

@@ -284,7 +284,7 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP
   // that landed after the caller read the contact still counts.
   statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
-    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
+    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,terms_agreed_at=NULL,terms_message_id=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
     WHERE id=?`).bind(randomId(), at, at, at, id));
   const changes = await eraseBatch(db, id, statements);
   const n = (i: number) => changes[i] ?? 0;

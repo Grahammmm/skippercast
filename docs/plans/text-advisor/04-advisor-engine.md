@@ -38,7 +38,7 @@ Exact-match commands after trimming and lower-casing, in any language listed:
 | Input | Action |
 | --- | --- |
 | `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911." (es: "SkipperCast: te diste de baja…") |
-| `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome |
+| `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome, or the terms ask (§ Terms) |
 | `help`, `ayuda`, `?` | the help text (what you can ask, message frequency and rates, STOP, "forget me", link) |
 | `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure. When stopped: run it at once and send nothing (02) |
 | `send me my data`, `export`, `mis datos` | export action |
@@ -338,7 +338,22 @@ and the web chat route). Where the code differs from the text above:
   mixed text); `null` keeps the stored language. A message in a `¿`/`¡`/`ñ`
   with one Spanish word and no English one also counts as Spanish. A Spanish
   command (`alto`, `ayuda`, …) is answered in Spanish.
-- **Welcome.** The first reply to someone new who texts us starts with the welcome. Its outbound row has one id per
+- **Terms** (AGE-6621, the owner's decision of 2026-12-22). Nobody who texts us gets an answer, a model call or a photo
+  fetched before they reply YES to "18 or older, and agree to our terms". The ask (`terms_ask`) takes the place of the first
+  welcome and goes out once per person. A later text that is not a yes gets `terms_remind`, once an hour (key
+  `terms.<hour>`, one id per person) and once more within an hour if it sounds like a yes, and a "no" gets nothing; one stored before the ask went out gets nothing more. A YES counts only
+  if the ask was out before it. `terms.ts` is strict: a yes and nothing but words that confirm it ("Yes, I'm over 18").
+  Anything more, a question too ("YES. What time is low tide?"), is asked again, because a missed yes costs one text and a wrong one is no agreement. "ok" is none.
+  Someone who says they are under 18 (`saysUnder18`) gets `terms_minor`, as often as the reminder, and what they sent is erased (intent
+  `terms.minor`, body and media links null). No later YES from that number counts until FORGET ME. Without "I'm", a number is an age only
+  as the whole text ("17"): "My son, 12, wants to go" and "What's the limit, 10?" come from adults.
+  A YES with a photo goes back to the queue too and is answered in its next turn. Opt-outs in other words are read as they are later
+  (`opt-out.ts`); one it misses gets the reminder, which names STOP. STOP, START, HELP, FORGET ME, the data export, the safety advice and the 911 text work without
+  it. Before the YES no model reads a call for help that the word list misses, so both texts name 911.
+  What they sent waits with intent `terms.wait`; an "ok" or "no" to the ask does not. The YES saves its time and message id on the contact and puts the texts of
+  the last 24 hours back in the queue; each gets a normal turn, photos included. With none waiting, `terms_agreed` says they
+  can ask. The web chat and Instagram do not ask here.
+- **Welcome.** The first reply to someone new who texts us starts with the welcome (the ask above, until they agree). Its outbound row has one id per
   person (02 § advisor_messages), so of several turns at once only one sends it and the others wait for it. A failed one
   goes out with the next answer, and so does one that is still held once the relay is back. While it is held or on its way,
   the answers behind it are held too (`welcome-first`), and the cron sends it before them. Held again after a refusal, it keeps

@@ -56,6 +56,8 @@ export interface AdvisorContactRow {
   ig_sid?: string | null;   // 0011 (TA-S0): Instagram-scoped user id of a DM contact (TA-S6)
   source_post_id?: string | null;   // 0012 (TA-S7): the post a per-post link's first message came from
   fishing_mode?: string | null;     // 0023 (spec 012): an audience-playbook.json mode id, saved once by update_profile
+  terms_agreed_at?: string | null;  // 0025 (AGE-6621): when they said they are 18 or older and agree to the terms
+  terms_message_id?: string | null; // 0025 (AGE-6621): the text that said it
 }
 
 /** The subkeys HKDF derives from ADVISOR_PHONE_KEY (02 § advisor_contacts). Non-extractable. */
@@ -98,7 +100,7 @@ export type ReviewKind = 'media' | 'report' | 'post' | 'skipper' | 'conversation
  * applier in the consumer.
  */
 /** AGE-6621: a text sent under its own name, not its place in the list: once per message, or with perContact once per person, ever. */
-export interface OwnKey {key?: 'welcome' | 'card' | 'danger'; perContact?: boolean}   // danger: the 911 text, before any answer (consumer.ts sayDanger)
+export interface OwnKey {key?: 'welcome' | 'card' | 'danger' | `terms.${string}`; perContact?: boolean}   // danger: the 911 text, before any answer (consumer.ts sayDanger); terms.<hour>, terms.minor.<hour>: that hour's reminder
 export type Action =
   | {type: 'send_text'; text: string; chunkIndex?: number} & OwnKey   // chunkIndex: position after splitForChannel (TA-C1)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
@@ -107,6 +109,7 @@ export type Action =
   | {type: 'log'; event: string; fields?: Record<string, unknown>}
   // TA-E1: the engine's commands and flows (04 § stage 1, 02 § retention and deletion, 03 § web linking, 08 § text admin).
   | {type: 'set_status'; status: 'stopped' | 'active'}               // STOP / START through contacts.ts applyStop / applyStart
+  | {type: 'agree'; language: Language; more: boolean}                // 18+ and the terms (AGE-6621): the record, then the texts that waited for it
   | {type: 'forget'; language: Language}                              // send the confirmation (not to a stopped contact), then forgetContact
   | {type: 'export'; language: Language}                              // exportContact -> R2 -> a signed 24 h link by text
   | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string} & OwnKey  // inlineBytes: base64
