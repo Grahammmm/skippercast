@@ -220,7 +220,7 @@ function withoutBoat(text: string | null, words: ReturnType<typeof finder>, whol
 }
 
 /** What finds the boat in the tables. The jobs 'held-records' and 'edited-texts' keep it, and only while such a record or text still holds the boat. */
-interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; regions: string[]; longer?: string[]}
+interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; regions: string[]}
 interface Plan {who: Identity; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; naming: string[]; saying: string[]; radios: string[]; unsure: string[]; stays: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
 
 /** Whether a row of the registry is the listed boat: its own id says so, else its numbers and its name. The erase and the sweep ask here. */
@@ -300,7 +300,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise
   const numbers = [...V, ...M, ...B, ...boats.flatMap(b => [b.uscg_doc, b.state_reg, b.hull_id, b.call_sign])].filter((v): v is string => !!v && !having.has(v)), passed = finder([], [], [...having.keys()]);
   const exact = [...numbers, ...advisor.map(a => a.instagram?.replace(/^@/, '') ?? '')], spelled = (ns: readonly string[]): string[] => [...ns, ...ns.map(n => J(n).slice(1, -1))], words = [...exact, ...having.keys(), ...spelled(names)];
   const olds = await all<{vessel_id: string; alias: string; alias_norm: string}>(db, `SELECT vessel_id,alias,alias_norm FROM fleet_aliases WHERE NOT ${vessel().sql}`, J(V));
-  const longer = [...who.longer ?? [], ...others.flatMap(v => [v.name, v.slug, v.name_norm]), ...olds.flatMap(a => [a.alias, a.alias_norm]),
+  const longer = [...others.flatMap(v => [v.name, v.slug, v.name_norm]), ...olds.flatMap(a => [a.alias, a.alias_norm]),
     ...(await all<{id: string; name: string; slug: string}>(db, 'SELECT id,name,slug FROM fleet_operators')).filter(o => !lone.includes(o.id)).flatMap(o => [o.name, o.slug])];
   const named = finder(spelled(names), longer, exact);
   // A boat with the same name says that name for itself: in its rows only the other names and the numbers count.
@@ -737,7 +737,7 @@ const SPOKEN: readonly {table: string; key?: string; columns: readonly string[];
  * restore, one where the words may be something else.
  */
 async function strayNames(db: D1Database, list: DoNotCollect, now: string, hidden: ReadonlySet<string>, restored: boolean, stays: readonly string[]): Promise<number> {
-  const names = new Set<string>(), numbers = new Set<string>(), longer = new Set<string>(), unsure = new Set<string>(), read = new Map<string, Spot[]>(), id = randomId();
+  const names = new Set<string>(), numbers = new Set<string>(), unsure = new Set<string>(), read = new Map<string, Spot[]>(), id = randomId();
   for (const {table, key = 'id', columns, only = '1'} of restored ? SPOKEN : SPOKEN.slice(0, 1)) for (let after = 0; ;) {
     const rows = await all<{r: number; k: string} & Record<string, string | null>>(db, `SELECT rowid AS r,${key} AS k,${columns.join(',')} FROM ${table} WHERE rowid>? AND ${only} ORDER BY rowid LIMIT 500`, after);
     for (const row of rows) for (const text of new Set(columns.flatMap(c => values(parse(row[c]!)).split('\n')))) {
@@ -745,7 +745,7 @@ async function strayNames(db: D1Database, list: DoNotCollect, now: string, hidde
       if (!read.has(text)) read.set(text, await list.found(text));
       for (const spot of read.get(text)!) {
         if (hidden.has(spot.subject)) continue;
-        if (spot.sure) (spot.number ? numbers : names).add(spot.word); else { longer.add(spot.word); if (!spot.other) unsure.add(`${table} ${row.k}`); }
+        if (spot.sure) (spot.number ? numbers : names).add(spot.word); else if (!spot.other) unsure.add(`${table} ${row.k}`);
       }
     }
     if (rows.length < 500) break;
@@ -757,8 +757,8 @@ async function strayNames(db: D1Database, list: DoNotCollect, now: string, hidde
   const said = (...stores: string[]): boolean => open.some(j => { if (!stores.includes(j.store)) return false; const all = j.detail_json!.toLowerCase(); return [...names, ...numbers].every(n => all.includes(J(n).slice(1, -1).toLowerCase())); });
   let removed = 0;
   if ((names.size || numbers.size) && (restored || !said('held-records', 'edited-texts'))) {
-    const who: Identity = {boats: [], aliases: [...names].sort().map(n => ({alias: n, alias_norm: normal('name', n)})), advisor: [], mmsis: [...numbers].sort(), regions: [], longer: [...longer].sort()};
-    const left = await clearAgain(db, who, id, now, line);
+    const who: Identity = {boats: [], aliases: [...names].sort().map(n => ({alias: n, alias_norm: normal('name', n)})), advisor: [], mmsis: [...numbers].sort(), regions: []};
+    const left = await clearAgain(db, who, id, now, list, line);   // the whole list: after a restore the database's own is not whole yet
     removed = left.removed;
     for (const [store, n] of [['held-records', left.held], ['edited-texts', left.edited]] as const) if (n && !said(store)) await db.batch([line, openJob(db, id, store, who, now)]);
   }
@@ -776,15 +776,15 @@ const TRIES = 3;
  * What others' rows still say about a boat that is gone, for a job that kept who it was: everything that is under no demand is cleared.
  * A text that somebody changes in between is read again, a few times. `edited`: how many still name the boat after that.
  */
-async function clearAgain(db: D1Database, who: Identity, erasure: string, now: string, line?: D1PreparedStatement): Promise<{removed: number; held: number; edited: number}> {
+async function clearAgain(db: D1Database, who: Identity, erasure: string, now: string, list: DoNotCollect, line?: D1PreparedStatement): Promise<{removed: number; held: number; edited: number}> {
   let removed = 0;
   for (let n = 1; ; n++) {
-    const p = await build(db, who, await loadList(db)), more = Object.entries(storageJobs({...p, radios: [], unsure: [], stays: []}));
+    const p = await build(db, who, list), more = Object.entries(storageJobs({...p, radios: [], unsure: [], stays: []}));
     const results = await db.batch([...p.steps.map(step => { const may = free(step); return db.prepare(`${change(step)} WHERE ${may.sql}`).bind(...step.args ?? [], ...may.args); }),
       // Not the radios, the unsure texts and what stays: a person was asked about them once, when the boat was erased.
       ...(line && more.length ? [line] : []), ...more.map(([store, detail]) => openJob(db, erasure, store, detail, now))]);
     removed += results.slice(0, p.steps.length).reduce((sum, r) => sum + Number(r.meta.changes ?? 0), 0);
-    const again = await build(db, who, await loadList(db));
+    const again = await build(db, who, list);
     let edited = 0;
     for (const step of again.steps.filter(s => s.newer)) { const may = free(step); edited += (await all<{n: number}>(db, `SELECT COUNT(*) AS n FROM ${step.table} WHERE ${may.sql}`, ...may.args))[0]!.n; }
     if (!edited || n === TRIES) return {removed, held: await heldRecords(db, again), edited};
@@ -817,7 +817,7 @@ export async function settle(env: Env, now: string): Promise<{open: number; over
     }
     // What is no longer under a demand is cleared now, and a text that was edited during the erase is read again. The rest goes on waiting.
     if (job.store === 'held-records' || job.store === 'edited-texts') {
-      const {removed, held, edited} = await clearAgain(db, JSON.parse(job.detail_json!) as Identity, job.erasure_id, now), other = job.store === 'held-records' ? edited && 'edited-texts' : held && 'held-records';
+      const {removed, held, edited} = await clearAgain(db, JSON.parse(job.detail_json!) as Identity, job.erasure_id, now, await loadList(db)), other = job.store === 'held-records' ? edited && 'edited-texts' : held && 'held-records';
       await db.batch([...(other ? [openJob(db, job.erasure_id, other, JSON.parse(job.detail_json!), now)] : []), ...((job.store === 'held-records' ? held : edited) ? [] : [receipt(db, job.erasure_id, job.store, removed, now)])]);
     }
   }

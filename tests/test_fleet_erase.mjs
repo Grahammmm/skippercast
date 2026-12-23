@@ -760,9 +760,10 @@ test('fourth review, 1: a radio of no boat goes by what its row says, the same i
 });
 
 test('fourth review, sibling: a state registration that passed, or a name alone, erases no other boat, at once or at a later cron', {skip}, async () => {
-  const {sql, db, bucket} = setup(), e = env(db, bucket), ids = () => sql.prepare('SELECT id FROM fleet_vessels').all().map(r => r.id).sort(), C = id32('c'), D = id32('d'), F = id32('f');
+  const {sql, db, bucket} = setup(), e = env(db, bucket), ids = () => sql.prepare('SELECT id FROM fleet_vessels').all().map(r => r.id).sort(), C = id32('c'), D = id32('d'), F = id32('f'), N = id32('n');
   boat(sql, C, 'Third Boat', {uscg_doc: '9900333', state_reg: A.reg}); boat(sql, D, A.name, {slug: 'sea-example-3'}); boat(sql, F, 'Fourth Boat', {state_reg: A.reg});
-  await erase(e); assert.deepEqual(ids(), [B.id, C, D, F].sort()); assert.deepEqual(await line(db, 'unsure-rows'), [C, F].map(v => `fleet_vessels ${v}`).sort());
+  boat(sql, N, A.name, {slug: 'sea-example-4', uscg_doc: '9900777', state_reg: A.reg});   // the same name, and a document number of its own
+  await erase(e); assert.deepEqual(ids(), [B.id, C, D, F, N].sort()); assert.deepEqual(await line(db, 'unsure-rows'), [C, F, N].map(v => `fleet_vessels ${v}`).sort());
   // The registration passes later: it is on the list then. What a run sends about such a boat teaches the list nothing.
   const late = setup(), l = env(late.db, late.bucket), left = () => late.sql.prepare('SELECT id FROM fleet_vessels').all().map(r => r.id).sort(); await erase(l);
   boat(late.sql, C, 'Third Boat', {uscg_doc: '9900333', state_reg: A.reg}); boat(late.sql, D, A.name, {slug: 'sea-example-3'}); await eraseCron(l, Date.parse(NOW)); assert.deepEqual(left(), [B.id, C, D].sort());

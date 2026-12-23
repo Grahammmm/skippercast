@@ -608,7 +608,7 @@ def _sheets(ais: Path, listed: DoNotCollect) -> Callable[[Mapping[str, Any]], st
             read(path)
         at, source = str(sheet.get("departed_at")), str(sheet.get("source"))
         found = next((said for mmsi, said in radios.items() if id32(mmsi, at, source) == sheet["trip_id"]), None) if _ISO.fullmatch(at) else None
-        return "ask" if found is None or len(found) > 1 else next(iter(found), "other") if not found & {"mixed"} else "ask"
+        return "ask" if found is None or len(found) > 1 else next(iter(found), "other")
     return whose
 
 
