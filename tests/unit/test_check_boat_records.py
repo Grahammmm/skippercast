@@ -1,12 +1,9 @@
 """K-17: the boat record scan catches a row in each kind of file and leaves names alone, landings and survey vessels."""
-import importlib.util
 import json
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('check_boat_records', ROOT / 'scripts/check_boat_records.py')
-scan = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(scan)
+from scripts import check_boat_records as scan
+from tests._support import ROOT
+
 # A real listed name, read at run time so this file holds none.
 BOAT = json.loads((ROOT / scan.LIST).read_text(encoding='utf-8'))[1]['name']
 NAMES = scan.Names([BOAT])
