@@ -53,8 +53,8 @@ async function pack(land) {
 async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 13, setup = '', spanish = false, online = true, later} = {}) {
   const box = {isConnected: true, innerHTML: '', addEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => []};
   const heard = {};
-  const page = {location: {hash: `#coast:olde-port-beach:${mode}:${day}:${slot}` + (setup && ':reef-fish:' + setup)}, navigator: {onLine: online}, window: {scrollTo() {}},
-    document: {body: {}}, fetch: async () => { throw Error('offline'); }, addEventListener: (type, run) => { heard[type] = run; }};
+  const page = {location: {hash: `#coast:olde-port-beach:${mode}:${day}:${slot}` + (setup && ':reef-fish:' + setup)}, navigator: {onLine: online}, window: {scrollTo() {}, scrollBy() {}, addEventListener() {}},
+    document: {body: {}, createElement: () => ({innerHTML: '', content: {children: []}})}, fetch: async () => { throw Error('offline'); }, addEventListener: (type, run) => { heard[type] = run; }};
   const held = Object.keys(page).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]), {name, text} = sides[side];
   let clock = now, answer = data;
   t.mock.method(Date, 'now', () => clock * 1000);

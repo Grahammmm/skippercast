@@ -1,6 +1,6 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -350,7 +350,26 @@
+@@ -353,7 +353,26 @@
        <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
@@ -28,10 +28,10 @@
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -398,19 +417,33 @@
-   });
-   window.scrollTo(0,0);
+@@ -403,19 +422,33 @@
    if(!area || !mode || trip.choosing)return;
+   // Never hold the page for the reasons.
+   const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
 -  let cached=!navigator.onLine;
 -  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec()){
 -    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;})
@@ -66,22 +66,23 @@
 +  const missedLand=()=>known?.id===spot.region?known=keepLand({...known,shore:[]},known):undefined;
 +  const unread=()=>!known?.shore?.length || known.shore.some(z=>!z.checked);
 +  response=hold(response);
-   let lastView='',facilities;
+   let lastView='',facilities,scored;
    const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
    const planner=dive?.planner(trip,load,()=>paint()) || kayak;
-@@ -425,7 +458,7 @@
+@@ -429,7 +462,7 @@
+     const services=limited?'':access(trip,result);
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
+-    const planned=planner?.render(result,now,offline);
++    const planned=planner?.render(result,now,offline,response?.pack,response?.pack || missedLand());
+     const read=()=>readings(trip,result,offline,!response,entry),cards=read();
+     scored={read,text:String(cards)};
      const view=String(html`${selector(trip,now,result)}
--      ${planner?.render(result,now,offline)}
-+      ${planner?.render(result,now,offline,response?.pack,response?.pack || missedLand())}
-       ${booking && services}
-       ${readings(trip,result,offline,!response,entry)}
-       ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
-@@ -461,6 +494,27 @@
-     };
-     if(focus)document.getElementById(focus)?.focus({preventScroll:true});
-   };
+@@ -488,5 +521,26 @@
+     }
+     if(past)window.scrollBy(0,plan.offsetHeight-height);
+   });
+-  return paint;
 +  // NWS can post a surf or flood notice while the plan is open. Read again
 +  // every ten minutes, a minute after a failed or partial one and at once back
 +  // online.
@@ -102,8 +103,6 @@
 +    if(!due)void renew();
 +  };
 +  again=()=>{due=0;void renew();};
-   paint();
--  return paint;
 +  if(!due)void renew();
 +  return ()=>{paint();void renew();};
  }
