@@ -1,1 +1,1 @@
-- The words of a watched trip's messages, as plain functions with a full form and a text of two segments, or three when what is left may never be left out, and the replies to STOP and HELP. Nothing sends or shows them yet.
+- The words of a watched trip's messages, as plain functions with a full form and a text of two segments, or three when what is left may never be left out, and the replies to STOP and HELP. A message goes out when what is in force changes, not only when something starts, and every news text names all of it. Nothing sends or shows them yet.

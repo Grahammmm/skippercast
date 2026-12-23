@@ -1,7 +1,7 @@
 // The words of a watched trip's messages: the state of a trip goes in, two forms come out. Pure: nothing here sends, stores, schedules or reads a clock.
 // `full` (email, push, the trip page) always carries everything. `text` aims at two segments: over that it leaves things out in one fixed order, and only what may never go takes it further. It is never cut.
 // The result comes from trip-call.ts and the entrance from bar-report.ts, in their own words. Every other word is in EN, so Spanish can stand beside it.
-import {finite, localHour, tripHours} from './alert-policy.ts';
+import {finite, localHour, tripHours, tripTimes} from './alert-policy.ts';
 import type {AlertTrip, Assessment, Values} from './alert-policy.ts';
 import {callWords, changed, gotWorse, tripCall} from './trip-call.ts';
 import type {HourNames, TripCall} from './trip-call.ts';
@@ -40,7 +40,7 @@ const EN={
   by:{kayak:'by kayak',shore:'from shore',dive:'diving',charter:'on a charter'} as Record<string,string>,
   off:(water:string)=>'off '+water, trip:(date:string,place:string,hours:string)=>`${date}, ${place}, ${hours}`,
   changed:'CHANGED.', noChange:'No change', now:'Now', noLonger:'No longer within your limits', worse:'Worse than we said', withdrawn:'Our earlier call is withdrawn.',
-  nws:(names:string)=>`NWS ${names}.`, to:(name:string,when:string)=>`${name} to ${when}`, unreadable:"notice we can't read", covers:(names:string,many:boolean,trip:string)=>`NWS ${names} now ${many?'cover':'covers'} ${trip}.`, also:(names:string)=>`Also posted: ${names}.`,
+  nws:(names:string)=>`NWS ${names}.`, to:(name:string,when:string)=>`${name} to ${when}`, unreadable:"notice we can't read", covers:(names:string,many:boolean,trip:string)=>`NWS ${names} now ${many?'cover':'covers'} ${trip}.`, also:(names:string)=>`Also posted: ${names}.`, lasts:(name:string,when:string|null)=>`NWS ${name} now lasts ${when===null?'longer':'to '+when}.`,
   none:(when:string)=>`As of ${when}, NWS has no warning or advisory posted for your trip.`,
   hazardous:(hour:string)=>`ENTRANCE: our estimate reads HAZARDOUS from about ${hour}.`, unjudged:'No entrance estimate.', harbor:'Call Harbor Patrol or VHF 16.', harborOut:'Call Harbor Patrol or VHF 16 before coming in.',
   season:{closed:'SEASON CLOSED',restricted:'SEASON RESTRICTED'} as Record<string,string>, unconfirmed:'Season NOT CONFIRMED', cdfw:(season:string)=>season+': check CDFW.', seasonFull:(season:string,notes:string)=>`${season}: ${notes}. Check CDFW.`,
@@ -119,21 +119,50 @@ function numbers(s:TripState,full:boolean):string[]{
 
 const restricted=(s:Found):boolean=>s.assessment.entrance?.kind==='restricted'&&s.assessment.entrance.blocks;
 const unread=(s:Found,warningsOnly?:boolean)=>warningsOnly?!s.alertsRead:s.assessment.call.blocks.includes('unchecked');
+const worse=(said:Found|null,now:Found)=>said!==null&&gotWorse(said.assessment.call,now.assessment.call);
+const hazard=(s:Found)=>s.assessment.entrance?.estimate.hazardous??null;
+const hasNumbers=(a:Assessment)=>KEYS.some(k=>finite(a.values[k]));
+const HOUR=3600000;
+
+/** The trip two states are compared on. */
+type Watched=Pick<TripState,'trip'|'zone'|'warningsOnly'>;
+/** What the restriction on this boat says, without the report's hour and his own length: the same words are the same news. Null: none on this boat. */
+const restriction=(s:Found)=>restricted(s)?s.assessment.entrance!.text.replace(/^.*?(?= RESTRICTS | reports )/,'').replace(/ \([^)]*\)/,''):null;
 /** A warning is new when the last message did not carry its name. */
 const newNotices=(said:Found|null,now:Found)=>now.notices.filter(n=>!said?.notices.some(old=>old.event===n.event));
-const worse=(said:Found|null,now:Found)=>said!==null&&gotWorse(said.assessment.call,now.assessment.call);
+/** Warnings the last message named that now last an hour or more longer into the trip, each with its latest end. One without an end lasts through the trip. */
+function longerNotices(said:Found|null,now:Found,{trip,zone}:Watched):Notice[]{
+  const end=(tripTimes(trip,zone).at(-1)??0)*1000,last=(s:Found,event:string|null)=>s.notices.filter(n=>n.event===event).reduce<Notice|null>((a,n)=>a&&(a.until??Infinity)>=(n.until??Infinity)?a:n,null),reach=(n:Notice)=>Math.min(n.until??Infinity,end);
+  return !said?[]:[...new Set(now.notices.map(n=>n.event))].flatMap(event=>{const before=last(said,event),after=last(now,event)!;return before&&reach(after)-reach(before)>=HOUR?[after]:[];});
+}
+/** An hour or a reason that could be checked, or was not named, before. A late forecast stood for every hour. */
+function newFailure(said:Found|null,now:Found,only?:boolean):boolean{
+  if(!unread(now,only))return false;
+  if(!said||!unread(said,only)||said.alertsRead&&!now.alertsRead)return true;
+  const a=said.assessment,b=now.assessment;
+  return !only&&hasNumbers(a)&&(!hasNumbers(b)||b.call.unchecked.some(t=>!a.call.unchecked.includes(t)));
+}
+/** What blocks a result, beside the official warnings: our estimate is hazardous where it was not, or from an hour or more earlier; or the bar report is out. A trip that was blocked already does not hide it. */
+function newBlock(said:Found,now:Found):boolean{
+  const before=hazard(said),after=hazard(now),holds=(s:Found)=>s.assessment.call.blocks.includes('coast-guard');
+  return after!==null&&(before===null||(before-after)*1000>=HOUR)||holds(now)&&!holds(said);
+}
+const newRestriction=(said:Found|null,now:Found)=>restricted(now)&&(!said||restriction(now)!==restriction(said));
+/** Anything beside the result itself that the last message did not say. */
+const news=(said:Found,now:Found,on:Watched)=>newNotices(said,now).length>0||longerNotices(said,now,on).length>0||newRestriction(said,now)||newFailure(said,now,on.warningsOnly)||newBlock(said,now);
 
 /** The part of the watch a check falls in; the caller has the clock. `early`: before the evening message. `before`: after it, until launch. `out`: from launch to the end. */
 export type Moment='early'|'evening'|'before'|'morning'|'out';
 /** Which message a check calls for. `always`: no cap may hold it back. Null: nothing to say. */
-export function messageFor(said:Found|null,now:Found&{warningsOnly?:boolean},moment:Moment):{kind:MessageKind;always:boolean}|null{
+export function messageFor(said:Found|null,now:Found&Watched,moment:Moment):{kind:MessageKind;always:boolean}|null{
   if(moment==='evening'||moment==='morning')return {kind:moment,always:true};
   const only=now.warningsOnly;
   if(!said)return {kind:'first',always:now.notices.length>0||restricted(now)||unread(now,only)};
-  if(newNotices(said,now).length)return {kind:'warning',always:true};
-  if(restricted(now)&&!restricted(said))return {kind:moment==='out'?'restriction-out':'restriction',always:true};
-  const bad=!only&&!isPlain(now)&&worse(said,now);
-  if(unread(now,only)!==unread(said,only))return unread(now,only)?{kind:'could-not-check',always:true}:{kind:'resumed',always:bad};
+  if(newNotices(said,now).length||longerNotices(said,now,now).length)return {kind:'warning',always:true};
+  if(newRestriction(said,now))return {kind:moment==='out'?'restriction-out':'restriction',always:true};
+  if(newFailure(said,now,only))return {kind:'could-not-check',always:true};
+  const bad=!only&&!isPlain(now)&&(worse(said,now)||newBlock(said,now));
+  if(unread(said,only)&&!unread(now,only))return {kind:'resumed',always:bad};
   if(only||isPlain(now)||moment==='out')return null;
   return bad?{kind:'worse',always:true}:moment==='early'&&changed(said.assessment.call,now.assessment.call)?{kind:'changed',always:false}:null;
 }
@@ -145,7 +174,6 @@ interface Room {full:boolean; rules:boolean; numbers:number; chop:boolean; nears
 const upper=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1),sentence=(s:string)=>upper(s)+'.';
 /** Capitals where the numbers would otherwise come first: a trip without a result. */
 const noticeNames=(s:TripState,list:Notice[],until:boolean)=>[...new Set(list.map(n=>{const name=n.event??EN.unreadable,said=isPlain(s)?name.toUpperCase():name;return until&&n.until!==null?EN.to(said,dayClock(n.until,s.zone)):said;}))].join(', ');
-const hasNumbers=(a:Assessment)=>KEYS.some(k=>finite(a.values[k]));
 /** Why the trip could not be checked. */
 function why(s:TripState):string{
   const {call}=s.assessment;
@@ -158,39 +186,51 @@ function notChecking(s:TripState):string{
   return sentence(words+(mode==='kayak'?EN.surf:!s.warningsOnly&&(!mode||mode==='boat')?EN.noneSet:''));
 }
 /** The sentences of the result. `nearing`, that the forecast nears a limit, stands apart: a text may leave it out. It is the one that goes when there is no passing hour. */
-function callParts({trip,assessment:{call}}:TripState,names:HourNames):{words:string[];nearing:string[]}{
+function callParts(s:TripState,names:HourNames):{words:string[];nearing:string[]}{
+  const {trip,assessment:{call}}=s;
   // On the water only the hours ahead are judged, so nothing is said of the whole trip.
   const words=callWords(call,names).map(w=>trip.from===undefined?w:w.replace(EN.allTrip,EN.rest)),without=callWords({...call,passing:null},names);
-  return words.length>1&&!without.includes(words.at(-1)!)?{words:words.slice(0,-1),nearing:words.slice(-1)}:{words,nearing:[]};
+  const nearing=words.length>1&&!without.includes(words.at(-1)!)?words.splice(-1):[];
+  // Behind the hours, or instead of them, the reason: with the alerts unread there may be a warning we don't know of.
+  if(call.blocks.includes('unchecked'))words[failedAt(s)]+=!call.unchecked.length?': '+why(s):s.alertsRead?'':','+EN.and+EN.alerts;
+  return {words,nearing};
 }
+/** Where "Could not check" stands among the sentences of the result: first, but behind an hour over a limit. */
+const failedAt=(s:Found)=>s.assessment.call.result===null?0:1;
+/** What could not be checked, as a sentence of its own. */
+function failures(s:TripState):string[]{
+  const {call}=s.assessment,names=hourNames(s.zone);
+  if(!unread(s,s.warningsOnly))return [];
+  return [sentence(s.warningsOnly?callWords({...call,unchecked:[],blocks:['unchecked','numbers-only']},names)[0]!+': '+EN.alerts:callParts(s,names).words[failedAt(s)]!)];
+}
+/** What holds the trip at the entrance: the Coast Guard's restriction or missing report, then our own estimate. */
+const holding=(s:TripState)=>[...s.assessment.entrance?.blocks?[s.assessment.entrance.text]:[],...hazard(s)===null||s.warningsOnly?[]:[EN.hazardous(hourNames(s.zone).hour(hazard(s)!))]];
 
 /** Everything after the trip's name, in the order warnings, withdrawn call, entrance, season, result. */
 function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:MessageOptions,room:Room):string[]{
   const {assessment:a,trip,zone}=s,{call,entrance}=a,{full}=room,plain=isPlain(s),names=hourNames(zone),now=Date.parse(a.checked_at),out=trip.from!==undefined;
   const night=noOvernight&&kind==='evening',nws=s.notices.length&&kind!=='could-not-check'?[EN.nws(noticeNames(s,s.notices,full||plain||s.warningsOnly===true))]:[];
-  const hit=entrance?.estimate.hazardous??null,held=entrance?.blocks===true||hit!==null;
-  const holds=entrance&&held?[...entrance.blocks?[entrance.text]:[],...hit===null?[]:[EN.hazardous(names.hour(hit))]]:[],stands=entrance&&!entrance.blocks?[entrance.text]:[];
+  const hit=hazard(s),holds=holding(s),stands=entrance&&!entrance.blocks?[entrance.text]:[];
   const harbor=(restricted(s)||hit!==null)?[EN.harbor]:[];
   if(s.warningsOnly){
     // "NWS has no warning" is the news of a text without any. Under a restriction there is one.
-    const seen=nws.length||kind==='could-not-check'?nws:s.alertsRead?restricted(s)&&!full?[]:[EN.none(clock(now,zone))]:[sentence(callWords({...call,unchecked:[],blocks:['unchecked','numbers-only']},names)[0]!+': '+EN.alerts)];
-    return [...seen,...entrance?.blocks?[entrance.text]:[],notChecking(s),...stands,...restricted(s)?[EN.harbor]:[],...night?[EN.noOvernight]:[EN.read]];
+    const seen=kind==='could-not-check'?nws:[...nws,...nws.length||!s.alertsRead||restricted(s)&&!full?[]:[EN.none(clock(now,zone))]];
+    return [...seen,...holds,...kind==='could-not-check'?[]:failures(s),notChecking(s),...stands,...restricted(s)?[EN.harbor]:[],...night?[EN.noOvernight]:[EN.read]];
   }
 
   // What the last message said against this one. A result is withdrawn in words; a blocked one by "We can't call".
   const compare=said&&!plain&&(kind==='morning'||kind==='evening'||kind==='worse'||kind==='changed')?said:null,down=worse(compare,s),better=compare!==null&&!down&&changed(compare.assessment.call,call)&&kind!=='evening';
   const was=compare?.assessment.call.result??null,wasWithin=was==='within'||was==='within-until';
-  const turn=!compare||call.result===null?'':down?wasWithin&&call.result!=='within-until'?EN.noLonger:EN.worse:better?EN.now:kind==='morning'?EN.noChange:'';
-  const same=kind==='morning'&&compare&&call.result===null&&!down&&!better&&!newNotices(compare,s).length&&restricted(compare)===restricted(s);
+  const still=compare!==null&&!news(compare,s,s)&&!news(s,compare,s);
+  const turn=!compare||call.result===null?'':down?wasWithin&&call.result!=='within-until'?EN.noLonger:EN.worse:better?EN.now:kind==='morning'&&still?EN.noChange:'';
+  const same=kind==='morning'&&compare&&call.result===null&&!down&&!better&&still;
 
   const season=a.legal==='reviewed season'?[]:[full&&a.rules?.length?EN.seasonFull(EN.season[a.legal]??EN.unconfirmed,a.rules.map(r=>r.replace(/\.$/,'')).join('; ')):EN.cdfw(EN.season[a.legal]??EN.unconfirmed)];
   const weather=[...s.fogAt===null?[]:[EN.fog(names.hour(s.fogAt))],...s.stormAt===null?[]:[EN.storm(names.hour(s.stormAt))]],signs=weather.length?[EN.weather(weather.join(', '))]:[];
 
   const {words,nearing}=callParts(s,names);
-  if(call.blocks.includes('unchecked')&&call.result===null){
-    // "We could NOT check" has led with it.
-    if(kind==='could-not-check')words.shift();else if(!call.unchecked.length)words[0]+=': '+why(s);
-  }
+  // "We could NOT check" has led with it.
+  if(kind==='could-not-check'&&call.result===null&&call.blocks.includes('unchecked'))words.shift();
   const gaps=!finite(a.chop_limit)||plain?null:a.values.chop===null?EN.noChop:a.notes?.some(note=>/^chop not reported/i.test(note))?EN.chopGaps:null;
   const list=numbers(s,full).slice(0,room.numbers),figures=[...list,...room.chop&&gaps?[gaps]:[]].join(', ');
   // "No longer within your limits: ABOVE from about 9am, wind 17 kt": in one sentence, unless an entrance, a season or the weather stands between.
@@ -220,27 +260,34 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
     case 'stopped':return [EN.stopped(trip),EN.noMore,EN.read];
     case 'missed':{const m=options.missed??{which:'evening',remedy:null};return [EN.missed(EN[m.which],trip),EN.sorry,...m.remedy?[m.remedy]:[],EN.treat];}
     case 'warning':{
-      const fresh=newNotices(said,s),old=s.notices.filter(n=>!fresh.includes(n)),lead=EN.covers(noticeNames(s,fresh,false),new Set(fresh.map(n=>n.event)).size>1,trip);
-      if(full)return [lead,...rest()];
+      const fresh=newNotices(said,s),longer=longerNotices(said,s,s),old=s.notices.filter(n=>!fresh.includes(n)&&!longer.some(l=>l.event===n.event));
+      const lasts=longer.map(n=>EN.lasts(noticeNames(s,[n],false),n.until===null?null:dayClock(n.until,s.zone))),lead=fresh.length?[EN.covers(noticeNames(s,fresh,false),new Set(fresh.map(n=>n.event)).size>1,trip),...lasts]:[...lasts,trip+'.'];
+      if(full)return [...lead,...rest()];
       const {words,nearing}=callParts(s,hourNames(s.zone));
-      return [lead,...old.length?[EN.also(noticeNames(s,old,false))]:[],...restricted(s)&&!(said&&restricted(said))?[s.assessment.entrance!.text]:[],...unwatched?[notChecking(s),EN.read]:[...words.map(sentence),...room.nears?nearing.map(sentence):[],EN.read,EN.aid]];
+      return [...lead,...old.length?[EN.also(noticeNames(s,old,false))]:[],...holding(s),...unwatched?[...failures(s),notChecking(s),EN.read]:[...words.map(sentence),...room.nears?nearing.map(sentence):[],EN.read,EN.aid]];
     }
-    case 'restriction-out':{const line=s.assessment.entrance!.text;return [...full?[trip+'.']:[],line,EN.harborOut,...full?rest().filter(other=>other!==line&&other!==EN.harbor):[]];}
+    case 'restriction':{const line=s.assessment.entrance!.text;return [trip+'.',line,...rest().filter(other=>other!==line)];}
+    case 'restriction-out':{
+      const line=s.assessment.entrance!.text,others=full?rest():[...s.notices.length?[EN.nws(noticeNames(s,s.notices,false))]:[],...holding(s),...failures(s)];
+      return [...full?[trip+'.']:[],line,EN.harborOut,...others.filter(other=>other!==line&&other!==EN.harbor)];
+    }
     case 'could-not-check':{
-      const nws=s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[];
-      if(s.warningsOnly)return [...nws,EN.couldNotWarnings(trip),...full?rest():[notChecking(s),EN.read],EN.willTell];
+      // The failure is the news. What is in force comes right behind it; in the full form the entrance stands in the rest.
+      const force=[...s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[],...full?[]:holding(s)];
+      if(s.warningsOnly)return [EN.couldNotWarnings(trip),...force,...full?rest():[notChecking(s),EN.read],EN.willTell];
       // An hour over a limit is said, also when others could not be checked.
       if(call.result==='above'){
         const {words,nearing}=callParts(s,hourNames(s.zone)),list=numbers(s,false).slice(0,room.numbers).join(', ');
-        return [...nws,EN.couldNotAll(trip),...full?rest():[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...room.nears?nearing.map(sentence):[],EN.read],EN.willTell];
+        return [EN.couldNotAll(trip),...force,...full?rest():[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...room.nears?nearing.map(sentence):[],EN.read],EN.willTell];
       }
-      return [...nws,EN.couldNot(trip,why(s)),...isPlain(s)?full?rest():[notChecking(s),EN.read]:[EN.treat,...full?rest():[]],EN.willTell];
+      return [EN.couldNot(trip,why(s)),...force,...isPlain(s)?full?rest():[notChecking(s),EN.read]:[EN.treat,...full?rest():[]],EN.willTell];
     }
     case 'resumed':return [EN.again,trip+'.',...rest()];
     default:{
-      // The evening and the morning text have the change in their result: "No longer", "Worse than we said", "Now".
-      const news=!unwatched&&said!==null&&(kind==='changed'||kind==='worse'||kind==='evening'&&full&&worse(said,s)||kind==='morning'&&(full||call.result===null)&&(changed(said.assessment.call,call)||newNotices(said,s).length>0||restricted(s)&&!restricted(said)));
-      return [...news?[EN.changed]:[],trip+'.',...rest()];
+      // The evening and the morning text have a changed result in its own words: "No longer", "Worse than we said", "Now". Other news needs the word.
+      const turned=said!==null&&changed(said.assessment.call,call);
+      const marked=!unwatched&&said!==null&&(kind==='changed'||kind==='worse'||kind==='evening'&&full&&worse(said,s)||kind==='morning'&&(full||call.result===null||!turned)&&(turned||news(said,s,s)));
+      return [...marked?[EN.changed]:[],trip+'.',...rest()];
     }
   }
 }
