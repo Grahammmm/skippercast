@@ -331,10 +331,11 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   }
 
   // Refused (429): tried again before the answer, four times in all; then the queue tries again. Perhaps arrived (503): once more
-  // under another key, three texts at most. No answer goes out before it does, and in the end the apology names 911.
+  // under another key, three texts at most. No answer goes out before it does. In the end it is tried before the apology, which
+  // names 911 itself.
   const X = 429, out = ['ack', help, KNOT], retries = n => Array(n).fill('retry');
   for (const [results, wanted] of [
-    [[X], out], [[X, X, X], out], [[X, X, X, X], ['retry', ...out]], [Array(16).fill(X), [...retries(4), sorry]],
+    [[X], out], [[X, X, X], out], [[X, X, X, X], ['retry', ...out]], [Array(16).fill(X), [...retries(4), help, sorry]], [Array(19).fill(X), [...retries(4), sorry]],
     [[503], out], [[503, 503], out], [[X, X, 503], out], [[503, X], out], [[503, 503, X], out], [[503, 503, X, X, X], ['retry', ...out]], [[503, 503, 503], [...retries(4), sorry]],
   ]) for (const body of [DANGER, 'Our boat is sinking']) {
     const l = await known(), id = await l.text(body), got = [];
@@ -538,7 +539,7 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   for (const known of [true, false]) {
     const answers = known ? [AID] : [t('en', 'welcome'), 'Save my number: https://skippercast.com/contact.vcf', AID];
     // Nothing else sends in that moment, or the cron does, or a second delivery of the message.
-    for (const [name, during, first] of [['nothing', null, []], ['the cron', l => l.tick(), [help]], ['a second delivery', (l, id) => l.turn(id, 2), [help, ...answers]]]) {
+    for (const [name, during, first] of [['nothing', null, []], ['the cron', l => l.tick(), [help, ...answers]], ['a second delivery', (l, id) => l.turn(id, 2), [help, ...answers]]]) {
       const l = await mac(known);
       await l.caught(during && (id => during(l, id)));
       assert.deepEqual(l.handset, first, name);
@@ -596,6 +597,112 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   await gone.post(gone.params('STOP'));
   await gone.tick();
   assert.deepEqual(gone.handset, []);
+});
+
+// The texts that are no answer go after it too: "Still working" when the model is too slow, and the apology in the end.
+dbTest('"Still working" and the apology never overtake the 911 text: held, refused or on its way, it goes first', async () => {
+  const DANGER = 'sinkin fast s of moss landing. three kids aboard', CLEAR = 'Our boat is sinking', AID = 'Stay with the boat.';
+  const help = emergency.en, still = t('en', 'still_working'), sorry = noAnswer('en', 'apology', 'sms'), stuck = gate();
+  const start = async (relay, body = DANGER) => {
+    const l = line(relay ? {ADVISOR_CHANNEL: 'bluebubbles'} : {}), over = relay ? {channelFor: () => ({...l.adapter, name: 'bluebubbles'})} : {};
+    await l.run(await l.text('HELP'), 1, over);
+    l.handset.length = l.tries.length = 0;
+    l.state = value => l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES('advisor.relay',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify({state: value}), iso(l.now));
+    l.tick = (sleep = async () => {}) => quiet(() => releaseHeld(l.env, {...over, sleep, now: () => l.now}));
+    l.end = (more = {}) => quiet(() => consumeAdvisorDeadLetters({queue: ADVISOR_DLQ_NAME, messages: [{id: l.id, body: {message_id: l.id}, attempts: 1, ack() {}, retry() {}}], ackAll() {}, retryAll() {}}, l.env, {channelFor: () => l.adapter, sleep: async () => {}, now: () => l.now, ...over, ...more}));
+    /** One delivery: the model answers, fails or is too slow, and `during` runs meanwhile. Returns what the phone got. */
+    l.go = async (attempt, model, during = null) => {
+      const from = l.handset.length, handler = async (...args) => { await during?.(); if (model === 'slow') await stuck.wait; if (model === 'fails') throw Error('model-down'); return engineHandler(...args); };
+      await l.run(l.id, attempt, {...over, handler, turnTimeoutMs: model === 'slow' ? 60 : 45000});
+      return l.handset.slice(from);
+    };
+    l.since = async run => { const from = l.handset.length; await run(); return l.handset.slice(from); };
+    l.model = async () => answer(AID);
+    l.id = await l.text(body);
+    return l;
+  };
+  /** The first `n` tries of the 911 text are refused, and with `all` every other text too. */
+  const refusing = (l, n, all = false) => { let seen = 0; l.twilio = async form => (all || form.get('Body') === help) && ++seen <= n ? reply(429, {code: 20001, status: 429}) : null; };
+
+  // The relay is down when the text comes in. The cron finds it back while the model works, and may be refused three times.
+  for (const [refusals, models, wanted] of [
+    [0, ['slow', 'answers'], [[help, still], [AID]]],
+    [3, ['slow', 'answers'], [[help, still], [AID]]],
+    [6, ['slow', 'answers'], [[], [help, AID]]],
+    [3, ['slow', 'slow'], [[help, still], [sorry]]],
+    [6, ['slow', 'slow'], [[], [help, sorry]]],
+    [99, ['slow', 'slow'], [[], [sorry]]],
+    [3, ['fails', 'fails', 'fails', 'fails', 'end'], [[], [help], [], [], [sorry]]],
+    [6, ['fails', 'fails', 'fails', 'fails', 'end'], [[], [], [], [], [help, sorry]]],
+    [99, ['fails', 'fails', 'fails', 'fails', 'end'], [[], [], [], [], [sorry]]],
+  ]) {
+    const l = await start(true), got = [];
+    l.state('down');
+    refusing(l, refusals);
+    const back = async () => { l.state('up'); await l.tick(); };
+    for (const [n, model] of models.entries()) got.push(model === 'end' ? await l.since(() => l.end()) : await l.go(n + 1, model, n ? null : back));
+    assert.deepEqual(got, wanted, `${refusals} refused, ${models}`);
+    // What the apology said is not said again later.
+    assert.deepEqual(await l.since(() => l.tick()), [], `${refusals} refused, ${models}: nothing after it`);
+  }
+
+  // It comes back with no cron in between: the turn itself sends what waits.
+  const quick = await start(true);
+  quick.state('down');
+  assert.deepEqual([await quick.go(1, 'slow', async () => quick.state('up')), await quick.go(2, 'slow')], [[help, still], [sorry]]);
+
+  // It stays down: the apology waits behind the 911 text, also when the relay comes back right after the turn has looked.
+  for (const moment of [false, true]) for (const last of ['slow', 'end']) {
+    const l = await start(true);
+    l.state('down');
+    assert.deepEqual(await l.go(1, last === 'end' ? 'fails' : 'slow'), []);
+    let looked = false;
+    // The held row's status, then the relay's: the turn deciding about the held 911 text.
+    let before = '';
+    if (moment) l.after = async q => {
+      if (l.row(l.id).status === 'failed' && before.startsWith('SELECT status FROM advisor_messages WHERE id=?') && q.startsWith('SELECT value FROM job_state')) { l.after = null; looked = true; l.state('up'); }
+      before = q;
+    };
+    assert.deepEqual(last === 'end' ? await l.since(() => l.end()) : await l.go(2, 'slow'), [], `${last}, back: ${moment}`);
+    assert.equal(looked, moment);
+    l.state('up');
+    assert.deepEqual(await l.since(() => l.tick()), [help, sorry], `${last}, back: ${moment}`);
+  }
+
+  // Everything is refused, the apology too: no try is left, so the cron goes on with the 911 text.
+  const lost = await start(true);
+  refusing(lost, 99, true);
+  assert.deepEqual([await lost.go(1, 'slow'), await lost.go(2, 'slow')], [[], []]);
+  lost.twilio = null;
+  assert.deepEqual(await lost.since(() => lost.tick()), [help]);
+
+  // The cron is handing the 911 text to the relay when the last try gives up: the apology waits for it.
+  const both = await start(true), asked = gate(), go = gate();
+  both.state('down');
+  await both.go(1, 'fails');
+  both.state('up');
+  both.twilio = async form => { if (form.get('Body') === help) { asked.open(); await go.wait; } return null; };
+  const cron = both.tick();
+  await asked.wait;
+  let polls = 0;
+  await both.end({sleep: async () => { polls++; go.open(); await new Promise(setImmediate); }});
+  await cron;
+  assert.ok(polls > 0);
+  assert.deepEqual(both.handset, [help, sorry]);
+
+  // Twilio has no waiting state, but it refuses too. The clear cases have no 911 text of their own before the turn is over.
+  for (const [refusals, wanted] of [[1, [[help, still], [AID]]], [3, [[help, still], [AID]]], [4, [[], [help, AID]]]]) {
+    const l = await start(false);
+    refusing(l, refusals);
+    assert.deepEqual([await l.go(1, 'slow'), await l.go(2, 'answers')], wanted, `Twilio, ${refusals} refused`);
+  }
+  // Their apology counts as one about danger as well: one that went out within the hour does not silence it.
+  const clear = await start(false, CLEAR);
+  clear.sql.prepare('UPDATE advisor_contacts SET last_error_notice_at=?').run(iso(clear.now));
+  refusing(clear, 99);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) assert.deepEqual(await clear.go(attempt, 'answers'), []);
+  assert.deepEqual(await clear.since(() => clear.end()), [sorry]);
+  stuck.open();
 });
 
 // ---- STOP and the caps ------------------------------------------------------------------------

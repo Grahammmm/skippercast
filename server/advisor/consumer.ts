@@ -213,9 +213,9 @@ const sleep = (deps: ConsumerDeps, ms: number): Promise<void> => (deps.sleep ?? 
  */
 const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => adapter?.name !== 'web' && (textingHeld(env) || (webInviteOn(env) && adapter?.name === 'instagram'));
 
-/** True while the relay watchdog says the Mac is down, or this turn's 911 text was held for it, and this adapter is BlueBubbles (01 § idempotency). */
-async function relayHold(env: Env, deps: ConsumerDeps, adapter: OutboundChannel | null): Promise<boolean> {
-  return adapter?.name === 'bluebubbles' && (deps.hold === true || (await relayState(env))?.state === 'down');
+/** True while the relay watchdog says the Mac is down and this adapter is BlueBubbles (01 § idempotency). */
+async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boolean> {
+  return adapter?.name === 'bluebubbles' && (await relayState(env))?.state === 'down';
 }
 
 /** Claim an existing row for another try, until `until`. False when its status moved on or an earlier sender may still be sending it. */
@@ -309,13 +309,14 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  * Send one outbound message at most once. `key` is the action index (or a
  * fixed word for the consumer's own texts). Returns true when this call sent it.
  *   none -> 'sending' -> send -> 'sent' | 'failed' | 'unknown'
- *   none -> 'held' while the relay is down (sent later by releaseHeld); never for a send the private preview refuses
+ *   none -> 'held' while the relay is down, or while the 911 text of the same message is not out (AGE-6621), whatever the caller
+ *           knew: sent later by releaseHeld, after that text; never for a send the private preview refuses
  *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (another delivery is sending it, or died doing so) -> skipped;
  *   'failed' -> sent again.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  */
 async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, key: number | string,
-  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
+  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null; names911?: boolean}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
   const db = env.DB!, id = await outboundId(inId, key);
   // Only the turn that confirms a STOP sends with 'stopped' in hand: its text goes last.
   if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
@@ -327,14 +328,15 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
     if (existing.status !== 'failed' || !await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
     // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
-    const held = !previewBlocks(env, adapter) && await relayHold(env, deps, adapter);
+    const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
+      : !content.names911 && !String(key).startsWith('danger') && await dangerWaits(db, contact.id, inId) ? '911-first' : null;
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
     const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at,send_until)
       SELECT ?,?,'out',?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
+      .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return false;   // a concurrent delivery got there first, or the contact is gone
-    if (held) { advisorLog('warn', 'advisor_send_held', {reason: 'relay-down'}); return false; }
+    if (held) { advisorLog('warn', 'advisor_send_held', {reason: held}); return false; }
   }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
@@ -377,12 +379,26 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
 
 /** The 911 text's keys: the next one only when nobody knows whether the last one arrived. */
 const DANGER_KEYS = ['danger', 'danger-again', 'danger-last'] as const;
+const dangerIds = (inId: string): Promise<string[]> => Promise.all(DANGER_KEYS.map(key => outboundId(inId, key)));
+
+/** This message has a 911 text for this person that is not out: none was sent, and fewer than three may have arrived. */
+async function dangerWaits(db: D1Database, contactId: string, inId: string): Promise<boolean> {
+  const {results} = await db.prepare('SELECT status FROM advisor_messages WHERE id IN (?,?,?) AND contact_id=?').bind(...await dangerIds(inId), contactId).all<{status: string}>();
+  return results.length > 0 && !results.some(row => row.status === 'sent') && results.filter(row => row.status === 'unknown').length < DANGER_KEYS.length;
+}
+
+/** Still held for the relay? Once that is back, a held 911 text becomes one to try again: now, not with the next cron. */
+async function dangerHeld(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<boolean> {
+  if (await relayHold(env, channelOf(env, deps, contact))) return true;
+  await env.DB!.prepare("UPDATE advisor_messages SET status='failed' WHERE id IN (?,?,?) AND status='held'").bind(...await dangerIds(inId)).run();
+  return false;
+}
 
 /**
  * AGE-6621: the 911 text is out before any answer. It is always a text of its own, never part of an answer, so its row
  * decides who sends it, also when two deliveries of one message run at the same time:
  *   sent                                  -> done.
- *   held while the relay is down          -> `held`: the caller holds everything else too, and releaseHeld sends this first.
+ *   held while the relay is down          -> `held`: everything else is held too (sendOnce), and releaseHeld sends this first.
  *   being sent by another delivery        -> wait for the outcome, 50 s at most.
  *   refused                               -> again, DANGER_TRIES times.
  *   may have arrived (a 5xx, or its sender ran out of time) -> once more under the next key: twice is better than never.
@@ -399,9 +415,7 @@ async function sayDanger(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
       if (status === 'sent') return {sends, held: false};
       if (status === 'unknown') break;
       if (status === 'held') {
-        if (await relayHold(env, deps, channelOf(env, deps, contact))) return {sends, held: true};
-        // The relay is back: send it now.
-        await db.prepare("UPDATE advisor_messages SET status='failed' WHERE id=? AND status='held'").bind(id).run();
+        if (await dangerHeld(env, deps, contact, inId)) return {sends, held: true};
       } else if (status === 'sending') {
         const dead = await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL,send_until=NULL WHERE id=? AND status='sending' AND send_until<?").bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
         if (dead.meta.changes) break;
@@ -593,7 +607,7 @@ async function applyExport(env: Env, deps: ConsumerDeps, contact: AdvisorContact
 async function applySendFile(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, index: number, action: Extract<Action, {type: 'send_file'}>): Promise<number> {
   const adapter = channelOf(env, deps, contact);
   const caption = typeof action.caption === 'string' ? action.caption : '';
-  if (adapter?.name === 'bluebubbles' && !await relayHold(env, deps, adapter)) {
+  if (adapter?.name === 'bluebubbles' && !await relayHold(env, adapter) && !await dangerWaits(env.DB!, contact.id, inId)) {   // a held row cannot keep inline bytes
     if (action.inlineBytes && /^[A-Za-z0-9+/=]{1,200000}$/.test(action.inlineBytes)) {
       return Number(await sendOnce(env, deps, contact, inId, index, {text: caption || undefined, files: [{name: String(action.name).slice(0, 80), mime: String(action.mime).slice(0, 80), base64: action.inlineBytes}]}));
     }
@@ -631,7 +645,7 @@ async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactR
   const linked = await contactStateWrite(db, linkKey(web.id), JSON.stringify({code_hash: action.codeHash, expires_at: action.expiresAt, phone_contact_hash: action.phoneHash, phone_contact_id: phone.id}), at, [web.id, phone.id]).run();
   if (!linked.meta.changes) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'forgotten'}); return 0; }
   const adapter = (deps.channelFor ?? defaultChannelFor)(env, phone);
-  if (await relayHold(env, deps, adapter)) return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
+  if (await relayHold(env, adapter)) return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
   if (!await verdict.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'race'}); return 0; }
   // The code's row, too, only while the phone contact exists: a "forget me" after the link write leaves no row naming it.
   const until = clock(deps) + SEND_MS;
@@ -1000,7 +1014,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
 
   // AGE-6621: someone may be in danger. The 911 text waits for no photo, cap or model; the turn then goes on as usual.
   const alarm = await alarmFor({env, contact, message: row});
-  if (alarm) out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
+  if (alarm) {
+    await dangerHeld(env, deps, contact, id);   // on a retry: held before, and the relay may be back
+    out.sends += await sendText(env, deps, contact, id, 'danger', alarm);
+  }
 
   // TA-C4: download, strip and store the message's media before the handler sees it. A photo sent with STOP is not fetched, so
   // nothing holds up its confirmation (AGE-6621).
@@ -1039,7 +1056,12 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     if ((message.attempts ?? 1) <= 1) {
       // First attempt over the hard stop: tell the person, retry once (01 § request flow).
       await setStatus(db, id, 'queued', ['processing'], 'timeout');
-      if (contact.status === 'active') out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
+      if (contact.status === 'active') {
+        const danger = await dangerFirst(env, deps, contact, id);
+        out.sends += danger.sends;
+        // Without its 911 text the retry comes first: this one is worth nothing later.
+        if (danger.state === 'none' || danger.state === 'out') out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
+      }
       advisorLog('warn', 'advisor_turn_timeout', {attempt: message.attempts});
       message.retry({delaySeconds: TIMEOUT_RETRY_SECONDS});
       out.retried++; turn(env, started, deps, message, 'timeout', 'timeout'); return;
@@ -1057,10 +1079,8 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     // The person has the 911 text by now, so the answer keeps only what it adds: the model is told to start with that text. An emptied
     // text keeps its place, so a retry finds the others under the same id.
     const help = alarm ?? actions.flatMap(action => action?.type === 'send_text' && action.key === 'danger' ? [action.text] : [])[0];
-    const said = help ? await sayDanger(env, deps, contact, id, help) : {sends: 0, held: false};
-    sends = said.sends;
-    // Held once, held for the whole turn: the relay may come back at any moment, and a text sent then would overtake the 911 text.
-    sends += await applyActions(env, said.held ? {...deps, hold: true} : deps, contact, row, help ? actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action) : actions);
+    sends = help ? (await sayDanger(env, deps, contact, id, help)).sends : 0;
+    sends += await applyActions(env, deps, contact, row, help ? actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action) : actions);
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.
@@ -1118,18 +1138,23 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
  * The apology text, at most once per contact per hour, or per message that may mean danger: claimed atomically on
  * advisor_contacts.last_error_notice_at, then sent through the same idempotent
  * outbound row (key 'error'). Never to a stopped or blocked contact, and not
- * while replies are switched off.
+ * while replies are switched off. The message's own 911 text goes first; when
+ * that is refused once more, the apology goes without it, for it names 911 too.
  */
 async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, row: AdvisorMessageRow): Promise<boolean> {
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
   if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
+  const danger = await dangerFirst(env, deps, contact, row.id);
   const now = clock(deps);
   const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
     .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
   // Someone who may be in danger is told to call 911 again even within that hour: their 911 text may not have arrived (AGE-6621).
-  if (!claim.meta.changes && !await alarmFor({env, contact, message: row})) return false;
-  return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
+  if (!claim.meta.changes && danger.state === 'none' && !await alarmFor({env, contact, message: row})) return false;
+  const sent = await sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel), names911: danger.state === 'refused'});
+  // Neither is out, and no try is left: on the relay the cron goes on with the 911 text.
+  if (!sent && danger.state === 'refused' && channelOf(env, deps, contact)?.name === 'bluebubbles') await holdDanger(env.DB!, row.id);
+  return sent;
 }
 
 /**
@@ -1180,21 +1205,24 @@ export async function runInline(env: Env, messageId: string, deps: ConsumerDeps 
 }
 
 /**
- * AGE-6621: the 911 text of this message, if it has one, goes out before anything else that is held for the same person. While
- * it is not out (`held`) the rest stays held, and the next tick tries it again. Nothing is lost for a doubt: once three such
- * texts may have arrived, the rest goes.
+ * AGE-6621: before any other text about this message to the same person, its 911 text. `none`: it has none. `out`: the other text
+ * may go, also when three such texts may have arrived. `held`: the relay is down. `refused`: tried just now, and not out.
  */
-async function dangerFirst(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<{sends: number; held: boolean}> {
-  const db = env.DB!, [id, again, last] = await Promise.all(DANGER_KEYS.map(key => outboundId(inId, key)));
-  const help = await db.prepare('SELECT body FROM advisor_messages WHERE id=? AND contact_id=?').bind(id, contact.id).first<{body: string}>();
-  if (!help) return {sends: 0, held: false};
-  try { return await sayDanger(env, deps, contact, inId, help.body); }
+async function dangerFirst(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<{sends: number; state: 'none' | 'out' | 'held' | 'refused'}> {
+  const db = env.DB!;
+  const help = await db.prepare('SELECT body FROM advisor_messages WHERE id=? AND contact_id=?').bind(await outboundId(inId, DANGER_KEYS[0]), contact.id).first<{body: string}>();
+  if (!help) return {sends: 0, state: 'none'};
+  if (!await dangerWaits(db, contact.id, inId)) return {sends: 0, state: 'out'};
+  try { const said = await sayDanger(env, deps, contact, inId, help.body); return {sends: said.sends, state: said.held ? 'held' : 'out'}; }
   catch (error) {
-    advisorLog('error', 'advisor_release_danger_failed', {reason: reason(error)});
-    await db.prepare("UPDATE advisor_messages SET status='held' WHERE id IN (?,?,?) AND status='failed'").bind(id, again, last).run();
-    const {n} = (await db.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE id IN (?,?,?) AND status='unknown'").bind(id, again, last).first<{n: number}>())!;
-    return {sends: 0, held: n < DANGER_KEYS.length};
+    advisorLog('error', 'advisor_danger_not_out', {reason: reason(error)});
+    return {sends: 0, state: await dangerWaits(db, contact.id, inId) ? 'refused' : 'out'};
   }
+}
+
+/** A refused 911 text waits for the next cron tick. */
+async function holdDanger(db: D1Database, inId: string): Promise<void> {
+  await db.prepare("UPDATE advisor_messages SET status='held' WHERE id IN (?,?,?) AND status='failed'").bind(...await dangerIds(inId)).run();
 }
 
 export interface ReleaseResult {released: number; failed: number; aged: number; skipped: string | null}
@@ -1232,10 +1260,12 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
     const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
     if (contact?.status === 'active' && row.in_reply_to) {
       const message = `${contact.id} ${row.in_reply_to}`;
-      const said = waiting.has(message) ? {sends: 0, held: true} : await dangerFirst(env, deps, contact, row.in_reply_to);
+      if (waiting.has(message)) continue;
+      const said = await dangerFirst(env, deps, contact, row.in_reply_to);
       out.released += said.sends;
       if (said.sends) first = false;
-      if (said.held) { waiting.add(message); continue; }
+      if (said.state === 'refused') await holdDanger(db, row.in_reply_to);
+      if (said.state === 'held' || said.state === 'refused') { waiting.add(message); continue; }
     }
     const until = clock(deps) + SEND_MS;
     if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it, or it is the 911 text, just sent
