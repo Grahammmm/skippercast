@@ -1,0 +1,1 @@
+- The timer, the database and the ways out of the messages for watched trips of members: a row for each try before it is sent, receipts, one apology for a missed message, and "stopped". Nobody is a member yet and no sender is plugged in, so nothing changes for anyone.

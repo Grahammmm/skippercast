@@ -19,7 +19,8 @@ export interface TripState extends Found {
   /** First hour (Unix seconds) with fog, or a thunderstorm, in the forecast. */ fogAt:number|null; stormAt:number|null;
   /** Longest wave period of the trip, seconds. */ period:number|null;
   /** When the season rules were last reviewed, epoch ms. */ reviewedAt:number|null;
-  /** Read for the morning message. */ buoy?:BuoyReading|null}
+  /** Read for the morning message. */ buoy?:BuoyReading|null;
+  /** A watch that was stopped: the sentence of its record (trip-page.ts), because the trip itself may be gone. Then `link` is empty. */ stopped?:string}
 
 /** `restriction-out` and `restriction` are the same news, after launch and before it. */
 export const KINDS=['first','evening','morning','changed','worse','warning','restriction','restriction-out','could-not-check','resumed','stopped','missed'] as const;
@@ -75,7 +76,7 @@ function format(at:number,zone:string,options:Intl.DateTimeFormatOptions):string
 const hourWord=(h:number)=>`${h%12||12}${h<12?'am':'pm'}`;
 /** "6am-1pm", and "7-11am" within one half of the day. */
 const span=(from:number,to:number)=>(from<12)===(to<12)?`${from%12||12}-${hourWord(to)}`:`${hourWord(from)}-${hourWord(to)}`;
-function hourNames(zone:string):HourNames{
+export function hourNames(zone:string):HourNames{
   const hour=(t:number)=>hourWord(localHour(t,zone));
   return {hour,hours:ts=>{
     const spans:[number,number][]=[];
@@ -276,7 +277,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
 function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room):string[]{
   const trip=tripWords(s),{call}=s.assessment,said=options.said??null,{full}=room,rest=()=>status(kind,s,options,room),unwatched=s.warningsOnly||isPlain(s),nws=s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[];
   switch(kind){
-    case 'stopped':return [EN.stopped(trip),EN.noMore,EN.read];
+    case 'stopped':return [s.stopped??EN.stopped(trip),EN.noMore,EN.read];
     case 'missed':{const m=options.missed??{which:'evening',remedy:null};return [EN.missed(EN[m.which],trip),EN.sorry,...m.remedy?[m.remedy]:[],EN.treat];}
     case 'warning':{
       const fresh=newNotices(said,s),longer=longerNotices(said,s,s),old=s.notices.filter(n=>!fresh.includes(n)&&!longer.some(l=>l.event===n.event));
@@ -307,7 +308,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
 
 /** Both forms of one message. A text over TEXT_MAX has nothing left that may go. When three or more things meet, that can be more than three segments: `segments` says so, and the text is whole. */
 export function tripMessage(kind:MessageKind,state:TripState,options:MessageOptions={}):TripMessage{
-  const text=(room:Room)=>EN.brand+[...sentences(kind,state,options,room),state.link,EN.stop].join(' ').replace(/^We(?=[ '])/,'we');
+  const link=state.link?[state.link]:[],text=(room:Room)=>EN.brand+[...sentences(kind,state,options,room),...link,EN.stop].join(' ').replace(/^We(?=[ '])/,'we');
   const room:Room={full:false,rules:true,numbers:numbers(state,false).length,chop:true,nears:true},dropped:Dropped[]=[];
   let out=text(room);
   const drop=(what:Dropped,less:Partial<Room>)=>{
@@ -318,7 +319,7 @@ export function tripMessage(kind:MessageKind,state:TripState,options:MessageOpti
   drop('rules',{rules:false});
   while(out.length>TEXT_MAX&&room.numbers>1)drop('number',{numbers:room.numbers-1});
   drop('chop',{chop:false});drop('nears',{nears:false});drop('first number',{numbers:0});
-  return {full:[...sentences(kind,state,options,{full:true,rules:true,numbers:Infinity,chop:true,nears:true}),state.link].join('\n'),text:out,dropped,segments:segments(out)};
+  return {full:[...sentences(kind,state,options,{full:true,rules:true,numbers:Infinity,chop:true,nears:true}),...link].join('\n'),text:out,dropped,segments:segments(out)};
 }
 
 // ---- the replies ----------------------------------------------------------------------

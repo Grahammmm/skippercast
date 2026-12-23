@@ -39,6 +39,6 @@ privacy.get('/api/privacy', async c => {
 privacy.delete('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env);
   // Deleting records deletes the account too: its passkeys, sessions and user row.
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), ...deleteAccountStatements(d, owner)]);
+  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), ...deleteAccountStatements(d, owner)]);
   const done = json({deleted: true, signedIn: false}); done.headers.append('Set-Cookie', clearCookie()); return done;
 });

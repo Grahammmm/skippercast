@@ -7,6 +7,10 @@ import type {Checked} from './trips.ts';
 import {hasNumber,readKept,warningsOf} from './trip-kept.ts';
 import type {KeptHour,Warning} from './trip-kept.ts';
 import {marineZone,storedZones} from './trip-zones.ts';
+import {hourNames} from './trip-message.ts';
+import type {Found} from './trip-message.ts';
+import {callWords} from './trip-call.ts';
+import {plugs} from './trip-plugs.ts';
 import {storedBarState} from './bar-report-read.ts';
 import {entranceLine} from './bar-report.ts';
 import {readFeed} from './feeds.ts';
@@ -29,8 +33,9 @@ const newPageId=():string=>btoa(String.fromCharCode(...crypto.getRandomValues(ne
 /** The link a message carries (K-08). The id is made the first time it is asked for and then kept. Null: no such trip. */
 export async function tripPageLink(env:Env,tripId:string):Promise<string|null>{
   const row=await db(env).prepare('UPDATE trips SET page_id=COALESCE(page_id,?) WHERE id=? RETURNING page_id').bind(newPageId(),tripId).first<{page_id:string}>();
-  return row?`${deployment.public_origin}/t/${row.page_id}`:null;
+  return row?pageAddress(row.page_id):null;
 }
+export const pageAddress=(pageId:string):string=>`${deployment.public_origin}/t/${pageId}`;
 
 const plusDays=(date:string,n:number):string=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 /** The last day the page is open: the day after the trip. A return at or before the launch hour is the next day, so that trip ends a day later. */
@@ -51,7 +56,7 @@ export const numbersOnly=(trip:TripRow):boolean=>NOT_OWN_BOAT.has(trip.travel_mo
 
 export interface BuoyReading {name:string;at:number;seas:number|null;period:number|null;wind:number|null;gust:number|null;water:number|null}
 /** The newest reading of the buoy nearest the trip's water, from the live conditions feed. Null: none can be read. */
-async function buoyReading(region:Region,point:ForecastPoint|undefined,now:number):Promise<BuoyReading|null>{
+export async function buoyReading(region:Region,point:ForecastPoint|undefined,now:number):Promise<BuoyReading|null>{
   const stations=region.contexts?.[point?.context??'']?.stations??region.stations,buoy=stations?.nearshore_buoy;
   if(!buoy||!region.conditions_feed)return null;
   const live=await readFeed(region.conditions_feed).catch(()=>null) as ExternalJSON;
@@ -88,13 +93,21 @@ export interface TripPageData {
 }
 const parse=(text:string|null):Checked|null=>{try{const value=JSON.parse(text??'null');return value&&typeof value==='object'?value:null;}catch{return null;}};
 const WITHIN=new Set(['within','within-until']);
-/** What a message said of the limits, in its own words, and when it went out. */
-export interface Told {words:string;within:boolean;at:number}
+/** What a message said of the limits, in its own words, and when it went out. `schedule`: a member's message (server/trip-members.ts), which has other words. */
+export interface Told {words:string;within:boolean;at:number;schedule?:true}
+const memberWords=(found:Pick<Found,'assessment'>&{warningsOnly?:boolean},zone:string):string=>callWords(found.warningsOnly?{...found.assessment.call,blocks:['numbers-only']}:found.assessment.call,hourNames(zone)).join('. ');
+/** The last message to a member that arrived. Without members there are none. */
+async function lastToMember(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
+  const row=plugs.memberOf&&await db(env).prepare("SELECT at,found FROM trip_message WHERE trip_id=? AND owner=? AND kind NOT IN ('missed','stopped') AND 'accepted' IN (push,email,text) ORDER BY at DESC,rowid DESC LIMIT 1").bind(trip.id,trip.owner).first<{at:number;found:string}>();
+  if(!row)return null;
+  const found=JSON.parse(row.found);return {words:memberWords(found,zone),within:!found.warningsOnly&&WITHIN.has(found.assessment.call.result??''),at:row.at,schedule:true};
+}
 /** The last message that reached someone: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
-async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
+async function lastTold(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
   const row=await db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
     .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
-  return said?{...said,at:Date.parse(row.went_out)}:null;
+  const free=said?{...said,at:Date.parse(row.went_out)}:null,member=await lastToMember(env,trip,zone);
+  return member&&(!free||member.at>=free.at)?member:free;
 }
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
 const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
@@ -107,7 +120,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
     now:null,kept:null,told:null,buoy:null,reviewedAt:null,withdrawn:false};
   if(state==='stopped')return data;
   // Without a result there is nothing to compare a message with.
-  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip)]);
+  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip,region.timezone)]);
   if(state==='over'){
     const kept=readKept(trip.page_kept),times=tripTimes(trip,region.timezone),hours=(kept?.hours??[]).filter(h=>times.includes(h.t)&&hasNumber(h));
     data.checkedAt=kept?.at??null;
@@ -129,7 +142,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   const entrance=assessment.entrance?{...entranceLine(bar,null,now),estimate:assessment.entrance.estimate}:null;
   const heldForAll=warnings.length>0||zones.unread||!hours.length||hours.some(h=>h.wind===null&&h.gust===null&&h.sea===null)
     ||entrance!==null&&(entrance.estimate.hazardous!==null||entranceLine(bar,Infinity,now).blocks);
-  data.now={assessment,words:answerWords(assessment,trip),hours,warnings,alertsRead:!zones.unread,
+  data.now={assessment,words:data.told?.schedule?memberWords({assessment:assessment as Found['assessment']},region.timezone):answerWords(assessment,trip),hours,warnings,alertsRead:!zones.unread,
     forecastRead:hours.some(h=>h.wind!==null||h.gust!==null||h.sea!==null),
     entrance,heldForAll};
   if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
@@ -150,7 +163,8 @@ export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1P
   const region=regionById(trip.region);
   const hour=(h:number)=>TRIP_COPY.en.clock(h,0).replace(' ','');
   const water=region?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
-  const message=`We've stopped watching ${shortDate(trip.date,'en')}, off ${water}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}.`;
+  // "Off Avila" carries the word itself.
+  const message=`We've stopped watching ${shortDate(trip.date,'en')}, off ${water.replace(/^off /i,'')}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}.`;
   return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE "+STILL_WATCHED)
     .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),...stillWatched(trip,now));
 }

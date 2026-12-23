@@ -66,7 +66,7 @@ export function advisoryApplies(a:unknown,startMs:number|null,endMs:number|null)
   if(onset===null||end===null)return true;
   return (onset===undefined||onset<=endMs)&&(end===undefined||end>=startMs);
 }
-const planWindow=(trip:AlertTrip):{depart?:string;return_by?:string}=>{
+export const planWindow=(trip:AlertTrip):{depart?:string;return_by?:string}=>{
   try{
     const w=JSON.parse(trip.plan||'null')?.window;
     if(!w||[w.depart,w.return_by].some(v=>v!=null&&(typeof v!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)))||w.depart&&w.return_by&&w.return_by<w.depart)return {};

@@ -586,14 +586,13 @@ test("the day after, everyone reads the forecast numbers and the official warnin
     const page = await s.get();
     assert.equal(rows(page.body), 6); assert.match(page.body, row('2 pm', 5)); assert.match(page.body, row('7 pm', 5));
   });
-  await t.test('overnight: the hours after midnight, which no check reads, are named', async t => {
+  await t.test('overnight: the hours after midnight are kept too', async t => {
     const s = await world(t, {travel_mode: 'boat'}, {start: at('2027-04-04T01:00:00Z'), hours: [20, 4]});
     await s.run(at('2027-04-04T06:00:00Z'));
     await sunday(s);
     const page = await s.get();
-    assert.equal(rows(page.body), 4); assert.match(page.body, row('8 pm', 5)); assert.match(page.body, row('11 pm', 5));
-    assert.match(text(page.body), /We have no forecast for these hours: midnight – 4 am\./);
-    assert.match(text((await s.get(s.path + '?lang=es')).body), /No tenemos pronóstico para estas horas: medianoche – 4 a\. m\. /);
+    assert.equal(rows(page.body), 9); for (const hour of ['8 pm', '11 pm', 'midnight', '4 am']) assert.match(page.body, row(hour, 5));
+    assert.doesNotMatch(text(page.body), /We have no forecast for these hours/);
   });
   await t.test('no check ran while it was out: every hour is named, and nothing is claimed of the warnings', async t => {
     const s = await world(t);
@@ -615,6 +614,12 @@ test("the day after, everyone reads the forecast numbers and the official warnin
     assert.equal(list.trips.length, 1);
     assert.ok(!('page_kept' in list.trips[0]));
   });
+});
+
+test('the stopped record says "off" once, also for the water called Off Avila', async t => {
+  const s = await world(t, {point: 'avila'}), {stopWatching} = await import('../server/trip-page.ts');
+  await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), s.now);
+  assert.equal(events(s)[0].message, "We've stopped watching Sat, Apr 3, off Avila, 6am-1pm.");
 });
 
 test('a check that is under way sends nothing once the trip is stopped, switched off or removed; the stopped record still goes out', async t => {

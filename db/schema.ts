@@ -25,6 +25,8 @@ export const trips=sqliteTable('trips',{
   pageId:text('page_id'),
   // 0028: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
   pageKept:text('page_kept'),
+  // 0029: when the date, hours, limits, launch or boat length last changed; null = never since created_at. A member's watch starts anew then (server/trip-members.ts).
+  savedAt:text('saved_at'),
 },t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
@@ -59,6 +61,20 @@ export const receipts=sqliteTable('delivery_receipts',{
   id:text('id').primaryKey(),eventId:text('event_id').notNull(),subscriptionId:text('subscription_id').notNull(),
   status:text('status').notNull(),attemptAt:text('attempt_at').notNull(),httpStatus:integer('http_status'),
 },t=>[index('receipt_event').on(t.eventId)]);
+// 0029: what members are told (server/trip-members.ts). A row is one try at one message, written before it is sent. push, email and text are
+// 'open' (handed over, no answer yet), 'accepted', 'failed', 'held' (a text that waits for 5 am) or null (not by this way). email_id and text_id are the
+// provider's own ids, for its receipts; no number and no address is kept here. found: what the message was built from, JSON. prune leaves these rows alone.
+export const tripMessages=sqliteTable('trip_message',{
+  id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),
+  key:text('key').notNull(),try:integer('try').notNull(),kind:text('kind').notNull(),at:integer('at').notNull(),
+  push:text('push'),email:text('email'),text:text('text'),emailId:text('email_id'),textId:text('text_id'),
+  segments:integer('segments').notNull(),found:text('found').notNull(),
+},t=>[index('trip_message_owner').on(t.owner,t.at),index('trip_message_trip').on(t.tripId),index('trip_message_text').on(t.textId),index('trip_message_email').on(t.emailId)]);
+// 0029: what a missed evening or morning message brings, once for each apology and in the same transaction as its row. K-12 acts on it and fills done_at.
+export const tripRemedies=sqliteTable('trip_remedy',{
+  id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),remedy:text('remedy').notNull(),
+  createdAt:text('created_at').notNull(),doneAt:text('done_at'),
+},t=>[index('trip_remedy_owner').on(t.owner)]);
 export const feedback=sqliteTable('comfort_feedback',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),region:text('region').notNull(),
   observedAt:text('observed_at').notNull(),rating:integer('rating').notNull(),context:text('context').notNull(),

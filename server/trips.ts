@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,tripHours,tripTimes} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {tripZones} from './trip-zones.ts';
@@ -9,6 +9,9 @@ import {keep,readKept} from './trip-kept.ts';
 import type {FeedCache,ZoneReading} from './trip-zones.ts';
 import {LENGTH_RANGE,LIMIT_KEYS,LIMIT_RANGE,morningDay,TRAVEL_MODES,usesMorroBayEntrance} from '../web/trip-form.ts';
 import type {LimitKey,TravelMode} from '../web/trip-form.ts';
+import {memberWatch} from './trip-members.ts';
+import type {Watch} from './trip-members.ts';
+import {plugs} from './trip-plugs.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
 import {refreshBarReport,storedBarState} from './bar-report-read.ts';
@@ -125,6 +128,10 @@ export function validateTripPlan(input:ExternalJSON,region:Region,species:string
   if(!TRIP_STATUSES.includes(status))throw new ClientError('invalid status');
   return {launch_point:launch??null,targets,plan:validatePlanBody(input.plan),status};
 }
+/** What a trip is watched for. When one of these changes the watch starts anew (`saved_at`); looking at a trip, its spots, targets or exports don't. */
+const WATCHED=['point','date','start_hour','end_hour','wind_limit','gust_limit','sea_limit','chop_limit','launch_point','boat_length_ft','travel_mode'] as const;
+const watchedOf=(trip:TripRow):string=>{const w=tripWindow(trip);return JSON.stringify([...WATCHED.map(key=>trip[key]??null),w.depart??null,w.return_by??null]);};
+export const watchChanged=(before:TripRow,after:TripRow):boolean=>watchedOf(before)!==watchedOf(after);
 export function pushConfigured(env:Env):boolean{return Boolean(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY);}
 /** One Web Push attempt, shared by trip delivery and device tests. No events, receipts or subscription writes. */
 export async function sendPush(env:Env,s:SubscriptionRow,data:{title:string;body:string;eventId:string;url:string}):Promise<{status:'accepted'|'expired'|'failed'|'uncertain';httpStatus:number|null}>{
@@ -318,6 +325,9 @@ function barState(env:Env,feeds:FeedCache):Promise<BarState|null>{
   if(!feeds.has('bar'))feeds.set('bar',storedBarState(env));
   return feeds.get('bar')!;
 }
+/** What a check of a trip reads, each once per check run. */
+export const inputsOf=(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<[ExternalJSON,ExternalJSON,ZoneReading,BarState|null]>=>
+  Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
 /** Launch and end, epoch ms: to the minute where the plan has one, else the first and last hour saved. Null: the date has no such hour. */
 export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|null{
   const hours=tripHours(trip),times=tripTimes(trip,zone);
@@ -384,6 +394,10 @@ async function keeping(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedC
   const seen:SeenHour[]=[];assessTrip(trip,region,intel,null,null,now,null,null,seen);
   return stored=>db(env).prepare('UPDATE trips SET page_kept=? WHERE id=? AND page_kept IS ?').bind(JSON.stringify(keep(readKept(stored),seen,zones,tripTimes(trip,region.timezone),now)),trip.id,stored);
 }
+/** The same for a member's trip (server/trip-members.ts), which has no retries of these alerts to read. */
+export async function keepForPage(env:Env,trip:TripRow,region:Region,now:number,feeds:FeedCache):Promise<void>{
+  const along=await keeping(env,trip,region,now,feeds);if(along)await visibleRetries(env,trip,now,along);
+}
 
 /**
  * Assess one saved trip and deliver its alert when the decision changed. Safe
@@ -426,7 +440,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held')").bind(finalId,await hash(trip.id+':missed-final')).first());
   missed=missed&&!said;
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
-  const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
+  const [intel,daily,zones,bar]=await inputsOf(env,trip,region,now,feeds);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
@@ -487,8 +501,12 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const now=Date.now();if(!cursor)await refreshBarReport(env,now);
   const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
-  const feeds:FeedCache=new Map(),results=[];
-  for(const trip of trips)results.push(await checkTrip(env,trip,now,feeds));
+  const feeds:FeedCache=new Map(),results=[],watches=new Map<string,Watch|null>();
+  for(const trip of trips){
+    if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
+    results.push(await (watches.get(trip.owner)?.check(trip)??checkTrip(env,trip,now,feeds)));
+  }
+  for(const watch of watches.values())await watch?.stopped();
   await prune(env,now);
   return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:null};
 }
@@ -506,19 +524,24 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
   let last=page.after??'';
   const trips=(await db(env).prepare(`SELECT *,(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones FROM trips WHERE owner=? AND ${DUE} AND id>? ORDER BY id`)
     .bind(owner,...dueValues(now),last).all<TripRow&{phones:number}>()).results;
-  const done:TripRow[]=[],results=[],errors:unknown[]=[];
+  const done:TripRow[]=[],results=[],errors:unknown[]=[],watch=plugs.memberOf?await memberWatch(env,owner,trips,now,feeds):null;
   for(const trip of trips){
     // From its own day on, a day-before message that is still open is tried once more, and then reported as missed: two rounds to every phone.
     const rounds=trip.final_delivered_at||trip.date>utcDay(now)?1:2;
-    if(page.room&&!page.room(trip.phones*rounds)){page.next=last;break;}
+    // A member's phones are read once for all his trips, and what became of them is one write.
+    if(page.room&&!page.room(watch?0:trip.phones*rounds)){page.next=last;break;}
     last=trip.id;
-    try{results.push(await checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true));done.push(trip);}catch(error){errors.push(error);}
+    try{results.push(await (watch?watch.check(trip):checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true)));done.push(trip);}catch(error){errors.push(error);}
   }
+  if(watch&&page.next===undefined)try{await watch.stopped(()=>page.room?.(0)??true);}catch(error){errors.push(error);}
   if(errors.length)throw errors[0];
   return tally(done,results);
 }
 
 /** Owners with due trips, in pages (the cron producer). */
 export async function ownersWithDueTrips(env:Env,after='',limit=500,now=Date.now()):Promise<string[]>{
+  // Members are told of a watch they stopped, also when no other trip of theirs is due.
+  if(plugs.memberOf)return (await db(env).prepare(`SELECT owner FROM (SELECT owner FROM trips WHERE ${DUE} UNION SELECT owner FROM alert_events WHERE kind='stopped' AND status='pending' AND created_at>=?) WHERE owner>? ORDER BY owner LIMIT ?`)
+    .bind(...dueValues(now),new Date(now-86400000).toISOString(),after,limit).all<{owner:string}>()).results.map(r=>r.owner);
   return (await db(env).prepare(`SELECT DISTINCT owner FROM trips WHERE ${DUE} AND owner>? ORDER BY owner LIMIT ?`).bind(...dueValues(now),after,limit).all<{owner:string}>()).results.map(r=>r.owner);
 }
