@@ -683,7 +683,7 @@ dbTest('an opt-out that cannot be saved is not stored or acknowledged either, an
   const texts = l.handset.length;
   await l.dead(stop);
   assert.deepEqual([l.row(stop).status, l.handset.length, l.contact().status], ['failed', texts, 'active']);
-  for (const doc of ['operations/runbooks/advisor-port-to-twilio.md', 'plans/text-advisor/03-channels.md']) {
+  for (const doc of ['operations/runbooks/advisor-twilio-setup.md', 'operations/runbooks/advisor-port-to-twilio.md', 'plans/text-advisor/03-channels.md']) {
     const addresses = readFileSync(new URL(`../docs/${doc}`, import.meta.url), 'utf8').match(/https:\/\/skippercast\.com\/api\/advisor\/inbound\/twilio\/<\S+/g);
     assert.ok(addresses?.length && addresses.every(a => a.includes('#rc=3&rp=all')), `${doc}: ${addresses}`);
   }
