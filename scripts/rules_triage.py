@@ -78,9 +78,11 @@ def fetch_receipt(region, now):
 
 @contextmanager
 def _one_run(archive):
-    """One run at a time on an archive: a second one waits, then sees what the first wrote."""
+    """One run at a time on an archive: a second one waits, then sees what the first wrote.
+
+    The file is this script's own: the daily job holds ``.lock`` in the same folder while it runs this script."""
     archive.mkdir(parents=True, exist_ok=True)
-    with open(archive / '.lock', 'w') as handle:
+    with open(archive / '.triage.lock', 'w') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 

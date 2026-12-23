@@ -1,6 +1,7 @@
 """The rules triage: nothing on an unchanged day, one bundle and at most one reading per new change (AGE-7408)."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -237,3 +238,13 @@ def test_two_runs_at_once_ask_about_a_change_once(tmp_path):
     for thread in threads:
         thread.join(30)
     assert len(asked) == 1 and sorted(r['model_calls'] for r in results) == [0, 1]
+
+
+def test_a_caller_holding_its_own_lock_in_the_archive_does_not_stall_the_run(tmp_path):
+    official, done = Official(NEW), []
+    with open(tmp_path / '.lock', 'w') as caller:  # what the daily job holds while it runs this script
+        fcntl.flock(caller, fcntl.LOCK_EX)
+        thread = threading.Thread(target=lambda: done.append(run(official, tmp_path)), daemon=True)
+        thread.start()
+        thread.join(20)
+        assert done and len(done[0]['new_bundles']) == 1
