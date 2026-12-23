@@ -332,7 +332,7 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   if (existing) {
     // Refused before: a second delivery may send it again while the cron is still sending the 911 text.
     if (held) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=? WHERE id=? AND status='failed'").bind(held, body, media, id).run();
-    if (held || !await claimRow(db, deps, id, 'failed', until)) return false;
+    else if (!await claimRow(db, deps, id, 'failed', until)) return false;
   } else {
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
@@ -340,8 +340,8 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
       SELECT ?,?,'out',?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
       .bind(id, contact.id, contact.channel, body, media, held ? 'held' : 'sending', held, inId, content.createdBy ?? null, at, held ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return false;   // a concurrent delivery got there first, or the contact is gone
-    if (held) { advisorLog('warn', 'advisor_send_held', {reason: held}); return false; }
   }
+  if (held) { advisorLog('warn', 'advisor_send_held', {reason: held}); return false; }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
   const sent = await recordResult(db, deps, id, result, until);
