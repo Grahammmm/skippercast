@@ -6,17 +6,17 @@
       "id": "white-shark-shore-gear-2026",
       "title": "White shark emergency gear rule (from shore and near shore)",
       "rule": "South of Pigeon Point (San Mateo County, 37° 11' N. lat.), when angling from shore (including beaches, banks, piers, jetties, breakwaters, docks, and other man-made structures connected to the shore) or within 1,000 yards of the mean high tide line, the following are prohibited: (1) The use of wire or metallic lines or leaders. (2) The use of hooks greater than one and one-half inches at the widest inside measurement.",
-      "rule_wording": "Verbatim from the approved emergency regulatory language, Title 14 CCR section 28.65(c): https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=246749&inline (read 2026-11-28); same words in the approved extension: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=249530&inline (read 2026-12-22)",
+      "rule_wording": "Verbatim from the approved emergency regulatory language, Title 14 CCR section 28.65(c): https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=246749&inline (read 2026-11-28); same words in the approved extension: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=249530&inline (read 2026-12-22); end date from the Commission's timetable of December 4, 2026 (first 90-day extension, expires 3/31): https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=249507 (read 2026-12-23)",
       "jurisdiction": "california",
       "south_of_lat": 37.18333333333333,
       "line_name": "Pigeon Point (37° 11' N, the line the regions' bounds use)",
       "valid_from": "2026-07-03",
-      "valid_through": "2026-12-31",
-      "extension": "Extension approved, effective 2026-12-31; its end date is not confirmed: check CDFW.",
+      "valid_through": "2027-03-31",
+      "extension": "Extended through March 31, 2027. A second extension is up for a Commission vote February 10-11: check CDFW.",
       "regulation": "Title 14 CCR sections 28.06 and 28.65 (emergency)",
       "source_name": "California Fish and Game Commission, 2026 emergency rule (white shark gear)",
       "source_url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
-      "checked": "2026-12-22",
+      "checked": "2026-12-23",
       "status": "review"
     },
     {
@@ -40,13 +40,13 @@
     },
     {
       "id": "central-groundfish-season-2026",
-      "title": "Central groundfish season 2026",
-      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. Open all year from shore (no boat or watercraft may help take, carry or keep fish) and to spearfishing per 28.90 (in a boat closure only spear gear aboard). Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
+      "title": "Central groundfish boat season",
+      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. From Jan 1, 2027 cabezon and kelp greenling are also open beyond 3 nautical miles all year (10 a day each); within 3 miles they stay under this closure. Open all year from shore (no boat or watercraft may help take, carry or keep fish) and to spearfishing per 28.90 (in a boat closure only spear gear aboard). Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
       "excluded": {
         "species": ["yelloweye", "cowcod", "quillback", "bronzespotted"],
         "rule": "Yelloweye, cowcod, quillback, bronzespotted rockfish: limit zero in the Central Area (Pigeon Point to Point Conception), never open in any season, from a boat, shore or diving."
       },
-      "rule_wording": "Summary, not verbatim, of Title 14 CCR section 27.40(a)-(b) (the area and its boat-based seasons), section 27.20(b)(1)(C)-(D) (shore-based angling and diving/spearfishing: all species except those in 28.55(b)(1) year-round; no vessel or watercraft assisting from shore; during a boat-based closure no gear but spearfishing gear aboard) and section 28.55(b)(1) (bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero), 2026 Ocean Sport Fishing Regulations booklet, last updated July 17, 2026, pages 20, 30 and 31: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985 (read 2026-11-29)",
+      "rule_wording": "Summary, not verbatim, of Title 14 CCR section 27.40(a)-(b) (the area and its boat-based seasons), section 27.20(b)(1)(C)-(D) (shore-based angling and diving/spearfishing: all species except those in 28.55(b)(1) year-round; no vessel or watercraft assisting from shore; during a boat-based closure no gear but spearfishing gear aboard) and section 28.55(b)(1) (bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero), 2026 Ocean Sport Fishing Regulations booklet, last updated July 17, 2026, pages 20, 30 and 31: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985 (read 2026-11-29); from 2027, 50 CFR 660.360(c)(3)(i)-(iv) as amended by 91 FR 76986: https://www.govinfo.gov/content/pkg/FR-2026-11-30/pdf/2026-24262.pdf (read 2026-12-23)",
       "jurisdiction": "california",
       "south_of_lat": 37.18333333333333,
       "north_of_lat": 34.45,
@@ -54,12 +54,12 @@
       "species": ["rockfish", "lingcod", "cabezon", "kelp-greenling"],
       "valid_from": "2026-07-17",
       "say_from": "2026-12-01",
-      "valid_through": "2026-12-31",
-      "extension": "2027 not final: the federal 2027-28 rule (FR 2026-24262) starts 2027-01-01; CA rules pending at OAL. No 2027 season, depth or limit reviewed yet.",
+      "valid_through": "2027-03-31",
+      "extension": "The federal 2027-28 rule (FR 2026-24262) starts 2027-01-01 and opens rockfish and lingcod April 1; California's matching rules are pending at OAL. No state 2027 depth or limit reviewed yet: check CDFW before April 1.",
       "regulation": "Title 14 CCR sections 27.40, 27.20(b)(1)(C)-(D) and 28.55(b)(1)",
       "source_name": "CDFW 2026 Ocean Sport Fishing Regulations",
       "source_url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
-      "checked": "2026-11-29",
+      "checked": "2026-12-23",
       "status": "review"
     }
   ]
