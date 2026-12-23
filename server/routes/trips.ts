@@ -64,10 +64,16 @@ trips.patch('/api/trips', async c => {
   const values = {launch_point: next.launch_point, targets: JSON.stringify(next.targets), plan: next.plan ? JSON.stringify(next.plan) : null, status: next.status};
   // Another launch or other hours: the watch starts anew, and what was said of the old ones is not compared with.
   const at = new Date().toISOString(), anew = watchChanged(row, {...row, ...Object.fromEntries(sent.map(k => [k, values[k]]))} as TripRow);
-  if (anew) await beforeChange(c.env, row, Date.parse(at));
-  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=? RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner);
+  // Both were decided on the row as it was read. A member's change holds only on top of that one: another request may have moved the launch meanwhile.
+  const held = plugs.memberOf !== null && (sent.includes('launch_point') || sent.includes('plan')), again = () => json({error: 'This trip was changed meanwhile, so nothing was changed now. Reload and try again.'}, 409);
+  if (anew && held) {
+    const before = await beforeChange(c.env, row, Date.parse(at)); if (before === 'changed') return again();
+    if (before === 'not judged') return json({error: "This trip can't be changed right now. Try again in a minute."}, 503);
+  }
+  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=?${held ? ' AND saved_at IS ?' : ''} RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner, ...held ? [row.saved_at ?? null] : []);
   // What a member was told of the old ones doesn't count for the new ones, also when he is no member at the next check.
-  const saved = anew && plugs.memberOf ? (await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]))[2]!.results[0] : await write.first<TripRow>();
+  const done = anew && plugs.memberOf ? await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]) : null, saved = done ? done[0]!.meta.changes ? done[2]!.results[0] : null : await write.first<TripRow>();
+  if (!saved && held) return again();
   if (!saved) return json({error: 'Not found'}, 404);
   const {launch_point, targets, plan, status} = publicTrip(saved);
   return json({id: saved.id, launch_point, targets, plan, status});

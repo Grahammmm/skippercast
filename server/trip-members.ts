@@ -36,7 +36,7 @@ interface MessageRow {trip_id:string;key:string;kind:MessageKind;at:number;push:
 interface StoppedRow {event:string;trip_id:string;message:string;created_at:string;trip:string|null;page_id:string|null}
 type Checked={outcome:TripOutcome;created:boolean};
 export interface Watch {/** He has a way switched on that can send. Without one the free alerts are his, and the app shows them. */ sends:boolean;
-  /** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** The safety checks alone, before a free alert of his. */ look(trip:TripRow):Promise<void>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>}
+  /** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** The safety checks alone, before a free alert of his; false when they could not be made or written down. */ look(trip:TripRow):Promise<boolean>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>}
 
 const channelsOf=({push,email,text}:Record<Channel,Outcome|null>):Sent['channels']=>({...push?{push}:{},...email?{email}:{},...text?{text}:{}});
 const sentOf=(r:MessageRow):Sent=>({trip:r.trip_id,key:r.key,kind:r.kind,at:r.at,segments:r.segments,sending:r.sending,found:JSON.parse(r.found??'null') as Found,
@@ -86,32 +86,32 @@ async function watchOf(env:Env,owner:string,trips:TripRow[],now:number,feeds:Fee
     db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner),db(env).prepare(CHECK_ROWS).bind(ids)]);
   const subscriptions=phones!.results as SubscriptionRow[],sent=(rows!.results as MessageRow[]).map(sentOf);
   const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:plugs.email!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
-  const to:Recipient={owner,subscriptions,sent,checks:checks!.results as CheckRow[],ways:member.channels.filter(c=>c!=='push'||subscriptions.length>0),made:new Set()};
+  const to:Recipient={owner,subscriptions,sent,checks:checks!.results as CheckRow[],ways:member.channels.filter(c=>c!=='push'||subscriptions.length>0),made:new Set(),unwritten:new Set()};
   /** What throws before the safety checks of a trip were made is written down here, where it is caught. */
   const caught=async(trip:TripRow)=>{if(!to.made.has(trip.id))await without(env,[trip],{member,ways:to.ways},now);};
   return {sends:channels.length>0,
     check:async trip=>{try{return await checkTrip(env,trip,member,channels,to,now,feeds);}catch(error){await caught(trip);throw error;}},
     // The free alerts go all the same.
     look:async trip=>{
-      const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!region||!span||now<span.launch-WATCH_MS)return;
-      try{await looked(env,trip,region,span,member,to,now,feeds);}catch(error){await caught(trip);console.error('The safety checks of a trip could not be made',{reason:String((error as Error)?.message).slice(0,200)});}
+      const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!region||!span||now<span.launch-WATCH_MS)return true;
+      try{await looked(env,trip,region,span,member,to,now,feeds);return !to.unwritten.has(trip.id);}catch(error){await caught(trip);console.error('The safety checks of a trip could not be made',{reason:String((error as Error)?.message).slice(0,200)});return false;}
     },
     async stopped(room=()=>true){for(const row of ended!.results as StoppedRow[]){if(!room())return;await tellStopped(env,row,member,channels,to,now);}}};
 }
 /**
- * His trip is about to get other hours or another launch, after its launch hour: that hour is judged by the trip as it was, if no check has come to it yet.
- * It is read again here: another request may have changed it since this one read it. Whatever fails is written down as with every check, and keeps nobody from
- * changing his trip.
+ * His trip is about to get other hours or another launch. After its launch hour that hour is judged first, by the trip as it was, if no check has come to it yet.
+ * `changed`: it is no longer the trip that was read. `not judged`: it could not be done now, and the change has to wait, or nobody could judge that hour any more.
  */
-export async function beforeChange(env:Env,read:TripRow,now:number):Promise<void>{
-  if(!plugs.memberOf)return;
-  let trip:TripRow|null=null;
+export async function beforeChange(env:Env,read:TripRow,now:number):Promise<'judged'|'changed'|'not judged'>{
   try{
-    trip=await db(env).prepare('SELECT * FROM trips WHERE id=? AND owner=? AND enabled=1').bind(read.id,read.owner).first<TripRow>();
-    const region=trip&&regions[trip.region],span=trip&&region?tripSpan(trip,region.timezone):null;if(!trip||!span||now<span.launch)return;
-    await (await memberWatch(env,trip.owner,[trip],now,new Map()))?.look(trip);}catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});}
+    const trip=await db(env).prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(read.id,read.owner).first<TripRow>();
+    if(!trip||trip.saved_at!==read.saved_at)return 'changed';
+    const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!trip.enabled||!span||now<span.launch)return 'judged';
+    const watch=await memberWatch(env,trip.owner,[trip],now,new Map());
+    return !watch||await watch.look(trip)?'judged':'not judged';
+  }catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});return 'not judged';}
 }
-interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** The ways he has switched on: one without a sender is among them, push without a phone is not. */ ways:Channel[];/** The trips whose safety checks this run is done with. */ made:Set<string>;/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
+interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** The ways he has switched on: one without a sender is among them, push without a phone is not. */ ways:Channel[];/** The trips whose safety checks this run is done with. */ made:Set<string>;/** Those of them whose result could not be written down. */ unwritten:Set<string>;/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
 /** Until when another check may be sending for this trip, epoch ms. */
 const busyUntil=(to:Recipient,trip:string)=>Math.max(0,...to.sent.filter(r=>r.trip===trip&&r.sending).map(r=>r.sending!+SENDING_MS));
 /**
@@ -153,7 +153,7 @@ async function looked(env:Env,trip:TripRow,region:Region,span:{launch:number;end
     // The launch is judged by all its hours, also when this check comes later. A forecast that no longer has the first ones is read for the hours ahead.
     const whole=():Assessment=>{const all=judged===trip?judgement:assess(trip,region,intel,daily,zones,bar,null,now);return Object.values(all.values).every(v=>v===null)?judgement:all;};
     try{const opened=await safetyChecks(env,{trip:await heard(env,trip),savedAt,memberSince:member.since||0,boatFt:finite(trip.boat_length_ft)?trip.boat_length_ft:null,ways:to.ways,anyHour:member.anyHour,span,now,whole,entrance:judgement.entrance!==undefined,built:Date.parse(intel?.completed_at),times:tripTimes(trip,zone),zones,bar,sent:mine,rows:to.checks});if(opened){stop=opened;feeds.set('stop',Promise.resolve(stop));}}
-    catch(error){console.error('A safety check could not be written down',{reason:String((error as Error)?.message).slice(0,200)});await without(env,[trip],{member,ways:to.ways},now);}
+    catch(error){console.error('A safety check could not be written down',{reason:String((error as Error)?.message).slice(0,200)});to.unwritten.add(trip.id);await without(env,[trip],{member,ways:to.ways},now);}
     to.made.add(trip.id);
   }
   return {daily,zones,judged,seen,mine,judgement,savedAt,stop};
