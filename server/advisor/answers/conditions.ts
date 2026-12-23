@@ -120,12 +120,17 @@ export function singleDay(text: string | null | undefined, now: number, tz = PAC
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Feed = any;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Bounds on a reading, the ones the guest app's reader uses (release/rebuild-a/server/tools/feeds.mjs). A value outside them is a broken feed, not weather, and reads as missing. */
+const BOUNDS: Readonly<Record<string, readonly [number, number]>> = {wind_speed_10m: [0, 200], wind_gusts_10m: [0, 250], wind_direction_10m: [0, 360], visibility: [0, 300000],
+  precipitation: [0, 250], temperature_2m: [-60, 140], wave_height: [0, 125], wind_wave_height: [0, 125], swell_wave_height: [0, 125], secondary_swell_wave_height: [0, 125],
+  wind_wave_period: [0, 60], swell_wave_period: [0, 60], swell_wave_direction: [0, 360], secondary_swell_wave_direction: [0, 360]};
 /** `end` is the model's meta.data_end_time: an hour after it reads unknown, and so does an hour listed twice, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
 export function forecastSample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
   const h = data?.hourly, i = Array.isArray(h?.time) ? h.time.indexOf(time) : -1;
   if (end !== null && time > end) return null;
   if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || h.time.indexOf(time, i + 1) >= 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
-  return h[key][i];
+  const value: number = h[key][i], bounds = BOUNDS[key];
+  return bounds && (value < bounds[0] || value > bounds[1]) ? null : value;
 }
 
 /**
@@ -164,7 +169,7 @@ export function readHour(feed: Feed, point: number, time: number): Hour {
   const m = feed?.forecast?.models ?? {};
   const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, time, unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
   const period = at('ncep_gfswave016', 'wave_period', 's');
-  const valid = period === null || period > 0;
+  const valid = period === null || (period > 0 && period <= 60);
   return {
     time, wind: at('gfs_global', 'wind_speed_10m', 'kn'), gust: at('gfs_global', 'wind_gusts_10m', 'kn'), wind_from: at('gfs_global', 'wind_direction_10m', '°'),
     sea: valid ? at('ncep_gfswave016', 'wave_height', 'ft') : null, sea_period: valid ? period : null,
@@ -383,7 +388,7 @@ export function advisoriesFrom(daily: Feed, zones: readonly string[], from: numb
   return out;
 }
 
-/** Oldest required-zone check, or null unless every configured zone has complete evidence (status ok, an alerts array, a parseable checked_at). No age cutoff. */
+/** Oldest required-zone check, or null unless every configured zone has complete evidence (status ok, an alerts array where every notice names its event, a parseable checked_at). No age cutoff. */
 export function advisoryCheckTime(sources: Record<string, unknown> | undefined, zones: readonly string[]): string | null {
   if (!zones.length) return null;
   let oldest: string | null = null, oldestTime = Infinity;
@@ -392,6 +397,8 @@ export function advisoryCheckTime(sources: Record<string, unknown> | undefined, 
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const source = value as {status?: unknown; data?: {alerts?: unknown}; checked_at?: unknown};
     if (source.status !== 'ok' || !Array.isArray(source.data?.alerts) || typeof source.checked_at !== 'string') return null;
+    // A notice nobody can read could be a gale, so the zone is not checked.
+    if (source.data.alerts.some((a: {event?: unknown} | null) => typeof a?.event !== 'string' || !a.event.trim())) return null;
     const time = Date.parse(source.checked_at);
     if (!Number.isFinite(time)) return null;
     if (time < oldestTime) { oldestTime = time; oldest = source.checked_at; }
