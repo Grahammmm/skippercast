@@ -13,6 +13,7 @@ const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {tripZones} = await import('../server/trip-zones.ts');
 const {safetyChecks} = await import('../server/trip-safety.ts');
 const {hash} = await import('../server/http.ts');
+const {refreshBarReport} = await import('../server/bar-report-read.ts');
 const {beforeChange} = await import('../server/trip-members.ts');
 
 const BEACH = 'CAZ340', failed = {status: 'failed'};
@@ -258,6 +259,15 @@ test('a trip that he changes after its launch, before the check of that hour com
     const s = await start(t, {pat: {}}), {env} = s; s.env = before({env}, /UPDATE trips SET launch_point/, () => s.sql.prepare("UPDATE trips SET launch_point=? WHERE id='trip-pat'").run(OWN.launch_point));
     assert.equal((await patch(s, AVILA.launch_point)).status, 409); assert.equal(stands(s), OWN.launch_point);
     const read = s.sql.prepare("SELECT * FROM trips WHERE id='trip-pat'").get(); assert.equal(await beforeChange(env, {...read, launch_point: AVILA.launch_point}, s.now), 'changed');
+  });
+  await t.test('a restriction that he was not told of in his 45 minutes, before he goes from another harbor', async t => {
+    for (const [name, minute, want] of [['they are over', 55, ['failed']], ['they are not', 35, []]]) await t.test(name, async t => {
+      const s = world(t, pacific(FRI, 11, 45), {pat: {}}); s.boat('pat', OWN, [18, 21], FRI); await s.tick(); await s.tick(pacific(FRI, 12)); s.deafen(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', 'Recreational:20 / Uninspected Passenger Vessels:20');
+      // The timer reads the file, and his own checks are lost.
+      for (const at of [pacific(FRI, 12, 15), pacific(FRI, 12, 30), pacific(FRI, 12, 45)].filter(at => at < pacific(FRI, 12, minute))) { s.set(at); await refreshBarReport(s.env, at); }
+      s.set(pacific(FRI, 12, minute)); assert.equal((await patch(s, AVILA.launch_point)).status, 200); await s.run(pacific(FRI, 14));
+      assert.deepEqual(s.sql.prepare("SELECT state FROM safety_check WHERE which='restriction' AND state='failed'").all().map(r => r.state), want); assert.equal(s.stops().length, want.length);
+    });
   });
   await t.test('before the launch nothing is judged', async t => {
     const s = await start(t, {pat: {}}); s.set(pacific(DAY, 5, 50)); assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(launch(s), []);
