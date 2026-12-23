@@ -10,8 +10,8 @@ import type {EmailMessage} from './email.ts';
 import type {Env} from './env.ts';
 
 export const LINK_SECONDS=900;
-/** Links one caller may ask for in 15 minutes, and letters one address gets in 15 minutes and in a day. */
-export const CALLER_LIMIT=10,ADDRESS_LIMIT=3,ADDRESS_DAY_LIMIT=10;
+/** Links one caller may ask for, and letters one address gets, in 15 minutes. Not by the day: then a stranger could use up somebody's letters for a day, and the counter would keep a hash of the address as long. */
+export const CALLER_LIMIT=10,ADDRESS_LIMIT=3;
 /** Hex, 64 characters: Cloudflare's own logs recognise it as an id and leave it out of addresses. */
 export const LINK_TOKEN=/^[0-9a-f]{64}$/;
 const seconds=()=>Math.floor(Date.now()/1000);
@@ -28,11 +28,7 @@ export const maskEmail=(email:string):string=>email[0]+'…'+email.slice(email.l
 
 /** True when this address may get another letter. A refusal is not told: it would show that somebody asked for this address before. */
 async function mayWrite(env:Env,email:string):Promise<boolean>{
-  let free=true;
-  for(const [limit,window] of [[ADDRESS_LIMIT,LINK_SECONDS],[ADDRESS_DAY_LIMIT,86400]] as const){
-    try{await budget(env,'email-to:'+email,limit,window);}catch(error){if(!(error instanceof RateLimited))throw error;free=false;}
-  }
-  return free;
+  try{await budget(env,'email-to:'+email,ADDRESS_LIMIT,LINK_SECONDS);return true;}catch(error){if(error instanceof RateLimited)return false;throw error;}
 }
 /** Makes and stores a link and returns its letter; null past the address's limit, after the same work. `account`: add the address to it, instead of signing in. */
 export async function makeLink(env:Env,email:string,account:string|null,origin:string,language:'en'|'es'):Promise<EmailMessage|null>{

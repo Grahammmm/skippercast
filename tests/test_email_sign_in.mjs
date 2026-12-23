@@ -151,6 +151,12 @@ test('A link used twice or after 15 minutes is refused, and nobody can tell from
     assert.equal(answers.size, 1); assert.equal([...answers][0], asked[0].slice(0, 3).join(''));
     assert.equal(s.mails.length, before + 2, 'three letters in 15 minutes');
   }
+  // However often a stranger asked, the owner of the address gets a letter a quarter of an hour later.
+  s.minutes(15);
+  await s.link(s.browser());
+  // Nor does the counter keep a hash of the address for long.
+  await prune(s.env, s.now + 32 * MINUTE);
+  assert.deepEqual(s.all('request_limits'), []);
 });
 
 test('a GET, a HEAD and a preview bot on the link change nothing and use nothing up', async t => {
