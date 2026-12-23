@@ -2,7 +2,7 @@
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {advisoryApplies,assessTrip,alertDecision,alertMessage,dateInZone,finite,tripHours,windowInstants} from './alert-policy.ts';
-import type {Assessment} from './alert-policy.ts';
+import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
 import type {FeedCache,TravelMode,ZoneReading} from './trip-zones.ts';
@@ -294,11 +294,11 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
   return {launch:times[0]!*1000+(hours.depart===hours.start?minutes('depart'):0),end:times.at(-1)!*1000+(hours.ret===hours.end?minutes('return_by'):0)};
 }
 /** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. */
-type Checked=Assessment&{unsent?:boolean};
+export type Checked=Assessment&{unsent?:boolean};
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
 /** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
-function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number):Checked{
-  const checked:Checked=assessTrip(trip,region,intel,daily?.regulations,zones.unread?null:zones.alerts,now,daily,bar),{entrance}=checked;
+export function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number,seen?:SeenHour[]):Checked{
+  const checked:Checked=assessTrip(trip,region,intel,daily?.regulations,zones.unread?null:zones.alerts,now,daily,bar,seen),{entrance}=checked;
   // A restriction for this boat counts as an NWS warning does. Reports that can't be read lift nothing: a trip they hold keeps the one it was told of.
   if(entrance?.blocks&&(entrance.kind==='restricted'||previous?.issues?.includes(RESTRICTED))){
     checked.issues.push(RESTRICTED);
@@ -313,7 +313,7 @@ function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,dai
   return {...checked,warnings:[...new Set(known.map(a=>typeof a?.event==='string'?a.event:'Unreadable notice'))].sort()};
 }
 /** Once out, only the hours still ahead: a forecast built after midnight UTC no longer has the morning, and that is not a failed check. */
-function hoursAhead(trip:TripRow,zone:string,now:number):TripRow&{from:number}{
+export function hoursAhead(trip:TripRow,zone:string,now:number):TripRow&{from:number}{
   const hours=tripHours(trip),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
   return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null,from:Math.floor(now/3600000)*3600};
 }

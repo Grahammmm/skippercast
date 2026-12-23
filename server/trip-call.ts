@@ -54,20 +54,28 @@ export function tripCall(trip:{launch:number;hours:HourReading[];limits:Values;c
   return {...call,say:callWords(call,names)};
 }
 
+/** The words of the sentences. `gap` is the unchecked hours, '' for the whole trip; `at` is an hour with its "about". */
+export interface CallPhrases {about(hour:string):string; couldNot(gap:string):string; notChecked(gap:string):string; numbersOnly:string; cannot:string; nears(at:string):string;
+  above:string; aboveFrom(at:string):string; within:string; withinUntil(at:string):string; closeFrom(at:string):string; thenAbove:string; laterAbove(at:string):string}
+export const SENT:CallPhrases={about:hour=>'about '+hour,couldNot:gap=>gap?'Could not check '+gap:'Could not check this trip',
+  notChecked:gap=>gap?'Not checked: '+gap:'Could not check all of this trip',numbersOnly:"We aren't checking your limits",cannot:"We can't call this trip within your limits",
+  nears:at=>'Forecast nears or passes your limits from '+at,above:'ABOVE your limits',aboveFrom:at=>'ABOVE your limits from '+at,within:'WITHIN your limits all trip',
+  withinUntil:at=>'WITHIN your limits until '+at,closeFrom:at=>'CLOSE to your limits from '+at,thenAbove:', then ABOVE',laterAbove:at=>', ABOVE from '+at};
+
 /** The sentences a result asks for. The caller puts the warning, restriction or estimate that blocks before them, and the numbers after "We can't call". */
-export function callWords({result,launch,near,passing,unchecked,blocks}:Omit<TripCall,'say'>,names:HourNames):string[]{
-  const about=(t:number|null)=>'about '+names.hour(t!),open=blocks.includes('unchecked');
+export function callWords({result,launch,near,passing,unchecked,blocks}:Omit<TripCall,'say'>,names:HourNames,words:CallPhrases=SENT):string[]{
+  const about=(t:number|null)=>words.about(names.hour(t!)),open=blocks.includes('unchecked');
   const gap=unchecked.length?names.hours(unchecked):'';
-  if(blocks.includes('numbers-only'))return [...open?[gap?'Could not check '+gap:'Could not check this trip']:[],"We aren't checking your limits"];
+  if(blocks.includes('numbers-only'))return [...open?[words.couldNot(gap)]:[],words.numbersOnly];
   const rule=hourRule(launch,near,passing);
   // A "within" or "close" that may not be said. The hour the forecast comes near a limit stands for both: the passing hour alone reads as a promise until then.
-  const blocked=["We can't call this trip within your limits",...passing===null?[]:['Forecast nears or passes your limits from '+about(near)]];
-  if(result===null)return [...open?[gap?'Could not check '+gap:'Could not check this trip']:[],...blocked];
-  const missing=open?[gap?'Not checked: '+gap:'Could not check all of this trip']:[];
-  if(result==='above')return rule==='above'?['ABOVE your limits from '+about(passing),...missing]:['ABOVE your limits',...missing,...blocked];
-  if(result==='within')return ['WITHIN your limits all trip'];
-  const later=passing===null?'':passing===near?', then ABOVE':', ABOVE from '+about(passing);
-  return [(result==='within-until'?'WITHIN your limits until ':'CLOSE to your limits from ')+about(near)+later];
+  const blocked=[words.cannot,...passing===null?[]:[words.nears(about(near))]];
+  if(result===null)return [...open?[words.couldNot(gap)]:[],...blocked];
+  const missing=open?[words.notChecked(gap)]:[];
+  if(result==='above')return rule==='above'?[words.aboveFrom(about(passing)),...missing]:[words.above,...missing,...blocked];
+  if(result==='within')return [words.within];
+  const later=passing===null?'':passing===near?words.thenAbove:words.laterAbove(about(passing));
+  return [(result==='within-until'?words.withinUntil(about(near)):words.closeFrom(about(near)))+later];
 }
 
 // A blocked trip keeps its place in the order by the hours it still has, so news behind a block is not lost.

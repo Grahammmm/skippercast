@@ -1,6 +1,7 @@
 // Saved trips and their alert events (owner-scoped).
 import {Hono} from 'hono';
 import {earlyForecasts, validateTrip, validateTripPlan, PLAN_LIMITS} from '../trips.ts';
+import {stoppedRecord} from '../trip-page.ts';
 import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
@@ -17,8 +18,8 @@ export const publicTrip = (row: TripRow) => ({...row, targets: parse(row.targets
 trips.get('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
   const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);
-  // `forecast` only on a trip that is not checked yet (more than 72 hours ahead).
-  return json({trips: rows.map(row => ({...publicTrip(row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: (await d.prepare('SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? ORDER BY created_at DESC LIMIT 30').bind(owner).all()).results});
+  // `forecast` only on a trip that is not checked yet (more than 72 hours ahead). A `stopped` event is the record K-08 sends from, not a check.
+  return json({trips: rows.map(row => ({...publicTrip(row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all()).results});
 });
 trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;
@@ -57,7 +58,10 @@ trips.patch('/api/trips', async c => {
 trips.delete('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
   const {id} = await body(c.req.raw); if (typeof id !== 'string' || !id || id.length > 64) throw new ClientError('trip id required');
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)').bind(id, owner), d.prepare('DELETE FROM alert_events WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(id, owner)]); return json({deleted: true});
+  // Removing a trip that is still ahead stops its watch: that leaves the record the owner is told from, written after the trip's older events go.
+  const row = await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner).first<TripRow>();
+  const stopped = row ? await stoppedRecord(c.env, row, Date.now()) : null;
+  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)').bind(id, owner), d.prepare('DELETE FROM alert_events WHERE trip_id=? AND owner=?').bind(id, owner), ...stopped ? [stopped] : [], d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(id, owner)]); return json({deleted: true});
 });
 trips.post('/api/events/ack', async c => {
   const owner = c.var.owner, d = db(c.env);

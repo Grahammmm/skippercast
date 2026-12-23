@@ -52,11 +52,12 @@ export function clock(t, start) {
     /** The forecast is built every half hour until it stops; null: it can't be read at all. */ built: undefined, readable: true,
     /** How far ahead the models reach, hours, and how old their run is. */ reach: 120, runAge: 6,
     wind: () => 5, sea: () => 2,
+    /** The published daily feed (season rules) and live feed (buoy readings). */ daily: {}, live: null,
     /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), pushStatus: 201,
   };
   const FEEDS = {async get(k) {
     const build = s.built ?? Math.floor(s.now / (30 * MINUTE)) * 30 * MINUTE, url = RAW + k;
-    const value = url === region.daily_feed ? {} : !s.readable ? null : url === region.intelligence_feed ? intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
+    const value = url === region.daily_feed ? s.daily : url === region.conditions_feed ? s.live : !s.readable ? null : url === region.intelligence_feed ? intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
     return value && {json: async () => value};
   }};
   function intelligence(build) {

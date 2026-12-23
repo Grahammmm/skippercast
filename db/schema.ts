@@ -18,7 +18,9 @@ export const trips=sqliteTable('trips',{
   status:text('status').notNull().default('planned'),updatedAt:text('updated_at'),
   // 0026: how they go (server/trip-zones.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
   travelMode:text('travel_mode'),
-},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
+  // 0027: the random id of the trip's page, /t/<id> (server/trip-page.ts). Made when a link is first asked for.
+  pageId:text('page_id'),
+},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
 export const catchLog=sqliteTable('catch_log',{

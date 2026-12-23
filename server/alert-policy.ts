@@ -17,6 +17,8 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** The hour rule: within, close or above, and from which hour. No text or status reads it yet. */ call?: TripCall;
   /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
   /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]}
+/** One hour as judged, with its longest wave period and whether the forecast has fog or a thunderstorm in it. */
+export type SeenHour = HourReading & {period: number | null; fog: boolean; storm: boolean};
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
 const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
@@ -140,8 +142,9 @@ function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[
  * Each hour counts the higher of NOAA and ECMWF; where one has no reading, the other's stands. An hour that lacks wind, gusts or seas in
  * both is unchecked: never calm, so the trip is never "within". Over a limit in any hour is "above", whatever else is open.
  * `barReport`: what is stored of the Coast Guard's reports on Morro Bay. Null, none ever read, holds a trip from there as a restriction does.
+ * `seen`, when given, is filled with each hour's numbers, for the trip page.
  */
-export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSON,rules:ExternalJSON,advisories:ExternalJSON[]|null|undefined,now=Date.now(),daily:ExternalJSON|null=null,barReport:BarState|null=null):Assessment{
+export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSON,rules:ExternalJSON,advisories:ExternalJSON[]|null|undefined,now=Date.now(),daily:ExternalJSON|null=null,barReport:BarState|null=null,seen?:SeenHour[]):Assessment{
   const point=region.forecast_points.findIndex(p=>p.id===trip.point);
   const issues:string[]=[],values:Values={wind:null,gust:null,sea:null,chop:null};
   const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from),bar=tripBarNotes(trip,region,intelligence,daily,now);
@@ -196,15 +199,17 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     if(visibility===null)open.fog=true;
     if(code===null)open.storm=true;
     if(visibility!==null&&visibility<1609.344||code!==null&&code>=95)issues.push('Fog or thunderstorm signal');
-    let named=false;
+    let named=false,hourPeriod:number|null=null;
     for(const model of ['ncep_gfswave016','ecmwf_wam']){
       const period=read(model,'wave_period',t,'s'),height=read(model,'wave_height',t,'ft');
       if(!period)continue;
       named=true;
+      hourPeriod=higher(hourPeriod,period);
       if(period>=LONG_PERIOD_SWELL.period&&height)longest=Math.max(longest,period);
       if(height!==null&&height>=LONG_PERIOD_SWELL.height&&period>=LONG_PERIOD_SWELL.period)swell.push({t,model,height,period});
     }
     if(!named)open.period=true;
+    seen?.push({t,...hour,period:hourPeriod,fog:visibility!==null&&visibility<1609.344,storm:code!==null&&code>=95});
   }
   if(!times.length)issues.push('The saved window has no hours');
   if(fresh&&missing.size)issues.push(`No ${[...missing].join(', ')} forecast from either model for part of the trip`);
