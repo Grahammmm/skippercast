@@ -140,12 +140,14 @@ for (const lang of ['en', 'es'] as const) test(`the last day has changed since h
 });
 
 test('a save says what stood above the button, also when nothing did', async ({page, v2, isMobile}) => {
-  // The list can't be read, so nothing stands there; the server says that his free trip would be used up.
+  // Without a coverage decision, the form sends no acknowledgement. The server refuses to use the free trip until it is shown and acknowledged.
   let next: Record<string, unknown> | undefined;
   const {dialog, posts} = await sheet(page, v2, isMobile, () => next ? {next_trip: next} : {}, told => { next = {cover: 'first free trip', in_the_way: []}; return told.carries === 'first' ? {status: 201, json: {id: 't-new'}} : {status: 409, json: {error: 'made up', carries: 'first'}}; });
   const save = dialog.locator('#save-alert button[type=submit]'); await fill(page); await save.click();
   await expect(dialog.locator('#alert-status')).toContainText('Nothing was saved.'); await expect(dialog.locator('#trip-carries')).toContainText('This is your free watched trip.');
-  await expect(save).toBeEnabled(); await save.click(); await expect.poll(() => posts.length).toBe(2); expect(posts.map(p => p.carries)).toEqual(['all', 'first']);
+  await expect(save).toBeEnabled(); await save.click(); await expect.poll(() => posts.length).toBe(2);
+  expect(posts[0]).not.toHaveProperty('carries');
+  expect(posts[1]).toMatchObject({carries: 'first'});
 });
 
 for (const lang of ['en', 'es'] as const) test(`the home page's button carries the trip through the sign-in to the form (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
