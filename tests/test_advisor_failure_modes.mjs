@@ -745,10 +745,66 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   await failed.dead(dead, {channelFor: () => ({...failed.adapter, name: 'bluebubbles'})});
   assert.deepEqual(failed.handset.map(text => text.startsWith(t('en', 'apology'))), [true]);
 
+  // The relay refuses the welcome and goes down, so the answers behind it are held. The next text finds it down and holds the welcome
+  // too: it keeps its place before them, whatever sends them.
+  const reheld = async () => {
+    const l = await mac(false);
+    l.state('up');
+    l.twilio = async () => { l.state('down'); return refuse(); };
+    await l.turn(await l.text('hi'));
+    l.twilio = null;
+    l.model = async () => answer(SEAS);
+    await l.turn(await l.text('seas?'));
+    assert.deepEqual([l.handset, l.tries.length], [[], 1]);
+    l.state('up');
+    return l;
+  };
+  const kept = await reheld();
+  await kept.tick();
+  assert.deepEqual(kept.handset, [WELCOME, CARD, AID, SEAS]);
+
+  // The welcome was refused, and the turn of the next text sends it again just as this one is about to store its answer. The answer
+  // waits for it, and then goes out at once, not with the next cron tick.
+  const two = await mac(false), sending = gate(), sent = gate(), ids = [await two.text('hi'), await two.text('seas?')];
+  let other;
+  two.state('up');
+  two.model = async () => answer(SEAS);
+  two.twilio = async form => {
+    if (form.get('Body') !== WELCOME) return null;
+    if (!other) return refuse();
+    sending.open();
+    await sent.wait;
+    return null;
+  };
+  two.after = async q => {   // the last thing it reads before it stores the text after the welcome: is there a 911 text?
+    if (!two.tries.length || !q.startsWith('SELECT status FROM advisor_messages WHERE id IN')) return;
+    two.after = null;
+    other = two.turn(ids[1]);
+    await sending.wait;
+  };
+  await two.turn(ids[0], 1, {sleep: async () => { sent.open(); await new Promise(setImmediate); }});
+  sent.open();
+  await other;
+  assert.deepEqual([two.handset[0], two.handset.length, ...two.handset.slice(1).sort()], [WELCOME, 4, CARD, SEAS, SEAS]);
+
+  // Held for more than six hours: it expires like any text, but not while an answer to a later text waits behind it.
+  for (const asks of [true, false]) {
+    const l = await greeted();
+    l.state('down');
+    l.model = async () => answer(SEAS);
+    l.now += 4 * 60 * MINUTE;
+    if (asks) await l.turn(await l.text('seas?'));
+    l.now += 3 * 60 * MINUTE;
+    l.state('up');
+    await l.tick();
+    assert.deepEqual(l.handset, asks ? [WELCOME, SEAS] : []);
+  }
+
   // One tick is still handing the welcome to the relay when the next one starts: that one waits for it, and if it has waited long
-  // enough it leaves the answer where it is.
-  for (const opens of [true, false]) {
-    const l = await greeted(), asked = gate(), go = gate();
+  // enough it leaves the answers where they are.
+  for (const [start, opens] of [[greeted, true], [greeted, false], [reheld, true], [reheld, false]]) {
+    const l = await start(), asked = gate(), go = gate();
+    l.tries.length = 0;
     l.twilio = async () => { if (l.tries.length === 1) { asked.open(); await go.wait; } return null; };
     const one = l.tick();
     await asked.wait;
@@ -759,7 +815,7 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
     go.open();
     await one;
     await l.tick();
-    assert.deepEqual(l.handset, [WELCOME, CARD, AID], String(opens));
+    assert.deepEqual(l.handset, [WELCOME, CARD, AID, ...(start === reheld ? [SEAS] : [])], String(opens));
   }
 
   // One tick is still handing the 911 text to the relay when the next one starts: that one waits for it.

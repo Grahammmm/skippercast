@@ -341,7 +341,9 @@ and the web chat route). Where the code differs from the text above:
 - **Welcome.** The first reply to someone new who texts us starts with the welcome. Its outbound row has one id per
   person (02 § advisor_messages), so of several turns at once only one sends it and the others wait for it. A failed one
   goes out with the next answer, and so does one that is still held once the relay is back. While it is held or on its way,
-  the answers behind it are held too (`welcome-first`), and the cron sends it before them. Someone we answered before the row existed, or texted first (an invitation), is not new.
+  the answers behind it are held too (`welcome-first`), and the cron sends it before them. Held again after a refusal, it keeps
+  its place before the answers that were held since, and it does not expire (01 § idempotency) while the person has a message
+  from the last 6 hours. Someone we answered before the row existed, or texted first (an invitation), is not new.
   STOP, FORGET ME, the limit text and the warm-up text are answered without it, so it comes with the answer after them. The text is ("… Msg frequency varies. Msg & data rates may apply. Reply HELP
   for help, STOP to opt out.") and the contact card (a file on iMessage, the
   `/contact.vcf` link on SMS), once. Web visitors get neither.

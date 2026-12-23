@@ -224,22 +224,21 @@ async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boo
 const OTHER_APOLOGY = "SELECT 1 FROM advisor_messages o WHERE o.contact_id=advisor_messages.contact_id AND o.intent='apology'";
 const COVERED = `EXISTS (${OTHER_APOLOGY} AND o.status='sent' AND o.sent_at>=(SELECT i.created_at FROM advisor_messages i WHERE i.id=advisor_messages.in_reply_to))`;
 
-/** `w`, a person's welcome (its id is the first parameter), is not out yet: held, or being sent by somebody whose time (the second) is not over. */
-const WELCOME_DUE = "SELECT 1 FROM advisor_messages w WHERE w.id=? AND (w.status='held' OR (w.status='sending' AND w.send_until>=?))";
-const welcomeWaits = async (db: D1Database, deps: ConsumerDeps, contactId: string): Promise<boolean> =>
-  Boolean(await db.prepare(WELCOME_DUE).bind(await outboundId(contactId, 'welcome'), isoAt(clock(deps) - SEND_SKEW_MS)).first());
+/** `w`, a person's welcome, is not out yet: held, or being sent by somebody whose time (the parameter) is not over. */
+const WELCOME_DUE = "SELECT 1 FROM advisor_messages w WHERE w.contact_id=advisor_messages.contact_id AND w.intent='welcome' AND (w.status='held' OR (w.status='sending' AND w.send_until>=?))";
 
 /**
  * Claim an existing row for another try, until `until`, with this try's text and media if it has other ones. False when its status moved on or an earlier sender may still be sending it.
  * A held apology also waits while another one is on its way to the same person, and is `dropped` once one covers it. Any other held
  * text waits for a welcome that comes before it (releaseHeld's order): two workers claim two rows, so the claim itself has to ask.
+ * The welcome keeps the place it was first stored in, before every answer that followed it, so refused or held again it still counts.
  */
-async function claimRow(db: D1Database, deps: ConsumerDeps, contactId: string, id: string, from: 'failed' | 'held', until: number, content: (string | null)[] = []): Promise<boolean> {
+async function claimRow(db: D1Database, deps: ConsumerDeps, id: string, from: 'failed' | 'held', until: number, content: (string | null)[] = []): Promise<boolean> {
   const over = isoAt(clock(deps) - SEND_SKEW_MS), alone = from === 'held';
   const r = await db.prepare(`UPDATE advisor_messages SET status='sending',error=NULL,send_until=?${content.length ? ',body=?,media_json=?' : ''} WHERE id=? AND status=? AND (send_until IS NULL OR send_until<?)
     ${alone ? `AND CASE WHEN intent IS 'apology' THEN NOT (${COVERED} OR EXISTS (${OTHER_APOLOGY} AND o.status='sending' AND o.send_until>=?))
       ELSE NOT EXISTS (${WELCOME_DUE} AND (w.created_at<advisor_messages.created_at OR (w.created_at=advisor_messages.created_at AND w.rowid<advisor_messages.rowid))) END` : ''}`)
-    .bind(isoAt(until), ...content, id, from, over, ...(alone ? [over, await outboundId(contactId, 'welcome'), over] : [])).run();
+    .bind(isoAt(until), ...content, id, from, over, ...(alone ? [over, over] : [])).run();
   if (r.meta.changes) return true;
   if (alone) await db.prepare(`UPDATE advisor_messages SET status='dropped',error='covered' WHERE id=? AND status='held' AND intent='apology' AND ${COVERED}`).bind(id).run();
   return false;
@@ -335,46 +334,54 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  *   'failed' -> sent again, or 'held' like a new one, with this try's text.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
  * `shared`: an apology that others may cover (claimRow). It is written 'held' and claimed from there, so when it has to wait for
- * another one, or this worker dies, releaseHeld decides.
+ * another one, or this worker dies, releaseHeld decides. So is every text after the welcome of its turn (`deps.greeted`); it waits
+ * here for a welcome that somebody is sending. `link`: what a file is sent as when it has to wait, a held row keeps no bytes.
  * `inId` is the contact's own id for a text a person gets once ever (the first welcome); `replyTo` then names the message. Held with
- * an earlier message, it goes out now if the relay is back and no 911 text waits: an answer comes after it (`deps.greeted`).
+ * an earlier message, it goes out now if the relay is back and no 911 text waits: an answer comes after it.
  * `insteadUntil`: this text names 911 itself and has reserved the message's 911 text until then (reserveDanger), its own time limit too.
  * A turn that finds another one sending the text waits for it, so an answer does not go out before the welcome (AGE-6621). Not
  * with `insteadUntil`: it would wait for the claim it holds itself.
  */
 async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, key: number | string,
-  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null; insteadUntil?: number; shared?: boolean; replyTo?: string}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
+  content: {text?: string; mediaKeys?: string[]; files?: OutboundMessage['files']; createdBy?: string | null; insteadUntil?: number; shared?: boolean; link?: string; replyTo?: string}, adapterOverride?: OutboundChannel | null): Promise<boolean> {
   const db = env.DB!, id = await outboundId(inId, key), replyTo = content.replyTo ?? inId;
   const another = async (): Promise<false> => { if (!content.insteadUntil) await othersSent(db, deps, contact.id); return false; };
   // Only the turn that confirms a STOP sends with 'stopped' in hand: its text goes last.
   if (contact.status === 'stopped') await othersSent(db, deps, contact.id);
-  const at = iso(deps), until = content.insteadUntil || clock(deps) + SEND_MS;
+  const at = iso(deps);
+  let until = content.insteadUntil || clock(deps) + SEND_MS;
   const body = content.text == null ? null : content.text.slice(0, MAX_BODY), media = content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null;
   const adapter = adapterOverride !== undefined ? adapterOverride : channelOf(env, deps, contact);
   const existing = await db.prepare('SELECT status,in_reply_to FROM advisor_messages WHERE id=?').bind(id).first<{status: string; in_reply_to: string | null}>();
-  const owed = existing?.status === 'held' && inId === contact.id;
+  const welcome = key === 'welcome' && inId === contact.id, owed = existing?.status === 'held' && inId === contact.id;
   if (existing && existing.status !== 'failed' && !owed) return another();
   // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
   const held = previewBlocks(env, adapter) ? null : await relayHold(env, adapter) ? 'relay-down'
-    : !content.insteadUntil && !String(key).startsWith('danger') && (await dangerWaits(db, replyTo) || (owed && await dangerWaits(db, existing.in_reply_to ?? replyTo))) ? '911-first'
-    : deps.greeted && await welcomeWaits(db, deps, contact.id) ? 'welcome-first' : null;
-  const waits = held ?? (content.shared ? 'apology-first' : null);
+    : !content.insteadUntil && !String(key).startsWith('danger') && (await dangerWaits(db, replyTo) || (owed && await dangerWaits(db, existing.in_reply_to ?? replyTo))) ? '911-first' : null;
+  const waits = held ?? (content.shared ? 'apology-first' : deps.greeted ? 'welcome-first' : null), stored = waits ? content.link ?? body : body;
   if (owed) {
-    if (held || !await claimRow(db, deps, contact.id, id, 'held', until, [body, media])) return another();
+    if (held || !await claimRow(db, deps, id, 'held', until, [body, media])) return another();
   } else if (existing) {
     // Refused before: a second delivery may send it again while the cron is still sending the 911 text. Held, it belongs to this
-    // message: a welcome refused with an earlier one waits for the 911 text of this one, and is no older than it (HOLD_MAX_MS).
-    if (waits) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=?,in_reply_to=?,created_at=? WHERE id=? AND status='failed'").bind(waits, body, media, replyTo, at, id).run();
-    else if (!await claimRow(db, deps, contact.id, id, 'failed', until, [body, media])) return another();
+    // message: a welcome refused with an earlier one waits for the 911 text of this one. It keeps its place before the answers that
+    // were held since (claimRow); any other text is as old as this try (HOLD_MAX_MS).
+    if (waits) await db.prepare("UPDATE advisor_messages SET status='held',error=?,body=?,media_json=?,in_reply_to=?,created_at=CASE WHEN intent IS 'welcome' THEN created_at ELSE ? END WHERE id=? AND status='failed'").bind(waits, stored, media, replyTo, at, id).run();
+    else if (!await claimRow(db, deps, id, 'failed', until, [body, media])) return another();
   } else {
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     // Only while the contact exists: a "forget me" may have erased it since this turn read it (AGE-6621).
     const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,intent,status,error,in_reply_to,created_by,created_at,send_until)
       SELECT ?,?,'out',?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, contact.id, contact.channel, body, media, key === 'error' ? 'apology' : null, waits ? 'held' : 'sending', waits, replyTo, content.createdBy ?? null, at, waits ? null : isoAt(until), contact.id).run();
+      .bind(id, contact.id, contact.channel, stored, media, key === 'error' ? 'apology' : welcome ? 'welcome' : null, waits ? 'held' : 'sending', waits, replyTo, content.createdBy ?? null, at, waits ? null : isoAt(until), contact.id).run();
     if (!r.meta.changes) return another();   // a concurrent delivery got there first, or the contact is gone
   }
-  if (held || (waits && !owed && !await claimRow(db, deps, contact.id, id, 'held', until))) { advisorLog('warn', 'advisor_send_held', {reason: waits}); return false; }
+  let mine = !held && (!waits || owed || await claimRow(db, deps, id, 'held', until, [body, media]));
+  if (!mine && !held && !content.shared) {   // the welcome is on its way, or the cron took this one
+    await othersSent(db, deps, contact.id);
+    until = clock(deps) + SEND_MS;
+    mine = await claimRow(db, deps, id, 'held', until, [body, media]);
+  }
+  if (!mine) { advisorLog('warn', 'advisor_send_held', {reason: waits}); return false; }
   const result = await deliver(env, deps, contact, adapter, {id, ...(content.text != null ? {text: content.text} : {}), ...(content.mediaKeys ? {mediaKeys: content.mediaKeys} : {}),
     ...(content.files?.length ? {files: content.files} : {})}, until);
   const sent = await recordResult(db, deps, id, result, until);
@@ -686,14 +693,13 @@ async function applyExport(env: Env, deps: ConsumerDeps, contact: AdvisorContact
 /** A file: attached on BlueBubbles (inline bytes, or an R2 object), otherwise its caption and fallback link as text. */
 async function applySendFile(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, index: number | string, action: Extract<Action, {type: 'send_file'}>, replyTo: string): Promise<number> {
   const adapter = channelOf(env, deps, contact);
-  const caption = typeof action.caption === 'string' ? action.caption : '';
-  if (adapter?.name === 'bluebubbles' && !await relayHold(env, adapter) && !await dangerWaits(env.DB!, replyTo) && !(deps.greeted && await welcomeWaits(env.DB!, deps, contact.id))) {   // a held row cannot keep inline bytes
+  const caption = typeof action.caption === 'string' ? action.caption : '', text = [caption, action.fallbackUrl].filter(Boolean).join(' ');
+  if (adapter?.name === 'bluebubbles' && !await relayHold(env, adapter) && !await dangerWaits(env.DB!, replyTo)) {   // a held row cannot keep inline bytes
     if (action.inlineBytes && /^[A-Za-z0-9+/=]{1,200000}$/.test(action.inlineBytes)) {
-      return Number(await sendOnce(env, deps, contact, inId, index, {text: caption || undefined, files: [{name: String(action.name).slice(0, 80), mime: String(action.mime).slice(0, 80), base64: action.inlineBytes}], replyTo}));
+      return Number(await sendOnce(env, deps, contact, inId, index, {text: caption || undefined, files: [{name: String(action.name).slice(0, 80), mime: String(action.mime).slice(0, 80), base64: action.inlineBytes}], link: text, replyTo}));
     }
     if (action.r2Key) return Number(await sendOnce(env, deps, contact, inId, index, {text: caption || undefined, mediaKeys: [action.r2Key], replyTo}));
   }
-  const text = [caption, action.fallbackUrl].filter(Boolean).join(' ');
   return text ? sendText(env, deps, contact, inId, index, text, undefined, null, replyTo) : 0;
 }
 
@@ -1329,7 +1335,8 @@ export interface ReleaseResult {released: number; failed: number; aged: number; 
 
 /**
  * Held outbound messages (01 § idempotency): run by the cron on every tick.
- * Rows held for more than 6 hours become 'failed' first, and rows still
+ * Rows held for more than 6 hours become 'failed' first (the welcome only once
+ * the person has no newer message either: an answer may wait behind it), and rows still
  * 'sending' after their sender's time ran out 'unknown'. Then, unless the
  * relay is still down and outbound still goes through BlueBubbles, or
  * ADVISOR_REPLIES_ENABLED is off, up to 50
@@ -1345,7 +1352,8 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
   const out: ReleaseResult = {released: 0, failed: 0, aged: 0, skipped: null};
   if (!env.DB) { out.skipped = 'no-db'; return out; }
   const db = env.DB, cutoff = new Date(now - HOLD_MAX_MS).toISOString();
-  const aged = await db.prepare("UPDATE advisor_messages SET status='failed',error='held-expired' WHERE direction='out' AND status='held' AND created_at<?").bind(cutoff).run();
+  const aged = await db.prepare(`UPDATE advisor_messages SET status='failed',error='held-expired' WHERE direction='out' AND status='held' AND created_at<?
+    AND NOT (intent IS 'welcome' AND EXISTS (SELECT 1 FROM advisor_messages o WHERE o.contact_id=advisor_messages.contact_id AND o.created_at>=?))`).bind(cutoff, cutoff).run();
   out.aged = aged.meta.changes ?? 0;
   if (out.aged) advisorLog('warn', 'advisor_held_expired', {count: out.aged});
   // Its sent_at is the mark of a handover nobody finished (channels/claim.ts), not a time it was sent.
@@ -1371,7 +1379,7 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
       await othersSent(db, deps, contact.id);
     }
     const until = clock(deps) + SEND_MS;
-    if (!await claimRow(db, deps, row.contact_id, row.id, 'held', until)) continue;     // another tick took it, it is the 911 text, just sent, another apology covers it, or the welcome is not out
+    if (!await claimRow(db, deps, row.id, 'held', until)) continue;     // another tick took it, it is the 911 text, just sent, another apology covers it, or the welcome is not out
     if (!contact || contact.status !== 'active') {
       await recordResult(db, runDeps, row.id, {providerId: null, status: 'failed', error: contact ? contact.status : 'no-contact'}, until); out.failed++; continue;
     }

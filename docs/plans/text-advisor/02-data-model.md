@@ -115,7 +115,7 @@ Every inbound and outbound message on every channel.
 | `provider_id` | text, nullable | BlueBubbles message guid, Twilio MessageSid, IG message id; unique with `channel` |
 | `body` | text, nullable | the text; stored in full, max 4,000 chars; nulled by retention |
 | `media_json` | text, nullable | inbound: array of `advisor_media.id`; outbound: array of the R2 keys it attaches (so a `held` row can be sent later, TA-C1) |
-| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …); outbound: `apology` on the "something went wrong" text, else null |
+| `intent` | text, nullable | the engine's classification for inbound (`report.count_board`, `fishid`, `advice.rig`, …); outbound: `apology` on the "something went wrong" text, `welcome` on the one welcome a person gets, else null |
 | `status` | text | in: `queued`, `processing`, `done`, `held` (`ADVISOR_REPLIES_ENABLED=false`), `dropped`, `failed`; out: `sending`, `sent`, `failed`, `held`, `unknown`, `dropped` (a refused 911 text whose apology, which names 911 too, went in its place, or an apology that another one covers) |
 | `error` | text, nullable | short reason, no payloads |
 | `in_reply_to` | text, nullable | for outbound: the inbound message id |
