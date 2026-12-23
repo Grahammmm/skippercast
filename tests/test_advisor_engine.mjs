@@ -348,7 +348,7 @@ test('which messages may mean danger, and which are fishing talk in the same wor
     'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua',
     // Plain words the check missed (duet-hermes #598). Do not count these when you measure it: write a fresh list.
     'we cant find a pulse', 'theres no pulse', 'he is turning blue', 'were gonna sink', 'i took a bunch of pills', 'this is an emergancy', 'call coastgaurd', 'bilge pump cant keep up', 'the stern is really low', 'theres a hole in the hull',
-    'dropped the net man overboard', 'my phone went overboard and my son jumped in after it'];
+    'our boat\u2019s on fire', 'the engines on fire', "water's coming in", "my son's in the water", 'dropped the net man overboard', 'my phone went overboard and my son jumped in after it'];
   const fishing = ['what sinking line for surfperch', 'fast sinking jig', 'the bite is on fire', 'fire up the engine at 5', 'is there an emergency rockfish closure', 'coast guard approved vests',
     'should I bleed lingcod before icing', 'do blood worms work', '4 stroke or 2 stroke kicker?', 'fishing the flood tide', 'lost my rig on the rocks', 'my phone fell in the water', 'my kid fell in love with fishing',
     'my engine died last week, any mechanics?', 'the boat is going down to avila tomorrow', 'reel broke down, help me pick a new one', 'help me rig for lingcod', 'help with a knot',

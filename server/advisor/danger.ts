@@ -67,8 +67,13 @@ const DANGER = new RegExp([
 const NO_POWER = new RegExp(String.raw`\b${POWER}\b.{0,20}\b(?:died|dead|quit|failed|stalled|stopped|gone|broke|broken|snapped|wont|cant|not starting|out|came down|dragging|slipping)\b|\b(?:no|lost|dead|without|losing) (?:(?:our|my|the|all) )?${POWER}\b|\bout of (?:gas|fuel)\b|\b(?:broke|broken) down\b|\bdead in the water\b`);
 const EXPOSED = /\b(?:drift\w*|rocks?|reef|offshore|miles? (?:out|off)|out (?:here|at sea|on the)|no radio|surf|breakers?|waves?|swell|seawall|bridge|breakwater|jetty|current|fog|dark|spillway|waterspout|pushing|blowing|hold|heading for)\b/;
 
-/** Whether this message may mean that someone is in danger now. Broad on purpose: see DANGER. */
-export function mayBeDanger(raw: string): boolean {
+/** "Our boat's on fire", also typed "boats on fire": the rules above know "boat is". */
+const IS = new RegExp(String.raw`(\w)['\u2018\u2019]s\b|\b(${HULL.replace(/s\?$/, '')}|${POWER.replaceAll('s?', '')}|${THING}|bilge|cabin|galley|deck|console|hull|stern|bow|transom|water|tide|friend|buddy|son|daughter|wife|husband|brother|sister|dad|mom|kid|child|swimmer|surfer|diver|kayaker|paddler|captain|passenger|guy|girl|boy|face|throat|chest|leg|arm|hand|ankle|knee|head)s\b`, 'gi');
+
+function danger(raw: string): boolean {
   const text = raw.normalize('NFKC').toLowerCase().replace(/['\u2018\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(FISHING, ' , ');
   return DISTRESS.test(raw) || DANGER.test(text) || (NO_POWER.test(text) && EXPOSED.test(text));
 }
+
+/** Whether this message may mean that someone is in danger now. Broad on purpose: see DANGER. */
+export const mayBeDanger = (raw: string): boolean => danger(raw) || danger(raw.replace(IS, '$1$2 is'));
