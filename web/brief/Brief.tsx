@@ -35,7 +35,7 @@ import {regionInfo, type RegionInfo} from '../app/region-info.ts';
 import {RuleReason} from '../app/RuleReason.tsx';
 import {Popover} from '../ui/Popover.tsx';
 import {Button} from '../ui/Button.tsx';
-import {buildCoastBrief, buildRegionalBrief, FLEET_WINDOW_DAYS} from './model.ts';
+import {buildCoastBrief, buildRegionalBrief, FLEET_WINDOW_DAYS, withAlertZones} from './model.ts';
 import {Tiles} from './Tiles.tsx';
 import {sourceGapText} from './tile-copy.ts';
 import {TideStationControl} from './TideStationControl.tsx';
@@ -606,7 +606,7 @@ export function briefFrom({info, feed, forecast = null, coast, profile: p, hour:
     const county = coast ? counties[coast.report.countyId] : undefined;
     if (coast && county) return buildCoastBrief({report: coast.report, county, areaId: coast.areaId, profile: p, date, now, at: pivot, reports: feed.reports ?? [], port: feed.landing_names ?? [], daily: feed, limits});
     const [lat, lon] = info.center;
-    return buildRegionalBrief({daily: feed, forecast: forecast?.region === info.id ? briefForecast(forecast) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits});
+    return buildRegionalBrief({daily: withAlertZones(feed, info.marineZones), forecast: forecast?.region === info.id ? briefForecast(forecast) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits});
   } catch { return null; }
 }
 
