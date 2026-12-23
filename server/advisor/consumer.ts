@@ -156,6 +156,8 @@ export const RELEASE_BATCH = 50;               // held rows sent per cron tick
 export const SEND_MS = 45000;
 export const SEND_SKEW_MS = 5000;              // another worker's clock may be this far off
 export const STOP_POLL_MS = 500;
+const DANGER_TRIES = 3;                       // a refused 911 text, tried again before the answer
+const DANGER_RETRY_MS = 2000;
 export const MEDIA_RETRIES = 2;                // TA-C4: extra attempts after a failed media download
 // TA-M1: attempts that may wait for public.jpg. The queue's max_retries is 3 (scripts/wrangler_config.mjs
 // ADVISOR_QUEUES), so the fourth delivery is the last: it always runs the handler.
@@ -373,44 +375,52 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
   return out;
 }
 
-/** The answer's texts; the 911 text itself has a key. */
-const isAnswer = (action: Action): action is Extract<Action, {type: 'send_text'}> => action?.type === 'send_text' && !action.key && typeof action.text === 'string' && action.text.trim() !== '';
+/** The 911 text's keys: the next one only when nobody knows whether the last one arrived. */
+const DANGER_KEYS = ['danger', 'danger-again', 'danger-last'] as const;
 
 /**
- * AGE-6621: who says the 911 text once the answer is ready. Its row (key 'danger') decides, also when two deliveries of one
- * message run at the same time:
- *   sent           -> the answer keeps only what it adds: the model is told to start with that text, and so do the replies that
- *                     replace an unsafe answer. An emptied text keeps its place, so a retry finds the others under the same id.
- *                     So too when an earlier try's answer said it, whatever its place then.
- *   being sent now -> the answer waits for the outcome.
- *   anything else  -> it was refused again, waits for the relay, its sender ran out of time, or it may not have arrived. The answer
- *                     says it, also when that is twice, and goes before the welcome. An open row becomes 'unknown' in the same
- *                     step, so nothing sends it on its own later.
- * `by` is the key of the text that has to say it, or null when it is out.
+ * AGE-6621: the 911 text is out before anything else is said. It is always a text of its own, never part of an answer, so its row
+ * decides who sends it, also when two deliveries of one message run at the same time:
+ *   sent, or held while the relay is down -> done.
+ *   being sent by another delivery        -> wait for the outcome, 50 s at most.
+ *   refused                               -> again, DANGER_TRIES times.
+ *   may have arrived (a 5xx, or its sender ran out of time) -> once more under the next key: twice is better than never.
+ * Throws when it is not out after that: the queue tries the message again, and after its last try the apology names 911.
  */
-async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, alarm: string, actions: Action[]): Promise<{actions: Action[]; sends: number; by: number | string | null}> {
-  const db = env.DB!, id = await outboundId(inId, 'danger');
-  const says = actions.findIndex(action => isAnswer(action) && besidesEmergency(action.text) !== action.text.trim());
-  const by = says < 0 ? actions.findIndex(isAnswer) : says;
-  let sends = 0;
-  for (let waited = 0; ; waited += STOP_POLL_MS) {
-    sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused
-    const out = await db.prepare("SELECT status FROM advisor_messages WHERE in_reply_to=? AND direction='out' AND (id=? OR (status='sent' AND instr(body,?)>0)) ORDER BY status='sent' DESC LIMIT 1").bind(inId, id, alarm).first<{status: string}>();
-    if (out?.status === 'sent') return {sends, by: null, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
-    const left = await db.prepare(`UPDATE advisor_messages SET status='unknown',error=?,sent_at=NULL,send_until=NULL WHERE id=? AND (${by < 0 ? '' : "status IN ('failed','held') OR "}(status='sending' AND send_until<?))`)
-      .bind(by < 0 ? 'interrupted' : 'in-answer', id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
-    if (by < 0) return {sends, by: 'danger', actions};   // no answer to say it
-    if (left.meta.changes || !out || out.status === 'unknown' || waited >= SEND_MS + SEND_SKEW_MS)
-      return {sends, by, actions: says < 0 ? actions.map((action, n) => n === by && isAnswer(action) ? {...action, text: `${alarm} ${action.text}`} : action) : actions};
-    await sleep(deps, STOP_POLL_MS);
+async function sayDanger(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string, help: string): Promise<number> {
+  const db = env.DB!;
+  let sends = 0, refused = 0, waited = 0;
+  for (const key of DANGER_KEYS) {
+    const id = await outboundId(inId, key);
+    for (;;) {
+      sends += await sendText(env, deps, contact, inId, key, help);   // nothing, unless it is new or was refused
+      const status = (await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(id).first<{status: string}>())?.status;
+      if (status === 'sent') return sends;
+      if (status === 'unknown') break;
+      if (status === 'held') {
+        if (await relayHold(env, channelOf(env, deps, contact))) return sends;
+        // The relay is back, so the answer would overtake it: take it from releaseHeld and send it now.
+        await db.prepare("UPDATE advisor_messages SET status='failed' WHERE id=? AND status='held'").bind(id).run();
+      } else if (status === 'sending') {
+        const dead = await db.prepare("UPDATE advisor_messages SET status='unknown',error='interrupted',sent_at=NULL,send_until=NULL WHERE id=? AND status='sending' AND send_until<?").bind(id, isoAt(clock(deps) - SEND_SKEW_MS)).run();
+        if (dead.meta.changes) break;
+        if (waited > SEND_MS + SEND_SKEW_MS) throw Error('911-not-out');   // yet another delivery is sending it
+        waited += STOP_POLL_MS;
+        await sleep(deps, STOP_POLL_MS);
+      } else {
+        if (!status || ++refused >= DANGER_TRIES) throw Error('911-not-out');   // no row: the contact is gone
+        await sleep(deps, DANGER_RETRY_MS);
+      }
+    }
   }
+  throw Error('911-not-out');
 }
 
-/** Apply the engine's actions in order, the one at `first` before the rest. Returns the number of texts actually sent by this call. */
-async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, actions: Action[], first?: number | string | null): Promise<number> {
+/** Apply the engine's actions in order. Returns the number of texts actually sent by this call. */
+async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, message: AdvisorMessageRow, actions: Action[]): Promise<number> {
   const db = env.DB!;
   let sends = 0;
-  for (const [index, action] of [...actions.entries()].sort(([a], [b]) => Number(b === first) - Number(a === first))) {
+  for (const [index, action] of actions.entries()) {
     switch (action?.type) {
       case 'send_text':
         if (typeof action.text === 'string' && action.text.trim()) sends += await sendText(env, deps, contact, message.id, action.key ?? index, action.text);
@@ -1043,14 +1053,11 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
   try {
-    const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0, by: null};
-    sends = said.sends + await applyActions(env, deps, contact, row, said.actions, said.by);
-    // Not out for certain. It may not have arrived: once more on its own, since twice is better than never. Refused, unknown again,
-    // or still being sent by another delivery: the queue tries again, and after its last try the apology names 911.
-    const outcome = async (key: number | string) => (await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(id, key)).first<{status: string}>())?.status;
-    let told = said.by === null ? 'sent' : await outcome(said.by);
-    if (alarm && told === 'unknown') { sends += await sendText(env, deps, contact, id, 'danger-again', alarm); told = await outcome('danger-again'); }
-    if (told !== 'sent' && told !== 'held') throw Error('911-not-out');
+    // The person has the 911 text by now, so the answer keeps only what it adds: the model is told to start with that text. An emptied
+    // text keeps its place, so a retry finds the others under the same id.
+    const help = alarm ?? actions.flatMap(action => action?.type === 'send_text' && action.key === 'danger' ? [action.text] : [])[0];
+    sends = help ? await sayDanger(env, deps, contact, id, help) : 0;
+    sends += await applyActions(env, deps, contact, row, help ? actions.map(action => action?.type === 'send_text' && !action.key && typeof action.text === 'string' ? {...action, text: besidesEmergency(action.text)} : action) : actions);
   }
   catch (error) {
     // Partway through: every applied action is idempotent, so the retry resumes safely.

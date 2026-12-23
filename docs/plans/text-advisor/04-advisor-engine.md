@@ -276,15 +276,18 @@ and the web chat route). Where the code differs from the text above:
   - A message that may mean danger (`safety.ts` `mayBeDanger`, a broad word
     check) gets the 911 text at once: the consumer asks `alarmFor` and sends it
     before it fetches a photo or starts the turn. Then the turn goes on as usual,
-    so a wrong guess costs one text and not the answer. It has the key `danger`:
-    a retry never repeats it, and one the provider refused is tried once more
-    before the answer. An answer that says the same text, as the prompt
-    asks, is sent without it once it is out; while another delivery of the
-    same message is still sending it, the answer waits (50 s at most). If the
-    text was refused twice, may not have arrived or waits for the relay, the answer
-    says it, before the welcome, and it is not sent on its own after that. If that is refused too, the queue tries
-    again. If that may not have arrived either, the 911 text goes out once more
-    on its own (key `danger-again`): twice is better than never. The web chat shows it with the answer, when the turn ends.
+    so a wrong guess costs one text and not the answer.
+  - It is always a text of its own, never part of an answer, and it is out before
+    anything else is said (`consumer.ts` `sayDanger`). So its row (key `danger`)
+    decides who sends it, also when two deliveries of one message run at the same
+    time: a retry never repeats it, and while another delivery is still sending
+    it, the answer waits (50 s at most). Refused: tried again, three times before
+    the answer. May have arrived (a 5xx, or its sender died): once more under the
+    next key (`danger-again`, `danger-last`), since twice is better than never.
+    Still not out: no answer goes, the queue tries the message again, and after
+    its last try the apology names 911. While the relay is down both wait, in
+    this order. An answer that says the same text, as the prompt asks, is sent
+    without it. The web chat shows it with the answer, when the turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
     steps, or 911 and VHF channel 16), intent `safety` and no model call.
