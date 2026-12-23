@@ -185,6 +185,7 @@ function sources(world) {
     if (url.includes('api.weather.gov')) return {type: 'FeatureCollection', features: (world.alerts ?? []).map(properties => ({properties}))};
     if (url.endsWith('46011.txt')) return ndbc(world.rows[46011], ['wind', 'gust']);
     if (url.endsWith('46215.txt')) return ndbc(world.rows[46215], ['sea']);
+    if (world.servedOnly && !url.startsWith('https://skippercast.com/feeds/forecasts/')) throw Error('the old forecast branch is unavailable');
     const cycle = Math.floor(world.now / 21600) * 21600 - 21600, times = Array.from({length: 97}, (_, i) => cycle + i * HOUR);
     if (url.endsWith('manifest.json')) return {cycle, built_at: iso(cycle + 4 * HOUR), tiles: ['34_-121', '35_-121']};
     const [, lat] = /tiles\/(\d+)_-121\.json$/.exec(url), field = value => ({scale: .01, data: int16(times.flatMap(() => Array(4).fill(value * 100)))});
@@ -196,7 +197,7 @@ const quiet = {waits: [], log: () => {}};
 const start = (t, world) => { const archive = folder(t), get = sources(world); return {archive, go: (from = '2027-01-22') => run({archive, from, now: () => world.now, get, ...quiet}), file: name => readFileSync(join(archive, name), 'utf8'), has: name => existsSync(join(archive, name))}; };
 
 test('an evening and the next afternoon, and nothing twice', async t => {
-  const world = {now: evening('2027-01-22') - HOUR, rows: buoys('2027-01-22')}, {go, file, has} = start(t, world);
+  const world = {now: evening('2027-01-22') - HOUR, rows: buoys('2027-01-22'), servedOnly: true}, {go, file, has} = start(t, world);
   assert.equal(await go(), false, 'before 6 pm nothing is due');
   assert.equal(has('summary.json'), false, 'and no page opens');
   world.now = evening('2027-01-22');

@@ -12,7 +12,7 @@ import {parseArgs} from 'node:util';
 import {answer} from '../server/model-api.js';
 import {MODELS, ZONES, iso, makeCall, makeOutcome, morningDue, morningHours, pacific, secondLook, shift, stationRows, summarize} from '../server/public-record.ts';
 
-const TILES = 'https://raw.githubusercontent.com/Grahammmm/skippercast/forecasts';
+const TILES = 'https://skippercast.com/feeds/forecasts';
 const ALERTS = 'https://api.weather.gov/alerts/active/zone/', ALERT_ARCHIVE = 'https://api.weather.gov/alerts?zone=';
 const NDBC = 'https://www.ndbc.noaa.gov/data/realtime2/';
 const HOUR = 3600;
