@@ -292,6 +292,16 @@ test('a copy saved on the phone names a newer notice while the plan is open, and
     const notice = top((await tick(3.1, later(clear, 1))).html);
     assert.match(notice, /Coastal Flood Advisory/); assert.ok(notice.includes(unchecked));
   }});
+  // A copy with a newer all-clear lifts nothing, while the plan is open and on another day of it. A newer real check does.
+  for (const how of ['tick', '2026-12-23']) await plan(t, 'after', posted, {later: async tick => {
+    const notice = top((await tick(10, {copy: later(clear, 5)}, true, how)).html);
+    assert.match(notice, /Coastal Flood Advisory/); assert.ok(notice.includes(unchecked));
+    assert.match(top((await tick(11.1, later(clear, 4))).html), /Coastal Flood Advisory/, 'older than the copy');
+    assert.equal(top((await tick(12.2, later(clear, 12))).html), '');
+    // Nor does a copy older than that check bring the lifted notice back.
+    const old = top((await tick(23, {copy: later(posted, 6)})).html);
+    assert.doesNotMatch(old, /Coastal Flood Advisory/); assert.ok(old.includes(unchecked));
+  }});
   // Nothing at all at first, then a copy.
   await plan(t, 'after', Error('offline'), {later: async tick => {
     const notice = top((await tick(1.1, {copy: later(posted, 0)})).html);

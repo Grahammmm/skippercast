@@ -1,6 +1,6 @@
 --- a/coast.js
 +++ b/coast.js
-@@ -354,7 +354,26 @@
+@@ -354,7 +354,28 @@
        <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
        ${icon('next',17)}</a>`)}</div>`;
  }
@@ -10,25 +10,27 @@
 +// answers arrive in. A zone NWS did not answer for, or one that cannot be read,
 +// keeps the notices already known and stays unchecked. So does a failed read.
 +const sameNotice=(a,b)=>['name','from','until','expires'].every(key=>a?.[key]===b?.[key]);
-+function keepLand(pack,held){
++function keepLand(pack,held,copy){
 +  const zones=list=>(Array.isArray(list)?list:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
-+  const now=zones(pack.shore),old=zones(held?.shore);
++  const now=zones(pack.shore).map(z=>copy?{...z,checked:null,seen:z.checked}:z),old=zones(held?.shore);
 +  const time=z=>z.checked||z.seen||0;
 +  const join=z=>{
 +    const prior=old.find(o=>o.zone===z.zone);
 +    if(!prior || z.checked>time(prior))return z;
++    // A copy saved on the phone is no check: it can add a notice, and lifts none.
++    if(copy && z.seen<time(prior))return {...prior,checked:null,seen:time(prior)};
 +    // The same check again. Two of one second that differ are no all-clear.
 +    const within=(a,b)=>a.events.every(e=>e.until<=nowSec() || b.events.some(n=>sameNotice(n,e)));
 +    if(z.checked && z.checked===prior.checked && within(prior,z) && within(z,prior))return z;
 +    if(z.checked && prior.checked>z.checked)return prior;
-+    return {...z,checked:null,seen:time(prior),events:[...z.events,...prior.events.filter(e=>!z.events.some(n=>sameNotice(n,e)))]};
++    return {...z,checked:null,seen:Math.max(time(z),time(prior)),events:[...z.events,...prior.events.filter(e=>!z.events.some(n=>sameNotice(n,e)))]};
 +  };
 +  return {...pack,shore:[...now.map(join),...old.filter(o=>!now.some(z=>z.zone===o.zone)).map(z=>({...z,checked:null,seen:time(z)}))]};
 +}
  // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
  // Invalidate even an in-flight request and retry on the next selection.
  if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
-@@ -404,19 +423,36 @@
+@@ -404,19 +425,35 @@
    if(!area || !mode || trip.choosing)return;
    // Never hold the page for the reasons.
    const late=reasons?null:import('./reasons.js').then(mod=>{reasons=mod;}).catch(()=>{});
@@ -61,10 +63,9 @@
 +    learn(answer);
 +    return answer && {...answer,pack:{...answer.pack,shore:known.shore}};
 +  };
-+  // A copy saved on the phone can name a newer notice, but is no check.
 +  const learn=answer=>{
-+    if(answer)known=keepLand(answer.pack,known?.id===spot.region?known:null);
-+    if(!answer || answer.cached)missedLand();
++    if(answer)known=keepLand(answer.pack,known?.id===spot.region?known:null,answer.cached);
++    else missedLand();
 +  };
 +  const missedLand=()=>known?.id===spot.region?known=keepLand({...known,shore:[]},known):undefined;
 +  const unread=()=>!known?.shore?.length || known.shore.some(z=>!z.checked);
@@ -72,7 +73,7 @@
    let lastView='',facilities,scored;
    const kayak=paddle?.planner(places,trip,response?.pack,load,()=>paint(),change);
    const planner=dive?.planner(trip,load,()=>paint()) || kayak;
-@@ -430,7 +466,7 @@
+@@ -430,7 +467,7 @@
      const services=limited?'':access(trip,result);
      const entry=approach(spot);
      if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
@@ -81,7 +82,7 @@
      const read=()=>readings(trip,result,offline,!response,entry),cards=read();
      scored={read,text:String(cards)};
      const view=String(html`${selector(trip,now,result)}
-@@ -489,5 +525,26 @@
+@@ -489,5 +526,26 @@
      }
      if(past)window.scrollBy(0,plan.offsetHeight-height);
    });
