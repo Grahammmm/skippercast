@@ -1,3 +1,80 @@
+--- a/coast.js
++++ b/coast.js
+@@ -351,6 +351,15 @@
+       ${icon('next',17)}</a>`)}</div>`;
+ }
+ let last;
++// A land zone NWS did not answer for keeps the notices already known and
++// stays unchecked. A failed read of the whole region does the same.
++function keepLand(pack,held){
++  const now=(pack.shore||[]).filter(z=>Array.isArray(z?.events)),old=(held?.shore||[]).filter(z=>Array.isArray(z?.events));
++  const missed=z=>({...z,checked:null,events:[...z.events,...(old.find(o=>o.zone===z.zone)?.events||[])
++    .filter(e=>!z.events.some(n=>n.name===e.name && n.from===e.from))]});
++  return {...pack,shore:[...now.map(z=>z.checked?z:missed(z)),
++    ...old.filter(o=>!now.some(z=>z.zone===o.zone)).map(z=>({...z,checked:null}))]};
++}
+ // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
+ // Invalidate even an in-flight request and retry on the next selection.
+ if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
+@@ -398,16 +407,17 @@
+   });
+   window.scrollTo(0,0);
+   if(!area || !mode || trip.choosing)return;
+-  let cached=!navigator.onLine;
+-  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec()){
+-    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;})
++  const ask=fresh=>{
++    let cached=!navigator.onLine;
++    const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;},undefined,fresh)
+       .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
+-    last={region:spot.region,at:nowSec(),request};
+-  }
++    return {region:spot.region,at:nowSec(),request};
++  };
++  if(!last || last.region!==spot.region || nowSec()-last.at>=60 || last.at>nowSec())last=ask();
+   // Start together but never hold back a bulletin for the optional wave feed.
+   if(mode==='Shore' && navigator.onLine)styleGuide.load(reference(places,spot).place,mode,nowSec(),()=>{});
+-  const reading=last;
+-  const [response,paddle,dive]=await Promise.all([reading.request,mode==='Kayak'?import('./paddle.js'):null,
++  let reading=last;
++  let [response,paddle,dive]=await Promise.all([reading.request,mode==='Kayak'?import('./paddle.js'):null,
+     mode==='Spearfishing'?import('./coast-dive.js'):null]);
+   if(reading===last && (!response || response.cached))last=undefined;
+   if(!active() || !plan.isConnected)return;
+@@ -425,7 +435,7 @@
+     const entry=approach(spot);
+     if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
+     const view=String(html`${selector(trip,now,result)}
+-      ${planner?.render(result,now,offline)}
++      ${planner?.render(result,now,offline,response?.pack)}
+       ${booking && services}
+       ${readings(trip,result,offline,!response,entry)}
+       ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
+@@ -461,6 +471,23 @@
+     };
+     if(focus)document.getElementById(focus)?.focus({preventScroll:true});
+   };
++  // NWS can post a surf or flood notice while the plan is open. Read again
++  // every ten minutes, a minute after a failed read and at once back online.
++  let due=reading.at+(response && !response.cached?600:60),asking=false;
++  const renew=async()=>{
++    if(asking || document.hidden || !['Kayak','Shore','Spearfishing'].includes(mode))return;
++    if(!navigator.onLine){due=0;return;}
++    if(nowSec()<due)return;
++    asking=true;
++    const next=ask(true),answer=await next.request;
++    asking=false;
++    if(!active() || !plan.isConnected)return;
++    const failed=!answer || answer.cached;
++    due=nowSec()+(failed?60:600);
++    if(!failed){last=reading=next;response={...answer,pack:keepLand(answer.pack,response?.pack)};}
++    else if(response)response={...response,pack:keepLand({...response.pack,shore:[]},response.pack)};
++    paint();
++  };
+   paint();
+-  return paint;
++  return ()=>{paint();void renew();};
+ }
 --- a/paddle.js
 +++ b/paddle.js
 @@ -1,7 +1,7 @@
@@ -9,35 +86,44 @@
  import {coastSites,lookup,miles,reference,launches,headings,paddleCode,readSettings,paddleWindow,distinctSite} from './coast-names.js';
  import {weights} from './catalog/fishing-v1.js';
  import {readCurrent} from './current.js';
-@@ -121,6 +121,19 @@
+@@ -121,6 +121,23 @@
        visibility==null?tr('no complete estimate'):tr('model minimum {0} mi',mi(visibility))}${tr('. Check')} ${external('https://www.weather.gov/safety/fog-boating','fog')} ${tr('locally.')}</p>
      <small>${reading.place.station} · ${near(reading.miles)} ${tr('from launch. Regional forecast from')} ${hourLabel(plan.slot)} ${tr('through')} ${hourLabel(plan.back)} PT.</small>`;
  }
 +// NWS posts surf, beach and coastal flood notices by land zone. Read them as
 +// a Shore trip does, for the whole outing, and name them before the launch.
++// A region can span several zones: say which one unless a notice covers all.
 +function beachAlerts(trip,plan,pack,now,offline){
 +  const {warnings,landChecked}=checkZones({zones:[]},pack?.id===trip.spot.region?pack:null,
 +    windowStart(trip.day,trip.slot),now,plan.duration,'Shore');
-+  return {names:[...new Set(warnings.map(w=>w.name))],checked:!offline && landChecked};
++  const zones=pack?.shore||[],places=new Map();
++  for(const w of warnings)places.set(w.name,(places.get(w.name)||new Set()).add(w.zone));
++  return {names:[...places].map(([name,codes])=>hazard(name)+(codes.size<zones.length?
++    ' ('+[...codes].map(code=>zones.find(z=>z.zone===code)?.name||code).join(', ')+')':'')),checked:!offline && landChecked};
 +}
 +function beachNotice({names,checked}){
 +  if(!names.length && checked)return '';
-+  return html`<div data-beach-alerts>${names.length>0 && html`<p class="adverse"><strong>${names.map(hazard).join(' · ')}</strong><br>
++  return html`<div data-beach-alerts>${names.length>0 && html`<p class="adverse"><strong>${names.join(' · ')}</strong><br>
 +    ${tr('Alert overlaps the trip or return hour. Recheck with')} ${external('https://www.weather.gov/','NWS')}.</p>`}
 +    ${!checked && html`<p class="adverse">${tr('Surf, beach and coastal flood alerts were not checked. See weather.gov before launching.')}</p>`}</div>`;
 +}
  function flowText(flow,now){
    if(flow===undefined)return tr('Checking the surface forecast…');
    if(!flow || flow.expires<=now)return tr('No recent surface estimate near launch.');
-@@ -199,6 +212,7 @@
-   function render(result,now,offline){
+@@ -196,9 +213,11 @@
+     }
+     return request.flow;
+   }
+-  function render(result,now,offline){
++  function render(result,now,offline,latest=pack){
++    pack=latest;
      plan=paddlePlan(trip.spot,trip.slot,trip.setup);
      const {site}=plan;
 +    const beach=beachAlerts(trip,plan,pack,now,offline);
      if(!site){
        result.hideScore=true;
        const blocked=trip.spot.caution || trip.spot.unconfirmed;
-@@ -207,7 +221,7 @@
+@@ -207,7 +226,7 @@
        // move only put the launch out of range, keep the pin and deadline.
        const choose=c=>['#coast',blocked?c.id:trip.spot.id,'Kayak',trip.day,trip.slot,result.target].join(':')+
          (blocked?'':':'+paddleCode(c.own?'own':c.id,plan.range,plan.back,c.heading));
@@ -46,7 +132,7 @@
          <p>${moved?tr('You moved the pin. Check access, protected areas and the direction of open water at the new launch.'):
            tr(!blocked && trip.setup?'Your previous launch is unavailable for this spot.':'No confirmed launch here.')+
            ' '+tr('Check access and protected areas at the entry.')}</p>
-@@ -224,10 +238,10 @@
+@@ -224,10 +243,10 @@
      target=result.target;
      list=waterOptions(plan,target);
      if(observed && (observed.at>now || observed.at<=now-1800))observed=null;

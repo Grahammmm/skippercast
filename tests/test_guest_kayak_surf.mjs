@@ -50,18 +50,29 @@ async function pack(land) {
   return {...await read('morro-bay'), id: 'morro-bay', saved: now, points: {avila: {windAt: now, seaAt: now, hours}}};
 }
 /** Open the coast page the way a phone does and return the plan it draws. */
-async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 13, setup = '', spanish = false, online = true} = {}) {
+async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 13, setup = '', spanish = false, online = true, later} = {}) {
   const box = {isConnected: true, innerHTML: '', addEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => []};
   const page = {location: {hash: `#coast:olde-port-beach:${mode}:${day}:${slot}` + (setup && ':reef-fish:' + setup)}, navigator: {onLine: online}, window: {scrollTo() {}},
     document: {body: {}}, fetch: async () => { throw Error('offline'); }};
   const held = Object.keys(page).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]), {name, text} = sides[side];
-  t.mock.method(Date, 'now', () => now * 1000);
+  let clock = now, answer = data;
+  t.mock.method(Date, 'now', () => clock * 1000);
   const ui = await import(pathToFileURL(join(root, text.match(/\.\/(ui\.[0-9a-f]+\.js)/)[1])));
   const {openCoast} = await import(pathToFileURL(join(root, name)) + '?visit=' + visit++);
   try {
     for (const [key, value] of Object.entries(page)) Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
     if (spanish) ui.useSpanish(await import(pathToFileURL(join(root, sides.spanish))));
-    await openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async () => structuredClone(data), () => box.isConnected, () => {});
+    let reads = 0;
+    const refresh = await openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
+      if (path.includes('/data/')) reads++;
+      if (answer instanceof Error) throw answer;
+      return structuredClone(answer);
+    }, () => box.isConnected, () => {});
+    await later?.(async (minutes, next = answer, onLine = true) => {
+      clock = now + minutes * 60; answer = next; page.navigator.onLine = onLine;
+      refresh(); await new Promise(resolve => setTimeout(resolve, 5));
+      return {html: box.innerHTML, reads};
+    });
   } finally {
     box.isConnected = false; // the visitor leaves, so a late feed does not paint again
     ui.useSpanish(undefined);
@@ -123,6 +134,47 @@ test('the notice and the missing check are in Spanish on a Spanish page', async 
   assert.match(posted, /Advertencia de inundación costera · Advertencia de oleaje alto/);
   assert.match(posted, /La alerta coincide con la salida/);
   assert.match(top(await plan(t, 'after', await pack(null), {spanish: true})), /No se han consultado las alertas de oleaje, playa e inundación costera\. Consulta weather\.gov antes de salir al agua\./);
+});
+
+test('a notice for one of several zones names that zone; one for all of them does not', async t => {
+  const data = await pack(saved.features), other = {zone: 'CAZ346', name: 'Santa Barbara County Central Coast Beaches', checked: now, events: []};
+  const [flood, surf] = ['Coastal Flood Advisory', 'High Surf Advisory'], own = data.shore[0];
+  assert.match(top(await plan(t, 'after', data)), /<strong>Coastal Flood Advisory · High Surf Advisory<\/strong>/);
+  const elsewhere = {...data, shore: [{...own, events: own.events.filter(e => e.name === flood)}, {...other, events: own.events}]};
+  assert.match(top(await plan(t, 'after', elsewhere)), /<strong>Coastal Flood Advisory · High Surf Advisory \(Santa Barbara County Central Coast Beaches\)<\/strong>/);
+  assert.match(top(await plan(t, 'after', {...data, shore: [own, other]})), new RegExp(`${flood} \\(${own.name}\\) · ${surf} \\(${own.name}\\)`));
+});
+
+test('a plan that stays open reads the notices again, and an old clear check never stands for a failed one', async t => {
+  const clear = await pack([]), posted = await pack(saved.features), later = (data, minutes) => ({...structuredClone(data), saved: now + minutes * 60, shore: data.shore.map(z => ({...z, checked: now + minutes * 60}))});
+  for (const mode of ['Kayak', 'Shore', 'Spearfishing']) {
+    await plan(t, 'after', clear, {mode, later: async tick => {
+      let page = await tick(9);
+      assert.equal(page.reads, 1, mode); assert.doesNotMatch(page.html, /High Surf Advisory/);
+      page = await tick(10, later(posted, 10));
+      assert.equal(page.reads, 2, mode); assert.match(page.html, /High Surf Advisory/, mode);
+      // The next read fails: what is known stays, and the missing check is said. It is asked for again a minute later.
+      page = await tick(20, Error('offline'));
+      assert.match(page.html, /High Surf Advisory/, mode);
+      if (mode === 'Kayak') assert.ok(top(page.html).includes(unchecked));
+      assert.equal((await tick(20.5)).reads, 3, mode);
+      page = await tick(21, later(clear, 21));
+      assert.equal(page.reads, 4, mode); assert.doesNotMatch(page.html, /High Surf Advisory|alerts were not checked/, mode);
+    }});
+  }
+  await plan(t, 'after', clear, {later: async tick => {
+    assert.ok(top((await tick(10, Error('offline'))).html).includes(unchecked), 'a clear check from before does not stand');
+    assert.ok(top((await tick(12, clear, false)).html).includes(unchecked), 'offline');
+    const page = await tick(12.2, later(posted, 12));
+    assert.match(top(page.html), /High Surf Advisory/, 'read at once when the phone is back online'); assert.ok(!top(page.html).includes(unchecked));
+    await tick(14, clear, false);
+    assert.equal((await tick(14.5, later(posted, 14))).reads, page.reads + 1, 'not only when ten minutes are over');
+    // NWS did not answer for the zone: the notice stays, marked as not checked.
+    const missed = later(posted, 25); missed.shore = missed.shore.map(z => ({...z, checked: null, events: []}));
+    const kept = top((await tick(25, missed)).html);
+    assert.match(kept, /High Surf Advisory/); assert.ok(kept.includes(unchecked));
+  }});
+  for (const mode of ['Boat', 'Charter']) await plan(t, 'after', clear, {mode, later: async tick => { assert.equal((await tick(45)).reads, 1, mode); }});
 });
 
 test('Shore, Spearfishing, Boat and Charter plans are byte for byte the same', async t => {
