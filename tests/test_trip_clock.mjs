@@ -278,6 +278,21 @@ test('two checks at once and two phones: a phone never shows the old message aft
   });
 });
 
+test('after a step back, a trip with a blank limit or a return the next day is checked, and never called within', async t => {
+  // The trip form's version lets a limit be blank; its columns stay when its code is taken back.
+  const blank = "ALTER TABLE trips ADD g real; UPDATE trips SET g=NULL; ALTER TABLE trips DROP COLUMN gust_limit; ALTER TABLE trips RENAME COLUMN g TO gust_limit";
+  for (const [name, start, end, sql, words] of [['blank gust limit', 7, 13, blank, 'A limit is blank and was not judged'], ['overnight', 18, 5, '', 'Only the hours until midnight were checked'], ['neither', 7, 13, '', null]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end); if (sql) s.sql.exec(sql);
+    await s.run(at('2027-02-11T19:00:00-08:00'));
+    const said = s.said('alice'); assert.deepEqual(said.map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered']]);
+    for (const {message} of said) {
+      assert.equal(/within limits|Within your/.test(message), words === null, message);
+      if (words) { assert.ok(message.includes("We can't call this trip within your limits. ") && message.includes(words), message); assert.match(message, /Wind 5\.0 kt; gust 7\.0 kt/); }
+    }
+    s.wind = () => 40; await s.run(at('2027-02-11T21:00:00-08:00')); assert.match(s.said('alice').at(-1).message, /above limits/, 'over a limit that is set is still said');
+  });
+});
+
 test('a missed report that is read in the app is told: the next check does not start again', async t => {
   const day = '2027-02-11', s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
   await s.tick(); s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'))]; s.pushStatus = 500;

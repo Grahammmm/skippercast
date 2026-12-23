@@ -64,7 +64,9 @@ const planWindow=(trip:AlertTrip):{depart?:string;return_by?:string}=>{
 };
 export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number|null;ret:number|null}{
   const w=planWindow(trip),depart=w.depart==null?null:Number(w.depart.slice(0,2)),ret=w.return_by==null?null:Number(w.return_by.slice(0,2));
-  return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(trip.end_hour,ret??trip.end_hour),depart,ret};
+  // A return at or before the launch hour is the next day (the trip form saves such trips). This version reads the hours until midnight and says so (server/trips.ts assess).
+  const last=trip.end_hour<=trip.start_hour?23:trip.end_hour;
+  return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(last,ret??last),depart,ret};
 }
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */
 const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};

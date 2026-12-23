@@ -307,6 +307,9 @@ function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,dai
   }
   // The hour rule knows what the old verdict doesn't: a hazardous entrance estimate, or a bar report that is out. Held is never "within".
   if(checked.status==='within limits'&&checked.call?.result===null)checked.status='unverified';
+  // A trip the trip form saved, read by this version after a step back: a blank limit, or a return the next day. Never "within".
+  const beyond=[...[trip.wind_limit,trip.gust_limit,trip.sea_limit].every(limit=>finite(limit))?[]:['A limit is blank and was not judged'],...trip.end_hour<=trip.start_hour?['Only the hours until midnight were checked']:[]];
+  if(beyond.length){checked.issues.push(...beyond);if(checked.status==='within limits')checked.status='unverified';}
   const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from);
   const known=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
   if(!known.length)return checked;
