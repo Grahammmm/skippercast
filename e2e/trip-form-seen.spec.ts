@@ -11,9 +11,14 @@ const SIZES = [{width: 390, height: 844}, {width: 412, height: 915}];
 const ORDER = ['date', 'start_hour', 'end_hour', 'species', 'boat_length_ft', 'morning_hour', 'wind_limit', 'gust_limit', 'sea_limit', 'chop_limit'];
 const REASON = 'Too many active alerts.';
 
+async function menu(page: Page, name: string) {
+  await page.locator('.app-account-top-trigger').click();
+  await page.locator('.app-account[data-top]').getByRole('button', {name}).click();
+}
+
 /** The alerts sheet, signed in as a made-up skipper. Each save waits for `answer`. */
 async function sheet(page: Page, v2: V2, size: typeof SIZES[number], lang: Lang, boat?: unknown) {
-  const posts: Record<string, unknown>[] = [], held: Route[] = [], list = {fails: false};
+  const posts: Record<string, unknown>[] = [], held: Route[] = [], list = {fails: false, held: null as Route[] | null, deletes: null as Route[] | null};
   await page.setViewportSize(size);
   await page.addInitScript(saved => {
     localStorage.setItem('skippercast-profile-v1', 'boat');
@@ -24,11 +29,12 @@ async function sheet(page: Page, v2: V2, size: typeof SIZES[number], lang: Lang,
   await page.route('**/api/catch-log**', r => r.fulfill({json: {entries: []}}));
   await page.route('**/api/trips', r => {
     if (r.request().method() === 'POST') { held.push(r); return; }
+    const late = r.request().method() === 'DELETE' ? list.deletes : list.held;
+    if (late) { late.push(r); return; }
     return list.fails ? r.fulfill({status: 503, json: {error: 'No list'}}) : r.fulfill({json: {trips: posts.map((p, i) => ({id: 't' + i, ...p})), events: []}});
   });
   await v2.open('app', {region: 'morro-bay', ...(lang === 'es' ? {lang} : {})});
-  await page.locator('.app-account-top-trigger').click();
-  await page.locator('.app-account[data-top]').getByRole('button', {name: say('accountMenu.alertsAction', lang)}).click();
+  await menu(page, say('accountMenu.alertsAction', lang));
   const dialog = page.getByRole('dialog', {name: say('accountMenu.alerts', lang)});
   const field = (name: string) => dialog.locator(`#save-alert [name="${name}"]`), save = dialog.locator('#save-alert [type="submit"]');
   await expect(save).toBeEnabled();
@@ -206,7 +212,7 @@ test('the whole form in Spanish has no English in its questions, counts, message
 
 test('the length he typed for his boat is filled in and can be changed; a guessed length and every limit stay out', async ({page, v2, context}) => {
   await context.addInitScript(() => localStorage.setItem('skippercast-limits-v1', JSON.stringify({boat: {wind: 12, gust: 15, seas: 5}})));
-  const saved = {schema_version: 1, boat: {name: '23 ft boat', loa_ft: 23}, preset: null, lookup: null};
+  const saved = {schema_version: 1, boat: {name: '23 ft boat', loa_ft: 23}, length_from: 'typed', preset: null, lookup: null};
   const form = await sheet(page, v2, SIZES[0]!, 'en', saved), {field} = form;
   await field('travel_mode').first().check();
   await expect(field('boat_length_ft')).toHaveValue('23');
@@ -216,11 +222,133 @@ test('the length he typed for his boat is filled in and can be changed; a guesse
   await form.save.click();
   await form.answer(true);
   await expect.poll(() => form.posts[0]?.boat_length_ft).toBe(24);
-  for (const guess of [{preset: 'console'}, {lookup: {boat: {loa_ft: 23}}}]) {
+  for (const guess of [{length_from: 'preset', preset: 'console'}, {length_from: 'lookup', lookup: {boat: {loa_ft: 23}}}, {length_from: undefined}]) {
     const other = await context.newPage();
     const next = await sheet(other, {open: async (_: string, params: Record<string, string>) => { await other.goto('/map?' + new URLSearchParams(params)); }} as unknown as V2, SIZES[0]!, 'en', {...saved, ...guess});
     await next.field('travel_mode').first().check();
     await expect(next.field('boat_length_ft')).toHaveValue('');
     await other.close();
   }
+});
+
+/** The boat's own ways to be saved, and what the trip form then holds. The sheet is closed again. */
+async function boats(page: Page, v2: V2) {
+  const {dialog, field} = await sheet(page, v2, SIZES[0]!, 'en');
+  await page.route('**/api/boat/lookup', r => r.fulfill({json: {boat: {name: 'Made-up 26', loa_ft: 26, hull: 'deep-v', layout: 'walkaround'}, confidence: 'high', notes: '', sources: []}}));
+  const reloads = async (act: () => Promise<unknown>) => { const loaded = page.waitForEvent('load'); await act(); await loaded; };
+  /** What the trip form then holds, and what the saved boat says of its length. */
+  const length = async () => {
+    await menu(page, say('accountMenu.alertsAction', 'en'));
+    await field('travel_mode').first().check();
+    const from = await page.evaluate(() => (JSON.parse(localStorage.getItem('skippercast-boat-v1')!) as {length_from?: string}).length_from ?? 'unknown');
+    const value = await field('boat_length_ft').inputValue();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    return [from, value];
+  };
+  const loa = page.locator('#boat-form [name="loa_ft"]'), beam = page.locator('#boat-form [name="beam_ft"]');
+  const yourBoat = async (act: () => Promise<unknown>) => {
+    await menu(page, say('accountMenu.exactBoat', 'en'));
+    await act();
+    await reloads(() => page.locator('#boat-save').click());
+  };
+  await page.keyboard.press('Escape');
+  return {length, loa, beam, yourBoat, reloads};
+}
+
+test('a preset length stays a guess through "Your boat" until he types it', async ({page, v2}) => {
+  const {length, loa, beam, yourBoat, reloads} = await boats(page, v2);
+  await page.locator('.app-account-top-trigger').click();
+  await reloads(() => page.locator('.app-account[data-top] [data-preset="console"]').click());
+  expect((await length())[1]).toBe('');
+  await yourBoat(() => beam.fill('8'));
+  expect(await length(), 'saved without touching the length').toEqual(['preset', '']);
+  await yourBoat(() => loa.fill('24'));
+  expect(await length()).toEqual(['typed', '24']);
+  await yourBoat(() => beam.fill('8.5'));
+  expect(await length(), 'still his own').toEqual(['typed', '24']);
+});
+
+test('a looked-up length, or one saved without a mark, stays a guess through "Your boat" until he types it', async ({page, v2}) => {
+  const {length, loa, beam, yourBoat} = await boats(page, v2);
+  await yourBoat(async () => {
+    await page.locator('#boat-query').fill('Made-up 26');
+    await page.locator('#boat-lookup').click();
+    await expect(loa).toHaveValue('26');
+  });
+  expect(await length()).toEqual(['lookup', '']);
+  await yourBoat(() => beam.fill('9'));
+  expect(await length(), 'a later save without a lookup').toEqual(['lookup', '']);
+  await yourBoat(() => loa.fill('26.5'));
+  expect(await length()).toEqual(['typed', '26.5']);
+  // Saved before the mark was kept: unknown, and saving it again does not make it his.
+  await page.evaluate(() => localStorage.setItem('skippercast-boat-v1', JSON.stringify({schema_version: 1, boat: {name: 'Old', loa_ft: 22}, query: '', lookup: null})));
+  await yourBoat(() => beam.fill('8'));
+  expect(await length()).toEqual(['unknown', '']);
+});
+
+test('an older request never changes the answer of a newer save', async ({page, v2}) => {
+  const form = await sheet(page, v2, SIZES[0]!, 'en'), {status, list, save, dialog, field} = form, trips = dialog.locator('#saved-trips');
+  const saved = say('alerts.status.saved', 'en').split('{trip}')[0]!, late = {status: 503, json: {error: 'Too late'}};
+  const settled = async () => { await page.waitForTimeout(300); };
+  const saves = async (ok: boolean) => {
+    await save.click();
+    await form.answer(ok);
+    await expect(status).toContainText(ok ? saved : REASON);
+  };
+  // The first list is still open when the save succeeds; then it fails, or arrives without the new trip.
+  for (const end of [late, {json: {trips: [], events: []}}]) {
+    const first: Route[] = [];
+    list.held = first;
+    await page.reload();
+    await menu(page, say('accountMenu.alertsAction', 'en'));
+    await expect.poll(() => first.length).toBe(1);
+    await fill(form);
+    list.held = null;
+    await saves(true);
+    await expect(trips).toContainText('6:00–13:00');
+    await first[0]!.fulfill(end);
+    await settled();
+    await expect(status).toContainText(saved);
+    await expect(trips).toContainText('6:00–13:00');
+  }
+  const remove = trips.getByRole('button', {name: /^Delete/}).first();
+  // A delete is still open; a second save is refused, then the delete fails.
+  const deletes: Route[] = [];
+  list.deletes = deletes;
+  await remove.click();
+  await expect.poll(() => deletes.length).toBe(1);
+  await saves(false);
+  await deletes[0]!.fulfill(late);
+  await settled();
+  await expect(status).toHaveText(REASON);
+  // The delete is done, but the list after it fails when the next save has been answered.
+  list.deletes = null;
+  const after: Route[] = [];
+  list.held = after;
+  await remove.click();
+  await expect.poll(() => after.length).toBe(1);
+  list.held = null;
+  await saves(true);
+  await after[0]!.fulfill(late);
+  await settled();
+  await expect(status).toContainText(saved);
+  // Without a newer save, a failure is still said.
+  list.deletes = deletes;
+  await remove.click();
+  await expect.poll(() => deletes.length).toBe(2);
+  await deletes[1]!.fulfill(late);
+  await expect(status).toHaveText('Too late');
+  // While the account is being deleted there is no newer save: that answer must be heard.
+  let account: Route | undefined;
+  await page.route('**/api/privacy', r => { account = r; });
+  await field('boat_length_ft').fill('24');
+  await dialog.getByText(say('alerts.privacy.summary', 'en'), {exact: true}).click();
+  await dialog.locator('[data-delete-account]').click();
+  await dialog.getByRole('button', {name: say('alerts.confirmYes', 'en')}).click();
+  await expect.poll(() => !!account).toBe(true);
+  await expect(save).toBeDisabled();
+  await account!.fulfill(late);
+  await expect(status).toHaveText('Too late');
+  await expect(save).toBeEnabled();
 });

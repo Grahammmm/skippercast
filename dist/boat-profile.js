@@ -63,10 +63,13 @@ function sheet() {
   const $ = sel => scrim.querySelector(sel);
   const form = $('#boat-form'), status = $('#boat-status');
   let lookup = saved?.lookup || null;
+  // 'typed', 'preset' or 'lookup'. A boat saved before this was kept has none, and gets none until the length is typed.
+  let lengthFrom = saved?.length_from;
 
   const read = () => normalizeBoat({...Object.fromEntries(new FormData(form)), name: lookup?.boat?.name || $('#boat-query').value});
   const refresh = () => { $('#boat-effect').innerHTML = thresholdsHTML(read()); };
   form.addEventListener('input', event => {
+    if (event.target.name === 'loa_ft') lengthFrom = 'typed';
     const marker = scrim.querySelector(`[data-ai="${event.target.name}"]`);
     if (marker) marker.hidden = true;  // edited by the person: no longer an AI estimate
     refresh();
@@ -96,7 +99,7 @@ function sheet() {
         return;
       }
       if (!response.ok) { status.textContent = data.error || 'Lookup failed. Enter the numbers below by hand.'; return; }
-      lookup = data;
+      lookup = data; lengthFrom = 'lookup';
       for (const [key] of FIELDS) {
         const value = data.boat[key] ?? (key === 'displacement_lb' ? data.boat.displacement_lb : null);
         form.elements[key].value = value ?? '';
@@ -117,7 +120,7 @@ function sheet() {
   $('#boat-save').addEventListener('click', () => {
     const boat = read();
     if (!boat.loa_ft) { status.textContent = 'Length overall is needed to rate conditions for your boat.'; return; }
-    const ok = store({schema_version: 1, boat, query: $('#boat-query').value.trim(), saved_at: new Date().toISOString(),
+    const ok = store({schema_version: 1, boat, length_from: lengthFrom, query: $('#boat-query').value.trim(), saved_at: new Date().toISOString(),
       lookup: lookup ? {boat: lookup.boat, confidence: lookup.confidence, notes: lookup.notes, sources: lookup.sources} : null});
     if (!ok) { status.textContent = 'This browser blocked saving. Ratings keep the reference boat.'; return; }
     location.reload();  // ratings are computed on load

@@ -43,10 +43,10 @@ type Loaded =
 
 // Deletion outlives the sheet; keep its guard until failure or the successful reload.
 const deletingAccount = signal(false);
-/** The length he typed under "Your boat", which is a fact. A preset's or a lookup's is a guess and stays out, and so do his limits there (rule 5.3). */
+/** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
 const ownLength = (): string => {
-  const saved = savedBoat() as {boat?: {loa_ft?: number | null}; preset?: unknown; lookup?: unknown} | null;
-  return saved?.boat?.loa_ft && !saved.preset && !saved.lookup ? String(saved.boat.loa_ft) : '';
+  const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
+  return saved?.boat?.loa_ft && saved.length_from === 'typed' ? String(saved.boat.loa_ft) : '';
 };
 const sayError = (error: unknown): Say => error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
 /** What a server wrote stays English: in Spanish it is marked as such, and only there. */
@@ -293,7 +293,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const saving = useRef(false), [saveBusy, setSaveBusy] = useState(false);
   const [reuse, setReuse] = useState<{omitted: ReuseOmission[]; date: string; copied: boolean} | null>(null);
   // Also unavailable while a Save POST is pending, so the button cannot be pressed twice (existing test pins disabled={unavailable}).
-  const unavailable = !region.forecast_points.length || !region.species.length || saveBusy;
+  const unavailable = !region.forecast_points.length || !region.species.length || saveBusy || deletingAccount.value;
   /** After the next draw: the field, or the first answer while how they go is still open. It comes to the middle of the sheet with what stands under it. */
   const focusField = (name: DraftField) => { requestAnimationFrame(() => {
     const at = formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`) ?? formRef.current?.querySelector<HTMLElement>('[name="travel_mode"]');
@@ -317,14 +317,19 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   };
   /** Cancel returns focus to the button that asked. */
   const keep = () => { setConfirming(false); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
-  const fail = (error: unknown) => setStatus(sayError(error));
-  const refresh = (failed: (error: unknown) => void = fail) => api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
-    if (!live.current) return;
+  /** What a request asked from this render says when it ends. Once a later Save has started, the line is that Save's and this says nothing. */
+  const saves = useRef(0), asked = saves.current;
+  const tell = (say: Say) => { if (asked === saves.current) setStatus(say); };
+  const fail = (error: unknown) => tell(sayError(error));
+  const reads = useRef(0), shown = useRef(0);
+  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
+    if (!live.current || read < shown.current) return; // an older list never replaces a newer one
+    shown.current = read;
     setTrips(answer);
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
     if (answer.trips.some(trip => lastDay(trip) >= today)) setRulesNeeded(true);
-  }, failed);
+  }, failed); };
   const refreshFeedback = async () => {
     const mine = ++feedbackRead.current;
     try {
@@ -364,14 +369,14 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     if (wrong) { setStatus(null); focusField(wrong.field); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
     if (saving.current) return;
-    saving.current = true; setSaveBusy(true);
+    saving.current = true; ++saves.current; setSaveBusy(true);
     setStatus(null); // the same answer twice is said twice
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
       await api('trips', {method: 'POST', body: JSON.stringify(trip)});
       setStatus({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
-    } catch (error) { fail(error); } finally { saving.current = false; setSaveBusy(false); showFocus(); }
+    } catch (error) { setStatus(sayError(error)); } finally { saving.current = false; setSaveBusy(false); showFocus(); }
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
   const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
@@ -470,9 +475,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
         {reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}
         <p class="small">{t('alerts.purpose', lang)}</p>
         <div class="inavx-actions">
-          <TestNotification device={device} stopping={stopping} say={setStatus} refresh={() => { setDevice(null); checkDevice(); }} />
-          {deviceButtons(device).enable ? <Button size="sm" onClick={() => { enablePush(session.publicKey).then(() => setStatus({id: 'alerts.status.enabled'}), fail).finally(checkDevice); }}>{t('alerts.enable', lang)}</Button> : null}
-          {(['device', 'all'] as const).filter(scope => scope === 'all' || deviceButtons(device).stopDevice).map(scope => <Button key={scope} size="sm" disabled={stopping} onClick={() => { setStopping(true); stopNotificationsId(scope).then(id => setStatus({id}), fail).finally(() => { setStopping(false); checkDevice(); }); }}>{t(scope === 'device' ? 'alerts.stopDevice' : 'alerts.stopAll', lang)}</Button>)}
+          <TestNotification device={device} stopping={stopping} say={tell} refresh={() => { setDevice(null); checkDevice(); }} />
+          {deviceButtons(device).enable ? <Button size="sm" onClick={() => { enablePush(session.publicKey).then(() => tell({id: 'alerts.status.enabled'}), fail).finally(checkDevice); }}>{t('alerts.enable', lang)}</Button> : null}
+          {(['device', 'all'] as const).filter(scope => scope === 'all' || deviceButtons(device).stopDevice).map(scope => <Button key={scope} size="sm" disabled={stopping} onClick={() => { setStopping(true); stopNotificationsId(scope).then(id => tell({id}), fail).finally(() => { setStopping(false); checkDevice(); }); }}>{t(scope === 'device' ? 'alerts.stopDevice' : 'alerts.stopAll', lang)}</Button>)}
         </div>
         <p id="device-status" role="status" class="small">{device ? deviceLine(device, lang) : ''}</p>
         <p id="alert-status" role="status"><Said say={status} lang={lang} /></p>
