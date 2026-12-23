@@ -148,6 +148,14 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   });
 
   admin.use('/api/admin/*', requireAdmin);
+  // The owner's private pages come from a Worker of the private repository that has no public address. This is
+  // their only way out, so it asks for the role itself, wherever it stands in this file. It comes before the
+  // advisor's switch because the pages do not need texting. No cookie is passed on, and a redirect goes back as it is.
+  admin.on(['GET', 'POST'], '/api/admin/private/*', async c => {
+    if (!c.env.PRIVATE_ADMIN || !await adminUser(c)) return NOT_FOUND();
+    const {url, method, headers, body: sent} = c.req.raw;
+    return c.env.PRIVATE_ADMIN.fetch(url, {method, body: sent, headers: {'Content-Type': headers.get('Content-Type') ?? ''}, redirect: 'manual'});
+  });
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {
