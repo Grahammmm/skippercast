@@ -795,9 +795,10 @@ def main(argv=None) -> int:
                            for d in (args.start, args.end + timedelta(days=1)))
         worker = Worker(worker_base())
         from ..erase import run as erase_run   # lazy: it reads this module
-        erased = erase_run(region.id, worker)   # the do-not-collect list first, and what an erase asks of this box
+        erased = erase_run(args.region, worker)   # the do-not-collect list first, and what an erase asks of this box
         counts = run(region, worker, source=args.source, window=window, mmsis=args.mmsi, allow_prune=args.allow_prune)
-        counts["erase"] = erased
+        if erased:
+            counts["erase"] = erased
     except (FleetConfigError, WorkerError, ValueError) as error:   # no do-not-collect list is a ValueError
         print(f"fleet ais process: {error}", file=sys.stderr)
         return 2

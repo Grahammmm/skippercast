@@ -51,10 +51,12 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
 async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env: Env): Promise<void> {
   useBucket(env);
   const started = Date.now();
-  if (await restoredGuard(env, '/api/advisor', started)) throw Error('the do-not-collect list cannot be checked');   // the queue delivers it again
+  // The queue delivers it again. Not for dead letters: those are never delivered again, and what they send (one apology) names no boat.
+  const dead = batch.queue === ADVISOR_DLQ_NAME || batch.queue === TRIP_DLQ;
+  if (!dead && await restoredGuard(env, '/api/advisor', started)) throw Error('the do-not-collect list cannot be checked');
   if (batch.queue === ADVISOR_DLQ_NAME) {
-    const dead = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
-    recordQueueBatch(env, batch.queue, 'dead', {messages: batch.messages.length, checked: dead.failed, delivered: dead.apologies}, Date.now() - started);
+    const r = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
+    recordQueueBatch(env, batch.queue, 'dead', {messages: batch.messages.length, checked: r.failed, delivered: r.apologies}, Date.now() - started);
     return;
   }
   if (batch.queue === ADVISOR_QUEUE_NAME) {

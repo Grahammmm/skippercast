@@ -22,6 +22,8 @@ const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
 const {noAnswer, t} = await import('../server/advisor/strings.ts');
 const {ADVISOR_QUEUES} = await import('../scripts/wrangler_config.mjs');
+const {advisorPublic} = await import('../server/routes/advisor.ts');
+const {TAKES_IN} = await import('../server/fleet/erase.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const KEY = Buffer.alloc(32, 7).toString('base64'), TOKEN = 'tok_' + 'a'.repeat(40);
@@ -769,4 +771,88 @@ dbTest('photo consent that could not be saved is not confirmed; the retry saves 
   assert.equal(l.boat().consent_message_id, yes);
   assert.equal(l.handset.length, 1);
   assert.match(l.handset[0], /^Thanks\. Your photos can go on the SkipperCast feed/);
+});
+
+// ---- private storage down: the list of erased boats cannot be checked (AGE-7726, server/fleet/erase.ts) --------------
+
+/**
+ * A known texter while the copy of the do-not-collect list cannot be read. The model would name a boat. Here the real queue
+ * entry and the real inline turn run, so Twilio and the model are reached through the global fetch, which `t` replaces.
+ */
+async function storageDown(t, vars = {}) {
+  const l = line({FLEET_ENABLED: 'true', ...vars});
+  await l.known();
+  l.model = async () => answer('Sea Example is going out.');
+  l.env.ADVISOR_MEDIA = {...fakeBucket(), async get() { if (l.down) throw Error('storage down'); return null; }};
+  l.down = true;
+  l.asked = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).startsWith('https://api.anthropic.com/')) { l.asked++; return l.model(init); }
+    assert.ok(String(url).startsWith('https://api.twilio.com/'), `unexpected request to ${url}`);
+    l.handset.push(new URLSearchParams(init.body).get('Body'));
+    return reply(201, {sid: sid(8000 + l.handset.length), status: 'queued', error_code: null});
+  });
+  l.deliver = (id, queue = ADVISOR_QUEUE_NAME) => {
+    const seen = [];
+    return quiet(() => worker.queue({queue, messages: [{id, timestamp: new Date(), body: {message_id: id}, attempts: 1, ack() { seen.push('ack'); }, retry() { seen.push('retry'); }}], ackAll() { seen.push('ack'); }, retryAll() { seen.push('retry'); }}, l.env)).then(() => seen);
+  };
+  return l;
+}
+const UNCHECKED = /do-not-collect list cannot be checked/;
+
+dbTest('storage down: a text is taken and queued but not answered, the queue run throws, and the same text is answered once storage is back', async t => {
+  const l = await storageDown(t);
+  assert.equal((await l.post(l.params(QUESTION))).status, 200);
+  const [id] = l.queue;
+  assert.equal(l.queue.length, 1); assert.equal(l.row(id).status, 'queued'); assert.equal(l.row(id).body, QUESTION);
+  await assert.rejects(l.deliver(id), UNCHECKED);
+  assert.deepEqual([l.handset, l.asked, l.row(id).status], [[], 0, 'queued'], 'nothing sent, no model asked, still waiting');
+  l.down = false;
+  assert.deepEqual(await l.deliver(id), ['ack']);
+  assert.deepEqual([l.handset, l.row(id).status], [['Sea Example is going out.'], 'done']);
+});
+
+// Twilio confirms STOP itself; it doesn't know ALTO, so that confirmation is ours (03 § Twilio "As built").
+dbTest('storage down: an opt-out counts at once, and ours is confirmed once when storage is back', async t => {
+  for (const [word, confirmations] of [['STOP', 0], ['ALTO', 1]]) {
+    const l = await storageDown(t);
+    assert.equal((await l.post(l.params(word))).status, 200);
+    assert.equal(l.contact().status, 'stopped', word); assert.deepEqual(l.handset, []);
+    await assert.rejects(l.deliver(l.queue[0]), UNCHECKED);
+    l.down = false;
+    await l.deliver(l.queue[0]); await l.deliver(l.queue[0]);
+    assert.equal(l.handset.length, confirmations, word); assert.deepEqual([l.contact().status, l.row(l.queue[0]).status], ['stopped', 'done']);
+    t.mock.restoreAll();
+  }
+});
+
+// The dead-letter queue delivers once (max_retries 0): a throw there would lose the text without a word.
+dbTest('storage down longer than the retries: the dead letter apologises once and names no boat', async t => {
+  assert.equal(ADVISOR_QUEUES.consumers.find(c => c.queue === ADVISOR_DLQ_NAME).max_retries, 0);
+  const l = await storageDown(t);
+  await l.post(l.params(QUESTION));
+  assert.deepEqual(await l.deliver(l.queue[0], ADVISOR_DLQ_NAME), ['ack']);
+  assert.equal(l.row(l.queue[0]).status, 'failed'); assert.equal(l.row(l.queue[0]).body, QUESTION, 'the text is kept');
+  assert.deepEqual([l.handset, l.asked], [[noAnswer('en', 'apology', 'sms')], 0]);
+});
+
+// Without the queue's check the turn makes its own (server/advisor/inbound.ts dispatchInbound).
+dbTest('the queue refuses a text: the turn in the webhook answers, but with storage down it apologises and names no boat', async t => {
+  for (const down of [false, true]) {
+    const l = await storageDown(t);
+    l.down = down;
+    l.env.ADVISOR_QUEUE = {async send() { throw Error('queue down'); }};
+    assert.equal((await l.post(l.params(QUESTION))).status, 200);
+    assert.deepEqual([l.handset, l.asked], down ? [[noAnswer('en', 'apology', 'sms')], 0] : [['Sea Example is going out.'], 1]);
+    t.mock.restoreAll();
+  }
+});
+
+dbTest('storage down: only the webhooks are let through; every other advisor route, a boat page and the admin answer 503', async t => {
+  const routes = advisorPublic.routes.filter(r => r.path.startsWith('/api/advisor/') && !r.path.endsWith('*')).map(r => [r.method, r.path.replace(/:\w+/g, 'x')]);
+  const passed = routes.filter(([, path]) => TAKES_IN.test(path)).map(r => r.join(' ')).sort();
+  assert.deepEqual(passed, ['GET /api/advisor/inbound/meta', 'POST /api/advisor/inbound/bluebubbles/x', 'POST /api/advisor/inbound/meta', 'POST /api/advisor/inbound/twilio-status/x', 'POST /api/advisor/inbound/twilio/x']);
+  const l = await storageDown(t), held = [...routes.filter(([, path]) => !TAKES_IN.test(path)), ['GET', '/boats/sea-example'], ['GET', '/api/admin/fleet/vessels'], ['GET', '/api/advisor/inbound/new'], ['POST', '/api/advisor/inbound/twilio/x/y']];
+  assert.ok(held.some(([, path]) => path === '/api/advisor/web/message') && held.length > 12);
+  for (const [method, path] of held) assert.equal((await quiet(() => worker.fetch(new Request(`https://skippercast.com${path}`, {method}), l.env))).status, 503, `${method} ${path}`);
 });

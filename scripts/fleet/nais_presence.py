@@ -125,7 +125,7 @@ def main(argv=None, source=None, out=None) -> int:
     try:
         targets = _targets(args.targets)
         region = load_region(args.region)
-        listed = load_list(region.id)
+        listed = load_list(args.region)
         if any(listed.refuses(mmsi=str(m)) for m in targets.values()):
             raise ValueError("the owner of a target had the boat erased; take it out of --targets")
         port_ids = [p.strip() for p in args.ports.split(",") if p.strip()]

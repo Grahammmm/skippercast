@@ -435,13 +435,18 @@ const countKeys = async (db: D1Database): Promise<number> => (await all<{n: numb
 /** Paths that can show a boat. */
 const SHOWS = /^\/(?:boats|ports|species|media|go|api\/(?:fleet|admin|advisor))(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
 /**
+ * Let through: provider webhooks that only store a message and queue it. Their own answer is a code that names no boat, and what answers
+ * the person checks the list itself (queue in server/index.ts, dispatchInbound), so no text or STOP is refused while storage is down.
+ */
+export const TAKES_IN = /^\/api\/advisor\/inbound\/(?:(?:bluebubbles|twilio|twilio-status)\/[^/]+|meta)$/;
+/**
  * Before anything that can show a boat answers: the list is whole, or it is made whole first (header). The whole comparison runs once a
  * minute per isolate, and at once when the number of entries is not the one it left: a restore in place shows on the next request.
  * Null lets the request through.
  */
 export async function restoredGuard(env: Env, path: string, at = Date.now()): Promise<Response | null> {
   const db = env.DB, last = db && checked.get(db);
-  if (!db || !env.ADVISOR_MEDIA || !SHOWS.test(path)) return null;
+  if (!db || !env.ADVISOR_MEDIA || !SHOWS.test(path) || TAKES_IN.test(path)) return null;
   try {
     if (last && at - last.at < GUARD_MS && await countKeys(db) === last.keys) return null;
     await reapply(env, new Date(at).toISOString());

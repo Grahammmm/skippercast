@@ -24,6 +24,11 @@ pagesDeps.feeds = async () => { throw new Error('SP1707_UNEXPECTED_FEED'); };
 const {default: worker} = await import('../server/index.ts');
 const fixture = read('./fixtures/sp1707_boat_handle_case/boat.json');
 const blockedBinding = new Proxy({}, {get() { throw new Error('SP1707_LIVE_BINDING'); }});
+// AGE-7726: a boat page first reads the copy of the do-not-collect list. That one read is empty; any other use of the bucket is refused.
+const listOnly = new Proxy({}, {get(_, name) {
+  if (name !== 'get') throw new Error('SP1707_LIVE_BINDING');
+  return async key => { if (key !== 'fleet/do-not-collect.json') throw new Error('SP1707_LIVE_BINDING'); return null; };
+}});
 
 after(() => {
   assert.deepEqual(globalThis.SP1707_OFFLINE.attempts, [], 'no external or model I/O');
@@ -57,7 +62,7 @@ async function page(overrides = {}, {details = false, language = 'en', enabled =
   try {
     // No ambient credentials or persistent bindings: only this synthetic D1 is usable.
     const env = {DB: db, TEXT_ADVISOR_ENABLED: String(enabled), FLEET_ENABLED: 'false',
-      AI: blockedBinding, ADVISOR_MEDIA: blockedBinding, ADVISOR_QUEUE: blockedBinding,
+      AI: blockedBinding, ADVISOR_MEDIA: listOnly, ADVISOR_QUEUE: blockedBinding,
       ASSETS: blockedBinding, ANALYTICS: blockedBinding};
     const response = await worker.fetch(new Request(`https://skippercast.com/boats/${fixture.slug}${language === 'es' ? '?lang=es' : ''}`), env);
     return {status: response.status, headers: response.headers, html: await response.text()};

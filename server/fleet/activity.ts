@@ -208,17 +208,6 @@ async function applyActivity(db: D1Database, raw: Record<string, unknown>): Prom
   if (windows.length && !ENUMS.source!.includes(source as string)) throw new Invalid('invalid source');
   if (!windows.length && aggregates === undefined && processed === undefined) throw new Invalid('nothing to do');
 
-  // A boat on the do-not-collect list: its windows, trips and their children are dropped, never stored.
-  const barred = await loadList(db), before = windows.length + trips.length;
-  if (!barred.empty) {
-    const mmsis = new Set<unknown>(), gone = new Set<unknown>();
-    for (const r of [...windows, ...trips]) if (await barred.refuses({mmsi: r.mmsi as string, vessel: r.vessel_id as string | null | undefined})) mmsis.add(r.mmsi);
-    for (const trip of trips) if (mmsis.has(trip.mmsi)) gone.add(trip.id);
-    windows = windows.filter(w => !mmsis.has(w.mmsi)); trips = trips.filter(trip => !gone.has(trip.id));
-    segments = segments.filter(r => !gone.has(r.trip_id)); events = events.filter(r => !gone.has(r.trip_id));
-  }
-  const refused = before - windows.length - trips.length;
-
   // Each trip inside a window of its MMSI; children inside the request; ids as derived (design § 5).
   // segmentTrips: each request segment's id -> its trip's id, so an event's segment must be its own trip's.
   const tripsById = new Map<string, Row>(), segmentTrips = new Map<string, string>();
@@ -244,6 +233,19 @@ async function applyActivity(db: D1Database, raw: Record<string, unknown>): Prom
     if (ev.id !== await id32(ev.trip_id!, ev.started_at!, ev.kind!) || eventIds.has(ev.id as string)) throw new Invalid(`events[${i}]: id is not sha256(trip_id|started_at|kind) or repeats`);
     eventIds.add(ev.id as string);
   }
+
+  // A boat on the do-not-collect list: its windows, trips and their children are dropped, never stored. After the checks above, so a
+  // malformed request is refused before any database read.
+  const barred = await loadList(db), before = windows.length + trips.length;
+  if (!barred.empty) {
+    const mmsis = new Set<unknown>(), gone = new Set<unknown>();
+    for (const r of [...windows, ...trips]) if (await barred.refuses({mmsi: r.mmsi as string, vessel: r.vessel_id as string | null | undefined})) mmsis.add(r.mmsi);
+    for (const trip of trips) if (mmsis.has(trip.mmsi)) gone.add(trip.id);
+    windows = windows.filter(w => !mmsis.has(w.mmsi)); trips = trips.filter(trip => !gone.has(trip.id));
+    segments = segments.filter(r => !gone.has(r.trip_id)); events = events.filter(r => !gone.has(r.trip_id));
+  }
+  const refused = before - windows.length - trips.length;
+
   const vessels = [...new Set(trips.map(r => r.vessel_id as string))], known = new Set<string>();
   for (let i = 0; i < vessels.length; i += MAX_PARAMS - 1) {
     const part = vessels.slice(i, i + MAX_PARAMS - 1);

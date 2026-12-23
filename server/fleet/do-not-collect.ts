@@ -96,7 +96,7 @@ export class DoNotCollect {
 const decode = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 
 export async function loadList(db: D1Database): Promise<DoNotCollect> {
-  const rows = (await db.prepare('SELECT key,kind,subject FROM fleet_do_not_collect').all<{key: string; kind: Kind; subject: string}>()).results;
+  const rows = (await db.prepare('SELECT key,kind,subject FROM fleet_do_not_collect').bind().all<{key: string; kind: Kind; subject: string}>()).results;
   return new DoNotCollect(rows.map(r => [r.key, [r.kind, r.subject]] as const));
 }
 
