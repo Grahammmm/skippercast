@@ -1,1 +1,1 @@
-- Text Advisor (preview): San Francisco and Mendocino Dungeness crab replies now state the daily limit and size.\n
+- Text Advisor (preview): Mendocino Dungeness crab replies state the daily limit and size, and no crab reply reads as if loop traps were banned during the crab trap closure.
