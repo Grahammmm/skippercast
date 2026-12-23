@@ -6,9 +6,9 @@ from pathlib import Path
 from scripts.rules_draft_pr import draft, draft_all, run
 from skippercast.pipeline import cdfw_groundfish as tables
 from skippercast.pipeline.regulation_review import jurisdiction_files
+from tests._support import ROOT
 from tests.unit.test_cdfw_groundfish import page
 
-ROOT = Path(__file__).resolve().parents[2]
 JURISDICTION = 'california-central'
 DIGEST = 'a' * 64
 URL = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary'
