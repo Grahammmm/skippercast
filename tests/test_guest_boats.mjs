@@ -148,9 +148,9 @@ test('the guest edition publishes local charter help and no named boat until its
     assert.equal(ports.length,18);
     assert.deepEqual(keys.filter(k=>!k.includes('.')).sort(),[...pages].sort());
     const assets=keys.filter(k=>k.includes('.'));
-    // Two older sheets and the first script still serve a page that arrived just before a release. The fare calculators are gone.
-    assert.deepEqual(assets.map(k=>k.replace(/[a-f0-9]{16}/,'#')).sort(),['boats/charters-#.js','boats/charters-#.js','boats/day-#.css','boats/day-#.css','boats/day-#.css']);
-    assert.ok(assets.includes('boats/charters-6bc72c8c3c32d460.js'));
+    // Two older sheets and two older scripts still serve a page that arrived just before a release. The fare calculators are gone.
+    assert.deepEqual(assets.map(k=>k.replace(/[a-f0-9]{16}/,'#')).sort(),['boats/charters-#.js','boats/charters-#.js','boats/charters-#.js','boats/day-#.css','boats/day-#.css','boats/day-#.css']);
+    for(const id of ['4acbdd4b56c64ce4','6bc72c8c3c32d460'])assert.ok(assets.includes('boats/charters-'+id+'.js'),id);
     for(const key of assets)assert.ok(key.includes('-'+hash(await read(join(root,key)))+'.'),key);
     assert.deepEqual((await readdir(join(root,'boats'))).sort(),keys.map(k=>k.slice(6)+(k.includes('.')?'':'.html')).sort());
     assert.equal(new Set(edition.staticFiles).size,edition.staticFiles.length);
@@ -182,13 +182,23 @@ test('the guest edition publishes local charter help and no named boat until its
         // Every link inside the edition opens a page it publishes.
         if(path.startsWith(scope) && !path.startsWith(scope+'?') && path!==scope)assert.ok(edition.staticFiles.includes(path.slice(scope.length)),path);
       }
+      // J244: Share says it hands on the guide alone, before anyone taps it.
+      assert.match(html,/<button id="share" aria-describedby="share-note" hidden>[^]*? Share\u00a0guide<\/button>/,key);
+      assert.ok(html.includes('id="share-note">Share guide sends only this page, never a trip or date.</p>'),key);
       if(!port){
+        assert.ok(!html.includes('id="trip"'));
         for(const {id} of ports)assert.ok(html.includes('href="'+scope+'boats/near-'+id+'"'),id);
         continue;
       }
       // AGE-6431 F10: an operator list without boats says why and what to do next.
       assert.match(html,/We don’t list individual [^<]+ boats\. Start with a local contact below\./);
       assert.match(html,/class="card" href="https:\/\//);
+      // The way to share a departure waits for the script to find one. It leads to Trip at this port and holds no choices.
+      const invite=html.match(/<section [^>]*id="trip"[^]*?<\/section>/)[0];
+      assert.match(invite,/^<section [^>]* hidden>/,key);
+      assert.ok(invite.includes(' data-port="'+port.id+'" data-targets="'+targets(port.id).join(' ')+'"'),key);
+      assert.deepEqual([...invite.matchAll(/href="([^"]+)"/g)].map(([,href])=>href),[scope+'?place='+port.id]);
+      assert.ok(invite.includes('<span id="trip-when"></span>'),key);
       assert.ok(html.includes('href="'+scope+'?place='+port.id+'&amp;view=port#boats"') || html.includes('href="'+scope+'?place='+port.id+'&view=port#boats"'),key);
     }
   });
@@ -240,6 +250,7 @@ test('the guest edition publishes local charter help and no named boat until its
     const script='day-'+hash(await read(new URL('day.js',drafts)))+'.js';
     for(const {id} of boats){
       const html=profile(id);
+      assert.match(html,/<button id="share" hidden>[^]*? Share<\/button>/);
       assert.ok(!edition.staticFiles.includes('boats/'+id));
       assert.ok(html.includes(script) && draft.has('boats/'+script),id);
       assert.ok(draft.has('boats/'+id+'-boat.webp') && draft.has('boats/'+id+'-mini.webp'),id);

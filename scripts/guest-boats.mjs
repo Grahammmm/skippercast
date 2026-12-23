@@ -54,7 +54,7 @@ export async function addGuestBoats(dist){
   // retained digest. The earlier fare calculators served only the withheld profiles.
   const own=name=>readFile(new URL('./guest-boats/'+name,import.meta.url),'utf8');
   const previous={'day.css':await own('day.css'),'charters.js':await own('charters.js')};
-  for(const [file,id] of [['day.css','6b0abad2473bd4f1'],['day.css','efeb171771e1aeaf'],['charters.js','6bc72c8c3c32d460']]){
+  for(const [file,id] of [['day.css','6b0abad2473bd4f1'],['day.css','efeb171771e1aeaf'],['charters.js','4acbdd4b56c64ce4'],['charters.js','6bc72c8c3c32d460']]){
     const [stem,ext]=file.split('.');
     applyGuestDiff(previous,await own(stem+'-'+id+'.patch'));
     const key='boats/'+stem+'-'+id+'.'+ext,bytes=previous[file];
