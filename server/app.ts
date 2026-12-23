@@ -35,6 +35,7 @@ import {terms} from './routes/terms.ts';
 import {boat} from './routes/boat.ts';
 import {trips} from './routes/trips.ts';
 import {tripPages} from './routes/trip-page.ts';
+import {offerPages} from './routes/offer.ts';
 import {catchLog} from './routes/catch-log.ts';
 import {spots} from './routes/spots.ts';
 import {subscriptions} from './routes/subscriptions.ts';
@@ -64,6 +65,8 @@ app.route('/', widget);
 app.route('/', placePages);
 // /t/<id>, the trip page: public, and signed in only to cancel (routes/trip-page.ts).
 app.route('/', tripPages);
+// /offer, for the signed-in owner of a trip: 404 for everybody until its setting and the consent page are there (routes/offer.ts).
+app.route('/', offerPages);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).

@@ -37,6 +37,7 @@ export const MSG = {
   invalid: 'This trip could not be saved. Check its date, area, targets and limits, then try again.',
   auth: 'Sign in again to save trip alerts.',
   terms: 'Accept the terms in Saved-trip alerts first, then save this trip again.',
+  cover: 'Nothing was saved: this trip would carry official warnings only. Save it in Saved-trip alerts, which says what a trip carries and what is in its way.',
   unknown: 'Could not confirm this trip was saved. Check Saved-trip alerts before trying again.',
   again: 'This plan is already saved. Change the plan, date or limits to save another.',
 } as const;
@@ -123,6 +124,7 @@ export function buildAlertPlan(i: AlertInput): AlertPlan {
 export function resultMessage(status: number, data: unknown): {ok: boolean; message: string} {
   const id = (data as {id?: unknown} | null)?.id;
   if (status === 201) return typeof id === 'string' && id ? {ok: true, message: MSG.done} : {ok: false, message: MSG.unknown};
+  if (status === 409 && (data as {carries?: unknown} | null)?.carries) return {ok: false, message: MSG.cover};
   if (status === 409) return {ok: false, message: MSG.conflict};
   if (status === 400) return {ok: false, message: MSG.invalid};
   if (status === 428) return {ok: false, message: MSG.terms};
@@ -138,5 +140,5 @@ export async function postTrip(body: unknown, fetchFn: typeof fetch, ctl: AbortC
   try {
     const data = await api('trips', {method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: ctl.signal, body: JSON.stringify(body)}, tracked);
     return resultMessage(status, data);
-  } catch { return resultMessage(status === 201 ? 0 : status, null); } finally { clearTimeout(timer); }
+  } catch (error) { return resultMessage(status === 201 ? 0 : status, (error as {data?: unknown}).data ?? null); } finally { clearTimeout(timer); }
 }

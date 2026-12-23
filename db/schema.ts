@@ -71,6 +71,15 @@ export const tripMessages=sqliteTable('trip_message',{
   push:text('push'),email:text('email'),text:text('text'),emailId:text('email_id'),textId:text('text_id'),
   segments:integer('segments').notNull(),found:text('found').notNull(),sending:integer('sending'),
 },t=>[index('trip_message_owner').on(t.owner,t.at),index('trip_message_trip').on(t.tripId),index('trip_message_text').on(t.textId),index('trip_message_email').on(t.emailId)]);
+// 0031 (K-11): the free first trip of an account (server/cover.ts). trip_id: the trip that holds it; the row stays when that trip goes. began_at: its first check; from then
+// on it is used up. given: it was given again after a missed message, once. Only the deletion of the account removes the row.
+export const freeTrips=sqliteTable('free_trip',{
+  owner:text('owner').primaryKey(),tripId:text('trip_id').notNull(),beganAt:text('began_at'),given:integer('given').notNull(),
+});
+// 0031: "Not now" on the offer, once for a trip: no second card for it. why: one of a few words, or null. Goes with the account.
+export const offerAnswers=sqliteTable('offer_answer',{
+  owner:text('owner').notNull(),tripId:text('trip_id').notNull(),why:text('why'),at:text('at').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.tripId]})]);
 // 0029: what a missed evening or morning message brings, once for each apology and in the same transaction as its row. K-12 acts on it and fills done_at.
 export const tripRemedies=sqliteTable('trip_remedy',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),remedy:text('remedy').notNull(),
@@ -107,7 +116,7 @@ export const challenges=sqliteTable('auth_challenges',{
   userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[uniqueIndex('challenge_value').on(t.challenge),index('challenge_expires').on(t.expiresAt)]);
 
-// 0028 (K-09): sign-in by email link (server/email-sign-in.ts). An address belongs to one account and is here only once its link was used.
+// 0030 (K-09): sign-in by email link (server/email-sign-in.ts). An address belongs to one account and is here only once its link was used.
 export const accountEmail=sqliteTable('account_email',{
   userId:text('user_id').primaryKey(),email:text('email').notNull(),verifiedAt:text('verified_at').notNull(),
 },t=>[uniqueIndex('account_email_address').on(t.email)]);
@@ -115,7 +124,7 @@ export const accountEmail=sqliteTable('account_email',{
 export const emailLinks=sqliteTable('email_links',{
   id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
-// 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
+// 0030: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
 // random id and closed_at is set; the row goes four years later.
 export const termsAcceptance=sqliteTable('terms_acceptance',{
   id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),

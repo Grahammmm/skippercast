@@ -7,6 +7,7 @@
 // Erasable syntax only: the node tests import this file by type stripping.
 
 import {DEFAULT_ZONE} from './zone.ts';
+import type {TripCover} from './cover-copy.ts';
 import {t, type Language, type StringId} from './i18n.ts';
 import {readableDate} from './dates.ts';
 import {isOvernight, lastDay, launches, LIMIT_KEYS, LIMIT_RANGE, numbersOnly, TRAVEL_MODES, waters, type DraftField} from './trip-form.ts';
@@ -42,7 +43,7 @@ export async function api<T = Record<string, unknown>>(path: string, options: Re
   const r = await fetchFn('/api/' + path, {signal: AbortSignal.timeout(20000), ...options, headers: {'Content-Type': 'application/json', ...options.headers as Record<string, string>}});
   let data: {error?: string} & Record<string, unknown>;
   try { data = await r.json() as typeof data; } catch { throw new AlertCopyError('alerts.err.personal'); }
-  if (!r.ok) throw Object.assign(data.error ? Error(data.error) : new AlertCopyError('alerts.err.request'), {status: r.status});
+  if (!r.ok) throw Object.assign(data.error ? Error(data.error) : new AlertCopyError('alerts.err.request'), {status: r.status, data});
   return data as T;
 }
 
@@ -82,7 +83,8 @@ export const comfortBody = (region: string, rating: number, phase: string) =>
 export type SavedTrip = {id: string; region?: string; date: string; point: string; species: string; start_hour: number; end_hour: number; boat_name?: string | null; boat_sea?: number | null; /** Null: no limit was set, so it is not judged. */ wind_limit?: number | null; gust_limit?: number | null; sea_limit?: number | null; chop_limit?: number | null;
   /** How they go; null on a trip from before the form asked. */ travel_mode?: string | null; launch_point?: string | null; boat_length_ft?: number | null; morning_hour?: number | null; targets?: unknown; plan?: unknown;
   /** Only on a trip over 72 hours ahead, which is not checked yet: its highest numbers now, blank where the forecast does not reach that day; null when it can't be read. */
-  forecast?: {wind: number | null; gust: number | null; sea: number | null} | null};
+  forecast?: {wind: number | null; gust: number | null; sea: number | null} | null;
+  /** What it is covered by, only where the free limits count (server/cover.ts). */ cover?: TripCover};
 /** What a saved trip lets the form reuse. `omitted` names what was left out, in order: area, species, hours, limits. */
 export type ReuseOmission = 'area' | 'species' | 'hours' | 'limits';
 export type Reuse = {fields: Partial<Record<Exclude<DraftField, 'date' | 'species'>, string | number>>; species: string | null; omitted: ReuseOmission[]};

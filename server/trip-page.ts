@@ -10,7 +10,7 @@ import {marineZone,storedZones} from './trip-zones.ts';
 import {hourNames} from './trip-message.ts';
 import type {Found} from './trip-message.ts';
 import {callWords} from './trip-call.ts';
-import {plugs} from './trip-plugs.ts';
+import {coverFor,scheduled,warningsAtMost} from './cover.ts';
 import {storedBarState} from './bar-report-read.ts';
 import {entranceLine} from './bar-report.ts';
 import {readFeed} from './feeds.ts';
@@ -85,6 +85,7 @@ export interface TripPageData {
   state:PageState; date:string; launch:number|null; end:number|null; overnight:boolean; zone:string; water:string; area:string; marineZone:string;
   /** The last check. Null: none, or stopped. */
   checkedAt:number|null; mode:string|null; numbersOnly:boolean;
+  /** It carries official warnings and "could not check", or, as `nothing`, not even those: no result is said of it. */ carries:'warnings'|'nothing'|null;
   /** As checked now. Null once the trip is over or stopped. `entrance` and `heldForAll` are the same whatever the boat and the limits are. */
   now:{assessment:Checked;/** Its answer as a message sent now would word it. */ words:string;hours:SeenHour[];warnings:Warning[];alertsRead:boolean;forecastRead:boolean;entrance:Assessment['entrance']|null;/** No boat and no limits could be called "within". */ heldForAll:boolean}|null;
   /** Once the trip is over: what was kept of its hours while it was out, and the hours nothing was kept of. The same whatever the boat and the limits are. */
@@ -98,7 +99,7 @@ export interface Told {words:string;within:boolean;at:number;schedule?:true}
 const memberWords=(found:Pick<Found,'assessment'>&{warningsOnly?:boolean},zone:string):string=>callWords(found.warningsOnly?{...found.assessment.call,blocks:['numbers-only']}:found.assessment.call,hourNames(zone)).join('. ');
 /** The last message to a member that arrived. Without members there are none. */
 async function lastToMember(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
-  const row=plugs.memberOf&&await db(env).prepare("SELECT at,found FROM trip_message WHERE trip_id=? AND owner=? AND kind NOT IN ('missed','stopped') AND 'accepted' IN (push,email,text) ORDER BY at DESC,rowid DESC LIMIT 1").bind(trip.id,trip.owner).first<{at:number;found:string}>();
+  const row=scheduled(env)&&await db(env).prepare("SELECT at,found FROM trip_message WHERE trip_id=? AND owner=? AND kind NOT IN ('missed','stopped') AND 'accepted' IN (push,email,text) ORDER BY at DESC,rowid DESC LIMIT 1").bind(trip.id,trip.owner).first<{at:number;found:string}>();
   if(!row)return null;
   const found=JSON.parse(row.found);return {words:memberWords(found,zone),within:!found.warningsOnly&&WITHIN.has(found.assessment.call.result??''),at:row.at,schedule:true};
 }
@@ -115,14 +116,14 @@ async function lastTold(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
 const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
 export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Promise<TripPageData>{
-  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment);
+  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment),cover=await coverFor(env,trip,now);
   const state:PageState=!trip.enabled?'stopped':now>tripEnd(trip,region.timezone,now)?'over':span&&now<span.launch-WATCH_MS?'early':'watching';
   const data:TripPageData={state,date:trip.date,launch:span?.launch??null,end:span?.end??null,overnight:trip.end_hour<=trip.start_hour,zone:region.timezone,
-    water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
+    water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),carries:warningsAtMost(cover)?cover==='free'?'warnings':'nothing':null,
     now:null,kept:null,told:null,buoy:null,reviewedAt:null,withdrawn:false};
   if(state==='stopped')return data;
   // Without a result there is nothing to compare a message with.
-  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip,region.timezone)]);
+  [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||data.carries||state==='early'?null:lastTold(env,trip,region.timezone)]);
   if(state==='over'){
     const kept=readKept(trip.page_kept),times=tripTimes(trip,region.timezone),hours=(kept?.hours??[]).filter(h=>times.includes(h.t)&&hasNumber(h));
     data.checkedAt=kept?.at??null;
@@ -147,13 +148,16 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   data.now={assessment,words:data.told?.schedule?memberWords({assessment:assessment as Found['assessment']},region.timezone):answerWords(assessment,trip),hours,warnings,alertsRead:!zones.unread,
     forecastRead:hours.some(h=>h.wind!==null||h.gust!==null||h.sea!==null),
     entrance,heldForAll};
-  if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
+  if(state==='watching'&&!data.carries&&!WITHIN.has(assessment.call?.result??'')){
     data.withdrawn=data.told?.within
       ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first());
   }
   return data;
 }
 
+/** SQL that must hold for a statement to do anything, and its values. */
+export interface Condition {sql:string;values:string[]}
+export const ALWAYS:Condition={sql:'1=1',values:[]};
 /** SQL: the trip is switched on and has not ended. */
 const STILL_WATCHED='id=? AND owner=? AND enabled=1 AND ?<=?';
 const stillWatched=(trip:TripRow,now:number)=>[trip.id,trip.owner,now,tripEnd(trip,regionById(trip.region)?.timezone??PACIFIC,now)];
@@ -161,14 +165,14 @@ const stillWatched=(trip:TripRow,now:number)=>[trip.id,trip.owner,now,tripEnd(tr
  * The record of a watch that was stopped before the trip ended: an alert event of kind `stopped`, still `pending`. K-08 sends it by push
  * and email. It goes in the same batch as whatever stops the watch, before it, and writes nothing for a trip that is over or already stopped.
  */
-export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1PreparedStatement>{
+export async function stoppedRecord(env:Env,trip:TripRow,now:number,when:Condition=ALWAYS):Promise<D1PreparedStatement>{
   const region=regionById(trip.region);
   const hour=(h:number)=>TRIP_COPY.en.clock(h,0).replace(' ','');
   const water=region?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
   // "Off Avila" carries the word itself.
   const message=`We've stopped watching ${shortDate(trip.date,'en')}, off ${water.replace(/^off /i,'')}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}.`;
-  return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE "+STILL_WATCHED)
-    .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),...stillWatched(trip,now));
+  return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE "+STILL_WATCHED+' AND '+when.sql)
+    .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),...stillWatched(trip,now),...when.values);
 }
 
 /** The owner stops the watch (the page's cancel, and K-08's confirm link). The trip is kept. One that has ended stays as it is. */

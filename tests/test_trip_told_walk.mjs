@@ -10,6 +10,7 @@ import test from 'node:test';
 import {clock, HOUR, MINUTE, notice} from './helpers/trip-clock.mjs';
 
 const {app} = await import('../server/app.ts');
+const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
 const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips} = await import('../server/trips.ts');
@@ -47,6 +48,8 @@ async function walk(t, {start, phone, changes}) {
   let member = null, answer = null;
   Object.assign(plugs, {memberOf: async () => member, text: null, email: {send: async () => answer}, promises: {'renewal 30 days later': '', 'free trip given again': ''}, waitMs: 20});
   s.env.IDENTITY_PROVIDER = 'skippercast'; const cookie = '__Host-sc_session=' + 'p'.repeat(43), digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('p'.repeat(43)))).toString('hex');
+  // Changing a trip asks for the terms (tests/test_email_sign_in.mjs).
+  s.sql.prepare("INSERT INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES('tick','pat',?,'made up','en',?)").run(TRIP_TERMS.version, new Date(s.now).toISOString());
   s.sql.prepare("INSERT INTO users(id,created_at,display_name) VALUES('pat',?,'Made Up')").run(new Date(s.now).toISOString()); s.sql.prepare("INSERT INTO sessions(id,user_id,created_at,expires_at) VALUES(?,'pat',?,?)").run(digest, new Date(s.now).toISOString(), Math.floor(s.now / 1000) + 30 * 86400);
 
   // The rows as they stand, to come back to.

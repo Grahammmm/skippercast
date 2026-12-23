@@ -128,6 +128,13 @@ export const COAST_VARS = ['COAST_FEEDS'];
 /** The coast snapshots' plain vars from an environment: COAST_VARS only, non-empty only. */
 export function coastVars(environ = {}) { return pickVars(COAST_VARS, environ); }
 
+// K-11: the moment the free limits of saved trips count from, and the terms of the offer (server/cover.ts,
+// server/offer.ts). Unset means neither. Not in the public receipt below: the offer holds prices.
+export const TRIP_VARS = ['TRIP_LIMITS_FROM', 'TRIP_OFFER'];
+
+/** The two settings of the paid trip watch from an environment: TRIP_VARS only, non-empty only. */
+export function tripVars(environ = {}) { return pickVars(TRIP_VARS, environ); }
+
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
 export const DEPLOY_PUBLIC_VARS = Object.freeze([
@@ -190,7 +197,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ)};
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ)};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

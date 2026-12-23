@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
+import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, tripVars, TRIP_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
 
 const PUBLIC_SWITCHES = ['COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
@@ -359,6 +359,19 @@ test('coast vars: COAST_FEEDS only is copied (trimmed, non-empty); the Worker de
   assert.match(readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8'), /^\s+COAST_FEEDS\?:/m, 'server/env.ts declares COAST_FEEDS');
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   assert.match(workflow, /^ {10}COAST_FEEDS: \$\{\{ vars\.COAST_FEEDS \}\}$/m, 'deploy-cloudflare.yml passes COAST_FEEDS');
+});
+
+test('trip vars: the free limits and the offer are copied by name, declared, passed by the workflow, and never in the public receipt', () => {
+  const base = deployConfig(committed(), ID, 'skippercast-feeds'), on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {TRIP_LIMITS_FROM: ' 2027-01-20T09:00-08:00 ', TRIP_OFFER: '[]', TRIP_TOKEN: 'secret'}});
+  assert.deepEqual(on.vars, {...base.vars, TRIP_LIMITS_FROM: '2027-01-20T09:00-08:00', TRIP_OFFER: '[]'});
+  assert.deepEqual(TRIP_VARS, ['TRIP_LIMITS_FROM', 'TRIP_OFFER']);
+  assert.deepEqual(tripVars({TRIP_OFFER: ' '}), {});
+  const env = readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8'), workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  for (const name of TRIP_VARS) {
+    assert.match(env, new RegExp(`^ +${name}\\?:`, 'm'));
+    assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'));
+    assert.ok(!DEPLOY_PUBLIC_VARS.includes(name)); assert.ok(!Object.hasOwn(base.vars, name), 'and the committed settings have none');
+  }
 });
 
 test('the CLI copies the fleet vars from the environment without ENABLE_ADVISOR', () => {

@@ -1,0 +1,1 @@
+- The free limits of saved trips and the page of the offer: one free watched trip for an account, then one trip at a time with official warnings only, said before it is saved. Accounts from before January 1, 2027 keep everything through December 31, 2027. Both are off until their settings are made, so nothing changes for anyone.

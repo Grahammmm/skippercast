@@ -1,9 +1,10 @@
 // Saved trips and their alert events (owner-scoped).
 import {Hono} from 'hono';
-import {earlyForecasts, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
-import {stoppedRecord} from '../trip-page.ts';
+import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
+import {ALWAYS, stoppedRecord, type Condition} from '../trip-page.ts';
+import {claimFirst, coverOf, coverOfNew, EXEMPT_LAST_DAY, mayBeSaved, personOf, scheduled, warningsAtMost, type Cover} from '../cover.ts';
+import {offerCard} from '../offer.ts';
 import {membership, toldNow} from '../trip-members.ts';
-import {plugs} from '../trip-plugs.ts';
 import {dateInZone} from '../alert-policy.ts';
 import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
@@ -28,16 +29,56 @@ trips.get('/api/trips', async c => {
   const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);
   // `forecast` only on a trip that is not checked yet (more than 72 hours ahead). A `stopped` event is the record K-08 sends from, not a check.
   const events = (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all<Pick<AlertEventRow, 'id' | 'trip_id' | 'kind' | 'message' | 'status' | 'created_at'>>()).results;
+  // Where the free limits count (server/cover.ts): what each trip carries, what the next one would, and which trips are in its way.
+  const now = Date.now(), person = await personOf(c.env, owner, now), limits = person.from !== null, next = coverOfNew(person, OWN_BOAT), card = limits ? await offerCard(c.env, person, rows, now) : null;
+  const carries = (row: TripRow, stored: string | null) => { if (!limits) return {}; const cover = coverOf(person, row); return {cover, ...(cover === 'unwatched' ? {last_assessment: null} : warningsAtMost(cover) ? {last_assessment: warnings(stored)} : {})}; };
   // Until the terms are ticked: everything but a "within" or "close", and `terms_needed` for the app to ask.
-  return json({trips: rows.map(row => ({...publicTrip(row), ...(ticked ? {} : {last_assessment: assessmentUntilTicked(row.last_assessment)}), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})),
+  return json({trips: rows.map(row => ({...publicTrip(row), ...(ticked ? {} : {last_assessment: assessmentUntilTicked(row.last_assessment)}), ...(early.has(row.id) && !(limits && warningsAtMost(coverOf(person, row))) ? {forecast: early.get(row.id)} : {}), ...carries(row, row.last_assessment)})),
+    ...(limits ? {next_trip: {cover: next, in_the_way: next === 'free' ? person.ahead : [], ...(person.exempt && !person.paid ? {last_day: EXEMPT_LAST_DAY} : {})}} : {}), ...(card ? {offer: card} : {}),
     events: ticked ? events : events.map(e => ({...e, message: untilTicked(e.message)})), ...(ticked ? {} : {terms_needed: TRIP_TERMS.version})});
 });
+/** A trip of one's own boat with a limit: the kind the free limits are about. */
+const OWN_BOAT = {travel_mode: 'boat', wind_limit: 1, gust_limit: null, sea_limit: null};
+const warnings = (stored: string | null): string | null => { try { return stored && JSON.stringify(warningsIn(JSON.parse(stored))); } catch { return null; } };
+/** Everything of a trip that goes, and the record that its watch was stopped. */
+async function removal(env: AppEnv['Bindings'], owner: string, id: string, now: number, when: Condition = ALWAYS): Promise<D1PreparedStatement[]> {
+  const d = db(env), run = (sql: string, ...values: string[]) => d.prepare(`${sql} AND ${when.sql}`).bind(...values, ...when.values);
+  // Removing a trip that is still ahead stops its watch: that leaves the record the owner is told from, written after the trip's older events go.
+  const row = await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner).first<TripRow>();
+  // One that a member has not been told of yet stays too: he stopped the watch and removed the trip right after. If nobody can say whether he is one, it stays: that harms nobody.
+  const stopped = row ? await stoppedRecord(env, row, now, when) : null, untold = await membership(env, owner, now).then(Boolean, () => true);
+  return [run('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)', id, owner), run('DELETE FROM alert_events WHERE trip_id=? AND owner=?' + (untold ? " AND NOT (kind='stopped' AND status='pending')" : ''), id, owner), ...stopped ? [stopped] : [], run('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?', id, owner), run('DELETE FROM trips WHERE id=? AND owner=?', id, owner)];
+}
+/** The trips he agreed to let go for this one. Anything that is not a list of ids is refused. */
+function replaced(input: unknown): string[] {
+  if (input === undefined) return [];
+  if (!Array.isArray(input) || input.length > ACTIVE_TRIP_LIMIT || input.some(id => typeof id !== 'string' || !id || id.length > 64)) throw new ClientError('invalid replace');
+  return input as string[];
+}
 trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;
-  const t = validateTrip(await body(c.req.raw, PLAN_LIMITS.body));
-  const id = crypto.randomUUID(), at = new Date().toISOString();
-  const saved = await db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?').bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT).run();
-  return saved.meta.changes ? json({id}, 201) : json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
+  const input = await body(c.req.raw, PLAN_LIMITS.body), t = validateTrip(input), replace = replaced(input.replace);
+  const id = crypto.randomUUID(), at = new Date().toISOString(), now = Date.now();
+  // `carries` is what the form told him, never a claim: a trip that carries warnings only is refused until he knows. What it carries is decided here.
+  const person = await personOf(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free';
+  const going = cover === 'free' ? replace.filter(one => person.ahead.includes(one)) : [], may = limited ? mayBeSaved(person, owner, now, input.carries === 'warnings', going) : null;
+  const insert = db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?' + (may ? ' AND ' + may.sql : '')).bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT + going.length, ...may?.values ?? []);
+  const full = () => json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
+  if (!limited) return (await insert.run()).meta.changes ? json({id, ...(person.from === null ? {} : {cover})}, 201) : full();
+  // The trips that make room go only if the new one is in: one transaction.
+  const isIn: Condition = {sql: 'EXISTS (SELECT 1 FROM trips WHERE id=?)', values: [id]}, saved = await db(env).batch([insert, ...claimFirst(env, person, owner, id, now), ...(await Promise.all(going.map(one => removal(env, owner, one, now, isIn)))).flat()]);
+  // What became of it is read from the rows, not from what was known before.
+  const after = await personOf(env, owner, now);
+  if (saved[0]!.meta.changes) {
+    const row = await db(env).prepare('SELECT * FROM trips WHERE id=?').bind(id).first<TripRow>();
+    if (!row) return json({id}, 201);
+    const card = await offerCard(env, after, [row], now, true);
+    return json({id, cover: coverOf(after, row), ...(card ? {offer: card} : {})}, 201);
+  }
+  const way = after.ahead.filter(one => !going.includes(one));
+  if (after.mayHaveFirst) return full();
+  if (way.length) return json({error: 'Another saved trip is in the way. Reload SkipperCast to replace it.', carries: 'warnings', in_the_way: way}, 409);
+  return input.carries === 'warnings' ? full() : json({error: 'This trip would carry only official warnings and "could not check". Reload SkipperCast and save it again.', carries: 'warnings', in_the_way: []}, 409);
 });
 const PLAN_COLUMNS = ['launch_point', 'targets', 'plan', 'status'] as const;
 // PATCH changes the plan of a saved trip (launch point, targets, spots, legs, window,
@@ -67,19 +108,15 @@ trips.patch('/api/trips', async c => {
   const at = new Date().toISOString(), anew = watchChanged(row, {...row, ...Object.fromEntries(sent.map(k => [k, values[k]]))} as TripRow);
   const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=? RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner);
   // What a member was told of the old ones doesn't count for the new ones, also when he is no member at the next check.
-  const saved = anew && plugs.memberOf ? (await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]))[2]!.results[0] : await write.first<TripRow>();
+  const saved = anew && scheduled(c.env) ? (await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]))[2]!.results[0] : await write.first<TripRow>();
   if (!saved) return json({error: 'Not found'}, 404);
   const {launch_point, targets, plan, status} = publicTrip(saved);
   return json({id: saved.id, launch_point, targets, plan, status});
 });
 trips.delete('/api/trips', async c => {
-  const owner = c.var.owner, d = db(c.env);
+  const owner = c.var.owner;
   const {id} = await body(c.req.raw); if (typeof id !== 'string' || !id || id.length > 64) throw new ClientError('trip id required');
-  // Removing a trip that is still ahead stops its watch: that leaves the record the owner is told from, written after the trip's older events go.
-  const row = await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner).first<TripRow>();
-  // One that a member has not been told of yet stays too: he stopped the watch and removed the trip right after. If nobody can say whether he is one, it stays: that harms nobody.
-  const now = Date.now(), stopped = row ? await stoppedRecord(c.env, row, now) : null, untold = await membership(c.env, owner, now).then(Boolean, () => true);
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE trip_id=? AND owner=?)').bind(id, owner), d.prepare('DELETE FROM alert_events WHERE trip_id=? AND owner=?' + (untold ? " AND NOT (kind='stopped' AND status='pending')" : '')).bind(id, owner), ...stopped ? [stopped] : [], d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(id, owner), d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(id, owner)]); return json({deleted: true});
+  await db(c.env).batch(await removal(c.env, owner, id, Date.now())); return json({deleted: true});
 });
 trips.post('/api/events/ack', async c => {
   const owner = c.var.owner, d = db(c.env);

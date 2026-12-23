@@ -144,6 +144,9 @@ test('the saved-trip sheet asks for the terms before it saves a trip, and only o
   expect(ticks).toEqual([{version: 'stand-in-1', lang: 'en'}]);
   await expect(dialog.locator('#alert-status')).toHaveText('Thank you. You can save trips now.');
   await expect(dialog.locator('#save-alert input').first()).toBeFocused();
+  // The form asks how he goes, and what each way needs (e2e/trip-form-seen.spec.ts).
+  await dialog.getByRole('radio', {name: 'From shore'}).check();
+  await dialog.locator('select[name=point]').selectOption('avila');
   await dialog.getByRole('button', {name: 'Save this fishing window'}).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(pageErrors).toEqual([]);

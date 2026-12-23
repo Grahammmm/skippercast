@@ -19,6 +19,8 @@ import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
 import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
+import {begin,coverOf,memberFrom,personOf} from './cover.ts';
+import type {Cover,Person} from './cover.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Answer,Sender,TripMember} from './trip-plugs.ts';
 import {regions} from './config.ts';
@@ -32,7 +34,10 @@ interface MessageRow {trip_id:string;key:string;kind:MessageKind;at:number;push:
 /** A watch that was stopped, from the record server/trip-page.ts leaves. `trip`: null when the trip was removed. */
 interface StoppedRow {event:string;trip_id:string;message:string;created_at:string;trip:string|null;page_id:string|null}
 type Checked={outcome:TripOutcome;created:boolean};
-export interface Watch {/** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>}
+export interface Watch {/** This trip goes by the schedule. Any other one keeps the free alerts, as `covered` says. */ takes(trip:TripRow):boolean; covered(trip:TripRow):Covered; /** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>}
+
+/** What the free alerts have to know of a trip. */
+export interface Covered {cover:Cover; /** Its first check is about to say something. */ begins():Promise<void>}
 
 const channelsOf=({push,email,text}:Record<Channel,Outcome|null>):Sent['channels']=>({...push?{push}:{},...email?{email}:{},...text?{text}:{}});
 const sentOf=(r:MessageRow):Sent=>({trip:r.trip_id,key:r.key,kind:r.kind,at:r.at,segments:r.segments,sending:r.sending,found:JSON.parse(r.found??'null') as Found,
@@ -64,12 +69,13 @@ const SENDING_MS=60000;
 
 /** What a plug-in point throws stays there: it can carry a number, an address or a token, and errors are logged. */
 async function asked<T>(ask:()=>T|Promise<T>,what:string):Promise<T>{try{return await ask();}catch{throw Error(what);}}
-/** Who he is now. Null: no member. It throws when that can't be found out. */
-export const membership=(env:Env,owner:string,now:number):Promise<TripMember|null>=>asked(async()=>await plugs.memberOf?.(env,owner,now)??null,'Who is a member could not be read');
+/** Who he is for the schedule. Null: the free alerts are his. It throws when that can't be found out. */
+export const membership=async(env:Env,owner:string,now:number):Promise<TripMember|null>=>memberFrom(env,owner,await personOf(env,owner,now),now);
 
-/** The schedule for one owner. Null: he is no member, or has no way switched on that can send; then the free alerts are his, and the app shows them. */
+/** The schedule for one owner. Null: he is no member, or has no way switched on that can send; then the free alerts are his, and the app shows them. Where the free limits count there is always one: it says what each trip is covered by. */
 export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:number,feeds:FeedCache):Promise<Watch|null>{
-  const member=await membership(env,owner,now);if(!member)return null;
+  const person=await personOf(env,owner,now),member=await memberFrom(env,owner,person,now);if(!member)return null;
+  const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),begins:()=>begin(env,person,trip,now)});
   // This month's rows of all his trips, for the caps, and every row of the trips at hand. What a message was built from is read for those only.
   const month=Date.parse(dateInZone(now,PACIFIC).slice(0,7)+'-01T00:00:00Z'),ids=JSON.stringify(trips.map(t=>t.id)),recent=new Date(now-DAY_MS).toISOString();
   const [rows,ended,phones]=await db(env).batch<unknown>([
@@ -78,9 +84,9 @@ export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:numbe
     db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner)]);
   const subscriptions=phones!.results as SubscriptionRow[],sent=(rows!.results as MessageRow[]).map(sentOf);
   const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:plugs.email!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
-  if(!channels.length)return null;
+  if(!channels.length)return person.from===null?null:{takes:()=>false,covered,check:()=>{throw Error('Not a trip of the schedule');},stopped:async()=>{}};
   const to:Recipient={owner,subscriptions,sent};
-  return {check:trip=>checkTrip(env,trip,member,channels,to,now,feeds),
+  return {takes:trip=>!['as before','unwatched'].includes(coverOf(person,trip)),covered,check:trip=>checkTrip(env,trip,member,channels,to,now,feeds,person),
     async stopped(room=()=>true){for(const row of ended!.results as StoppedRow[]){if(!room())return;await tellStopped(env,row,member,channels,to,now);}}};
 }
 interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
@@ -96,13 +102,14 @@ async function leave(env:Env,to:Recipient,now:number,until:number):Promise<Check
   return {outcome:'skipped',created:false};
 }
 
-async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel[],to:Recipient,now:number,feeds:FeedCache):Promise<Checked>{
+async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel[],to:Recipient,now:number,feeds:FeedCache,person:Person):Promise<Checked>{
   const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;
   if(!region||!span||now<span.launch-WATCH_MS)return {outcome:'skipped',created:false};
   await keepForPage(env,trip,region,now,feeds);
   const until=busyUntil(to,trip.id);if(until>Date.now())return leave(env,to,now,until);
   const {timezone:zone}=region,point=region.forecast_points.find(p=>p.id===trip.point),plan=await asked(()=>typeof member.plan==='function'?member.plan(trip):member.plan,'The plan of a trip could not be read');
   const [intel,daily,zones,bar]=await inputsOf(env,trip,region,now,feeds);
+  await begin(env,person,trip,now);
   // On the water only the hours ahead are judged; once it is over, only an apology can still be owed.
   const judged:TripState['trip']=now>=span.launch&&now<=span.end?hoursAhead(trip,now):trip,seen:SeenHour[]=[];
   const last=to.sent.findLast(r=>r.trip===trip.id&&r.found&&Object.values(r.channels).some(went)),assessment=assess(judged as TripRow,region,intel,daily,zones,bar,last?.found.assessment??null,now,seen) as Found['assessment'];

@@ -7,6 +7,7 @@ import {bars, clock, D1_QUERIES, HOUR, MINUTE, notice, TICK} from './helpers/tri
 import {freeStory} from './fixtures/trip-members/free-story.mjs';
 
 const {app} = await import('../server/app.ts');
+const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
 const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips, checkTrips, prune} = await import('../server/trips.ts');
@@ -48,6 +49,8 @@ function world(t, start, people = {pat: {}}) {
 async function signIn(s, owner) {
   const token = owner.padEnd(43, 'x'), digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex');
   s.sql.prepare('INSERT OR IGNORE INTO users(id,created_at,display_name) VALUES(?,?,?)').run(owner, new Date(s.now).toISOString(), 'Made Up');
+  // Saving and changing a trip asks for the terms (tests/test_email_sign_in.mjs).
+  s.sql.prepare("INSERT OR IGNORE INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES(?,?,?,'made up','en',?)").run('tick-' + owner, owner, TRIP_TERMS.version, new Date(s.now).toISOString());
   s.sql.prepare('INSERT OR IGNORE INTO sessions(id,user_id,created_at,expires_at) VALUES(?,?,?,?)').run(digest, owner, new Date(s.now).toISOString(), Math.floor(s.now / 1000) + 30 * 86400);
   return `__Host-sc_session=${token}`;
 }

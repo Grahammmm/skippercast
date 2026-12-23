@@ -3,6 +3,7 @@ import {statusLabel, type AlertNames, type SavedTrip} from './alerts.ts';
 import {t, type Language, type StringId} from './i18n.ts';
 import {isOvernight} from './trip-form.ts';
 import {EMAIL_COPY} from './account-email-copy.ts';
+import {COVER_COPY} from './cover-copy.ts';
 
 type DigestTrip = SavedTrip & {enabled?: number; last_assessment?: string | null};
 export type WeekendDigest = {days: {date: string; lines: string[]}[]; empty: boolean};
@@ -51,6 +52,7 @@ const SEASON_WORD = {closed: 'digest.closed', restricted: 'digest.restricted'} a
 
 /** The chosen status word, then what qualifies it (the season's notes, the hours not checked, what was not looked at), then each stored note exactly as stored and in order, behind the prefix server/alert-policy.ts alertMessage writes (only that prefix is translated). Incomplete note data downgrades the status to "check incomplete", never a clean-looking label. */
 function statusWord(trip: DigestTrip, lang: Language): string {
+  if (trip.cover === 'unwatched') return COVER_COPY[lang].mark.unwatched!;
   try {
     const assessment: unknown = JSON.parse(trip.last_assessment ?? 'null');
     if (assessment && typeof assessment === 'object' && !Array.isArray(assessment)) {
@@ -60,6 +62,7 @@ function statusWord(trip: DigestTrip, lang: Language): string {
         const word = ![season, gaps, hours].every(list => list.complete) || !complete ? t(ASSESSMENT_WORD.unverified, lang)
           // server/terms.ts: the result is held back until the terms are ticked.
           : status === 'terms' ? EMAIL_COPY[lang].terms.result
+          : status === 'warnings only' ? COVER_COPY[lang].word
           : Object.hasOwn(ASSESSMENT_WORD, status) ? t(ASSESSMENT_WORD[status as keyof typeof ASSESSMENT_WORD], lang) : statusLabel(status, lang);
         const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
         // Warnings come before everything else. A list that can't be read is not "no warning".

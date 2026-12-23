@@ -218,6 +218,13 @@
       "when": 1798037191858,
       "tag": "0030_email_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798037491699,
+      "tag": "0031_free_trip_and_offer",
+      "breakpoints": true
     }
   ]
 }

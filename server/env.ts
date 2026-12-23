@@ -68,6 +68,9 @@ export interface Env {
   // FE-84: coast snapshot sources served from SkipperCast's own feeds instead of the Fish Worker (repository variable
   // copied by scripts/wrangler_config.mjs); read only through coastFeeds() in server/coast-data.ts. Unset: all from Fish.
   COAST_FEEDS?: string;              // comma list of nearshore, water-quality, ocean, history, report
+  // K-11 (repository variables copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has, and there is no offer.
+  TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts
+  TRIP_OFFER?: string;               // the plans on offer, JSON; read only in server/offer.ts, which says its form
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

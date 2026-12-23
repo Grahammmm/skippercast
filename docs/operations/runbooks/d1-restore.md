@@ -27,6 +27,8 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `delivery_receipts` | Push delivery attempts per event and subscription. | Deleted with their events: `prune` selects receipts through events older than 90 days and has no age test of its own; also deleted with a trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
 | `trip_message` | What members were told of a trip: one row for each try at one message, its state by push, email and text, the provider's ids and what it was built from. No phone number or address. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. It outlives its trip. | `server/trip-members.ts`; `server/routes/account.ts` |
 | `trip_remedy` | What a missed evening or morning message brings a member, once for each apology. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/trip-members.ts`; `server/routes/account.ts` |
+| `free_trip` | The free first trip of an account: which trip holds it and since when it is used up. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. It outlives its trip. **After a restore, a free trip used since the backup is free again.** | `server/cover.ts`; `server/routes/account.ts` |
+| `offer_answer` | "Not now" on the offer, once for a trip, and why in one word. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/offer.ts`; `server/routes/account.ts` |
 | `comfort_feedback` | Comfort ratings with owner and region. Private. | Deleted 365 days after `observed_at` by `prune`; account deletion removes the owner's. | `server/trips.ts` `prune`; `server/routes/account.ts` |
 | `request_limits` | Rate-limit counters. No user data. | Deleted once `expires_at` has passed, by `prune`. | `server/trips.ts` `prune` |
 | `users` | Accounts: id, display name, admin role. No password or email. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/auth.ts` `deleteAccountStatements`; `server/routes/account.ts` `DELETE /api/privacy` |
@@ -195,6 +197,8 @@ UNION ALL SELECT 'alert_events' AS table_name, COUNT(*) AS row_count FROM alert_
 UNION ALL SELECT 'delivery_receipts' AS table_name, COUNT(*) AS row_count FROM delivery_receipts
 UNION ALL SELECT 'trip_message' AS table_name, COUNT(*) AS row_count FROM trip_message
 UNION ALL SELECT 'trip_remedy' AS table_name, COUNT(*) AS row_count FROM trip_remedy
+UNION ALL SELECT 'free_trip' AS table_name, COUNT(*) AS row_count FROM free_trip
+UNION ALL SELECT 'offer_answer' AS table_name, COUNT(*) AS row_count FROM offer_answer
 UNION ALL SELECT 'comfort_feedback' AS table_name, COUNT(*) AS row_count FROM comfort_feedback
 UNION ALL SELECT 'request_limits' AS table_name, COUNT(*) AS row_count FROM request_limits
 UNION ALL SELECT 'users' AS table_name, COUNT(*) AS row_count FROM users
@@ -306,6 +310,8 @@ DROP TABLE IF EXISTS fleet_reviews;
 DROP TABLE IF EXISTS delivery_receipts;
 DROP TABLE IF EXISTS trip_message;
 DROP TABLE IF EXISTS trip_remedy;
+DROP TABLE IF EXISTS free_trip;
+DROP TABLE IF EXISTS offer_answer;
 DROP TABLE IF EXISTS alert_events;
 DROP TABLE IF EXISTS subscriptions;
 DROP TABLE IF EXISTS trips;

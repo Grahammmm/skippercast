@@ -84,7 +84,7 @@ function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>
   if(!now.forecastRead)lines.push(copy.couldNotForecast);
   else if(unchecked.length)lines.push(copy.notChecked(say.spans(unchecked)));
   // Only what holds a trip of any boat and any limits. Once ticked, the result says it.
-  if(now.heldForAll&&!data.numbersOnly&&!ticked)lines.push(copy.cannot);
+  if(now.heldForAll&&!data.numbersOnly&&!data.carries&&!ticked)lines.push(copy.cannot);
   const fog=now.hours.filter(h=>h.fog).map(h=>h.t),storm=now.hours.filter(h=>h.storm).map(h=>h.t);
   const notes=[...storm.length?[copy.storm(say.spans(storm))]:[],...fog.length?[copy.fog(say.spans(fog))]:[],...a.notes?.includes('Fog not checked')?[copy.fogUnchecked]:[],
     ...a.notes?.includes('Thunderstorms not checked')?[copy.stormUnchecked]:[],...a.swell_period?[copy.longSwell(Math.round(a.swell_period))]:[]];
@@ -118,7 +118,7 @@ export interface ResultGate {ticked:boolean;asked:boolean;blank:Blank}
 function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate,now:number):Html|string{
   // Once the trip is over there is only what was last sent. Whether anything was can depend on the limits, so that is said behind the tick too.
   const over=data.state==='over',call=data.state==='watching'?data.now?.assessment.call:undefined,sent=over?data.told:null;
-  if(data.numbersOnly||!call&&!over)return '';
+  if(data.numbersOnly||data.carries||!call&&!over)return '';
   if(!gate.ticked){
     const terms=TRIP_TERMS[view.language];
     return html`<h2 id="result">${copy.result}</h2>
@@ -199,13 +199,13 @@ ${content}
 const heading=(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html=>html`<h1>${say.calendar(data.date)}${data.launch===null||data.end===null?'':` · ${copy.span(say.clock(data.launch),say.clock(data.end))}${data.overnight?' '+copy.nextDay:''}`}</h1>
 <p>${copy.water}: <strong>${data.water}</strong>${data.water===data.area?'':` · ${data.area}`}</p>`;
 
-export interface TripPageOptions {gate:ResultGate;viewer:'owner'|'signed-out'|'signed-in';signIn:string|null;closes:string;now:number}
-export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,closes,now}:TripPageOptions):string{
+export interface TripPageOptions {gate:ResultGate;viewer:'owner'|'signed-out'|'signed-in';signIn:string|null;closes:string;now:number;/** The small card of the offer, for the owner at its moments. */ offer?:Html|null}
+export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,closes,now,offer=null}:TripPageOptions):string{
   const copy=TRIP_COPY[view.language],say=words(data.zone,copy),url=`${view.origin}/t/${view.id}`,open=data.state==='early'||data.state==='watching';
   const checked=!open&&!(data.kept&&data.checkedAt!==null)?'':html`<p class="small">${data.checkedAt===null?copy.neverChecked:copy.lastChecked(say.stamp(data.checkedAt))}</p>`;
   const state=data.state==='stopped'?html`<div class="gap"><h2>${copy.stopped}</h2><p>${copy.stoppedText}</p></div>`:data.state==='over'?html`<p class="scope">${copy.over}</p>`
     :data.state==='early'?html`<p class="scope">${copy.early}</p>`:'';
-  const notOwn=data.numbersOnly&&data.state!=='stopped'?html`<p class="gap">${data.mode==='kayak'?copy.kayak:copy.notOwnBoat}</p>`:'';
+  const notOwn=data.numbersOnly&&data.state!=='stopped'?html`<p class="gap">${data.mode==='kayak'?copy.kayak:copy.notOwnBoat}</p>`:data.carries&&data.state!=='stopped'?html`<p class="gap">${data.carries==='warnings'?copy.warningsOnly:copy.notWatched}</p>`:'';
   // K-08: the "email me a confirm link" button belongs beside the sign-in line, for someone who is not signed in.
   const cancel=!open?'':viewer==='owner'?html`<p><a class="button" href="/t/${view.id}/cancel${view.query}">${copy.stop}</a></p>`
     :viewer==='signed-out'?html`<p class="small">${copy.yourTrip}${signIn?html` <a href="${signIn}">${copy.signIn}</a>`:''}</p>`:'';
@@ -224,6 +224,7 @@ ${result(data,view,copy,say,gate,now)}
 ${numbers(data,copy,say)}
 ${notOwn}
 ${buoy(data,copy,say,now)}`}
+${offer??''}
 ${share}
 ${cancel}
 ${credits(copy,data.date)}

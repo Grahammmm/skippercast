@@ -14,6 +14,9 @@ import {signInPath} from '../middleware/context.ts';
 import {shellResponse} from './assets.ts';
 import {acceptTerms,termsAccepted} from '../terms.ts';
 import {TRIP_TERMS} from '../../web/trip-page-terms.ts';
+import {personOf} from '../cover.ts';
+import {offerCard} from '../offer.ts';
+import {offerCardOnPage} from './offer.ts';
 import type {AppEnv} from '../env.ts';
 
 export const tripPages=new Hono<AppEnv>();
@@ -75,7 +78,8 @@ tripPages.get('/t/:id',guarded(async c=>{
   const now=Date.now(),found=await pageTrip(c.env,c.req.param('id')!,now);
   if(!found)return gone(c);
   const {trip,region}=found,v=await view(c),data=await pageData(c.env,trip,region,now),who=await c.var.identify();
-  return answer(tripPage(data,v,{now,closes:lastOpenDay(trip),viewer:!who?'signed-out':who.id===trip.owner?'owner':'signed-in',signIn:signInPath(c.var.identityProvider),
+  const offer=who?.id===trip.owner&&await offerCard(c.env,await personOf(c.env,trip.owner,now),[trip],now)?offerCardOnPage(trip,v.language):null;
+  return answer(tripPage(data,v,{now,offer,closes:lastOpenDay(trip),viewer:!who?'signed-out':who.id===trip.owner?'owner':'signed-in',signIn:signInPath(c.var.identityProvider),
     gate:{ticked:who?await termsAccepted(c.env,who.id):ticked(c.req.raw),asked:new URL(c.req.url).searchParams.has('tick'),blank:{wind:!finite(trip.wind_limit),gust:!finite(trip.gust_limit),sea:!finite(trip.sea_limit)}}}),200,v.language);
 }));
 

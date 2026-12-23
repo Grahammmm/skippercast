@@ -39,9 +39,10 @@ export type FoundProblem = DraftProblem & {fixed?: boolean};
 export type TripFormProps = {
   region: FormRegion & {timezone: string}; lang: Language; draft: TripDraft; change: (field: DraftField, value: string) => void; onSubmit: (event: TargetedSubmitEvent<HTMLFormElement>) => void;
   range: {min: string; max: string}; species: {id: string; name: string; group: string}[]; /** The problem the last Save found; `fixed` once it is put right. */ problem: FoundProblem | null; disabled: boolean; form: Ref<HTMLFormElement>;
+  /** What this trip will carry, said right above the button, and the button's own words when Save does more than save. */ before?: ComponentChildren; saveLabel?: string;
 };
 
-export function TripForm({region, lang, draft, change, onSubmit, range, species, problem, disabled, form}: TripFormProps) {
+export function TripForm({region, lang, draft, change, onSubmit, range, species, problem, disabled, form, before, saveLabel}: TripFormProps) {
   const ask = questions(region, draft.travel_mode), hour = (field: DraftField) => /^\d{1,2}$/.test(draft[field].trim()) && Number(draft[field]) <= 23 ? Number(draft[field]) : null;
   const start = hour('start_hour'), end = hour('end_hour'), dated = draft.date >= range.min && draft.date <= range.max, day = (date: string) => readableDate(date, lang, region.timezone);
   const morning = start === null ? null : draft.morning_hour.trim() ? hour('morning_hour') : usualMorningHour(start), sent = start !== null && morning !== null ? morningDay(morning, start) : null;
@@ -94,7 +95,8 @@ export function TripForm({region, lang, draft, change, onSubmit, range, species,
           {blankAll ? <p id="trip-numbers-only"><strong>{t('alerts.blank.all', lang)}</strong></p> : null}
         </fieldset> : null}
       </> : null}
-      <Button type="submit" variant="primary" disabled={disabled}>{t('alerts.save', lang)}</Button>
+      {before}
+      <Button type="submit" variant="primary" disabled={disabled}>{saveLabel ?? t('alerts.save', lang)}</Button>
     </form>
   );
 }

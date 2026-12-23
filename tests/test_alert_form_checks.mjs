@@ -144,6 +144,6 @@ test('reuse_sends_nothing_until_explicit_save: Use again has no network or stora
   const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8'), handler = src.slice(src.indexOf('const useAgain = (trip'), src.indexOf('/** Cancel returns focus'));
   assert.ok(handler.length > 100 && !/api\(|refresh|ack\(|fetch|localStorage|sessionStorage|enablePush|location|submit|requestSubmit/.test(handler), 'Use again only fills the form');
   assert.match(handler, /focusField\('date'\)/, 'and asks for a new date');
-  assert.match(readFileSync(new URL('../web/app/TripForm.tsx', import.meta.url), 'utf8'), /<Button type="submit" variant="primary" disabled=\{disabled\}>\{t\('alerts\.save', lang\)\}<\/Button>/);
+  assert.match(readFileSync(new URL('../web/app/TripForm.tsx', import.meta.url), 'utf8'), /<Button type="submit" variant="primary" disabled=\{disabled\}>\{saveLabel \?\? t\('alerts\.save', lang\)\}<\/Button>/);
   assert.equal(JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings['alerts.save'].en, 'Save this fishing window');
 });

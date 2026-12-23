@@ -80,6 +80,8 @@ const en = {
   blankNames: {wind: 'wind', gust: 'gusts', sea: 'seas'},
 
   notOwnBoat: "We aren't checking your limits.",
+  warningsOnly: 'This saved trip carries official warnings, entrance restrictions and "could not check" only. We aren\'t checking your limits.',
+  notWatched: "We aren't watching this trip. Read the NWS marine forecast.",
   kayak: "We aren't checking your limits, or surf at your launch.",
 
   hourly: 'Forecast for each hour',
@@ -226,6 +228,8 @@ const es: TripCopy = {
   blankNames: {wind: 'viento', gust: 'ráfagas', sea: 'oleaje'},
 
   notOwnBoat: 'No estamos revisando tus límites.',
+  warningsOnly: 'Este viaje guardado solo lleva avisos oficiales, restricciones de la entrada y "no se pudo comprobar". No estamos revisando tus límites.',
+  notWatched: 'No vigilamos este viaje. Lee el pronóstico marino del NWS.',
   kayak: 'No estamos revisando tus límites ni las rompientes donde sales.',
 
   hourly: 'Pronóstico hora por hora',

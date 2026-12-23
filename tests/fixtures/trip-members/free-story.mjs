@@ -4,6 +4,7 @@
 import {bars, clock, HOUR, notice, TICK} from '../../helpers/trip-clock.mjs';
 
 const {app} = await import('../../../server/app.ts');
+const {TRIP_TERMS} = await import('../../../web/trip-page-terms.ts');
 const at = text => Date.parse(text);
 export const START = at('2027-03-31T12:00:00Z'), LAUNCH_DAY = '2027-04-03';
 const between = (now, from, to) => now >= at(from) && now < at(to);
@@ -24,6 +25,8 @@ export async function freeStory(t, set = () => {}) {
   s.sql.exec("DELETE FROM subscriptions WHERE owner='eve'"); s.trip('eve', LAUNCH_DAY, 5, 9, {...own, id: 'trip-eve-2', point: 'avila', launch_point: 'port-san-luis-launch'});
   s.trip('fay', LAUNCH_DAY, 6, 13, own); s.sql.exec("DELETE FROM subscriptions WHERE owner='fay'"); // no phone
   s.trip('gus', LAUNCH_DAY, 6, 13, own); s.trip('hal', LAUNCH_DAY, 6, 13, own);  // stop: on the way, and by removing the trip
+  // They have ticked the terms: without that a "within" is held back (server/terms.ts), and that week was before it.
+  for (const owner of ['ann', 'ben', 'cal', 'dee', 'eve', 'fay', 'gus', 'hal']) s.sql.prepare("INSERT OR IGNORE INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES(?,?,?,'made up','en',?)").run('tick-' + owner, owner, TRIP_TERMS.version, new Date(s.now).toISOString());
   set(s);
   s.wind = hour => hour >= at('2027-04-03T16:00:00Z') && s.now >= at('2027-04-03T10:00:00Z') ? 17 : hour >= at('2027-04-03T16:00:00Z') && between(s.now, '2027-04-01T05:00:00Z', '2027-04-01T17:00:00Z') ? 14 : 5;
   for (let now = START; now <= at('2027-04-04T14:00:00Z'); now += TICK) {

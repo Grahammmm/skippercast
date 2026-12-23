@@ -20,6 +20,7 @@ import {readableDate} from '../dates.ts';
 import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
+import {carriedWords, COVER_COPY, type NextTrip} from '../cover-copy.ts';
 import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
 import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
@@ -28,7 +29,7 @@ import {DELETED, DELETED_KEY, dropDeleted, kept} from '../account.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import {briefAlertPrefill} from './brief-alert-prefill.ts';
 import {TripForm, type FoundProblem} from './TripForm.tsx';
-import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, tripRequest, type DraftField, type TripDraft} from '../trip-form.ts';
+import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, numbersOnly, tripRequest, typedLimit, type DraftField, type TripDraft} from '../trip-form.ts';
 import {
   alertDate, alertNames, alertSpecies, AlertCopyError, reuseLimitsNote, reuseStatus, reuseTrip, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, latestTripEvent, assessmentTimeOrNull, savedTripLimits, readRecapCatchLog, stopNotificationsId, tripHours, tripLine, tripPlanSummary, tripRecaps,
   feedbackSummary, feedbackDate, type AlertEvent, type AlertNames, type CatchLogEntry, type Feedback, type RecapCatchLog, type RegionAlerts, type ReuseOmission, type SavedTrip, type TripPlanSummary,
@@ -39,7 +40,7 @@ type TripRegion = RegionAlerts & RulesRegion;
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 type TermsLine = keyof EmailCopy['terms'];
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
-export type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {terms: TermsLine} | {literal: string} | null;
+export type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {terms: TermsLine} | {cover: 'changed'} | {literal: string} | null;
 type Loaded =
   | {state: 'loading'} | {state: 'error'; say: Say} | {state: 'offline'} | {state: 'disabled'}
   | {state: 'signed-out'; href: string}
@@ -59,7 +60,7 @@ const ownLength = (): string => {
   const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
   return saved?.boat?.loa_ft && saved.length_from === 'typed' ? String(saved.boat.loa_ft) : '';
 };
-const sayError = (error: unknown): Say => (error as {status?: number}).status === 428 ? {terms: 'first'} : error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
+const sayError = (error: unknown): Say => (error as {data?: {carries?: unknown}}).data?.carries ? {cover: 'changed'} : (error as {status?: number}).status === 428 ? {terms: 'first'} : error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
 /** What a server wrote stays English: in Spanish it is marked as such, and only there. */
 const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 
@@ -67,6 +68,7 @@ const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 function Said({say, lang}: {say: Say; lang: Language}) {
   if (!say) return <>{''}</>;
   if ('id' in say) return <>{t(say.id, lang, say.vars?.(lang))}</>;
+  if ('cover' in say) return <>{COVER_COPY[lang][say.cover]}</>;
   if ('terms' in say) return <>{EMAIL_COPY[lang].terms[say.terms]}</>;
   return lang === 'es' ? <span lang="en">{say.literal}</span> : <>{say.literal}</>;
 }
@@ -219,6 +221,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
     const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
     return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
   };
+  const mark = (trip: SavedTrip) => { const text = trip.cover && COVER_COPY[lang].mark[trip.cover]; return text ? <><br /><span class="small" data-cover={trip.cover}>{text}</span></> : null; };
   const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" disabled={busy} onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
@@ -247,7 +250,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
       <h3>{t('alerts.upcoming', lang)}</h3>
       {rules === 'failed' ? <p class="small" role="status">{t('alerts.rules.failed', lang)}</p> : null}
       {recaps.upcoming.map(trip => {
-        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{standing(trip)}{early(trip)}</p>;
+        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{mark(trip)}{standing(trip)}{early(trip)}</p>;
         const plan = planOf(trip);
         const reading = rules && rules !== 'failed' ? <SavedTripRules trip={trip} rules={rules} lang={lang} now={now} /> : null;
         return plan || reading ? <div key={trip.id}>{row}{reading}{plan}</div> : row;
@@ -300,6 +303,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const [trips, setTrips] = useState<{trips: SavedTrip[]; events: AlertEvent[]} | null>(null);
   // The account hasn't ticked the terms of today: no trip is saved, and the server holds results back.
   const [termsNeeded, setTermsNeeded] = useState(false);
+  // Only where the free limits count: what the next trip carries, and the trip whose offer shows. The server decides both.
+  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
+  useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
+  const judged = draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
+  const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
+  const carried = cover && carriedWords(cover, draft.date, lang, date => readableDate(date, lang, region.timezone));
+  const nameOf = (id: string) => { const trip = trips?.trips.find(one => one.id === id); return trip ? `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}` : ''; };
   const [rulesNeeded, setRulesNeeded] = useState(false), [rules, setRules] = useState<TripRules>(null);
   useEffect(() => {
     if (!rulesNeeded) return;
@@ -374,11 +384,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   /** The answer of a Save or a deletion: what was asked before it came says nothing after it. Without a sheet to say it, it is kept. */
   const settle = (say: Say) => { if (sheetOpen()) { ++saves.current; setStatus(say); } else kept.value = {user: session.user?.id, say}; };
   const reads = useRef(0), shown = useRef(0);
-  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string}>('trips').then(answer => {
+  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string; next_trip?: NextTrip; offer?: string}>('trips').then(answer => {
     if (!live.current || read < shown.current) return; // an older list never replaces a newer one
     shown.current = read;
     setTrips(answer);
     setTermsNeeded(Boolean(answer.terms_needed));
+    setNext(answer.next_trip ?? null);
+    if (answer.offer) setOffer(answer.offer);
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
     if (answer.trips.some(trip => lastDay(trip) >= today)) setRulesNeeded(true);
@@ -417,20 +429,21 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   };
   const save = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (termsNeeded) { setStatus({terms: 'first'}); document.querySelector<HTMLInputElement>('#accept-terms input')?.focus(); return; }
     const wrong = draftProblem(draft, region, dateRange(region.timezone));
     setProblem(wrong);
     if (wrong) { setStatus(null); focusField(wrong.field); return; }
-    if (termsNeeded) { setStatus({terms: 'first'}); document.querySelector<HTMLInputElement>('#accept-terms input')?.focus(); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
     if (sendingTrip.peek() || deletingAccount.peek()) return;
     sendingTrip.value = true; ++saves.current;
     setStatus(null); // the same answer twice is said twice
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
-      await api('trips', {method: 'POST', body: JSON.stringify(trip)});
+      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...(warned ? {carries: 'warnings'} : {}), ...(inTheWay.length ? {replace: inTheWay} : {})})});
+      if (saved.offer && live.current) setOffer(saved.offer);
       settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
-    } catch (error) { settle(sayError(error)); if ((error as {status?: number}).status === 428) void refresh(() => {}); } finally { sendingTrip.value = false; showFocus(); }
+    } catch (error) { settle(sayError(error)); if ([409, 428].includes((error as {status?: number}).status ?? 0)) void refresh(() => {}); } finally { sendingTrip.value = false; showFocus(); }
   };
   const termsAccepted = () => {
     setStatus({terms: 'done'});
@@ -546,7 +559,10 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
       <details class="insight-card" open>
         <summary>{t('alerts.myAlerts', lang)}</summary>
         {termsNeeded ? <TermsFirst accepted={termsAccepted} /> : null}
-        <TripForm region={region} lang={lang} draft={draft} change={change} onSubmit={e => void save(e)} range={range} species={choice.options} problem={problem} disabled={unavailable} form={formRef} />
+        <TripForm region={region} lang={lang} draft={draft} change={change} onSubmit={e => void save(e)} range={range} species={choice.options} problem={problem} disabled={unavailable} form={formRef}
+          before={carried ? <p id="trip-carries" class="trip-wide" role="status"><strong>{carried}</strong>{inTheWay.length ? ' ' + COVER_COPY[lang].way(inTheWay.map(nameOf).filter(Boolean).join('; ')) : ''}</p> : null}
+          saveLabel={inTheWay.length ? COVER_COPY[lang].replace : warned ? COVER_COPY[lang].save : undefined} />
+        {offer && Card ? <Card.c trip={offer} /> : null}
         {seed ? <p class="small" role="status">{prefillNotes.map(id => t(id, lang)).join(' ')}</p> : null}
         <p id="reuse-status" role="status" class="small">{reuse ? reuseStatus(reuse.omitted, lang) : ''}</p>
         {reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}

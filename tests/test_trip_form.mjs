@@ -23,6 +23,7 @@ import * as policy from '../server/alert-policy.ts';
 import {ClientError} from '../server/errors.ts';
 const {validateTrip, tripSpan} = await import('../server/trips.ts');
 const {trips: routes} = await import('../server/routes/trips.ts');
+const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8'), ROOT = new URL('..', import.meta.url).pathname, LA = 'America/Los_Angeles';
 const buoys = JSON.parse(read('../web/buoy-mornings.json')), pst = s => Date.parse(s + '-08:00'), pdt = s => Date.parse(s + '-07:00');
@@ -210,6 +211,8 @@ test('the morning hour is two hours before launch unless they change it, and may
 });
 
 const api = (sql, owner = 'dave') => {
+  // Saving and changing a trip asks for the terms (tests/test_email_sign_in.mjs).
+  if (sql.prepare("SELECT 1 FROM sqlite_master WHERE name='terms_acceptance'").get()) sql.prepare("INSERT OR IGNORE INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES(?,?,?,'made up','en','2026-01-01')").run('tick-' + owner, owner, TRIP_TERMS.version);
   const DB = {prepare: q => { const s = sql.prepare(q); let args = []; return {bind(...a) { args = a; return this; }, first: async () => s.get(...args) ?? null, all: async () => ({results: s.all(...args)}), run: async () => ({meta: {changes: Number(s.run(...args).changes)}})}; }};
   const app = new Hono(); app.use(async (c, next) => { c.set('owner', owner); await next(); }); app.route('/', routes);
   app.onError((e, c) => c.json({error: e.message}, e instanceof ClientError ? 400 : 500));
