@@ -21,6 +21,7 @@
 //
 // The build id hashes every page and every hashed asset name, so any change
 // to a module, stylesheet or page gives a new id (and a new service worker).
+// The full build adds the digest of the guest app (scripts/guest-build-id.mjs).
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {cp, lstat, mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
@@ -171,10 +172,11 @@ export function publicPreview(html) {
   return html.replace('<!--PAGE_PREVIEW-->', () => publicPageTags(url, title, heading, description));
 }
 
-/** Fingerprint the Worker-served files. Only HTML gets a build meta tag. */
-export async function hashPages(out, pages, root = 'dist') {
+/** Fingerprint the Worker-served files, with the guest app's digest if there is one. Only HTML gets a build meta tag. */
+export async function hashPages(out, pages, root = 'dist', guest = null) {
   const assets = (await readdir(join(out, 'assets')).catch(() => [])).sort();
   const hash = createHash('sha256');
+  if (guest !== null) hash.update('guest').update('\0').update(guest).update('\0');
   for (const name of assets) hash.update(name).update('\0');
   const html = new Map();
   for (const name of pages) {
@@ -278,8 +280,10 @@ export async function copyReliefPointers(src, out, schemaFile = RELIEF_SCHEMA) {
  * Build the client into `out` (default dist/client). `copy` filters which
  * static entries are copied (tests skip the large data directories); `relief`
  * is the directory of reviewed relief pointers (default the repository's).
+ * `guestDigest` gets `out` before it has a build id and returns the SHA-256 of
+ * the guest app that will be attached; without it the id covers the site alone.
  */
-export async function buildClient({root = 'dist', out = join(root, 'client'), copy, headers = '', relief = RELIEF_SOURCE} = {}) {
+export async function buildClient({root = 'dist', out = join(root, 'client'), copy, headers = '', relief = RELIEF_SOURCE, guestDigest} = {}) {
   root = resolve(root); out = resolve(out);
   generateStrings();   // SC1407-09: the readers' English and Spanish tables, from catalog/app/strings.json
   await rm(out, {recursive: true, force: true});
@@ -309,10 +313,12 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
     await writeFile(coverage, html.replace(marker, `data-relief-inventory="v1:${pointers.map(name => name.slice(0, -5)).join(',')}"`));
   }
   await versionGlyphs(out);
-  const {buildId, shells} = await hashPages(out, pageNames, root);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
+  const guest = guestDigest ? await guestDigest(out) : null;
+  if (guestDigest && !/^[0-9a-f]{64}$/.test(guest)) throw Error('No digest of the guest app');
+  const {buildId, shells} = await hashPages(out, pageNames, root, guest);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
   const made = {};
   await writePrecache(out, buildId, made);
-  return {buildId, shells, manifest, made};
+  return {buildId, shells, manifest, made, guest};
 }
