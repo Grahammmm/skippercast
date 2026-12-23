@@ -31,7 +31,7 @@ async function run(listener, event) {
   listener({...event, waitUntil: p => waits.push(p)});
   await Promise.all(waits);
 }
-const click = worker => run(worker.listeners.notificationclick[0], {notification: {close() {}}});
+const click = (worker, data) => run(worker.listeners.notificationclick[0], {notification: {close() {}, data}});
 
 test('alertsTarget keeps an open map window and its region, and replaces any old hash', () => {
   const {alertsTarget} = loadWorker().context;
@@ -54,6 +54,17 @@ test('a push stores /map#alerts even when the server payload still says /#foreca
   assert.equal(worker.shown[0][1].data.url, '/map#alerts');
   assert.equal(worker.shown[0][1].tag, 'e1');
   assert.ok(!SOURCE.includes('#forecast'), 'the worker never navigates to #forecast');
+});
+
+test('a push with a trip page opens that page, beside an open map or in the window that shows it; any other address opens the alerts', async () => {
+  const page = '/t/AbCd_-0123456789', tap = async (url, windows) => {
+    const worker = loadWorker(windows); await run(worker.listeners.push[0], {data: {json: () => ({eventId: 'e1', body: 'WARNING', url})}});
+    await click(worker, worker.shown[0][1].data); return [worker.opened, worker.navigated, worker.focused];
+  };
+  assert.deepEqual(await tap(page, []), [[page], [], []]);
+  assert.deepEqual(await tap(page, [ORIGIN + '/map?region=morro-bay']), [[page], [], []], 'the open map keeps what he was doing');
+  assert.deepEqual(await tap(page, [ORIGIN + '/t/0000000000000000', ORIGIN + page + '?lang=es']), [[], [], [ORIGIN + page + '?lang=es']]);
+  for (const url of ['https://evil.test' + page, '//evil.test' + page, page + '/cancel', page + '#x', '/t/short', '/t/../map', '/#forecast', ['/map'], 7, null, undefined]) assert.deepEqual(await tap(url, []), [['/map#alerts'], [], []], String(url));
 });
 
 test('a push without an event id or body still shows nothing', async () => {

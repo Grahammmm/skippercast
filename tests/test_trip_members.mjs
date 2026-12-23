@@ -116,6 +116,18 @@ test('a member\'s whole trip of 72 hours, through the real timer: the table of t
   assert.ok(Math.max(...s.runs.map(r => r.queries)) <= D1_QUERIES);
 });
 
+test('a tap on a push opens the page its message links to; without a page it opens the app', async t => {
+  const told = [], encrypt = crypto.subtle.encrypt.bind(crypto.subtle), {stopWatching} = await import('../server/trip-page.ts');
+  t.mock.method(crypto.subtle, 'encrypt', (how, key, data) => { told.push(JSON.parse(new TextDecoder().decode(data).replace(/[\u0000-\u0002]+$/, ''))); return encrypt(how, key, data); });
+  for (const [name, stop, after] of [['stopped', s => stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), s.now), page => page],
+    ['removed', async s => assert.equal((await call(s, 'pat', 'DELETE', '/api/trips', {id: 'trip-pat'})).status, 200), () => '/#forecast']]) await t.test(name, async t => {
+    const s = world(t, pacific(THU, 12)); s.member('pat'); told.length = 0; await s.tick();
+    const page = /skippercast\.com(\/t\/[\w-]{16})$/m.exec(s.sent.find(m => m.way === 'email').body)[1];
+    await stop(s); s.set(s.now + TICK); await s.tick();
+    assert.deepEqual(told.map(m => m.url), [page, after(page)]); assert.match(told[1].body, /stopped watching/);
+  });
+});
+
 test('the link in a message opens the trip page for someone who is not signed in, and the page quotes the message', async t => {
   const s = world(t, pacific(THU, 12)); s.member('pat'); s.env.ASSETS = {fetch: async () => new Response('')};
   await s.tick();

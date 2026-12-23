@@ -555,8 +555,10 @@ self.addEventListener('message', event => {
 });
 
 // Notification delivery for trip alerts. A tap opens the v2 map's saved-trip
-// alerts dialog (web/account.ts followAlertsHash); the payload's url is ignored.
+// alerts dialog (web/account.ts followAlertsHash). Of the payload's url only the page
+// of one trip (server/trip-page.ts) is taken; that opens instead.
 const ALERTS_URL = '/map#alerts';
+const TRIP_PAGE = /^\/t\/[A-Za-z0-9_-]{16}$/;
 /** Where a tap sends a window: an open map keeps its ?region=… and gets #alerts; anything else opens /map#alerts. */
 function alertsTarget(windowUrl, origin) {
   let url; try { url = new URL(windowUrl); } catch { return ALERTS_URL; }
@@ -565,13 +567,17 @@ function alertsTarget(windowUrl, origin) {
 self.addEventListener('push',event=>{
   let data;try{data=event.data?.json();}catch{return;}
   if(!data?.eventId||!data.body)return;
-  event.waitUntil(self.registration.showNotification(data.title||'SkipperCast',{body:data.body,tag:data.eventId,renotify:false,data:{url:ALERTS_URL},icon:'/app-icon.svg'}));
+  event.waitUntil(self.registration.showNotification(data.title||'SkipperCast',{body:data.body,tag:data.eventId,renotify:false,data:{url:typeof data.url==='string'&&TRIP_PAGE.test(data.url)?data.url:ALERTS_URL},icon:'/app-icon.svg'}));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
   event.waitUntil((async()=>{
-    const origin=self.location.origin;
-    for(const open of await clients.matchAll({type:'window',includeUncontrolled:true})){
+    const origin=self.location.origin,page=event.notification.data?.url,windows=await clients.matchAll({type:'window',includeUncontrolled:true});
+    if(TRIP_PAGE.test(page)){
+      const shown=windows.find(w=>{const url=new URL(w.url);return url.origin===origin&&url.pathname===page;});
+      return shown?shown.focus():clients.openWindow(page);
+    }
+    for(const open of windows){
       if(new URL(open.url).origin!==origin)continue;
       // Another page is another window object: the one from before navigate() is gone by then.
       try{const shown=await open.navigate(alertsTarget(open.url,origin));return (shown??open).focus();}

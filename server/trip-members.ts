@@ -105,7 +105,7 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18,at=new Date(now).toISOString();
   const told=(kind:MessageKind,id:string)=>[...kind==='missed'?[]:[db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND '+WENT+' AND '+NEWEST).bind(JSON.stringify(assessment),trip.id,id,id,at)],
     ...eve?[db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND '+WENT).bind(at,trip.id,id)]:[]];
-  return send(env,to,{trip:trip.id,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{}},now,told,
+  return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{}},now,told,
     // Changed, stopped or removed since it was read: nothing goes, and the next check sees what it is now.
     still:['EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?)',trip.id,trip.saved_at??null],
     owed:await Promise.all(missed.filter(m=>m.remedy).map(async m=>({id:await hash(m.key),remedy:m.remedy!})))});
@@ -123,16 +123,16 @@ async function tellStopped(env:Env,row:StoppedRow,member:TripMember,channels:Cha
   const {messages,last=false}=tripSchedule({id:row.trip_id,savedAt:at,cancelled:true,span:{launch:at+DAY_MS,end:at+DAY_MS},state,sent:to.sent,member:{channels,morningHour:null,anyHour:member.anyHour,plan:'exempt'},at:now,promises:{'renewal 30 days later':'','free trip given again':''}});
   const told=()=>db(env).prepare("UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM trip_message WHERE trip_id=? AND kind='stopped' AND ('accepted' IN (push,email,text) OR ? AND sending IS NULL AND 'open' IN (push,email,text)))")
     .bind(new Date(now).toISOString(),row.event,row.trip_id,Number(last));
-  if(messages.length)await send(env,to,{trip:row.trip_id,messages,found:null,now,owed:[],still:["EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending')",row.event],told:()=>[told()]});
+  if(messages.length)await send(env,to,{trip:row.trip_id,link:state.link,messages,found:null,now,owed:[],still:["EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending')",row.event],told:()=>[told()]});
   // A receipt came, or there is no other try.
   else if(last||to.sent.some(r=>r.trip===row.trip_id&&r.kind==='stopped'&&Object.values(r.channels).includes('accepted')))await told().run();
 }
 
-interface Order {trip:string;messages:Due[];found:(Found&{warningsOnly?:boolean})|null;now:number;
+interface Order {trip:string;/** What its messages link to, as they print it. */ link:string;messages:Due[];found:(Found&{warningsOnly?:boolean})|null;now:number;
   /** SQL that must still hold when the row is written, and its values. */ still:[string,...(string|null)[]];
   /** What to write with the answers of the message with this id. Each looks at its row itself: only what went was told. */ told:(kind:MessageKind,id:string)=>D1PreparedStatement[];
   /** What a missed message brings, for K-12 to act on. */ owed:{id:string;remedy:string}[]}
-async function send(env:Env,to:Recipient,{trip,messages,found,now,still:[still,...values],told,owed}:Order):Promise<Checked>{
+async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[still,...values],told,owed}:Order):Promise<Checked>{
   const {owner,sent}=to,rows=sent.filter(r=>r.trip===trip),words=JSON.stringify(found);
   const unseen='(SELECT COUNT(*) FROM trip_message WHERE trip_id=?)=?';
   const tries=await Promise.all(messages.map(async (due,i)=>{
@@ -159,7 +159,7 @@ async function send(env:Env,to:Recipient,{trip,messages,found,now,still:[still,.
       continue;
     }
     const {full,text}=due.message,expired:string[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
-    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await push(env,to.subscriptions,full,tag,expired):await say(env,c==='email'?plugs.email:plugs.text,{...mail,body:c==='email'?full:text});}));
+    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await push(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?plugs.email:plugs.text,{...mail,body:c==='email'?full:text});}));
     // A receipt can be here before the answer: what it said stays, and from here on only what the row says counts.
     const [,read]=await db(env).batch<Record<Channel,Outcome|null>>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
       .bind(out.push?.status??null,out.email?.status??null,out.text?.status??null,out.email?.id??null,out.text?.id??null,id),
@@ -186,8 +186,10 @@ const checkAgain=(env:Env,owner:string,now:number,delaySeconds=0)=>checkSoon(env
 const PUSH_MAX=3000;
 interface Said {status:'accepted'|'failed'|'open';id?:string}
 /** To every phone of his: one that took it is enough. */
-async function push(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,expired:string[]):Promise<Said>{
-  const answers=await Promise.all(subscriptions.map(async s=>{const {status}=await sendPush(env,s,{title:TITLE,body:full.slice(0,PUSH_MAX),eventId:tag,url:'/#forecast'});if(status==='expired')expired.push(s.id);return status;}));
+async function push(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:string[]):Promise<Said>{
+  // A tap opens the trip's page (dist/sw.js takes no other address), or the app when it has none.
+  const url=/\/t\/[\w-]+$/.exec(link)?.[0]??'/#forecast';
+  const answers=await Promise.all(subscriptions.map(async s=>{const {status}=await sendPush(env,s,{title:TITLE,body:full.slice(0,PUSH_MAX),eventId:tag,url});if(status==='expired')expired.push(s.id);return status;}));
   return {status:answers.includes('accepted')?'accepted':answers.includes('uncertain')?'open':'failed'};
 }
 /** A provider's id has a letter in it: a number or an address that a sender returns by mistake is not kept. */

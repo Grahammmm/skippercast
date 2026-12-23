@@ -296,6 +296,13 @@ test('a try without any answer is none of the three, and one that was never sent
   assert.deepEqual(next(tries({}), ANN, t - 29 * MINUTE), [[true, 'push+email+text']], 'at once'); assert.deepEqual(next(tries({text: 'failed'}, {sending: 1}), {...ANN, channels: ['text']}), [], 'a receipt is an answer');
 });
 
+test('a check that is cut off after every text sends one message six times at most by text, and other news has its own', () => {
+  const t = pacific(FRI, 9), sent = [row(pacific(THU, 12), 'first')], got = [];
+  for (const at of every(t, t + 8 * HOUR)) { const c = check(at, {notices: at < t + 6 * HOUR ? [SCA] : [SCA, GALE]}, {sent}), decision = tripSchedule(c); for (const m of decision.messages) got.push({at, ...m}); sent.push(...record(c, decision, () => 'open').map(r => ({...r, sending: at}))); }
+  assert.deepEqual(times(got, 'text'), ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '15:00', '15:30', '16:00', '16:30', '17:00']);
+  assert.ok(times(got, 'push').includes('14:30'), 'push and email go on');
+});
+
 test('email and push do not take over from a text where they have answered "open" three times', () => {
   const t = pacific(FRI, 12), first = row(pacific(THU, 12), 'first'), {key} = tripSchedule(check(t, {notices: [SCA]}, {sent: [first]})).messages[0];
   const sent = email => [first, ...[90, 60, 30].map((ago, i) => row(t - ago * MINUTE, 'warning', {notices: [SCA]}, {key, channels: {push: 'open', email, text: i < 2 ? 'open' : 'failed'}}))], next = email => tripSchedule(check(t + MINUTE, {notices: [SCA]}, {sent: sent(email)})).messages.map(ways);

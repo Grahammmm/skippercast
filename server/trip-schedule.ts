@@ -35,6 +35,8 @@ export const AGAIN_MS=HOUR/2;
 export const TEXTS_A_DAY=3,SEGMENTS_A_MONTH=60;
 /** A text costs money, so one message is texted no more often than this. Push and email go on while the news is true. */
 const TEXT_TRIES=3;
+/** And no more often than this, whether or not a check wrote down what became of it: one that is cut off each time after sending would text him all night. */
+const TEXTS_IN_ALL=6;
 /** A way that has answered `open` this often for one message isn't used for it again: a sender that never says more would else bring him the same message every half hour. It doesn't count as arrived. */
 const OPEN_TRIES=3;
 const EVENING=18,TEXTS_FROM=5,TEXTS_UNTIL=21;
@@ -75,7 +77,7 @@ export function tripSchedule(check:Check):Decision{
   /** This way has had all its tries at this message. Only answers count: a check that stopped before them may never have called a sender. */
   const usedUp=(key:string,c:Channel)=>{
     const answers=of(key).filter(r=>r.channels[c]&&r.channels[c]!=='held'&&!(r.channels[c]==='open'&&r.sending)).map(r=>r.channels[c]);
-    return answers.filter(a=>a==='open').length>=OPEN_TRIES||c==='text'&&answers.length>=TEXT_TRIES;
+    return answers.filter(a=>a==='open').length>=OPEN_TRIES||c==='text'&&(answers.length>=TEXT_TRIES||of(key).filter(r=>r.channels.text&&r.channels.text!=='held').length>=TEXTS_IN_ALL);
   };
   /** The ways one message may take now, those that are used up among them: add leaves them out. */
   const ways=(key:string):Channel[]=>{
