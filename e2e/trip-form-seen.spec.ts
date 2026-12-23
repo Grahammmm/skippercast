@@ -547,9 +547,9 @@ for (const request of ['save', 'trip', 'account'] as const) for (const ok of [tr
     await start[request]();
     if (at !== 'open') await close();
     if (at === 'closed and open again') { await open(); await expect(rows).toHaveCount(1); }
-    const loaded = request === 'account' && ok ? page.waitForEvent('load') : null;
+    const loaded = request === 'account' && ok ? page.waitForEvent('load') : null, reload = await holdReload(page);
     await end(request, ok);
-    if (loaded && at === 'closed') await loaded;
+    if (loaded && at === 'closed') { await reload.release(); await loaded; }
     if (at === 'closed') await open();
 
     if (!ok) await expect(status).toHaveText({save: REASON, trip: 'Trip kept', account: 'Account kept'}[request]);
@@ -560,7 +560,7 @@ for (const request of ['save', 'trip', 'account'] as const) for (const ok of [tr
     if (request !== 'account' || !ok) await expect(rows).toHaveCount(ok ? {save: 2, trip: 0}[request as 'save' | 'trip'] : 1);
 
     // Said once: neither the next sheet nor the page after the reload says it again.
-    if (loaded && at !== 'closed') await loaded; else await close();
+    if (loaded && at !== 'closed') { expect(await reload.planned()).toHaveLength(1); await reload.release(); await loaded; } else await close();
     await open();
     await page.waitForTimeout(300);
     await expect(status).toBeEmpty();
@@ -575,11 +575,12 @@ test("one answer: the account's deletion, yes, sheet closed and open again, alre
   who.id = null;
   await open();
   await expect(status).toBeEmpty();
+  const reload = await holdReload(page);
   await end('account', true);
   await expect(status).toHaveText(deleted);
   expect(await seen(status)).toBe('seen');
-  await page.waitForTimeout(700); // time to read it
-  await expect(status).toHaveText(deleted, {timeout: 1});
+  expect(await reload.planned()).toHaveLength(1); // 1.2 seconds to read it
+  await reload.release();
   await loaded;
   await open();
   await page.waitForTimeout(300);
@@ -622,9 +623,11 @@ for (const how of ['loads the page signed in and out again', 'is signed in when 
   const trigger = page.locator('.app-account-top-trigger');
   await start.account();
   await close();
+  const reload = await holdReload(page);
   await end('account', true);
   if (how === 'is signed in when the page starts') who.id = 'made-up-2';
   if (how === 'is signed in when a sheet opens without its region') await page.route('**/regions/morro-bay/region.json', r => r.fulfill({status: 503, body: ''}));
+  await reload.release();
   await loaded;
   if (how === 'loads the page signed in and out again') {
     for (who.id of ['made-up-2', null]) { await page.reload(); await expect(trigger).toHaveAttribute('title', who.id ? 'Skipper' : say('accountMenu.signIn', 'en')); }
