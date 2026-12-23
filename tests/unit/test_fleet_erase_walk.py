@@ -15,6 +15,7 @@ import pytest
 
 from skippercast.fleet import do_not_collect as dnc, erase
 from skippercast.fleet.ops import id32
+from tests._support import FIXTURES
 
 AT = "2026-10-05T09:00:00.000Z"
 BOATS = ({"id": id32("boat a"), "name": "Quiet Harbor", "doc": "9900001", "subject": "subject-example-01"}, {"id": id32("boat b"), "name": "Blue Lantern", "doc": "9900002", "subject": "subject-example-02"})
@@ -170,7 +171,7 @@ def test_a_name_of_two_erased_boats_is_a_namesakes_only_when_both_have_a_documen
 
 # ---- the Worker's own words, before and after its database came back ------------------------------------------------------------------------------
 
-TOLD = json.loads((Path(__file__).parents[1] / "fixtures/fleet/do-not-collect/histories.json").read_text(encoding="utf-8"))
+TOLD = json.loads((FIXTURES / "fleet/do-not-collect/histories.json").read_text(encoding="utf-8"))
 
 
 def reply_of(number):
