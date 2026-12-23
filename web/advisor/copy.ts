@@ -109,8 +109,8 @@ export const ADMIN_COPY = {
   holds: {
     intro: 'While a hold stands, no record of that trip or account is deleted: not by the cleanup, and not when the person deletes the trip or the account.',
     kind: 'Hold', trip: 'A trip', account: 'An account',
-    what: 'Trip id or link of the trip page; or account id or email address',
-    reason: 'Reason', reasonHelp: 'Write no name, address or phone number: the reason stays after an account is closed. For a closed account, use the trip id.',
+    what: 'Trip id or link of the trip page (once the account is closed, the trip id); or account id or email address',
+    reason: 'Reason', reasonHelp: 'Write a case number and no name: the reason stays after an account is closed.',
     place: 'Set the hold', set: 'The hold is set.', none: 'No holds.',
     onTrip: (id: string): string => `Trip ${id}`, onAccount: (id: string): string => `Account ${id}`, onClosed: 'An account that has closed since',
     setBy: (reason: string, by: string, at: string): string => `Set by ${by}, ${at}: ${reason}`,

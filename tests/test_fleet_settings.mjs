@@ -181,7 +181,7 @@ test('a signed private review-decision token reaches only the decide route; othe
   } finally { globalThis.fetch = saved; console.warn = warn; sql.close(); }
 });
 
-test('admin: /admin opens with only FLEET_ENABLED; the advisor admin API stays dark; with both off everything is 404', async () => {
+test('admin: /admin opens with only FLEET_ENABLED; the advisor admin API stays dark; with both off only the incident holds are there', async () => {
   const {sql, adapter} = database();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES('admin-1',?,'admin')").run(new Date().toISOString());
   const as = (path, env, owner = 'admin-1') => worker.fetch(new Request(ORIGIN + path, {headers: {'x-test-owner': owner}}), {ASSETS, DB: adapter, ...env});
@@ -193,7 +193,8 @@ test('admin: /admin opens with only FLEET_ENABLED; the advisor admin API stays d
     assert.equal((await as('/api/admin/reviews', ON)).status, 404, 'the advisor admin API keeps its own switch');
     assert.equal((await as('/api/admin/health', ON)).status, 404);
     assert.equal((await as('/admin', ON, 'someone')).status, 404, 'a non-admin sees nothing');
-    for (const path of ['/admin', '/admin.html', '/api/admin/reviews', '/api/admin/fleet/reviews']) assert.equal((await as(path, {})).status, 404, `both off: ${path}`);
+    for (const path of ['/api/admin/reviews', '/api/admin/fleet/reviews']) assert.equal((await as(path, {})).status, 404, `both off: ${path}`);
+    for (const [path, status] of [['/admin', 302], ['/admin.html', 299], ['/api/admin/holds', 200]]) assert.deepEqual([(await as(path, {})).status, (await as(path, {}, 'someone')).status], [status, 404], `both off: ${path}`);
     assert.equal((await as('/admin', {TEXT_ADVISOR_ENABLED: 'true'})).status, 302, 'the advisor alone still opens it');
     assert.equal((await as('/api/admin/reviews', {TEXT_ADVISOR_ENABLED: 'true'})).status, 200);
   } finally { sql.close(); }

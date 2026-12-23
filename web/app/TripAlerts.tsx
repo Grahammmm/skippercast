@@ -198,7 +198,7 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   })}</>;
 }
 
-export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
+export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string, confirmed?: true, ask?: () => void) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
   const lang = language.value, only = englishOnly(lang);
   const now = Date.now();
   const [calendarFailed, setCalendarFailed] = useState(false);
@@ -214,9 +214,9 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
     const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
     return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
   };
-  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" data-delete-trip={trip.id} disabled={asking === trip.id} onClick={trip.record_stays ? () => setAsking(trip.id) : remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" data-delete-trip={trip.id} disabled={asking === trip.id} onClick={trip.record_stays ? () => setAsking(trip.id) : remove(trip.id, undefined, () => setAsking(trip.id))} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
   // Cancel returns focus to the button that asked.
-  const ask = (trip: SavedTrip) => asking === trip.id ? <ConfirmTrip onConfirm={() => { setAsking(null); remove(trip.id)(); }}
+  const ask = (trip: SavedTrip) => asking === trip.id ? <ConfirmTrip onConfirm={() => { setAsking(null); remove(trip.id, true)(); }}
     onCancel={() => { setAsking(null); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-delete-trip="${CSS.escape(trip.id)}"]`)?.focus()); }} /> : null;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
@@ -421,7 +421,12 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     void refresh().then(() => requestAnimationFrame(() => formRef.current?.querySelector('input')?.focus()));
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
-  const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
+  // 409: its record stays, which this list didn't know yet (checked since it was read). Then he is asked.
+  const remove = (id: string, confirmed?: true, ask?: () => void) => act(async () => {
+    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id, confirmed})}); }
+    catch (error) { if (!ask || (error as {status?: number}).status !== 409) throw error; ask(); return; }
+    void refresh();
+  });
   const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
@@ -457,7 +462,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     setPrivacyBusy('deleting');
     setConfirming(false);
     try {
-      await api('privacy', {method: 'DELETE'});
+      await api('privacy', {method: 'DELETE', body: '{"confirmed":true}'});
       setStatus({id: 'alerts.status.deleted'});
       setTimeout(() => location.reload(), 1200);
     } catch (error) {

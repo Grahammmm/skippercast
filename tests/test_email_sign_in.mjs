@@ -462,7 +462,7 @@ test('export holds the address and the ticks; deletion takes the address and eve
   assert.doesNotMatch(JSON.stringify(account), /[0-9a-f]{64}/, 'not the hash of a link either');
 
   const closed = s.now;
-  assert.equal((await b.send('/api/privacy', {method: 'DELETE'})).status, 200);
+  assert.equal((await b.json('/api/privacy', {confirmed: true}, 'DELETE')).status, 200);
   const left = s.dump();
   for (const secret of [PAT, 'second@example.com', b.id]) assert.ok(!left.includes(secret), secret);
   assert.deepEqual(s.all('account_email').map(r => r.email), ['stay@example.com']);
@@ -470,7 +470,7 @@ test('export holds the address and the ticks; deletion takes the address and eve
   assert.equal(s.all('users').length, 1);
   const ticks = s.all('terms_acceptance'), kept = ticks.find(r => r.account !== stay.id);
   assert.equal(ticks.length, 2); assert.match(kept.account, /^closed-/); assert.equal(kept.words, TRIP_TERMS.en.box);
-  assert.equal(kept.closed_at, new Date(closed).toISOString());
+  assert.equal(kept.closed_at, new Date(closed).toISOString().slice(0, 10), 'the day, not the time');
   assert.deepEqual([ticks.find(r => r.account === stay.id).closed_at, (await stay.get('/api/terms')).data.accepted], [null, true]);
   const at = iso => Date.parse(iso);
   await prune(s.env, at('2031-04-02T18:00:00Z')); assert.equal(s.all('terms_acceptance').length, 2, 'the day before the four years are over');

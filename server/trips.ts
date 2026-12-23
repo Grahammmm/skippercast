@@ -15,7 +15,7 @@ import {regions,deployment,regionById} from './config.ts';
 import {db,hash} from './http.ts';
 import {ClientError} from './errors.ts';
 import {TICKED,untilTicked} from './terms.ts';
-import {pruneRecords} from './records.ts';
+import {keepAttempt,lateEvent,lateReceipt,pruneRecords} from './records.ts';
 import {TRIP_TERMS} from '../web/trip-page-terms.ts';
 import type {Env} from './env.ts';
 import type {TripRow,AlertEventRow,SubscriptionRow,ExternalJSON,Region} from './types.ts';
@@ -163,7 +163,7 @@ const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE
 export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END";
 /** The event delivered, what it said (the next check compares with that) and, for a final or its missed report, that it is out: written together, so a check that stops halfway can't say it twice. */
 function recordDelivered(env:Env,event:AlertEventRow,now:number,said:string|null){
-  const written=[db(env).prepare(DELIVERED).bind(new Date().toISOString(),event.id)];
+  const at=new Date().toISOString(),written=[db(env).prepare(DELIVERED).bind(at,event.id),lateEvent(db(env),event,'delivered',at)];
   if(event.kind==='final'||event.kind==='missed-final')written.push(db(env).prepare("UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?),"+TOLD+' WHERE id=?').bind(new Date(now).toISOString(),event.trip_id));
   if(said!==null)written.push(db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=?').bind(said,event.trip_id));
   return written;
@@ -173,12 +173,12 @@ const REOPEN_MS=30*60000;
 /**
  * Its attempts failed, or had no answer (a Worker that stopped, a push service that timed out) and may have arrived. A warning that is lost is worse
  * than one that comes twice, and the phone shows it once: the notification's tag is the event (dist/sw.js). Of two callers one opens it. Never for the
- * day-before message and its missed report, which exclude each other.
+ * day-before message and its missed report, which exclude each other. Every attempt is a record: the one before is kept with its words, time and receipts.
  */
 async function reopen(env:Env,event:AlertEventRow,message:string,now:number):Promise<AlertEventRow>{
   const held="(SELECT 1 FROM alert_events e JOIN trips t ON t.id=e.trip_id AND t.enabled=1 WHERE e.id=? AND e.status='held' AND e.created_at=?)",at=new Date(now).toISOString();
-  const [,opened]=await db(env).batch([db(env).prepare('DELETE FROM delivery_receipts WHERE event_id=? AND EXISTS '+held).bind(event.id,event.id,event.created_at),
-    db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status='held' AND created_at=? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=alert_events.trip_id AND t.enabled=1)").bind(message,at,event.id,event.created_at)]);
+  const opened=(await db(env).batch([...keepAttempt(db(env),event.id,'EXISTS '+held,event.id,event.created_at),db(env).prepare('DELETE FROM delivery_receipts WHERE event_id=? AND EXISTS '+held).bind(event.id,event.id,event.created_at),
+    db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status='held' AND created_at=? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=alert_events.trip_id AND t.enabled=1)").bind(message,at,event.id,event.created_at)])).at(-1);
   return opened!.meta.changes?{...event,status:'pending',message,created_at:at}:event;
 }
 type Delivery='delivered'|'in-flight'|'none';
@@ -199,9 +199,9 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     const last=Math.max(0,...rows.map(r=>ids.indexOf(r.id)+1)),prior=rows.find(r=>r.id===ids[last-1]);
     if(prior?.status==='sending'&&Date.now()-Date.parse(prior.attempt_at)<IN_FLIGHT_MS){inFlight=true;continue;}
     if(prior?!retryable(prior.status,prior.http_status,last):retryOnly)continue;
-    const id=ids[last];
+    const id=ids[last]!,attemptAt=new Date().toISOString();
     // Never for a held event: a final another caller has just reported as missed must not go out after that report.
-    const claim=await db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+(retryOnly?'':' AND '+LATEST)).bind(id,event.id,s.id,'sending',new Date().toISOString(),event.id,...retryOnly?[]:[event.id]).run();
+    const claim=await db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+(retryOnly?'':' AND '+LATEST)).bind(id,event.id,s.id,'sending',attemptAt,event.id,...retryOnly?[]:[event.id]).run();
     if(!claim.meta.changes){
       // Another caller claimed it since the read above, unless there is no claim: then the event was held, or a newer one is out.
       if(await db(env).prepare('SELECT 1 AS x FROM delivery_receipts WHERE id=?').bind(id).first())inFlight=true;
@@ -212,10 +212,11 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     const body=retryOnly?'There is an update for your saved trip. Open SkipperCast to recheck current conditions.':(s.ticked?event.message:untilTicked(event.message)).slice(0,1600);
     let {status,httpStatus}=await sendPush(env,s,{title:'SkipperCast trip update',body,eventId:event.id,url:'/#forecast'});
     if(status==='expired'){try{await db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(s.id).run();}catch{status='uncertain';}}
-    const receipt=db(env).prepare("UPDATE delivery_receipts SET status=?,http_status=? WHERE id=? AND status='sending'").bind(status,httpStatus,id);
+    // The trip or the account may have been deleted while the push was out: then the answer goes into what is kept of it.
+    const receipt=db(env).prepare("UPDATE delivery_receipts SET status=?,http_status=? WHERE id=? AND status='sending'").bind(status,httpStatus,id),late=lateReceipt(db(env),id,event,attemptAt,status,httpStatus);
     // One transaction: nobody can see an accepted push on an event that still looks undelivered.
-    if(status==='accepted'&&!retryOnly&&!recorded){await db(env).batch([receipt,...recordDelivered(env,event,now,said)]);recorded=true;}
-    else await receipt.run();
+    if(status==='accepted'&&!retryOnly&&!recorded){await db(env).batch([receipt,late,...recordDelivered(env,event,now,said)]);recorded=true;}
+    else if(!(await receipt.run()).meta.changes)await late.run();
     if(status==='accepted')delivered=true;else if(retryable(status,httpStatus,last+1))retry=true;
   }
   const result:Delivery=delivered?'delivered':inFlight?'in-flight':'none';

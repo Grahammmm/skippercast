@@ -13,7 +13,7 @@
 //   POST /api/admin/reviews/:id     {decision: approve|edit|reject, patch?, note?, reply?}   admin/decisions.ts
 //   GET  /api/admin/media/:id       the photo's bytes from R2: thumb.jpg, public.jpg or the stripped original if upright (?v=original: the original)
 //   GET  /api/admin/health          admin/health.ts
-//   GET  /api/admin/holds           incident holds, open ones first (K-10, server/incident-holds.ts); also while the advisor is off
+//   GET  /api/admin/holds           incident holds, open ones first (K-10, server/incident-holds.ts); also while the advisor and the fleet are off, as the page is
 //   POST /api/admin/holds           {trip | account, reason}   no record of it is deleted until the hold is lifted
 //   POST /api/admin/holds/:id/lift  {reason}
 //   POST /api/admin/meta/subscribe  Instagram DMs and comments to the app's webhook (TA-S6, admin/health.ts subscribeWebhooks)
@@ -51,7 +51,7 @@
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
-import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
+import {requireAdmin, adminUser, HOLDS, NOT_FOUND} from '../middleware/admin.ts';
 import {shellResponse} from './assets.ts';
 import {fleetMap} from '../fleet/map.ts';   // CF-50
 import {advisorSettings} from '../advisor/settings.ts';
@@ -143,9 +143,9 @@ export interface AdminDeps extends ConsumerDeps {analyticsSql?: SqlFetcher | nul
 export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   const admin = new Hono<AppEnv>();
 
-  admin.get('/admin', async c => (await adminUser(c)) ? new Response(null, {status: 302, headers: {Location: '/admin.html', 'Cache-Control': 'no-store'}}) : PAGE_NOT_FOUND());
+  admin.get('/admin', async c => (await adminUser(c, true)) ? new Response(null, {status: 302, headers: {Location: '/admin.html', 'Cache-Control': 'no-store'}}) : PAGE_NOT_FOUND());
   admin.get('/admin.html', async c => {
-    if (!await adminUser(c)) return PAGE_NOT_FOUND();
+    if (!await adminUser(c, true)) return PAGE_NOT_FOUND();
     const shell = await shellResponse(c, '/admin.html');
     const fresh = new Response(shell.body, shell);
     fresh.headers.set('Cache-Control', 'no-store');
@@ -156,7 +156,7 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {
-    if (!/^\/api\/admin\/(?:fleet\/|holds(?:\/|$))/.test(c.var.path) && !advisorSettings(c.env).enabled) return NOT_FOUND();
+    if (!/^\/api\/admin\/fleet\//.test(c.var.path) && !HOLDS.test(c.var.path) && !advisorSettings(c.env).enabled) return NOT_FOUND();
     await next();
   });
 

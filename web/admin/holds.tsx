@@ -30,8 +30,8 @@ export function HoldsView() {
       }}>
         <label>{COPY.kind}<select name="kind"><option value="trip">{COPY.trip}</option><option value="account">{COPY.account}</option></select></label>
         <label>{COPY.what}<input name="what" required maxLength={300} autocomplete="off" /></label>
-        <label>{COPY.reason}<input name="reason" {...REASON} autocomplete="off" /></label>
-        <p class="admin-muted">{COPY.reasonHelp}</p>
+        <label>{COPY.reason}<input name="reason" {...REASON} autocomplete="off" aria-describedby="holds-reason" /></label>
+        <p class="admin-muted" id="holds-reason">{COPY.reasonHelp}</p>
         <button type="submit" class="admin-button" disabled={busy}>{COPY.place}</button>
       </form>
       {notice ? <p class="admin-notice" role="status">{notice}</p> : null}
@@ -42,7 +42,8 @@ export function HoldsView() {
           <p>{COPY.setBy(h.reason, h.set_by, when(h.set_at))}</p>
           {h.lifted_at ? <p>{COPY.liftedBy(h.lift_reason ?? '', h.lifted_by ?? '', when(h.lifted_at))}</p> : (
             <form class="admin-editor" onSubmit={e => { e.preventDefault(); const form = e.currentTarget; void act(() => liftHold(h.id, field(form, 'reason')), COPY.lifted, form); }}>
-              <label>{COPY.liftReason}<input name="reason" {...REASON} autocomplete="off" /></label>
+              <label>{COPY.liftReason}<input name="reason" {...REASON} autocomplete="off" aria-describedby={`why-${h.id}`} /></label>
+              <p class="admin-muted" id={`why-${h.id}`}>{COPY.reasonHelp}</p>
               <button type="submit" class="admin-button" disabled={busy}>{COPY.lift}</button>
             </form>
           )}

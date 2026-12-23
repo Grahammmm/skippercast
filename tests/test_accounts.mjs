@@ -388,7 +388,7 @@ test('export includes the account; deleting records deletes the account, passkey
   assert.equal(exported.account.sessions.length, 1);
   assert.equal(exported.trips.length, 1);
 
-  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {}});
+  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {confirmed: true}});
   assert.equal(deleted.status, 200);
   assert.match(deleted.setCookie, /Max-Age=0/);
   for (const [table, column] of [['users', 'id'], ['passkeys', 'user_id'], ['sessions', 'user_id'], ['auth_challenges', 'user_id'], ['trips', 'owner'], ['comfort_feedback', 'owner'], ['subscriptions', 'owner'], ['alert_events', 'owner']])

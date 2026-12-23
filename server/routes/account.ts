@@ -5,7 +5,8 @@ import {exportAccount, clearCookie} from '../auth.ts';
 import {emailSender} from '../email.ts';
 import {exportEmail} from '../email-sign-in.ts';
 import {deleteAccount, exportRecords} from '../records.ts';
-import {json, db} from '../http.ts';
+import {json, body, db} from '../http.ts';
+import {RECORD_STAYS} from './trips.ts';
 import {signInPath} from '../middleware/context.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
 // TA-W2: is_admin (02 § users: the role is never exposed beyond this boolean).
@@ -45,6 +46,8 @@ privacy.get('/api/privacy', async c => {
 });
 privacy.delete('/api/privacy', async c => {
   // Deletes the account too: its passkeys, sessions, address, open email links and user row. What stays, under a random id: server/records.ts.
-  await deleteAccount(db(c.env), c.var.owner);
+  // Unless nothing does, only with `confirmed: true`: he has read it.
+  const {confirmed} = await body(c.req.raw).catch(() => ({confirmed: false}));
+  if (!await deleteAccount(db(c.env), c.var.owner, confirmed === true)) return json(RECORD_STAYS, 409);
   const done = json({deleted: true, signedIn: false}); done.headers.append('Set-Cookie', clearCookie()); return done;
 });

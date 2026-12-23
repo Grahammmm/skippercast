@@ -99,13 +99,13 @@ export const emailLinks=sqliteTable('email_links',{
   id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
 // 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts, server/records.ts). When the account closes, account becomes a
-// random id and closed_at is set; the row goes four years later.
+// random id and closed_at is set, to the day and no finer; the row goes four years later.
 export const termsAcceptance=sqliteTable('terms_acceptance',{
   id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
   language:text('language').notNull(),acceptedAt:text('accepted_at').notNull(),closedAt:text('closed_at'),
 },t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
 
-// 0029 (K-10): what stays of a deleted trip or a closed account (server/records.ts). account: the owner while he has the account, then the closed
+// 0029 (K-10): what stays of a deleted trip or a closed account, and earlier attempts at a message that was tried again (server/records.ts). account: the owner while he has the account, then the closed
 // account's random id. source: the table the row was in; body: what is kept of it, JSON. Read only by the owner's export and by the admin's hold.
 export const keptRecords=sqliteTable('kept_records',{
   id:text('id').primaryKey(),account:text('account').notNull(),tripId:text('trip_id').notNull(),source:text('source').notNull(),

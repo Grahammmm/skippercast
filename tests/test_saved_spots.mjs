@@ -99,7 +99,7 @@ test('the account export holds the spot and its note, and deleting the account r
   const out = await (await call(env, '/api/privacy', {owner: 'alice'})).json();
   assert.deepEqual(out.saved_spots.map(s => [s.name, s.note, s.lat, s.lon]), [[SPOT.name, NOTE, SPOT.lat, SPOT.lon]]);
   assert.ok(!JSON.stringify(out).includes('SPOTNAME-bob'), "bob's spot is not in alice's export");
-  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {}})).status, 200);
+  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {confirmed: true}})).status, 200);
   assert.equal(count(sql, 'alice'), 0);
   assert.equal(count(sql, 'bob'), 1, "bob's spot is untouched");
   sql.close();

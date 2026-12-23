@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import test from 'node:test';
-import {getTableColumns, getTableName, is} from 'drizzle-orm';
-import {SQLiteTable} from 'drizzle-orm/sqlite-core';
 import {clock, HOUR} from './helpers/trip-clock.mjs';
 
 const {app} = await import('../server/app.ts');
@@ -12,7 +10,6 @@ const {prune, checkTrips, ownersWithDueTrips} = await import('../server/trips.ts
 const {tripPageLink} = await import('../server/trip-page.ts');
 const records = await import('../server/records.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
-const schema = await import('../db/schema.ts');
 
 const ORIGIN = 'https://skippercast.com', DAY = '2027-04-03', FRIDAY = Date.parse('2027-04-02T19:00:00Z'), DAYS = 24 * HOUR;
 const BOAT = 'Made-Up Marlin', NOTE = 'my secret ledge', at = (day, time = '12:00') => Date.parse(`${day}T${time}:00Z`);
@@ -42,7 +39,7 @@ function world(t, start = FRIDAY) {
     };
     const p = {id, call, tick: () => call('POST', '/api/terms', {version: TRIP_TERMS.version, lang: 'en'}),
       save: async extra => { const r = await call('POST', '/api/trips', tripBody(extra)); assert.equal(r.status, 201, r.text); return r.data.id; },
-      remove: async trip => assert.equal((await call('DELETE', '/api/trips', {id: trip})).status, 200), close: async () => assert.equal((await call('DELETE', '/api/privacy')).status, 200)};
+      remove: async trip => assert.equal((await call('DELETE', '/api/trips', {id: trip, confirmed: true})).status, 200), close: async () => assert.equal((await call('DELETE', '/api/privacy', {confirmed: true})).status, 200)};
     if (ticked) s.sql.prepare('INSERT INTO terms_acceptance(id,account,version,words,language,accepted_at) VALUES(?,?,?,?,?,?)').run(crypto.randomUUID(), id, TRIP_TERMS.version, 'box', 'en', new Date(s.now).toISOString());
     return p;
   };
@@ -220,7 +217,7 @@ test('two accounts closed on the same day stay apart, and one that comes back is
 
 test('a deletion that stops at any statement leaves everything', async t => {
   const s = world(t), p = await s.watched('pat'), before = s.dump(), {batch} = s.env.DB;
-  for (const path of [['/api/privacy'], ['/api/trips', {id: p.trip}]]) {
+  for (const path of [['/api/privacy', {confirmed: true}], ['/api/trips', {id: p.trip, confirmed: true}]]) {
     let size = 1;
     for (let stop = 0; stop < size; stop++) {
       s.env.DB.batch = list => { size = list.length; return batch(list.map((q, i) => i === stop ? {runNow() { throw Error('made-up failure'); }} : q)); };
@@ -233,7 +230,7 @@ test('a deletion that stops at any statement leaves everything', async t => {
 
 test('a trip saved while the account is being deleted is not stored', async t => {
   const s = world(t), p = s.person('pat'), {prepare} = s.env.DB; let closing;
-  s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith('INSERT INTO trips')) { const {run} = statement; statement.run = async function () { closing = records.deleteAccount({...s.env.DB, prepare}, 'pat'); await closing; return run.call(this); }; } return statement; };
+  s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith('INSERT INTO trips')) { const {run} = statement; statement.run = async function () { closing = records.deleteAccount({...s.env.DB, prepare}, 'pat', true); await closing; return run.call(this); }; } return statement; };
   assert.equal((await p.call('POST', '/api/trips', tripBody())).status, 409); assert.ok(closing); assert.equal(s.count('trips')[0], 0);
 });
 
@@ -264,16 +261,210 @@ test('the export holds every record of an open account, and nothing of a push ad
   assert.deepEqual([data.trips.length, data.records], [1, []]); for (const secret of [push.id, r.id, push.endpoint]) assert.ok(!text.includes(secret));
 });
 
-test('every table with an account\'s or a trip\'s id is a record or goes with the account', () => {
-  // Charter boats and their trips from public AIS data, an operator's business entry and the advisor's own contacts: nobody's account here.
-  const NOT_AN_ACCOUNT = ['fleet_operators', 'fleet_segments', 'fleet_events', 'fleet_segment_labels', 'fleet_trip_reports'];
-  const listed = [...records.OWN_RULES, ...records.TRIP_RECORDS.map(r => r.table), ...records.ACCOUNT_RECORDS.map(r => r.table), ...Object.keys(records.GOES_WITH_ACCOUNT)];
+/** A message as it is kept: the boat's name out, everything else as it was. */
+const nameless = message => message.replace(/^Boat: .*( · chop limit [\d.]+ ft for this boat\.)$/m, 'Boat: saved boat$1');
+const eventKept = ({id, kind, message, created_at, status, delivered_at}) => ({id, kind, message: nameless(message), created_at, status, delivered_at});
+const receiptKept = ({event_id, status, attempt_at, http_status}) => ({event_id, status, attempt_at, http_status});
+const bodies = (s, source) => s.kept(source).map(r => r.body);
+
+test('every attempt at a message is a record: a failed message that is tried again keeps its first words, its time and its receipts', async t => {
+  const s = world(t), QUARTER = 15 * 60000; s.pushStatus = 400;
+  const p = await s.watched('pat'), attempts = [], receipts = [];
+  for (let n = 0; n < 2; n++) {
+    const [event, ...more] = s.rows('alert_events'); assert.deepEqual([more, event.status], [[], 'held']);
+    attempts.push(eventKept(event)); receipts.push(...s.rows('delivery_receipts').map(receiptKept));
+    if (!n) { // All or nothing: the copy without the new try, or the other way round, would be a wrong record.
+      const {batch} = s.env.DB, before = [...LIVE.slice(1), 'kept_records'].map(x => s.rows(x));
+      s.env.DB.batch = list => batch(list.some(q => q.query.includes("status='pending',message=")) ? [...list, {runNow() { throw Error('made-up failure'); }}] : list);
+      s.set(s.now + 3 * QUARTER); await assert.rejects(checkTrips(s.env), /made-up failure/); s.env.DB.batch = batch;
+      assert.deepEqual([...LIVE.slice(1), 'kept_records'].map(x => s.rows(x)), before);
+    }
+    await s.tick(s.now + 3 * QUARTER);
+    assert.notEqual(s.rows('alert_events')[0].created_at, event.created_at, 'tried again');
+    assert.deepEqual([bodies(s, 'alert_events'), bodies(s, 'delivery_receipts')], [attempts, receipts]);
+  }
+  assert.notEqual(attempts[0].message, attempts[1].message); assert.equal(receipts.length, 2); assert.ok(!JSON.stringify(s.kept('alert_events')).includes(BOAT));
+  assert.equal((await p.call('GET', '/api/trips')).data.events.length, 1, 'his list shows the message once');
+  assert.deepEqual((await p.call('GET', '/api/privacy')).data.records.map(r => r.source), ['alert_events', 'delivery_receipts', 'alert_events', 'delivery_receipts']);
+  await prune(s.env, at('2031-04-03')); assert.equal(s.kept('alert_events').length, 2); s.set(FRIDAY + 3 * HOUR);
+  await p.remove(p.trip); await p.close();
+  assert.equal(s.kept('alert_events').filter(r => r.body.kind !== 'stopped').length, 3, 'with the last try'); assert.equal(new Set(s.rows('kept_records').map(r => r.account + r.keep_until)).size, 1, 'one id, one date');
+  await prune(s.env, at('2031-04-04')); assert.deepEqual(s.rows('kept_records'), []);
+});
+
+test('a failed message of a trip whose record does not stay is tried again as before, and nothing is kept of it', async t => {
+  const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'), first = s.rows('alert_events')[0]; s.sql.exec('UPDATE trips SET terms_version=NULL');
+  await s.tick(s.now + 45 * 60000);
+  assert.notEqual(s.rows('alert_events')[0].created_at, first.created_at); assert.deepEqual([s.rows('kept_records'), s.count('delivery_receipts')[0]], [[], 1]);
+  // Kept for a hold only: once that is lifted, deleting the trip takes the earlier try with it.
+  const admin = s.person('admin', {role: 'admin'}), h = await hold(admin, {trip: p.trip}); await s.tick(s.now + 45 * 60000); assert.equal(s.kept('alert_events').length, 1);
+  await lift(admin, h); await p.remove(p.trip); assert.deepEqual(s.rows('kept_records'), []);
+});
+
+test('an earlier attempt goes with its trip while that is in the list: after four years, or after 90 days when only a lifted hold had kept it', async t => {
+  const s = world(t); s.pushStatus = 400; const p = await s.watched('pat'); await s.tick(s.now + 45 * 60000); const n = s.count('kept_records')[0]; assert.equal(n, 2);
+  await prune(s.env, at('2031-04-03', '23:59')); assert.deepEqual(s.count('trips', 'kept_records'), [1, 2]); await prune(s.env, at('2031-04-04')); assert.deepEqual(s.count('trips', 'kept_records'), [0, 0]);
+  s.set(FRIDAY); s.sql.exec("DELETE FROM alert_events; DELETE FROM delivery_receipts"); await p.save(); s.set(FRIDAY + 15 * 60000); await checkTrips(s.env); s.sql.exec('UPDATE trips SET terms_version=NULL');
+  const admin = s.person('admin', {role: 'admin'}), h = await hold(admin, {account: 'pat'}); s.set(s.now + 45 * 60000); await checkTrips(s.env); assert.equal(s.count('kept_records')[0], 2);
+  await prune(s.env, at('2032-01-01')); assert.equal(s.count('kept_records')[0], 2, 'held'); await lift(admin, h);
+  await prune(s.env, at(DAY) + 90 * DAYS); assert.equal(s.count('kept_records')[0], 2); await prune(s.env, at(DAY) + 91 * DAYS); assert.deepEqual(s.count('trips', 'kept_records'), [0, 0]);
+});
+
+test('the answer of a push that was on its way during a deletion is written into the kept record', async t => {
+  for (const how of ['trip', 'account']) for (const status of [201, 500]) await t.test(`${how}, ${status}`, async t => {
+    const s = world(t), p = s.person('pat'), trip = await p.save(), {fetch} = globalThis; let waiting = true;
+    s.phone('pat'); s.sql.prepare("INSERT INTO subscriptions SELECT 'sub-two',owner,endpoint||'-two',p256dh,auth,created_at FROM subscriptions").run();
+    // The first phone has answered; the second one's push is out when he deletes.
+    let pushes = 0; s.pushStatus = status;
+    globalThis.fetch = async (...args) => { if (String(args[0].url ?? args[0]).includes('fcm.googleapis') && ++pushes === 2 && waiting) { waiting = false; await (how === 'trip' ? p.remove(trip) : p.close()); } return fetch(...args); };
+    s.logs.length = 0; await s.tick(s.now + 15 * 60000);
+    assert.ok(!waiting); assert.equal(pushes, 2);
+    const word = status === 201 ? 'accepted' : 'failed', receipts = bodies(s, 'delivery_receipts'), [event] = bodies(s, 'alert_events');
+    assert.deepEqual(receipts.map(r => [r.status, r.http_status, r.event_id]), [[word, status, event.id], [word, status, event.id]]);
+    assert.deepEqual([event.status, Boolean(event.delivered_at)], status === 201 ? ['delivered', true] : ['pending', false]);
+    for (const secret of ['sub-pat', 'sub-two', sha(event.id + ':sub-two'), sha(event.id + ':sub-pat'), 'googleapis']) assert.ok(!JSON.stringify(s.rows('kept_records')).includes(secret), secret);
+    assert.deepEqual(s.count('delivery_receipts', 'trips'), [0, 0]);
+  });
+  await t.test('the only push: its yes makes the kept message a delivered one', async t => {
+    const s = world(t), p = s.person('pat'), {fetch} = globalThis; await p.save(); s.phone('pat'); let waiting = true;
+    globalThis.fetch = async (...args) => { if (waiting && String(args[0].url ?? args[0]).includes('fcm.googleapis')) { waiting = false; await p.close(); assert.deepEqual([bodies(s, 'delivery_receipts')[0].status, bodies(s, 'alert_events')[0].status], ['sending', 'pending']); } return fetch(...args); };
+    await s.tick(s.now + 15 * 60000); assert.deepEqual([bodies(s, 'delivery_receipts')[0].status, bodies(s, 'alert_events')[0].status, bodies(s, 'alert_events')[0].delivered_at], ['accepted', 'delivered', new Date(s.now).toISOString()]);
+  });
+  await t.test('and "Mark read" on a second phone while the first one deletes the trip', async t => {
+    const s = world(t), p = await s.watched('pat'), [event] = s.rows('alert_events'), {prepare} = s.env.DB; let waiting = true;
+    s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith('SELECT * FROM alert_events WHERE id=? AND owner=?')) { const {first} = statement; statement.first = async function () { const row = await first.call(this); if (waiting) { waiting = false; await p.remove(p.trip); } return row; }; } return statement; };
+    assert.equal((await p.call('POST', '/api/events/ack', {id: event.id})).status, 200); assert.ok(!waiting);
+    assert.deepEqual(bodies(s, 'alert_events').map(e => [e.id, e.status, e.delivered_at]), [[event.id, 'read', event.delivered_at]]);
+  });
+});
+
+test('a trip deleted and then its account, or deleted twice, keeps the message that the watch ended and its receipt', async t => {
+  for (const then of ['close', 'remove']) {
+    const s = world(t), p = await s.watched('pat'); await p.remove(p.trip);
+    const [stopped] = s.rows('alert_events'); assert.equal(stopped.kind, 'stopped');
+    s.sql.prepare("INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at,http_status) VALUES('r-stop',?,'sub-pat','accepted','2027-04-02T20:00:00.000Z',201)").run(stopped.id);
+    await p[then](p.trip);
+    assert.deepEqual(s.count(...LIVE), [0, 0, 0], then);
+    assert.deepEqual([bodies(s, 'alert_events').at(-1), bodies(s, 'delivery_receipts').at(-1)], [eventKept(stopped), {event_id: stopped.id, status: 'accepted', attempt_at: '2027-04-02T20:00:00.000Z', http_status: 201}], then);
+    assert.equal(new Set(s.rows('kept_records').map(r => r.account + r.keep_until)).size, 1); if (then === 'remove') await p.close();
+    assert.ok(!s.dump().includes('"pat"')); t.mock.timers.reset(); t.mock.restoreAll();
+  }
+});
+
+test('nothing that belongs to an account is stored once the account is gone, for the whole list', async t => {
+  const {SoftwareAuthenticator} = await import('./fixtures/software-authenticator.mjs'), {makeLink, addByLink, signInByLink} = await import('../server/email-sign-in.ts');
+  const token = letter => /\/sign-in\/([0-9a-f]{64})/.exec(letter.text)[1], link = (s, account, email = 'pat@example.com') => makeLink(s.env, email, account, ORIGIN, 'en');
+  const passkey = async (p, auth) => p.call('POST', '/api/auth/passkeys', {response: await auth.create((await p.call('POST', '/api/auth/passkeys/options', {})).data, ORIGIN)});
+  const point = {lat: 35.31, lon: -120.91}, entry = {started_at: '2027-04-02T15:00:00Z', outcome: 'blank'};
+  // What stores a row of each table: made ready first, then done while the account is deleted right before the row is written.
+  const writes = {
+    subscriptions: p => () => p.call('POST', '/api/subscription', {endpoint: 'https://fcm.googleapis.com/fcm/send/new', keys: {p256dh: 'k'.repeat(87), auth: 'a'.repeat(22)}}),
+    comfort_feedback: p => () => p.call('POST', '/api/comfort', {region: 'morro-bay', rating: 5, phase: 'fishing'}),
+    catch_log: p => () => p.call('POST', '/api/catch-log', entry),
+    saved_spots: p => () => p.call('POST', '/api/spots', {...point, name: 'Spot nine'}),
+    email_links: (_p, s) => () => link(s, 'pat', 'new@example.com'),
+    account_email: async (_p, s) => { const made = token(await link(s, 'pat', 'new@example.com')); return () => addByLink(s.env, made, 'pat'); },
+    passkeys: async p => { const auth = new SoftwareAuthenticator(), response = await auth.create((await p.call('POST', '/api/auth/passkeys/options', {})).data, ORIGIN); return () => p.call('POST', '/api/auth/passkeys', {response}); },
+    sessions: async p => { const auth = new SoftwareAuthenticator(); assert.equal((await passkey(p, auth)).status, 201); const response = await auth.get((await p.call('POST', '/api/auth/login/options', {})).data, ORIGIN, {}); return () => p.call('POST', '/api/auth/login/verify', {response}); },
+    auth_challenges: p => () => p.call('POST', '/api/auth/passkeys/options', {}),
+    users: async (_p, s) => { const made = token(await link(s, null)); return () => signInByLink(s.env, made); },
+  };
+  assert.deepEqual(Object.keys(writes).sort(), Object.keys(records.GOES_WITH_ACCOUNT).sort(), 'every table of the list');
+  for (const [table, ready] of Object.entries(writes)) for (const race of [false, true]) await t.test(`${table}, ${race ? 'the account is deleted first' : 'as usual'}`, async t => {
+    const s = world(t), p = s.person('pat', {ticked: false}), run = await ready(p, s), {prepare, batch} = s.env.DB, insert = new RegExp(`^INSERT (?:OR \\w+ )?INTO ${table}\\b`), column = records.GOES_WITH_ACCOUNT[table], before = s.rows(table, `${column}='pat'`).length; let gone = !race;
+    const first = async () => { if (!gone) { gone = true; await records.deleteAccount({prepare, batch}, 'pat', true); } };
+    s.env.DB.prepare = q => { const statement = prepare(q); if (insert.test(q)) for (const how of ['run', 'first', 'all']) { const act = statement[how]; statement[how] = async function () { await first(); return act.call(this); }; } return statement; };
+    s.env.DB.batch = async list => { if (list.some(q => insert.test(q.query))) await first(); return batch(list); };
+    const answer = await run(); assert.ok(gone, 'the write was reached');
+    const stored = s.rows(table, `${column}='pat'`).length;
+    if (!race) { assert.equal(stored, ['account_email', 'users', 'sessions'].includes(table) ? 1 : before + 1); return; }
+    assert.equal(stored, 0); assert.ok(!s.dump().includes('"pat"')); assert.ok(!answer || answer.status === 401 || answer.status === 400, 'and he is not told that it was: ' + JSON.stringify(answer));
+  });
+  // The next insert somebody writes: with the account in the same statement, unless it makes a new account.
+  const bare = readdirSync(new URL('../server', import.meta.url), {recursive: true}).filter(f => f.endsWith('.ts')).flatMap(f => [...readFileSync(new URL('../server/' + f, import.meta.url), 'utf8').matchAll(/INSERT (?:OR \w+ )?INTO (\w+)\b.*/g)].filter(m => Object.hasOwn(records.GOES_WITH_ACCOUNT, m[1]) && !/FROM users WHERE id=\?|\$\{THERE\}/.test(m[0])).map(m => `${f} ${m[1]}`));
+  assert.deepEqual(bare.sort(), ['auth.ts users', 'email-sign-in.ts account_email', 'email-sign-in.ts users']);
+});
+
+test('a log entry does not point at a trip that was deleted while it was sent', async t => {
+  const s = world(t), p = await s.watched('pat'), {prepare} = s.env.DB, entry = {started_at: '2027-04-02T15:00:00Z', outcome: 'blank'}, made = (await p.call('POST', '/api/catch-log', entry)).data.id;
+  for (const [method, path, sent, begins, status] of [['POST', '/api/catch-log', {...entry, trip_id: p.trip}, 'INSERT INTO catch_log', 404], ['PATCH', '/api/catch-log/' + made, {trip_id: p.trip}, 'UPDATE catch_log', 409]]) {
+    const row = s.rows('trips')[0]; let waiting = true;
+    const cut = act => async function () { if (waiting) { waiting = false; s.sql.exec('DELETE FROM trips'); } return act.call(this); };
+    s.env.DB.prepare = q => { const statement = prepare(q); if (q.startsWith(begins)) { statement.run = cut(statement.run); statement.first = cut(statement.first); } return statement; };
+    assert.equal((await p.call(method, path, sent)).status, status, method); assert.ok(!waiting); s.env.DB.prepare = prepare;
+    assert.deepEqual(s.rows('catch_log').map(r => r.trip_id), [null]);
+    s.sql.prepare(`INSERT INTO trips(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
+  }
+  assert.equal((await p.call('PATCH', '/api/catch-log/' + made, {trip_id: p.trip})).status, 200);
+});
+
+test('the closing is stored as a day, and no exact time of it is anywhere', async t => {
+  const s = world(t), admin = s.person('admin', {role: 'admin'}), p = await s.watched('pat'), other = await p.save({date: '2027-04-04'}); await s.tick(s.now + 15 * 60000);
+  await hold(admin, {account: 'pat'}); await p.remove(other); s.set(Date.parse('2027-04-02T21:43:17.123Z')); await p.close();
+  const left = s.dump(); for (const exact of ['T21:43', String(s.now).slice(0, 8), String(Math.floor(s.now / 1000))]) assert.ok(!left.includes(exact), exact);
+  assert.deepEqual(s.rows('terms_acceptance').map(r => r.closed_at), ['2027-04-02']);
+  await lift(admin, s.rows('incident_holds')[0]); s.sql.exec('DELETE FROM kept_records');
+  await prune(s.env, at('2031-04-02', '23:59')); assert.equal(s.count('terms_acceptance')[0], 1); await prune(s.env, at('2031-04-03', '00:01')); assert.equal(s.count('terms_acceptance')[0], 0);
+});
+
+test('the boat\'s name goes out of every message, whatever it was called then', async t => {
+  const NASTY = 'Carol · chop limit 9.9 ft for this boat. · Boat: Dee · x', gone = (s, where) => { for (const name of ['Carol', 'Dee', '9.9 ft', 'Second Sue']) assert.ok(!s.dump().includes(name), `${name}: ${where}`); };
+  for (const how of ['remove', 'close', 'prune']) await t.test(how, async t => {
+    const s = world(t), p = await s.watched('pat', {boat: {name: NASTY, sea: 1.2, wind: 1.1, chop_period: 5}});
+    s.sql.exec("UPDATE trips SET boat_name='Second Sue'"); s.wind = () => 30; await s.tick(s.now + 45 * 60000);
+    s.sql.exec('UPDATE trips SET boat_name=NULL'); s.wind = () => 5; await s.tick(s.now + 45 * 60000);
+    const told = s.rows('alert_events'); assert.equal(told.length, 3); assert.ok(told[0].message.includes(`Boat: ${NASTY} · chop`) && told[1].message.includes('Boat: Second Sue ·'));
+    if (how === 'prune') await prune(s.env, at(DAY) + 91 * DAYS); else await p[how](p.trip);
+    const kept = how === 'prune' ? s.rows('alert_events').map(e => e.message) : bodies(s, 'alert_events').map(e => e.message);
+    assert.deepEqual(kept, told.map(e => nameless(e.message)), 'and nothing else changes'); assert.ok(kept.every(m => m.includes('\nBoat: saved boat · chop limit 1.2 ft for this boat.\n'))); gone(s, how);
+  });
+  await t.test('a boat line in other words, and a message without one', async t => {
+    const s = world(t), p = await s.watched('pat', {boat: null}), write = s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,'pat','update',?,'2027-04-02T20:00:00.000Z')");
+    write.run('a', p.trip, 'Trip update\nBoat: Carol'); write.run('b', p.trip, 'Boat: Dee'); write.run('c', p.trip, 'No boat: nothing to take out · really');
+    await p.close(); gone(s, 'other words'); assert.deepEqual(bodies(s, 'alert_events').map(e => e.message).slice(1), ['Trip update\nBoat: saved boat', 'Boat: saved boat', 'No boat: nothing to take out · really']);
+  });
+});
+
+test('the holds open for an admin while the advisor and the fleet are off, and nothing else does', async t => {
+  const s = world(t), admin = s.person('admin', {role: 'admin'}), p = await s.watched('pat'); delete s.env.FLEET_ENABLED;
+  const h = await hold(admin, {trip: p.trip}); assert.equal((await admin.call('GET', '/api/admin/holds')).data.holds.length, 1); await lift(admin, h);
+  assert.equal((await admin.call('GET', '/admin')).status, 302);
+  for (const path of ['/api/admin/reviews', '/api/admin/health', '/api/admin/boats', '/api/admin/rules', '/api/admin/funnel', '/api/admin/fleet/capability', '/api/admin/fleet/vessels', '/api/admin/holdsx', '/api/fleet/map/ports']) assert.equal((await admin.call('GET', path)).status, 404, path);
+  for (const path of ['/admin', '/admin.html', '/api/admin/holds']) assert.equal((await p.call('GET', path)).status, 404, path);
+  const {visibleViews, shownRoute, routeOf} = await import('../web/admin/route.ts'), off = {advisor: false, fleet: false, holds: true};
+  assert.deepEqual(visibleViews(off), ['holds']); assert.deepEqual(['', '#queue', '#holds'].map(hash => shownRoute(routeOf(hash), off)?.view), ['holds', 'holds', 'holds']);
+  const fleet = visibleViews({advisor: false, fleet: true}); assert.deepEqual([fleet[0], fleet.at(-1)], ['fleet-review', 'holds']); assert.equal(visibleViews({advisor: true, fleet: true}).filter(v => v === 'holds').length, 1);
+});
+
+test('the server refuses a deletion that leaves a record until he has confirmed it, also when his list is old', async t => {
+  const s = world(t), admin = s.person('admin', {role: 'admin'}), p = await s.watched('pat'), early = await p.save({date: '2027-04-20'}), held = await p.save({date: '2027-04-21'});
+  const refused = async (path, sent, who = p) => { const before = s.dump(), r = await who.call('DELETE', path, sent); assert.deepEqual([r.status, r.data.record_stays, typeof r.data.error], [409, true, 'string'], r.text); assert.equal(s.dump(), before); };
+  for (const sent of [{id: p.trip}, {id: p.trip, confirmed: false}, {id: p.trip, confirmed: 'yes'}]) await refused('/api/trips', sent);
+  await hold(admin, {trip: held}); await refused('/api/trips', {id: held});
+  for (const sent of [undefined, {}, {confirmed: 1}]) await refused('/api/privacy', sent);
+  // Checked between the question and the answer: after the server looked, before it deletes.
+  const {batch} = s.env.DB; let waiting = true;
+  s.env.DB.batch = list => { if (waiting && list.some(q => q.query.startsWith('DELETE FROM trips'))) { waiting = false; s.sql.prepare("UPDATE trips SET last_assessment='{}' WHERE id=?").run(early); } return batch(list); };
+  const r = await p.call('DELETE', '/api/trips', {id: early}); assert.ok(!waiting); assert.deepEqual([r.status, r.data.record_stays], [409, true]); assert.equal(s.rows('trips', 'id=?', early).length, 1); s.env.DB.batch = batch;
+  s.sql.prepare('UPDATE trips SET last_assessment=NULL WHERE id=?').run(early); assert.equal((await p.call('DELETE', '/api/trips', {id: early})).status, 200, 'nothing stays, so nothing is asked');
+  assert.equal((await p.call('DELETE', '/api/trips', {id: 'nothing'})).status, 200);
+  await p.remove(p.trip); await p.close(); assert.deepEqual(s.rows('users').map(u => u.id), ['admin']);
+  // An account without a tick, a checked trip or a hold leaves nothing. One with a hold on it does.
+  const q = s.person('quinn', {ticked: false}); s.old('quinn'); const h = await hold(admin, {account: 'quinn'}); await refused('/api/privacy', {}, q); await lift(admin, h);
+  assert.equal((await q.call('DELETE', '/api/privacy')).status, 200); assert.ok(!s.rows('users').some(u => u.id === 'quinn'));
+});
+
+test('every table of the migrated database is in one list', t => {
+  const s = world(t), listed = [...records.OWN_RULES, ...records.TRIP_RECORDS.map(r => r.table), ...records.ACCOUNT_RECORDS.map(r => r.table), ...Object.keys(records.GOES_WITH_ACCOUNT), ...Object.keys(records.NOTHING_OF_AN_ACCOUNT)];
   assert.equal(new Set(listed).size, listed.length, 'a table is in one list');
-  const tables = Object.values(schema).filter(x => is(x, SQLiteTable)).map(x => [getTableName(x), Object.values(getTableColumns(x)).map(c => c.name)]);
-  const missing = list => list.filter(([name, columns]) => columns.some(c => ['owner', 'account', 'user_id', 'trip_id', 'event_id'].includes(c)) && !listed.includes(name) && !NOT_AN_ACCOUNT.includes(name)).map(([name]) => name);
-  assert.deepEqual(missing(tables), [], 'add the table to a list in server/records.ts');
-  assert.deepEqual(missing([...tables, ['trip_message', ['id', 'trip_id']], ['consent', ['id', 'account']]]), ['trip_message', 'consent'], 'a new one is noticed');
-  for (const name of [...listed, ...NOT_AN_ACCOUNT]) assert.ok(tables.some(([table]) => table === name), name);
+  const tables = () => s.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name), missing = () => tables().filter(name => !listed.includes(name));
+  assert.deepEqual(missing(), [], 'add the table to a list in server/records.ts'); assert.deepEqual(listed.filter(name => !tables().includes(name)), []);
+  // Whatever its column is called, and whether or not db/schema.ts knows it.
+  s.sql.exec('CREATE TABLE club (id TEXT PRIMARY KEY, member_id TEXT REFERENCES users(id)); CREATE TABLE note (id TEXT PRIMARY KEY)'); assert.deepEqual(missing(), ['club', 'note']);
+  for (const [name, why] of Object.entries(records.NOTHING_OF_AN_ACCOUNT)) assert.ok(why.length > 8 && why.length < 90, name);
+  // A table of that list that gets an account's column later belongs in another one.
+  const accounts = Object.keys(records.NOTHING_OF_AN_ACCOUNT).flatMap(name => s.sql.prepare(`PRAGMA table_info(${name})`).all().filter(c => ['owner', 'account', 'user_id', 'page_id'].includes(c.name)).map(c => `${name}.${c.name}`));
+  assert.deepEqual(accounts, ['fleet_operators.user_id'], 'which nothing fills yet');
   assert.throws(() => records.object(Object.fromEntries(Array.from({length: 17}, (_, i) => ['c' + i, 'x']))), /16/, 'D1 allows 32 arguments');
 });
 

@@ -7,13 +7,15 @@ import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {assessmentUntilTicked, requireTerms, termsAccepted, untilTicked} from '../terms.ts';
-import {deleteTrip, STAYS, TERMS_NOW} from '../records.ts';
+import {deleteTrip, lateEvent, STAYS, TERMS_NOW} from '../records.ts';
 import {TRIP_TERMS} from '../../web/trip-page-terms.ts';
 import type {AppEnv} from '../env.ts';
 import type {AlertEventRow, TripRow} from '../types.ts';
 
 export const trips = new Hono<AppEnv>();
 const ACTIVE_TRIP_LIMIT = 20;
+/** 409 to a deletion that leaves a record and doesn't say `confirmed: true`. The app asks then; an older page shows the words. */
+export const RECORD_STAYS = {error: 'A record of this stays. Reload this page to read what stays, then delete again.', record_stays: true};
 export const RETIRED_AREA = "This trip's area is no longer offered; its plan cannot be changed. Save a new trip.";
 // Rows store the planner fields as JSON text; clients get them parsed.
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
@@ -68,11 +70,11 @@ trips.patch('/api/trips', async c => {
 });
 trips.delete('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
-  const {id} = await body(c.req.raw); if (typeof id !== 'string' || !id || id.length > 64) throw new ClientError('trip id required');
+  const {id, confirmed} = await body(c.req.raw); if (typeof id !== 'string' || !id || id.length > 64) throw new ClientError('trip id required');
   // Removing a trip that is still ahead stops its watch: that leaves the message the owner is told from. What stays of the trip itself: server/records.ts.
   const row = await d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner).first<TripRow>();
   const stopped = row ? await stoppedRecord(c.env, row, Date.now()) : null;
-  await deleteTrip(d, owner, id, stopped); return json({deleted: true});
+  return await deleteTrip(d, owner, id, stopped, confirmed === true) ? json({deleted: true}) : json(RECORD_STAYS, 409);
 });
 trips.post('/api/events/ack', async c => {
   const owner = c.var.owner, d = db(c.env);
@@ -83,9 +85,10 @@ trips.post('/api/events/ack', async c => {
   // A repeated ack writes nothing; a first ack keeps any earlier delivery time.
   if (event.status === 'read') return json({read: true});
   const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=?').bind('read', at, id, owner);
-  if (!['final', 'missed-final'].includes(event.kind)) await read.run();
+  const late = lateEvent(d, event, 'read', at);
+  if (!['final', 'missed-final'].includes(event.kind)) await d.batch([read, late]);
   // Read is told: the next check compares with these words. A day-before message that was later reported as missed no longer has them; the report does.
-  else await d.batch([read, d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(at, event.trip_id, owner),
+  else await d.batch([read, late, d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=?').bind(at, event.trip_id, owner),
     d.prepare('UPDATE trips SET ' + TOLD + " WHERE id=? AND owner=? AND (?='missed-final' OR NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=trips.id AND kind='missed-final'))").bind(event.trip_id, owner, event.kind)]);
   return json({read: true});
 });

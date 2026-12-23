@@ -36,7 +36,7 @@ test('private API denies anonymous access, enforces owner isolation and supports
   await worker.fetch(request('trips',{owner:'bob',method:'DELETE',body:{id}}),env);assert.ok(sql.prepare('SELECT id FROM trips').get());
   await worker.fetch(request('comfort',{owner:'alice',method:'POST',body:{region:'morro-bay',rating:8,phase:'fishing',point:'north',wind:4,sea:2}}),env);
   const exported=await(await worker.fetch(request('privacy',{owner:'alice'}),env)).json();assert.equal(exported.trips.length,1);assert.equal(exported.feedback.length,1);
-  await worker.fetch(request('privacy',{owner:'alice',method:'DELETE',body:{}}),env);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM comfort_feedback').get().n,0);
+  await worker.fetch(request('privacy',{owner:'alice',method:'DELETE',body:{confirmed:true}}),env);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM comfort_feedback').get().n,0);
   assert.equal((await worker.fetch(request('jobs/check',{method:'POST',body:{}}),env)).status,401);
   sql.close();
 });

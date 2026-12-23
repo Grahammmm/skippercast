@@ -6,13 +6,15 @@
 //
 // While its trip is in the owner's list a record stays where it is. Once the trip or the account is deleted it moves to `kept_records`, which no
 // page, count or job reads: only this file, the owner's own export, and the admin's incident hold, which looks a trip id up there. The boat's
-// name, notes, private spots, the trip page's id and the push address or its hash never move.
+// name, notes, private spots, the trip page's id and the push address or its hash never move. The trip's own number does: a claim or a hold needs it, and
+// only the person has it, from his export. An attempt at a message that is tried again is kept there at once (keepAttempt), while its trip is in the list.
 //
-// A NEW TABLE with a trip's id or an account's id goes in one of these lists, or tests/test_records.mjs fails:
+// EVERY NEW TABLE goes in one of these lists, or tests/test_records.mjs fails:
 //   TRIP_RECORDS       what we told somebody about a trip (K-08's trip_message goes here: one entry, and the cleanup, both deletions and the
 //                      export follow; `at` has to be an ISO time)
 //   ACCOUNT_RECORDS    proof about the account, kept four years after it closes (K-13's consents and STOPs)
-//   GOES_WITH_ACCOUNT  everything else that is somebody's
+//   GOES_WITH_ACCOUNT  everything else that is somebody's. Its INSERT asks in the same statement whether the account is still there (THERE)
+//   NOTHING_OF_AN_ACCOUNT  the rest, each with the reason
 import {forgetEmail} from './email-sign-in.ts';
 
 type Statement=D1PreparedStatement;
@@ -22,19 +24,36 @@ type Statement=D1PreparedStatement;
  */
 interface TripRecord {table:string;from:string;trip:string;owner:string;at:string;keep:Record<string,string>;proves?:string}
 const plain=(...columns:string[]):Record<string,string>=>Object.fromEntries(columns.map(c=>[c,'x.'+c]));
-/** SQL: a message without the boat's name (server/alert-policy.ts alertMessage writes it). x is alert_events. */
-const NAMELESS="COALESCE((SELECT replace(x.message,'Boat: '||b.boat_name||' · ','Boat: saved boat · ') FROM trips b WHERE b.id=x.trip_id AND b.boat_name<>''),x.message)";
+/**
+ * SQL: a message without the boat's name, whatever it was when the message was written. x is alert_events. The name can hold anything but a line break, also our own
+ * separator, so it is everything between "Boat: " and the last " ·" of that line (server/alert-policy.ts alertMessage); a line without one goes whole.
+ */
+const NAMELESS=`(SELECT CASE WHEN p=0 THEN substr(w,2) ELSE substr(substr(w,1,p)||'Boat: saved boat'||CASE WHEN instr(line,' ·')=0 THEN '' ELSE ' ·'||substr(line,length(rtrim(line,replace(line,'·','')))+1) END||substr(w,p+1+length(line)),2) END`
+  +` FROM (SELECT w,p,substr(w,p+1,instr(substr(w,p+1)||char(10),char(10))-1) AS line FROM (SELECT char(10)||x.message AS w,instr(char(10)||x.message,char(10)||'Boat: ') AS p)))`;
 /** In this order they are copied, and in the reverse order deleted: a row that hangs on another comes after it. */
 export const TRIP_RECORDS:readonly TripRecord[]=[
   {table:'alert_events',from:'alert_events x',trip:'x.trip_id',owner:'x.owner',at:'x.created_at',keep:{...plain('id','kind'),message:NAMELESS,...plain('created_at','status','delivered_at')},proves:"x.kind<>'stopped'"},
   // Not its id and not the subscription's: both are made from the push address.
   {table:'delivery_receipts',from:'delivery_receipts x JOIN alert_events e ON e.id=x.event_id',trip:'e.trip_id',owner:'e.owner',at:'e.created_at',keep:plain('event_id','status','attempt_at','http_status')},
 ];
-/** They stay in their own table under the closed account's random id; `closed` is when it closed. */
+/** They stay in their own table under the closed account's random id; `closed` is the day it closed. Not the time: that could lead back to the person. */
 export const ACCOUNT_RECORDS:readonly {table:string;account:string;closed:string}[]=[{table:'terms_acceptance',account:'account',closed:'closed_at'}];
 /** Table to its column with the account's id. Gone at once when the account is deleted. */
 export const GOES_WITH_ACCOUNT:Readonly<Record<string,string>>={subscriptions:'owner',comfort_feedback:'owner',catch_log:'owner',saved_spots:'owner',
   email_links:'user_id',account_email:'user_id',passkeys:'user_id',sessions:'user_id',auth_challenges:'user_id',users:'id'};
+/** SQL: the account whose id is bound is still there. In the INSERT itself: a request that began before the account was deleted may write after it. */
+export const THERE='EXISTS (SELECT 1 FROM users WHERE id=?)';
+/** Table to why no deletion of an account has to touch it. */
+export const NOTHING_OF_AN_ACCOUNT:Readonly<Record<string,string>>={
+  request_limits:'counters under a hash of caller and time; gone within two days',job_state:'the state of our own jobs',bar_reports:"the Coast Guard's public reports",
+  ...Object.fromEntries(['contacts','boats','crew','messages','media','reports','report_edits','trip_outcomes'].map(name=>['advisor_'+name,'people who text or chat, without an account; FORGET ME deletes theirs'])),
+  ...Object.fromEntries(['reviews','review_events','rules','posts'].map(name=>['advisor_'+name,'our own work on the advisor, with the id of the admin who decided'])),
+  advisor_daily_answers:'one public answer per port and day',advisor_post_stats:'numbers of our own posts',
+  ...Object.fromEntries(['operators','vessels','vessel_facts','aliases','offerings','departures','changes'].map(name=>['fleet_'+name,'charter businesses and their boats, from public sources'])),
+  ...Object.fromEntries(['ais_watch','trips','segments','events','aggregates','trip_reports'].map(name=>['fleet_'+name,'charter boats as public AIS shows them; no trip of an account'])),
+  ...Object.fromEntries(['reviews','outreach','segment_labels'].map(name=>['fleet_'+name,'our own work on the fleet, with the id of the admin who did it'])),
+  ...Object.fromEntries(['link_clicks','runs','ais_hours'].map(name=>['fleet_'+name,'counts, nobody named'])),
+};
 /** Handled by name below. */
 export const OWN_RULES:readonly string[]=['trips','kept_records','incident_holds'];
 
@@ -55,36 +74,66 @@ const HELD=(trip:string,account:string)=>`EXISTS (SELECT 1 FROM incident_holds h
 const CHECKED=(t:string)=>`(${[`${t}.last_assessment IS NOT NULL`,`${t}.page_kept IS NOT NULL`,`${t}.final_delivered_at IS NOT NULL`,
   ...TRIP_RECORDS.filter(r=>r.proves).map(r=>`EXISTS (SELECT 1 FROM ${r.from} WHERE ${r.owner}=${t}.owner AND ${r.trip}=${t}.id AND ${r.proves})`)].join(' OR ')})`;
 const RECORD=(t:string)=>`(${t}.terms_version IS NOT NULL AND ${CHECKED(t)})`;
-/** SQL: deleting this trip leaves its record. The app says so before (GET /api/trips). */
+/** SQL: deleting this trip leaves its record. The app says so before (GET /api/trips), and the deletion wants it confirmed. */
 export const STAYS=(t:string)=>`(${RECORD(t)} OR ${HELD(t+'.id',t+'.owner')})`;
 /** SQL: the terms the owner of this row of `trips` had ticked, for whatever saves or changes a trip. A fact once written stays. */
 export const TERMS_NOW='COALESCE((SELECT a.version FROM terms_acceptance a WHERE a.account=trips.owner ORDER BY a.accepted_at DESC LIMIT 1),terms_version)';
 
 const NEW_ID='lower(hex(randomblob(16)))';
+const KEEP_UNTIL=(t:string)=>`date(${t}.date,CASE WHEN ${RECORD(t)} THEN '+4 years' ELSE '+90 days' END)`;
 const kept=(trip:string)=>`(SELECT k.keep_until FROM kept_records k WHERE k.source='trips' AND k.trip_id=${trip})`;
 /** Copies what stays of one trip, or of all the owner's, to kept_records under `account`. Before anything of them is deleted. */
 function keepTrips(d:D1Database,owner:string,account:string,trip:string|null):Statement[]{
   const one=(id:string)=>trip===null?'':` AND ${id}=?`,ids=trip===null?[]:[trip];
   return [d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},?,t.id,'trips',json_object('trip',json(${FACTS('t')}),'checks',json(${CHECKS('t')})),`
-      +`date(t.date,CASE WHEN ${RECORD('t')} THEN '+4 years' ELSE '+90 days' END) FROM trips t WHERE t.owner=?${one('t.id')} AND ${STAYS('t')}`).bind(account,owner,...ids),
+      +`${KEEP_UNTIL('t')} FROM trips t WHERE t.owner=?${one('t.id')} AND ${STAYS('t')}`).bind(account,owner,...ids),
     ...TRIP_RECORDS.map(r=>d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},?,${r.trip},'${r.table}',${object(r.keep)},COALESCE(${kept(r.trip)},date(${r.at},'+90 days'))`
-      +` FROM ${r.from} WHERE ${r.owner}=?${one(r.trip)} AND (${kept(r.trip)} IS NOT NULL OR ${HELD(r.trip,r.owner)})`).bind(account,owner,...ids))];
+      +` FROM ${r.from} WHERE ${r.owner}=?${one(r.trip)} AND (${kept(r.trip)} IS NOT NULL OR ${HELD(r.trip,r.owner)})`).bind(account,owner,...ids)),
+    // Earlier attempts at its messages (keepAttempt) stay or go with the trip.
+    d.prepare(`DELETE FROM kept_records WHERE account=?${one('trip_id')} AND EXISTS (SELECT 1 FROM trips t WHERE t.id=kept_records.trip_id AND NOT ${STAYS('t')})`).bind(owner,...ids),
+    d.prepare(`UPDATE kept_records AS x SET keep_until=${kept('x.trip_id')} WHERE x.account=?${one('x.trip_id')} AND EXISTS (SELECT 1 FROM trips t WHERE t.id=x.trip_id)`).bind(owner,...ids)];
 }
+/** A failed message is about to be tried again with new words and a new time (server/trips.ts reopen): the message as it was and its receipts, if the trip's record stays. In the same batch, before. `when`: SQL, that will happen. */
+export const keepAttempt=(d:D1Database,event:string,when:string,...bound:string[]):Statement[]=>([['alert_events','x.id'],['delivery_receipts','x.event_id']] as const).map(([table,id])=>{
+  const r=TRIP_RECORDS.find(record=>record.table===table)!;
+  return d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},t.owner,t.id,'${table}',${object(r.keep)},${KEEP_UNTIL('t')} FROM ${r.from} JOIN trips t ON t.id=${r.trip} AND t.owner=${r.owner} WHERE ${id}=? AND ${STAYS('t')} AND ${when}`).bind(event,...bound);
+});
+/**
+ * An answer that comes back after its trip or account was deleted goes into the kept record. After the write to the original or in one batch with it, and only if that is gone.
+ * Nothing made from the push address: the attempt is found by its message and its time, and of two alike it doesn't matter which one.
+ */
+export const lateReceipt=(d:D1Database,receipt:string,event:{id:string;trip_id:string},attemptAt:string,status:string,httpStatus:number|null):Statement=>
+  d.prepare("UPDATE kept_records SET body=json_set(body,'$.status',?,'$.http_status',?) WHERE rowid=(SELECT rowid FROM kept_records WHERE trip_id=? AND source='delivery_receipts' AND json_extract(body,'$.event_id')=? AND json_extract(body,'$.attempt_at')=? AND json_extract(body,'$.status')='sending' LIMIT 1) AND NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE id=?)")
+    .bind(status,httpStatus,event.trip_id,event.id,attemptAt,receipt);
+export const lateEvent=(d:D1Database,event:{id:string;trip_id:string;created_at:string},status:'delivered'|'read',at:string):Statement=>
+  d.prepare("UPDATE kept_records SET body=json_set(body,'$.status',?,'$.delivered_at',COALESCE(json_extract(body,'$.delivered_at'),?)) WHERE trip_id=? AND source='alert_events' AND json_extract(body,'$.id')=? AND json_extract(body,'$.created_at')=? AND (json_extract(body,'$.status') NOT IN ('read','held','delivered') OR ?='read') AND NOT EXISTS (SELECT 1 FROM alert_events WHERE id=?)")
+    .bind(status,at,event.trip_id,event.id,event.created_at,status,event.id);
 const dropRecords=(d:D1Database,owner:string,trip:string|null):Statement[]=>[...TRIP_RECORDS].reverse().map(r=>
   d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.owner}=?${trip===null?'':` AND ${r.trip}=?`})`).bind(owner,...trip===null?[]:[trip]));
 
+/** False, and nothing is deleted: something stays (`leaves`, SQL) and he hasn't confirmed it. The app then asks him (web/app/TripAlerts.tsx). */
+async function unlessItStays(d:D1Database,confirmed:boolean,leaves:string,bound:string[],change:Statement[]):Promise<boolean>{
+  if(confirmed){await d.batch(change);return true;}
+  const stays=()=>d.prepare(`SELECT 1 AS x WHERE ${leaves}`).bind(...bound).first();
+  if(await stays())return false;
+  // Again in the transaction: the trip may be checked at this moment. json() of what isn't JSON is an error, and that undoes the batch.
+  try{await d.batch([d.prepare(`SELECT CASE WHEN ${leaves} THEN json('a record stays') END`).bind(...bound),...change]);return true;}
+  catch(error){if(await stays())return false;throw error;}
+}
 /**
  * One trip leaves its owner's list and its watch ends. Checked: its record stays. Never checked: nothing stays. `stopped`: the message that the watch
- * ended (server/trip-page.ts), written after the older ones went; it waits in alert_events to be sent, and the cleanup moves it to the record.
+ * ended (server/trip-page.ts), written after the older ones went; it waits in alert_events to be sent, and the cleanup, a second
+ * deletion or the account's moves it to the record.
  */
-export const deleteTrip=(d:D1Database,owner:string,trip:string,stopped:Statement|null):Promise<unknown>=>d.batch([...keepTrips(d,owner,owner,trip),...dropRecords(d,owner,trip),...stopped?[stopped]:[],
+export const deleteTrip=(d:D1Database,owner:string,trip:string,stopped:Statement|null,confirmed:boolean):Promise<boolean>=>unlessItStays(d,confirmed,`EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.owner=? AND ${STAYS('t')})`,[trip,owner],[...keepTrips(d,owner,owner,trip),...dropRecords(d,owner,trip),...stopped?[stopped]:[],
   d.prepare('UPDATE catch_log SET trip_id=NULL WHERE trip_id=? AND owner=?').bind(trip,owner),d.prepare('DELETE FROM trips WHERE id=? AND owner=?').bind(trip,owner)]);
 
 /** The account closes, in one transaction: what stays goes under one random id, the same in every table and written nowhere beside the account's own. */
-export function deleteAccount(d:D1Database,owner:string):Promise<unknown>{
-  const closed='closed-'+crypto.randomUUID(),at=new Date().toISOString();
-  return d.batch([...keepTrips(d,owner,closed,null),d.prepare('UPDATE kept_records SET account=? WHERE account=?').bind(closed,owner),
-    ...ACCOUNT_RECORDS.map(r=>d.prepare(`UPDATE ${r.table} SET ${r.account}=?,${r.closed}=? WHERE ${r.account}=?`).bind(closed,at,owner)),
+export function deleteAccount(d:D1Database,owner:string,confirmed:boolean):Promise<boolean>{
+  const closed='closed-'+crypto.randomUUID(),day=new Date().toISOString().slice(0,10);
+  const leaves=[`trips t WHERE t.owner=? AND ${STAYS('t')}`,'kept_records WHERE account=?','incident_holds WHERE account=? AND lifted_at IS NULL',...ACCOUNT_RECORDS.map(r=>`${r.table} WHERE ${r.account}=?`)];
+  return unlessItStays(d,confirmed,leaves.map(from=>`EXISTS (SELECT 1 FROM ${from})`).join(' OR '),leaves.map(()=>owner),[...keepTrips(d,owner,closed,null),d.prepare('UPDATE kept_records SET account=? WHERE account=?').bind(closed,owner),
+    ...ACCOUNT_RECORDS.map(r=>d.prepare(`UPDATE ${r.table} SET ${r.account}=?,${r.closed}=? WHERE ${r.account}=?`).bind(closed,day,owner)),
     d.prepare('UPDATE incident_holds SET account=? WHERE account=?').bind(closed,owner),
     ...dropRecords(d,owner,null),d.prepare('DELETE FROM trips WHERE owner=?').bind(owner),
     ...forgetEmail(d,owner),...Object.entries(GOES_WITH_ACCOUNT).map(([table,column])=>d.prepare(`DELETE FROM ${table} WHERE ${column}=?`).bind(owner))]);
@@ -99,7 +148,7 @@ export function pruneRecords(d:D1Database,now:number):Statement[]{
   // What isn't a record goes after 90 days as before: the boat's name, the private spots with their notes, the legs and the exports.
   const bare="CASE WHEN json_valid(plan) AND json_extract(plan,'$.window') IS NOT NULL THEN json_object('spots',json('[]'),'legs',json('[]'),'window',json(json_extract(plan,'$.window')),'exports',json('[]')) END";
   return [
-    d.prepare(`UPDATE alert_events AS x SET message=${NAMELESS} WHERE x.trip_id IN (SELECT t.id FROM trips t WHERE t.boat_name<>'' AND t.date<? AND NOT ${HELD('t.id','t.owner')})`).bind(day),
+    d.prepare(`UPDATE alert_events AS x SET message=${NAMELESS} WHERE x.trip_id IN (SELECT t.id FROM trips t WHERE t.date<? AND NOT ${HELD('t.id','t.owner')}) AND x.message<>${NAMELESS}`).bind(day),
     d.prepare(`UPDATE trips SET boat_name=NULL,plan=${bare} WHERE date<? AND (boat_name IS NOT NULL OR plan IS NOT ${bare}) AND NOT ${HELD('trips.id','trips.owner')}`).bind(day),
     // A message that came after its trip was deleted (the one that its watch ended) joins the trip's record.
     ...TRIP_RECORDS.map(r=>d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},${r.owner},${r.trip},'${r.table}',${object(r.keep)},${kept(r.trip)}`
@@ -107,17 +156,19 @@ export function pruneRecords(d:D1Database,now:number):Statement[]{
     ...[...TRIP_RECORDS].reverse().map(r=>d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.at}<? AND NOT ${HELD(r.trip,r.owner)}`
       +` AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=${r.trip} AND ${young('t')}))`).bind(cutoff,today)),
     d.prepare(`UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND ${over('trips')})`).bind(day,today),
+    // Earlier attempts at a message of a trip that is still in the list go with the trip.
+    d.prepare(`DELETE FROM kept_records WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=kept_records.trip_id AND ${over('trips')})`).bind(day,today),
     d.prepare(`DELETE FROM trips WHERE ${over('trips')}`).bind(day,today),
-    d.prepare(`DELETE FROM kept_records WHERE keep_until<? AND NOT ${HELD('kept_records.trip_id','kept_records.account')}`).bind(today),
+    d.prepare(`DELETE FROM kept_records WHERE keep_until<? AND NOT ${HELD('kept_records.trip_id','kept_records.account')} AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=kept_records.trip_id)`).bind(today),
     // Proof about a closed account also waits for a hold on one of its trips.
-    ...ACCOUNT_RECORDS.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString())),
+    ...ACCOUNT_RECORDS.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString().slice(0,10))),
     // A lifted hold goes with the last thing it was about.
     d.prepare('DELETE FROM incident_holds WHERE lifted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trips WHERE id=trip_id) AND NOT EXISTS (SELECT 1 FROM kept_records k WHERE k.trip_id=incident_holds.trip_id OR k.account=incident_holds.account)'
       +ACCOUNT_RECORDS.map(r=>` AND NOT EXISTS (SELECT 1 FROM ${r.table} WHERE ${r.table}.${r.account}=incident_holds.account)`).join('')+' AND NOT EXISTS (SELECT 1 FROM users WHERE users.id=incident_holds.account)'),
   ];
 }
 
-/** What the owner's export adds: the receipts of the trips in his list, and the records of trips he deleted. */
+/** What the owner's export adds: the receipts of the trips in his list, the records of trips he deleted, and earlier attempts at messages. */
 export async function exportRecords(d:D1Database,owner:string){
   const receipts=TRIP_RECORDS.find(r=>r.table==='delivery_receipts')!;
   return {receipts:(await d.prepare(`SELECT ${Object.entries(receipts.keep).map(([name,sql])=>`${sql} AS ${name}`).join(',')} FROM ${receipts.from} WHERE ${receipts.owner}=? ORDER BY x.attempt_at`).bind(owner).all()).results,

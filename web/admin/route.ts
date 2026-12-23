@@ -62,12 +62,12 @@ export function navOf(view: RouteView): AdminView | FleetView {
   return detailOf(view)?.nav ?? view as AdminView | FleetView;
 }
 
-/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers). */
-export interface AdminFlags {advisor: boolean; fleet: boolean}
+/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers); with both off, holds (the incident holds' API answers). */
+export interface AdminFlags {advisor: boolean; fleet: boolean; holds?: boolean}
 
-/** The nav entries the flags allow: the advisor's views, then the fleet's. */
+/** The nav entries the flags allow: the advisor's views, then the fleet's. The incident holds are there for every admin. */
 export const visibleViews = (flags: AdminFlags): (AdminView | FleetView)[] =>
-  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : [])];
+  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : []), ...(!flags.advisor && (flags.fleet || flags.holds) ? ['holds' as const] : [])];
 
 /** The route to render: the hash's own when its feature is on, else the first view the flags allow, or null when none is. */
 export function shownRoute(route: Route, flags: AdminFlags): Route | null {

@@ -1286,7 +1286,7 @@ export async function openAccount(options = {}) {
     $('#account-delete').addEventListener('click', async event => {
       if (!await confirmInPage(event.currentTarget, t('account.del.confirm'), t('account.del.yes'), t)) return;
       downloads.leave();
-      try { await api('privacy', {method: 'DELETE', body: {}}); status(t('account.del.done')); finish(); } catch (error) { downloads.stay(); csvDownload.restore(); status(passkeyMessage(error, t)); }
+      try { await api('privacy', {method: 'DELETE', body: {confirmed: true}}); status(t('account.del.done')); finish(); } catch (error) { downloads.stay(); csvDownload.restore(); status(passkeyMessage(error, t)); }
     });
     for (const button of body.querySelectorAll('[data-remove-passkey]')) button.addEventListener('click', async () => {
       if (!await confirmInPage(button, t('account.pk.confirm'), t('account.pk.confirmYes'), t)) return;

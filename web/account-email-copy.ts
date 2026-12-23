@@ -23,12 +23,12 @@ const en = {
     has: (address: string) => `You can sign in with ${address}.`,
     change: 'To change it, enter the new address. It counts once you use its link.',
     addButton: 'Email me a link to this address',
-    kept: 'Two records stay, under a random number and without your name or address. What we told you about each trip we checked, if you saved or changed it after accepting the terms, stays for four years after the trip, or longer if there was an accident. That you accepted the terms, and when, stays for four years from today.',
+    kept: 'Two records stay, under a random number and without your name or address. What we told you about each trip we checked, if you saved or changed it after accepting the terms, stays for four years after the trip. That you accepted the terms, and when, stays for four years from today. After an accident we may keep these, and our record of any trip, for longer.',
   },
   /** Asked before a trip is deleted whose record stays (server/records.ts). */
   record: {
     ask: 'Delete this trip from your list?',
-    stays: 'Our record of what we told you about it stays for four years after the trip, or longer if there was an accident.',
+    stays: 'Our record of what we told you about it stays for four years after the trip, or as long as needed after an accident.',
   },
   terms: {
     head: 'Accept the terms first',
@@ -63,11 +63,11 @@ const es: EmailCopy = {
     has: address => `Puedes iniciar sesión con ${address}.`,
     change: 'Para cambiarla, escribe la dirección nueva. Cuenta cuando uses su enlace.',
     addButton: 'Enviarme un enlace a esta dirección',
-    kept: 'Quedan dos registros, con un número al azar y sin tu nombre ni tu dirección. Lo que te dijimos de cada viaje que revisamos, si lo guardaste o cambiaste después de aceptar los términos, queda guardado cuatro años después del viaje, o más si hubo un accidente. Que aceptaste los términos, y cuándo, queda guardado cuatro años desde hoy.',
+    kept: 'Quedan dos registros, con un número al azar y sin tu nombre ni tu dirección. Lo que te dijimos de cada viaje que revisamos, si lo guardaste o cambiaste después de aceptar los términos, queda guardado cuatro años después del viaje. Que aceptaste los términos, y cuándo, queda guardado cuatro años desde hoy. Después de un accidente podemos guardar estos registros, y el de cualquier viaje, más tiempo.',
   },
   record: {
     ask: '¿Eliminar este viaje de tu lista?',
-    stays: 'Nuestro registro de lo que te dijimos sobre él queda guardado cuatro años después del viaje, o más si hubo un accidente.',
+    stays: 'Nuestro registro de lo que te dijimos sobre él queda guardado cuatro años después del viaje, o el tiempo que haga falta tras un accidente.',
   },
   terms: {
     head: 'Acepta primero los términos',

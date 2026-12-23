@@ -4,7 +4,8 @@
 // Origin of every mutation and the request budget); the admin page routes call
 // adminUser directly. Anyone else, and everyone while both TEXT_ADVISOR_ENABLED
 // and FLEET_ENABLED are off, gets the same 404 as a path that does not exist, so
-// the admin's existence is never confirmed to a non-admin. Each feature's admin
+// the admin's existence is never confirmed to a non-admin. The incident holds (K-10) are no part of either
+// feature: they and the page they are on open for an admin whatever the flags say. Each feature's admin
 // routes keep their own flag check (routes/admin.ts, routes/fleet.ts). The role
 // is set only by scripts/advisor/grant-admin.mjs.
 import type {Context, MiddlewareHandler} from 'hono';
@@ -19,16 +20,17 @@ export async function isAdminUser(db: D1Database | undefined, id: string | null 
   return (await db.prepare('SELECT role FROM users WHERE id=?').bind(id).first<{role: string | null}>())?.role === 'admin';
 }
 
-/** The signed-in admin's users.id, or null (not signed in, not an admin, or both the advisor and the fleet are off). */
-export async function adminUser(c: Context<AppEnv>): Promise<string | null> {
-  if (!advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled) return null;
+/** The signed-in admin's users.id, or null (not signed in, not an admin, or both the advisor and the fleet are off, unless `holds`: the page and the API of the incident holds). */
+export async function adminUser(c: Context<AppEnv>, holds = false): Promise<string | null> {
+  if (!holds && !advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled) return null;
   const id = c.var.owner || (await c.var.identify())?.id || null;
   return await isAdminUser(c.env.DB, id) ? id : null;
 }
 
 export const NOT_FOUND = (): Response => json({error: 'Not found'}, 404);
 
+export const HOLDS = /^\/api\/admin\/holds(?:\/|$)/;
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!await adminUser(c)) return NOT_FOUND();
+  if (!await adminUser(c, HOLDS.test(c.var.path))) return NOT_FOUND();
   await next();
 };

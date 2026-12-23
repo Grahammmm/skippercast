@@ -78,7 +78,7 @@ test('the account export holds both rows with their coordinates, and deleting th
   const out = await (await call(env, '/api/privacy', {owner: 'alice'})).json();
   assert.deepEqual(out.catch_log.map(e => [e.outcome, e.count, e.lat, e.lon]), [['fish', 3, 35.123456789, -120.987654321], ['blank', 0, 35.5, -121.25]]);
   assert.ok(!JSON.stringify(out).includes('LOGNOTE-bob'), "bob's row is not in alice's export");
-  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {}})).status, 200);
+  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {confirmed: true}})).status, 200);
   assert.equal(logCount(sql, 'alice'), 0);
   assert.equal(logCount(sql, 'bob'), 1, "bob's log is untouched");
   sql.close();
