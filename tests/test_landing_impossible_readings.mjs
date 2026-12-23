@@ -25,7 +25,7 @@ test('healthy and strong readings show', () => {
 });
 
 test('an impossible buoy value is a missing reading, never a number', () => {
-  for (const [id, change] of [['wind', {WSPD: 999}], ['wind', {WSPD: -7}], ['swell', {SwH: 99}], ['swell', {SwH: -7}], ['water', {WTMP: 99}], ['water', {WTMP: -40}]]) {
+  for (const [id, change] of [['wind', {WSPD: 999}], ['wind', {WSPD: -7}], ['swell', {SwH: 99}], ['swell', {SwH: -7}], ['water', {WTMP: 99}], ['water', {WTMP: 45}], ['water', {WTMP: -40}]]) {
     const r = read(change)[id];
     assert.deepEqual([r.reading, r.unit, r.stale], ['No reading', undefined, true], JSON.stringify(change));
     // The same station's last possible value stands, with its own age.
@@ -45,6 +45,7 @@ test('an impossible water level is a missing reading and gives no trend', () => 
   const at = min => ago(min).slice(0, 16).replace('T', ' '), gauge = (...values) => tideReading({data: values.map((v, i) => ({t: at(12 + (values.length - 1 - i) * 60), v}))}, '9412110', 'Port San Luis', NOW, undefined, 'en', {wind: 'kt', height: 'ft', temp: 'F'});
   assert.deepEqual([gauge('3.0', '3.6').reading, gauge('3.0', '3.6').detail], ['3.6', 'rising']);
   assert.equal(gauge('-1.8').reading, '-1.8', 'a minus tide is a reading');
-  for (const v of ['196.0', '-99.9', '-999']) assert.deepEqual([gauge(v).reading, gauge(v).unit, gauge(v).detail, gauge(v).stale], ['No reading', undefined, undefined, true], v);
+  assert.deepEqual([gauge('29.9').reading, gauge('-29.9').reading], ['29.9', '-29.9']);
+  for (const v of ['30.0', '-30.0', '196.0', '-99.9', '-999']) assert.deepEqual([gauge(v).reading, gauge(v).unit, gauge(v).detail, gauge(v).stale], ['No reading', undefined, undefined, true], v);
   assert.deepEqual([gauge('3.0', '196.0').reading, gauge('3.0', '196.0').detail], ['3.0', undefined]);
 });

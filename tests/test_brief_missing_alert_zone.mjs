@@ -45,6 +45,18 @@ test('a feed that leaves out one zone says the alert check is missing and names 
   }
 });
 
+test('a zone entry that is not an alert check counts as missing, beside a quiet zone that was read', async () => {
+  const [zone, quiet] = ZONES, {kind, ...noKind} = feedWithout().sources[`alerts-${zone}`];
+  assert.equal(kind, 'advisory');
+  for (const broken of [noKind, {...noKind, kind: 'forecast'}, {}, [], 'ok', 1]) {
+    const feed = feedWithout();
+    feed.sources[`alerts-${zone}`] = broken;
+    const b = await brief(feed), label = JSON.stringify(broken);
+    assert.ok(b.missing.includes(UNCHECKED), label);
+    assert.ok(b.gaps.some(g => g.text.includes(zone)) && !b.gaps.some(g => g.text.includes(quiet)), `only ${zone} is named: ${label} ${JSON.stringify(b.gaps)}`);
+  }
+});
+
 test('an alert in the zone that was read still shows beside the missing one', async () => {
   const [read, gone] = ZONES, feed = feedWithout(gone);
   feed.sources[`alerts-${read}`].data.alerts = [{id: 'g', event: 'Gale Warning', headline: 'Gale Warning', onset: '2026-10-08T18:00:00Z', ends: '2026-10-09T18:00:00Z'}];

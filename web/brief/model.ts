@@ -321,12 +321,12 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
 }
 
 /**
- * The feed with a 'missing' alert check for each of the region's marine zones it leaves out (duet-hermes #591). The collector writes
- * one entry per zone, "missing" when it could not read it; a feed that simply lacks the entry read as checked, with no alerts. A feed
- * with no alert check at all stays as it is: the brief already says the check is missing.
+ * The feed with a 'missing' alert check for each of the region's marine zones it leaves out, or whose entry is not an alert check
+ * (duet-hermes #591). The collector writes one entry per zone, "missing" when it could not read it; a feed that simply lacks the entry
+ * read as checked, with no alerts. A feed with no alert check at all stays as it is: the brief already says the check is missing.
  */
 export function withAlertZones(feed: RegionalDailyFeed, zones: readonly string[] = []): RegionalDailyFeed {
-  const checks = Object.values(feed.sources).filter(item => item?.kind === 'advisory'), absent = zones.filter(zone => !feed.sources[`alerts-${zone}`]);
+  const checks = Object.values(feed.sources).filter(item => item?.kind === 'advisory'), absent = zones.filter(zone => feed.sources[`alerts-${zone}`]?.kind !== 'advisory');
   if (!checks.length || !absent.length) return feed;
   const missing = absent.map((zone): [string, RegionalSource] => [`alerts-${zone}`, {id: `alerts-${zone}`, name: `NWS ${zone} advisories`, kind: 'advisory',
     url: `https://api.weather.gov/alerts/active/zone/${zone}`, checked_at: checks[0]!.checked_at, status: 'missing'}]);
