@@ -127,7 +127,7 @@ test('trip alert policy: within limits through 36 h, unverified past it or ahead
   ladder('trip alert policy', age => policy(policyIntel(age)).status, LIMIT(36 * H, 'within limits', 'within limits', 'unverified'), 'within limits');
   assert.deepEqual([3 * H - 1, 3 * H, 3 * H + 1, -2 * H].map(completed => policy(policyIntel(H, {completed})).status), ['within limits', 'within limits', 'unverified', 'unverified'], 'feed completed_at');
   // A cached feed rebuilt now still flags the old runs.
-  assert.ok(policy(policyIntel(40 * H, {completed: 0})).issues.includes('gfs_global is unavailable or stale'));
+  assert.ok(policy(policyIntel(40 * H, {completed: 0})).issues.includes('No wind, gust, sea forecast from either model for part of the trip'));
 });
 
 test('text advisor: comfortable through 18 h, held at unknown to 36 h, unavailable after and for a run dated ahead', async () => {

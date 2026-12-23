@@ -205,7 +205,7 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `ADVISOR_PUBLIC_BASE` | `https://skippercast.com` | Base for links in replies and for Meta-fetchable media URLs. |
 | `ADVISOR_REGION_DEFAULT` | `morro-bay` | Region assumed when a contact has no home port yet. |
 | `ADVISOR_AUTO_PUBLISH_AFTER` | `5` | SC-5: clean reports before auto-publish is offered. |
-| `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts. Counts as off while `ADVISOR_WEB_INVITE` is set, as does `ADVISOR_INBOX_ENABLED`. |
+| `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts, and anglers are not asked to share a photo (06 § As built (TA-I3)). Counts as off while `ADVISOR_WEB_INVITE` is set, as does `ADVISOR_INBOX_ENABLED`. |
 | `ADVISOR_INBOX_ENABLED` | `false` | IG DM and comment handling (needs Meta review). |
 | `ADVISOR_BEST_BETS` | `false` | Fishing friend: offers `get_best_bets` (Morro Bay reef grounds, conditions + mapped structure) and the BEST BETS prompt rule. Repository variable passed by the deploy workflow; switch-on order in the [private preview runbook](../../operations/runbooks/advisor-private-preview.md). |
 | `ADVISOR_HOWD_IT_GO` | `false` | Fishing friend slice 8: a one-day `get_best_bets` call records the person's trip and the web chat asks "how'd it go?" after it (`server/advisor/outcomes.ts`). Repository variable passed by the deploy workflow. |

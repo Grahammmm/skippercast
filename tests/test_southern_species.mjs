@@ -73,7 +73,7 @@ test('saved-trip assessment also rejects fishing hours before a reviewed timed o
  for(const w of rules.species.lobster.windows){delete w.requires_opening_review;delete w.restriction;}
  const intelligence={region_id:region.id,completed_at:new Date(now).toISOString(),forecast:{requested_points:region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]),models:{gfs_global:{data:[{hourly:{time:hours}}]}}}};
  const before=assessTrip(trip,region,intelligence,rules,[],now);
- assert.equal(before.legal,'closed');assert.ok(before.issues.some(s=>s.includes('before the legal season opening')));
+ assert.equal(before.legal,'closed');assert.ok(before.rules.some(s=>s.includes('before the legal season opening')));
  const after=assessTrip({...trip,start_hour:18},region,intelligence,rules,[],now);
  assert.equal(after.legal,'reviewed season');
  intelligence.forecast.requested_points.pop();
