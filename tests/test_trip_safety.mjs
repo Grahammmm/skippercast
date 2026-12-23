@@ -10,7 +10,7 @@ const {plugs} = await import('../server/trip-plugs.ts');
 const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips, checkTrips, prune} = await import('../server/trips.ts');
 const {stopWatching, tripPageLink} = await import('../server/trip-page.ts');
-const {STAGED, safetyStop} = await import('../server/trip-safety.ts');
+const {recordTests, restart, STAGED, safetyStop} = await import('../server/trip-safety.ts');
 const {useBucket} = await import('../server/feeds.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {weekendDigest, toText} = await import('../web/digest.ts');
@@ -140,6 +140,19 @@ test('a message that names the restriction: which answers count', async t => {
   await t.test('a receipt in time turns open into accepted', async t => {
     const s = world(t, pacific(FRI, 12), {pat: {channels: ['text']}}); s.boat('pat'); await s.tick(); s.answer.text = open; s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15));
     assert.equal(await tripReceipt(s.env, {channel: 'text', id: open.id}, 'accepted'), 'settled'); await s.run(pacific(FRI, 14)); assert.equal(s.stops().length, 0);
+  });
+  await t.test('accepted too late, and the check at its time could not be written down', async t => {
+    const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.deafen(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); s.answer = {}; s.pushStatus = 201; s.set(pacific(FRI, 12, 55));
+    const env = {...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { if (list.some(q => /safety_check\(/.test(q.query))) throw Error('down'); return s.env.DB.batch(list); }}};
+    await checkOwnerTrips(env, 'pat', s.now); assert.deepEqual([s.kinds('pat', s.now), s.stops()], [['restriction'], []]); await s.tick(pacific(FRI, 13)); assert.equal(s.stops().length, 1);
+  });
+  await t.test('a message in between that does not name it', async t => {
+    const s = world(t, pacific(FRI, 12)); s.boat('pat', {wind_limit: 12}); s.bar = bars(pacific(FRI, 9), 'No Restrictions'); await s.tick(); s.wind = () => 25; await s.tick(pacific(FRI, 12, 15)); assert.deepEqual(s.kinds('pat'), ['first', 'worse']);
+    s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 13)); assert.equal(s.stops().length, 1);
+  });
+  await t.test('it went away and came back in the same words, and he never heard that it was gone', async t => {
+    const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); assert.equal(s.kinds('pat').at(-1), 'restriction');
+    s.deafen(); s.bar = bars(pacific(FRI, 12, 20), 'No Restrictions'); await s.tick(pacific(FRI, 12, 30)); s.bar = bars(pacific(FRI, 12, 35), 'Restricted', '20 ft'); await s.run(pacific(FRI, 14)); assert.deepEqual(s.stops(), []);
   });
   await t.test('a text that waits for 5 am is not accepted either', async t => {
     const s = world(t, pacific(FRI, 12), {pat: {channels: ['text'], anyHour: false}}); s.boat('pat', {}, [8, 14]); await s.run(pacific(DAY, 1)); s.bar = bars(pacific(DAY, 1, 5), 'Restricted', '20 ft'); await s.run(pacific(DAY, 2)); assert.equal(s.short('pat').at(-2), 'Sat 01:15 restriction text:held'); assert.equal(s.stops().length, 1);
@@ -316,6 +329,33 @@ test('the trip page and the app say neither word while the stop stands, to a mem
   });
 });
 
+test('the page of a trip that is over does not say that no message went out', async t => {
+  const s = world(t, pacific(FRI, 12)); s.env.ASSETS = {fetch: async () => new Response('')}; s.boat('pat', AVILA); await s.tick(); s.stop(); s.set(pacific(DAY, 15));
+  const r = await app.fetch(new Request(await tripPageLink(s.env, 'trip-pat'), {headers: {Cookie: '__Host-sc_terms=' + TRIP_TERMS.version}}), s.env), words = await r.text(); assert.equal(r.status, 200); assert.doesNotMatch(words, /No message about this trip went out/); assert.doesNotMatch(words, SAYS);
+});
+
+test('two at once: a restart by two admins, and a failure that another check wrote before the restart', async t => {
+  await t.test('two admins read the same stop', async t => {
+    const s = await told(t); await recordTests(s.env, 'boss', arrivedAt(s.now + 1), s.now + 2); let other = null;
+    const env = {...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { const out = await s.env.DB.batch(list); other ??= await restart(s.env, 'first', 'stop-1', CAUSE, s.now + 3); return out; }}};
+    assert.equal((await restart(env, 'second', 'stop-1', 'Another cause, written later.', s.now + 4)).ok, false); assert.equal(other.ok, true); assert.deepEqual([s.stops()[0].restarted_by, s.stops()[0].cause], ['first', CAUSE]);
+  });
+  await t.test('a check that is late does not stop us again for the same failure', async t => {
+    const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.deafen(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); s.set(pacific(FRI, 12, 50)); let cut = false;
+    const env = {...s.env, DB: {prepare: q => s.env.DB.prepare(q), batch: async list => { if (!cut && list.some(q => /safety_stop\(/.test(q.query))) { cut = true; await checkOwnerTrips(s.env, 'pat', s.now); assert.equal(s.stops().length, 1); s.lift(); } return s.env.DB.batch(list); }}};
+    await checkOwnerTrips(env, 'pat', s.now); assert.equal(cut, true); assert.deepEqual([s.stops().length, await safetyStop(s.env)], [1, null]);
+  });
+});
+
+test('taken back too: what a free alert said to him before he became a member', async t => {
+  const s = world(t, pacific(FRI, 12), {}); s.boat('pat', AVILA, [8, 14], SUN); await s.tick(); assert.match(s.said('pat')[0].message, /within/i); s.people = {pat: {since: pacific(FRI, 12, 5)}}; s.set(pacific(FRI, 12, 15)); s.stop(); await s.tick(); assert.ok(s.kinds('pat').includes('withdrawn'));
+});
+
+test('the withdrawal says nothing of what is new at that check, so that stays news', async t => {
+  const s = await told(t); s.alerts = {[ZONE]: [issued('Gale Warning', s.now, pacific(SUN, 6), pacific(SUN, 20))]}; await s.tick(); const rows = s.rows().slice(1); assert.deepEqual(rows.map(r => r.kind), ['withdrawn', 'warning']);
+  assert.doesNotMatch(rows[0].found, /Gale/); assert.match(rows[1].found, /Gale/);
+});
+
 test('a trip that is not watched yet, or has no limits, says nothing of an earlier call', async t => {
   for (const [name, date, extra] of [['early', '2027-04-20', AVILA], ['kayak', DAY, {travel_mode: 'kayak', wind_limit: null, gust_limit: null, sea_limit: null, point: 'avila'}]]) await t.test(name, async t => {
     const s = world(t, pacific(FRI, 12)); s.env.ASSETS = {fetch: async () => new Response('')}; s.boat('zoe', extra, [8, 14], date); await s.tick(); s.stop();
@@ -328,7 +368,7 @@ test('safetyStop never throws, and says "stopped" when it can\'t be read; then n
   const s = world(t, pacific(FRI, 12)); for (const DB of [broken, undefined, {prepare: () => ({first: async () => { throw Error('down'); }})}]) assert.deepEqual([(await safetyStop({...s.env, DB})).kind, (await safetyStop({...s.env, DB})).id], ['stopped', null]);
   assert.equal(await safetyStop(s.env), null); s.boat('pat', AVILA); s.boat('zoe', {...AVILA, id: 'trip-zoe'}); await s.tick(); const n = s.said('zoe').length;
   s.sql.exec('ALTER TABLE safety_stop RENAME TO gone'); await s.tick(pacific(FRI, 12, 15)); assert.deepEqual([s.rows().length, s.said('zoe').length], [1, n], 'nothing is taken back on a guess');
-  s.alerts = {[ZONE]: [issued('Gale Warning', s.now)]}; await s.tick(pacific(FRI, 12, 30)); assert.deepEqual(s.kinds('pat').slice(1), ['warning']); assert.equal(s.said('zoe').length, n + 1); s.boat('amy', {...AVILA, id: 'trip-amy'}); await s.run(pacific(FRI, 19)); assert.deepEqual(s.says(pacific(FRI, 12, 15)), []);
+  s.alerts = {[ZONE]: [issued('Gale Warning', s.now)]}; await s.tick(pacific(FRI, 12, 30)); assert.deepEqual(s.kinds('pat').slice(1), ['warning']); assert.equal(s.said('zoe').length, n + 1); s.alerts = {}; s.boat('amy', {...AVILA, id: 'trip-amy'}); await s.run(pacific(FRI, 19)); assert.deepEqual(s.says(pacific(FRI, 12, 15)), []);
 });
 
 test('the manual job obeys the stop too', async t => { const s = await told(t, {pat: {}}, s => { s.boat('pat', AVILA, [8, 14], SUN); s.boat('zoe', {...AVILA, id: 'trip-zoe'}, [8, 14], SUN); }); await checkTrips(s.env); assert.deepEqual(s.kinds('pat'), ['first', 'withdrawn']); assert.match(s.said('zoe').at(-1).message, /CALL WITHDRAWN/); });
@@ -341,7 +381,7 @@ test('we stop judging for good: a reason and a second confirmation, the other me
   assert.equal((await admin(s, '/end', {reason: 'The insurance has lapsed.', confirm: 'END'})).status, 200); assert.equal((await admin(s, '/end', {reason: CAUSE, confirm: 'END'})).status, 409); assert.equal(s.told.length, 1); assert.match(s.told[0].words, /The insurance has lapsed/);
   await s.run(pacific(FRI, 14)); assert.deepEqual([s.short('pat', pacific(FRI, 13)), s.kinds('sam')], [['Fri 13:00 ended push+email+text'], ['first', 'ended']]);
   const text = owner => s.sent.findLast(m => m.owner === owner && m.way === 'text').body; assert.match(text('pat'), /^SkipperCast: from today we no longer check limits\. Any earlier call on Sun Apr 4, off Avila, 8am-2pm is withdrawn\. Official warnings still come\. We've emailed you about your refund\. Read the NWS marine forecast\. skippercast/); assert.doesNotMatch(text('sam'), /refund/); assert.match(s.said('zoe').at(-1).message, /CALL WITHDRAWN/);
-  s.set(s.now + 1000); await admin(s, '/tests', {arrived: arrivedAt(s.now)}); assert.equal((await admin(s, '/restart', {id: (await safetyStop(s.env)).id, cause: CAUSE})).status, 409); assert.equal((await safetyStop(s.env)).kind, 'ended');
+  s.set(s.now + 1000); await admin(s, '/tests', {arrived: arrivedAt(s.now)}); assert.match((await admin(s, '/restart', {id: (await safetyStop(s.env)).id, cause: CAUSE})).body.error, /for good/); assert.equal((await safetyStop(s.env)).kind, 'ended');
   s.alerts = {[ZONE]: [issued('Gale Warning', s.now, pacific(SUN, 6), pacific(SUN, 20))]}; await s.run(pacific(DAY, 19)); assert.deepEqual(s.kinds('pat').slice(2), ['warning', 'evening']); assert.match(text('pat'), /We aren't checking your limits/); assert.deepEqual(s.says(pacific(FRI, 13)), []);
 });
 test('after a stop, those who wait for "we can check again" are told as well, and that stop can\'t be started again either', async t => { const s = await told(t, {pat: {}}); await s.tick(); await admin(s, '/end', {reason: CAUSE, confirm: 'END'}); s.set(s.now + TICK); await admin(s, '/tests', {arrived: arrivedAt(s.now)}); assert.equal((await admin(s, '/restart', {id: 'stop-1', cause: CAUSE})).status, 409); await s.run(pacific(FRI, 15)); assert.deepEqual(s.kinds('pat'), ['first', 'withdrawn', 'ended']); });

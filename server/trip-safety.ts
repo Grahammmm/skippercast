@@ -177,7 +177,7 @@ const no=(error:string):Outcome=>({ok:false,error}),written=(v:unknown):string|n
 interface TestRow {id:string; at:number; passed:number; arrived:string}
 const NEWEST='SELECT id,at,passed,arrived FROM safety_test ORDER BY at DESC,rowid DESC LIMIT 1';
 /** Do the tests that ran last let us start again? Every message must have arrived after the stop and after the last failure under it. */
-const after=(test:TestRow|null|undefined,{last}:Stop):boolean=>Boolean(test?.passed)&&test!.at>last&&Object.values(JSON.parse(test!.arrived) as Record<string,number>).every(t=>t>last);
+const after=(test:TestRow|null|undefined,{last}:Stop):boolean=>Boolean(test?.passed)&&Object.values(JSON.parse(test!.arrived) as Record<string,number>).every(t=>t>last);
 
 export async function safetyReport(env:Env){
   const [stands,stops,checks,tests]=await db(env).batch([db(env).prepare(STANDS),
