@@ -375,22 +375,36 @@ def _copy_previous(source, target):
         shutil.copytree(source, target)
 
 
+def last_answers(previous):
+    """{model: when its provider last answered}, from the index of the previous build; {} when it doesn't say."""
+    try:
+        models = json.loads((previous / 'index.json').read_text(encoding='utf-8'))['models']
+        return {model: row['input_at'] for model, row in models.items() if isinstance(row.get('input_at'), str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def build(output, previous=None, models=None, force=False, log=log_err, run=None):
-    """Build every model; `run` (a skippercast.runs.RunManifest) receives one source row per model."""
+    """Build every model; `run` (a skippercast.runs.RunManifest) receives one source row per model.
+
+    `input_at` in the index is when the provider last answered: now for a new run and for one confirmed as the newest,
+    and the old time for tiles that were only kept. The trip checks stop using a model three hours after it.
+    """
     output.mkdir(parents=True, exist_ok=True)
-    status = {}
+    status, answers = {}, last_answers(previous) if previous is not None else {}
     for model_id in models or MODELS:
         model = MODELS[model_id]
         started = time.monotonic()
         try:
             manifest, state = build_one(model, output, previous, force, log)
             status[model_id] = {'status': 'ok', 'state': state, 'cycle': manifest['cycle_iso'],
-                                'built_at': manifest['built_at'], 'tiles': len(manifest['tiles'])}
+                                'built_at': manifest['built_at'], 'tiles': len(manifest['tiles']), 'input_at': stamp()}
         except Exception as error:  # keep a verified previous generation; report the failed attempt
             log(f'{model_id}: FAILED: {error}')
             kept = False
             source = previous / model_id if previous is not None else None
-            if source is not None and _verified_previous(source, model_id) is not None:
+            saved = _verified_previous(source, model_id) if source is not None else None
+            if saved is not None:
                 _copy_previous(source, output / model_id)
                 kept = True
             else:
@@ -398,6 +412,8 @@ def build(output, previous=None, models=None, force=False, log=log_err, run=None
                 if target.exists():
                     shutil.rmtree(target)
             status[model_id] = {'status': 'failed', 'issue': str(error)[:300], 'kept_previous': kept}
+            if saved is not None:
+                status[model_id]['input_at'] = answers.get(model_id) or saved['built_at']
             if run is not None:
                 run.source(model_id, 'failed', error_class=type(error).__name__, kept_previous=kept,
                            duration_ms=round((time.monotonic() - started) * 1000), detail=str(error))

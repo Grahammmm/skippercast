@@ -216,8 +216,9 @@ def age_hours(value, now):
 
 
 def run_id(environ=None):
-    """The GitHub Actions run that produced a feed, or "local" outside Actions."""
-    return ((os.environ if environ is None else environ).get("GITHUB_RUN_ID") or "").strip() or "local"
+    """The run that produced a feed: a build of our own computers (skippercast.feed_host), a GitHub Actions run, or "local"."""
+    environ = os.environ if environ is None else environ
+    return (environ.get("FEED_RUN_ID") or environ.get("GITHUB_RUN_ID") or "").strip() or "local"
 
 
 def publication(environ=None):

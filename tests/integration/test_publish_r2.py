@@ -46,7 +46,7 @@ class FailureTests(unittest.TestCase):
         def broken(token, account):
             raise RuntimeError('could not verify CLOUDFLARE_API_TOKEN')
         with patch.dict(os.environ, self.ENV), patch.object(publish_r2, 'client', broken), \
-                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'conditions']), \
+                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'data']), \
                 patch('builtins.print') as printed:
             self.assertEqual(publish_r2.run(), 1)
         self.assertIn('::error title=R2 publish failed::RuntimeError', printed.call_args[0][0])
@@ -54,7 +54,7 @@ class FailureTests(unittest.TestCase):
     def test_successful_sync_exits_zero(self):
         with patch.dict(os.environ, self.ENV), patch.object(publish_r2, 'client', lambda t, a: object()), \
                 patch.object(publish_r2, 'sync', lambda *a: 'R2 fake: 0 uploaded'), \
-                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'conditions']), \
+                patch.object(sys, 'argv', ['publish_r2.py', str(ROOT / 'docs'), 'data']), \
                 patch('builtins.print'):
             self.assertEqual(publish_r2.run(), 0)
 
@@ -78,13 +78,13 @@ class BranchScriptTests(unittest.TestCase):
             env['PATH'] = f"{bin_dir}{os.pathsep}{env['PATH']}"
             if credentials:
                 env.update(FailureTests.ENV)
-            return subprocess.run(['bash', str(ROOT / 'scripts/publish_branch_r2.sh'), str(tree), 'conditions'],
+            return subprocess.run(['bash', str(ROOT / 'scripts/publish_branch_r2.sh'), str(tree), 'data'],
                                   capture_output=True, text=True, env=env, cwd=root, timeout=60)
 
     def test_upload_failure_fails_the_script(self):
         out = self.run_script(1)
         self.assertEqual(out.returncode, 1)
-        self.assertIn('::error title=R2 publish::conditions upload failed', out.stdout)
+        self.assertIn('::error title=R2 publish::data upload failed', out.stdout)
 
     def test_upload_success_passes(self):
         self.assertEqual(self.run_script(0).returncode, 0)
@@ -186,23 +186,13 @@ class ReservedPrefixTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_forecast_job_syncs_r2_even_when_tiles_are_unchanged(self):
-        script = (ROOT / 'scripts' / 'publish_forecasts.sh').read_text()
-        # The sync must sit after the if/else, or a new bucket stays empty until tiles change.
-        self.assertGreater(script.index('publish_branch_r2.sh "$pub" forecasts'),
-                           script.index('echo "Forecast tiles unchanged."'))
-
     def test_live_and_daily_jobs_verify_the_public_feed_after_r2(self):
         root = ROOT
         cycle = (root / 'scripts' / 'live_cycle.sh').read_text()
-        self.assertGreater(cycle.index('verify_published_feed.py'),
-                           cycle.index('publish_branch_r2.sh var/live-published conditions'))
-        self.assertIn('if [ -n "${FEEDS_PUBLIC_BASE:-}" ]', cycle)
+        self.assertGreater(cycle.index('verify_published_feed.py'), cycle.index('publish_r2.py var/live-published conditions'))
         daily = (root / '.github' / 'workflows' / 'daily-data.yml').read_text()
         self.assertGreater(daily.index('verify_published_feed.py'), daily.index('publish_branch_r2.sh var/published data'))
         self.assertIn("if: vars.FEEDS_PUBLIC_BASE != ''", daily)
-        live = (root / '.github' / 'workflows' / 'live-conditions.yml').read_text()
-        self.assertIn('FEEDS_PUBLIC_BASE: ${{ vars.FEEDS_PUBLIC_BASE }}', live)
 
 
 if __name__ == '__main__':

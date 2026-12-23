@@ -17,7 +17,7 @@ from tests.integration.test_r2_snapshots import FakeS3, published
 INDEX = 'index.json'
 TILE = 'tiles/sample tile.json'
 CONTENTS = {INDEX: json.dumps({'tile': TILE}), TILE: '{"sample":2}'}
-POINTER = 'forecasts/' + publish_r2.CURRENT
+POINTER = 'data/' + publish_r2.CURRENT
 
 
 def save_store(path, store):
@@ -46,7 +46,7 @@ def branch(tmp_path):
     prior.mkdir()
     (prior / INDEX).write_text('{"sample":1}')
     store = FakeS3()
-    publish_r2.sync(store, 'fixture', prior, 'forecasts')
+    publish_r2.sync(store, 'fixture', prior, 'data')
     save_store(state, store)
     for name, contents in CONTENTS.items():
         path = tree / name
@@ -66,7 +66,7 @@ def run_branch(branch):
     tree, state = branch
     env = {'PATH': f'{state.parent}{os.pathsep}{os.environ["PATH"]}', 'HOME': str(state.parent),
            'TMPDIR': str(state.parent), 'CLOUDFLARE_API_TOKEN': 'fixture', 'CLOUDFLARE_ACCOUNT_ID': 'fixture'}
-    return subprocess.run(['bash', 'scripts/publish_branch_r2.sh', str(tree), 'forecasts'], cwd=ROOT, env=env,
+    return subprocess.run(['bash', 'scripts/publish_branch_r2.sh', str(tree), 'data'], cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=30)
 
 

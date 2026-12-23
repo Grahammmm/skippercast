@@ -12,7 +12,7 @@ way the tile builder reads GFS (`fetch.py`). It samples the nearest sea cell
 tiles: the regional pipeline needs member series at a few dozen points, not a
 map.
 
-Output, next to the tiles on the `forecasts` branch:
+Output, next to the tiles in the `forecasts` feed:
 
     ncep_gefs025/manifest.json            cycle, meta and upstream receipt
     ncep_gefs025/regions/<region>.json    member series for that region's points
@@ -471,7 +471,7 @@ def read(relative, client):
     if path is not None and path.is_file():
         body = path.read_bytes()
         client.requests.append({'url': feed_url(relative), 'attempt': 1, 'retrieved_at': stamp(),
-                                'transport': 'local build of the forecasts branch (SKIPPERCAST_FORECAST_ROOT)',
+                                'transport': 'local build of the forecasts feed (SKIPPERCAST_FORECAST_ROOT)',
                                 'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest()})
         return json.loads(body)
     return client.get(feed_url(relative), True)

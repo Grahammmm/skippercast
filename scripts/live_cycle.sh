@@ -1,24 +1,22 @@
 #!/usr/bin/env bash
-# One live-conditions cycle: collect, publish to the `conditions` branch, check
-# saved trips. Run from the repository root inside GitHub Actions.
-#   scripts/live_cycle.sh [--intelligence] [--skip-trips]
+# One build of the live feeds: take the live release, collect, publish. Run from the repository root by
+# src/skippercast/feed_host.py on the computer that holds the lease; without its settings nothing is published.
+#   scripts/live_cycle.sh [--intelligence]
+# Exit status 3: the site refused the release. The next build starts again from what is live.
 set -euo pipefail
 export PYTHONPATH=src
 
 intelligence=0
-trips=1
 for arg in "$@"; do
   case "$arg" in
     --intelligence) intelligence=1 ;;
-    --skip-trips) trips=0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 
-mkdir -p var/live
-# Load the last published generation. Later cycles reuse the worktree, which
-# holds what this job last pushed; it is reloaded only if someone else published.
-bash scripts/publish_branch_snapshot.sh --load conditions var/live-published
+# Go on from the live release. When it is not the one this computer made last, its own working files are old: they go.
+python scripts/load_release.py conditions var/live-published --stale var/live --stale var/live-intelligence
+mkdir -p var/live var/live-published
 if [ -f var/live-published/latest.json ]; then
   cp var/live-published/latest.json var/live/previous.json
 fi
@@ -73,20 +71,17 @@ PY
   if ! python -m skippercast.pipeline.coast_report --root var/live-published; then
     echo "::warning title=Coast report::nothing usable or assembly failed; the Worker falls back to the Fish bridge once the last report is 2 h old"
   fi
-  # The trip checks' small copy of each regional forecast, in the same commit and release as the whole one. Nothing may
+  # The trip checks' small copy of each regional forecast, in the same release as the whole one. Nothing may
   # change an intelligence.json after this. Without it the checks read the whole file.
   if ! node scripts/trip_feeds.mjs var/live-published; then
     echo "::warning title=Small trip forecast::not written; trips are checked from the whole files"
   fi
-  # One parentless commit, force-pushed with a lease: the branch never grows history.
-  bash scripts/publish_branch_snapshot.sh conditions var/live-published 'Refresh regional ocean evidence and forecast archive'
-  echo "published"
-  bash scripts/publish_branch_r2.sh var/live-published conditions
+  python scripts/publish_r2.py var/live-published conditions
   # The site serves R2 first: confirm it now serves this cycle, not an older one.
-  if [ -n "${FEEDS_PUBLIC_BASE:-}" ]; then
+  if [ -n "${FEEDS_PUBLIC_BASE:-}" ] && [ -n "${FEED_LEASE:-}" ]; then
     published_at=$(python -c 'import json; print(json.load(open("var/live-published/latest.json")).get("published_at", ""))')
     python scripts/verify_published_feed.py "${FEEDS_PUBLIC_BASE%/}/feeds/conditions/latest.json" \
-      "${GITHUB_RUN_ID:-local}" --published-at "$published_at"
+      "${FEED_RUN_ID:-local}" --published-at "$published_at"
   fi
 }
 
@@ -101,8 +96,4 @@ if [ "$intelligence" = 1 ] || [ ! -f var/live/intelligence-health.json ]; then
   else
     echo "::warning title=Intelligence layers::refresh failed; regions keep their last published intelligence.json"
   fi
-fi
-
-if [ "$trips" = 1 ]; then
-  python scripts/check_saved_trips.py
 fi
