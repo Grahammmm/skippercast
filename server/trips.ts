@@ -452,7 +452,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const told=whole||finite(chop)&&(finite(assessment.chop_limit)&&chop>assessment.chop_limit||finite(was)&&Math.abs(chop-was)>=.5);
   const open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!told?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
-  const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
+  // Someone who was a member and has to be told everything again (toldNow in trip-members.ts): a free alert from before his last message must not pass for this one.
+  const after=trip.last_assessment===null&&plugs.memberOf?(await db(env).prepare('SELECT MAX(at) AS at FROM trip_message WHERE trip_id=?').bind(trip.id).first<{at:number|null}>())?.at:null;
+  const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||(after?'after '+after:'first'))+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
   const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.

@@ -102,9 +102,11 @@ async function lastToMember(env:Env,trip:TripRow,zone:string):Promise<Told|null>
   if(!row)return null;
   const found=JSON.parse(row.found);return {words:memberWords(found,zone),within:!found.warningsOnly&&WITHIN.has(found.assessment.call.result??''),at:row.at,schedule:true};
 }
-/** The last message that reached someone: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
+/** SQL: when the event `e`, that reached someone, went out: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
+export const WENT_OUT="CASE WHEN e.status='in-app' OR e.status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN e.created_at ELSE COALESCE(e.delivered_at,e.created_at) END";
+/** The last message that reached someone. */
 async function lastTold(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
-  const row=await db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
+  const row=await db(env).prepare("SELECT message,"+WENT_OUT+" AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
     .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
   const free=said?{...said,at:Date.parse(row.went_out)}:null,member=await lastToMember(env,trip,zone);
   return member&&(!free||member.at>=free.at)?member:free;

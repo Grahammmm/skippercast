@@ -17,7 +17,7 @@ import type {SeenHour} from './alert-policy.ts';
 import {tripSchedule,WATCH_MS} from './trip-schedule.ts';
 import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
-import {buoyReading,pageAddress,tripPageLink} from './trip-page.ts';
+import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Answer,Sender,TripMember} from './trip-plugs.ts';
@@ -38,11 +38,27 @@ const channelsOf=({push,email,text}:Record<Channel,Outcome|null>):Sent['channels
 const sentOf=(r:MessageRow):Sent=>({trip:r.trip_id,key:r.key,kind:r.kind,at:r.at,segments:r.segments,sending:r.sending,found:JSON.parse(r.found??'null') as Found,
   channels:channelsOf(r)});
 const went=(state:Outcome|null|undefined)=>state==='accepted'||state==='open';
-/** SQL: the message whose id is bound went, by its row as it stands: a receipt can be there before our answer. */
-const WENT="EXISTS (SELECT 1 FROM trip_message WHERE id=? AND ('accepted' IN (push,email,text) OR 'open' IN (push,email,text)))";
-/** SQL: nothing was told of its trip after the message whose id is bound first, not as a free alert either (after the time bound second). The answers of an older message can come last. */
-const NEWEST=`NOT EXISTS (SELECT 1 FROM trip_message n WHERE n.trip_id=trips.id AND n.kind<>'missed' AND n.rowid>(SELECT rowid FROM trip_message WHERE id=?) AND ('accepted' IN (n.push,n.email,n.text) OR n.sending IS NULL AND 'open' IN (n.push,n.email,n.text)))
-  AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.owner=trips.owner AND e.trip_id=trips.id AND e.kind<>'stopped' AND e.status IN ('delivered','in-app','read') AND e.created_at>?)`;
+/**
+ * What a member was told last (`last_assessment`) and whether the day-before message is out (`final_delivered_at`), worked out from the rows as they stand. This is
+ * the only place that writes the two for a member: whoever changes a row, or the trip, runs it in the same transaction, in whatever order they come. The free
+ * alerts (trips.ts) write them for everybody else and go on from here when he stops being a member.
+ *
+ * A message arrived when a way accepted it, or when a sender was called, could not say, and that is written down. Then
+ *   told last        the newest message that arrived, made for the trip as it is now (`saved_at`), unless a free alert went out after it: then what that one wrote stays.
+ *                    Words of a message that doesn't count (it failed later, or the trip was changed) never stay: he counts as not told, and is told everything again
+ *   day before out   since the first message that arrived and was made after 6 pm the evening before (`eve`, an apology too), or as a free alert wrote it. A trip changed
+ *                    since keeps it: that was after 6 pm too, and then no day-before message can be missed
+ * `trip`: SQL for the id of the trip, and its values.
+ */
+export const toldNow=(env:Env,trip:string,...values:(string|null)[]):D1PreparedStatement=>db(env).prepare(`WITH this AS (SELECT id,owner,date,saved_at,last_assessment AS words,final_delivered_at AS since FROM trips WHERE id=${trip}),
+  his AS (SELECT m.rowid AS n,strftime('%Y-%m-%dT%H:%M:%fZ',m.at/1000.0,'unixepoch') AS at,json_extract(m.found,'$.assessment') AS words,json_extract(m.found,'$.eve') IS this.date AS eve,m.kind<>'missed' AND json_extract(m.found,'$.saved_at') IS this.saved_at AS counts,
+    COALESCE('accepted' IN (m.push,m.email,m.text),0) OR m.sending IS NULL AND COALESCE('open' IN (m.push,m.email,m.text),0) AS arrived FROM this JOIN trip_message m ON m.trip_id=this.id AND m.kind<>'stopped'),
+  newest AS (SELECT at,words FROM his WHERE arrived AND counts ORDER BY n DESC LIMIT 1),
+  free AS (SELECT MAX(${WENT_OUT}) AS at FROM this JOIN alert_events e ON e.owner=this.owner AND e.trip_id=this.id AND e.kind<>'stopped' AND e.status IN ('delivered','in-app','read'))
+  UPDATE trips SET last_assessment=(SELECT CASE WHEN newest.at>=COALESCE(free.at,'') AND (this.words IN (SELECT words FROM his) OR newest.at>=COALESCE(CASE WHEN json_valid(this.words) THEN json_extract(this.words,'$.checked_at') END,'')) THEN newest.words
+      WHEN this.words IN (SELECT words FROM his) AND this.words NOT IN (SELECT words FROM his WHERE arrived AND counts) THEN NULL ELSE this.words END FROM this,free LEFT JOIN newest),
+    final_delivered_at=(SELECT COALESCE(CASE WHEN since NOT IN (SELECT at FROM his) THEN since END,(SELECT MIN(at) FROM his WHERE arrived AND eve)) FROM this)
+  WHERE id=(SELECT id FROM this) AND EXISTS (SELECT 1 FROM his)`).bind(...values);
 /** So long a check may hand over what it has written down. */
 const SENDING_MS=60000;
 
@@ -101,11 +117,9 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   if(decision.messages.some(m=>m.kind==='morning')){state.buoy=await buoyReading(region,point,now);decision=tripSchedule(check);}
   const {messages,missed}=decision;
   if(!messages.length&&!missed.length)return {outcome:'unchanged',created:false};
-  // Someone who stops being a member goes on with the free alerts from what he was told here (trips.ts): never again, and no day-before message is missed that he got.
-  const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18,at=new Date(now).toISOString();
-  const told=(kind:MessageKind,id:string)=>[...kind==='missed'?[]:[db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND saved_at IS ? AND '+WENT+' AND '+NEWEST).bind(JSON.stringify(assessment),trip.id,trip.saved_at??null,id,id,at)],
-    ...eve?[db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND saved_at IS ? AND '+WENT).bind(at,trip.id,trip.saved_at??null,id)]:[]];
-  return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{}},now,told,
+  // What toldNow needs to know of the row later: which trip it was made for, and that it went after 6 pm the evening before.
+  const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18;
+  return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{},saved_at:trip.saved_at??null,...eve?{eve:trip.date}:{}},now,
     // Changed, stopped or removed since it was read: nothing goes, and the next check sees what it is now.
     still:['EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?)',trip.id,trip.saved_at??null],
     owed:await Promise.all(missed.filter(m=>m.remedy).map(async m=>({id:await hash(m.key),remedy:m.remedy!})))});
@@ -123,14 +137,14 @@ async function tellStopped(env:Env,row:StoppedRow,member:TripMember,channels:Cha
   const {messages,last=false}=tripSchedule({id:row.trip_id,savedAt:at,cancelled:true,span:{launch:at+DAY_MS,end:at+DAY_MS},state,sent:to.sent,member:{channels,morningHour:null,anyHour:member.anyHour,plan:'exempt'},at:now,promises:{'renewal 30 days later':'','free trip given again':''}});
   const told=()=>db(env).prepare("UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM trip_message WHERE trip_id=? AND kind='stopped' AND ('accepted' IN (push,email,text) OR ? AND sending IS NULL AND 'open' IN (push,email,text)))")
     .bind(new Date(now).toISOString(),row.event,row.trip_id,Number(last));
-  if(messages.length)await send(env,to,{trip:row.trip_id,link:state.link,messages,found:null,now,owed:[],still:["EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending')",row.event],told:()=>[told()]});
+  if(messages.length)await send(env,to,{trip:row.trip_id,link:state.link,messages,found:null,now,owed:[],still:["EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending')",row.event],told});
   // A receipt came, or there is no other try.
   else if(last||to.sent.some(r=>r.trip===row.trip_id&&r.kind==='stopped'&&Object.values(r.channels).includes('accepted')))await told().run();
 }
 
-interface Order {trip:string;/** What its messages link to, as they print it. */ link:string;messages:Due[];found:(Found&{warningsOnly?:boolean})|null;now:number;
+interface Order {trip:string;/** What its messages link to, as they print it. */ link:string;messages:Due[];found:(Found&{warningsOnly?:boolean;saved_at:string|null;eve?:string})|null;now:number;
   /** SQL that must still hold when the row is written, and its values. */ still:[string,...(string|null)[]];
-  /** What to write with the answers of the message with this id. Each looks at its row itself: only what went was told. */ told:(kind:MessageKind,id:string)=>D1PreparedStatement[];
+  /** What else to write with the answers. It looks at the rows itself: only what went was told. */ told?:()=>D1PreparedStatement;
   /** What a missed message brings, for K-12 to act on. */ owed:{id:string;remedy:string}[]}
 async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[still,...values],told,owed}:Order):Promise<Checked>{
   const {owner,sent}=to,rows=sent.filter(r=>r.trip===trip),words=JSON.stringify(found);
@@ -155,7 +169,7 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
     // It stood still, and its minute is over before a sender would have to answer: others may have said something newer. No sender is called, and the row says so.
     if(Date.now()-began>SENDING_MS-plugs.waitMs){
       late=true;row.channels={};row.sending=null;
-      await db(env).prepare('UPDATE trip_message SET push=NULL,email=NULL,text=NULL,sending=NULL WHERE id=? AND sending=?').bind(id,began).run();
+      await db(env).batch([db(env).prepare('UPDATE trip_message SET push=NULL,email=NULL,text=NULL,sending=NULL WHERE id=? AND sending=?').bind(id,began),toldNow(env,'?',trip)]);
       continue;
     }
     const {full,text}=due.message,expired:string[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
@@ -163,7 +177,7 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
     // A receipt can be here before the answer: what it said stays, and from here on only what the row says counts.
     const [,read]=await db(env).batch<Record<Channel,Outcome|null>>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
       .bind(out.push?.status??null,out.email?.status??null,out.text?.status??null,out.email?.id??null,out.text?.id??null,id),
-      db(env).prepare('SELECT push,email,text FROM trip_message WHERE id=?').bind(id),...told(due.kind,id),...expired.map(phone=>db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(phone))]);
+      db(env).prepare('SELECT push,email,text FROM trip_message WHERE id=?').bind(id),toldNow(env,'?',trip),...told?[told()]:[],...expired.map(phone=>db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(phone))]);
     to.subscriptions=to.subscriptions.filter(s=>!expired.includes(s.id));
     // Gone with his account.
     const stands=read!.results[0];if(!stands)continue;
@@ -217,12 +231,12 @@ export async function tripReceipt(env:Env,{channel,id,ref=null}:{channel:'text'|
   if(!PROVIDER_ID.test(id))return 'unknown';
   // The only row that either of them names; its id is this one or not known yet, the ref is its own, and it went by this way.
   const which=`id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM trip_message WHERE ${channel}_id=? OR id=?) AND COALESCE(${channel}_id,?)=? AND id=COALESCE(?,id) AND ${channel}<>'held'`,named=[id,ref,id,id,ref];
-  const [,read]=await db(env).batch<{id:string;owner:string;trip_id:string;kind:MessageKind;at:number;said:string|null;state:Outcome}>([
+  const [,read]=await db(env).batch<{owner:string;state:Outcome}>([
     db(env).prepare(`UPDATE trip_message SET ${channel}=?,${channel}_id=COALESCE(${channel}_id,?) WHERE ${which} AND ${channel} IN (${status==='failed'?"'open','accepted'":"'open'"})`).bind(status,id,...named),
-    db(env).prepare(`SELECT id,owner,trip_id,kind,at,json_extract(found,'$.assessment') AS said,${channel} AS state FROM trip_message WHERE ${which}`).bind(...named)]);
+    db(env).prepare(`SELECT owner,${channel} AS state FROM trip_message WHERE ${which}`).bind(...named),
+    // Its own check may have stopped before it could write what he was told, and what failed was not told after all.
+    toldNow(env,`(SELECT trip_id FROM trip_message WHERE ${which})`,...named)]);
   const row=read!.results[0];if(!row)return 'unknown';
-  // It arrived, though its own check may have stopped before it could write what he was told. A trip changed since starts anew.
-  if(row.state==='accepted'&&row.said&&row.kind!=='missed'){const at=new Date(row.at).toISOString();await db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND (saved_at IS NULL OR saved_at<=?) AND '+NEWEST).bind(row.said,row.trip_id,at,row.id,at).run();}
   if(channel==='text'&&status==='failed'&&row.state==='failed')await checkSoon(env,row.owner,now);
   return 'settled';
 }

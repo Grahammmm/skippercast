@@ -346,6 +346,40 @@ test('what he was told last never goes back: the late answers of an older messag
   });
 });
 
+test('told last and the day before: what the walk over every order (tests/test_trip_told_walk.mjs) does not reach', async t => {
+  const fields = s => { const {last_assessment: words, final_delivered_at: out} = s.sql.prepare('SELECT last_assessment,final_delivered_at FROM trips').get(); return [words && JSON.parse(words).checked_at, out]; }, iso = at => new Date(at).toISOString();
+  await t.test('an apology says nothing of the trip, but after it no day-before message is missed', async t => {
+    const s = world(t, pacific(FRI, 12), {pat: {channels: ['email']}}); s.member('pat'); await s.tick(); s.set(pacific(FRI, 19)); let mails = 0;
+    s.answer.email = () => ++mails === 1 ? {status: 'accepted', id: 'mail-made-up-sorry'} : {status: 'failed'}; await checkOwnerTrips(s.env, 'pat', s.now);
+    assert.deepEqual(s.short().slice(1), ['Fri 19:00 missed email', 'Fri 19:00 evening email:failed']); assert.deepEqual(fields(s), [iso(pacific(FRI, 12)), iso(pacific(FRI, 19))]);
+    await tripReceipt(s.env, {channel: 'email', id: 'mail-made-up-sorry'}, 'failed', s.now); assert.deepEqual(fields(s), [iso(pacific(FRI, 12)), null]);
+  });
+  await t.test('a check that decides not to send leaves what an older one said', async t => {
+    const s = world(t, pacific(THU, 12)); s.member('pat'); await s.tick(); windy(s, pacific(DAY, 9), 11); s.set(pacific(THU, 13));
+    await checkOwnerTrips(stalling(s, STALL), 'pat', s.now); assert.deepEqual(s.short().slice(1), ['Thu 13:00 worse ']); assert.deepEqual(fields(s), [iso(pacific(THU, 12)), null]);
+  });
+  await t.test('a free alert that was in the app counts from then on, not from when it was read', async t => {
+    const s = world(t, pacific(THU, 12), {}); s.member('pat'); s.sql.exec('DELETE FROM subscriptions'); await s.tick(); assert.deepEqual(s.said('pat').map(e => e.status), ['in-app']); assert.deepEqual(fields(s), [iso(pacific(THU, 12)), null]);
+    s.people = {pat: {channels: ['email']}}; s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); s.set(pacific(THU, 13)); await checkOwnerTrips(s.env, 'pat', s.now);
+    s.set(pacific(THU, 14)); assert.equal((await call(s, 'pat', 'POST', '/api/events/ack', {id: s.sql.prepare('SELECT id FROM alert_events').get().id})).status, 200);
+    await tripReceipt(s.env, {channel: 'email', id: 'mail-made-up-late'}, 'accepted', s.now); assert.deepEqual(fields(s), [iso(pacific(THU, 13)), null]);
+  });
+  await t.test('a day-before message of the free alerts that is still on its way keeps its words', async t => {
+    const s = world(t, pacific(FRI, 12), {pat: {channels: ['email']}}); s.member('pat'); s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); await s.tick();
+    s.people = {}; s.pushStatus = 503; windy(s, pacific(DAY, 9)); s.set(pacific(FRI, 18, 5)); await checkOwnerTrips(s.env, 'pat', s.now); assert.deepEqual(s.said('pat').map(e => [e.kind, e.status]), [['final', 'pending']]);
+    await tripReceipt(s.env, {channel: 'email', id: 'mail-made-up-late'}, 'accepted', s.now); assert.deepEqual([fields(s), s.stored('pat').unsent], [[iso(pacific(FRI, 18, 5)), null], true]);
+  });
+  await t.test('a trip of someone who never was a member is not touched, whatever he changes', async t => {
+    const s = world(t, pacific(THU, 12), {}); s.member('ned'); await s.tick(); const before = fields(s); assert.ok(before[0]); s.sql.exec("UPDATE trips SET final_delivered_at='x'");
+    assert.equal((await call(s, 'ned', 'PATCH', '/api/trips', {id: 'trip-ned', plan: {window: {depart: '05:30', return_by: '14:00'}}})).status, 200); assert.deepEqual(fields(s), [before[0], 'x']);
+  });
+  await t.test('a receipt is one database call, whatever it says', async t => {
+    const s = world(t, pacific(THU, 12), {pat: {channels: ['email']}}); s.member('pat'); s.answer.email = () => ({status: 'open', id: 'mail-made-up-late'}); await s.tick(); let calls = 0;
+    const env = {...s.env, DB: {prepare: q => { const p = s.env.DB.prepare(q); for (const way of ['first', 'all', 'run']) { const real = p[way]; p[way] = function () { calls++; return real.call(this); }; } return p; }, batch: list => { calls++; return s.env.DB.batch(list); }}};
+    for (const status of ['accepted', 'accepted', 'failed', 'failed']) { calls = 0; assert.equal(await tripReceipt(env, {channel: 'email', id: 'mail-made-up-late'}, status, s.now), 'settled'); assert.equal(calls, 1, status); }
+  });
+});
+
 // ---- every state a row can have ----
 
 /**
@@ -408,16 +442,16 @@ test('every state a row can have, against every question that is asked of it', a
       }
       s.pushStatus = 201; s.answer = {};
     }
-    // Was he told? By our answer, a receipt before it, and what was said after it.
+    // What was he told last? By our answer, a receipt before it, and what was said after it; else what stood there before. What the field held doesn't matter.
+    const says = (row, checked_at) => { const found = JSON.parse(row.found); return JSON.stringify({...found, assessment: {...found.assessment, checked_at}}); };
     if (way !== 'push') for (const answer of ['accepted', 'open', 'failed', 'an error']) for (const receipt of [null, 'accepted', 'failed']) for (const newer of [null, 'accepted', 'open', 'failed', 'never sent', 'no answer']) {
-      await KINDS.warning(); s.sql.exec("UPDATE trips SET last_assessment='before'"); const went = state => state === 'accepted' || state === 'open';
+      await KINDS.warning(); s.sql.prepare('UPDATE trip_message SET found=?').run(says(first, 'before')); const went = state => state === 'accepted' || state === 'open';
       s.answer[way] = async ({ref}) => {
         if (receipt) assert.equal(await tripReceipt(s.env, {channel: way, id: 'made-up-id-' + ++s.n, ref}, receipt, s.now), 'settled');
-        if (newer) put('trip_message', {...copies.warning, id: 'newer', key: 'newer', at: T, push: null, email: null, text: null, [way]: newer === 'never sent' ? null : newer === 'no answer' ? 'open' : newer, sending: newer === 'no answer' ? T : null});
-        if (went(newer)) s.sql.exec("UPDATE trips SET last_assessment='newer'");
+        if (newer) put('trip_message', {...copies.warning, id: 'newer', key: 'newer', found: says(first, 'newer'), at: T, push: null, email: null, text: null, [way]: newer === 'never sent' ? null : newer === 'no answer' ? 'open' : newer, sending: newer === 'no answer' ? T : null});
         if (answer === 'an error') throw Error('made up'); return answer === 'failed' ? {status: answer} : {status: answer, id: 'made-up-id-' + s.n};
       };
-      await run(); const stands = receipt ?? (answer === 'an error' ? 'open' : answer), kept = s.sql.prepare('SELECT last_assessment FROM trips').get().last_assessment; walked++;
+      await run(); const stands = receipt ?? (answer === 'an error' ? 'open' : answer), kept = s.stored('pat').checked_at; walked++;
       assert.equal(kept === 'before' || kept === 'newer' ? kept : 'this one', went(newer) ? 'newer' : went(stands) ? 'this one' : 'before', [way, answer, receipt, newer].join(', '));
     }
     s.sql.exec('DELETE FROM trips'); t.mock.timers.reset(); t.mock.restoreAll();

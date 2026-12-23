@@ -64,7 +64,7 @@ export const receipts=sqliteTable('delivery_receipts',{
 // 0029: what members are told (server/trip-members.ts). A row is one try at one message, written before it is sent. push, email and text are
 // 'open' (handed over, no answer yet), 'accepted', 'failed', 'held' (a text that waits for 5 am) or null (not by this way; all three: the check decided not to send it). email_id and text_id are the
 // provider's own ids, for its receipts; no number and no address is kept here. sending: epoch ms, since when a check hands it over; null once the answers are
-// written, or if there is nothing to hand over. found: what the message was built from, JSON. prune leaves these rows alone.
+// written, or if there is nothing to hand over. found: what the message was built from, JSON; with it the trip's saved_at then, and in eve its date when that was after 6 pm the evening before. prune leaves these rows alone.
 export const tripMessages=sqliteTable('trip_message',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),
   key:text('key').notNull(),try:integer('try').notNull(),kind:text('kind').notNull(),at:integer('at').notNull(),
