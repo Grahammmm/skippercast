@@ -28,7 +28,7 @@ test('the cached chart opens the selected numbered spot after the new chart fail
     }
     if (key === prior) seen.push('cached');
     if (key === 'data/morro-bay.json') {
-      const point = {seaAt:start-3600,windAt:start-3600,hours:[0,1,2].map(i=>[start+i*3600,4,6,90,2,10,2,9,9000])};
+      const point = {seaAt:start-3600,windAt:start-3600,second: {seaAt: start-3600, windAt: start-3600, missing: []}, hours:[0,1,2].map(i=>[start+i*3600,4,6,90,2,10,2,9,9000])};
       return route.fulfill({json:{id:'morro-bay',saved:start-3600,points:{central:point},buoys:[],zones:[],tides:{}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status:404});
