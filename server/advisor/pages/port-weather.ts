@@ -161,7 +161,11 @@ export async function portWeather(region: Region, port: string, date: string, no
       [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0);
     const complete = valid && code !== null && Number.isInteger(code) && code >= 0 && code <= 99 &&
       rain !== null && rain >= 0 && temp !== null;
-    return {h, complete, rain, temp, visibility: sample(at, 'visibility', 'm'),
+    // What Fishing must count as the worst it could be. An hour with no model at all has every one of these.
+    const unread = {wind: h.wind === null || h.wind < 0 || h.gust === null || h.gust < h.wind,
+      height: h.sea === null || h.sea < 0 || h.swell === null || h.swell < 0,
+      period: !((h.sea_period ?? 0) > 0 && (h.swell_period ?? 0) > 0), sky: code === null};
+    return {h, complete, unread, rain, temp, visibility: sample(at, 'visibility', 'm'),
       fog: code === 45 || code === 48, thunder: code !== null && THUNDER.has(code)};
   };
   const observations = await readings(daily, area?.stations, region, location, now, read);
@@ -248,10 +252,12 @@ export async function portWeather(region: Region, port: string, date: string, no
     const value = checked && row?.complete && block.day && block.ride !== 'unknown' &&
       rating && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap,
         rating.score - Number(row.rain > 0) - Number(row.temp < 50 || row.temp > 80)))) : null;
-    const sample = [at / 1000, rating?.wind ?? h?.wind ?? null, rating?.gust ?? h?.gust ?? null,
-      h?.wind_from ?? null, rating?.sea ?? h?.sea ?? null, h?.sea_period ?? null,
+    // With no seas, or no wind, there is no ride rating. The higher of the two models still counts for the other one.
+    const most = (...values: (number | null | undefined)[]) => values.reduce<number | null>((a, v) => typeof v === 'number' && (a === null || v > a) ? v : a, null);
+    const sample = [at / 1000, rating?.wind ?? most(h?.wind, h?.other_wind), rating?.gust ?? most(h?.gust, h?.other_gust),
+      h?.wind_from ?? null, rating?.sea ?? most(h?.sea, h?.other_sea), h?.sea_period ?? null,
       h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
-    return {at, comfort: value, limited, sample, fog: row?.fog ?? false,
+    return {at, comfort: value, limited, sample, unread: row?.unread ?? {wind: true, height: true, period: true, sky: true}, fog: row?.fog ?? false,
       rough: block.ride === 'rough', thunder: row?.thunder ?? false};
   }));
   const scores = next ? hourly.filter(h => h.at >= next.from && h.at <= next.to) : [];
