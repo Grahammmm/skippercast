@@ -337,6 +337,10 @@ test('what he was told last never goes back: the late answers of an older messag
     // Changed since: what was said of the trip as it was is not put back.
     s.sql.exec("UPDATE trips SET last_assessment=NULL,saved_at='2027-04-01T20:05:00.000Z'"); await tripReceipt(s.env, {channel: 'text', id: 'SM-made-up-early'}, 'accepted', s.now); assert.equal(s.sql.prepare('SELECT last_assessment FROM trips').get().last_assessment, null);
   });
+  await t.test('he changed the trip before the answers came: what was said of the old one is not written into it', async t => {
+    const s = await story(t, async s => { s.sql.exec("UPDATE trips SET last_assessment=NULL,saved_at='2027-04-01T20:01:00.000Z'"); });
+    assert.equal(s.sql.prepare('SELECT last_assessment FROM trips').get().last_assessment, null); assert.equal(s.rows().at(-1).push, 'accepted');
+  });
   await t.test('he is no member any more, and a free alert was the newer one', async t => {
     const s = await story(t, async s => { s.people = {}; await s.again(); }); assert.equal(s.said('pat').length, 1); assert.equal(warned(s), 'Gale Warning');
   });

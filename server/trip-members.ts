@@ -103,8 +103,8 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   if(!messages.length&&!missed.length)return {outcome:'unchanged',created:false};
   // Someone who stops being a member goes on with the free alerts from what he was told here (trips.ts): never again, and no day-before message is missed that he got.
   const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18,at=new Date(now).toISOString();
-  const told=(kind:MessageKind,id:string)=>[...kind==='missed'?[]:[db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND '+WENT+' AND '+NEWEST).bind(JSON.stringify(assessment),trip.id,id,id,at)],
-    ...eve?[db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND '+WENT).bind(at,trip.id,id)]:[]];
+  const told=(kind:MessageKind,id:string)=>[...kind==='missed'?[]:[db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND saved_at IS ? AND '+WENT+' AND '+NEWEST).bind(JSON.stringify(assessment),trip.id,trip.saved_at??null,id,id,at)],
+    ...eve?[db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND saved_at IS ? AND '+WENT).bind(at,trip.id,trip.saved_at??null,id)]:[]];
   return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{}},now,told,
     // Changed, stopped or removed since it was read: nothing goes, and the next check sees what it is now.
     still:['EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?)',trip.id,trip.saved_at??null],
