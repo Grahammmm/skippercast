@@ -328,6 +328,13 @@ test('what he was told last never goes back: the late answers of an older messag
     const s = await story(t, async s => { s.pushStatus = 400; s.answer = {text: () => ({status: 'failed'}), email: () => ({status: 'failed'})}; await checkOwnerTrips(s.env, 'pat', s.now); });
     assert.equal(warned(s), ''); assert.equal(s.stored('pat').checked_at, new Date(pacific(THU, 13)).toISOString());
   });
+  await t.test('a receipt has accepted the newer one, and its check stopped before its answers', async t => {
+    const s = await story(t, async s => {
+      const {text} = plugs; plugs.text = {send: async (env, m) => { await tripReceipt(s.env, {channel: 'text', id: 'SM-made-up-early', ref: m.ref}, 'accepted', s.now); return {status: 'open', id: 'SM-made-up-early'}; }};
+      await assert.rejects(checkOwnerTrips(stopping(s, ANSWERS)[0], 'pat', s.now), /stopped/); plugs.text = text;
+    });
+    assert.deepEqual([s.rows().at(-1).text, s.rows().at(-1).sending !== null], ['accepted', true]); assert.equal(s.stored('pat').checked_at, new Date(pacific(THU, 12)).toISOString(), 'the older one is not written over it');
+  });
   await t.test('he is no member any more, and a free alert was the newer one', async t => {
     const s = await story(t, async s => { s.people = {}; await s.again(); }); assert.equal(s.said('pat').length, 1); assert.equal(warned(s), 'Gale Warning');
   });

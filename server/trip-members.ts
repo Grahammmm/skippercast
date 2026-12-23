@@ -41,7 +41,7 @@ const went=(state:Outcome|null|undefined)=>state==='accepted'||state==='open';
 /** SQL: the message whose id is bound went, by its row as it stands: a receipt can be there before our answer. */
 const WENT="EXISTS (SELECT 1 FROM trip_message WHERE id=? AND ('accepted' IN (push,email,text) OR 'open' IN (push,email,text)))";
 /** SQL: nothing was told of its trip after the message whose id is bound first, not as a free alert either (after the time bound second). The answers of an older message can come last. */
-const NEWEST=`NOT EXISTS (SELECT 1 FROM trip_message n WHERE n.trip_id=trips.id AND n.kind<>'missed' AND n.rowid>(SELECT rowid FROM trip_message WHERE id=?) AND n.sending IS NULL AND ('accepted' IN (n.push,n.email,n.text) OR 'open' IN (n.push,n.email,n.text)))
+const NEWEST=`NOT EXISTS (SELECT 1 FROM trip_message n WHERE n.trip_id=trips.id AND n.kind<>'missed' AND n.rowid>(SELECT rowid FROM trip_message WHERE id=?) AND ('accepted' IN (n.push,n.email,n.text) OR n.sending IS NULL AND 'open' IN (n.push,n.email,n.text)))
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.owner=trips.owner AND e.trip_id=trips.id AND e.kind<>'stopped' AND e.status IN ('delivered','in-app','read') AND e.created_at>?)`;
 /** So long a check may hand over what it has written down. */
 const SENDING_MS=60000;
