@@ -232,12 +232,21 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
   const compared = origin === DATASET_ORIGIN ? [...CONTENT, 'reviewed_at'] : CONTENT;
   // A feed row stored with the import time gets its source's date, unless a person has approved or edited it since.
   const early = "(advisor_rules.status='review' AND advisor_rules.updated_by=excluded.updated_by AND excluded.reviewed_at<advisor_rules.reviewed_at)";
-  const changed = [...compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`), ...(origin === IMPORT_ORIGIN ? [early] : [])].join(' OR ');
+  // A later season this import retired comes back to review when the season returns; a person's retirement stays.
+  const returned = "(advisor_rules.status='retired' AND advisor_rules.updated_by=excluded.updated_by AND advisor_rules.area_notes LIKE '%Later season from %')";
+  const changed = [...compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`), ...(origin === IMPORT_ORIGIN ? [early, returned] : [])].join(' OR ');
+  const open = origin === IMPORT_ORIGIN ? `(advisor_rules.status<>'retired' OR ${returned})` : "advisor_rules.status<>'retired'";
   // The species pages cache on advisor.pages.version (server/advisor/intake/reports.ts pagesVersionWrite): bump it right after any
   // statement that actually wrote a row (changes() > 0; a no-op rerun leaves it alone), so a cached page cannot keep an old rule as current.
   const stamp = literal(new Date(rows[0].updated_at).toISOString());
   const bump = `INSERT INTO job_state(key,value,updated_at) SELECT ${literal(PAGES_VERSION_KEY)},'1',${stamp} WHERE changes() > 0 ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT),updated_at=excluded.updated_at;`;
-  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND advisor_rules.status<>'retired' AND (${changed});`, bump]);
+  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND ${open} AND (${changed});`, bump]);
+  // A later season has its own row id (its first day), so a season that moved or was withdrawn gets no upsert: retire it.
+  // Only for a fish this batch still has, so a jurisdiction or fish missing from a feed keeps its rows.
+  const fish = r => [r.jurisdiction, r.species_key, r.species_label].join('|');
+  if (origin === IMPORT_ORIGIN) {
+    sql.push(`UPDATE advisor_rules SET status='retired',updated_by=${literal(rows[0].updated_by)},updated_at=${stamp} WHERE import_origin=${literal(origin)} AND status<>'retired' AND region='*' AND area_notes LIKE '%Later season from %' AND jurisdiction||'|'||species_key||'|'||species_label IN (${[...new Set(rows.map(fish))].map(literal).join(',')}) AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
+  }
   if (state === 'complete') {
     sql.push(`UPDATE advisor_rules SET status='review' WHERE status='active' AND import_origin=${literal(IMPORT_ORIGIN)} AND jurisdiction=${literal(jurisdiction)} AND region='*' AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
   }

@@ -15,7 +15,7 @@ globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const {answerFor} = await import('../server/advisor/answers/fishid.ts');
 const {seasonFor} = await import('../server/advisor/answers/planning.ts');
-const {closedOn, closedWindow, lookupGateRules} = await import('../server/advisor/answers/rules.ts');
+const {closedOn, closedWindow, lookupGateRules, reefLegal} = await import('../server/advisor/answers/rules.ts');
 const {everyRowLegal, shutDays} = await import('../server/advisor/score/legal.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -98,6 +98,37 @@ dbTest('the published feed alone: sheephead is closed in the gap and open again 
   const april = await seasonFor(db, region, 'sheephead', 'sheephead', ['2027-04-01'], noon('2027-04-01'), 'en');
   assert.deepEqual([april.status, april.stale], ['closed', true], april.line);
   assert.match(await photo('2027-04-01'), /due for review/);
+});
+
+// The best-bets reader, asked before a gap about days in it, at the reopening and past the last reviewed window. Its two
+// reef fish have one season in today's feed, so the second case gives rockfish a gap to show the later row decides.
+dbTest('the feed alone: reef decisions for days across a gap, asked before it (duet-hermes #601)', async t => {
+  const before = Date.parse('2026-12-22T20:00:00Z'), days = ['2026-12-31', '2027-01-01', '2027-03-01', '2027-04-15', '2027-07-15', '2028-01-15'];
+  const seeded = rows => {
+    const {sql, db} = advisorDatabase();
+    t.after(() => sql.close());
+    sql.exec(importer.rulesSql(rows));
+    sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+    return db;
+  };
+  const decide = async (db, day) => {
+    const {legal, shut} = await reefLegal(db, 'san-diego', [day], before);
+    return [legal.map(l => l.closed ? 'closed' : l.double_check ? 'double_check' : 'open'), shut.has(day)];
+  };
+  const feed = seeded(importer.importRows(NOW)), real = [];
+  for (const day of days) real.push([day, ...await decide(feed, day)]);
+  // Open on the last day of the reviewed season; shut from Jan 1. Nothing past the reviewed windows ever reads open.
+  const reef = (day, status, shut) => [day, [status, status], shut];
+  assert.deepEqual(real, [reef('2026-12-31', 'open', false), ...days.slice(1).map(day => reef(day, 'closed', true))]);
+  const w = (start, end) => ({start, end});
+  const gapped = seeded(importer.importRows(NOW, [{jurisdiction: 'california-southern', data: {sources: {}, official_map_url: 'https://example.invalid/map',
+    reviewed_at: '2026-12-22T17:00:00Z', species: {rockfish: {name: 'Rockfish', bag: '10 fish', season: 'Two seasons',
+      windows: [w('2026-04-01', '2026-12-31'), w('2027-04-01', '2027-12-31')]}}}}]));
+  const made = [];
+  for (const day of days) { const [legal, shut] = await decide(gapped, day); made.push([day, legal[0], shut]); }
+  // Gap, then the later season from its own row, then closed past it. Not "shut": lingcod has no row in this made-up feed.
+  assert.deepEqual(made.map(m => m[1]), ['open', 'closed', 'closed', 'open', 'open', 'closed']);
+  assert.ok(made.every(m => m[2] === false));
 });
 
 for (const feed of [true, false]) {

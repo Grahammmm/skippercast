@@ -163,3 +163,34 @@ test('a gap between reviewed windows gives each season its own row, and one row 
   for (const [day, open] of [['2026-07-15', '2026-03-01'], ['2026-08-01', '2026-08-01'], ['2027-02-28', '2026-08-01'], ['2027-04-01', '2027-03-01']])
     assert.deepEqual(rows.filter(r => !silentOn(r, day)).map(r => r.season_open), [open], day);
 });
+
+test('a later season that moves or is withdrawn is retired on reimport, and comes back if it returns (duet-hermes #601)', {skip: sqliteUnavailable ?? false}, t => {
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const w = (start, end) => ({start, end});
+  const feed = (...windows) => importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern',
+    {sheephead: {...species('Sheephead', '2 per person'), windows}, halibut: species('Halibut', '5 fish')})]);
+  const run = rows => sql.exec(importer.rulesSql(rows));
+  const stored = () => sql.prepare("SELECT season_open, status FROM advisor_rules WHERE species_key='sheephead' ORDER BY season_open").all().map(r => [r.season_open, r.status]);
+  const first = w('2026-03-01', '2026-12-31'), march = w('2027-03-01', '2027-03-31'), april = w('2027-04-01', '2027-04-30');
+  run(feed(first, march));
+  sql.prepare("UPDATE advisor_rules SET status='active'").run();
+  run(feed(first, march));
+  assert.deepEqual(stored(), [['2026-03-01', 'active'], ['2027-03-01', 'active']], 'an unchanged feed changes nothing');
+  run(feed(first, april));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'retired'], ['2027-04-01', 'review']], 'the start moved');
+  run(feed(first));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'retired'], ['2027-04-01', 'retired']], 'the later season is gone');
+  run(feed(first, march));
+  assert.deepEqual(stored(), [['2026-03-01', 'review'], ['2027-03-01', 'review'], ['2027-04-01', 'retired']], 'and back, for a person to approve');
+  // A person's retirement stays, a fish missing from a feed keeps its rows, and other origins are left alone.
+  sql.prepare("UPDATE advisor_rules SET status='retired', updated_by='an-admin' WHERE season_open='2027-03-01'").run();
+  run(feed(first, march));
+  assert.deepEqual(stored()[1], ['2027-03-01', 'retired']);
+  sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='sheephead'").run();
+  run(importer.importRows(NOW, [file('california-southern', {halibut: species('Halibut', '5 fish')})]));
+  assert.deepEqual(stored().map(r => r[1]), ['active', 'active', 'active']);
+  sql.prepare("UPDATE advisor_rules SET import_origin='by-hand' WHERE season_open='2027-04-01'").run();
+  run(feed(first));
+  assert.deepEqual(stored().map(r => r[1]), ['review', 'retired', 'active']);
+});
