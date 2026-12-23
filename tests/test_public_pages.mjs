@@ -66,7 +66,7 @@ test('advisor-off port and species pages omit advisor affordances; on preserves 
   try {
     for (const path of ['/ports/morro-bay', '/species/lingcod']) {
       const off = await (await get(path, {...pub, DB: db})).text();
-      const on = await (await get(path, {...advisor, DB: db})).text();
+      const on = await (await get(path, {...advisor, ADVISOR_NUMBER: `+1805555${'0123'}`, DB: db})).text();
       for (const s of ['adv-cta', '/qr/text.svg', 'advisor-chat', 'chat.0123abcdef.js']) {
         assert.ok(!off.includes(s), `${path} off: ${s}`);
         assert.ok(on.includes(s), `${path} on: ${s}`);

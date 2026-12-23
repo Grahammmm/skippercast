@@ -719,22 +719,34 @@ type Render = (env: Env, language: PageLanguage, settings: ReturnType<typeof adv
 export const pageCacheKey = (url: URL, language: PageLanguage, version: string): Request =>
   cacheKey(`${url.origin}${url.pathname}?lang=${language}`, {params: ['lang'], build: `${build()}:${version}`});
 
+/** AGE-6621: the number the pages offer: only while texting is open and replies are on, so nobody is invited to text one that does not answer. */
+function offeredNumber(env: Env): string | null {
+  const settings = advisorSettings(env);
+  return advisorTextingOn(env) && settings.repliesEnabled ? settings.number : null;
+}
+
 /**
  * CF-33: the pages version with the flags that change a page's content, so flipping
  * FLEET_ENABLED (or the advisor while the fleet is on) is a cache miss. Unchanged while the
  * fleet is off, so the advisor's keys stay as they were. Texting beside a private web chat
- * (AGE-6621) shows boats without the chat, and the number only while replies are on, so each has its own key.
+ * (AGE-6621) shows boats without the chat. The number a page offers is part of its key, so a page rendered just before
+ * the number or the replies switch changed is never served after it, however late it is stored.
  */
 export const flagsVersion = (env: Env, version: string): string =>
   (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '')
-  + (advisorTextingOn(env) && !advisorPublicOn(env) ? `:texting${advisorSettings(env).repliesEnabled ? '' : '-silent'}` : '');
+  + (advisorTextingOn(env) && !advisorPublicOn(env) ? ':texting' : '') + (offeredNumber(env) ? `:${offeredNumber(env)}` : '');
 
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
   const language = pageLanguage(url, c.req.header('accept-language'));
   // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
   // AGE-6621: with ADVISOR_TEXTING_OPEN they offer the number while someone answers it, still without the chat.
-  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env), texting: advisorTextingOn(env) && advisorSettings(env).repliesEnabled};
+  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env), number: offeredNumber(env)};
+  // A browser asks again for a page that offers the number, each time, so it cannot show one that was switched off or changed.
+  const toBrowser = (response: Response): Response => {
+    if (settings.number && response.headers.get('Cache-Control') !== 'no-store') response.headers.set('Cache-Control', 'no-cache');
+    return response;
+  };
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
     const version = flagsVersion(env, await pagesVersion(env.DB));
@@ -753,7 +765,7 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
       if (hit && clock() < Math.min(boundary ?? Infinity, until)) {
         const out = tagged(hit, 'hit'), seconds = lifetime(until);
         if (seconds < maxAge) out.headers.set('Cache-Control', seconds > 0 ? `public, max-age=${seconds}` : 'no-store');
-        return out;
+        return toBrowser(out);
       }
     } catch { /* fail open */ }
     if (await overLimit(env.PUBLIC_LIMITER, 'advisor-page:' + clientIP(c.req.raw))) return tooManyRequests();
@@ -765,7 +777,7 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
       if (until) response.headers.set('Expires', new Date(until).toUTCString());
       await store(cache, key, response.clone(), waitUntil(c));
     }
-    return tagged(response, 'miss');
+    return toBrowser(tagged(response, 'miss'));
   } catch (error) {
     advisorLog('error', 'advisor_page_failed', {reason: String((error as Error)?.message).slice(0, 200)});
     return json({error: 'This service is temporarily unavailable.'}, 503);
