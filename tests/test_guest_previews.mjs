@@ -285,7 +285,7 @@ test('a shared picture names every alert it has room for, most serious first, an
   const {metrics}=await import('../release/rebuild-a/server/worker/card-type.mjs');
   const afloat=['Tsunami Warning','Tsunami Advisory','Tsunami Watch','Hurricane Force Wind Warning','Hurricane Force Wind Watch',
     'Special Marine Warning','Storm Warning','Storm Watch','Gale Warning','Gale Watch','Hazardous Seas Warning','Hazardous Seas Watch','Small Craft Advisory'];
-  const ashore=[...afloat,...['Coastal Flood','High Surf'].flatMap(s=>[s+' Warning',s+' Advisory',s+' Watch']),'Beach Hazards Statement'];
+  const ashore=[...afloat,'High Wind Watch',...['Coastal Flood','High Surf'].flatMap(s=>[s+' Warning',s+' Advisory',s+' Watch']),'Beach Hazards Statement'];
   const order=(a,b)=>bySeriousness({event:a},{event:b});
   const width=s=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0);
   const links={Route:plan};
@@ -331,6 +331,15 @@ test('a shared picture names every alert it has room for, most serious first, an
     assert.equal(read([beach],'&lang=es').note,read(['Untrusted notice'],'&lang=es').note);
     const coastal=[beach,'Coastal Flood Advisory','Coastal Flood Warning'];
     if(land)for(const set of [coastal,coastal.toReversed()])assert.equal(read(set).note,'Coastal Flood Warning\nCoastal Flood Advisory · Beach Hazards Statement');
+    // The four alerts of a live Crescent City trip: both warnings, then both watches, in any feed order.
+    const wind='High Wind Watch',four=['Storm Warning','Gale Warning',wind,'Coastal Flood Watch'];
+    for(const name of [wind.toLowerCase(),wind+' ',wind+' for a named beach','High Wind Warning'])assert.equal(read([name]).note,other+' · Recheck before leaving');
+    if(!land)assert.equal(read([wind]).note,'Marine alert · Recheck before leaving');
+    assert.equal(read([wind],'&lang=es').note,read(['Untrusted notice'],'&lang=es').note);
+    if(land)for(const set of [four,four.toReversed(),[wind,'Coastal Flood Watch','Storm Warning','Gale Warning']]){
+      assert.deepEqual(read(set).parts,four);
+      assert.deepEqual(read([expired,...set]).parts,[...four,'Recheck alerts']);
+    }
     // The eight, an unlisted notice and an expired bulletin still fit together.
     const full=read([expired,'Untrusted notice',...eight]);
     assert.deepEqual(full.parts.slice(0,2),['Tsunami Warning',other]);
@@ -357,7 +366,7 @@ test('a shared picture names every alert it has room for, most serious first, an
       return n;
     };
     const all=[0,216,1200,630],plain=await pixels(await drawCard(art,{...details(three.trip),note:' '}));
-    for(const {trip,now,pack,alert,note} of [three,read(eight),full,longest,...land?[read(coastal)]:[]]){
+    for(const {trip,now,pack,alert,note} of [three,read(eight),full,longest,...land?[read(coastal),read(four),read([expired,...four])]:[]]){
       const storage={open:async()=>({match:async key=>key===base+'data/'+pack.id+'.json'?Response.json(pack):undefined})};
       const png=await picture(new URL(base+'share.png'+query),edition,{fetch:async()=>new Response(art)},storage,now);
       assert.equal(await digest(png),await digest(await drawCard(art,{...details(trip),alert,note})),style);

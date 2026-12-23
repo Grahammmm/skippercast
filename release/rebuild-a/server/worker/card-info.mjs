@@ -145,7 +145,7 @@ export function details(input){
 const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine Warning','Storm Warning','Tsunami Advisory',
   'Tsunami Watch','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
   'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Hurricane Force Wind Watch','Storm Watch','Gale Watch',
-  'Hazardous Seas Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement'];
+  'Hazardous Seas Watch','High Wind Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement'];
 // Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
 const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
 
@@ -191,7 +191,7 @@ export function outlook(input,pack,now,verified=pack){
       const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
-      const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
+      const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
       alerts.push({from:e.from,name:named?e.name:land.includes(z.zone)?'Coastal alert':'Marine alert'});
     }
   }
