@@ -116,7 +116,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number,fee
     data.kept={hours,missing:times.filter(t=>!hours.some(h=>h.t===t)),warnings:kept?.warnings??[],alertsRead:kept?.read??false};
     return data;
   }
-  const [intel,daily,zones,bar]=await Promise.all([tripForecast(feeds,region,trip.point,now),tripDaily(feeds,region,now),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
+  const [intel,daily,zones,bar]=await Promise.all([tripForecast(feeds,region,trip.point),tripDaily(feeds,region),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,region.timezone,now):trip,hours:SeenHour[]=[];
   const assessment=assess(judged,region,intel,daily,zones,bar,stored,now,hours);

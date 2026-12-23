@@ -136,13 +136,18 @@ export const releaseKey = (store: Pick<R2Bucket, 'get'>, key: string) => resolve
  *  A published-feed URL is read from R2 only; any other URL (api.weather.gov) is fetched. */
 export const createFeedReader = (): (url: string) => Promise<ExternalJSON> => pinnedFeeds().read;
 
-/** The same reader, which also tells the SHA-256 a published feed has in its release, without reading the feed. */
-export function pinnedFeeds(): {read: (url: string) => Promise<ExternalJSON>; /** Null: a store without releases can't tell. Throws when the release does not hold it. */ sha: (url: string) => Promise<string | null>} {
+/** The same reader, which also tells by which digest a feed is published now, without reading the feed: its SHA-256 in the release or, in a store
+ *  without releases (the older layout, and the live site as staging reads it), its ETag. Throws when the feed is not there or nothing tells. */
+export function pinnedFeeds(): {read: (url: string) => Promise<ExternalJSON>; digest: (url: string) => Promise<string>} {
   const selected = bucket, resolve = resolver(selected);
-  const sha = async (url: string) => {
+  const digest = async (url: string) => {
     const key = feedKey(url), target = key ? await resolve(key) : null;
     if (!target || target.missing) throw Error('Feed absent from current release');
-    return target.generation ? target.key.split('/').at(-1)! : null;
+    if (target.generation) return target.key.split('/').at(-1)!;
+    // Weak when it was compressed on the way: still the digest of the same file.
+    const tag = /^(?:W\/)?((?:pc-)?[a-f0-9]{32})$/.exec((await selected?.head(target.key))?.etag ?? '')?.[1];
+    if (!tag) throw Error('Feed has no digest');
+    return tag;
   };
   const read = async (url: string) => {
     const key = feedKey(url);
@@ -154,7 +159,7 @@ export function pinnedFeeds(): {read: (url: string) => Promise<ExternalJSON>; /*
     if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
     throw Error(target.generation ? 'Feed release object unavailable' : 'Feed unavailable');
   };
-  return {read, sha};
+  return {read, digest};
 }
 
 /** Parsed JSON from R2, or undefined for an unbound/absent legacy feed. */

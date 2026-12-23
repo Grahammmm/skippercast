@@ -25,14 +25,19 @@ const each=(v:ExternalJSON,change:(value:ExternalJSON)=>ExternalJSON):ExternalJS
 /** The object with one of its values changed, if it has it. */
 const within=(v:ExternalJSON,key:string,change:(value:ExternalJSON)=>ExternalJSON):ExternalJSON=>record(v)&&Object.hasOwn(v,key)?{...v,[key]:change(v[key])}:v;
 
+/** The file with the SHA-256 of its own content in front. */
+const sealed=(content:Row,digest:(text:string)=>string):Row=>({sum:digest(JSON.stringify(content)),...content});
+const rows=(v:unknown):v is Row[]=>Array.isArray(v)&&v.every(record);
+const text=(v:unknown):v is string=>typeof v==='string';
+
 /** `intelligence.json` -> `intelligence-trips.json`, or that of one forecast point. */
 export const smallName=(whole:string,point=''):string=>whole.replace(/\.json$/,`-trips${point&&'-'+point}.json`);
 
 /**
- * The regional forecast: one file with the run and the sources, and one for each forecast point with its hours. `of` is the SHA-256 of the whole file,
- * `digest` the caller's SHA-256. Throws when the feed is not one the checks could use.
+ * The regional forecast: one file with the run and the sources, and one for each forecast point with its hours. `of`: the digests the whole file may be
+ * published by (see pinnedFeeds in server/feeds.ts); `digest`: the caller's SHA-256. Throws when the feed is not one the checks could use.
  */
-export function smallForecast(whole:ExternalJSON,of:string,digest:(text:string)=>string):{head:Row;points:Map<string,Row>}{
+export function smallForecast(whole:ExternalJSON,of:string[],digest:(text:string)=>string):{head:Row;points:Map<string,Row>}{
   const asked=whole?.forecast?.requested_points,models=whole?.forecast?.models;
   if(!Array.isArray(asked)||!record(models))throw Error('The forecast has no points or no models');
   const points=new Map<string,Row>(),parts:Record<string,string>={};
@@ -48,14 +53,21 @@ export function smallForecast(whole:ExternalJSON,of:string,digest:(text:string)=
         return texts.indexOf(text);
       }));
     }
-    const hours={times,models:data};
-    parts[id]=digest(JSON.stringify(hours));
-    points.set(id,{part:parts[id],...hours});
+    const hours=sealed({times,models:data},digest);
+    parts[id]=hours.sum;
+    points.set(id,hours);
   }
   const sources=whole.sources,used=Object.keys(HOURS).map(model=>'model-'+model);
-  return {points,head:{version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),sources:each(pick(sources,used),source=>pick(source,['status'])),
-    forecast:{requested_points:asked,models:each(models,model=>within(pick(model,['error','meta']),'meta',meta=>pick(meta,['last_run_initialisation_time','data_end_time'])))},parts}};
+  return {points,head:sealed({version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),sources:each(pick(sources,used),source=>pick(source,['status'])),
+    forecast:{requested_points:asked,models:each(models,model=>within(pick(model,['error','meta']),'meta',meta=>pick(meta,['last_run_initialisation_time','data_end_time'])))},parts},digest)};
 }
+
+/** Whether the file of the run has the shape forecastFrom and the checks need. */
+export const soundHead=(f:Row):boolean=>Array.isArray(f.of)&&record(f.parts)&&record(f.sources)&&record(f.forecast)&&record(f.forecast.models)&&Object.values(f.forecast.models).every(record)
+  &&Array.isArray(f.forecast.requested_points)&&f.forecast.requested_points.every(Array.isArray);
+/** The same of one point's hours. A model may have none, and any number may be missing (null): the checks say so. */
+export const soundHours=(f:Row):boolean=>Array.isArray(f.times)&&f.times.every(list=>Array.isArray(list)&&list.every(Number.isFinite))&&record(f.models)&&Object.values(f.models).every(at=>at===null||record(at)&&(at.hourly===undefined
+  ||record(at.hourly_units)&&record(at.hourly)&&Object.entries(at.hourly).every(([key,list])=>key==='time'?Array.isArray(f.times[list]):Array.isArray(list)&&list.every(v=>v===null||Number.isFinite(v)))));
 
 /** The forecast in the shape of the whole file, with the hours of the points that were read. Any other point has no hours: "could not check", never calm. */
 export function forecastFrom(head:ExternalJSON,read:ReadonlyMap<string,ExternalJSON>):ExternalJSON{
@@ -67,12 +79,19 @@ export function forecastFrom(head:ExternalJSON,read:ReadonlyMap<string,ExternalJ
 }
 
 /** The daily file: the season rules with their source checks, and the tides. */
-export function smallDaily(whole:ExternalJSON,of:string):Row{
+export function smallDaily(whole:ExternalJSON,of:string[],digest:(text:string)=>string):Row{
   if(!record(whole))throw Error('The daily feed is not an object');
   const window=['start','end','restriction','requires_opening_review','start_at'];
   const rules=pick(whole.regulations,['valid_from','valid_through','reviewed_at','species','checks','sources']);
-  return {version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),
+  return sealed({version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),
     sources:within(pick(whole.sources,['tides']),'tides',tides=>within(pick(tides,['status','data']),'data',data=>within(pick(data,['predictions']),'predictions',list=>each(list,row=>pick(row,['time','height_ft','type']))))),
     regulations:within(within(within(rules,'species',list=>each(list,p=>within(pick(p,['windows','source_ids']),'windows',windows=>each(windows,w=>pick(w,window))))),
-      'checks',list=>each(list,c=>pick(c,['status','source_status','content_sha256','data_retrieved_at']))),'sources',list=>each(list,s=>pick(s,['approved_content_sha256'])))};
+      'checks',list=>each(list,c=>pick(c,['status','source_status','content_sha256','data_retrieved_at']))),'sources',list=>each(list,s=>pick(s,['approved_content_sha256'])))},digest);
+}
+/** Whether the daily file has the shape the checks need of the rules and, when they were read, of the tides. */
+export function soundDaily(f:Row):boolean{
+  const rules=f.regulations,tides=f.sources?.tides;
+  return Array.isArray(f.of)&&record(rules)&&text(rules.valid_from)&&text(rules.valid_through)&&[rules.species,rules.checks,rules.sources].every(list=>record(list)&&Object.values(list).every(record))
+    &&Object.values(rules.species as Row).every(p=>rows(p.windows)&&p.windows.every((w:Row)=>text(w.start)&&text(w.end))&&Array.isArray(p.source_ids)&&p.source_ids.every(text))
+    &&(tides?.status!=='ok'||rows(tides.data?.predictions));
 }
