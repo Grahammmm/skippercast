@@ -21,7 +21,7 @@ import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
 import {dropWatch, keptWatch, watchFields} from '../watch-draft.ts';
-import {carriedWords, COVER_COPY, outlasts, type NextTrip} from '../cover-copy.ts';
+import {carriedWords, COVER_COPY, toldOf, type NextTrip} from '../cover-copy.ts';
 import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
 import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
@@ -312,7 +312,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
   // An hour that is not typed yet makes no night of it.
   const window = {date: draft.date, travel_mode: 'boat' as const, start_hour: Number(draft.start_hour || 0), end_hour: Number(draft.end_hour || 24)}, dayOf = (date: string) => readableDate(date, lang, region.timezone);
-  const carried = cover && carriedWords(cover, window, lang, dayOf), ends = outlasts(cover?.last_day, window);
+  const carried = cover && carriedWords(cover, window, lang, dayOf), told = toldOf(cover, window);
   const nameOf = (id: string) => { const trip = trips?.trips.find(one => one.id === id); return trip ? `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}` : ''; };
   const [rulesNeeded, setRulesNeeded] = useState(false), [rules, setRules] = useState<TripRules>(null);
   useEffect(() => {
@@ -448,7 +448,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setStatus(null); // the same answer twice is said twice
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
-      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...(warned ? {carries: 'warnings'} : ends ? {carries: 'ends'} : {}), ...(inTheWay.length ? {replace: inTheWay} : {})})});
+      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...told, ...(inTheWay.length ? {replace: inTheWay} : {})})});
       dropWatch();
       // The lists from here on name it: its card stays as long as the server still offers it.
       savedOffer.current = saved.offer ?? '';
@@ -456,7 +456,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
       typingIn.current = (document.activeElement as HTMLInputElement | null)?.name || '';
       settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
-    } catch (error) { settle(sayError(error)); if ([409, 428].includes((error as {status?: number}).status ?? 0)) void refresh(() => {}); } finally { sendingTrip.value = false; showFocus(); }
+    } catch (error) {
+      settle(sayError(error));
+      const {status, data} = error as {status?: number; data?: {last_day?: string}}, day = data?.last_day;
+      // The button stays shut until what has changed stands above it: the right day at once, the rest with the list.
+      if (live.current && day) setNext(old => old && {...old, last_day: day});
+      if (live.current && (status === 409 || status === 428)) await refresh(() => {});
+    } finally { sendingTrip.value = false; showFocus(); }
   };
   const termsAccepted = () => {
     setStatus({terms: 'done'});

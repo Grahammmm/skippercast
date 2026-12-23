@@ -46,7 +46,7 @@ for (const lang of ['en', 'es'] as const) {
   const es = lang === 'es';
   test(`what a trip will carry is said before it is saved, and the one in the way can be replaced (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
     let trips: unknown[] = [], next: Record<string, unknown> = {cover: 'first free trip', in_the_way: []}, offer: string | undefined;
-    const {dialog, posts, reads} = await sheet(page, v2, isMobile, () => ({trips, next_trip: next, ...(offer ? {offer} : {})}), told => ({status: 201, json: {id: 't-new', ...(told.carries ? {offer: 't-new'} : {})}}), lang);
+    const {dialog, posts, reads} = await sheet(page, v2, isMobile, () => ({trips, next_trip: next, ...(offer ? {offer} : {})}), told => ({status: 201, json: {id: 't-new', ...(told.carries === 'warnings' ? {offer: 't-new'} : {})}}), lang);
     const carries = dialog.locator('#trip-carries'), save = dialog.locator('#save-alert button[type=submit]');
     await expect(carries).toHaveCount(0);
     await fill(page, false);
@@ -65,7 +65,7 @@ for (const lang of ['en', 'es'] as const) {
     // "Trip saved" is of the one before: it goes when he begins the next.
     await expect(status).toContainText(said);
     await dialog.locator('input[name=date]').fill(inDays(4)); await expect(status).toHaveText('');
-    expect(posts[0]).not.toHaveProperty('carries');
+    expect(posts[0]).toMatchObject({carries: 'first'});
     await v2.a11y(`trip-carries-${lang}`, '#save-alert');
     await picture(page, isMobile, `app-2-after-the-first-${lang}`, '#trip-carries');
     trips = [...trips, {...TRIP, date: inDays(4), cover: 'free'}]; next = {cover: 'free', in_the_way: ['t-one']}; offer = 't-new';
@@ -120,9 +120,32 @@ for (const lang of ['en', 'es'] as const) for (const who of ['exempt', 'member']
   // Overnight out of the last day counts as after it.
   await dialog.locator('input[name=date]').fill(inDays(10)); await expect(carries).toHaveCount(0);
   await dialog.locator('input[name=start_hour]').fill('20'); await dialog.locator('input[name=end_hour]').fill('4'); await expect(carries).toHaveCount(1);
-  next = undefined; await save.click(); await expect.poll(() => posts.length).toBe(1); expect(posts[0]).toMatchObject({carries: 'ends'});
+  next = undefined; await save.click(); await expect.poll(() => posts.length).toBe(1); expect(posts[0]).toMatchObject({carries: 'ends', last_day: inDays(10)});
   await expect(dialog.locator('#trip-carries')).toHaveCount(0);
   if (!es) await expect(save).toHaveText('Save this fishing window');
+});
+
+for (const lang of ['en', 'es'] as const) test(`the last day has changed since he read it: the new one stands there before he can save again (${lang})`, async ({page, v2, isMobile}) => {
+  const day = (n: number) => readableDate(inDays(n), lang, 'America/Los_Angeles'); let last = inDays(10), hold: Promise<void> | null = null, go = () => {}, broken = false;
+  const {dialog, posts} = await sheet(page, v2, isMobile, () => ({next_trip: {cover: 'member', in_the_way: [], last_day: inDays(10)}}), told => told.last_day === last ? {status: 201, json: {id: 't-new'}} : {status: 409, json: {error: 'made up', carries: 'ends', last_day: last}}, lang);
+  const save = dialog.locator('#save-alert button[type=submit]'), carries = dialog.locator('#trip-carries');
+  await fill(page); await dialog.locator('input[name=date]').fill(inDays(12)); await expect(carries).toContainText(day(10));
+  // The list that would tell him is slow, then can't be read at all: the answer to the save has the day.
+  await page.route(/\/api\/trips(\?|$)/, async r => { if (r.request().method() !== 'GET') return r.fallback(); await hold; return broken ? r.fulfill({status: 503, json: {error: 'made up'}}) : r.fallback(); });
+  last = inDays(11); broken = true; hold = new Promise(done => { go = done; });
+  await save.click(); await expect(carries).toContainText(day(11)); await expect(carries).not.toContainText(day(10)); await expect(dialog.locator('#alert-status')).toContainText(lang === 'es' ? 'No se guardó nada.' : 'Nothing was saved.');
+  await expect(save).toBeDisabled(); go(); await expect(save).toBeEnabled(); await expect(carries).toContainText(day(11));
+  await picture(page, isMobile, `app-7-new-last-day-${lang}`, '#trip-carries');
+  await save.click(); await expect.poll(() => posts.length).toBe(2); expect(posts.map(p => [p.carries, p.last_day])).toEqual([['ends', inDays(10)], ['ends', inDays(11)]]);
+});
+
+test('a save says what stood above the button, also when nothing did', async ({page, v2, isMobile}) => {
+  // The list can't be read, so nothing stands there; the server says that his free trip would be used up.
+  let next: Record<string, unknown> | undefined;
+  const {dialog, posts} = await sheet(page, v2, isMobile, () => next ? {next_trip: next} : {}, told => { next = {cover: 'first free trip', in_the_way: []}; return told.carries === 'first' ? {status: 201, json: {id: 't-new'}} : {status: 409, json: {error: 'made up', carries: 'first'}}; });
+  const save = dialog.locator('#save-alert button[type=submit]'); await fill(page); await save.click();
+  await expect(dialog.locator('#alert-status')).toContainText('Nothing was saved.'); await expect(dialog.locator('#trip-carries')).toContainText('This is your free watched trip.');
+  await expect(save).toBeEnabled(); await save.click(); await expect.poll(() => posts.length).toBe(2); expect(posts.map(p => p.carries)).toEqual(['all', 'first']);
 });
 
 for (const lang of ['en', 'es'] as const) test(`the home page's button carries the trip through the sign-in to the form (${lang})`, async ({page, v2, pageErrors, isMobile}) => {

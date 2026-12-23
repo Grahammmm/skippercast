@@ -2,7 +2,7 @@
 import {Hono} from 'hono';
 import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {ALWAYS, stoppedRecord, type Condition} from '../trip-page.ts';
-import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, personOf, scheduled, warningsAtMost, type Cover} from '../cover.ts';
+import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, personShown, scheduled, warningsAtMost, type Cover} from '../cover.ts';
 import {offerCard} from '../offer.ts';
 import {membership, toldNow} from '../trip-members.ts';
 import {dateInZone} from '../alert-policy.ts';
@@ -30,7 +30,7 @@ trips.get('/api/trips', async c => {
   // `forecast` only on a trip that is not checked yet (more than 72 hours ahead). A `stopped` event is the record K-08 sends from, not a check.
   const events = (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all<Pick<AlertEventRow, 'id' | 'trip_id' | 'kind' | 'message' | 'status' | 'created_at'>>()).results;
   // Where the free limits count (server/cover.ts): what each trip carries, what the next one would, and which trips are in its way.
-  const now = Date.now(), person = await personOf(c.env, owner, now), limits = person.from !== null, next = coverOfNew(person, OWN_BOAT), last = lastCovered(person);
+  const now = Date.now(), person = await personShown(c.env, owner, now), limits = person.from !== null, next = coverOfNew(person, OWN_BOAT), last = lastCovered(person);
   // `saved`: the trip he saved a moment ago in this sheet, whose card stays as long as the offer does. Every other card has its own moment.
   const fresh = rows.filter(row => row.id === c.req.query('saved')), card = limits ? await offerCard(c.env, person, fresh, now, true) ?? await offerCard(c.env, person, rows, now) : null;
   const carries = (row: TripRow, stored: string | null) => { if (!limits) return {}; const cover = coverOf(person, row); return {cover, ...(cover === 'unwatched' ? {last_assessment: null} : warningsAtMost(cover) ? {last_assessment: warnings(stored)} : {})}; };
@@ -62,17 +62,19 @@ trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;
   const input = await body(c.req.raw, PLAN_LIMITS.body), t = validateTrip(input), replace = replaced(input.replace);
   const id = crypto.randomUUID(), at = new Date().toISOString(), now = Date.now();
-  // `carries` is what the form told him, never a claim: a trip that carries warnings only, or that his cover doesn't last for, is refused until he knows. What it carries is decided here.
-  const person = await personOf(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free', ends = endsBefore(person, t);
-  if (ends && input.carries !== 'ends') return json({error: `Your cover ends on ${ends}, before this trip is over. Reload SkipperCast and save it again.`, carries: 'ends', last_day: ends}, 409);
-  const going = cover === 'free' ? replace.filter(one => person.ahead.includes(one)) : [], may = limited ? mayBeSaved(person, owner, now, input.carries === 'warnings', going) : null;
+  // `carries` is what the form told him, never a claim. What the trip carries is decided here, and the save is refused where he would get less than he was told, or use up what he was not told of:
+  // warnings only, cover that ends (with the day he was shown), or his free first trip when he was told something else. The planner says nothing (`carries` is absent) and may use the free one.
+  const person = await personShown(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free', ends = endsBefore(person, t);
+  if (ends && !(input.carries === 'ends' && input.last_day === ends)) return json({error: `Your cover ends on ${ends}, before this trip is over. Reload SkipperCast and save it again.`, carries: 'ends', last_day: ends}, 409);
+  if (cover === 'first free trip' && input.carries !== undefined && input.carries !== 'first') return json({error: 'This would be your free watched trip. Reload SkipperCast and save it again.', carries: 'first'}, 409);
+  const going = cover === 'free' ? replace.filter(one => person.ahead.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : null;
   const insert = db(env).prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?' + (may ? ' AND ' + may.sql : '')).bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT + going.length, ...may?.values ?? []);
   const full = () => json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
   if (!limited) return (await insert.run()).meta.changes ? json({id, ...(person.from === null ? {} : {cover})}, 201) : full();
   // The trips that make room go only if the new one is in: one transaction.
   const isIn: Condition = {sql: 'EXISTS (SELECT 1 FROM trips WHERE id=?)', values: [id]}, saved = await db(env).batch([insert, ...claimFirst(env, person, owner, id, now), ...(await Promise.all(going.map(one => removal(env, owner, one, now, isIn)))).flat()]);
   // What became of it is read from the rows, not from what was known before.
-  const after = await personOf(env, owner, now);
+  const after = await personShown(env, owner, now);
   if (saved[0]!.meta.changes) {
     const row = await db(env).prepare('SELECT * FROM trips WHERE id=?').bind(id).first<TripRow>();
     if (!row) return json({id}, 201);

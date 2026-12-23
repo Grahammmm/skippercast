@@ -9,7 +9,7 @@
 import {numbersOnly} from '../web/trip-form.ts';
 import {lastDay,nextDay} from '../web/trip-form.ts';
 import {dateInZone} from './alert-policy.ts';
-import {coverOf,personOf} from './cover.ts';
+import {coverOf,personShown} from './cover.ts';
 import type {Person} from './cover.ts';
 import {db} from './http.ts';
 import {plugs} from './trip-plugs.ts';
@@ -52,7 +52,7 @@ export async function offerFor(env:Env,person:Person,trip:TripRow,now:number):Pr
   try{return {main,pass:of('pass'),full:!await plugs.consent!.seats(env),consent};}catch{console.error(JSON.stringify({event:'trip_offer_seats_failed'}));return null;}
 }
 export const ownTrip=(env:Env,owner:string,id:string):Promise<TripRow|null>=>db(env).prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id,owner).first<TripRow>();
-export const personAndOffer=async(env:Env,trip:TripRow,now:number):Promise<Offer|null>=>offerFor(env,await personOf(env,trip.owner,now),trip,now);
+export const personAndOffer=async(env:Env,trip:TripRow,now:number):Promise<Offer|null>=>offerFor(env,await personShown(env,trip.owner,now),trip,now);
 
 /** The two later moments of its card: the evening message is out and he has not launched, or it is the day after the trip. The first one is the save itself. */
 export function cardMoment(trip:TripRow,now:number):'evening'|'after'|null{

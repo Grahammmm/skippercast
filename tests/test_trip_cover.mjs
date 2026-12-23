@@ -10,7 +10,7 @@ const {plugs} = await import('../server/trip-plugs.ts');
 const {useBucket} = await import('../server/feeds.ts');
 const {limitsFrom} = await import('../server/cover.ts');
 const {offerTerms} = await import('../server/offer.ts');
-const {prune, checkTrips} = await import('../server/trips.ts');
+const {prune, checkTrips, tripSpan} = await import('../server/trips.ts');
 
 const at = (date, hour, minute = 0, zone = '-07:00') => Date.parse(`${date}T00:00:00${zone}`) + hour * HOUR + minute * MINUTE;
 const FROM = '2027-02-01T00:00-08:00', THU = '2027-04-01', FRI = '2027-04-02', SAT = '2027-04-03', SUN = '2027-04-04', NEXT = '2027-04-10', ZONE = 'PZZ645';
@@ -53,7 +53,7 @@ function world(t, start, {limits = FROM, offer = null, seats = true} = {}) {
   return s;
 }
 const saved = r => { assert.equal(r.status, 201, r.text); return r.json.id; };
-const KNOWS = {carries: 'warnings'}, KNOWS_END = {carries: 'ends'};
+const KNOWS = {carries: 'warnings'}, KNOWS_END = last_day => ({carries: 'ends', last_day});
 
 // ---- the spec's checks ---------------------------------------------------------------------------------------------------
 
@@ -88,7 +88,7 @@ test('1. The first trip of a new account is watched in full; the second carries 
   });
   await t.test('through December 31, 2027, Pacific', async t => {
     const s = world(t, at('2027-12-31', 23, 59, '-08:00')); s.person('old', '2026-11-05T00:00:00.000Z');
-    const ids = []; for (const date of ['2028-01-02', '2028-01-03', '2028-01-04']) { assert.equal((await s.save('old', date)).status, 409, 'not before he was told'); ids.push(saved(await s.save('old', date, KNOWS_END))); }
+    const ids = []; for (const date of ['2028-01-02', '2028-01-03', '2028-01-04']) { assert.equal((await s.save('old', date)).status, 409, 'not before he was told'); ids.push(saved(await s.save('old', date, KNOWS_END('2027-12-31')))); }
     assert.deepEqual((await s.list('old')).next_trip, {cover: 'exempt', in_the_way: [], last_day: '2027-12-31'});
     assert.deepEqual((await s.list('old')).trips.map(trip => trip.cover), ['exempt', 'exempt', 'exempt']);
     s.set(at('2028-01-01', 0, 0, '-08:00'));
@@ -131,7 +131,7 @@ test('every kind of person with every kind of trip', async t => {
   for (const [who, [cover, offered]] of Object.entries(want)) for (const [name, kind] of Object.entries(KINDS)) {
     const owner = `${who}, ${name}`; s.person(owner, who === 'exempt' ? '2026-10-01T00:00:00.000Z' : undefined);
     if (who === 'used his free trip') saved(await s.save(owner, FRI));
-    const r = await s.save(owner, SAT, KNOWS, kind); saved(r);
+    const r = await s.save(owner, SAT, offered ? KNOWS : {}, kind); saved(r);
     assert.equal(r.json.cover, name === 'boat' ? cover : 'numbers only', owner);
     assert.equal(r.json.offer !== undefined, name === 'boat' && offered, owner);
     assert.equal(await s.cover(owner, r.json.id), r.json.cover, owner);
@@ -207,8 +207,9 @@ test('two saves at once: one gets the free trip, and one the place after it', as
   const s = world(t, at(THU, 12)); s.person('pat'); s.together(2);
   const both = await Promise.all([s.save('pat', SAT), s.save('pat', SUN)]);
   assert.deepEqual(both.map(r => r.status).sort(), [201, 409]);
-  s.person('ann'); s.together(4); const all = await Promise.all([SAT, SUN, NEXT, FRI].map(date => s.save('ann', date, KNOWS)));
-  assert.deepEqual(all.map(r => r.json.cover ?? r.status).sort(), [409, 409, 'first free trip', 'free']);
+  s.person('ann'); s.together(4); const all = await Promise.all([SAT, SUN, NEXT, FRI].map(date => s.save('ann', date)));
+  assert.deepEqual(all.map(r => r.json.cover ?? r.status).sort(), [409, 409, 409, 'first free trip']);
+  s.together(3); const more = await Promise.all([SAT, SUN, NEXT].map(date => s.save('ann', date, KNOWS))); assert.deepEqual(more.map(r => r.json.cover ?? r.status).sort(), [409, 409, 'free']);
   assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM trips WHERE owner='ann'").get().n, 2);
   assert.equal(all.find(r => r.json.cover === 'first free trip').json.id, s.first('ann').trip_id);
 });
@@ -271,21 +272,118 @@ test('whoever has cover that ends before the trip is over is told the last day b
   // On its last day all is as ever; after it, or overnight out of it, nothing is saved until he was told.
   saved(await s.save('member', SAT));
   for (const [date, extra] of [[SUN, {}], [SAT, {start_hour: 20, end_hour: 4, morning_hour: 18}]]) {
-    for (const told of [{}, KNOWS, {carries: true}, {last_day: SUN}]) { const no = await s.save('member', date, {...extra, ...told}); assert.equal(no.status, 409, no.text); assert.equal(no.json.carries, 'ends'); assert.equal(no.json.last_day, SAT); }
-    const r = await s.save('member', date, {...extra, ...KNOWS_END}); saved(r); assert.equal(r.json.cover, 'member');
+    for (const told of [{}, KNOWS, {carries: true}, {last_day: SAT}, {carries: 'all'}, {carries: 'ends'}, KNOWS_END(SUN), KNOWS_END(FRI), KNOWS_END([SAT]), KNOWS_END(null)]) { const no = await s.save('member', date, {...extra, ...told}); assert.equal(no.status, 409, no.text); assert.equal(no.json.carries, 'ends'); assert.equal(no.json.last_day, SAT); }
+    const r = await s.save('member', date, {...extra, ...KNOWS_END(SAT)}); saved(r); assert.equal(r.json.cover, 'member');
   }
   assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n, 3);
   // Nothing changes for a trip with numbers only, for cover without an end, or for a trip before it.
   saved(await s.save('member', SUN, {}, KINDS.kayak)); saved(await s.save('no end', NEXT)); saved(await s.save('old', NEXT));
 });
 
-test('the form\'s words: what the trip carries after the last day, and nothing before it', async () => {
-  const {carriedWords} = await import('../web/cover-copy.ts'), trip = {date: SAT, travel_mode: 'boat', start_hour: 6, end_hour: 13}, day = date => '<' + date + '>';
+test('the form\'s words: what the trip carries after the last day, and nothing before it; the save says which stood there', async () => {
+  const {carriedWords, toldOf} = await import('../web/cover-copy.ts'), trip = {date: SAT, travel_mode: 'boat', start_hour: 6, end_hour: 13}, day = date => '<' + date + '>';
   for (const cover of ['member', 'exempt']) for (const [lang, last, words] of [['en', FRI, /<2027-04-02>.*official warnings only, or nothing if another trip comes first/], ['es', FRI, /<2027-04-02>.*solo.*avisos oficiales.*nada/]]) {
     assert.match(carriedWords({cover, in_the_way: [], last_day: last}, trip, lang, day), words);
     assert.equal(carriedWords({cover, in_the_way: [], last_day: SAT}, trip, lang, day), null); assert.equal(carriedWords({cover, in_the_way: []}, trip, lang, day), null);
     assert.match(carriedWords({cover, in_the_way: [], last_day: SAT}, {...trip, start_hour: 20, end_hour: 4}, lang, day), /<2027-04-03>/, 'overnight out of the last day');
+    assert.deepEqual(toldOf({cover, in_the_way: [], last_day: last}, trip), {carries: 'ends', last_day: last}); assert.deepEqual(toldOf({cover, in_the_way: [], last_day: SAT}, trip), {carries: 'all'});
   }
+  assert.deepEqual(['free', 'first free trip', 'member'].map(cover => toldOf({cover, in_the_way: []}, trip).carries), ['warnings', 'first', 'all']); assert.deepEqual(toldOf(null, trip), {carries: 'all'});
+});
+
+test('the day he was shown goes with his "I know": another one is refused with the right day, and so is a free trip used up that he was told nothing of', async t => {
+  const s = world(t, at(THU, 12)); let until = SAT; s.person('member'); s.person('pat'); plugs.memberOf = async (env, owner) => owner === 'member' && until ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0, until} : null;
+  const shown = (await s.list('member')).next_trip.last_day; until = FRI;
+  const no = await s.save('member', NEXT, KNOWS_END(shown)); assert.equal(no.status, 409); assert.deepEqual([no.json.carries, no.json.last_day], ['ends', FRI]); assert.match(no.json.error, /2027-04-02/);
+  saved(await s.save('member', NEXT, KNOWS_END(no.json.last_day)));
+  // His cover is gone since he was told of its end, or of nothing: the trip would use up his free one.
+  until = null; for (const told of [KNOWS_END(FRI), {carries: 'all'}, KNOWS]) { const r = await s.save('member', SUN, told); assert.equal(r.status, 409, JSON.stringify(told)); assert.equal(r.json.carries, 'first'); }
+  assert.equal(s.first('member'), undefined); assert.equal(saved(await s.save('member', SUN, {carries: 'first'})), s.first('member').trip_id);
+  // Told of a free trip in full, and it is gone meanwhile: warnings only is less.
+  saved(await s.save('pat', SAT)); for (const carries of ['first', 'all', 'ends']) { const r = await s.save('pat', SUN, {carries, last_day: SAT}); assert.equal(r.status, 409); assert.equal(r.json.carries, 'warnings'); }
+  // More than he was told, and nothing used up for it: saved.
+  until = '2027-12-31'; assert.equal((await s.save('member', SUN, KNOWS_END(FRI))).json.cover, 'member');
+});
+
+// ---- when a trip is over -------------------------------------------------------------------------------------------------------
+
+test('a trip is ahead until its real return, to the minute, for the save, the free trip and the list: as tripSpan has it', async t => {
+  const s = world(t, at('2027-03-01', 12, 0, '-08:00')), window = (depart, return_by) => ({plan: JSON.stringify({window: {depart, return_by, hours: []}})}), row = {...OWN, chop_limit: null};
+  const hours = {day: [6, 13], 'to the last hour': [6, 23], 'over the hour the clocks change': [0, 2], 'back at one': [0, 1], 'back at three': [1, 3], overnight: [20, 4], 'back at midnight': [20, 0], 'overnight, back at one': [20, 1], 'overnight, back at two': [20, 2], 'overnight, back at three': [22, 3], 'round the clock': [6, 6]};
+  const plans = {none: {}, 'back in the same hour': h => window(null, `${h}:45`), 'back later': h => window('05:30', `${String(Math.min(23, +h + 2)).padStart(2, '0')}:20`), 'back earlier': () => window('00:10', '00:40'), 'only a start': () => window('05:15', null), 'back before the start': () => window('09:00', '08:30'), unreadable: () => ({plan: '{'}), 'from before the question': () => ({travel_mode: null})};
+  const over = async (owner, now) => {
+    s.set(now); s.sql.exec('DELETE FROM request_limits'); const {next_trip: next} = await s.list(owner), day = new Date(now + 12 * 24 * HOUR).toISOString().slice(0, 10);
+    const held = owner.startsWith('first'), r = await s.save(owner, day, held ? {carries: 'first'} : KNOWS), listed = held ? next.cover === 'first free trip' : !next.in_the_way.length;
+    assert.equal(r.status === 201, listed, `${owner}: the save and the list say the same`);
+    if (held && r.status === 201) s.sql.prepare('UPDATE free_trip SET trip_id=? WHERE owner=?').run('trip-' + owner, owner);
+    if (r.status === 201) s.sql.prepare('DELETE FROM trips WHERE id=?').run(r.json.id);
+    return listed;
+  };
+  let n = 0;
+  for (const date of ['2027-03-13', '2027-03-14', SAT, '2027-11-06', '2027-11-07']) for (const [which, [start_hour, end_hour]] of Object.entries(hours)) for (const [plan, extra] of Object.entries(plans)) {
+    if (plan === 'from before the question' && end_hour <= start_hour) continue;   // never saved so
+    const trip = {...row, date, start_hour, end_hour, ...typeof extra === 'function' ? extra(String(end_hour).padStart(2, '0')) : extra}, {end} = tripSpan(trip, 'America/Los_Angeles'), {date: _date, start_hour: _start, end_hour: _end, ...rest} = trip;
+    for (const kind of ['warnings', 'first']) {
+      const owner = `${kind}, ${date}, ${which}, ${plan}`; s.set(at('2027-03-01', 12, 0, '-08:00')); s.person(owner); s.trip(owner, date, start_hour, end_hour, rest);
+      s.sql.prepare('INSERT INTO free_trip(owner,trip_id,began_at,given) VALUES(?,?,?,0)').run(owner, kind === 'first' ? 'trip-' + owner : 'gone', kind === 'first' ? null : '2027-03-01T00:00:00.000Z');
+      for (const minutes of [-1, 0, 1]) { assert.equal(await over(owner, end + minutes * MINUTE), minutes > 0, `${owner}, ${minutes} minutes after its return`); n++; }
+    }
+  }
+  assert.ok(n > 2000);
+  // And the clock itself, so that both can't be wrong together.
+  const ends = (date, start_hour, end_hour, extra) => new Date(tripSpan({...row, date, start_hour, end_hour, ...extra}, 'America/Los_Angeles').end).toISOString();
+  assert.equal(ends(SAT, 6, 13, window('06:00', '13:45')), '2027-04-03T20:45:00.000Z'); assert.equal(ends(SAT, 20, 4), '2027-04-04T11:00:00.000Z');
+  assert.equal(ends('2027-11-07', 0, 1), '2027-11-07T09:00:00.000Z', 'the second one o\'clock'); assert.equal(ends('2027-03-13', 20, 2), '2027-03-14T10:00:00.000Z', 'two is three');
+});
+
+test('a planner\'s trip back at 13:45 is in the way until then', async t => {
+  const s = world(t, at(THU, 12)), plan = {window: {depart: '06:00', return_by: '13:45', hours: []}}; s.person('pat'); saved(await s.save('pat', FRI)); await s.tick(at(THU, 12, 15));
+  const one = saved(await s.save('pat', SAT, {...KNOWS, plan}));
+  for (const minute of [1, 30, 45]) { s.set(at(SAT, 13, minute)); const no = await s.save('pat', NEXT, KNOWS); assert.equal(no.status, 409, `13:${minute}`); assert.deepEqual(no.json.in_the_way, [one]); }
+  s.set(at(SAT, 13, 46)); saved(await s.save('pat', NEXT, KNOWS));
+});
+
+// ---- a member in every region, and everybody without the limits ------------------------------------------------------------------
+
+/** San Diego: a region that isn't active, with the same made-up forecast. */
+async function southward(t, s) {
+  const {readFileSync} = await import('node:fs'), {RAW} = await import('../server/feeds.ts'), region = JSON.parse(readFileSync(new URL('../regions/san-diego/region.json', import.meta.url), 'utf8')), {FEEDS} = s.env, here = globalThis.REGIONS['morro-bay'];
+  assert.notEqual(region.status, 'active'); globalThis.REGIONS[region.id] = region; t.after(() => { delete globalThis.REGIONS[region.id]; });
+  s.env.FEEDS = {get: async key => {
+    if (RAW + key === region.daily_feed) return FEEDS.get(here.daily_feed.slice(RAW.length));
+    if (RAW + key !== region.intelligence_feed) return FEEDS.get(key);
+    const feed = await FEEDS.get(here.intelligence_feed.slice(RAW.length)), value = feed && await feed.json(); if (!value) return null;
+    const {models} = value.forecast, points = region.forecast_points;
+    return {json: async () => ({...value, region_id: region.id, forecast: {requested_points: points.map(p => [p.id, p.latitude, p.longitude]), models: Object.fromEntries(Object.entries(models).map(([id, m]) => [id, {...m, data: points.map(() => m.data[0])}]))}})};
+  }};
+  useBucket(s.env);
+  return {region: region.id, point: region.forecast_points[0].id, species: region.species[0], launch_point: null};
+}
+
+test('a member keeps his schedule in every region, with and without the limits; only somebody else has the free alerts outside the active ones', async t => {
+  for (const limits of [null, FROM]) await t.test(limits ? 'with the limits' : 'without', async t => {
+    const s = world(t, at(THU, 12), {limits, offer: TERMS}), south = await southward(t, s); s.wind = () => 9;
+    plugs.memberOf = async (env, owner) => owner.startsWith('member') ? {channels: ['push'], anyHour: false, plan: 'paying', since: 0, until: FRI} : null;
+    const ids = {}; for (const who of ['member', 'member without a phone', 'pat']) for (const [where, there] of [['here', {}], ['south', south]]) {
+      const owner = `${who}, ${where}`; s.person(owner); if (who !== 'member without a phone') s.phone(owner);
+      const end = limits && where === 'here' && who !== 'pat' ? KNOWS_END(FRI) : {}, r = await s.save(owner, SAT, {...there, ...end}); ids[owner] = saved(r);   // in the south there is nothing to say
+      if (limits) assert.equal(r.json.cover, who === 'pat' ? where === 'here' ? 'first free trip' : 'as before' : 'member');
+    }
+    await s.run(at(SAT, 14), now => { if (now >= at(FRI, 20)) s.wind = () => 17; });
+    const kinds = owner => s.kinds(owner).map(m => m.kind), free = owner => s.said(owner).map(e => e.kind);
+    for (const where of ['here', 'south']) {
+      assert.deepEqual(kinds(`member, ${where}`), ['first', 'evening', 'worse', 'morning'], where); assert.deepEqual(free(`member, ${where}`), []);
+      assert.deepEqual(kinds(`member without a phone, ${where}`), []); assert.deepEqual(free(`member without a phone, ${where}`), ['initial', 'final', 'retraction'], where);
+    }
+    assert.deepEqual(kinds('pat, south'), []); assert.deepEqual(free('pat, south'), ['initial', 'final', 'retraction']); assert.equal(s.first('pat, south'), undefined);
+    for (const [owner, id] of Object.entries(ids)) if (owner !== 'pat, here') assert.equal((await s.call(owner, 'GET', `/offer?trip=${id}`)).status, 404, owner);
+  });
+});
+
+test('without the limits nobody has to be a member or not for the list, the save and the trip\'s page: they work while that can\'t be found out', async t => {
+  const s = world(t, at(THU, 12), {limits: null}); s.person('pat'); plugs.memberOf = async () => { throw Error('made up'); };
+  const id = saved(await s.save('pat', SAT)); s.sql.prepare("UPDATE trips SET page_id='aaaaaaaaaaaaaaaa' WHERE id=?").run(id);
+  assert.deepEqual((await s.list('pat')).trips.map(trip => trip.id), [id]); assert.equal((await s.call('pat', 'GET', '/t/aaaaaaaaaaaaaaaa')).status, 200);
 });
 
 // ---- what a warnings-only trip could not check -------------------------------------------------------------------------------
@@ -437,7 +535,7 @@ test('the page says everything it has to in both languages, and nothing that pre
   for (const text of [en, es]) assert.doesNotMatch(text, /checked|countdown|only \d+ |\d+ left|hurry|last chance|quedan \d|últim/i);
   plugs.email = s.sender; assert.match((await get('en')).text, /Alerts start by email and phone notification\. Texts are not on yet/);
   plugs.text = s.sender; assert.match((await get('en')).text, /Alerts come by text, email and phone notification/);
-  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03', KNOWS)); assert.match((await s.call('pat', 'GET', `/offer?trip=${later}`)).text, /\$88\.50 a year\.<\/strong> It covers 12 months and renews until you cancel/);
+  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03')); assert.match((await s.call('pat', 'GET', `/offer?trip=${later}`)).text, /\$88\.50 a year\.<\/strong> It covers 12 months and renews until you cancel/);
 });
 
 test('the planner, which has no room to say what a trip carries, says that nothing was saved and where to go', async t => {
@@ -532,8 +630,8 @@ test('3. A port that isn\'t covered takes an email, never a trip watch.', async 
   for (const [i, port] of others.entries()) {
     s.set(at(THU, 12) + i * 16 * MINUTE);
     const elsewhere = {region: port.region, point: port.forecast_point, species: globalThis.REGIONS[port.region].species[0], launch_point: null}, owner = `skipper ${i}`; s.person(owner);
-    // Free, before and after his first trip, and as a member: the alerts it always had, twice over, no free trip used, no offer.
-    for (paid of [false, true]) { const r = await s.save(owner, SAT, elsewhere); saved(r); assert.deepEqual(r.json, {id: r.json.id, cover: 'as before'}, port.id); assert.equal((await s.call(owner, 'GET', `/offer?trip=${r.json.id}`)).status, 404); }
+    // Free: the alerts it always had, no free trip used, no offer. A member has his schedule there too.
+    for (paid of [false, true]) { const r = await s.save(owner, SAT, elsewhere); saved(r); assert.deepEqual(r.json, {id: r.json.id, cover: paid ? 'member' : 'as before'}, port.id); assert.equal((await s.call(owner, 'GET', `/offer?trip=${r.json.id}`)).status, 404); }
     paid = false; assert.equal(s.first(owner), undefined); assert.deepEqual((await s.list(owner)).next_trip, {cover: 'first free trip', in_the_way: []}, 'and it is in nobody\'s way');
     assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: port.id})).status, 202, port.id); s.sql.exec('DELETE FROM request_limits');
   }

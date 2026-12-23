@@ -113,7 +113,7 @@ async function lastTold(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
   return member&&(!free||member.at>=free.at)?member:free;
 }
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
-const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
+export const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
 export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Promise<TripPageData>{
   const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment),cover=await coverFor(env,trip,now);
