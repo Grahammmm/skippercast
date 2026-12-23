@@ -213,7 +213,11 @@ test('with a zone unchecked, a known notice that lasts longer stays beside a new
   for (const profile of BEACH) {
     const {verdict} = morro(profile, {zones: [read, missed], failed: false}, {at: noon, alerts: known});
     assert.ok(verdict.limit.startsWith(`${HSA} in effect. `), `${profile}: ${verdict.limit}`);
-    // Shorter than the new one, or with every zone read, the copy goes.
+    // One that begins sooner stays too: 7 to 10 am beside a new one from 9 am to noon.
+    const next = {...read, events: [{...read.events[0], from: end / 1000, until: noon / 1000}]}, sooner = {...row(HSA, '2026-12-23T18:00:00.000Z'), effective: '2026-12-23T15:00:00.000Z'};
+    const early = morro(profile, {zones: [next, missed], failed: false}, {at: Date.parse('2026-12-23T16:00:00Z'), alerts: [sooner]}).verdict.limit;
+    assert.ok(early.startsWith(`${HSA} from 7 am. `), `${profile}: ${early}`);
+    // Within the new one's hours, or with every zone read, the copy goes.
     for (const [zones, alerts] of [[[read, missed], [row(HSA, '2026-12-23T05:00:00.000Z')]], [[read, {...missed, checked: read.checked}], known]]) {
       const other = morro(profile, {zones, failed: false}, {at: noon, alerts}).verdict.limit;
       assert.ok(other.startsWith(`${HSA} in effect now, until Wed 9 am. `), `${profile}: ${other}`);
