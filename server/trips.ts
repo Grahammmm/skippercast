@@ -411,11 +411,14 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const assessment=assess(out?hoursAhead(trip,now):trip,region,intel,daily,zones,bar,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   // Chop for some hours or for none is one and the same gap: a message about it that may have got out is tried again, not sent anew.
-  const whole=everyChop(assessment),open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
-  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!whole?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
+  // A number that is news by itself (over the limit, or half a foot from the last one said) still makes its own.
+  const chop=assessment.values.chop,was=previous?.values?.chop,whole=everyChop(assessment);
+  const told=whole||finite(chop)&&(finite(assessment.chop_limit)&&chop>assessment.chop_limit||finite(was)&&Math.abs(chop-was)>=.5);
+  const open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
+  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!told?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
-  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()],words=JSON.stringify(assessment);
+  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
   const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true}),trip.id,id,values[5],message);
   // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
@@ -437,6 +440,8 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
     return {outcome:'delivered',created:false};
   }
+  // An older message about the same gap may be the one that goes out: then the trip keeps the last chop number that was said, not the one of this check.
+  const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
   const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:words):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
   const receipt=(await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>())!;
