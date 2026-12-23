@@ -110,13 +110,14 @@ function lacksWarning(old,next){
     if(req.headers?.has('X-SC-Accepted'))return saved || Response.error();
     // Surveys belong`);
 
-  // The page compares and draws under the same lock, for three seconds at most (settle in app.js). A phone
-  // can suspend it right then. Go on without it after five.
+  // One at a time under the first lock, however long that takes. The page compares and draws under the second,
+  // for three seconds at most (settle in app.js). A phone can suspend it right then: go on without that one after five.
   at("  return worker.navigator.locks ? worker.navigator.locks.request('forecast:'+scoped(path),run) : queued(path,run);\n", `  const {locks}=worker.navigator;
   if(!locks)return queued(path,run);
   let held=false;
-  return locks.request('forecast:'+scoped(path),{signal:AbortSignal.timeout(5000)},()=>{held=true;return run();})
-    .catch(error=>{if(held)throw error;return queued(path,run);});
+  return locks.request('accept:'+scoped(path),()=>
+    locks.request('forecast:'+scoped(path),{signal:AbortSignal.timeout(5000)},()=>{held=true;return run();})
+      .catch(error=>{if(held)throw error;return run();}));
 `);
 
   // An open page may show a copy without a new warning. Tell every page once the warning is stored.

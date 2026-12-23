@@ -2411,10 +2411,10 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
   const boot=(stored,locks,full)=>{
     const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null},told=[];
-    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[{postMessage:m=>told.push([names(m.update),m.live])}]},navigator:locks?{locks:{request:(_,{signal},run)=>signal && locks==='stuck'?Promise.reject(Error('Timeout')):run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[{postMessage:m=>told.push([names(m.update),m.live])}]},navigator:locks?{locks:locks.request?locks:{request:(_,...rest)=>rest.length>1 && locks==='stuck'?Promise.reject(Error('Timeout')):rest.at(-1)()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
     const refuse=()=>full==='always' || full && store.has(path);
     const caches={open:async()=>({match:async key=>store.get(key)?.clone(),delete:async key=>store.delete(key),
-      put:async(key,r)=>{if(refuse())throw Error('Quota');store.set(key,r.clone());}})};
+      put:async(key,r)=>{await net.slow?.shift();if(refuse())throw Error('Quota');store.set(key,r.clone());}})};
     runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,Date,fetch:async url=>{
       if(url!==path || !net.next)throw Error('Offline');
       return json(net.next);
@@ -2491,6 +2491,28 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
     else assert.deepEqual(names(await sw.saved()),['Gale Warning'],when);
     assert.deepEqual(await sw.get(online?clear:null),{held:!online,names:['Gale Warning']},when);
     assert.deepEqual((await sw.get(answer(T0-30,false))).names,[],'a later check clears it');
+  }
+  // Two at once: an answer with newer weather has read the old copy and is slow to be stored, and an open page reports a
+  // warning. The report waits past every time limit, also behind a page that hangs with its lock. Neither is lost.
+  for(const hangs of [false,true]){
+    const lines={},turns=async n=>{while(n--)await new Promise(next=>setImmediate(next));};
+    const request=(name,...rest)=>new Promise((resolve,reject)=>{
+      const run=rest.pop(),line=lines[name]??=[];
+      const go=()=>Promise.resolve().then(run).then(resolve,reject).finally(()=>{line.shift();line[0]?.();});
+      if(line.push(go)===1)void go();
+      else if(rest.length)void turns(20).then(()=>{if(line.indexOf(go)>0){line.splice(line.indexOf(go),1);reject(Error('Timeout'));}});
+    });
+    if(hangs)void request('forecast:'+path,()=>new Promise(()=>{}));
+    const sw=boot(clear,{request});
+    let store;
+    sw.net.slow=[new Promise(done=>{store=done;})];
+    const both=[sw.get(answer(T0-600,false,T0-3600)),turns(50).then(()=>sw.tell(warned))];
+    await turns(200);
+    assert.deepEqual([sw.net.slow.length,names(await sw.saved())],[0,[]],'the report did not wait');
+    store();
+    await Promise.all(both);
+    const kept=await sw.saved();
+    assert.deepEqual([kept.saved,names(kept)],[T0-3600,['Gale Warning']]);
   }
   // With no warning at stake the older dated copy stays.
   const roomless=boot(clear,true,'always');
