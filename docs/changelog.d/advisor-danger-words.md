@@ -1,1 +1,1 @@
-- Text Advisor (preview): more plain words for danger get the 911 advice at once, and so does the HELP reply. A phone dropped overboard no longer does.
+- Text Advisor (preview): more plain words for danger get the 911 advice at once, and so does the HELP reply. A question beside a phone dropped overboard is now answered too.
