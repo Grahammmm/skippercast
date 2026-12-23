@@ -15,3 +15,10 @@ INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_li
   ('staging-trip-3','staging-person-2','morro-bay','avila','reef',date('now','-8 hours','+2 days'),8,14,10,15,4,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','planned'),
   ('staging-trip-4','staging-person-3','morro-bay','north','reef',date('now','-8 hours','+5 days'),7,15,20,25,8,0,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','draft')
 ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status=excluded.status,last_assessment=NULL,final_delivered_at=NULL;
+-- The clock test: one person with one trip, saved once and never moved by a later deploy. It is checked every quarter
+-- hour from 72 hours before its start, and server/staging.ts writes each check down.
+CREATE TABLE IF NOT EXISTS staging_checks(owner TEXT NOT NULL,slot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(owner,slot));
+INSERT INTO users(id,created_at,display_name) VALUES('staging-clock','2026-12-01T16:00:00.000Z','Clock Test') ON CONFLICT(id) DO NOTHING;
+INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,targets,status) VALUES
+  ('staging-clock-1','staging-clock','morro-bay','central','reef',date('now','-8 hours','+4 days'),7,13,15,20,6,1,'2026-12-01T16:00:00.000Z','["reef"]','planned')
+ON CONFLICT(id) DO NOTHING;
