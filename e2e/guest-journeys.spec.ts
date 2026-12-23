@@ -6,7 +6,9 @@
 //      land alert check it says so and shows no score;
 //   3. plan a boat trip: the boat-day planner routes the first leg around mapped boundaries, and with no weather routing
 //      the share is blocked ("Comparison only. No schedule or sharing.");
-//   4. plan a charter: Charter → Morro Bay says ask the landing, and the fleet leads to the port's charter contacts and back;
+//   4. plan a charter: Charter → Morro Bay says ask the landing, and its card leads to the port's charter contacts and back;
+//      an earlier boat link leaves no party or boat in the address of a charter page; Share there hands on the guide
+//      alone, and a departure still to come is shared from Trip;
 //   5. open a shared link: a boat plan opens as it was sent, shows a Gale Warning issued since, and asks to recheck once
 //      its departure has passed; a withheld boat profile, served as a private draft, keeps the party and rental gear;
 //   6. Spanish first screen (?lang=es);
@@ -14,7 +16,7 @@
 //   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
 import {test, expect} from './fixtures.ts';
-import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
+import {GUEST_START, guestEdition, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
 import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
@@ -22,6 +24,21 @@ const DAY = '2026-12-18';
 
 test.describe('guest AAA journeys', () => {
   let scope = '';
+
+  // Local development serves the old homepage at /. Check the built site's
+  // redirect for the actual copied URL before following it in the fixture.
+  // A redirect with no fragment keeps the one from the original link.
+  const sharedGuestURL = async (link: URL) => {
+    expect(link.pathname).toBe('/');
+    const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
+    const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, await guestEdition(), 'candidate');
+    const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
+    expect(redirect.status).toBe(302);
+    const target = redirect.headers.get('Location');
+    expect(target).toBe(scope + link.search);
+    return new URL(target + link.hash, link.origin).href;
+  };
+
   test.beforeEach(async ({page}, info) => {
     const size = SIZES[info.project.name];
     test.skip(!size, 'Phone and desktop widths only');
@@ -94,7 +111,7 @@ test.describe('guest AAA journeys', () => {
     await expect(page).toHaveURL(new RegExp(`#seeDay:trip:Charter:${DAY}:`));
     await expect(page.getByRole('heading', {level: 1, name: 'Ask the landing'})).toBeVisible();
     await expect(page.getByRole('heading', {name: 'Before you board'})).toBeVisible();
-    await page.getByRole('button', {name: /^Explore the fleet/}).click();
+    await page.getByRole('button', {name: /^Find local charters/}).click();
     await expect(page).toHaveURL(/view=port.*#seeDay:port:Charter:/);
     const port = page.url();
     await page.getByRole('link', {name: 'Find local charters'}).click();
@@ -125,10 +142,271 @@ test.describe('guest AAA journeys', () => {
     await expect(page.getByRole('link', {name: /^Morro Bay/})).toHaveAttribute('href', new RegExp(`#from=morro-bay:Charter:${DAY}:7:reef-fish$`));
     // Nothing of the outing, or of an earlier boat link, goes along.
     await page.getByRole('button', {name: 'Share'}).click();
-    await expect(page.getByRole('status')).toHaveText('Link copied');
+    await expect(page.getByRole('status')).toHaveText('Guide link copied. No trip or date included.');
     expect(new URL(await page.evaluate(() => navigator.clipboard.readText())).pathname).toBe(scope + 'boats/all');
     expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain('#');
   });
+
+  test('a charter guide shares only the guide, and the departure is shared from Trip', async ({page, browser}, info) => {
+    // Keep what each page would hand on inside the page. Nothing is sent.
+    const phone = info.project.name === 'phone';
+    const keep = (native: boolean) => {
+      const handed: unknown[] = [];
+      Object.assign(window, {handed});
+      Object.defineProperty(navigator, 'clipboard', {value: {writeText: async (url: string) => { handed.push({url}); }}});
+      Object.defineProperty(navigator, 'share', {value: native ? async (data: ShareData) => { handed.push(data); } : undefined});
+    };
+    await page.addInitScript(keep, phone);
+    const handed = () => page.evaluate(() => (window as unknown as {handed: ShareData[]}).handed);
+    // Another person's browser: no history, nothing saved.
+    const friend = async (link: string) => {
+      const context = await browser.newContext({viewport: SIZES[info.project.name], hasTouch: phone, isMobile: phone, serviceWorkers: 'block'});
+      const other = await context.newPage();
+      await serveGuest(other);
+      await other.goto(link);
+      return other;
+    };
+    const outing = `Charter:${DAY}:10:dungeness`, guide = scope + 'boats/near-port-san-luis';
+
+    // Friday 10 am, a charter for crab, from Trip to the guide.
+    await page.goto(scope + `?place=port-san-luis#seeDay:trip:${outing}`);
+    await page.getByRole('button', {name: /^Find local charters/}).click();
+    await page.getByRole('link', {name: 'Find local charters'}).click();
+    await expect(page).toHaveURL(new RegExp(guide + '#from=port-san-luis:' + outing + '$'));
+    const share = page.getByRole('button', {name: 'Share guide'}), invite = page.getByRole('region', {name: 'Inviting a friend?'});
+    await expect(share).toHaveAccessibleDescription('Share guide sends only this page, never a trip or date.');
+    await expect(page.getByText('Share guide sends only this page, never a trip or date.')).toBeInViewport();
+    await expect(invite).toContainText('Port San Luis · Avila Beach · Fri, Dec 18 · 10 am PT · Charter');
+    await expect(invite).toContainText('This is the departure you have open. To send it, open the trip and choose Share there. Your friend gets the same port, day, time, style and fish.');
+
+    // The guide goes alone, and a friend who opens it gets the ordinary next trip.
+    await share.click();
+    const plain = new URL(guide, page.url()).href;
+    expect(await handed()).toEqual([phone ? {title: 'Port San Luis · Avila Beach charters · SkipperCast', url: plain} : {url: plain}]);
+    await expect(page.getByRole('status')).toHaveText(phone ? '' : 'Guide link copied. No trip or date included.');
+    let other = await friend(plain);
+    await expect(other.getByRole('button', {name: 'Share guide'})).toBeVisible();
+    await expect(other.getByRole('heading', {name: 'Inviting a friend?'})).toBeHidden();
+    await other.getByRole('navigation', {name: 'Charter guide'}).getByRole('link', {name: /Port San Luis/}).click();
+    await other.getByRole('navigation', {name: 'Main'}).getByRole('button', {name: 'Trip'}).click();
+    await expect(other).toHaveURL(new RegExp(`#seeDay:trip:Boat:${DAY}:7:reef-fish$`));
+    await other.context().close();
+
+    // Opening the trip shares nothing by itself. Its own Share names the choices first.
+    const open = invite.getByRole('link', {name: 'Open trip to share'});
+    for (const control of [share, open]) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await open.click();
+    await expect(page).toHaveURL(new RegExp('place=port-san-luis.*#seeDay:trip:' + outing + '$'));
+    await expect(page.getByRole('heading', {level: 1, name: 'Ask the landing'})).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await handed()).toEqual([]);
+    await page.getByRole('button', {name: 'Share or save trip'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Share this trip'});
+    await expect(sheet).toContainText('Port San Luis · Dec 18');
+    await expect(sheet).toContainText('10 am – 1 pm PT · Charter · Dungeness crab');
+    await expect(sheet).toContainText('Anyone with the link can see these choices.');
+    await sheet.getByRole('button', {name: 'Copy link'}).click();
+    await expect(sheet.getByText('Link copied')).toBeVisible();
+    const tripLink = new URL((await handed())[0]!.url!);
+    expect(tripLink.origin).toBe(new URL(page.url()).origin);
+    expect(tripLink.searchParams.get('place')).toBe('port-san-luis');
+    expect(tripLink.searchParams.get('card')).toBe(`Charter.${DAY}.10.dungeness`);
+    expect(tripLink.hash).toBe('#seeDay:trip:' + outing);
+    other = await friend(await sharedGuestURL(tripLink));
+    await expect(other).toHaveURL(new RegExp('place=port-san-luis.*#seeDay:trip:' + outing + '$'));
+    await expect(other.getByRole('heading', {level: 1, name: 'Ask the landing'})).toBeVisible();
+    await expect(other.getByText(/^Dec 18 · Charter · /)).toBeVisible();
+    await other.context().close();
+
+    // Back finds the guide as it was, and Share there is still the guide alone.
+    await sheet.getByRole('button', {name: 'Close'}).click();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(guide + '#from=port-san-luis:' + outing + '$'));
+    await expect(invite).toBeVisible();
+    await share.click();
+    expect((await handed()).at(-1)!.url).toBe(plain);
+  });
+
+  test('a charter guide offers a trip to share only for its own port, a fish it has and a departure still to come', async ({page}) => {
+    const guide = scope + 'boats/near-port-san-luis', from = (rest: string, port = 'port-san-luis') => `#from=${port}:${rest}`;
+    const invite = page.locator('#trip'), open = async (hash: string, path = guide) => {
+      await page.goto('about:blank');
+      await page.goto(path + hash);
+      await expect(page.getByRole('button', {name: 'Share guide'})).toBeVisible();
+    };
+    // A departure and a party this browser kept from before never count.
+    await open('');
+    await page.evaluate(day => {
+      localStorage.setItem('rebuild-a-guest-plan-v1', JSON.stringify({place: 'port-san-luis', mode: 'Charter', target: 'dungeness', day, slot: 10}));
+      sessionStorage.setItem('example-party', 'adults=3');
+    }, DAY);
+    for (const hash of ['', '#boats', '#adults=3&resume=example-a&day=1', from(`Charter:${DAY}:10:dungeness`, 'morro-bay'), from('Charter:2026-12-17:10:dungeness'),
+      from('Charter:2026-12-25:10:dungeness'), from('Charter:2026-12-32:10:dungeness'), from('Charter:2026-02-30:10:dungeness'), from(`Charter:${DAY}:11:dungeness`),
+      from(`Pier:${DAY}:10:dungeness`), from(`Charter:${DAY}:10:lobster`), from(`Charter:${DAY}:10:example`), from(`Charter:${DAY}:10`), from(`Charter:${DAY}:10:dungeness:x`),
+      from(`Charter:${DAY}:10:dungeness`) + '&from=port-san-luis:Charter:2026-12-19:10:dungeness', '#from=%', '#seeDay:trip:Charter:' + DAY + ':10:dungeness']) {
+      await open(hash);
+      await expect(invite, hash).toBeHidden();
+      await expect(page.getByText('Share guide sends only this page, never a trip or date.'), hash).toBeVisible();
+    }
+    // The list of ports has no departure of its own.
+    await open(from(`Charter:${DAY}:10:dungeness`), scope + 'boats/all');
+    await expect(page.getByText('Share guide sends only this page, never a trip or date.')).toBeVisible();
+    await expect(invite).toHaveCount(0);
+
+    // An earlier link keeps its outing here. Its party goes nowhere.
+    await open(from(`Charter:${DAY}:10:dungeness`) + '&adults=3&resume=example-a');
+    await expect(invite).toContainText('Port San Luis · Avila Beach · Fri, Dec 18 · 10 am PT · Charter');
+    await expect(invite.getByRole('link')).toHaveAttribute('href', new RegExp(`\\?place=port-san-luis#seeDay:trip:Charter:${DAY}:10:dungeness$`));
+    expect(await sideScroll(page)).toBe(false);
+    // The offer ends when the departure hour begins in California, also on a page left open and on Back.
+    const at = async (time: string) => {
+      await page.clock.setFixedTime(new Date(time));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    };
+    await at('2026-12-18T17:59:00Z');
+    await expect(invite).toBeVisible();
+    await at('2026-12-18T18:00:00Z');
+    await expect(invite).toBeHidden();
+    await page.getByRole('link', {name: 'See charters in other ports'}).click();
+    await expect(page.getByRole('heading', {level: 1, name: 'Charters by port'})).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('button', {name: 'Share guide'})).toBeVisible();
+    await expect(invite).toBeHidden();
+    // Late on Friday evening in California it is already Saturday in UTC.
+    await page.clock.setFixedTime(new Date('2026-12-19T07:30:00Z'));
+    for (const [day, name] of [[DAY, ''], ['2026-12-19', 'Sat, Dec 19'], ['2026-12-24', 'Thu, Dec 24'], ['2026-12-25', '']]) {
+      await open(from(`Boat:${day}:7:dungeness`));
+      if (name) await expect(invite).toContainText(`Port San Luis · Avila Beach · ${name} · 7 am PT · Boat`);
+      else await expect(invite, day).toBeHidden();
+    }
+    // A new address in the same tab is judged again.
+    await page.evaluate(hash => { location.hash = hash; }, from('Charter:2026-12-19:13:reef-fish'));
+    await expect(invite).toContainText('Port San Luis · Avila Beach · Sat, Dec 19 · 1 pm PT · Charter');
+    await page.evaluate(hash => { location.hash = hash; }, from('Charter:2026-12-19:13:reef-fish', 'dana-point'));
+    await expect(invite).toBeHidden();
+  });
+
+  test('Before you board names the charter help each place has, in both languages, and keeps the outing', async ({page}) => {
+    const outing = `Charter:${DAY}:10:halibut`;
+    // A region lists no contacts of its own. Its Port screen asks for a port first.
+    for (const [lang, place, row, next] of [
+      ['en', 'santa-barbara', /^Find local charters\s*See port services$/, 'Find local charters'],
+      ['es', 'santa-barbara', /^Buscar barcos de pesca de la zona\s*Ver servicios del puerto$/, 'Buscar barcos de pesca de la zona'],
+      ['en', 'area-morro-bay', /^Choose a port\s*Find local charters$/, 'Choose a port'],
+      ['es', 'area-morro-bay', /^Elige un puerto\s*Buscar barcos de pesca de la zona$/, 'Elige un puerto'],
+    ] as const) {
+      await page.goto('about:blank');
+      await page.goto(scope + `?place=${place}&lang=${lang}#seeDay:trip:${outing}`);
+      const card = page.locator('section.card').filter({has: page.getByRole('heading', {name: lang === 'en' ? 'Before you board' : 'Antes de embarcar'})});
+      await expect(card).toContainText(lang === 'en' ? 'Ask the landing about check-in, gear and the return forecast.' : 'Consulta con el embarcadero sobre el registro, el equipo y el pronóstico para el regreso.');
+      await expect(card).not.toContainText(/fleet|profile|fare|flota|ficha|tarifa/i);
+      expect(await sideScroll(page), place).toBe(false);
+      const trip = page.url();
+      await card.getByRole('button', {name: row}).click();
+      await expect(page).toHaveURL(new RegExp(`place=${place}&view=port.*#seeDay:port:${outing}$`));
+      // The next step has the name the card gave.
+      const step = page.getByRole('main').getByRole(place.startsWith('area-') ? 'button' : 'link', {name: next, exact: true});
+      await expect(step).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(trip);
+      await expect(card).toBeVisible();
+      await page.goForward();
+      await step.click();
+      if (place.startsWith('area-')) {
+        await page.getByRole('button', {name: 'Morro Bay', exact: true}).click();
+        await expect(page).toHaveURL(new RegExp(`place=morro-bay.*:${outing}$`));
+      } else await expect(page).toHaveURL(new RegExp(`boats/near-${place}#from=${place}:${outing}$`));
+    }
+  });
+
+  // Earlier boat links put the party and the chosen boats after the outing. No charter page reads them now.
+  const OUTING = 'from=morro-bay%3ACharter%3A2026-12-24%3A10%3Ahalibut';
+  const PARTY = 'adults=3&rod=1&rods=2&tackle=1&kits=1&day=1&ride=45&limit=5&resume=example-a&kept=example-b.1.0.0';
+  for (const guide of ['near-morro-bay', 'all']) {
+    const onward = guide === 'all' ? 'a[data-port="morro-bay"]' : 'a[href*="view=port"]';
+    const carried = guide === 'all' ? '#from=morro-bay:Charter:2026-12-24:10:halibut' : '#seeDay:port:Charter:2026-12-24:10:halibut';
+
+    test(`boats/${guide} takes an earlier party and boat out of its address and keeps the outing`, async ({page}) => {
+      const here = scope + 'boats/' + guide, sent: string[] = [];
+      const address = () => page.evaluate(() => location.pathname + location.search + location.hash);
+      const entries = () => page.evaluate(() => history.length);
+      const saved = () => page.evaluate(() => JSON.stringify([{...localStorage}, {...sessionStorage}, document.cookie]));
+      const link = page.locator(onward).first();
+      // Keep what the page would hand to a share sheet. Nothing is sent.
+      await page.addInitScript(() => Object.defineProperty(navigator, 'share', {value: async (data: ShareData) => { Object.assign(window, {shared: data.url}); }}));
+      await page.goto(here);
+      await page.evaluate(() => { localStorage.setItem('example-trip', 'adults=3'); sessionStorage.setItem('example-tab', 'resume'); });
+      const before = await saved();
+      await page.goto('about:blank');
+      const count = await entries();
+      page.on('request', request => sent.push(request.method() + ' ' + request.url() + ' ' + (request.postData() ?? '')));
+
+      // Arrival replaces this entry, so Back still leaves the page. The rest of the address keeps its spelling.
+      await page.goto(here + '#' + OUTING + '&' + PARTY);
+      await expect.poll(address).toBe(here + '#' + OUTING);
+      expect(await entries()).toBe(count + 1);
+      await expect(link).toHaveAttribute('href', new RegExp(carried + '$'));
+      await page.getByRole('button', {name: 'Share'}).click();
+      expect(await page.evaluate(() => (window as unknown as {shared: string}).shared)).toBe(new URL(here, page.url()).href);
+
+      // A new link in the same tab, then two at once, so that the first of them is only seen on Back.
+      const later = 'from=morro-bay:Shore:2026-12-25:7:surfperch';
+      await page.evaluate(hash => { location.hash = hash; }, PARTY + '&' + later + '&area=Morro+Bay');
+      await expect.poll(address).toBe(here + '#' + later + '&area=Morro+Bay');
+      await expect(link).toHaveAttribute('href', /Shore:2026-12-25:7:surfperch$/);
+      await page.evaluate(() => { location.hash = 'adults=4&note=1'; location.hash = 'adults=5&note=2'; });
+      await expect.poll(address).toBe(here + '#note=2');
+      expect(await entries()).toBe(count + 4);
+      for (const hash of ['#note=1', '#' + later + '&area=Morro+Bay', '#' + OUTING]) {
+        await page.goBack();
+        await expect.poll(address).toBe(here + hash);
+      }
+      await expect(link).toHaveAttribute('href', new RegExp(carried + '$'));
+
+      // Leave by a link and come back to this entry.
+      await page.locator('a[href*="/boats/"]').first().click();
+      await expect(page).not.toHaveURL(new RegExp(here + '(#|$)'));
+      await page.goBack();
+      await expect.poll(address).toBe(here + '#' + OUTING);
+      await expect(link).toHaveAttribute('href', new RegExp(carried + '$'));
+      expect(await saved()).toBe(before);
+      for (const request of sent) {
+        expect(request).toMatch(/^GET /);
+        expect(request).not.toMatch(/example-[ab]|adults|resume|kept/);
+      }
+    });
+
+    test(`boats/${guide} without a usable outing drops the party, keeps the rest and offers plain links`, async ({page}) => {
+      const plain = await (async () => { await page.goto(scope + 'boats/' + guide); return page.locator(onward).first().getAttribute('href'); })();
+      for (const [hash, kept] of [
+        ['', ''], ['#' + PARTY, ''], ['#adults=3&adults=4&%61dults=5&adults', ''], ['#share', '#share'],
+        ['#area=Morro+Bay&' + PARTY + '&note=%C3%B1', '#area=Morro+Bay&note=%C3%B1'],
+        ['#from=morro-bay:Charter:2026-12-24:11:halibut&adults=3', '#from=morro-bay:Charter:2026-12-24:11:halibut'],
+        [`#${OUTING}&resume=example-a&${OUTING}`, `#${OUTING}&${OUTING}`],
+      ] as const) {
+        await page.goto('about:blank');
+        await page.goto(scope + 'boats/' + guide + hash);
+        await expect(page.getByRole('button', {name: 'Share'})).toBeVisible();
+        expect(await page.evaluate(() => location.href), hash).toBe(new URL(scope + 'boats/' + guide + kept, page.url()).href);
+        await expect(page.locator(onward).first()).toHaveAttribute('href', plain!);
+      }
+    });
+
+    test(`boats/${guide} left before its script arrives has a clean address on Back`, async ({page}) => {
+      let waiting = true;
+      await page.route('**/boats/charters-*.js', route => waiting ? undefined : route.fallback());
+      await page.goto(scope + 'boats/' + guide + '#' + OUTING + '&' + PARTY, {waitUntil: 'commit'});
+      await page.locator('a[href*="/boats/"]').first().click({noWaitAfter: true});
+      await expect(page).not.toHaveURL(new RegExp('boats/' + guide + '#'));
+      waiting = false;
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe('#' + OUTING);
+      await expect(page.locator(onward).first()).toHaveAttribute('href', new RegExp(carried + '$'));
+    });
+  }
 
   test('a withheld boat profile still works as a private draft: the party and gear come back', async ({page}) => {
     await serveDraftBoats(page);
@@ -164,7 +442,12 @@ test.describe('guest AAA journeys', () => {
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('plan=v1-');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    const open = async () => { await page.goto('about:blank'); await page.goto(link.pathname + link.search + link.hash); };
+    expect(link.origin).toBe(new URL(page.url()).origin);
+    expect(link.hash).toBe(`#seeDay:map:Boat:${DAY}:10:reef-fish`);
+    const open = async () => {
+      await page.goto('about:blank');
+      await page.goto(await sharedGuestURL(link));
+    };
     const recheck = page.getByRole('dialog', {name: 'Recheck the stops'});
     const main = page.getByRole('main'), route = main.getByText(order, {exact: true});
 

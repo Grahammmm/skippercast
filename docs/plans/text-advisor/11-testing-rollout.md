@@ -117,7 +117,7 @@ SKIPPERCAST_SESSION=<__Host-sc_session cookie value> node scripts/advisor/prefli
 | 16 | TA-C5 merged: the threat model's Text Advisor section, the fixture privacy scan in `check_repository.py`, the data-rights rows; its § 9.10 risks each fixed or accepted by the owner | preflight: `docs/legal/threat-model.md` has a Text Advisor section; CI: `check_repository.py` green; by hand: § Owner to-do, A | 10 § TA-C5, [threat model § 9](../../legal/threat-model.md#9-text-advisor) |
 | 17 | Legal copy approved by the owner and counsel | by hand: § Owner to-do, F | the privacy and terms pages |
 | 18 | `CHANGELOG.md` line and a release tag | by hand: tag the launch commit with the next free version | [release process](../../operations/release-process.md) |
-| 19 | Pages that text replies link to are public | preflight: `/ports/morro-bay` and `/species/rockfish` answer 200 (`PUBLIC_PAGES_ENABLED`) | § Flip order |
+| 19 | Pages that text replies link to are public and show the number | preflight: `/ports/morro-bay` and `/species/rockfish` answer 200 (`PUBLIC_PAGES_ENABLED`) with the "Text SkipperCast" button | § Flip order |
 
 As of TA-P1 (2026-10-04), item 16 failed: TA-C5 was not built. TA-C5 (branch
 `claude/ta-c5`) adds the threat model's § 9, the fixture privacy scan and the

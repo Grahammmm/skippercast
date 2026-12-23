@@ -1,6 +1,7 @@
-// Whether a text may mean that someone is in danger now (AGE-6621). An opt-out in other words than STOP is never read from
-// such a text (opt-out.ts), because a stopped person gets no answer. Word lists: they miss about half of the hard phrasings,
-// so the STOP confirmation names 911 as well.
+// Whether a text may mean that someone is in danger now (AGE-6621). Such a text gets the 911 text at once, beside its answer
+// (engine.ts alarmFor), and an opt-out in other words than STOP is never read from it (opt-out.ts), because a stopped person
+// gets no answer. Word lists: they miss about half of the hard phrasings, so the model is told to look too, and the STOP
+// confirmation names 911.
 // Someone in the water, a boat going down, or a cry for help. Not tackle such as a sinking fly line, nor a boat named for a saint (Socorro).
 export const DISTRESS = new RegExp([
   String.raw`\b(?:mayday|(?:boat|skiff|vessel|kayak|canoe)(?: is|['’]s)? sinking|we(?:['’]re| are) sinking|taking on water|overboard)\b`,
@@ -12,7 +13,7 @@ export const DISTRESS = new RegExp([
 ].join('|'), 'i');
 
 // Words that may mean someone is in danger, however they type it: no apostrophes, no "help", bad spelling. It leans towards
-// yes: a wrong guess leaves the text to the model.
+// yes: a wrong guess costs one text, never the answer.
 const WHO = '(?:he|she|hes|shes|they|theyre|someones?|somebody|people|guy|man|woman|girl|boy|kids?|child|baby|son|daughter|husband|wife|partner|dads?|mom|mum|father|mother|grandpa|grandma|brother|sister|friend|buddys?|crew\\w*|deckhand|captain|skipper|passenger|swimmer|surfer|diver|snorkeler|kayaker|paddler|boater|angler|me|us|im|i|we|were)';
 const LIMB = '(?:head|neck|back|leg|arm|hand|foot|feet|ankle|knee|finger|thumb|face|eye|chest|throat|wrist|shoulder)s?';
 const CANT = '(?:not|no|isnt|arent|cant|cannot|couldnt|dont|doesnt|didnt|hasnt|havent|wont|never|stopped|barely|hardly|nobody|noone|trouble|struggling to|hard to|unable to)';

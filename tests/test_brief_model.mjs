@@ -17,14 +17,16 @@ const morroContext = {regionId: 'morro-bay', point: {latitude: 35.36, longitude:
 const montereyPlace = {id: 'monterey', name: 'Monterey', lat: 36.62, lon: -121.9, timezone: 'America/Los_Angeles', port: 'Monterey'};
 const montereyContext = {regionId: 'monterey-point-sur', point: {latitude: 36.62, longitude: -121.9}, localAreas: [], profile: 'boat', target: 'lingcod', at: now};
 const regional = {daily: montereyDaily, forecast: montereyForecast, place: montereyPlace};
+// K-23: a full land-zone check a minute ago with nothing posted (tests/test_land_alerts.mjs covers the rest).
+const LAND = at => ({failed: false, zones: [{zone: 'CAZ340', checked: Math.floor(at / 1000) - 60, events: []}]});
 const tile = (brief, id) => brief.tiles.find(t => t.id === id);
 
 test('acceptance 1: the Morro Bay brief carries buildDaily output unchanged for the same inputs', () => {
   for (const profile of PROFILES) {
     const area = slo.areas.find(a => a.id === 'central');
     const daily = buildDaily(report, slo, area, profile, date, now);
-    for (const brief of [buildCoastBrief({report, county: slo, areaId: 'central', profile, date, now}),
-      buildBrief({context: {...morroContext, profile}, coast: {report, county: slo}, regional, profile, date, now})]) {
+    for (const brief of [buildCoastBrief({report, county: slo, areaId: 'central', profile, date, now, land: LAND(now)}),
+      buildBrief({context: {...morroContext, profile}, coast: {report, county: slo}, regional, profile, date, now, land: LAND(now)})]) {
       assert.equal(brief.basis, 'coast-report');
       assert.equal(brief.headline, daily.headline);
       assert.equal(brief.deck, daily.summary);
@@ -318,12 +320,12 @@ test('coast and regional adapters preserve provisional and model parity for ever
     for (const [day, expected] of [['2026-10-08', false], ['2026-10-09', false], ['2026-10-10', true]]) {
       for (const [daily, briefs] of [
         [buildDaily(report, slo, coastArea, profile, day, clock), [
-          buildCoastBrief({report, county: slo, areaId: 'central', profile, date: day, now: clock}),
-          buildBrief({context: {...morroContext, profile}, coast: {report, county: slo}, regional, profile, date: day, now: clock}),
+          buildCoastBrief({report, county: slo, areaId: 'central', profile, date: day, now: clock, land: LAND(clock)}),
+          buildBrief({context: {...morroContext, profile}, coast: {report, county: slo}, regional, profile, date: day, now: clock, land: LAND(clock)}),
         ]],
         [buildDaily(converted.report, converted.county, converted.area, profile, day, clock), [
-          buildRegionalBrief({...regional, profile, date: day, now: clock}),
-          buildBrief({context: {...montereyContext, profile}, coast: {report, county: slo}, regional, profile, date: day, now: clock}),
+          buildRegionalBrief({...regional, profile, date: day, now: clock, land: LAND(clock)}),
+          buildBrief({context: {...montereyContext, profile}, coast: {report, county: slo}, regional, profile, date: day, now: clock, land: LAND(clock)}),
         ]],
       ]) {
         assert.equal(daily.provisional, expected);

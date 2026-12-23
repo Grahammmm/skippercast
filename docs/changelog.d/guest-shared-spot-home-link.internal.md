@@ -1,0 +1,1 @@
+- The browser test for a shared fishing spot with a lost bottom survey now opens the copied link through the built front door, from the home page as well as from the edition's own address, so it holds for both kinds of link.
