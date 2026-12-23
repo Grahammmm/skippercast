@@ -91,15 +91,16 @@ const text = (v: unknown) => typeof v === 'string' && v ? v : null;
 const fields = (v: unknown) => (typeof v === 'object' && v || {}) as Record<string, unknown>;
 const zoneRow = (z: ZoneRead) => ({zone: z.zone, read_at: iso(z.read_at), read: Array.isArray(z.alerts), ...(z.failed ? {why: z.failed} : {})});
 /** The messages about the morning in NWS's archive, which holds every one of the last seven days, also those that were replaced or
- * cancelled. One counts when it stood during the morning: sent by 1 pm, no cancellation, and not replaced by 6 am. NWS's
- * `replacedAt` can name a much later message than the first that took its place, so the messages that refer to it are asked too. */
+ * cancelled. One counts when its own hours, up to the message that replaced or cancelled it, touch the morning. It must be sent by 1 pm
+ * and be no cancellation. NWS's `replacedAt` can name a much later message than the first that took its place, so the messages that
+ * refer to it are asked too. */
 function laterAlerts({zone, alerts}: ZoneRead, start: number, end: number): LaterAlert[] {
   const all = (alerts ?? []).map(fields), sent = all.map(a => alertTime(a.sent));
   return (alerts ?? []).flatMap((alert, i) => {
     if (!alertCounts(alert, start, end)) return [];
     const a = all[i]!, at = sent[i], id = text(a.id), next = sent.filter((_, j) => id !== null && Array.isArray(all[j]!.references) && (all[j]!.references as unknown[]).some(r => fields(r).identifier === id));
     const ended = [alertTime(a.replacedAt), ...next].filter(known), until = ended.length ? Math.min(...ended) : null;
-    return [{zone, event: text(a.event), type: text(a.messageType), sent: text(a.sent), onset: text(a.onset), ends: text(a.ends), expires: text(a.expires), until: until === null ? null : iso(until), counts: a.messageType !== 'Cancel' && !(known(at) && at > end) && !(until !== null && until <= start)}];
+    return [{zone, event: text(a.event), type: text(a.messageType), sent: text(a.sent), onset: text(a.onset), ends: text(a.ends), expires: text(a.expires), until: until === null ? null : iso(until), counts: a.messageType !== 'Cancel' && !(known(at) && at > end) && !(until !== null && until <= Math.max(start, alertTime(a.onset) ?? start))}];
   });
 }
 /** What the second look at the alerts says about a morning: `unread` as long as a zone could not be read and no other has an advisory. */
@@ -202,6 +203,8 @@ export function makeOutcome(date: string, now: number, buoys: {'46011': BuoyRow[
 export type State = 'scored' | 'waiting' | 'missing' | 'advisory' | 'advised' | 'unchecked' | 'unread' | 'late';
 export interface Morning {date: string; state: State; written_at: string | null; read_at: string | null; advisories: string[]; highest: Record<Key, number | null> | null; missing_minutes: Record<Key, number> | null; why: string | null; boats: (BoatCall & Score)[]}
 export interface Summary {schema_version: 1; from: string; made_at: string; days: Record<State, number>;
+  /** Of the mornings an advisory after the call left out, those on which the rules would have found a call wrong. */
+  advised: {wrong: number};
   within: {calls: number; wrong: Record<Key, number>}; above: {calls: number; wrong: number}; close: {calls: number}; mornings: Morning[]}
 
 /** Everything the page shows, from the archive alone. Counts cover every morning since the first; `mornings` holds the last 30, newest
@@ -211,17 +214,19 @@ export function summarize(from: string, now: number, calls: CallFile[], outcomes
   // A later start never hides a morning that is already in the archive.
   const first = [from, ...callOf.keys(), ...outcomeOf.keys()].sort()[0]!, last = here.hour >= LAST_HOUR ? here.date : shift(here.date, -1);
   const mornings: Morning[] = [];
+  let advisedWrong = 0;
   for (let date = first; date <= last; date = shift(date, 1)) {
     const call = callOf.get(date), outcome = outcomeOf.get(date), rows = outcome ? converted(outcome) : [], top = (k: Key) => higher(...rows.filter(r => r.what === k).map(r => r.value));
     const look = outcome && secondLook(outcome);
     const state: State = !call ? 'late' : call.boats.every(b => b.said === 'no call: advisory') ? 'advisory' : call.boats.every(b => b.said === 'could not check') ? 'unchecked' : !outcome ? 'waiting' : look === 'advised' ? 'advised' : !outcome.complete ? 'missing' : look === 'unread' ? 'unread' : 'scored';
+    if (state === 'advised' && outcome!.complete && call!.boats.some(b => scoreBoat(b, rows).outcome === 'wrong')) advisedWrong++;
     mornings.push({date, state, written_at: call?.written_at ?? null, read_at: outcome?.read_at ?? null, advisories: [...new Set([...(call?.alerts.listed ?? []), ...(outcome?.alerts?.listed ?? [])].filter(a => a.counts).map(a => a.event ?? 'NWS alert'))],
       highest: outcome ? {wind: top('wind'), gust: top('gust'), sea: top('sea')} : null, missing_minutes: outcome?.missing_minutes ?? null, why: outcome?.why ?? null,
       boats: (call?.boats ?? []).map((boat, i) => ({...boat, ...(outcome?.boats[i] ?? {outcome: 'not scored', over: []})}))});
   }
   const scored = mornings.filter(m => m.state === 'scored').flatMap(m => m.boats), within = scored.filter(b => b.said === 'within' || b.said === 'within-until'), above = scored.filter(b => b.said === 'above' || b.said === 'close-then-above');
   const wrong = (k: Key) => within.filter(b => b.over.some(o => o.what === k)).length, days = (state: State) => mornings.filter(m => m.state === state).length;
-  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), advised: days('advised'), unchecked: days('unchecked'), unread: days('unread'), late: days('late')},
+  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), advised: days('advised'), unchecked: days('unchecked'), unread: days('unread'), late: days('late')}, advised: {wrong: advisedWrong},
     within: {calls: within.length, wrong: {wind: wrong('wind'), gust: wrong('gust'), sea: wrong('sea')}}, above: {calls: above.length, wrong: above.filter(b => b.outcome === 'wrong').length},
     close: {calls: scored.filter(b => b.said === 'close').length}, mornings: mornings.slice(-30).reverse()};
 }

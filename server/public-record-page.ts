@@ -34,7 +34,7 @@ function outcomeWords(boat: Boat): string {
 }
 /** Why a morning has no score, or nothing. */
 function note(m: Morning): string {
-  if (m.state === 'late') return 'No call: late. It was not saved before 6 am, so there is nothing to score.';
+  if (m.state === 'late') return 'No call: late. We can’t show that one was saved before 6 am, so there is nothing to score.';
   if (m.state === 'advisory') return `No call: advisory. The National Weather Service had posted ${esc(list(m.advisories))}. Not scored.`;
   if (m.state === 'advised') return `An advisory came after our call. The National Weather Service posted ${esc(list(m.advisories))}. Not scored.`;
   if (m.state === 'unread') return 'Could not check. The weather alerts for this morning could not be read again afterwards. Not scored.';
@@ -62,7 +62,7 @@ function content(s: Summary): string {
 <h2>The count so far</h2>
 <p>${s.days.scored ? `${many(s.days.scored, 'morning')} scored since ${since}, four boats each.` : `No morning is scored yet. The record starts on ${since}.`}${enough ? '' : ` We give percentages once there are ${ENOUGH_MORNINGS}.`}</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="How often a call was wrong"><table><thead><tr><th scope="col">Call</th><th scope="col">Times wrong</th></tr></thead><tbody>${rows.map(([what, n]) => `<tr><th scope="row">${what}</th><td>${n}</td></tr>`).join('')}</tbody></table></div>
-<p>“Close” is shown below and not counted${s.close.calls ? `: ${many(s.close.calls, 'call')} so far` : ''}.${out.length ? ` Mornings not scored: ${list(out)}.` : ''}</p>
+<p>“Close” is shown below and not counted${s.close.calls ? `: ${many(s.close.calls, 'call')} so far` : ''}.${out.length ? ` Mornings not scored: ${list(out)}.` : ''}${s.days.advised ? ` Had we scored the mornings when an advisory came after our call, at least one of our calls would have been wrong on ${s.advised.wrong} of ${s.days.advised}.` : ''}</p>
 <h2>${s.mornings.length > 1 ? `The last ${s.mornings.length} mornings` : 'Morning by morning'}</h2>
 ${s.mornings.length ? `<p>10/15/5 means an invented boat with limits of 10 knots of wind, 15 knots of gusts and 5 feet of seas.</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Each morning’s calls and buoy readings"><table><thead><tr><th scope="col">Limits</th><th scope="col">We said</th><th scope="col">The buoys</th></tr></thead>${s.mornings.map(morningRows).join('')}</table></div>` : '<p>The first morning will show here.</p>'}

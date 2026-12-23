@@ -4,17 +4,18 @@
 
 ## Where it is
 
-The record is the branch [`public-record`](https://github.com/Grahammmm/skippercast/commits/public-record). It keeps every commit, so its history shows when each file was saved and whether one was ever changed. The site reads a copy, the folder [`public-record/` on the `data` branch](https://github.com/Grahammmm/skippercast/tree/data/public-record), which has no history.
+The record is the branch [`public-record`](https://github.com/Grahammmm/skippercast/commits/public-record). It keeps every commit, so its history shows when each file was saved and whether one was ever changed. The site reads a copy, the folder [`public-record/` on the `data` branch](https://github.com/Grahammmm/skippercast/tree/data/public-record), which has no history. A second branch, `public-record-seen`, only marks the last commit that a run has read back from GitHub ([below](#the-job)).
 
 | File | Written | Changed later |
 | --- | --- | --- |
 | `calls/<date>.json` | The evening before that date, from 6 pm | Never |
 | `outcomes/<date>.json` | That afternoon, from 3 pm, or later when something could not be read | Never |
-| `summary.json` | On every run that adds a file | Yes. It is made from the other two, and the page reads only this file |
+| `late/<date>.json` | Only when a call can't be shown to have been on GitHub before 6 am | Never |
+| `summary.json` | On every run that adds a file | Yes. It is made from the others, and the page reads only this file |
 
 `<date>` is the morning the file speaks of, in Pacific time. A morning is 6 am to 1 pm Pacific, both ends included. Times in the files are UTC and end in `Z`, except in `alerts.listed`, which keeps them as the National Weather Service gave them.
 
-A date without a `calls` file, from the first date on, is a morning whose call was not published before 6 am. The page says "No call: late".
+A date without a `calls` file, from the first date on, is a morning whose call was not published before 6 am. The page says "No call: late". A date with a `late` file reads the same: its `calls` file stays where it is and counts as if it weren't there. `found_at` in the `late` file is when a run first saw that call on GitHub.
 
 ## `calls/<date>.json`
 
@@ -64,13 +65,13 @@ A row is not used when it could not be read, when its run is more than 36 hours 
 | `complete` | True when none of the three is more than 60 |
 | `why` | Only when we read the buoys so late that a buoy file no longer reached back to this morning |
 | `alerts` | The NWS alerts for the morning, read again afterwards (below). `null` when no boat had a call |
-| `boats` | For each boat, in the order of the `calls` file: `outcome` and `over` (below). Empty when there is no `calls` file |
+| `boats` | For each boat, in the order of the `calls` file: `outcome` and `over` (below). Empty when there is no `calls` file, or a `late` file beside it |
 
 **Missing minutes.** The Santa Maria buoy reports every 10 minutes and the Diablo Canyon buoy every 30. Take 6 am, the times of the readings, and 1 pm. For each step from one to the next, count the minutes beyond the usual 10 or 30. Add them up. A `null` is not a reading. Exactly 60 is allowed. When NOAA lists two rows for the same time and they differ, that value is `null`.
 
 If a morning has more missing than that on the first afternoon, the file waits until the next day's 1 pm, because readings can arrive late. Then it is written as it is. NOAA's files reach back 45 days. A morning older than that is written with no readings, as missing.
 
-**Alerts, read again.** An advisory can come after the call. NWS keeps every message of the last seven days, also those it replaced or cancelled. `alerts.zones` says when each of the two zones was read and whether that worked. `alerts.listed` holds every message whose `onset` to `ends` (or `expires` when there is no `ends`) touches 6 am to 1 pm. `until` is when a newer message for the same zone took its place. `counts` is true when the message stood during the morning: it is an advisory, watch or warning, it was sent by 1 pm, it isn't a cancellation (`type` is `Cancel`), and `until` is empty or after 6 am. A message we can't read counts.
+**Alerts, read again.** An advisory can come after the call. NWS keeps every message of the last seven days, also those it replaced or cancelled. `alerts.zones` says when each of the two zones was read and whether that worked. `alerts.listed` holds every message whose `onset` to `ends` (or `expires` when there is no `ends`) touches 6 am to 1 pm. `until` is when a newer message for the same zone took its place. `counts` is true when the message stood during the morning: it is an advisory, watch or warning, it was sent by 1 pm, it isn't a cancellation (`type` is `Cancel`), and `until` is empty or after both 6 am and its own `onset`. So an advisory for 10 am that was cancelled at 8 am doesn't count. A message we can't read counts.
 
 If one counts, the morning isn't scored. If a zone can't be read and no other message counts, the morning waits, up to five days after it began. Then it is written as not scored.
 
@@ -94,12 +95,13 @@ A morning is scored when at least one boat has a call, `complete` is true, both 
 | --- | --- |
 | `from` | The first morning of the record |
 | `days` | Every morning from `from` to the latest that is over, by state. A morning is over at 1 pm |
+| `advised.wrong` | Of the `advised` mornings, those on which at least one call would have been wrong by the rules above. A morning whose `complete` is false is not among them |
 | `within.calls`, `within.wrong` | "Within" calls of the scored mornings, and how many were wrong for wind, gusts and seas |
 | `above.calls`, `above.wrong` | The same for "above" |
 | `close.calls` | "Close" calls of the scored mornings |
 | `mornings` | The last 30 mornings, newest first, with the highest reading of each kind |
 
-The state of a morning is the first of these that fits: `late` (no `calls` file); `advisory`; `unchecked` (all four boats could not be checked); `waiting` (no `outcomes` file yet); `advised` (an alert in the `outcomes` file counts); `missing` (`complete` is false); `unread` (a zone could not be read again); `scored`.
+The state of a morning is the first of these that fits: `late` (no `calls` file, or a `late` file); `advisory`; `unchecked` (all four boats could not be checked); `waiting` (no `outcomes` file yet); `advised` (an alert in the `outcomes` file counts); `missing` (`complete` is false); `unread` (a zone could not be read again); `scored`.
 
 The call for a morning still ahead is in the archive from the evening on. It is not in `summary.json` and not on the page until 1 pm, because there it would read like advice.
 
@@ -109,9 +111,17 @@ The counts cover every morning since the first, not only the 30 shown. A percent
 
 [`public-record.yml`](../.github/workflows/public-record.yml) runs [`scripts/publish_public_record.mjs`](../scripts/publish_public_record.mjs), which calls [`scripts/public_record.mjs`](../scripts/public_record.mjs). It writes whatever is due and not there yet, so a late or repeated run changes nothing already written.
 
-- **Before 6 am.** The clock is checked again just before each push. A call that isn't on the `public-record` branch by then is dropped, and the day reads `late`. The rest still goes out.
-- **Nothing changes unseen.** Every run first compares each file with the one that was first saved, on the branch and in the copy. If one is missing or differs, the run fails with its name and publishes nothing. To repair it, restore the file as it was first saved.
+- **Before 6 am.** From 5:50 am on, no call is written and no push of one starts. A call that isn't on its way by then is dropped, and the day reads `late`. The rest still goes out.
+- **Read back.** After every push the run reads the branch again. If the clock then says it is before 6 am, or if there is no new call, it moves `public-record-seen` to that commit. GitHub could in theory take a push after we have stopped waiting for it. A later run then finds a call that no run saw before 6 am, and writes a `late` file for it.
+- **Nothing changes unseen.** Every run first compares each file with the one that was first saved, on the branch and in the copy. It also checks that the commit in `public-record-seen` is still part of `public-record`. If a file is missing or differs, or the branch was set back, the run fails, says which, and publishes nothing. To repair it, restore the file as it was first saved, or put `public-record` back on the commit in `public-record-seen`.
+- **The summary.** Every run makes `summary.json` again from the day files. If the one on the branch, or the copy the site reads, was changed by hand, the next run replaces it and says so in its log. Until then the page shows the changed one: at most from the last run of an evening to 3 pm.
 - **The copy.** Every run also brings the `data` branch and R2 up to date, so a copy that failed is made good by the next one.
+
+**What this can't stop.** All of it needs write access to the repository, which only we and our own jobs have:
+
+- Someone who changes `public-record`, `public-record-seen` and the copy in the same way leaves nothing for the next run to find.
+- If a run dies in the seconds between its push and the look back, and someone then sets `public-record` back before the next run, that call is gone without a word from us. GitHub's own [list of pushes](https://github.com/Grahammmm/skippercast/activity?ref=public-record) and the log of that run still show it.
+- Someone who deletes `public-record-seen` between an evening's last run and 3 pm makes that one call read `late`.
 
 It does nothing until the repository variable `PUBLIC_RECORD_FROM` holds the first morning, as `2027-01-22`. That call is written on the evening of January 21. The page answers 404 until then. To stop the job, empty the variable: the archive and the page stay.
 

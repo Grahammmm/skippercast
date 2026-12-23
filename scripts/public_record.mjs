@@ -3,7 +3,8 @@
 // read and whether an advisory came after the call. Does whatever is due and not yet there, so a run that starts late, or twice,
 // changes nothing that is written. scripts/publish_public_record.mjs runs it for the job and publishes.
 //   node scripts/public_record.mjs --archive <folder> --from 2027-01-22
-// Writes only under <folder>: calls/<date>.json and outcomes/<date>.json once each, and summary.json, which is made from them.
+// Writes only under <folder>: calls/<date>.json and outcomes/<date>.json once each, late/<date>.json for a call that can't be shown to
+// have been in time, and summary.json, which is made from them.
 import {appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -17,8 +18,9 @@ const NDBC = 'https://www.ndbc.noaa.gov/data/realtime2/';
 const HOUR = 3600;
 // NWS's archive holds seven days and answers an older date with an empty list, not an error. Five leave room for the messages before the morning.
 const ALERT_DAYS = 5;
-/** No call is written in the last two minutes before 6 am: it still has to be pushed before the morning begins. */
-const TO_PUSH = 120;
+/** The last ten minutes before 6 am are left to GitHub: from 5:50 on no call is written and no push of one starts. */
+export const AHEAD = 600;
+export const KINDS = ['calls', 'outcomes', 'late'];
 const AGENT = {'User-Agent': 'SkipperCast-public-record (+https://github.com/Grahammmm/skippercast)'};
 
 async function fetchBody(url) {
@@ -65,26 +67,40 @@ async function readArchive(zone, get) {
   return messages;
 }
 
-/** `now` gives unix seconds, `get` the body of an address (text for .txt, otherwise JSON). Returns whether the folder changed. */
-export async function run({archive, from, now = () => Date.now() / 1000, get = fetchBody, waits = [10, 30, 60], log = console.log}) {
+const load = (archive, kind) => existsSync(join(archive, kind)) ? readdirSync(join(archive, kind)).filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort().map(name => JSON.parse(readFileSync(join(archive, kind, name), 'utf8'))) : [];
+/** The calls that count. One that is marked late is no call. */
+const callsIn = archive => { const late = new Set(load(archive, 'late').map(l => l.date)); return load(archive, 'calls').filter(c => !late.has(c.date)); };
+/** Is summary.json what the day files beside it give for the time it names? One that was changed by hand is not. */
+export function summaryHolds(archive, from, now) {
+  try {
+    const saved = JSON.parse(readFileSync(join(archive, 'summary.json'), 'utf8')), at = Date.parse(saved.made_at) / 1000;
+    return at <= now && JSON.stringify(saved) === JSON.stringify(summarize(from, at, callsIn(archive), load(archive, 'outcomes')));
+  } catch { return false; }
+}
+
+/** `now` gives unix seconds, `get` the body of an address (text for .txt, otherwise JSON). `unseen` holds the mornings whose call nobody
+ * saw on GitHub before 6 am. Returns whether the folder changed. */
+export async function run({archive, from, unseen = [], now = () => Date.now() / 1000, get = fetchBody, waits = [10, 30, 60], log = console.log}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? '') || shift(from, 0) !== from) throw Error('--from needs the first morning, as 2027-01-22');
   const path = (kind, date) => join(archive, kind, date + '.json');
-  const load = kind => existsSync(join(archive, kind)) ? readdirSync(join(archive, kind)).filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort().map(name => JSON.parse(readFileSync(join(archive, kind, name), 'utf8'))) : [];
-  for (const kind of ['calls', 'outcomes']) mkdirSync(join(archive, kind), {recursive: true});
+  for (const kind of KINDS) mkdirSync(join(archive, kind), {recursive: true});
   // 'wx' refuses a file that exists, so a day that is written stays as it is.
   const write = (kind, file) => { writeFileSync(path(kind, file.date), JSON.stringify(file) + '\n', {flag: 'wx'}); log(`Wrote ${kind}/${file.date}.json`); };
+  const target = join(archive, 'summary.json'), wrong = (existsSync(target) || load(archive, 'calls').length > 0) && !summaryHolds(archive, from, now());
+  if (wrong) log('::warning title=Public record::summary.json was not what the saved files give. It is made again from them.');
   let changed = false;
+  for (const date of unseen) { write('late', {schema_version: 1, date, found_at: iso(now())}); changed = true; }
 
   const morning = morningDue(now());
   if (morning && morning >= from && !existsSync(path('calls', morning))) {
     const models = await Promise.all(MODELS.map(m => patiently(() => readModel(m, get, now()), waits).catch(error => ({model: m.id, failed: reason(error)}))));
     const zones = await Promise.all(ZONES.map(zone => patiently(() => readZone(zone, get), waits).then(alerts => ({zone, read_at: now(), alerts}), error => ({zone, read_at: now(), alerts: null, failed: reason(error)}))));
     const written = now();
-    if (written >= morningHours(morning)[0] - TO_PUSH) log(`No call: late. The morning of ${morning} begins before a call could be published.`);
+    if (written >= morningHours(morning)[0] - AHEAD) log(`No call: late. The morning of ${morning} begins before a call could be published.`);
     else { write('calls', makeCall(morning, written, models, zones)); changed = true; }
   }
 
-  const calls = new Map(load('calls').map(c => [c.date, c])), today = pacific(now()).date, due = [];
+  const calls = new Map(callsIn(archive).map(c => [c.date, c])), today = pacific(now()).date, due = [];
   // From the first morning on, however long ago: one the buoy files no longer reach back to is written as missing, not left waiting.
   for (let date = [from, ...calls.keys()].sort()[0]; date <= today; date = shift(date, 1)) if (now() >= morningHours(date).at(-1) + 2 * HOUR && !existsSync(path('outcomes', date))) due.push(date);
   if (due.length) {
@@ -102,9 +118,9 @@ export async function run({archive, from, now = () => Date.now() / 1000, get = f
     } catch (error) { log(`::warning title=Public record::The buoys could not be read (${reason(error)}). The next run tries again.`); }
   }
 
-  const summary = summarize(from, now(), [...calls.values()], load('outcomes')), target = join(archive, 'summary.json');
+  const summary = summarize(from, now(), [...calls.values()], load(archive, 'outcomes'));
   const same = (a, b) => JSON.stringify({...a, made_at: ''}) === JSON.stringify({...b, made_at: ''});
-  if (!existsSync(target) ? calls.size > 0 : !same(JSON.parse(readFileSync(target, 'utf8')), summary)) { writeFileSync(target, JSON.stringify(summary) + '\n'); changed = true; }
+  if (wrong || (!existsSync(target) ? calls.size > 0 : !same(JSON.parse(readFileSync(target, 'utf8')), summary))) { writeFileSync(target, JSON.stringify(summary) + '\n'); changed = true; }
   log(changed ? `The record holds ${calls.size} calls at ${iso(now())}.` : 'Nothing is due.');
   return changed;
 }

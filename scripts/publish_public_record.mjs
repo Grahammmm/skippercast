@@ -4,18 +4,20 @@
 //   node scripts/publish_public_record.mjs save --from 2027-01-22    write what is due and push it to `public-record`
 //   node scripts/publish_public_record.mjs copy                      bring the data branch and R2 up to date, on every run
 // `save` stops before it writes anything when a saved file is missing or differs, there or in the copy.
+// `public-record-seen` names the last commit a run read back from GitHub. It moves only while every new call in it is still in time, so
+// it shows afterwards which calls were there before 6 am, and it gives away a `public-record` that was set back.
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {morningHours} from '../server/public-record.ts';
-import {run} from './public_record.mjs';
+import {AHEAD, KINDS, run, summaryHolds} from './public_record.mjs';
 
-const BRANCH = 'refs/heads/public-record', RECORD = 'var/record', DATA = 'var/published', COPY = DATA + '/public-record';
-const DAY_FILE = /^(calls|outcomes)\/(\d{4}-\d{2}-\d{2})\.json$/;
+const BRANCH = 'refs/heads/public-record', SEEN = BRANCH + '-seen', RECORD = 'var/record', DATA = 'var/published', COPY = DATA + '/public-record';
+const DAY_FILE = /^(calls|outcomes|late)\/(\d{4}-\d{2}-\d{2})\.json$/;
 const BOT = {GIT_AUTHOR_NAME: 'github-actions[bot]', GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com', GIT_COMMITTER_NAME: 'github-actions[bot]', GIT_COMMITTER_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com'};
-/** A push is given this many seconds, and none starts later than that before 6 am. */
+/** Git is stopped after this many seconds. */
 const PUSH = 60;
 
 const shell = root => (command, ...args) => execFileSync(command, args, {cwd: root, stdio: 'inherit'});
@@ -28,47 +30,60 @@ function gitIn(root) {
 /** The day files of a commit or tree: path to blob. */
 const dayFiles = (git, tree) => new Map(git('ls-tree', '-r', tree).split('\n').map(line => line.split(/[ \t]/)).filter(row => DAY_FILE.test(row[3])).map(row => [row[3], row[2]]));
 
-/** Put the record as it is on GitHub into var/record. Returns its commit, or null before the first one. */
+/** Put the record as it is on GitHub into var/record. Returns its commit and the one last read back, null before the first one. */
 function load(root, git) {
   rmSync(resolve(root, RECORD), {recursive: true, force: true}); mkdirSync(resolve(root, RECORD), {recursive: true});
-  const head = git('ls-remote', 'origin', BRANCH).split('\t')[0] || null;
-  if (head) git('fetch', '-q', 'origin', BRANCH);
+  const refs = new Map(git('ls-remote', 'origin', BRANCH, SEEN).split('\n').map(line => line.split('\t').reverse())), head = refs.get(BRANCH) ?? null, seen = refs.get(SEEN) ?? null;
+  if (refs.has(BRANCH) || refs.has(SEEN)) git('fetch', '-q', 'origin', ...[BRANCH, SEEN].filter(ref => refs.has(ref)));
   git('read-tree', ...head ? [head] : ['--empty']);
   if (head) git('checkout-index', '-a', '-f');
-  return head;
+  return {head, seen};
 }
-/** Every day file must still be what was first saved, in the record and in the copy. */
-function check(root, git, head) {
+const holds = (git, head, commit) => { try { git('merge-base', '--is-ancestor', commit, head); return true; } catch (error) { if (error.status === 1) return false; throw error; } };
+/** Every day file must still be what was first saved, in the record and in the copy, and what was on GitHub once must still be there. */
+function check(root, git, head, seen) {
   const now = head ? dayFiles(git, head) : new Map(), wrong = [];
   const added = head ? git('log', '--reverse', '--format=', '--raw', '--no-abbrev', '--no-renames', '--diff-filter=A', head).split('\n') : [], first = new Map();
   for (const line of added) { const [, , , blob, , path] = line.split(/[ \t]/); if (DAY_FILE.test(path) && !first.has(path)) first.set(path, blob); }
   for (const [path, blob] of first) if (now.get(path) !== blob) wrong.push(`${path} ${now.has(path) ? 'was changed after it was saved' : 'is gone'}`);
-  for (const kind of ['calls', 'outcomes']) { const folder = resolve(root, COPY, kind); for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+  if (seen && !(head && holds(git, head, seen))) wrong.push(`the branch was set back: commit ${seen.slice(0, 12)} was on it and is gone`);
+  for (const kind of KINDS) { const folder = resolve(root, COPY, kind); for (const name of existsSync(folder) ? readdirSync(folder) : []) {
     const path = `${kind}/${name}`, saved = now.get(path);
     if (!saved) wrong.push(`${path} is on the data branch and not in the record`); else if (git('hash-object', '--no-filters', join(folder, name)) !== saved) wrong.push(`${path} differs on the data branch`);
   } }
   if (wrong.length) throw Error(`The public record was changed, so nothing is published: ${wrong.join('; ')}`);
 }
 
-/** Write what is due and push it. A call goes out only while its morning is still ahead. Returns how many calls the record holds. */
+/** Write what is due, push it, and read it back. No push of a call starts from 5:50 on, and one that nobody saw on GitHub before 6 am is
+ * marked late. Returns how many calls the record holds. */
 export async function save({root = '.', from, now = () => Date.now() / 1000, sh = shell(root), wait = pause, log = console.log, ...sources}) {
   mkdirSync(resolve(root, RECORD), {recursive: true});
   const git = gitIn(root);
   sh('bash', 'scripts/publish_branch_snapshot.sh', '--load', 'data', DATA);
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    const head = load(root, git);
-    check(root, git, head);
-    await run({archive: resolve(root, RECORD), from, now, log, ...sources});
+  if (existsSync(resolve(root, COPY)) && !summaryHolds(resolve(root, COPY), from, now())) log('::warning title=Public record::The copy of summary.json on the data branch was not what the saved files give. The copy step puts it right.');
+  let failed = 0;
+  const push = async (commit, branch) => {
+    try { git('push', '-q', 'origin', `${commit}:${branch}`); return true; }
+    catch (error) { log(`::warning title=Public record::The push failed (${String(error.stderr || error.message).trim().split('\n')[0]}); trying again.`); await wait(++failed * 10); return false; }
+  };
+  // After a push it goes round once more: that reads the branch back and finds nothing left to write.
+  while (failed < 4) {
+    const {head, seen} = load(root, git), read = now();
+    check(root, git, head, seen);
+    const saved = head ? dayFiles(git, head) : new Map(), before = seen ? dayFiles(git, seen) : new Map();
+    // Found only now that its morning has begun. A call with an outcome was judged before, so losing the branch SEEN can't touch it.
+    const unseen = [...saved.keys()].map(path => DAY_FILE.exec(path)).filter(m => m[1] === 'calls' && !before.has(m[0]) && read >= morningHours(m[2])[0] && !['outcomes', 'late'].some(kind => saved.has(`${kind}/${m[2]}.json`))).map(m => m[2]);
+    if (head && head !== seen && !unseen.length && !await push(head, SEEN)) continue;
+    await run({archive: resolve(root, RECORD), from, unseen, now, log, ...sources});
     git('add', '-A', '.');
     const tree = git('write-tree'), files = dayFiles(git, tree), calls = [...files.keys()].filter(path => path.startsWith('calls/')).length;
     if (tree === (head ? git('rev-parse', head + '^{tree}') : git('hash-object', '-t', 'tree', '/dev/null'))) return calls;
-    const saved = head ? dayFiles(git, head) : new Map(), fresh = [...files.keys()].filter(path => !saved.has(path));
+    const fresh = [...files.keys()].filter(path => !saved.has(path));
     const commit = git('commit-tree', tree, ...head ? ['-p', head] : [], '-m', `Public record: ${fresh.join(', ') || 'summary'}`);
-    const late = fresh.map(path => DAY_FILE.exec(path)).find(m => m[1] === 'calls' && now() >= morningHours(m[2])[0] - PUSH);
+    const late = fresh.map(path => DAY_FILE.exec(path)).find(m => m[1] === 'calls' && now() >= morningHours(m[2])[0] - AHEAD);
     // The rest is written again without it: from here on the script refuses that call.
-    if (late) { log(`::warning title=Public record::The morning of ${late[2]} began before its call was published. No call: late.`); continue; }
-    try { git('push', '-q', 'origin', `${commit}:${BRANCH}`); log(`Saved ${fresh.join(', ') || 'the summary'} as ${commit.slice(0, 12)}.`); return calls; }
-    catch (error) { log(`::warning title=Public record::The push failed (${String(error.stderr || error.message).trim().split('\n')[0]}); trying again.`); await wait(attempt * 10); }
+    if (late) { log(`::warning title=Public record::It is too close to 6 am to publish the call of ${late[2]}. No call: late.`); continue; }
+    if (await push(commit, BRANCH)) log(`Saved ${fresh.join(', ') || 'the summary'} as ${commit.slice(0, 12)}.`);
   }
   throw Error('The public record could not be pushed. The next run tries again.');
 }

@@ -281,6 +281,36 @@ test('an advisory that came after the call leaves the morning out, shown with wh
   assert.equal(half([]).boats[0].outcome, 'not scored');
 });
 
+test('an advisory counts only for the hours it stood: not when it was cancelled or replaced before it began', () => {
+  const date = '2027-01-25', start = morningHours(date)[0], end = morningHours(date).at(-1), file = call(date, flat(5));
+  const ten = {id: 'a', event: 'Small Craft Advisory', messageType: 'Alert', sent: iso(start - 4 * HOUR), onset: iso(start + 4 * HOUR), ends: iso(end + HOUR), references: []};
+  const newer = (at, more) => ({...ten, id: 'b', messageType: 'Update', sent: iso(at), references: [{identifier: 'a'}], ...more}), cancel = at => newer(at, {messageType: 'Cancel'});
+  const with_ = (...alerts) => outcome(file, {}, [NO_ALERTS[0], {zone: 'PZZ670', read_at: end + HOUR, alerts}]), counts = (...alerts) => with_(...alerts).alerts.listed.map(a => a.counts);
+  // For 10 am, cancelled at 8, at 10 itself, and at 11.
+  assert.deepEqual([2, 4, 5].map(h => counts(ten, cancel(start + h * HOUR))), [[false, false], [false, false], [true, false]]);
+  assert.deepEqual([with_(ten, cancel(start + 2 * HOUR)), with_(ten, cancel(start + 5 * HOUR))].map(o => summarize(date, pacificHour(date, 15), [file], [o]).mornings[0].state), ['scored', 'advised']);
+  // Replaced at 8 am by one for the evening, and by one for 11 am, which then counts itself.
+  assert.deepEqual(counts(ten, newer(start + 2 * HOUR, {onset: iso(end + 4 * HOUR), ends: iso(end + 9 * HOUR)})), [false]);
+  assert.deepEqual(counts(ten, newer(start + 2 * HOUR, {onset: iso(start + 5 * HOUR)})), [false, true]);
+  assert.deepEqual(counts({...ten, replacedAt: iso(start + 2 * HOUR)}), [false]);
+  // Without a beginning, or with one that can't be read, it stood from the start.
+  assert.deepEqual([null, 'soon'].map(onset => counts({...ten, onset}, cancel(start + 2 * HOUR))[0]), [true, true]);
+});
+
+test('the page says on how many of the mornings an advisory left out a call of ours would have been wrong', () => {
+  const dates = ['2027-01-25', '2027-01-26', '2027-01-27'], calls = dates.map(date => call(date, flat(5))), at = pacificHour(dates[2], 15);
+  const later = date => [NO_ALERTS[0], {zone: 'PZZ670', read_at: 0, alerts: [{id: 'a', event: 'Small Craft Advisory', sent: iso(evening(date) + 9 * HOUR), onset: iso(morningHours(date)[0]), ends: iso(morningHours(date).at(-1))}]}];
+  const of = (...options) => summarize(dates[0], at, calls, calls.map((c, i) => outcome(c, options[i], later(c.date))));
+  // 13 knots is wrong for the smallest boat alone. A morning is counted once, however many boats it was wrong for.
+  const s = of({wind: 13}, {wind: 30}, {});
+  assert.deepEqual([s.days.advised, s.advised, s.within, s.days.scored], [3, {wrong: 2}, {calls: 0, wrong: {wind: 0, gust: 0, sea: 0}}, 0]);
+  assert.match(recordContent(s), /Had we scored the mornings when an advisory came after our call, at least one of our calls would have been wrong on 2 of 3\.<\/p>/);
+  assert.match(recordContent(of({}, {}, {})), /would have been wrong on 0 of 3\./);
+  // With too many readings missing nobody can say, as on any other morning.
+  assert.deepEqual(of({wind: 30, drop: m => m > 200}, {}, {}).advised, {wrong: 0});
+  assert.doesNotMatch(recordContent(record(3)), /Had we scored/);
+});
+
 test('alerts that can’t be read again hold the morning back, then it reads not scored', async t => {
   const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, file, has} = start(t, world);
   await go(); world.now = pacificHour('2027-01-22', 15); world.down = /weather\.gov\/alerts\?/; await go();
@@ -335,29 +365,98 @@ function job(t, world) {
     if (world.r2down) throw Error('R2 upload failed');
     world.r2 = git(join(root, 'var/published'), 'rev-parse', 'HEAD');
   };
-  const go = async () => { const calls = await save({root, from: '2027-01-22', now: () => world.now, sh, wait: async () => {}, waits: [], get: sources(world), log: line => world.onLog?.(line)}); if (calls) await copy({root, sh, wait: async () => {}}); return calls; };
+  const go = async () => { const calls = await save({root, from: '2027-01-22', now: () => world.now, sh, wait: async () => world.onWait?.(), waits: [], get: sources(world), log: line => world.onLog?.(line)}); if (world.dies) throw Error('the run died'); if (calls) await copy({root, sh, wait: async () => {}}); return calls; };
   const files = branch => git(origin, 'ls-tree', '-r', '--name-only', branch).split('\n'), heads = () => git(origin, 'for-each-ref', '--format=%(refname) %(objectname)');
   /** Somebody else's commit: `change` gets the files of the branch. */
   const meddle = (branch, change, ...push) => { const other = mkdtempSync(join(dir, 'other-')); git(other, 'clone', '-q', '-b', branch, 'file://' + origin, '.'); change(other); git(other, 'add', '-A'); git(other, 'commit', '-qm', 'meddle', '--allow-empty'); git(other, 'push', '-q', ...push, 'origin', 'HEAD:' + branch); };
-  return {go, origin, files, heads, meddle};
+  /** What GitHub does with a push: `body` is shell, with the branch as $1 and the new commit as $3. Without it every push is taken. */
+  const hook = body => { mkdirSync(join(origin, 'hooks'), {recursive: true}); writeFileSync(join(origin, 'hooks/update'), `#!/bin/sh\n${body ?? 'exit 0'}\n`, {mode: 0o755}); };
+  return {go, origin, root, files, heads, meddle, hook};
 }
 
-test('a call whose push slips past 6 am is not published; the outcome beside it is', async t => {
+test('a call whose push slips past 5:50 is not published; the outcome beside it is', async t => {
   const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, files} = job(t, world);
   await go();
-  world.now = pacificHour('2027-01-23', 6) - 600;
-  let written = 0; world.onLog = line => { if (/^Wrote calls/.test(line)) { written++; world.now = pacificHour('2027-01-23', 6) + 5; } };
+  world.now = pacificHour('2027-01-23', 6) - 601;
+  let written = 0; world.onLog = line => { if (/^Wrote calls/.test(line)) { written++; world.now = pacificHour('2027-01-23', 6) - 600; } };
   await go();
-  assert.equal(written, 1, 'the call was written at 5:50');
+  assert.equal(written, 1, 'the call was written a second before 5:50');
   for (const [branch, at] of [['public-record', ''], ['data', 'public-record/']]) assert.deepEqual(files(branch), ['calls/2027-01-22.json', 'outcomes/2027-01-22.json', 'summary.json'].map(name => at + name), branch);
   assert.ok(!git(origin, 'log', '--format=%s', '--name-only', 'public-record').includes('calls/2027-01-23'), 'not in the history either');
   world.now = pacificHour('2027-01-23', 15); world.rows = buoys('2027-01-23'); await go();
   assert.equal(JSON.parse(git(origin, 'show', 'public-record:summary.json')).days.late, 1);
   // One that is already on the branch stays, also when the copy comes after 6 am.
-  const other = {now: pacificHour('2027-01-22', 6) - 600, rows: buoys('2027-01-22')}, second = job(t, other);
+  const other = {now: pacificHour('2027-01-22', 6) - 601, rows: buoys('2027-01-22')}, second = job(t, other);
   other.beforeCopy = () => { other.now = pacificHour('2027-01-22', 6) + 60; };
   await second.go();
   assert.ok(second.files('data').includes('public-record/calls/2027-01-22.json'));
+  // At 5:50 itself none is written.
+  const third = job(t, {now: pacificHour('2027-01-22', 6) - 600, rows: buoys('2027-01-22')});
+  assert.equal(await third.go(), 0);
+});
+
+test('a call that GitHub took after we had stopped waiting reads late, and the record goes on', async t => {
+  const world = {now: pacificHour('2027-01-22', 6) - 660, rows: buoys('2027-01-22')}, {go, origin, root, files, meddle, hook} = job(t, world), at = ref => git(origin, 'rev-parse', ref);
+  // The push starts at 5:49 and we hear nothing. At 5:52 the call isn't there, and it is too late for another one.
+  hook('echo "$3" > held; exit 1'); world.onWait = () => { world.now = pacificHour('2027-01-22', 6) - 480; };
+  assert.equal(await go(), 0);
+  hook(); world.onWait = undefined;
+  git(root, 'push', '-q', 'origin', readFileSync(join(origin, 'held'), 'utf8').trim() + ':refs/heads/public-record');
+  // The first run that finds it can't save its mark. The next one still knows that nobody saw the call in time.
+  world.now = pacificHour('2027-01-22', 15); hook('[ "$1" != refs/heads/public-record ]'); await assert.rejects(go(), /could not be pushed/);
+  hook(); await go();
+  const json = name => JSON.parse(git(origin, 'show', 'public-record:' + name));
+  assert.deepEqual(files('public-record'), ['calls/2027-01-22.json', 'late/2027-01-22.json', 'outcomes/2027-01-22.json', 'summary.json']);
+  assert.deepEqual([json('late/2027-01-22.json'), json('outcomes/2027-01-22.json').boats, json('summary.json').days.late], [{schema_version: 1, date: '2027-01-22', found_at: iso(world.now)}, [], 1]);
+  assert.match(recordContent(json('summary.json')), /No call: late\./); assert.doesNotMatch(recordContent(json('summary.json')), /Within all trip/);
+  assert.equal(at('public-record-seen'), at('public-record'), 'once it is marked, the next calls can be seen again');
+  world.now = evening('2027-01-23'); await go(); world.now = pacificHour('2027-01-23', 15); world.rows = buoys('2027-01-23'); await go();
+  assert.deepEqual([json('summary.json').days.late, json('summary.json').days.scored], [1, 1]);
+  meddle('public-record', dir => rmSync(join(dir, 'late/2027-01-22.json'))); await assert.rejects(go(), /late\/2027-01-22\.json is gone/);
+});
+
+test('a run that dies before it has read its call back: the next look before 6 am will do, a later one won’t', async t => {
+  for (const [look, state] of [[pacificHour('2027-01-22', 6) - 1, 'scored'], [pacificHour('2027-01-22', 6), 'late']]) {
+    const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, hook} = job(t, world);
+    hook('[ "$1" != refs/heads/public-record-seen ]'); await assert.rejects(go(), /could not be pushed/); hook();
+    world.now = look; await go(); world.now = pacificHour('2027-01-22', 15); await go();
+    assert.deepEqual(JSON.parse(git(origin, 'show', 'public-record:summary.json')).mornings.map(m => m.state), [state]);
+  }
+});
+
+test('a record that is set back before its copy was made stops the run', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, files, heads} = job(t, world);
+  await go(); const old = git(origin, 'rev-parse', 'public-record');
+  world.now = evening('2027-01-23'); world.dies = true; await assert.rejects(go(), /the run died/); world.dies = false;
+  const lost = git(origin, 'rev-parse', 'public-record');
+  assert.equal(files('data').some(name => name.includes('2027-01-23')), false, 'the copy knows nothing of the second call');
+  for (const back of [['update-ref', 'refs/heads/public-record', old], ['update-ref', '-d', 'refs/heads/public-record']]) {
+    git(origin, ...back); const before = heads();
+    await assert.rejects(go(), new RegExp(`the branch was set back: commit ${lost.slice(0, 12)} was on it and is gone`)); assert.equal(heads(), before, 'nothing was pushed');
+  }
+  git(origin, 'update-ref', 'refs/heads/public-record', 'refs/heads/public-record-seen');
+  assert.equal(await go(), 2, 'put back where it was, the record goes on');
+});
+
+test('a summary.json that was changed by hand is made again by the next run, in the record and in what the site reads', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22', {wind: 30})}, {go, origin, files, meddle} = job(t, world), lines = [], put = []; world.onLog = line => { lines.push(line); if (/summary\.json was not what|summary\.json on the data branch was not what/.test(line)) put.push(line); };
+  await go(); world.now = pacificHour('2027-01-22', 15); await go(); world.now += HOUR; await go();
+  assert.deepEqual(put, [], 'a run with nothing changed says nothing');
+  const good = git(origin, 'show', 'public-record:summary.json'), nicer = JSON.parse(good); nicer.within.wrong.wind = 0;
+  assert.equal(JSON.parse(good).within.wrong.wind, 4);
+  // On the data branch, and another job has already given it to the site.
+  meddle('data', dir => writeFileSync(join(dir, 'public-record/summary.json'), JSON.stringify(nicer) + '\n')); world.r2 = git(origin, 'rev-parse', 'data');
+  assert.equal(await go(), 1);
+  assert.deepEqual([git(origin, 'show', world.r2 + ':public-record/summary.json'), world.r2, put.length], [good, git(origin, 'rev-parse', 'data'), 1]);
+  // In the record itself, and once so that it can't be read at all.
+  for (const body of [JSON.stringify(nicer), JSON.stringify({...JSON.parse(good), made_at: '2030-01-01T00:00:00Z'}), '{']) {
+    put.length = 0; world.now += 60; meddle('public-record', dir => writeFileSync(join(dir, 'summary.json'), body + '\n'));
+    assert.equal(await go(), 1);
+    const again = ['public-record:', world.r2 + ':public-record/'].map(where => JSON.parse(git(origin, 'show', where + 'summary.json')));
+    for (const s of again) assert.deepEqual(s, {...JSON.parse(good), made_at: iso(world.now)});
+    assert.equal(put.length, 1, body.slice(0, 20));
+  }
+  assert.ok(files('data').includes('public-record/outcomes/2027-01-22.json'));
 });
 
 test('a saved call that was changed or removed stops the run, and nothing is published', async t => {

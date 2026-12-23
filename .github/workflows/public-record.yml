@@ -2,7 +2,7 @@ name: Public record of evening calls
 
 # K-16: each evening the call for four boats, each afternoon what the buoys read (docs/public-record.md).
 # Saves each file on the branch public-record, which keeps its history, and publishes a copy as
-# data/public-record/. Off until the repository variable PUBLIC_RECORD_FROM holds the first morning, as
+# data/public-record/. The branch public-record-seen marks what was read back from GitHub. Off until the repository variable PUBLIC_RECORD_FROM holds the first morning, as
 # 2027-01-22: its call is written the evening before. Empty the variable to stop.
 # Times are Pacific, so nothing moves when the clocks change. GitHub starts schedules late, so the
 # hourly freshness check also starts this run (feed-freshness.yml). A run with nothing due only checks the copy.
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write  # pushes the public-record and data branches
+      contents: write  # pushes the public-record, public-record-seen and data branches
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The call comes from the site's own hour rule and forecast sampler, which run on Node.
