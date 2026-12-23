@@ -166,4 +166,11 @@
 .landing-verdict-word[data-verdict="rough"] { color: var(--coral); }
 .landing-verdict-word[data-verdict="unknown"] { color: var(--muted); }
 .landing-verdict-limit, .landing-verdict-note { color: var(--muted); }
+.landing-watch { max-width: 36rem; }
+.landing-watch h2, .landing-watch p { margin: 0 0 var(--space-2); }
+.landing-watch form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.landing-watch label { display: grid; gap: var(--space-1); min-width: 0; }
+.landing-watch select, .landing-watch input { width: 100%; min-width: 0; min-height: var(--touch-min); font: inherit; }
+.landing-watch-how, .landing-watch form .ui-button { grid-column: 1 / -1; }
+.landing-watch .landing-watch-note { margin: var(--space-2) 0 0; color: var(--muted); }
 .landing-verdict-link { align-self: flex-start; min-height: var(--touch-min); display: inline-flex; align-items: center; }

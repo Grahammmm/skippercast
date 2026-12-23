@@ -20,6 +20,7 @@ import {readableDate} from '../dates.ts';
 import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
+import {dropWatch, keptWatch, watchFields} from '../watch-draft.ts';
 import {carriedWords, COVER_COPY, type NextTrip} from '../cover-copy.ts';
 import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
@@ -344,6 +345,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const [prefillNotes, setPrefillNotes] = useState<StringId[]>([]);
   // The lazy body is keyed by the opening request, not by language or a background read.
   useEffect(() => {
+    // K-11: the trip he began on the home page, until it is saved.
+    const begun = seed ? null : keptWatch();
+    if (begun?.region === region.id) { fill(watchFields(begun), {date: begun.date}); focusField('date'); }
     if (!seed) return;
     const prefill = briefAlertPrefill(seed, region);
     fill(prefill.fields, {date: prefill.date});
@@ -440,6 +444,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
       const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...(warned ? {carries: 'warnings'} : {}), ...(inTheWay.length ? {replace: inTheWay} : {})})});
+      dropWatch();
       if (saved.offer && live.current) setOffer(saved.offer);
       settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again

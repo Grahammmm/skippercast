@@ -1,5 +1,7 @@
 // The session probe (public) and the signed-in person's own data: export and
 // complete deletion.
+import {limitsFrom} from '../cover.ts';
+import {plugs} from '../trip-plugs.ts';
 import {Hono} from 'hono';
 import {exportAccount, deleteAccountStatements, clearCookie} from '../auth.ts';
 import {emailSender} from '../email.ts';
@@ -20,7 +22,9 @@ session.get('/api/session', async c => {
   // A visibility hint only: the gate stays the authority.
   return json({signedIn: !!owner, publicKey: c.env.VAPID_PUBLIC_KEY || null, signIn, user: owner ? {id: owner, display_name: who!.display_name ?? null} : null, is_admin, advisor: advisorPublicOn(c.env),
     // Only where a sender exists (server/email.ts): the account panel then offers email sign-in.
-    ...(signIn && emailSender(c.env) ? {email_link: true} : {})});
+    ...(signIn && emailSender(c.env) ? {email_link: true} : {}),
+    // K-11: the way a trip's messages go out, for the home page's button; only where the free limits count.
+    ...(signIn && limitsFrom(c.env, Date.now()) !== null ? {watch_by: plugs.text ? 'text' : plugs.email ? 'email' : 'push'} : {})});
 });
 
 // SC1537-08: a notification device is exported as its push service host and created date only;

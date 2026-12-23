@@ -381,3 +381,31 @@ test('the planner, which has no room to say what a trip carries, says that nothi
   assert.equal((await postTrip({...body, date: SAT}, send, new AbortController())).ok, true);
   const {ok, message} = await postTrip(body, send, new AbortController()); assert.equal(ok, false); assert.match(message, /^Nothing was saved: this trip would carry official warnings only/);
 });
+
+// ---- the home page's button -------------------------------------------------------------------------------------------------
+
+test('the home page is told which way a message goes out, and only where the free limits count', async t => {
+  const s = world(t, at(THU, 12)), by = async () => (await s.call(null, 'GET', '/api/session')).json.watch_by;
+  assert.equal(await by(), 'push'); plugs.email = s.sender; assert.equal(await by(), 'email'); plugs.text = s.sender; assert.equal(await by(), 'text');
+  for (const limits of ['', 'soon', '2027-04-01T12:01-07:00']) { s.env.TRIP_LIMITS_FROM = limits; assert.equal(await by(), undefined); }
+});
+
+test('a trip begun on the home page is carried to the form, for a day, and nothing that is not ours', async () => {
+  const {dropWatch, keepWatch, keptWatch, resumeWatch, watchFields, watchPorts, watchURL, WATCH_KEY} = await import('../web/watch-draft.ts');
+  const {readFileSync} = await import('node:fs'), {ports} = JSON.parse(readFileSync(new URL('../dist/data/home-ports.json', import.meta.url), 'utf8'));
+  const active = id => JSON.parse(readFileSync(new URL(`../regions/${id}/region.json`, import.meta.url), 'utf8')).status === 'active';
+  assert.deepEqual(watchPorts(ports).map(p => p.id), ['morro-bay', 'port-san-luis']); for (const port of ports) assert.equal(port.status === 'active', active(port.region), port.id);
+  const map = new Map(), store = {getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k)}, now = at(THU, 12);
+  const draft = {region: 'morro-bay', port: 'port-san-luis', point: 'avila', date: SAT, start: 6, end: 13, how: 'boat'};
+  assert.equal(keepWatch(draft, now, store), true); assert.deepEqual({...keptWatch(now + 23 * HOUR, store), at: 0}, {...draft, at: 0});
+  assert.equal(resumeWatch(now, store), '/map?region=morro-bay&port=port-san-luis&profile=boat#alerts'); assert.equal(resumeWatch(now, store), null, 'once'); assert.ok(keptWatch(now, store), 'and the form still has it');
+  assert.equal(keptWatch(now + 24 * HOUR, store), null); assert.equal(map.size, 0, 'an old one goes');
+  assert.deepEqual(watchFields(draft), {travel_mode: 'boat', point: 'avila', start_hour: 6, end_hour: 13, launch_point: 'port-san-luis-launch'});
+  assert.deepEqual([['morro-bay', 'boat'], ['morro-bay', 'kayak'], ['port-san-luis', 'kayak'], ['port-san-luis', 'shore']].map(([port, how]) => watchFields({...draft, port, how}).launch_point), ['morro-bay-public-launch', 'morro-bay-public-launch', 'elsewhere', undefined]);
+  assert.match(watchURL({...draft, how: 'dive'}), /profile=spear#alerts$/);
+  for (const wrong of [{date: '2027-03-31'}, {date: '2027-02-30'}, {date: '2028-01-01'}, {start: 24}, {start: 6.5}, {end: 6}, {how: 'plane'}, {port: '../x'}, {region: ''}, {point: '<b>'}]) assert.equal(keepWatch({...draft, ...wrong}, now, store), false, JSON.stringify(wrong));
+  for (const text of ['{', '1', '[]', JSON.stringify({...draft, at: now + 1}), JSON.stringify({...draft, at: now, how: 'plane'}), JSON.stringify(draft)]) { map.set(WATCH_KEY, text); assert.equal(keptWatch(now, store), null, text); }
+  keepWatch(draft, now, store); dropWatch(store); assert.equal(map.size, 0);
+  const shut = {getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); }, removeItem() { throw Error('blocked'); }};
+  assert.equal(keepWatch(draft, now, shut), false); assert.equal(keptWatch(now, shut), null); assert.equal(resumeWatch(now, shut), null); dropWatch(shut);
+});

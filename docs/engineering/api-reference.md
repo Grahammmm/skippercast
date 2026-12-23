@@ -214,6 +214,7 @@ Whether the caller is signed in, the push public key and the sign-in link. Publi
 | `signIn` | The sign-in link from the provider rule, even when signed out: `/#account` for `skippercast`, `null` for every other provider |
 | `user` | `{id, display_name}` when identified (`display_name` may be `null`), else `null` |
 | `is_admin` | Always present; `true` only when the account has the Text Advisor admin role (`users.role='admin'`, set only by `scripts/advisor/grant-admin.mjs`), `false` when signed out. The role itself is never exposed |
+| `watch_by` | `text`, `email` or `push`: the way a trip's messages go out, for the home page's button. Only where `TRIP_LIMITS_FROM` is set and past |
 | `advisor` | Boolean from the Text Advisor enabled gate (the same decision that answers `/chat.html`); a visibility hint for the page, not an authorization |
 
 The probe exposes no role, credential, public key or session hash. A session that is close to expiry is renewed here like anywhere else identity is resolved (see [Session cookie](#session-cookie)).

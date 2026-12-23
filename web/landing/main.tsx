@@ -77,13 +77,18 @@ installDegradedWatch(); // SC1322-06: before any read, as web/app/main.tsx, so t
 initTelemetry();
 const profile = storedProfile();
 
+/** K-11: a trip begun here goes on to its form, once. Its module (web/watch-draft.ts) loads only where one is kept: the key is written out for that. */
+const resumed = async (): Promise<string | null> => {
+  try { return localStorage.getItem('skippercast-watch-draft-v1') ? (await import('../watch-draft.ts')).resumeWatch() : null; } catch { return null; }
+};
+
 /** The landing in the page language, its table ready. initReadyLanguage never rejects. */
 async function start(): Promise<void> {
   const lang = await ready;
   applyLandingCopy(document, lang);
   // A returning visitor goes on to the app; everyone else gets the night map after first paint.
   // #617: after first paint the app's own first-paint files are fetched at low priority (warm.ts), so a chosen port opens faster.
-  void savedPortTarget(location.href, savedPortId(), profile).then(next => { if (next) location.replace(next); else { afterFirstPaint(nightMap); afterFirstPaint(() => void warmApp()); } });
+  void savedPortTarget(location.href, savedPortId(), profile).then(next => { if (next) void resumed().then(form => location.replace(form ?? next)); else { afterFirstPaint(nightMap); afterFirstPaint(() => void warmApp()); } });
   mount('landing-shore', <Shoreline />);
   mount('landing-head', <LandingHead href={location.href} />);
   // BF-landing-live: tomorrow's verdict loads by dynamic import once the readout is in; nothing more under Save-Data.

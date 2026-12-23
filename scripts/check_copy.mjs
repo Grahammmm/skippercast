@@ -307,6 +307,7 @@ export function catalogueProblems(root = ROOT) {
 export const COVERAGE_ROOTS = ['web/app', 'web/brief', 'web/landing'];
 export const NOT_COVERED = {
   'web/app/PreviewLayers.tsx': 'MAPLIVE-1 owner-only private map previews; admin-only research wording marked lang="en", outside the Spanish scope like the admin views (#1512)',
+  'web/landing/WatchCard.tsx': 'both languages in the file itself, so they load with the card and not with the home page (K-11)',
   'web/app/OfferCard.tsx': 'three short lines in both languages in the file itself, so they load with the card and not with the app (K-11)',
   'web/app/App.tsx': 'composition and region loading; no visible text of its own',
   'web/app/CoastMarkup.tsx': 'renders the coast package\'s chart markup, whose labels are drawn in packages/coast; deferred, not translated here',

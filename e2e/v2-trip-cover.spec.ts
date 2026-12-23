@@ -102,3 +102,33 @@ test('an exempt account is told only of a trip after its last day, and nobody is
   await expect(dialog.locator('#trip-carries')).toHaveCount(0);
   await expect(dialog.locator('#save-alert button[type=submit]')).toHaveText('Save this fishing window');
 });
+
+for (const lang of ['en', 'es'] as const) test(`the home page's button carries the trip through the sign-in to the form (${lang})`, async ({page, v2, pageErrors, isMobile}) => {
+  const es = lang === 'es'; let signedIn = false, by: string | undefined = 'email';
+  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn, user: signedIn ? {id: 'u1', display_name: 'Skipper'} : null, publicKey: null, ...(by ? {watch_by: by} : {})}}));
+  await page.route('**/api/trips', r => r.fulfill(r.request().method() === 'POST' ? {status: 201, json: {id: 't-new'}} : {json: {trips: [], events: [], next_trip: {cover: 'first free trip', in_the_way: []}}}));
+  await page.route('**/api/comfort', r => r.fulfill({json: {feedback: []}})); await page.route('**/api/catch-log**', r => r.fulfill({json: {entries: []}}));
+  if (isMobile) await page.setViewportSize({width: 375, height: 812});
+  await v2.open('landing', es ? {lang} : {});
+  const card = page.locator('.landing-watch'), go = card.locator('button[type=submit]');
+  await expect(go).toHaveText(es ? 'Avísame por correo si esto cambia' : 'Email me if this changes');
+  await expect(card.locator('select[name=port] option')).toHaveText(['Morro Bay', 'Port San Luis · Avila Beach']);
+  await expect(card.locator('select[name=how]')).toHaveValue('');
+  await card.locator('select[name=port]').selectOption('port-san-luis'); await card.locator('input[name=date]').fill(inDays(5));
+  await card.locator('select[name=start]').selectOption('5'); await card.locator('select[name=end]').selectOption('11'); await card.locator('select[name=how]').selectOption('boat');
+  await v2.a11y(`landing-watch-${lang}`, '.landing-watch');
+  await picture(page, isMobile, `home-1-button-${lang}`, '.landing-watch button[type=submit]');
+  await go.focus(); await page.keyboard.press('Enter');
+  const out = page.locator('dialog[open]').filter({has: page.locator('#trip-alerts')});
+  await expect(page).toHaveURL(/region=morro-bay/); await expect(out.locator('a[href$="#account"]').first()).toBeVisible();
+  // Back from the sign-in, in a new page of the same browser.
+  signedIn = true; await page.goto('/map?region=morro-bay' + (es ? '&lang=es' : '') + '#alerts');
+  const form = page.locator('#save-alert');
+  await expect(form.locator('input[value=boat]')).toBeChecked(); await expect(form.locator('select[name=launch_point]')).toHaveValue('port-san-luis-launch'); await expect(form.locator('select[name=point]')).toHaveValue('avila');
+  await expect(form.locator('[name=date]')).toHaveValue(inDays(5)); await expect(form.locator('[name=start_hour]')).toHaveValue('5'); await expect(form.locator('[name=end_hour]')).toHaveValue('11'); await expect(form.locator('[name=wind_limit]')).toHaveValue('');
+  await form.locator('[name=wind_limit]').fill('12'); await form.locator('button[type=submit]').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('skippercast-watch-draft-v1'))).toBeNull();
+  // Without the server's word there is no card.
+  by = undefined; await v2.open('landing', {}); await expect(page.locator('#landing-app')).not.toBeEmpty(); await page.waitForTimeout(1500); await expect(page.locator('.landing-watch')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
